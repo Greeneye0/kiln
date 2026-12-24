@@ -549,6 +549,8 @@ void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, c
 void set_kitbash_mod(const std::string*) {}
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return false; }
 bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
     return false;

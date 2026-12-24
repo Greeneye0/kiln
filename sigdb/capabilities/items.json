@@ -2969,7 +2969,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:2230"
+          "at": "native/services/items/storage.cpp:2310"
         }
       ],
       "writes": [
@@ -2997,7 +2997,7 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:2166-2214"
+          "at": "native/services/items/storage.cpp:2242-2290"
         }
       ],
       "api": [
@@ -3006,7 +3006,7 @@
         "ExtraEquipmentSlot"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2166-2214",
+        "native/services/items/storage.cpp:2242-2290",
         "native/services/items/storage.cpp:192"
       ],
       "confidence": "guess",
@@ -3153,11 +3153,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:2237"
+          "at": "native/services/items/storage.cpp:2317"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2237"
+        "native/services/items/storage.cpp:2317"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3176,7 +3176,7 @@
         ]
       },
       "evidence": [
-        "native/services/items/storage.cpp:654"
+        "native/services/items/storage.cpp:710"
       ],
       "confidence": "guess",
       "note": "the persistence's health (failed or late writes); not walked"
@@ -3849,7 +3849,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:2166-2214"
+          "at": "native/services/items/storage.cpp:2242-2290"
         }
       ],
       "api": [

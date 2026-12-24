@@ -1090,6 +1090,7 @@ struct Def {
     json body = json::object();             // the normalized definition (sync to Kiln clients, placeholder records)
     bool pack = false, seen = true, orphan = false;
     bool placeholder = false;  // "[Missing: mod:item]": keeps saved stacks of an item whose mod is gone (A4)
+    uint8_t identity_waits = 0;  // a stand-in's passes of the active world that waited for its registry fields' ids (sync_world_pass)
     bool internal = false;     // Kiln's own null item ("Missing mod item", kNullItemId): in every world's registry, in no list a mod, the sync or a selector sees
     std::string lab_refuse;    // labs only (kiln.json boot.testFault): every world refuses it at registration, with this reason
     uint64_t version = 0;
@@ -1133,11 +1134,11 @@ std::string def_mod(const Def& d) {
     return d.owner_label.substr(kFrom, d.owner_label.find(':', kFrom) - kFrom);
 }
 
-bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, std::string* why) {
+bool initialize_registry(Def& d, uintptr_t address, const Schema& schema, const json& fields, std::string* why) {
     if (d.registry_id.empty()) return true;
     Entry entry; entry.id = d.id; entry.name = d.name; entry.addr = address;
     std::memcpy(entry.guid, d.guid, 16);
-    return registry_live_initialize_entry(d.kind, entry, d.registry_id, d.registry_fields, why, &schema);
+    return registry_live_initialize_entry(d.kind, entry, d.registry_id, fields, why, &schema);
 }
 
 // Definitions and clones share store_mutex(). A lock of their own deadlocked: the client world's setup held it and waited
@@ -1671,6 +1672,26 @@ bool late_problems(const std::vector<std::string>& problems) { return std::any_o
 
 void game_text_originals(uint32_t id, uintptr_t info, uint8_t* copy);
 
+// Writes a definition's values. A stand-in is there for the stacks a save has of a gone mod's item, whatever that item was: a
+// value this start cannot give it (a perk of that same mod, a field of another game build) is left out, never the item.
+template <class Write>
+bool write_values(const Def& d, const json& values, std::string* why, Write&& write) {
+    if (write(values, why)) return true;
+    if (!d.placeholder || !values.is_object()) return false;
+    json good = json::object();
+    std::string left;
+    for (const auto& [key, value] : values.items()) {
+        json one = json::object();
+        one[key] = value;
+        std::string reason;
+        if (write(one, &reason)) good[key] = value;
+        else left += (left.empty() ? "" : ", ") + key + " (" + reason + ")";
+    }
+    write(good, why);  // together, as one can follow from another (a formula's level)
+    LOGI("new content: placeholder %s: without %s", d.name.c_str(), left.c_str());
+    return true;
+}
+
 // *retry: this clone has a reference that may resolve later (late_problems).
 uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, uint32_t* shown_root, std::string* why) {
     PhaseTimer pt(PH_BUILD_CLONE);
@@ -1719,7 +1740,10 @@ uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, uint3
     std::memcpy(name, d.name.data(), d.name.size());
     name[d.name.size()] = 0;
     set_blob(p, L.i_dbg, name, static_cast<uint32_t>(d.name.size()));
-    if (!apply_fields(L.item, d.fields, p, d.name.c_str(), why)) return 0;
+    if (!write_values(d, d.fields, why, [&](const json& values, std::string* reason) {
+            return apply_fields(L.item, values, p, d.name.c_str(), reason);
+        }))
+        return 0;
     rd(base + L.i_guid, d.base_guid, 16);
     std::memcpy(d.icon_guid, d.base_guid, 16);
     // kitbash: references to resources the game already loaded (refs.cpp), checked against this world's items
@@ -1784,7 +1808,10 @@ uintptr_t build_clone(Def& d, uintptr_t base, WorldState& ws, bool* retry, uint3
     }
 #endif
     settle_gear(d, p);
-    if (!initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.item, why)) return 0;
+    if (!write_values(d, d.registry_fields, why, [&](const json& values, std::string* reason) {
+            return initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.item, values, reason);
+        }))
+        return 0;
     const uint32_t base_root = g_shown_roots.root_of(base_id);  // only accepted clones: a refused definition may share a game item's id
     *shown_root = shown::root_base(base_id, base_root != 0, base_root);
     return reinterpret_cast<uintptr_t>(p);
@@ -2007,7 +2034,7 @@ uintptr_t build_recipe(Def& d, WorldState& ws, std::string* why) {
     std::memcpy(name, d.name.data(), d.name.size());
     set_blob(p, L.r_dbg, name, static_cast<uint32_t>(d.name.size()));
     if (!apply_fields(L.recipe, d.fields, p, d.name.c_str(), why)) return 0;
-    if (!initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.recipe, why)) return 0;
+    if (!initialize_registry(d, reinterpret_cast<uintptr_t>(p), L.recipe, d.registry_fields, why)) return 0;
     return reinterpret_cast<uintptr_t>(p);
 }
 
@@ -2337,6 +2364,8 @@ void game_texts_sync(uint32_t kind, WorldState& ws, bool try_only = false);
 void retire_game_text_owners(bool try_only = false);
 void game_texts_stop(WorldState& ws);
 
+constexpr uint8_t kIdentityWaits = 4;
+
 bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_only) {
     if (!N.on || !world || kind >= KILN_WORLD_KINDS || kind == KILN_WORLD_PREDICTION) return false;
     PhaseTimer pt(PH_SYNC);
@@ -2388,9 +2417,14 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
     }
     // Missing-mod definitions can be the only registry user on a warm start. Resolve their stable references before
     // construction takes the store lock; a recursive caller defers to the next ordinary world-thread sync pass.
+    // A stand-in's own can stay unresolved (they are its gone mod's): it waits by itself, no other definition waits for it.
+    std::unordered_set<const Def*> unprepared;
     for (const DefPtr& dp : defs) {
         std::string why;
-        if (!registry_live_prepare_entry_identities(dp->registry_fields, &why)) return false;
+        if (dp->placeholder && !unprepared.empty() && dp->registry_fields.contains("perks")) unprepared.insert(dp.get());
+        else if (registry_live_prepare_entry_identities(dp->registry_fields, &why)) continue;
+        else if (dp->placeholder) unprepared.insert(dp.get());
+        else return false;
     }
     const bool active = active_world() == world;
     bool settled = true;
@@ -2412,6 +2446,14 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             NameRec base{};
             if (!resolve_item(ws, d.base, &base) || !base.info || base.id == d.id) {
                 fail_once(ws, kind, d, "base item " + d.base + " not found");
+                continue;
+            }
+            // The active world's thread is the one that can prepare them (a world is active once its registries are ready). It
+            // gets a few steps, the save is read hundreds of steps later; then the stand-in goes in without them. Any other
+            // world waits until it has been built there.
+            if (unprepared.count(&d) && d.clones.empty() && d.error.empty() && (!active || d.identity_waits < kIdentityWaits)) {
+                if (active) ++d.identity_waits;
+                settled = false;
                 continue;
             }
             auto it = d.clones.find(base.info);
@@ -8014,6 +8056,14 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
         LOGI("new content: %s %s %s (%s, id %s) by %s%s", kind == KILN_CONTENT_ITEMS ? "item" : "recipe", d->name.c_str(),
              out["state"].get<std::string>().c_str(), d->guid_s.c_str(), idb, d->owner_label.c_str(),
              source.empty() ? "" : (" from " + source).c_str());
+    }
+    // The stacks it keeps were made under the limits of their time: this world's record can be older than the definition,
+    // and another mod can have raised the limit. The game must not cut them when it reads them.
+    if (kind == KILN_CONTENT_ITEMS && d->placeholder && !guard_on()) {
+        std::string why;
+        static std::atomic<bool> said{false};
+        if (!guard_set(true, &why) && !said.exchange(true))
+            LOGW("stack guard: %s (stacks of missing mods' items above their stand-in's max stack size are cut)", why.c_str());
     }
     // On the active world's thread with its registries loaded: in now, so the caller (a pack, OnReady) can use it.
     const uintptr_t aw = active_world();
