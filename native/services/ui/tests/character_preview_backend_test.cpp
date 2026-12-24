@@ -924,7 +924,7 @@ static void capability_table() {
 namespace game {
 struct Calls {
     unsigned factory = 0, destroy = 0, update = 0, render = 0, allocate = 0, release = 0, pending = 0;
-    bool fault_render = false, skip_render = false, never_ready = false;
+    bool fault_render = false, skip_render = false, never_ready = false, draws_nothing = false;
     uint64_t next = 0x9000;
     std::vector<std::vector<uint8_t>> descs;
     std::vector<std::vector<uint8_t>> frames;
@@ -947,9 +947,17 @@ struct Scene {
     uint8_t unused1[0xc];
     uint32_t width, height;  // +0x1c
     bool targets;
+    alignas(8) uint8_t unused2[0x80];
+    struct View* view;  // +0xa8, made with the scene and kept by a resize
 };
-static_assert(offsetof(Scene, flags) == 0xc && offsetof(Scene, width) == 0x1c);
+struct View {
+    uint8_t unused[0x850];
+    uint32_t picture;  // +0x850, 0/1: SceneRender (0x14012dd40+0x73a) flips it when it draws
+};
+static_assert(offsetof(Scene, flags) == 0xc && offsetof(Scene, width) == 0x1c && offsetof(Scene, view) == 0xa8 &&
+              offsetof(View, picture) == 0x850);
 alignas(8) Scene scenes[32];
+View views[32];
 static Scene& scene_of(const void* preview) {
     uintptr_t at = 0;
     std::memcpy(&at, static_cast<const uint8_t*>(preview) + 0x20, 8);
@@ -969,6 +977,7 @@ void* factory(void* result, void* allocator, const void* config) {
     scene.flags = 8;
     std::memcpy(&scene.width, static_cast<const uint8_t*>(config) + 0x20, 8);  // the config's size (factory.size)
     scene.targets = scene.width && scene.height;
+    scene.view = &views[calls.factory % 32];
     const uintptr_t scene_at = reinterpret_cast<uintptr_t>(&scene);
     std::memcpy(reinterpret_cast<uint8_t*>(preview) + 0x20, &scene_at, 8);
     std::memcpy(r + 8, &preview, 8);
@@ -1012,11 +1021,13 @@ void render(void* preview, void* target, uint64_t optional, void* context, const
         static_cast<uint8_t*>(preview)[0x508] = 0;  // Render+0x6f9: status 0 != 0x7ff
         return;
     }
-    if (calls.never_ready) {
-        static_cast<uint8_t*>(preview)[0x508] = 0;  // drawn, but a readiness bit missing
+    if (calls.draws_nothing) {
+        static_cast<uint8_t*>(preview)[0x508] = 0;  // SceneRender left early (a shared piece is not there yet): cleared only
         return;
     }
-    static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
+    scene.view->picture = 1 - scene.view->picture;
+    // Render+0x6f9: 1 when the inner recording returned all eleven readiness bits (0x7ff); a picture is drawn either way
+    static_cast<uint8_t*>(preview)[0x508] = calls.never_ready ? 0 : 1;
     ++calls.render;
     calls.rendered.push_back(index);
     calls.optional = optional;
@@ -1154,6 +1165,7 @@ static void glue() {
         {"preview/client.color_helper", 0x466af8}, {"preview/instance.recorded", 0x508},
         {"preview/instance.scene", 0x20}, {"preview/instance.resource", 0x38}, {"preview/scene.flags", 0xc},
         {"preview/scene.size", 0x1c}, {"preview/scene.auto_size", 0x100},
+        {"preview/scene.view", 0xa8}, {"preview/view.picture", 0x850},
         {"preview/renderer_config.max_scenes", 0x64}, {"preview/renderer_config.max_views", 0x68},
         {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8}, {"preview/slot.bundle", 8},
         {"preview/bundle.full", 0xd168}, {"preview/ui.resource_slot", 0xd0}, {"preview/resources.directory", 0x48},
@@ -2177,23 +2189,50 @@ static void glue() {
     ui_context = addr(ui);
 
     // kiln#430: the line of a preview that does not draw tells a Render that left early (nothing sized the scene, the
-    // recorder was not reached) from a recorder that ran and was not ready.
+    // recorder was not reached) from a recorder that ran and drew nothing.
     note_ui_slot(reinterpret_cast<uintptr_t>(persistent_slot));
     for (const bool early : {true, false}) {
         host_logs.clear();
         game::calls.skip_render = early;
-        game::calls.never_ready = !early;
+        game::calls.draws_nothing = !early;
         CHECK(api->create(10, 64, 64, &h) == KILN_OK);
         refresh();
         for (int f = 0; f != 65; ++f) frame(a, r14, rbp);
+        CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
         CHECK(host_logs.size() == 1 && host_logs[0].second.find("gate=render_skipped") != std::string::npos);
         CHECK(!host_logs.empty() &&
               host_logs[0].second.find(early ? "scene=0x0 scene_resource=0x77 recorder=not_reached"
-                                             : "scene=64x64 scene_resource=0x77 recorder=incomplete") != std::string::npos);
-        game::calls.skip_render = game::calls.never_ready = false;
+                                             : "scene=64x64 scene_resource=0x77 recorder=nothing_drawn") != std::string::npos);
+        game::calls.skip_render = game::calls.draws_nothing = false;
         CHECK(api->release(h) == KILN_OK);
         for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
     }
+
+    // ... and a picture that is drawn is shown, whatever the game still has to load: ten of the recorder's eleven
+    // readiness bits are about work left anywhere in the renderer, can stay clear for ever, and the game checks none of
+    // them for its own preview. The line keeps the difference (recorder=drawn, not ready).
+    host_logs.clear();
+    game::calls.never_ready = true;
+    CHECK(api->create(10, 64, 64, &h) == KILN_OK);
+    refresh();
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > 0);
+    CHECK(kui::preview_published(h, &p) && p.width == 64);
+    CHECK(host_logs.size() == 1 && host_logs[0].first == KILN_LOG_INFO &&
+          host_logs[0].second.find("scene=64x64 scene_resource=0x77 recorder=drawn") != std::string::npos);
+    const uint64_t shown = i.frame;
+    frame(a, r14, rbp);  // the next picture flips the index back
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > shown);
+    // a later frame that draws nothing keeps the last picture
+    const uint64_t kept = i.frame;
+    game::calls.draws_nothing = true;
+    fakevk::present();
+    fakevk::present();
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame == kept);
+    game::calls.never_ready = game::calls.draws_nothing = false;
+    CHECK(api->release(h) == KILN_OK);
+    for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
 
     // the overlay's drawing goes off for the session (its device was lost): every handle FAILS with why, later ones too,
     // and the capability says so. A child process: it ends the session's backend.

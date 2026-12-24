@@ -360,7 +360,7 @@ struct Engine {
     virtual Call allocate(uintptr_t app, uint32_t width, uint32_t height, ImageRef* out) = 0;  // 0x14102cc50
     virtual Call release(uintptr_t app, ImageRef* ref) = 0;                   // 0x14102ed30 (clears ref)
     virtual Call update(uintptr_t preview, const Options& options, int64_t now, int64_t elapsed) = 0;  // 0x140243ed0
-    // ok only when this call's inner recording completed; failed while scene/model resources are unresolved.
+    // ok only when this call drew a picture into the target; failed while scene/model resources are unresolved.
     virtual Call render(uintptr_t preview, const ImageRef& target, uintptr_t context, const Options& options) = 0;
     // the stock publication check: failed while ImagePending(&target); ok fills the live width/height/format
     virtual Call published(const ImageRef& target, PublishedTarget* out) = 0;

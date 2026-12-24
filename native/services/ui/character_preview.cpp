@@ -70,10 +70,12 @@ std::atomic<uint64_t> g_diag_hook_hits{0};
 std::atomic<bool> g_diag_r14_ok{false};
 std::atomic<bool> g_diag_ctx_ok{false};
 // Kiln's preview's 3D scene as the last Render left it, for the waiting line: its size (width | height << 32, 0: never
-// sized) and its scene resource handle (0: not loaded). g_diag_recorder is Render's status byte: kRecorderNotReached
-// (Kiln's own mark, still there: Render left before the inner recorder), 0 (the recorder ran and something was not ready),
-// 1 (it ran and all was ready); kRecorderNone before the first Render.
-constexpr uint8_t kRecorderNotReached = 2, kRecorderNone = 0xff;  // kiln-game-value: not a game value: Kiln's own marks; the game writes 0 or 1 there
+// sized) and its scene resource handle (0: not loaded). g_diag_recorder is what Render did: its status byte, which the
+// game writes 0 or 1 to (1: the picture is drawn and every readiness bit is set), or one of Kiln's own marks:
+// kRecorderNotReached (still there after the call: Render left before the inner recorder), kRecorderDrawn (a picture was
+// drawn while the game still had something to load, which it shows all the same); 0 is then a recorder that drew
+// nothing and cleared the target. kRecorderNone before the first Render.
+constexpr uint8_t kRecorderNotReached = 2, kRecorderDrawn = 3, kRecorderNone = 0xff;  // kiln-game-value: not a game value: Kiln's own marks; the game writes 0 or 1 there
 std::atomic<uint64_t> g_diag_scene_size{0};
 std::atomic<uint32_t> g_diag_scene_resource{0};
 std::atomic<uint8_t> g_diag_recorder{kRecorderNone};
@@ -577,6 +579,7 @@ struct PreviewSites {
              bundle_full = 0, ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0,
              target_flags = 0, target_usage = 0, instance_recorded = 0,
              instance_scene = 0, instance_resource = 0, scene_flags = 0, scene_auto_size = 0, scene_size = 0,
+             scene_view = 0, view_picture = 0,
              renderer_max_scenes = 0, renderer_max_views = 0;
     // step 3: reference -> texture -> VkImage (sigdb preview/owner.*, device.backend, backend.vulkan, vulkan.device,
     // texture.*)
@@ -791,6 +794,8 @@ struct GameEngine final : kpreview::Engine {
         // success cannot certify a skipped render, then inspect this call's result. ImagePending is allocation only.
         // The mark tells a Render that left early from one whose recorder ran; the game never reads the byte.
         if (!seh_write_u8(preview + g_sites.instance_recorded, kRecorderNotReached)) return Call::faulted;
+        uint32_t before = 0, after = 0;
+        const bool counted = picture_index(preview, &before);
         if (!kiln::gate::functions::preview::render::call(
                  preview_gf_api(), g_preview_owner, reinterpret_cast<void*>(preview), &copy, 0,
                  reinterpret_cast<void*>(context), options.data())
@@ -798,6 +803,12 @@ struct GameEngine final : kpreview::Engine {
             return Call::faulted;
         uint8_t done = 0;
         if (!seh_read_u8(preview + g_sites.instance_recorded, &done)) return Call::faulted;
+        // 0x7ff is eleven bits, and only the first says "the picture is drawn". The others say that nothing is left to
+        // load or warm up, partly for the whole renderer: they can stay clear for as long as the world streams. The game
+        // reads the byte nowhere and shows its own preview from the first frame, so Kiln shows a picture once it is
+        // drawn (kiln#430). The drawing sign is the view's picture index: SceneRender flips it (0/1) after its last
+        // early exit and always draws from there; before it, the target is only cleared.
+        if (done == 0 && counted && picture_index(preview, &after) && after != before) done = kRecorderDrawn;
         uintptr_t scene = 0;
         uint64_t size = 0;
         uint32_t resource = 0;
@@ -806,7 +817,13 @@ struct GameEngine final : kpreview::Engine {
         g_diag_scene_size.store(size, std::memory_order_relaxed);
         g_diag_scene_resource.store(resource, std::memory_order_relaxed);
         g_diag_recorder.store(done, std::memory_order_relaxed);
-        return done == 1 ? Call::ok : Call::failed;
+        return done == 1 || done == kRecorderDrawn ? Call::ok : Call::failed;
+    }
+    // The view of the preview's own scene and the index of the picture it draws next (read only).
+    static bool picture_index(uintptr_t preview, uint32_t* out) {
+        uintptr_t scene = 0, view = 0;
+        return seh_ptr(preview + g_sites.instance_scene, &scene) && scene && seh_ptr(scene + g_sites.scene_view, &view) &&
+               view && seh_copy(out, view + g_sites.view_picture, 4);
     }
     Call published(const kpreview::ImageRef& target, kpreview::PublishedTarget* out) override {
         namespace gf = kiln::gate::functions;
@@ -1174,7 +1191,7 @@ void diag_format(DiagLogOut* out, int32_t level, const char* event, const char* 
                   static_cast<unsigned long long>(d.ui_ctx), static_cast<unsigned long long>(d.ui_slot),
                   static_cast<uint32_t>(d.scene_size), static_cast<uint32_t>(d.scene_size >> 32), d.scene_resource,
                   d.recorder == kRecorderNone ? "none" : d.recorder == kRecorderNotReached ? "not_reached"
-                  : d.recorder == 1 ? "ready" : "incomplete");
+                  : d.recorder == 1 ? "ready" : d.recorder == kRecorderDrawn ? "drawn" : "nothing_drawn");
 }
 
 void diag_flush(const DiagLogOut& msg) {
@@ -1502,6 +1519,7 @@ bool preview_backend_resolve(const KilnApi* api, const KilnGateFunctionsApi* gf_
         !cst("preview/instance.scene", &s.instance_scene) || !cst("preview/instance.resource", &s.instance_resource) ||
         !cst("preview/scene.flags", &s.scene_flags) || !cst("preview/scene.size", &s.scene_size) ||
         !cst("preview/scene.auto_size", &s.scene_auto_size) || s.scene_auto_size != 0x100 ||
+        !cst("preview/scene.view", &s.scene_view) || !cst("preview/view.picture", &s.view_picture) ||
         !cst("preview/renderer_config.max_scenes", &s.renderer_max_scenes) ||
         !cst("preview/renderer_config.max_views", &s.renderer_max_views) ||
         !cst("preview/options.valid", &valid) || !cst("preview/options.snapshot_bytes", &snapshot) ||

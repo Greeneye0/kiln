@@ -40,6 +40,8 @@ FEATURE = "ui.character_preview_backend"
 FOLLOWED = {"preview/client.time", "preview/client.time_prev", "preview/bundle.full", "preview/play.hair_color",
             "preview/play.beard_color", "preview/app.options", "preview/backend.vulkan", "preview/vulkan.dispatch",
             "preview/vulkan.device"}
+# kiln#430: the renderer scene's view (+0xa0 on 26430625, +0xa8 since), read by the one call of SceneRender
+FOLLOWED |= {"preview/scene.view"}
 # since 0.2.0-dev.32.16: the stock factory call's and target description's frame slots (Kiln lays its copies out from
 # them; character_preview_backend.h refuses one that does not fit, ui_layouts_sigdb_test.py checks the values). Each is
 # read from one store, so the resolver follows its byte; preview/target.desc has two captures that must agree.
@@ -86,6 +88,8 @@ CAPTURED = {
     # Render's inner render and its engine-format accessor
     "FactorySize": 0x1D68788, "ImagePending": 0x1031520, "ImageSize": 0x1030C60, "InnerRender": 0xF6870,
     "ImageFormatOf": 0x1030B00,
+    # kiln#430: InnerRender's one draw call, on the scene's view
+    "SceneRender": 0x12C3B0,
     # step 3: the engine image's backing texture (graphics::createTextureWithMemory), the backend's createTexture
     # dispatch, the engine-to-Vulkan format converter, the Vulkan backend's vtable (.rdata)
     "TextureCreate": 0xFE50E0, "BackendCreateTexture": 0xFE4B50, "VkFormatOf": 0xFF7E50, "VulkanBackendVtable": 0x1DC6CF0,
@@ -275,7 +279,9 @@ CONSTANTS_2C = {"app.options": 0x34428, "app.client_host": 0x352A0, "client_host
                 # kiln#430: Kiln's preview's own 3D scene (instance +0x20), its flags and the auto-size bit, and the two
                 # fields the waiting line prints (the scene's size, the instance's scene resource handle)
                 "instance.scene": 0x20, "instance.resource": 0x38, "scene.flags": 0xC, "scene.auto_size": 0x100,
-                "scene.size": 0x1C}
+                "scene.size": 0x1C,
+                # ... and its view's picture index, the sign that a Render drew
+                "scene.view": 0xA0, "view.picture": 0x850}
 LEAF_SCOPES = {"preview/ImageFormatOf", "preview/ImageSize"}
 
 # ---- step 3 (kiln#167): engine image reference -> VkImage, the overlay's sampling bridge. ----
@@ -507,7 +513,7 @@ DELTA_27054636 = {
     "captured": {"SelectionTarget": 0x388BA0, "DegreesToRadians": 0x14054D8, "UiContext": 0x287A4C8,
                  "AnimationGuidText": 0x1DC73A0, "HashGuidText": 0x1DC73C8, "Gender0Guid": 0x1DC6340,
                  "Gender1Guid": 0x1DC6330, "FactorySize": 0x1DA3F88, "ImagePending": 0x1057980, "ImageSize": 0x10570C0,
-                 "InnerRender": 0xF7EB0, "ImageFormatOf": 0x1056F60, "TextureCreate": 0x1009280,
+                 "InnerRender": 0xF7EB0, "SceneRender": 0x12DD90, "ImageFormatOf": 0x1056F60, "TextureCreate": 0x1009280,
                  "BackendCreateTexture": 0x1008CF0, "VkFormatOf": 0x101D3A0, "VulkanBackendVtable": 0x1E02C50},
     "static_only": {"TextureOf": 0x1056D40, "VulkanBackendCreate": 0x100A0F0, "DeviceFunctions": 0x101FCD0,
                     "CreateTextureThunk": 0x10086B0, "TextureDestroy": 0x1011170},
@@ -584,7 +590,7 @@ DELTA_27054636 = {
         "ClientTeardown": {0x4F7: (0x4F7, 0x2448E0), 0x50F: (0x50F, 0x253370)},
         "RecordFrame": {0x47D: (0x47D, 0x1057980), 0x499: (0x499, 0x10570C0)}, "InnerRender": {0x13D: (0x13F, 0x1056F60)},
     },
-    "constants_2c": {"app.options": 0x34A68, "app.client_host": 0x358E0, "client.started": 0x480AF0,
+    "constants_2c": {"scene.view": 0xA8, "app.options": 0x34A68, "app.client_host": 0x358E0, "client.started": 0x480AF0,
                      "client.preview": 0x46A110, "client.time": 0x480AD8, "client.time_prev": 0x480AE0,
                      "client.color_helper": 0x46A108},
     "instructions_3": {
@@ -687,6 +693,7 @@ DELTA_27063612 = {
         "ImagePending": 0x1058460,
         "ImageSize": 0x1057BA0,
         "InnerRender": 0xF7EB0,
+        "SceneRender": 0x12DD90,
         "ImageFormatOf": 0x1057A40,
         "TextureCreate": 0x1009D60,
         "BackendCreateTexture": 0x10097D0,
@@ -845,6 +852,7 @@ DELTA_27063612 = {
         "VulkanBackendCreate": {0x5C: (0x5C, 0xFE6CD0), 0x75: (0x75, 0xFF41D0)},
     },
     "constants_2c": {
+        "scene.view": 0xA8,
         "app.options": 0x34A68,
         "app.client_host": 0x358E0,
         "client.started": 0x480AF0,
@@ -962,6 +970,7 @@ DELTA_27093864 = {
         "ImagePending": 0x1058CF0,
         "ImageSize": 0x1058430,
         "InnerRender": 0xF7DA0,
+        "SceneRender": 0x12DCF0,
         "ImageFormatOf": 0x10582D0,
         "TextureCreate": 0x100A5F0,
         "BackendCreateTexture": 0x100A060,
@@ -1120,6 +1129,7 @@ DELTA_27093864 = {
         "VulkanBackendCreate": {0x5C: (0x5C, 0xFE7560), 0x75: (0x75, 0xFF4A60)},
     },
     "constants_2c": {
+        "scene.view": 0xA8,
         "app.options": 0x34A68,
         "app.client_host": 0x358E0,
         "client.started": 0x480AF0,
@@ -1235,6 +1245,7 @@ DELTA_27234833 = {
         "ImagePending": 0x1059210,
         "ImageSize": 0x1058950,
         "InnerRender": 0xF7DF0,
+        "SceneRender": 0x12DD40,
         "ImageFormatOf": 0x10587F0,
         "TextureCreate": 0x100AB10,
         "BackendCreateTexture": 0x100A580,
@@ -1393,6 +1404,7 @@ DELTA_27234833 = {
         "VulkanBackendCreate": {0x5C: (0x5C, 0xFE7890), 0x75: (0x75, 0xFF4D90)},
     },
     "constants_2c": {
+        "scene.view": 0xA8,
         "app.options": 0x34A68,
         "app.client_host": 0x358E0,
         "client.started": 0x480AF0,
@@ -2169,6 +2181,35 @@ def cases(client, server):
             scene = [off for off, ins in render.items() if off < 0x73C and
                      (ins.mnemonic, ins.op_str) == ("mov", "rdx, qword ptr [rsi + 0x20]")]
             self.assertEqual(len(scene), 1)
+
+        def test_2c_the_views_picture_index_says_that_a_render_drew(self):
+            # kiln#430. The game never reads its preview's status byte and shows the picture from the first frame. Ten of
+            # the eleven bits behind the byte say that nothing is left to load, for the whole renderer; only bit 0 says
+            # "drawn". SceneRender flips the view's index once, after its last early exit, and sets bit 0 once, later.
+            view, index = self.constants["preview/scene.view"]["value"], self.constants["preview/view.picture"]["value"]
+            inner, code = self.decode("InnerRender"), self.decode("SceneRender")
+            base = self.client.base + self.F["captured"]["SceneRender"]
+            loads = [off for off, ins in inner.items() if off < 0x475 and ins.op_str == f"r8, qword ptr [rbx + {view:#x}]"]
+            self.assertEqual(len(loads), 1)
+            call = min(off for off, ins in inner.items() if off > loads[0] and ins.mnemonic == "call")
+            self.assertEqual(inner[call].operands[0].imm, base)
+            after = inner[call + inner[call].size]
+            self.assertEqual((after.mnemonic, after.op_str[:9], after.operands[1].imm), ("test", "byte ptr ", 1))
+            flips = [off for off, ins in code.items() if (ins.mnemonic, ins.op_str) == ("mov", "dword ptr [r13], eax")]
+            self.assertEqual(len(flips), 1)
+            lea = max(off for off, ins in code.items() if off < flips[0] and ins.mnemonic == "lea" and "r13, " in ins.op_str)
+            self.assertEqual(code[lea].op_str, f"r13, [rdi + {index:#x}]")
+            # both far targets (the plain return, the return that also drops its two command scopes) are only reached before
+            far = {}
+            for off, ins in code.items():
+                if ins.mnemonic.startswith("j") and ins.operands[0].type == X86_OP_IMM and ins.operands[0].imm - base > 0x10000:
+                    far.setdefault(ins.operands[0].imm - base, []).append(off)
+            self.assertEqual(sorted(len(v) for v in far.values()), [2, 13])
+            self.assertLess(max(max(v) for v in far.values()), flips[0])
+            body = self.client.img[base - self.client.base:base - self.client.base + max(far)]
+            drawn = [m.start() for m in re.finditer(rb"\x41\x83\x0c\x24\x01", body)]  # or dword ptr [r12], 1
+            self.assertEqual(len(drawn), 1)
+            self.assertGreater(drawn[0], flips[0])
 
         def test_2c_unused_rectangle_and_render_option_reads(self):
             update = self.decode("Update")
