@@ -331,7 +331,7 @@ refused most of the second table.
 | Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
 | Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference |
 | `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
-| Bone chain length | up to 32.7675 m (`extentMaxAllowedDist` = 2× length) | `extentMaxAllowedDist` is u16 millimetres and stops at 65.535 m, clamping particles radially there; rest shape spans up to 65.535 m (u16 mm) |
+| Bone chain length | up to 32.7675 m | the game keeps twice the length in millimetres, in 16 bits: it holds the joints of a longer chain within 65.535 m of the joint it hangs from. A chain that spans more than 65.535 m at rest is an error |
 | Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |
 | Cloth and chain tuning numbers | the known-to-work ranges in [Physics](#physics) | written as asked; extreme values may freeze, collapse or destabilize the solver |
 

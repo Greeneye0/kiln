@@ -73,8 +73,8 @@ mods/MySounds/
   effects −23 (`docs/re/audio.md` 1.3).
   - `"normalize": -28` sets a sound's active RMS (50 ms blocks above −50 dBFS), capped so the peak stays at or below
     −1 dBFS.
-  - `"gain": -6` is a fixed change in dB. Values outside −96..48 dB warn and cook as asked (up to IEEE-754 double
-    headroom, −6000..3000 dB).
+  - `"gain": -6` is a fixed change in dB. −96 to 48 dB is known to work. Outside it the cook warns and does as asked: what
+    gets too loud is cut off, what gets too quiet is lost. Beyond −6000 or 3000 dB it cannot calculate and stops.
   - The cook dithers (TPDF) whenever it changes the samples. Untouched 16-bit 48 kHz WAV/FLAC passes through
     exactly.
 - **Loops:** the game loops whole sounds. Cut the source so it loops cleanly: whole cycles, matching ends.
