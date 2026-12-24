@@ -8,7 +8,8 @@ of detail. A mod changes ground in two different ways, and only the first is for
 | **Overlay** (`Terrain.Apply`) | a bounded patch of ground (an ore vein, a mound, a tunnel, a small dungeon shell) written once per world as ordinary building edits | mod authors | on (`terrain.overlays`) |
 | **Baked tiles** (`kfc.py terrain`) | read, check and re-write the game's own tile files; a lab qualification pack for one dedicated lab server | Kiln's developers and researchers | tools only (`terrain.baked` is **off**: no mod can replace the shipped tiles) |
 
-The overlay contract is [services/terrain.md](../services/terrain.md); the engine facts about the tiles are
+The overlay contract and biome reads (`Biomes.At`, capability `terrain.biome_map`) are in
+[services/terrain.md](../services/terrain.md); the engine facts about the tiles are
 [docs/re/build.md](../../re/build.md) section 9.
 
 ## Make it: a mound of ground in a world
