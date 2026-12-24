@@ -773,4 +773,48 @@ public sealed unsafe class ItemSettingTests : IDisposable
             other.Retire();
         }
     }
+
+    [Fact]
+    public void Narrow_rows_drop_the_redundant_column_so_item_names_stay_readable()
+    {
+        Assert.True(_file.TrySet("skip", $"[\"{Potion}\", \"NoSuchItem\"]", out var err), err);
+        Assert.True(_page.Open("owner:" + Mod, _ctx));
+        Frame();
+        Press("2 items###" + Field("skip").Key);
+
+        // Simulate a narrow panel at the largest menu size (150%): Chosen drops the redundant Chosen badge (keeping Remove),
+        // unknown items keep the "Not in this game" badge (dropping Remove), and All items keeps the Chosen badge (dropping Remove).
+        var prevCursor = FakeUiTable.CustomCursor;
+        try
+        {
+            FakeUiTable.CustomCursor = c =>
+            {
+                (c.WindowX, c.WindowY, c.WindowWidth, c.WindowHeight) = (356, 154, 520, 760);
+                return c;
+            };
+            _ctx.Scale = 1.5f;
+            Frame();
+            var known = Rows.Single(r => r.Title == "Superior Mana Potion");
+            Assert.Equal("Remove", known.Trailing);
+            Assert.True(string.IsNullOrEmpty(known.Badge));
+            var unknown = Rows.Single(r => r.Title == "NoSuchItem");
+            Assert.True(string.IsNullOrEmpty(unknown.Trailing));
+            Assert.Equal("Not in this game", unknown.Badge);
+
+            _view = 1;  // All items
+            Frame();
+            Frame();
+            var inAll = Rows.Single(r => r.Title == "Superior Mana Potion");
+            Assert.True(string.IsNullOrEmpty(inAll.Trailing));
+            Assert.Equal("Chosen", inAll.Badge);
+            var unchosen = Rows.Single(r => r.Title == "Wood Logs");
+            Assert.Equal("Add", unchosen.Trailing);
+            Assert.True(string.IsNullOrEmpty(unchosen.Badge));
+        }
+        finally
+        {
+            FakeUiTable.CustomCursor = prevCursor;
+            _ctx.Scale = 1f;
+        }
+    }
 }
