@@ -131,6 +131,7 @@ internal sealed partial class PageSettings
             SettingsDraw.Paragraph(ui, t, KilnText.T(words), GameTextStyle.UiBody, UiToken.Sub, x0 + 8 * s, listY + 20 * s, x1 - x0 - 16 * s, s);
         }
         SettingItemRow? pressed = null;
+        string? given = null;  // the value this frame gave the setting
         // a row that says which of several items of one name it is has a second line: the taller row while the list has any
         var rowUnits = _itemRows.HasNotes ? Math.Max(ModRow * g, t.Metric(UiMetric.LibraryRow)) : ModRow * g;
         SettingsDraw.MoveTo(ui, x0, listY);
@@ -189,9 +190,15 @@ internal sealed partial class PageSettings
             else if (row.Id is { } add) Give(SettingItemLists.With(spec, value, add));
         }
         if (close) CloseItems(owner.Id);
+        else if (given is not null && _itemRows.ShowsChosen(spec))
+        {
+            // what was removed is gone from the list, and the focus with it: the row now in its place takes it, or Done
+            if (SettingItemLists.Parse(spec, given).Count == 0) _itemsEntered = true;
+            else _itemList.Reveal();
+        }
 
         void At(int i) => SettingsDraw.MoveTo(ui, slots[i].X, barY + (BarButtonTop + slots[i].Row * BarRow) * s);
-        void Give(string v) => _editor.Change(_target, owner.Id, f, v, false, ctx.NowMs);
+        void Give(string v) => _editor.Change(_target, owner.Id, f, given = v, false, ctx.NowMs);
     }
 
     // a caption, or an item: its icon, its name, whether it is chosen and what a press does; true when it was pressed
@@ -232,7 +239,7 @@ internal sealed partial class PageSettings
         }
         ui.PlaceNextWidget(x1 - button, y0, x1, y1);
         var words = SettingsDraw.Fit(ui, SettingItemLists.ButtonWords(spec, shown), GameTextStyle.UiButton, button - 2 * BarButtonPad * s);
-        if (ui.ActionButton(words + "##" + f.Key, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true })) OpenItems(f, shown);
+        if (ui.ActionButton(words + "###" + f.Key, UiButtonKind.Secondary, new UiWidgetOptions { Compact = true })) OpenItems(f, shown);
     }
 
     /// <summary>An item setting's button's width in pixels, for its words, at most <paramref name="max"/>.</summary>

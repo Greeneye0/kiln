@@ -55,10 +55,10 @@ internal static unsafe class NavigationCheck
             if (!ok) throw new InvalidOperationException(what);
         }
         bool CanOpenTools() => KilnShell.Shows(ShellSection.Mods) && Focused(rail);
-        void Press(PadButtons button, string? expect = null)
+        void Press(PadButtons button, string? expect = null, bool activate = false)
         {
-            // Only the Tools rail item may receive Enter/A. Never activate a mod or a Tools action.
-            if (button == PadButtons.A) Require(CanOpenTools(), "refusing activation outside the Tools rail item");
+            // Only the Tools rail item may receive Enter/A (and what a check says it activates). Never activate a mod or a Tools action.
+            if (button == PadButtons.A && !activate) Require(CanOpenTools(), "refusing activation outside the Tools rail item");
             var k = key((uint)button, pad ? 1 : 0);
             Require(k != 0, "unexpected navigation key");
             Plates.Key(k, 1);
@@ -138,7 +138,48 @@ internal static unsafe class NavigationCheck
             Press(PadButtons.Up, tabs);
         }
         ServerWindows(r, Focused, b => Press(b), Require, input);
+        ItemSettings(r, Focused, b => Press(b, activate: true), Require, input);
     }
+
+    // A setting that holds items: its page opened, items removed until none is left and the page left again, the focus never lost.
+    private static void ItemSettings(PlateRun r, Func<string, bool> focused, Action<PadButtons> press, Action<bool, string> require, string input)
+    {
+        const string setting = "loot-rules/neverPickUp", button = "###" + setting;
+        static string Row(string name) => "##kiln.settings.item." + (SettingItems.Find(name) is { } id ? id.Value.ToString() : name);
+        string amber = Row("Material_T2_Amber"), resin = Row("Material_T1_Resin"), core = Row("Material_T1_Fog_Core01_ShroudCore"),
+            spark = Row("Material_T1_Flame_Essence_Spark"), other = Row("OtherMod_Lantern");
+        PlatesSettings.ItemsScene(r);
+        var page = (PageSettings)KilnShell.Provided(ShellSection.Settings)!;
+        UiNative.ClaimBackOverride = &ClaimBack;
+        void Step(PadButtons key, string expect, string what)
+        {
+            press(key);
+            require(focused(expect), $"{what}: {expect} is not focused");
+        }
+
+        press(PadButtons.Down);  // the first press can just reveal the navigation cursor
+        for (var i = 0; i < 6 && !focused(button); i++) press(PadButtons.Up);
+        Step(PadButtons.A, amber, "the page opened");
+        require(page.ItemsOf == setting, "the item page did not open");
+        Step(PadButtons.Down, resin, "down");
+        Step(PadButtons.A, core, "an item removed");
+        Step(PadButtons.Down, spark, "down");
+        Step(PadButtons.Down, other, "down");
+        Step(PadButtons.A, spark, "the last one removed");
+        Step(PadButtons.A, core, "the last one removed again");
+        Step(PadButtons.B, button, "back");
+        require(page.ItemsOf is null && KilnShell.Shows(ShellSection.Settings), "Back left more than the item page");
+        Step(PadButtons.A, amber, "the page opened again");
+        Step(PadButtons.A, core, "the first one removed");
+        press(PadButtons.A);                                        // none is left: Done has the focus
+        Step(PadButtons.A, button, "Done");
+        UiNative.ClaimBackOverride = null;
+        Console.WriteLine($"item settings ({input}): opened, five items removed, Back and Done passed");
+    }
+
+    // The shim has no claim_back: as in the game, Back (Esc and B) is the shell's.
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int ClaimBack() => 0;
 
     // The Server page's offered windows (kiln#409): a list longer than its room, walked from the switches to the Open button and
     // back in the real Dear ImGui, then the wheel and a click.

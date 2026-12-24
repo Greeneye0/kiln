@@ -382,8 +382,8 @@ public sealed unsafe class ItemSettingTests : IDisposable
         Assert.True(_page.Open("owner:" + Mod, _ctx));
         Frame();
         var skip = Field("skip").Key;
-        Assert.Contains("1 item##" + skip, Buttons);
-        Press("1 item##" + skip);
+        Assert.Contains("1 item###" + skip, Buttons);
+        Press("1 item###" + skip);
         Assert.Equal(skip, _page.ItemsOf);
         Assert.Equal(skip, _page.Inspected);  // still explained beside it
         var chosen = Assert.Single(Rows);
@@ -411,7 +411,7 @@ public sealed unsafe class ItemSettingTests : IDisposable
         Frame();
         Assert.Null(_page.ItemsOf);
         Assert.Equal("owner:" + Mod, _nav.Route);
-        Assert.Contains("2 items##" + skip, Focused);  // on the setting's button again
+        Assert.Contains("2 items###" + skip, Focused);  // on the setting's button again
         Assert.False(_page.Back(_ctx));  // then the form
     }
 
@@ -440,7 +440,7 @@ public sealed unsafe class ItemSettingTests : IDisposable
         Assert.True(_page.Open("owner:" + Mod, _ctx));
         Frame();
         var bait = Field("bait").Key;
-        Press("No item##" + bait);
+        Press("No item###" + bait);
         Assert.Equal(bait, _page.ItemsOf);
         Assert.Equal(2, Rows.Count);  // materials only
         Assert.Contains("-No item", Buttons);
