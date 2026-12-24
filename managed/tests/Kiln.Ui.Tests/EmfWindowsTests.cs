@@ -375,6 +375,64 @@ public sealed class EmfWindowsTests : IDisposable
     }
 
     [Fact]
+    public void Right_on_a_row_goes_to_a_control_of_the_card_that_can_be_pressed()
+    {
+        Assert.True(EmfWindowView.TakesFocus(Row(EmfWindowRow.Button, "k")));
+        Assert.True(EmfWindowView.TakesFocus(Row(EmfWindowRow.Row, "k")));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Button, "k", "", EmfWindowRow.DisabledFlag)));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Text_, "k", "", EmfWindowRow.InputFlag)));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Image, "k")));
+
+        EmfWindowModel Window(EmfWindowRow[] detail, EmfWindowRow[] actions) =>
+            new(1, "bm.stable", "Beasts", "", [], detail, actions, 0);
+        var text = Row(EmfWindowRow.Text_, "", "Loyalty 3");
+        var button = Row(EmfWindowRow.Button, "k");
+        Assert.True(EmfWindowView.HasCardStop(Window([text, button], [])));
+        Assert.True(EmfWindowView.HasCardStop(Window([text], [button])));
+        Assert.False(EmfWindowView.HasCardStop(Window([text], [])));
+        Assert.False(EmfWindowView.HasCardStop(Window([], [button])));
+    }
+
+    [Fact]
+    public void Down_from_the_last_row_goes_to_the_first_foot_button_that_can_be_pressed_and_up_to_the_last_row()
+    {
+        var row = Row(EmfWindowRow.Row, "r");
+        var off = Row(EmfWindowRow.Button, "a", "", EmfWindowRow.DisabledFlag);
+        var on = Row(EmfWindowRow.Button, "b");
+        Assert.Equal(1, EmfWindowView.LastStop([row, row]));
+        Assert.Equal(0, EmfWindowView.LastStop([row, Row(EmfWindowRow.Separator), Row(EmfWindowRow.Heading)]));
+        Assert.Equal(-1, EmfWindowView.LastStop([Row(EmfWindowRow.Heading)]));
+        Assert.Equal(-1, EmfWindowView.LastStop([]));
+        // the way back skips a line of text and a disabled row, which a focus set from code can not reach
+        var text = Row(EmfWindowRow.Text_, "", "Total: 2");
+        Assert.Equal(2, EmfWindowView.LastStop([row, row, text]));
+        Assert.Equal(1, EmfWindowView.LastPress([row, row, text]));
+        Assert.Equal(0, EmfWindowView.LastPress([row, Row(EmfWindowRow.Row, "off", "", EmfWindowRow.DisabledFlag), text]));
+        Assert.Equal(-1, EmfWindowView.LastPress([text]));
+        Assert.Equal(-1, EmfWindowView.LastPress([]));
+        Assert.Equal(1, EmfWindowView.FirstStop([off, on, on]));
+        Assert.Equal(-1, EmfWindowView.FirstStop([off]));
+        Assert.Equal(-1, EmfWindowView.FirstStop([]));
+    }
+
+    [Fact]
+    public void Left_out_of_the_card_goes_to_the_row_the_focus_was_on_or_the_first()
+    {
+        var row = Row(EmfWindowRow.Row, "r");
+        var head = Row(EmfWindowRow.Heading);
+        Assert.Equal(2, EmfWindowView.RowFor([head, row, row], 2));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row, row], 0));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row, row], -1));
+        Assert.Equal(1, EmfWindowView.RowFor([head, row], 5));  // the list got shorter
+        var text = Row(EmfWindowRow.Text_, "", "A line");
+        Assert.Equal(2, EmfWindowView.RowFor([row, text, row], 1));  // the focus was on a line of text: the next row
+        Assert.Equal(0, EmfWindowView.RowFor([row, row with { Flags = EmfWindowRow.DisabledFlag }, text], 2));  // else the one before
+        Assert.Equal(-1, EmfWindowView.RowFor([text], 0));
+        Assert.Equal(-1, EmfWindowView.RowFor([head], 0));
+        Assert.Equal(-1, EmfWindowView.RowFor([], 0));
+    }
+
+    [Fact]
     public void Only_a_widget_of_the_card_counts_as_its_focus_and_a_box_knows_the_mods_text()
     {
         Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Button, "k")));
