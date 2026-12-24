@@ -496,10 +496,11 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     private const string Mod = "tidy-pockets";
     private const float Left = 200, Top = 120, Height = 800;
 
-    private static float _windowWidth, _charPx, _lineH;
+    private static float _windowWidth, _charPx, _lineH, _titleScale = 1f;
     private static float _placeX0, _placeY0, _placeX1, _placeY1;
     private static bool _inBody;
-    private static readonly List<(float X, float Y, string Text, GameTextStyle Style, bool InBody)> Texts = [];
+    private static readonly Stack<float> TitleScales = new();
+    private static readonly List<(float X, float Y, float Width, string Text, GameTextStyle Style, bool InBody)> Texts = [];
     private static readonly List<(string Key, string Value, float X0, float X1)> ValueRows = [];
     private static readonly List<(string Caption, bool InBody)> Dividers = [];
 
@@ -523,12 +524,49 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
     }
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
-    private static int FailTokens(ThemeNative.Tokens* t) => 1;
+    private static int FakeTokens(ThemeNative.Tokens* t)
+    {
+        *t = default;
+        t->Size = (uint)sizeof(ThemeNative.Tokens);
+        t->Revision = 1;
+        t->TextScale = 1f;
+        var types = (ThemeNative.TypeToken*)t->Type;
+        void Set(GameTextStyle style, float size, float lh, UiToken color) =>
+            types[(int)style - UiGameLook.FirstTypeStyle] = new ThemeNative.TypeToken { Size = size, LineHeight = lh, Color = (byte)color };
+        Set(GameTextStyle.UiScreenTitle, 46, 1.10f, UiToken.Ink);
+        Set(GameTextStyle.UiSubsection, 30, 1.15f, UiToken.Ink);
+        Set(GameTextStyle.UiBody, 24, 1.36f, UiToken.Ink);
+        Set(GameTextStyle.UiControl, 21, 1.26f, UiToken.Ink);
+        Set(GameTextStyle.UiSecondary, 18, 1.26f, UiToken.Sub);
+        Set(GameTextStyle.UiCaption, 16, 1.20f, UiToken.Sub);
+        return 0;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static int PushTokens(ThemeNative.Override* o)
+    {
+        TitleScales.Push(_titleScale);
+        var idx = (int)SettingsInspector.TitleStyle - UiGameLook.FirstTypeStyle;
+        if (o != null && (o->TypeMask & (1u << idx)) != 0)
+        {
+            var sz = ((ThemeNative.TypeToken*)o->Type)[idx].Size;
+            if (sz > 0) _titleScale = sz / 30f;
+        }
+        return 0;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static void PopTokens()
+    {
+        if (TitleScales.Count > 0) _titleScale = TitleScales.Pop();
+    }
 
     [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     private static int ThemeText(uint style, float x, float y, NativeStr text, float size, uint flags, uint layer)
     {
-        Texts.Add((x, y, text.ToString(), (GameTextStyle)style, _inBody));
+        var s = text.ToString();
+        var st = (GameTextStyle)style;
+        Texts.Add((x, y, Measure(s, st), s, st, _inBody));
         return 0;
     }
 
@@ -544,7 +582,9 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
 
     private static float Measure(string text, GameTextStyle style)
     {
-        var factor = style == GameTextStyle.UiCaption ? 0.85f : style == GameTextStyle.UiSecondary ? 0.8f : 1f;
+        var factor = style == GameTextStyle.UiSubsection ? 1.45f * _titleScale
+            : style == GameTextStyle.UiCaption ? 0.85f
+            : style == GameTextStyle.UiSecondary ? 0.8f : 1f;
         return new System.Globalization.StringInfo(text).LengthInTextElements * _charPx * factor;
     }
 
@@ -575,7 +615,9 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         FillZeroSlots((byte*)_widgets, size);
         _theme = (ThemeNative.Table*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)sizeof(ThemeNative.Table));
         _theme->Header = new ServiceHeader { Size = (uint)sizeof(ThemeNative.Table), Version = 1 };
-        _theme->GetTokens = &FailTokens;
+        _theme->GetTokens = &FakeTokens;
+        _theme->PushTokens = &PushTokens;
+        _theme->Pop = &PopTokens;
         _theme->Text = &ThemeText;
         _theme->TextSize = &ThemeTextSize;
         FillZeroSlots((byte*)_theme, sizeof(ThemeNative.Table));
@@ -587,6 +629,8 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         WidgetsNative.ResetForTests();
         KilnText.ResetForTests();
         _ui.Frame.Number = 6000;
+        _titleScale = 1f;
+        TitleScales.Clear();
         Texts.Clear();
         ValueRows.Clear();
         Dividers.Clear();
@@ -671,19 +715,63 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         Assert.NotEmpty(lines);
         foreach (var line in lines)
         {
-            var w = Measure(line.Text, line.Style);
             Assert.True(line.X >= x0 - 0.5f, $"'{line.Text}' starts at {line.X}, left of {x0}");
-            Assert.True(line.X + w <= x1 + 0.5f, $"'{line.Text}' ends at {line.X + w}, right of {x1}");
+            Assert.True(line.X + line.Width <= x1 + 0.5f, $"'{line.Text}' ends at {line.X + line.Width}, right of {x1}");
         }
         for (var i = 0; i < lines.Count; i++)
             for (var j = i + 1; j < lines.Count; j++)
                 if (Math.Abs(lines[i].Y - lines[j].Y) < 10)
                 {
-                    var aEnd = lines[i].X + Measure(lines[i].Text, lines[i].Style);
-                    var bEnd = lines[j].X + Measure(lines[j].Text, lines[j].Style);
+                    var aEnd = lines[i].X + lines[i].Width;
+                    var bEnd = lines[j].X + lines[j].Width;
                     Assert.True(aEnd <= lines[j].X + 0.5f || bEnd <= lines[i].X + 0.5f,
                         $"'{lines[i].Text}' [{lines[i].X}..{aEnd}] overlaps '{lines[j].Text}' [{lines[j].X}..{bEnd}] at y={lines[i].Y}");
                 }
+    }
+
+    [Fact]
+    public void Inspector_title_scales_down_and_stays_inside_column_at_large_scale()
+    {
+        _windowWidth = 290;  // x0 = Left + 35, x1 = Left + 255, column width w = 220 (tight 150% UI + 140% text scale)
+        _charPx = 16;        // "Höchstmenge" at full UiSubsection (1.45x) is 11 * 23.2 = 255px > 220px
+        _lineH = 40;
+        float x0 = Left + 35, x1 = Left + _windowWidth - 35;
+
+        var inspector = new SettingsInspector();
+        var nav = new ShellNav();
+        nav.Open(ShellSection.Settings);
+        var ctx = new ShellPageContext(nav) { Scale = 1, Content = new PageRect(Left, Top, 1280, 720) };
+
+        // Normal long German title: scales down so both compound words appear whole inside [x0, x1]
+        var field = new SettingField
+        {
+            Key = Mod + "/keep.mostOfEach",
+            Label = "Höchstmenge je Gegenstand",
+            Description = "Kurze Erklärung.",
+            Kind = SettingControl.Slider,
+            Value = 1000.0,
+            Default = 1000.0,
+            Min = 0,
+            Max = 5000,
+            Step = 50,
+        };
+        var owner = new SettingsOwner(Mod, "Tidy Pockets", SettingsOwnerKind.Mod, [field], ModId: Mod);
+        inspector.Draw(_ui, ctx, UiGameLook.Tokens, owner, field, field.Value, (_, _) => { }, (_, _) => null, _windowWidth, Height);
+        var titleLines = Texts.Where(t => t.Style == SettingsInspector.TitleStyle).ToList();
+        Assert.NotEmpty(titleLines);
+        Assert.Contains(titleLines, l => l.Text.Contains("Höchstmenge", StringComparison.Ordinal));
+        Assert.Contains(titleLines, l => l.Text.Contains("Gegenstand", StringComparison.Ordinal));
+        foreach (var line in titleLines)
+            Assert.True(line.X + line.Width <= x1 + 0.5f, $"title '{line.Text}' ends at {line.X + line.Width}, past {x1}");
+
+        // Extreme unbroken compound word that still exceeds w at minimum size: fitted inside [x0, x1]
+        Texts.Clear();
+        var huge = field with { Label = "Gegenstandshöchstmengenbeschränkung" };
+        inspector.Draw(_ui, ctx, UiGameLook.Tokens, owner, huge, huge.Value, (_, _) => { }, (_, _) => null, _windowWidth, Height);
+        var hugeLines = Texts.Where(t => t.Style == SettingsInspector.TitleStyle).ToList();
+        Assert.NotEmpty(hugeLines);
+        foreach (var line in hugeLines)
+            Assert.True(line.X + line.Width <= x1 + 0.5f, $"huge title '{line.Text}' ends at {line.X + line.Width}, past {x1}");
     }
 
     [Fact]
@@ -725,8 +813,8 @@ public sealed unsafe class SettingsTranslatedLayoutTests : IDisposable
         // Locked choice value fits in the right column without colliding with the setting label
         var label = Texts.Single(t => t.InBody && t.Style == GameTextStyle.UiBody);
         var lockedVal = Texts.Single(t => t.InBody && t.Style == GameTextStyle.UiControl);
-        var labelEnd = label.X + Measure(label.Text, label.Style);
-        var valEnd = lockedVal.X + Measure(lockedVal.Text, lockedVal.Style);
+        var labelEnd = label.X + label.Width;
+        var valEnd = lockedVal.X + lockedVal.Width;
         Assert.True(lockedVal.X >= labelEnd + 10, $"locked value '{lockedVal.Text}' at {lockedVal.X} collides with label '{label.Text}' ending at {labelEnd}");
         Assert.True(valEnd <= x1 + 0.5f, $"locked value '{lockedVal.Text}' ends at {valEnd}, past {x1}");
     }
