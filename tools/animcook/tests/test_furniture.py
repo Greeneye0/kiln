@@ -156,14 +156,20 @@ class Door(Base):
 
     def test_blends(self):
         c = self.cook("door", dict(DOOR, blend=2))
-        for e in c.edges:
-            self.assertAlmostEqual(2.0, e["duration"], places=5)
+        self.assert_blends(c, 2.0)
         self.assertTrue(any("blend" in w and "longer than" in w for w in c.side["warnings"]), c.side["warnings"])
+        # the default is held in a short clip as well, and nobody asked for it: no warning
+        self.assertFalse(any("blend" in w for w in self.cook("door", DOOR, where=self.root / "default").side["warnings"]))
+
+    def assert_blends(self, c, blend):
+        """The ways a state starts take the blend; the way out of a clip that plays once takes at most the clip."""
+        for e in c.edges:
+            clip = c.clip(c.states[e["fromState"]["value"]])
+            self.assertAlmostEqual(min(blend, clip["animationDuration"]) if e["autoTransition"] else blend, e["duration"], places=4)
 
     def test_long_blend_warns_instead_of_refusing(self):
         c = self.cook("door", dict(DOOR, blend=120), where=self.root / "long")
-        for e in c.edges:
-            self.assertAlmostEqual(120.0, e["duration"], places=5)
+        self.assert_blends(c, 120.0)
         self.assertTrue(any("blend" in w and "60" in w for w in c.side["warnings"]), c.side["warnings"])
         for bad_blend in (-1, True, float("nan"), float("inf")):
             with self.subTest(blend=bad_blend):

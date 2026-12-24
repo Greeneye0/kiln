@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,6 +56,7 @@ struct Fake final : Engine {
     uint32_t room = ~0u, used = 0;  // colour images one frame's upload heap holds
     int logs = 0;
     std::vector<std::pair<int, std::string>> log_lines;
+    bool no_memory = false;  // decode finds none
 
     void frame(uint64_t lag = 1) {  // the render thread's clock moves on
         std::lock_guard lk(mu);
@@ -72,6 +74,7 @@ struct Fake final : Engine {
     bool decode(const void* png, size_t size, std::vector<uint8_t>* rgba, uint32_t* w, uint32_t* h) override {
         const auto* b = static_cast<const uint8_t*>(png);
         if (size < 8 || b[0] != 'F') return false;
+        if (no_memory) throw std::bad_alloc();
         uint16_t side[2];
         std::memcpy(side, b + 1, 4);
         *w = side[0];
@@ -619,6 +622,29 @@ void oversized_png_warns_above_4096_and_refuses_above_16384() {
     CHECK(r.core.image_create(1, too_big.data(), too_big.size(), &bad) == KILN_ERR_INVALID_ARGUMENT && bad == 0);
 }
 
+// A small file can ask for more memory than there is: an answer at the call, a line and no picture on the render thread.
+void a_picture_there_is_no_memory_for() {
+    Rig r;
+    uint32_t slot = 0, row = 0;
+    r.core.set(1, {layer(r.image(1, png(32, 32, 7)))});
+    CHECK(r.settle(1, &slot, &row));
+    r.game.no_memory = true;
+    const auto bytes = png(16, 16, 3);
+    uint64_t id = 0;
+    CHECK(r.core.image_create(1, bytes.data(), bytes.size(), &id) == KILN_ERR_INTERNAL && !id);
+    r.owner = kOwner + 1;  // a new renderer: the picture is unpacked again, in pump
+    r.game.slots.clear();
+    for (auto& [n, image] : r.game.images) image.shown = 0, image.unbound_at = 0;
+    r.step(8);
+    size_t said = 0;
+    for (const auto& [lvl, msg] : r.game.log_lines) said += lvl == KILN_LOG_WARN && msg.find("memory") != std::string::npos;
+    CHECK(said == 1 && r.core.available());
+    r.game.no_memory = false;
+    CHECK(r.core.image_create(1, bytes.data(), bytes.size(), &id) == KILN_OK && id);
+    r.core.set(2, {layer(id)});
+    CHECK(r.settle(2, &slot, &row));
+}
+
 }  // namespace
 
 int main() {
@@ -634,6 +660,7 @@ int main() {
     rows_reused_late();
     renderer_change_and_fault();
     oversized_png_warns_above_4096_and_refuses_above_16384();
+    a_picture_there_is_no_memory_for();
     random_run();
     threads();
     std::printf("overlay_store_test: %d checks passed\n", g_checks.load());

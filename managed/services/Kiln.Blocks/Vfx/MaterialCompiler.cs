@@ -157,7 +157,7 @@ internal static partial class Compiler
         }
         if (m.Kind == MaterialKind.Transparent)
         {
-            CheckSurface(m, Fail, Colour);
+            CheckSurface(ctx, m, Fail, Colour);
             return;
         }
         Png("albedo", m.Albedo);
@@ -198,8 +198,13 @@ internal static partial class Compiler
     /// <summary>The most numbers a transparent material's surface hook reads (the builder's kSurfaceMaxConstants).</summary>
     internal const int SurfaceMaxConstants = 16;
 
+    private static void WarnConstant(BlockContext ctx, int at, float value) =>
+        SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{ctx.Block}",
+            () => $"blocks: {ctx.Mod.Id}: {ctx.Block}: shaderConstants[{at}] = {value:G} is outside the tested -1e30..1e30; used as it is",
+            scope: ctx.Mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+
     // A transparent surface: what it takes is tint, shader and shaderConstants, as the builder's kSurfaceFields. A field of the game's shaders on one is an error, never ignored.
-    private static void CheckSurface(MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
+    private static void CheckSurface(BlockContext ctx, MaterialBlock m, Action<string, string> fail, Action<string, string?> colour)
     {
         const string Other = "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)";
         foreach (var (field, set) in new (string, bool)[]
@@ -225,9 +230,7 @@ internal static partial class Compiler
             for (var i = 0; i < k.Count; i++)
                 if (!float.IsFinite(k[i])) fail($"shaderConstants[{i}]", $"{k[i]} is not a finite float32 number");
                 else if (MathF.Abs(k[i]) > 1e30f)
-                    SoftLimits.WarnOnce($"Blocks.Materials.ShaderConstants.{m.Shader}",
-                        () => $"blocks: material shaderConstants[{i}] = {k[i]:G} exceeds the tested -1e30..1e30 range; passing finite float32 value through",
-                        sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
+                    WarnConstant(ctx, i, k[i]);
         }
     }
 }

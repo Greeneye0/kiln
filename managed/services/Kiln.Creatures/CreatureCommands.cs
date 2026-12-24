@@ -498,6 +498,7 @@ public static class CreatureAdminCommands
             var seconds = c.TryGet<double>("seconds", out var s) ? s : 60;
             if (!double.IsFinite(seconds) || seconds <= 0)
                 throw new CommandException("seconds must be finite and greater than zero");
+            if (seconds >= TimeSpan.MaxValue.TotalSeconds) throw new CommandException("that is longer than a timer can hold");
             var outer = ModContext.CurrentMod;
             ModContext.CurrentMod = null;  // the command's own, not the mod that registered /creature
             try { _autoRepair = Animals.AutoRepair(TimeSpan.FromSeconds(seconds)); }

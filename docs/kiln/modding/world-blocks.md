@@ -347,7 +347,7 @@ A chest's graph step is shorter: `"furniture": { "kind": "lid", "closed": "box-s
 | `closed` | the clip of the closed pose |
 | `lid`, or `front` and `back` | a way it opens: `open` and `close` play once, `opened` is held while it is open. A door with `Opens` set to one side needs only that way |
 | `leaf` | doors: the joint the solid part follows |
-| `blend` | seconds one clip fades into the next (default 0.3; tested up to 60 s and within clip length, larger warns) |
+| `blend` | seconds one clip fades into the next (default 0.3; above 60 s Kiln warns). The way out of an `open` or `close` clip takes at most that clip's length |
 
 `tools/animcook/samples/make_furniture.py` in Kiln's repository writes a chest, a door and a double door with a recipe for all three: `python3 make_furniture.py mod <folder>`.
 

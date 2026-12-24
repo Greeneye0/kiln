@@ -75,9 +75,7 @@ public static unsafe partial class CreatureControl
         Services.RequireTickThread("CreatureControl.DriveGround");
         if (ModContext.LateCall("CreatureControl.DriveGround", mod)) return GroundDriveResult.NoAuthority;  // the unloading instance's own call
         if (MathF.Abs(command.Pivot) > 16f)
-            SoftLimits.WarnOnce("CreatureControl.DriveGround.Pivot",
-                () => $"CreatureControl.DriveGround: pivot {command.Pivot:G} m is outside the tested -16..16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
-                mod);
+            WarnFarPivot(command.Pivot, mod);
 
         var table = CreatureControlNative.T;
         if (table == null || table->Header.Size < (uint)sizeof(CreatureControlNative.GroundTable))

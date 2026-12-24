@@ -300,9 +300,7 @@ public static unsafe partial class CreatureControl
         Services.RequireTickThread("CreatureControl.DriveFlightVelocity");
         if (ModContext.LateCall("CreatureControl.DriveFlightVelocity", mod)) return FlightResult.NoAuthority;
         if (velocity.Pivot is { } far && !NearFeet(far))
-            SoftLimits.WarnOnce("CreatureControl.DriveFlightVelocity.Pivot",
-                () => $"CreatureControl.DriveFlightVelocity: pivot ({far.X:G}, {far.Y:G}, {far.Z:G}) m is outside the tested ±16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
-                mod);
+            WarnFarPivot(far, mod);
         var table = PlayerFlight(Entry.DriveVelocity);
         if (table == null || table->DriveVelocity == null) return FlightResult.Unavailable;
         var request = new CreatureControlNative.FlightVelocityCommand
@@ -510,6 +508,17 @@ public static unsafe partial class CreatureControl
             throw new ArgumentOutOfRangeException(name,
                 "a flight body's ends must be finite and its radius finite and above zero");
     }
+
+    // Methods of their own: a lambda in the drive calls would cost an allocation in every one of them, warning or not.
+    private static void WarnFarPivot(Vector3 at, ModContext? mod) =>
+        SoftLimits.WarnOnce("CreatureControl.DriveFlightVelocity.Pivot",
+            () => $"CreatureControl.DriveFlightVelocity: pivot ({at.X:G}, {at.Y:G}, {at.Z:G}) m is outside the tested ±16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+            mod);
+
+    private static void WarnFarPivot(float metres, ModContext? mod) =>
+        SoftLimits.WarnOnce("CreatureControl.DriveGround.Pivot",
+            () => $"CreatureControl.DriveGround: pivot {metres:G} m is outside the tested -16..16 m range; a far pivot can sweep the body rapidly across the world or into geometry",
+            mod);
 
     private static void WarnBody(FlightBody b, ModContext? mod)
     {

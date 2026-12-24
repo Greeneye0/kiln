@@ -1178,7 +1178,8 @@ public sealed class RideSeatUnloadTests : FakeTableTest
         Assert.Equal(RideStatus.Refused, far.Status);
         Assert.NotEqual(RideReason.InvalidSeat, far.Reason);
         _ = RideSeats.Board(new RideSeat(body, offset, 128f, true), new EntityId(1));
-        Assert.Single(Backend.Lines, l => l.Contains("Warn:", StringComparison.Ordinal) && l.Contains("BoardingRange", StringComparison.Ordinal));
+        // the line names the mod
+        Assert.Single(Backend.Lines, l => l.Contains("Warn:", StringComparison.Ordinal) && l.Contains("writer: RideSeats.Board: BoardingRange", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -164,7 +164,7 @@ The result of defining a transparent material from code carries `shader`. `linke
 
 None of it has been seen in a game client yet, so `vfx.surface_transparent` has not been available in a real game.
 
-**Limit:** the game keeps 128 grid records alive at once, shared with the building grid it draws while you build. Overflowing the Grid pool puts excess materials in state 4 so their models do not draw (nothing aborts), so Kiln warns and still admits the mod ([limits](limits.md#known-to-work-and-above-it)). How many the building grid takes while a world runs is not measured, so the room the builder reports is an upper bound. A game update that changes the grid record or the model records it is drawn from turns transparent materials off alone, with a line naming the type; Pbr materials and VFX stay on.
+**Limit:** the game keeps 128 grid records alive at once, shared with the building grid it draws while you build. Once they are taken, models that need another one do not draw, the game's own included; the game does not stop, so Kiln warns and still loads the mod ([limits](limits.md#known-to-work-and-above-it)). How many the building grid takes while a world runs is not measured, so the room the builder reports is an upper bound. A game update that changes the grid record or the model records it is drawn from turns transparent materials off alone, with a line naming the type; Pbr materials and VFX stay on.
 
 ## On a particle
 A sprite draws with the game's transparent shaders, not a surface's, so a particle takes what fits: `"material": "frost_steel"` gives it the albedo as its texture, the tint in its colour, and `lit`. What the particle says itself wins. It names a material of its own mod.
@@ -208,7 +208,7 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 ## Limits
 | What | Room | Over it |
 |---|---|---|
-| Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | Warns and admits; models past 4,096 stay unloaded and do not draw (not fatal) |
+| Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, the game's own included |
 | Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
 
 For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.

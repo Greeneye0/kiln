@@ -420,11 +420,13 @@ internal static class VisualsOverlayRuntime
 
     private static void WarnLongFade(ModContext mod, float fadeTime, string api)
     {
-        if (fadeTime > OverlayLayer.TestedMaxFadeSeconds)
-            SoftLimits.WarnOnce("Visuals.Overlay.FadeTime",
-                () => $"{api}: fadeTime {fadeTime:G} s exceeds the tested {OverlayLayer.TestedMaxFadeSeconds:0} s (wire holds up to {OverlayLayer.MaxFadeSeconds:0} s); running as asked",
-                mod, sink: msg => _host.Log(LogLevel.Warn, msg));
+        if (fadeTime > OverlayLayer.TestedMaxFadeSeconds) SayLongFade(mod, fadeTime, api);
     }
+
+    private static void SayLongFade(ModContext mod, float fadeTime, string api) =>
+        SoftLimits.WarnOnce("Visuals.Overlay.FadeTime",
+            () => $"{api}: fadeTime {fadeTime:G} s exceeds the tested {OverlayLayer.TestedMaxFadeSeconds:0} s (wire holds up to {OverlayLayer.MaxFadeSeconds:0} s); running as asked",
+            mod, sink: msg => _host.Log(LogLevel.Warn, msg));
 
     private static void RequireClear(string api, EntityId entity, float fadeTime)
     {

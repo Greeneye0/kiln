@@ -232,10 +232,14 @@ public static class RideSeats
     {
         var p = offset.Position;
         if (MathF.Abs(p.X) > TestedOffsetMetres || MathF.Abs(p.Y) > TestedOffsetMetres || MathF.Abs(p.Z) > TestedOffsetMetres)
-            SoftLimits.WarnOnce($"{api}.Offset",
-                () => $"{api}: offset ({p.X:G}, {p.Y:G}, {p.Z:G}) m exceeds the tested ±1,000,000 m range; far offsets may lose float32 precision or place the rider outside loaded areas",
-                mod, scope, sink);
+            SayFarOffset(p, api, mod, scope, sink);
     }
+
+    // On its own: a lambda in WarnFarOffset would cost an allocation in every Move of a rider, warning or not.
+    private static void SayFarOffset(Vector3 p, string api, ModContext? mod, object? scope, Action<string>? sink) =>
+        SoftLimits.WarnOnce($"{api}.Offset",
+            () => $"{api}: offset ({p.X:G}, {p.Y:G}, {p.Z:G}) m exceeds the tested ±1,000,000 m range; far offsets may lose float32 precision or place the rider outside loaded areas",
+            mod, scope, sink);
 
     /// <summary>Reads a seat session owned by the calling mod. Usable from the mod's <see cref="Mod.OnUnload"/>, after Kiln
     /// ended the mod's rides when its unload began. A late call (code of a mod that already unloaded: its own thread, a timer

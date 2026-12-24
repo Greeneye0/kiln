@@ -85,8 +85,17 @@ public readonly record struct FlightLead
 
     internal void WarnSoftLimits(ModContext? mod)
     {
-        if (IsOff) return;
-        var lead = this;
+        if (IsOff || Tested) return;
+        SayUntested(this, mod);
+    }
+
+    private bool Tested =>
+        Bank <= 90f && Nose <= 90f && Turn <= 90f && MostBank <= 180f && MostClimb <= 90f && MostDive <= 90f &&
+        ViewForFullBank is >= 0.1f and <= 180f && Answer <= TimeSpan.FromSeconds(5) && MathF.Abs(Pivot.X) <= 100f &&
+        MathF.Abs(Pivot.Y) <= 100f && MathF.Abs(Pivot.Z) <= 100f && Ease <= TimeSpan.FromSeconds(10);
+
+    private static void SayUntested(FlightLead lead, ModContext? mod)
+    {
         if (lead.Bank > 90f || lead.Nose > 90f || lead.Turn > 90f)
             SoftLimits.WarnOnce("FlightLead.Angles",
                 () => $"RideSeats.SetFlightLead: Bank={lead.Bank:G}, Nose={lead.Nose:G}, Turn={lead.Turn:G} deg exceeds the tested 0..90 deg range; extreme visual lead angles can desynchronize the drawn mount from the server flight",

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 #define XXH_INLINE_ALL
 #include "../../third_party/xxhash/xxhash.h"
@@ -167,12 +168,16 @@ KilnResult Core::image_create(KilnOwner owner, const void* png, size_t size, uin
         lk.unlock();
         std::vector<uint8_t> rgba;
         uint32_t w = 0, height = 0;
-        if (!e_.decode(png, size, &rgba, &w, &height) || !w || !height || w > kMaxSide || height > kMaxSide ||
-            rgba.size() < size_t{w} * height * 4)
-            return KILN_ERR_INVALID_ARGUMENT;
+        try {  // a small file can ask for a gigabyte
+            if (!e_.decode(png, size, &rgba, &w, &height) || !w || !height || w > kMaxSide || height > kMaxSide ||
+                rgba.size() < size_t{w} * height * 4)
+                return KILN_ERR_INVALID_ARGUMENT;
+            mips = build_mips(rgba.data(), w, height);
+        } catch (const std::bad_alloc&) {
+            return KILN_ERR_INTERNAL;
+        }
         decoded_w = w;
         decoded_h = height;
-        mips = build_mips(rgba.data(), w, height);
         lk.lock();
         if (!avail_) return KILN_ERR_UNAVAILABLE;
     } else {
@@ -484,7 +489,7 @@ void Core::pump(const Frame& f) {
     }
 
     const char* fault = nullptr;
-    bool no_image = false, too_large = false;
+    bool no_image = false, too_large = false, no_memory = false;
     for (Release& r : releases)
         if (!fault && r.owner == f.owner && e_.release(r.owner, &r.ref) == Call::faulted) fault = "releasing an image";
     for (TextureJob& j : textures) {
@@ -492,11 +497,13 @@ void Core::pump(const Frame& f) {
         if (!j.png.empty()) {
             std::vector<uint8_t> rgba;
             uint32_t w = 0, h = 0;
-            if (!e_.decode(j.png.data(), j.png.size(), &rgba, &w, &h) || !w || !h || rgba.size() < size_t{w} * h * 4) {
-                j.undecodable = true;
-                continue;
+            try {
+                j.undecodable = !e_.decode(j.png.data(), j.png.size(), &rgba, &w, &h) || !w || !h || rgba.size() < size_t{w} * h * 4;
+                if (!j.undecodable) j.mips = build_mips(rgba.data(), w, h);
+            } catch (const std::bad_alloc&) {  // never into the game's render thread
+                j.undecodable = no_memory = true;
             }
-            j.mips = build_mips(rgba.data(), w, h);
+            if (j.undecodable) continue;
         }
         // one upload takes the whole chain: the largest levels go when it is over half the game's upload heap
         const Mips& m = j.mips;
@@ -558,6 +565,8 @@ void Core::pump(const Frame& f) {
     }
     if (too_large)
         say(KILN_LOG_WARN, &too_large_said_, "ui: an overlay image is too large for the game's upload heap; drawn smaller");
+    if (no_memory)
+        say(KILN_LOG_WARN, &no_memory_said_, "ui: there is not enough memory to unpack an overlay image; it is not drawn");
     bool copied = false, no_room = false;
     for (TextureJob& j : textures) {
         const auto it = textures_.find(j.id);

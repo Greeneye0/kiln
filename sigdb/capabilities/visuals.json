@@ -1213,7 +1213,7 @@
         },
         {
           "what": "On the viewing client, the layers and their images handed to kiln.render overlay_set / overlay_image_create (ui.model_overlay)",
-          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1122"
+          "at": "managed/services/Kiln.Visuals/VisualsOverlayRuntime.cs:1124"
         }
       ],
       "api": [
