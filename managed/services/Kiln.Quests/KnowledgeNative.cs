@@ -390,6 +390,8 @@ internal static unsafe class KnowledgeNative
     {
         var t = T;
         if (t != null) return t;
+        LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        if ((t = T) != null) return t;
         QuestsCaps.Rows.Ensure();
         throw ServiceCaps.Unavailable(QuestsCaps.Service, $"Knowledge.{api}: kiln.knowledge is unavailable on this server");
     }

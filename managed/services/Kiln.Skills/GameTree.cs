@@ -593,6 +593,8 @@ public static unsafe partial class GameTree
     {
         var t = SkillsNative.T;
         if (t != null) return t;
+        SkillsNative.LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        if ((t = SkillsNative.T) != null) return t;
         Rows.Ensure();
         throw ServiceCaps.Unavailable(Caps.Service, "kiln.skills is unavailable");
     }
