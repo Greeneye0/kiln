@@ -100,14 +100,13 @@ struct Fixture {
         if (g->read_json(svc, ks(ref), buf, sizeof buf, &len) != KILN_OK) return "?";
         return std::string(buf, len);
     }
-    // since 1.0: petState's actions as Gate requests, served (the five mapped: the test's stand-in for a lab's proof)
+    // since 1.0: petState's actions as Gate requests, served (the schema itself says they are proven)
     KilnGateInternalApi table{};
     void serve() {
         g_gate = g.get();
         g_epoch = 7;
         table = internal_table();
         b.serve(&table, &epoch_now);
-        for (const char* a : {"summon", "dismiss", "command", "revive", "release"}) g->set_mapping(field(a), KILN_REGISTRY_MAPPED, ks(""));
     }
     uint64_t ask(KilnOwner o, const char* action, KilnGateKey k, const std::string& args) {
         KilnGateWrite w = wr(field(action), k, KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
@@ -833,7 +832,8 @@ void test_noted_requests() {
     uint64_t t = 0;
     f.g->write(m, &w, &t);
     f.turn();
-    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"), "a Gate call of summon: unproven");
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unavailable"),
+          "a Gate call of summon while Kiln.Pets serves nothing: unavailable");
 }
 
 // ---- since 1.0: petState's five actions as Gate requests ----
@@ -1016,7 +1016,6 @@ void test_gate_request_checks() {
 void test_gate_request_lifecycle() {
     {
         Fixture f;
-        f.g->set_mapping(f.field("summon"), KILN_REGISTRY_MAPPED, ks(""));
         f.b.publish(std::string(R"({"pets":[{"id":")") + kPet + R"("}]})", nullptr);
         const uint64_t t = f.ask(f.core.make("mod:kennel"), "summon", Fixture::key(kPet), "{}");
         f.turn();
