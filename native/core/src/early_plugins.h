@@ -5,6 +5,7 @@
 
 namespace kiln::early_plugins {
 
+void settle_prepass();
 void run();
 
 }  // namespace kiln::early_plugins

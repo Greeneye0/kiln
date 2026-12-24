@@ -293,8 +293,10 @@ impl Game {
         let cancel = self.open.as_ref().map(|o| o.cancel.clone()).unwrap_or_default();
         let cancel = Mutex::new(cancel);
         let ahead = self.ahead.clone();
-        let (open, game) = (&mut self.open, &self.id);
-        let round = self.ahead.pass(&dirs, &install, &locate, &mut |i, n, job, line| {
+        let open = std::cell::RefCell::new(self.open.take());
+        let game = &self.id;
+        let round = self.ahead.pass_with_prepass(&dirs, &install, &locate, &mut |i, n, job, line| {
+            let mut open = open.borrow_mut();
             if open.is_none() {
                 let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
                 let flag = task.cancel_flag();
@@ -338,7 +340,36 @@ impl Game {
                 o.task.stage(&stage);
                 o.task.report(Some(pct), &said);
             }
+        }, &mut |ev| {
+            let mut open = open.borrow_mut();
+            if open.is_none() {
+                let Some(task) = open_task(sink, TASK_KIND, "Cook mods in the background") else { return };
+                let flag = task.cancel_flag();
+                *cancel.lock().unwrap_or_else(|e| e.into_inner()) = flag.clone();
+                *open = Some(Open {
+                    task,
+                    cancel: flag,
+                    cooked: Vec::new(),
+                    joined: false,
+                    max_progress: 0.0,
+                    last_stage: String::new(),
+                    last_report: None,
+                });
+            }
+            let Some(o) = open.as_mut() else { return };
+            let stage = format!("{game}/prepass");
+            o.last_stage = stage.clone();
+            o.last_report = None;
+            o.task.stage(&stage);
+            let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
+            let said = if ev.stage == "mod" && ev.total > 0 {
+                format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+            } else {
+                "Preparing ShroudForge mods".to_string()
+            };
+            o.task.report(frac, &said);
         }, &|| CLOSING.load(Ordering::SeqCst) || cancel.lock().unwrap_or_else(|e| e.into_inner()).load(Ordering::Relaxed) || steam_came());
+        self.open = open.into_inner();
         if round.stop == Stop::Canceled && steam.get() {
             // not the player's Cancel: what is due stays due
             self.ahead.forget();
