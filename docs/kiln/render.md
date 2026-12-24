@@ -564,7 +564,7 @@ code that is read is a copy: the game's bytes are copied under an SEH guard and 
 
 ### Where it hooks
 `native/services/ui/fog_shader.{h,cpp}`. `vkCreateShaderModule` and `vkCreateComputePipelines` are hooked the way `vkQueuePresentKHR` is:
-the proc-address wrappers on Windows (`swap_in`), inline hooks on winevulkan's exports on Wine/Proton, both from `vk.cpp`.
+the proc-address wrappers on Windows (`swap_in`), inline hooks on winevulkan's exports with Wine's own Vulkan, both from `vk.cpp`.
 The game makes this shader at container load, on one of its seven `Task-Shader` threads: it creates the module, makes the pipeline
 and destroys the module on that thread ([re/shaders.md](../re/shaders.md#5-where-a-compute-shader-is-made-fog-patch-kiln203-dis-spv-hyp)).
 - A module that is not a candidate goes to the driver as it came: one thread-local test and the driver's own function.

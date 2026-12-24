@@ -83,6 +83,10 @@
 #           report carries (the mods' own logs and their .log.old, the overlay start guard, the game's GPU lines, XHL-Core's host
 #           log, which compresses 100:1 and more) with the launcher's own builder, and runs the relay's zip check on its zip with
 #           node, so a file kind the relay would refuse fails here, not as "frostdev.io isn't answering" for players (12-06/12-07)
+#   crates  kiln-manage and kilnctl compile with the features the release builds them with, each alone (`cargo check`): the
+#           library without features, kilnctl. A build of several packages at once turns every package's features on for all
+#           of them, which hides a module that needs a feature it does not ask for (12-23, cook_ahead). About two minutes; no
+#           cargo on this machine = SKIPPED
 #   native  NEVER RUN HERE, said on its own line so a PASSED is not read as covering them: the native host suites
 #           (native/**/tests/*_test.sh, test-*.sh and the run.sh drivers, a few CPU hours in all; a test-*.sh marked
 #           "kiln-suite: off" is not one of them) and the Rust tests (cargo test; kiln-manage
@@ -446,6 +450,25 @@ else
     grep -E '^relay zipcheck|panicked|^error' "$work/relay.log" | head -10
     result relay FAILED $((SECONDS - t)) "the relay's zip check refused a real report, or did not run (log: $work/relay.log)"
     failed+=(relay)
+  fi
+fi
+
+# crates: each build of the release on its own features (see the header)
+if ! command -v cargo >/dev/null; then
+  result crates SKIPPED 0 "no cargo on this machine: kiln-manage was not compiled feature by feature"
+else
+  t=$SECONDS bad=()
+  : >"$work/crates.log"
+  for args in "-p kiln-manage --lib" "-p kilnctl"; do
+    read -ra argv <<<"$args"
+    (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
+  done
+  if ((${#bad[@]})); then
+    grep -E '^error' "$work/crates.log" | sort | uniq -c | head -10
+    result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
+    failed+=(crates)
+  else
+    result crates OK $((SECONDS - t)) "kiln-manage without features, kilnctl"
   fi
 fi
 
