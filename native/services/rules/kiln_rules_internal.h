@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Kiln-internal (NOT core/abi, NOT kiln-abi, NOT the SDK): checked with the build stamp and layout_size, never an ABI promise.
  *
- * kiln.internal.rules v1 (Kiln 1.0, lane v1-gate-rules): the single layered store inside kiln-rules.dll shared by
+ * kiln.internal.rules v1 (Kiln 1.0): the single layered store inside kiln-rules.dll shared by
  * managed Kiln.Rules (Rules.Apply / Creative / NoClip / rules.json / client sync) and kiln-players.dll's playerState
  * Gate binder (playerState.rules.*), alongside native mods calling KilnRulesApi::set / set_by.
  *

@@ -1363,8 +1363,8 @@ void test_rules_relog_and_entity_reuse() {
     f.game.players[5] = p1;
     f.game.players[5].stamp = es::player(0x50, 50);
     gp::pump();
-    f.turn();
-    f.turn();
+    // Gate checks waiting away-key reverts every 32 turns (expire_orphans).
+    for (int i = 0; i < 35; ++i) f.turn();
     check(kiln_rules_store::is_default(f.game.rules_store.get_effective(5, f.game.rules_hooks)) &&
               f.json_of(ref("rules.flyAnywhere")) == "false" && f.json_of(cr) == "1",
           "relog: mod unloaded while character was away reverts both ONCE and HOLD on rejoin");
@@ -1394,7 +1394,7 @@ void test_rules_restart_persistent_hold() {
         KilnGateHold hs = hd(0, KilnGateKey{}, KILN_GATE_PIN, vb(true));
         const std::string rs = ref("rules.flyAnywhere");
         hs.ref = ks(rs);
-        hs.flags = KILN_GATE_F_SESSION;
+        hs.flags = KILN_GATE_SESSION;
         KilnHandle hhs = 0;
         f1.g->hold(m, &hs, &hhs, nullptr);
 

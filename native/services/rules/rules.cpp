@@ -2384,6 +2384,7 @@ void arm_payments() {
     g_hooks |= kiln_rules_flight::install(g_api, g_owner, off);
     g_hooks |= kiln_rules_noclip::install(g_api, g_owner, (g_hooks & KILN_RULES_HOOK_FLIGHT) != 0, off);
     g_hooks |= kiln_rules_flight_pose::install(g_api, g_owner, (g_hooks & KILN_RULES_HOOK_FLIGHT) != 0, off);
+    g_store.set_enforce_hooks(true);
     if (off.empty()) return;
     std::lock_guard lock(g_detail_mu);
     g_detail = g_detail == "every hook installed" ? "off on this build: " + off : g_detail + ", " + off;
@@ -2444,7 +2445,6 @@ void KILN_CALL on_ready(void*) {
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? "off on this build: " + tune_off : g_detail + ", " + tune_off;
     }
-    g_store.set_enforce_hooks(true);
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {

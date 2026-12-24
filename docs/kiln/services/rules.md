@@ -136,7 +136,8 @@ and installed native hooks then hold the composed result, so `Rules.Of(player)`,
 server hooks, `PlayerRulesChangedEvent`, `Creative.Effects` (`OtherOwners`), and the `kiln:rules` channel to joined
 players all see the same effective rules. Removing any one mod takes away only its own contribution while other mods'
 rules stay. Persistent Gate holds on `playerState.rules.*` are saved with the world by character and re-arm when that
-character joins after a restart; `GateWriteFlags.Session` holds and `Rules.Apply` sets stay session-only.
+character joins after a restart; session-only holds (`KILN_GATE_SESSION`), one-off `Gate.Write` changes, and
+`Rules.Apply` sets stay session-only.
 
 **Scopes.** `RuleScope.ForPlayer(e)`, `RuleScope.Everyone`, `RuleScope.Sphere(center, r)`, `RuleScope.Box(min, max)`,
 `RuleScope.Cylinder(center, r, minY, maxY)`, and `.Only(player)` on an area. Areas are checked against player

@@ -14,7 +14,7 @@
 
 #include "fall_math.h"
 #include "flight_math.h"
-#include "glide_math.h"
+#include "glide_steer_math.h"
 #include "kiln_rules_internal.h"
 #include "tool_tuning.h"
 
