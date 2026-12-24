@@ -86,6 +86,11 @@ static BaseModel base() {
             m.value = Value::integer(id == kLogs ? 10 : 1);
             return m;
         }
+        if (key == "modes[0].weight") {  // a member inside a list: the path has brackets of its own
+            m.spec = spec("modes[0].weight", FieldType::Float);
+            m.value = Value::number(2.0);
+            return m;
+        }
         if (key == "tier") {
             m.spec = spec("tier", FieldType::Int);
             m.spec.min = 0, m.spec.max = 255;
@@ -251,6 +256,22 @@ int main(int argc, char** argv) {
             const bool ok = raw_key(bad, &k, &err);
             CHECK(!ok && !err.empty(), (std::string("raw_key refuses \"") + bad + "\"").c_str());
         }
+    }
+
+    // ---- a callback reads a changed raw member by its path, also one with an index in it (no element of a Kiln list) ----
+    {
+        std::optional<Value> plain, inside;
+        ModInput reader;
+        reader.id = "z";
+        reader.code = [&](Stage st, const View& v, Batch*) {
+            if (st != Stage::Final) return;
+            plain = v.get({"items", kSword, dmg});
+            inside = v.get({"items", kSword, raw_field("modes[0].weight")});
+        };
+        const Result r = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", alter_raw(kSword, R"({"damageSetup.dmgMod": 1.5, "modes[0].weight": {"mul": 2}})"))}), reader});
+        CHECK(r.refused.empty() && result(r, "items", kSword, raw_field("modes[0].weight")).as_double() == 4, "a raw path through a list composes as any other");
+        CHECK(plain && plain->as_double() == 1.5, "Final reads the raw member another mod changed");
+        CHECK(inside && inside->as_double() == 4, "and one whose path goes through a list");
     }
 
     // ---- the IR's checks for raw edits ----

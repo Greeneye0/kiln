@@ -5622,8 +5622,7 @@ void indexed_list_and_map_reads(const std::string& dir) {
                 {"registry": "drops", "select": "game:chest_a", "field": "entries",
                  "list": {"append": [{"item": "game:material_t1_wood_logs", "count": {"min": 7, "max": 7}, "chance": 0.25, "weight": 1.0}]}},
                 {"registry": "items", "select": "game:material_t1_wood_logs", "field": "staminaCost", "op": 7},
-                {"registry": "balance", "select": "game:balance", "field": "xpPerLevel[1]", "op": 300},
-                {"registry": "abilities", "select": {"id": "game:updraft_skill"}, "raw": {"subSequences[0].length": 3.5}}
+                {"registry": "balance", "select": "game:balance", "field": "xpPerLevel[1]", "op": 300}
             ]}})" }}, schema);
     };
     stage::Runner r(std::move(e));
@@ -5650,9 +5649,6 @@ void indexed_list_and_map_reads(const std::string& dir) {
             check(rc == KILN_OK && v == "7", "view 1 Final reads appended struct list leaf: " + v);
             rc = r.read(1, "balance", "game:balance", "xpPerLevel[1]", &v);
             check(rc == KILN_OK && v == "300", "view 1 Final reads modified plain list element: " + v);
-            v.clear();
-            rc = r.read(1, "abilities", "game:updraft_skill", "raw:subSequences[0].length", &v);
-            check(rc == KILN_OK && v == "3.5", "view 1 Final reads a raw path through a list (its brackets are the path's own): " + v);
         }
         return true;
     }, &sub_h) == KILN_OK, "subscribe reader");
