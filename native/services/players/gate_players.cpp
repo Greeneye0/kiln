@@ -190,7 +190,8 @@ struct CharRules {
 };
 struct BoundRule {
     KilnEntity entity = 0;
-    uint64_t place = 0;  // session_stamp (else entity): distinguishes same-entity-id relogs
+    uint64_t place = 0;   // session_stamp (else entity): distinguishes same-entity-id relogs
+    uint32_t handle = 0;  // connection handle tagged onto ent.gate.owner_handle
 };
 using CharPair = std::pair<uint64_t, uint64_t>;
 
@@ -432,9 +433,10 @@ void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
     if (!use_rules_store() || !e) return;
     const CharPair cp{key.a, key.b};
     const uint64_t pl = place_of(e);
+    const uint32_t h = handle_of(e);
     if (auto eit = S->rules_entity_char.find(e); eit != S->rules_entity_char.end() && eit->second != cp) detach_rules_entity(e);
     if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
-        if (bit->second.entity == e && bit->second.place == pl) {
+        if (bit->second.entity == e && bit->second.place == pl && bit->second.handle == h) {
             sync_char_layer_from_store(cp, e);
             return;
         }
@@ -447,8 +449,8 @@ void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
     }
     auto crit = S->char_rules.find(cp);
     if (crit != S->char_rules.end() && crit->second.layer.present_mask != 0) {
-        crit->second.layer.owner_handle = handle_of(e);
-        S->rules_bound[cp] = BoundRule{e, pl};
+        crit->second.layer.owner_handle = h;
+        S->rules_bound[cp] = BoundRule{e, pl, h};
         S->rules_entity_char[e] = cp;
         S->be.rules_set_gate_layer(S->be.user, e, &crit->second.layer);
         sync_char_layer_from_store(cp, e);
@@ -473,7 +475,8 @@ void sync_char_rules() {
         };
         for (const auto& [cp, br] : S->rules_bound) {
             const LiveChar* lc = find_live(cp);
-            if (!lc || lc->entity != br.entity || lc->place != br.place) to_detach.push_back(br.entity);
+            if (!lc || lc->entity != br.entity || lc->place != br.place || lc->handle != br.handle)
+                to_detach.push_back(br.entity);
             else if (need_layer_sync) to_sync.emplace_back(cp, lc->entity);
         }
         for (KilnEntity e : to_detach) detach_rules_entity(e);
@@ -489,7 +492,8 @@ void sync_char_rules() {
         for (const auto& [cp, br] : S->rules_bound) {
             const KilnGateKey k = key_of_words(cp.first, cp.second);
             const KilnEntity live = entity_of(&k);
-            if (live != br.entity || (live != 0 && place_of(live) != br.place)) to_detach.push_back(br.entity);
+            if (live != br.entity || (live != 0 && (place_of(live) != br.place || handle_of(live) != br.handle)))
+                to_detach.push_back(br.entity);
             else if (live != 0 && need_layer_sync) to_sync.emplace_back(cp, live);
         }
         for (KilnEntity e : to_detach) detach_rules_entity(e);
@@ -501,7 +505,8 @@ void sync_char_rules() {
         }
     }
     for (const auto& [k, live] : to_bind) ensure_char_rules_bound(k, live);
-    if (have_rev) S->last_rules_ext_rev = S->be.rules_external_rev(S->be.user);
+    // Keep the revision read before syncing so a concurrent mod-thread set_by / revoke_owner bump is never swallowed.
+    if (have_rev) S->last_rules_ext_rev = rev;
 }
 
 // ---- reads ----
@@ -1226,7 +1231,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
                 cr.saved_below_mask |= fbit;
                 cr.saved_below[sf] = below;
             }
-            S->rules_bound[cp] = BoundRule{e, place_of(e)};
+            S->rules_bound[cp] = BoundRule{e, place_of(e), owner_h};
             S->rules_entity_char[e] = cp;
             out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
             if (status == KILN_RULES_GATE_POLICY_CLAMPED) {

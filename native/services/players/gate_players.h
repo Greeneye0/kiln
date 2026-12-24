@@ -66,7 +66,7 @@ inline bool char_matches_player(uint32_t info_flags, uint32_t info_handle, const
     if (zero) return false;
     constexpr uint32_t kCharLive = 0x01u, kCharSimulated = 0x02u;
     if (!(info_flags & (kCharLive | kCharSimulated))) return false;
-    return (info_flags & kCharSimulated) != 0 || player_handle == 0 || info_handle == player_handle;
+    return (info_flags & kCharSimulated) != 0 || (player_handle != 0 && info_handle == player_handle);
 }
 
 // ---- list ops (pure) ----
