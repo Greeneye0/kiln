@@ -852,8 +852,8 @@ internal sealed class EmfWindowView
         return -1;
     }
 
-    // Left on a control at the card's left edge goes back to the list. From one further in it stays Dear ImGui's: to the control
-    // beside it. Like Right, Dear ImGui alone finds a row only when one is level with the control.
+    // Left on a control of the card with none that takes the focus before it on its line (a disabled one does not) goes back to
+    // the list. Else it stays Dear ImGui's: to the control beside it. Like Right, Dear ImGui alone finds a row only when one is level with the control.
     private void LeftToList(UiDraw ui, bool onEdge)
     {
         var held = onEdge && _wasOnEdge;
@@ -1027,7 +1027,8 @@ internal sealed class EmfWindowView
     private void DrawDetail(UiDraw ui, UiKit k, UiRect info, EmfWindowModel window, IEmfWindowService service)
     {
         var rows = window.Detail;
-        var onEdge = false;  // the focus is on a control at the card's left edge, and not typing in it
+        var onEdge = false;  // the focus is on its line's first control that can take it, and not typing in it
+        var lineStop = false;  // the line has such a control already
         float x0 = info.X + k.U(35), x1 = info.X + info.Width - k.U(35);
         var bottom = k.InspectorFootBottom(info);
         var gap = k.U(10);
@@ -1079,6 +1080,7 @@ internal sealed class EmfWindowView
                 float x = beside ? lineX : bx0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
                 float w = 0, h = 0;
                 var hasWidget = false;
+                if (!beside) lineStop = false;
                 var nth = r.Input ? 0 : Occurrence(r.Key);
                 var id = r.Key.Length > 0 && !r.Input ? RowId(r.Key, nth) : "##kemf.d" + i;
                 if (top + 1 >= ctop) FocusFromList(ui, r);  // not one that is scrolled away above
@@ -1222,7 +1224,11 @@ internal sealed class EmfWindowView
                 if (hasWidget)
                 {
                     if (IsStop(r)) cardFocus |= ui.LastWidget.Focused;
-                    if (IsStop(r) && x <= bx0 + 1) onEdge |= ui.LastWidget is { Focused: true, Active: false };
+                    if (IsStop(r) && !r.Disabled)
+                    {
+                        if (!lineStop) onEdge |= ui.LastWidget is { Focused: true, Active: false };
+                        lineStop = true;
+                    }
                     if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
                 }
                 lineH = beside ? Math.Max(lineH, h) : h;
@@ -1260,7 +1266,12 @@ internal sealed class EmfWindowView
             if (ui.ActionButton(ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.pin" + i), i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
                     new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
-            if (col == 0) onEdge |= ui.LastWidget.Focused;
+            if (col == 0) lineStop = false;
+            if (!b.Disabled)
+            {
+                if (!lineStop) onEdge |= ui.LastWidget.Focused;
+                lineStop = true;
+            }
             RightClick(ui, service, window, b);
             if (b.Tooltip.Length > 0) ui.InfoTip(b.Tooltip);
         }

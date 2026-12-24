@@ -274,9 +274,10 @@ internal static unsafe class NavigationCheck
             Row(EmfWindowRow.Button, "second", "Second"),
         ];
         EmfWindowModel Window(uint serial, int rows) => new(serial, "test.window", "Test", "", Rows(rows),
-            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text, Row(EmfWindowRow.Button, "sell", "Sell"),
+            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text,
+             Row(EmfWindowRow.Button, "grey", "Grey", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "sell", "Sell", EmfWindowRow.SameLineFlag),
              Row(EmfWindowRow.Button, "other", "Other", EmfWindowRow.SameLineFlag)],
-            [Row(EmfWindowRow.Button, "pin", "Pinned")]);
+            [Row(EmfWindowRow.Button, "first", "First", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "pin", "Pinned")]);
         var window = Window(1, 3);
         var view = new EmfWindowView();
         var service = new NoEvents();
