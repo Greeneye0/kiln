@@ -1225,6 +1225,7 @@ public static unsafe class ContentSync
         if (!NewContent.Available) return json;
         var send = NewContent.Definitions()
             .Where(d => d.State != "orphaned" && d.DefinitionJson != null && d.Worlds.Contains("server") && (d.IsPlaceholder || d.Mod is { } mod && eligible.Contains(mod)))
+            .Where(MissingContent.ForThisWorld)
             .ToList();
         if (send.Count == 0) return json;
         if (JsonNode.Parse(json) is not JsonObject doc) return json;
@@ -1249,7 +1250,7 @@ public static unsafe class ContentSync
     private static string WithItemIndex(string json)
     {
         if (!NewContent.Available) return json;
-        var index = ItemIndex.Build(NewContent.Definitions(), ItemCatalog.Ships,
+        var index = ItemIndex.Build(NewContent.Definitions().Where(MissingContent.ForThisWorld), ItemCatalog.Ships,
             static name => Items.Lookup(name) is { } i && string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase) ? i.Id.Value : null,
             static id => Kiln.Mods.Get(id)?.Name, out var dropped);
         if (dropped > 0 && !_indexCapLogged)
@@ -1308,7 +1309,8 @@ public static unsafe class ContentSync
             errors.Add("This game cannot define new items or recipes (content.new is unavailable).");
             return (0, 0, errors);
         }
-        var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
+        // a local stand-in (another world of this client) is not this game's own definition: the server's takes its place
+        var local = NewContent.Definitions().Where(d => d.Owner != "server sync" && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
         int defined = 0, skipped = 0;
         foreach (var n in definitions.OrderBy(o => (string?)o["kind"] == "item" ? 0 : 1))
         {

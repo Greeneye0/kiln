@@ -637,10 +637,10 @@ use it (item-blocks.md, "Follow-ups"); mods do not call it. Host test: `native/s
   is unprotected page cluster by page cluster for the copy.
 - **Stack guard**: the game cuts a stack down to its item's max stack size whenever a transaction touches it
   ("[inventory] Deleted N items from stack"). Taking a raise back (unload, reload, config change) would then delete
-  items, so kiln.content switches the guard on as soon as any max stack is raised (one code byte in
-  validateItemStack) and keeps it on until the server restarts. After a restart **without** the mod, stacks above the
-  vanilla size are cut at their next transaction (as in vanilla; EMF warns the same for big_stacks); with the mod they
-  are safe because packs and `OnReady` changes apply before the save is read.
+  items, so kiln.content switches the guard on as soon as any max stack is raised, or an item of a missing mod gets its
+  placeholder (one code byte in validateItemStack), and keeps it on until the server restarts. After a restart
+  **without** the mod, stacks above the vanilla size are cut at their next transaction (as in vanilla; EMF warns the same
+  for big_stacks); with the mod they are safe because packs and `OnReady` changes apply before the save is read.
 - Nothing is written to the save; the game reloads its data from its files on every start.
 
 ## Multiplayer: what clients see (the client has its own registries)
@@ -1746,9 +1746,28 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   ~10 s before the game reads the save), every recorded item that no loaded mod or pack defines gets a placeholder:
   same GUID and id, the recorded base, field values and references (so max stacks, gear entities and looks stay
   valid), display name **`[Missing: <mod>:<item>]`** and a description that names the mod. It is inert: no recipes,
-  no loot, drops or knowledge. Saved stacks of it survive in bags and chests. In a world hosted in the game client the
-  placeholders may come after the game has read the chests (read from the game's code, not tested in a hosted game yet):
-  then only stacks in bags survive there.
+  no loot, drops or knowledge. Saved stacks of it survive in bags and chests. A recorded value that this start does not
+  know, such as a perk the missing mod itself made, is left out (an Info line names it), not the placeholder. The stack
+  guard goes on with the first placeholder: a saved stack above its max stack size is not cut.
+- **A world hosted in the game client** (single-player and co-op host). Kiln.Saves opens such a world's data only after the
+  game has read it, too late for what lies in its chests (until 0.2.0-dev.33.29 the placeholders came only then, and those
+  stacks could be lost). So a client also reads the record of every local world from its files
+  (`kiln/data/worlds/<world id>/`, read only):
+  - in the menu, off the game's thread; once the mods have loaded, a placeholder for every recorded item of a mod that is
+    not loaded and does not load with a hosted world;
+  - again as a hosted world comes up, when its registries are ready: for every recorded item that nobody defines by then (a
+    world that arrived since, such as from a cloud save; a mod that no longer makes an item; a server-side mod that did not
+    load).
+
+  Where two worlds recorded one GUID differently, the later save's definition is used. A record that cannot be read is a Warn line, never a stop. These placeholders live until the game closes and
+  show in item lists in every world. They give way: a mod that defines the item again takes it back, a joined server's
+  definition replaces it, and a debug name it shares with a mod's or the game's item stays that item's. An item based on one
+  that only a later mod defines is built after it. Players who join a hosted world are sent only the placeholders that
+  world's record names. kiln.log: `missing content: stand-ins ready before a world is read, 2 of them, for items recorded
+  in this client's worlds that nothing defines now: ...`.
+  Should the world's registry not have a placeholder once the game has loaded the world, or none could be made, Kiln copies
+  the world before its next save, as for placed things. The order is read from the game's code and tested against a model
+  of the game, **not in a real hosted game yet**.
 - **Placed things get no placeholder.** A chest, station or decoration whose mod is missing is left out of the world, with
   what is inside it. Since 0.2.0-dev.33.23 Kiln copies the world before its next save makes that final
   ([client.md](../client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
@@ -1906,8 +1925,9 @@ values do no work.
 ## Kiln clients get definitions (`"clients": "kiln"`, A5)
 A mod whose manifest says `"clients": "kiln"` does not have to be installed on players' games: the server's content
 state (docs/kiln/sync.md) carries `"@definitions": [{kind, mod, definition}]` with every registered definition of
-such mods (code and data packs) and every placeholder. A Kiln client defines them as the "server sync" owner before
-it applies the values, skipping GUIDs its own mods define, and sets them aside when it leaves (`undefine_owner`:
+such mods (code and data packs) and every placeholder (of a hosted world: those its record names). A Kiln client defines
+them as the "server sync" owner before it applies the values, skipping GUIDs its own mods define (a placeholder of its own
+worlds gives way), and sets them aside when it leaves (`undefine_owner`:
 items stay registered until the game closes, recipes leave their station). Texts and kitbash references travel with
 the definition; PNG icon paths are not sent (the client shows the base's or the `item:` icon; a PNG needs the mod or
 a modpack). References of game items changed by layers are sent as GUIDs with `"options": {"refs": true}`.

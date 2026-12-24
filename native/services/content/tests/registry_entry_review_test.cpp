@@ -123,6 +123,12 @@ void lazy_case() {
     const bool restored = registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"perks", {"game:perk_a"}}}, &why);
     expect(restored && prepared, "missing-mod nonempty perk refs trigger lazy identity preparation before construction");
     expect(outside_lock, "cold identity decoding leaves the store mutex available to other threads");
+    // a stand-in's recorded values can name a perk of its gone mod: refused as a whole, so newcontent.cpp then gives it the others
+    expect(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"maxStack", 31}, {"perks", {"gone:fire"}}}, &why) &&
+               why.find("the perk gone:fire is not known") != std::string::npos,
+           "a perk nothing defines refuses the values with a named cause");
+    expect(registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"maxStack", 31}}, &why) && at<uint32_t>(0x41000) == 31,
+           "the other values go in without it");
     bool again = false;
     g.in->prepare = [&](registry::stage::LiveData*, std::string*) { again = true; return false; };
     expect(registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"perks", {"game:perk_a"}}}, &why) && !again,

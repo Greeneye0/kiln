@@ -378,7 +378,7 @@ internal static class BlockRuntime
     // of it is gone from the world with its next save (Kiln.Content's GameDataMissing.Placed.cs copies the world before that).
     private static void WarnRenames(ModBlocks mod, string prefix)
     {
-        var missing = Host.Placeholders().Where(d => d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal))
+        var missing = Host.Placeholders().Where(d => MissingContent.ForThisWorld(d) && d.Mod == mod.Id && d.Name.StartsWith(prefix, StringComparison.Ordinal))
             .Select(d => (Name: d.Name[prefix.Length..], Places: d.DefinitionJson is { } json && GameDataMissing.PlacedEntity(json) is not null))
             .OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
         if (missing.Count == 0) return;

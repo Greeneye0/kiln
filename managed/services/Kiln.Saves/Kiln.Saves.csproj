@@ -13,6 +13,8 @@
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
     <InternalsVisibleTo Include="Kiln.Saves.Tests" />
+    <!-- Kiln.Content reads the local worlds' records of items before the game reads a hosted world (WorldRecords). -->
+    <InternalsVisibleTo Include="Kiln.Content" />
     <!-- Character profiles ask the quest engine for journal and world operations. -->
     <InternalsVisibleTo Include="Kiln.Quests" />
     <InternalsVisibleTo Include="Kiln.Quests.Tests" />
