@@ -271,7 +271,11 @@ CONSTANTS_2C = {"app.options": 0x34428, "app.client_host": 0x352A0, "client_host
                 "client.started": 0x47D4E0, "client.preview": 0x466B00, "client.time": 0x47D4C8,
                 "client.time_prev": 0x47D4D0, "client.resources": 0x58, "client.renderer": 0x50, "client.shared": 0x10,
                 "client.color_helper": 0x466AF8, "app.target_renderer": 0x5A0, "image.descs": 0x190,
-                "image.desc_format": 0x15, "ui.bundle": 0xC8}
+                "image.desc_format": 0x15, "ui.bundle": 0xC8,
+                # kiln#430: Kiln's preview's own 3D scene (instance +0x20), its flags and the auto-size bit, and the two
+                # fields the waiting line prints (the scene's size, the instance's scene resource handle)
+                "instance.scene": 0x20, "instance.resource": 0x38, "scene.flags": 0xC, "scene.auto_size": 0x100,
+                "scene.size": 0x1C}
 LEAF_SCOPES = {"preview/ImageFormatOf", "preview/ImageSize"}
 
 # ---- step 3 (kiln#167): engine image reference -> VkImage, the overlay's sampling bridge. ----
@@ -2146,6 +2150,21 @@ def cases(client, server):
                 actual = [off for off, ins in code.items() if off < size and any(
                     op.type == X86_OP_MEM and op.mem.disp == 0x508 for op in ins.operands)]
                 self.assertEqual(actual, expected)  # never read as an input: resetting Kiln's own status is safe
+
+        def test_2c_factory_scene_has_no_size_until_something_sizes_it(self):
+            # kiln#430. Factory creates the preview's scene with flags 8 and the stock FactorySize (0, 0); the game sizes
+            # its own preview's scene from its window-resize handlers. InnerRender resizes a scene whose size differs
+            # from the target's only when the scene's flags have 0x100, which is why Kiln sets it on its own scene.
+            factory, inner, render = self.decode("Factory"), self.decode("InnerRender"), self.decode("Render")
+            flags = [off for off, ins in factory.items() if off < self.v["factory.size"] and
+                     (ins.mnemonic, ins.op_str) == ("mov", "dword ptr [rsp + 0x44], 8")]
+            self.assertEqual(len(flags), 1)
+            self.assertEqual((inner[0x75].mnemonic, inner[0x75].op_str), ("mov", "rdx, qword ptr [rbx + 0x1c]"))
+            self.assertEqual((inner[0x93].mnemonic, inner[0x93].op_str), ("test", "dword ptr [rbx + 0xc], 0x100"))
+            self.assertEqual(inner[0x105].mnemonic, "call")  # the resize, reached only past that test
+            scene = [off for off, ins in render.items() if off < 0x73C and
+                     (ins.mnemonic, ins.op_str) == ("mov", "rdx, qword ptr [rsi + 0x20]")]
+            self.assertEqual(len(scene), 1)
 
         def test_2c_unused_rectangle_and_render_option_reads(self):
             update = self.decode("Update")

@@ -568,6 +568,7 @@ struct PreviewSites {
              client_shared = 0, client_color_helper = 0, app_target_renderer = 0, ui_bundle = 0, slot_bundle = 0,
              bundle_full = 0, ui_resource_slot = 0, resources_directory = 0, resources_scene = 0, resources_post = 0,
              target_flags = 0, target_usage = 0, instance_recorded = 0,
+             instance_scene = 0, instance_resource = 0, scene_flags = 0, scene_auto_size = 0, scene_size = 0,
              renderer_max_scenes = 0, renderer_max_views = 0;
     // step 3: reference -> texture -> VkImage (sigdb preview/owner.*, device.backend, backend.vulkan, vulkan.device,
     // texture.*)
@@ -616,6 +617,15 @@ bool seh_write_u8(uintptr_t at, uint8_t value) {
 bool seh_read_u8(uintptr_t at, uint8_t* out) {
     __try {
         *out = *reinterpret_cast<const uint8_t*>(at);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+// Sets bits in a 32-bit word of game memory.
+bool seh_set_u32(uintptr_t at, uint32_t bits) {
+    __try {
+        *reinterpret_cast<uint32_t*>(at) |= bits;
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -703,6 +713,14 @@ struct GameEngine final : kpreview::Engine {
         uintptr_t made = 0;
         std::memcpy(&made, result + l.made, sizeof made);
         if (result[l.status] != 0 || !made) return Call::failed;  // status 0x4f etc.: the factory's own refusal
+        // The factory leaves the preview's 3D scene without a size: it takes the stock FactorySize, (0, 0), and the game
+        // sizes ITS preview from its window-resize handlers, which never see this one. Without a size the scene has no
+        // picture targets and the inner recorder returns without drawing, every frame (kiln#430). With the auto-size flag
+        // the recorder sizes the scene to the target it is handed, at the first frame and after every resize (and a
+        // scene of another size is no longer a fatal error).
+        uintptr_t scene = 0;
+        if (!seh_ptr(made + s.instance_scene, &scene) || !scene || !seh_set_u32(scene + s.scene_flags, s.scene_auto_size))
+            return Call::faulted;
         *preview = made;
         return Call::ok;
     }
@@ -1452,6 +1470,9 @@ bool preview_backend_resolve(const KilnApi* api, const KilnGateFunctionsApi* gf_
         !cst("preview/resources.scene", &s.resources_scene) || !cst("preview/resources.post", &s.resources_post) ||
         !cst("preview/target.desc_flags", &s.target_flags) || !cst("preview/target.usage", &s.target_usage) || s.target_usage > 0xffff ||
         !cst("preview/instance.recorded", &s.instance_recorded) || s.instance_recorded != 0x508 ||
+        !cst("preview/instance.scene", &s.instance_scene) || !cst("preview/instance.resource", &s.instance_resource) ||
+        !cst("preview/scene.flags", &s.scene_flags) || !cst("preview/scene.size", &s.scene_size) ||
+        !cst("preview/scene.auto_size", &s.scene_auto_size) || s.scene_auto_size != 0x100 ||
         !cst("preview/renderer_config.max_scenes", &s.renderer_max_scenes) ||
         !cst("preview/renderer_config.max_views", &s.renderer_max_views) ||
         !cst("preview/options.valid", &valid) || !cst("preview/options.snapshot_bytes", &snapshot) ||

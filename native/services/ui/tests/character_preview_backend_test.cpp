@@ -936,8 +936,25 @@ struct Calls {
     std::vector<uint8_t> config;
     std::set<uintptr_t> previews;
     std::set<uint64_t> refs;
+    unsigned scene_fatal = 0, scene_sized = 0;
 } calls;
 std::map<uint64_t, std::pair<uint32_t, uint32_t>> sizes;
+// The preview's 3D scene as the game's functions treat it (client 27410447): Factory (0x140244280) creates it at the
+// size in its config with flags 8, and only a scene with a size has picture targets.
+struct Scene {
+    uint8_t unused0[0xc];
+    uint32_t flags;        // +0xc
+    uint8_t unused1[0xc];
+    uint32_t width, height;  // +0x1c
+    bool targets;
+};
+static_assert(offsetof(Scene, flags) == 0xc && offsetof(Scene, width) == 0x1c);
+alignas(8) Scene scenes[32];
+static Scene& scene_of(const void* preview) {
+    uintptr_t at = 0;
+    std::memcpy(&at, static_cast<const uint8_t*>(preview) + 0x20, 8);
+    return *reinterpret_cast<Scene*>(at);
+}
 void* factory(void* result, void* allocator, const void* config) {
     ++calls.factory;
     calls.allocator = reinterpret_cast<uintptr_t>(allocator);
@@ -947,6 +964,13 @@ void* factory(void* result, void* allocator, const void* config) {
     static uint8_t storage[32][0x510] = {};  // real memory for the instance's recording-status byte
     const uintptr_t preview = reinterpret_cast<uintptr_t>(storage[calls.factory % 32]);
     std::memset(reinterpret_cast<void*>(preview), 0, 0x510);
+    Scene& scene = scenes[calls.factory % 32];
+    scene = {};
+    scene.flags = 8;
+    std::memcpy(&scene.width, static_cast<const uint8_t*>(config) + 0x20, 8);  // the config's size (factory.size)
+    scene.targets = scene.width && scene.height;
+    const uintptr_t scene_at = reinterpret_cast<uintptr_t>(&scene);
+    std::memcpy(reinterpret_cast<uint8_t*>(preview) + 0x20, &scene_at, 8);
     std::memcpy(r + 8, &preview, 8);
     calls.previews.insert(preview);
     return result;
@@ -965,10 +989,29 @@ void update(void*, const void* options, int64_t now, int64_t elapsed) {
 void render(void* preview, void* target, uint64_t optional, void* context, const void*) {
     if (calls.fault_render) throw 1;  // the host Windows shim turns __except into catch(...)
     if (calls.skip_render) return;  // matches Render's resource/revision early exits; leaves +0x508 untouched
-    static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
-    ++calls.render;
     uint64_t index = 0;
     std::memcpy(&index, static_cast<const uint8_t*>(target) + 8, 8);
+    // InnerRender (0x1400f7df0+0x70..+0x117): a target of another size resizes a scene with flag 0x100; without the flag
+    // it is a fatal error if the scene has targets; a scene without targets draws nothing and returns status 0.
+    Scene& scene = scene_of(preview);
+    const auto [width, height] = sizes[index];
+    if (scene.width != width || scene.height != height) {
+        if (scene.flags & 0x100) {
+            scene.width = width;
+            scene.height = height;
+            scene.targets = true;
+            ++calls.scene_sized;
+        } else if (scene.targets) {
+            ++calls.scene_fatal;
+            return;
+        }
+    }
+    if (!scene.targets) {
+        static_cast<uint8_t*>(preview)[0x508] = 0;  // Render+0x6f9: status 0 != 0x7ff
+        return;
+    }
+    static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
+    ++calls.render;
     calls.rendered.push_back(index);
     calls.optional = optional;
     calls.context = reinterpret_cast<uintptr_t>(context);
@@ -1103,6 +1146,8 @@ static void glue() {
         {"preview/client.preview", 0x466b00}, {"preview/client.time", 0x47d4c8}, {"preview/client.time_prev", 0x47d4d0},
         {"preview/client.resources", 0x58}, {"preview/client.renderer", 0x50}, {"preview/client.shared", 0x10},
         {"preview/client.color_helper", 0x466af8}, {"preview/instance.recorded", 0x508},
+        {"preview/instance.scene", 0x20}, {"preview/instance.resource", 0x38}, {"preview/scene.flags", 0xc},
+        {"preview/scene.size", 0x1c}, {"preview/scene.auto_size", 0x100},
         {"preview/renderer_config.max_scenes", 0x64}, {"preview/renderer_config.max_views", 0x68},
         {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8}, {"preview/slot.bundle", 8},
         {"preview/bundle.full", 0xd168}, {"preview/ui.resource_slot", 0xd0}, {"preview/resources.directory", 0x48},
@@ -1570,6 +1615,10 @@ static void glue() {
     // the first real frame: instance, slot 0 target, update + render with the borrowed context, publication
     frame(a, r14, rbp);
     CHECK(game::calls.factory == 1 && game::calls.allocate == 1 && game::calls.update == 1 && game::calls.render == 1);
+    // kiln#430: the factory's scene has no size, so it draws nothing unless the recorder sizes it to Kiln's target
+    CHECK(game::calls.scene_sized == 1 && game::calls.previews.size() == 1);
+    CHECK(game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).width == 320 &&
+          game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).height == 240);
     CHECK(game::calls.allocator == 0xA110C && game::calls.context == context && game::calls.optional == 0);
     uint64_t cfg[6] = {};
     std::memcpy(cfg, game::calls.config.data(), 0x30);
@@ -1605,6 +1654,10 @@ static void glue() {
     CHECK(api->resize(h, 160, 120) == KILN_OK);
     frame(a, r14, rbp);
     CHECK(game::calls.allocate == 3 && game::calls.release == 0 && kui::preview_published(h, &p) && p.width == 160);
+    // the scene follows the new size; without the flag a scene of another size is a fatal error in the game
+    CHECK(game::calls.scene_sized == 2 && game::calls.scene_fatal == 0);
+    CHECK(game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).width == 160 &&
+          game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).height == 120);
     frame(a, r14, rbp);
     frame(a, r14, rbp);
     CHECK(game::calls.release == 2 && game::calls.refs.size() == 2);
