@@ -7,6 +7,10 @@
 #include <condition_variable>
 #include <utility>
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 namespace kc::registry::base_early {
 
 namespace fs = std::filesystem;
@@ -21,6 +25,15 @@ bool is_hex_family(const std::string& s) {
     return true;
 }
 
+std::string normalize_side(const std::string& side) {
+    if (side == "client" || side == "server") return side;
+    return {};
+}
+
+std::string hint_filename(const std::string& side) {
+    return side.empty() ? std::string("cache-last.txt") : ("cache-last-" + side + ".txt");
+}
+
 std::string trim_ascii(std::string s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
     size_t i = 0;
@@ -28,14 +41,18 @@ std::string trim_ascii(std::string s) {
     return i ? s.substr(i) : s;
 }
 
-fs::path resolve_target_file(const fs::path& data_root, const std::string& hint_family) {
+fs::path resolve_target_file(const fs::path& data_root, const std::string& hint_family, const std::string& side,
+                             const std::atomic<bool>* cancel) {
     if (data_root.empty()) return {};
     const fs::path cache_dir = data_root / "cache";
 
     std::string fam = trim_ascii(hint_family);
     if (fam.empty()) {
         std::string text;
-        if (base_parts::read_file_shared(data_root / "cache-last.txt", &text, 4096)) fam = trim_ascii(text);
+        if (base_parts::read_file_shared(data_root / hint_filename(side), &text, 4096, nullptr, cancel))
+            fam = trim_ascii(text);
+        else if (!side.empty() && base_parts::read_file_shared(data_root / "cache-last.txt", &text, 4096, nullptr, cancel))
+            fam = trim_ascii(text);
     }
     if (is_hex_family(fam)) {
         const fs::path candidate = cache_dir / (fam.substr(0, 32) + ".kbc");
@@ -43,16 +60,18 @@ fs::path resolve_target_file(const fs::path& data_root, const std::string& hint_
         if (fs::is_regular_file(candidate, ec) && !ec) return candidate;
     }
 
-    // Fallback: pick the newest regular *.kbc file in <data_root>/cache/ (skipping any *.tmp.* siblings).
+    // Fallback: pick the newest regular *.kbc file in <data_root>/cache/ (skipping any *.tmp.* siblings and symlinks).
     std::error_code ec;
     if (!fs::is_directory(cache_dir, ec) || ec) return {};
     fs::path newest;
     fs::file_time_type newest_time{};
     bool found = false;
     for (auto it = fs::directory_iterator(cache_dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        if (cancel && cancel->load(std::memory_order_acquire)) return {};
         std::error_code fe;
-        if (!it->is_regular_file(fe) || fe || it->is_symlink(fe)) continue;
-        const std::string name = it->path().filename().string();
+        if (it->is_symlink(fe) || fe || !it->is_regular_file(fe) || fe) continue;
+        const std::u8string u8name = it->path().filename().u8string();
+        const std::string name(u8name.begin(), u8name.end());
         if (name.size() <= 4 || name.compare(name.size() - 4, 4, ".kbc") != 0) continue;
         if (name.find(".tmp.") != std::string::npos) continue;
         const auto wt = it->last_write_time(fe);
@@ -75,7 +94,9 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 struct EarlyReader::State {
     fs::path data_root;
     std::string hint_family;
+    std::string side;
     Ops ops;
+    bool custom_read = false;
 
     std::atomic<bool> cancelled{false};
 
@@ -90,6 +111,36 @@ struct EarlyReader::State {
     double read_parse_ms = 0.0;
     std::optional<base_parts::CacheData> data;
 };
+
+struct EarlyReader::WorkerHandle {
+#if defined(_WIN32)
+    void* thread = nullptr;
+    bool active() const noexcept { return thread != nullptr; }
+#else
+    std::thread thread;
+    bool active() const noexcept { return thread.joinable(); }
+#endif
+};
+
+#if defined(_WIN32)
+namespace {
+struct WinWorkerArgs {
+    std::shared_ptr<EarlyReader::State> st;
+    HMODULE module = nullptr;
+};
+}  // namespace
+
+unsigned long __stdcall EarlyReader::win_worker_proc(void* raw) {
+    HMODULE mod = nullptr;
+    {
+        std::unique_ptr<WinWorkerArgs> args(static_cast<WinWorkerArgs*>(raw));
+        mod = args->module;
+        run_worker(std::move(args->st));
+    }  // Destroy args and shared_ptr<State> completely BEFORE releasing our DLL reference!
+    if (mod) FreeLibraryAndExitThread(mod, 0);
+    return 0;
+}
+#endif
 
 EarlyReader::~EarlyReader() { cancel_and_wait(std::chrono::milliseconds(500)); }
 
@@ -110,7 +161,7 @@ void EarlyReader::run_worker(std::shared_ptr<State> st) {
             finish_err(false);
             return;
         }
-        const fs::path path = resolve_target_file(st->data_root, st->hint_family);
+        const fs::path path = resolve_target_file(st->data_root, st->hint_family, st->side, &st->cancelled);
         if (path.empty() || st->cancelled.load(std::memory_order_acquire)) {
             finish_err(false);
             return;
@@ -123,7 +174,10 @@ void EarlyReader::run_worker(std::shared_ptr<State> st) {
         }
 
         std::string bytes, why;
-        if (!st->ops.read(path, &bytes, &why)) {
+        const bool read_ok = st->custom_read
+                                 ? st->ops.read(path, &bytes, &why)
+                                 : base_parts::read_file_shared(path, &bytes, size_t{256} << 20, &why, &st->cancelled);
+        if (!read_ok) {
             finish_err(false);
             return;
         }
@@ -139,7 +193,7 @@ void EarlyReader::run_worker(std::shared_ptr<State> st) {
         }
 
         base_parts::CacheData parsed;
-        if (!base_parts::deserialize(bytes, &parsed, &why)) {
+        if (!base_parts::deserialize(bytes, &parsed, &why, &st->cancelled)) {
             finish_err(false);
             return;
         }
@@ -166,50 +220,137 @@ void EarlyReader::run_worker(std::shared_ptr<State> st) {
     }
 }
 
-void EarlyReader::start(const fs::path& data_root, std::string hint_family, Ops ops) {
-    cancel_and_wait(std::chrono::milliseconds(200));
-    if (data_root.empty()) return;
+void EarlyReader::finish_worker(std::shared_ptr<State> st, WorkerHandle handle, std::chrono::milliseconds max_wait) {
+    if (!st) {
+#if defined(_WIN32)
+        if (handle.thread) {
+            WaitForSingleObject(static_cast<HANDLE>(handle.thread), static_cast<DWORD>(max_wait.count()));
+            CloseHandle(static_cast<HANDLE>(handle.thread));
+        }
+#else
+        if (handle.thread.joinable()) handle.thread.join();
+#endif
+        return;
+    }
+    st->cancelled.store(true, std::memory_order_release);
+#if defined(_WIN32)
+    if (handle.thread) CancelSynchronousIo(static_cast<HANDLE>(handle.thread));
+#endif
+    bool finished = false;
+    {
+        std::unique_lock lk(st->mu);
+        finished = st->cv.wait_for(lk, max_wait, [&] { return st->done; });
+        st->data.reset();
+    }
+#if defined(_WIN32)
+    if (handle.thread) {
+        if (finished) WaitForSingleObject(static_cast<HANDLE>(handle.thread), 50);
+        CloseHandle(static_cast<HANDLE>(handle.thread));
+    }
+#else
+    if (handle.thread.joinable()) {
+        if (finished) handle.thread.join();
+        else handle.thread.detach();
+    }
+#endif
+}
 
-    auto st = std::make_shared<State>();
-    st->data_root = data_root;
-    st->hint_family = std::move(hint_family);
-    st->ops.stamp = ops.stamp ? std::move(ops.stamp) : [](const fs::path& p) { return base_parts::file_stamp(p); };
-    st->ops.read = ops.read ? std::move(ops.read) : [](const fs::path& p, std::string* out, std::string* why) {
-        return base_parts::read_file_shared(p, out, size_t{256} << 20, why);
-    };
+void EarlyReader::start(const fs::path& data_root, std::string hint_family, Ops ops, std::string side) {
+    const std::string clean_side = normalize_side(side);
+    for (;;) {
+        std::shared_ptr<State> old_st;
+        WorkerHandle old_h;
+        {
+            std::lock_guard lk(mu_);
+#if defined(_WIN32)
+            const bool busy = state_ != nullptr || win_thread_ != nullptr;
+#else
+            const bool busy = state_ != nullptr || worker_.joinable();
+#endif
+            if (!busy) {
+                data_root_ = data_root;
+                side_ = clean_side;
+                if (data_root.empty()) return;
 
-    std::lock_guard lk(mu_);
-    data_root_ = data_root;
-    state_ = st;
-    try {
-        worker_ = std::thread([st]() { run_worker(std::move(st)); });
-    } catch (...) {
-        state_.reset();
+                auto st = std::make_shared<State>();
+                st->data_root = data_root;
+                st->hint_family = std::move(hint_family);
+                st->side = clean_side;
+                st->ops.stamp = ops.stamp ? std::move(ops.stamp) : [](const fs::path& p) { return base_parts::file_stamp(p); };
+                if (ops.read) {
+                    st->custom_read = true;
+                    st->ops.read = std::move(ops.read);
+                }
+                state_ = st;
+#if defined(_WIN32)
+                HMODULE mod = nullptr;
+                GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                   reinterpret_cast<LPCWSTR>(&EarlyReader::win_worker_proc), &mod);
+                auto* args = new (std::nothrow) WinWorkerArgs{st, mod};
+                if (!args) {
+                    if (mod) FreeLibrary(mod);
+                    state_.reset();
+                    return;
+                }
+                HANDLE th = CreateThread(nullptr, 0, &EarlyReader::win_worker_proc, args, 0, nullptr);
+                if (!th) {
+                    delete args;
+                    if (mod) FreeLibrary(mod);
+                    state_.reset();
+                    return;
+                }
+                win_thread_ = th;
+#else
+                try {
+                    worker_ = std::thread([st]() { run_worker(std::move(st)); });
+                } catch (...) {
+                    state_.reset();
+                }
+#endif
+                return;
+            }
+            old_st = std::move(state_);
+#if defined(_WIN32)
+            old_h.thread = std::exchange(win_thread_, nullptr);
+#else
+            old_h.thread = std::move(worker_);
+#endif
+        }
+        finish_worker(std::move(old_st), std::move(old_h), std::chrono::milliseconds(200));
     }
 }
 
 void EarlyReader::note_written(const std::string& family) {
     if (!is_hex_family(family)) return;
     fs::path root;
+    std::string side;
     {
         std::lock_guard lk(mu_);
         root = data_root_;
+        side = side_;
     }
     if (root.empty()) return;
-    base_parts::write_file_atomic(root / "cache-last.txt", family);
+    base_parts::write_file_atomic(root / hint_filename(side), family);
 }
 
 TakeOutput EarlyReader::take(const std::string& expected_family, const std::string& expected_fingerprint,
                              std::chrono::milliseconds max_wait) {
     TakeOutput out;
     std::shared_ptr<State> st;
-    std::thread th;
+    WorkerHandle handle;
     {
         std::lock_guard lk(mu_);
         st = std::move(state_);
-        th = std::move(worker_);
+#if defined(_WIN32)
+        handle.thread = std::exchange(win_thread_, nullptr);
+#else
+        handle.thread = std::move(worker_);
+#endif
     }
-    if (!st) return out;
+    if (!st) {
+        finish_worker(nullptr, std::move(handle), std::chrono::milliseconds(50));
+        return out;
+    }
 
     const auto t0 = std::chrono::steady_clock::now();
     bool ready = false;
@@ -224,12 +365,27 @@ TakeOutput EarlyReader::take(const std::string& expected_family, const std::stri
     out.wait_ms = ms_since(t0);
 
     if (!ready) {
-        if (th.joinable()) th.detach();
+#if defined(_WIN32)
+        if (handle.thread) {
+            CancelSynchronousIo(static_cast<HANDLE>(handle.thread));
+            WaitForSingleObject(static_cast<HANDLE>(handle.thread), 20);
+            CloseHandle(static_cast<HANDLE>(handle.thread));
+        }
+#else
+        if (handle.thread.joinable()) handle.thread.detach();
+#endif
         out.result = TakeResult::TimedOut;
         return out;
     }
 
-    if (th.joinable()) th.join();
+#if defined(_WIN32)
+    if (handle.thread) {
+        WaitForSingleObject(static_cast<HANDLE>(handle.thread), 500);
+        CloseHandle(static_cast<HANDLE>(handle.thread));
+    }
+#else
+    if (handle.thread.joinable()) handle.thread.join();
+#endif
 
     std::lock_guard lk(st->mu);
     out.file_bytes = st->file_bytes;
@@ -244,7 +400,13 @@ TakeOutput EarlyReader::take(const std::string& expected_family, const std::stri
         out.result = TakeResult::Failed;
         return out;
     }
-    if (st->data->family != expected_family || st->data->fingerprint != expected_fingerprint) {
+    if (st->data->fingerprint != expected_fingerprint) {
+        st->data.reset();
+        out.fingerprint_mismatch = true;
+        out.result = TakeResult::NoMatch;
+        return out;
+    }
+    if (st->data->family != expected_family) {
         st->data.reset();
         out.result = TakeResult::NoMatch;
         return out;
@@ -261,29 +423,21 @@ TakeOutput EarlyReader::take(const std::string& expected_family, const std::stri
     return out;
 }
 
+void EarlyReader::discard() { cancel_and_wait(std::chrono::milliseconds(50)); }
+
 void EarlyReader::cancel_and_wait(std::chrono::milliseconds max_wait) {
     std::shared_ptr<State> st;
-    std::thread th;
+    WorkerHandle handle;
     {
         std::lock_guard lk(mu_);
         st = std::move(state_);
-        th = std::move(worker_);
+#if defined(_WIN32)
+        handle.thread = std::exchange(win_thread_, nullptr);
+#else
+        handle.thread = std::move(worker_);
+#endif
     }
-    if (!st) {
-        if (th.joinable()) th.join();
-        return;
-    }
-    st->cancelled.store(true, std::memory_order_release);
-    bool finished = false;
-    {
-        std::unique_lock lk(st->mu);
-        finished = st->cv.wait_for(lk, max_wait, [&] { return st->done; });
-        st->data.reset();
-    }
-    if (th.joinable()) {
-        if (finished) th.join();
-        else th.detach();
-    }
+    finish_worker(std::move(st), std::move(handle), max_wait);
 }
 
 bool EarlyReader::active() const {

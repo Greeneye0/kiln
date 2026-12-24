@@ -1322,8 +1322,13 @@ void bind_service() {
         return;  // never retain callbacks into mods without their owner's cleanup
     }
     // B3: start reading and parsing the last KBC1 base cache file on a background thread now, beside game init.
-    if (const std::string dd = data_dir(); !dd.empty())
-        base_early::global_early_reader().start(u8(dd) / u8"content" / u8"registry");
+    // Skip if reflection/items are unavailable on this build (stage never decodes without them).
+    if (E.items && E.reflection) {
+        if (const std::string dd = data_dir(); !dd.empty()) {
+            const char* side = (g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT) ? "client" : "server";
+            base_early::global_early_reader().start(u8(dd) / u8"content" / u8"registry", {}, {}, side);
+        }
+    }
     static const boothook::Hooks hooks{
         [](const std::vector<boothook::OldDoc>& docs) {
             // lab only, nothing without the request file (proof.h). Before the stage: the proof opens its own read generation of
