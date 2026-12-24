@@ -236,6 +236,41 @@ public sealed class BridgeHostTests
         Assert.Equal(0ul, p.Client.ClientBinding!.ActiveLease);
     }
 
+    // A follow camera with BySpeed, Lead or Tilt, from submit to the client's native call. A client of a Kiln from before
+    // 33.28 offers neither motion nor tilt and gets the plain profile.
+    [Theory]
+    [InlineData(CameraWireAbi.RemoteParts, true)]
+    [InlineData(CameraWireAbi.CapLocalPose | CameraWireAbi.CapLocalFov | CameraWireAbi.CapLocalProfile | CameraWireAbi.CapLocalShake, false)]
+    public void A_guest_gets_a_camera_that_moves_and_tilts_as_far_as_its_Kiln_reads_it(ulong clientCaps, bool moves)
+    {
+        var p = NewPair(clientCaps: clientCaps);
+        p.Server.Submit(11, TransportOp.Apply, 7, 1, Guest, Requests.Tilt(), _results.Add);
+        p.Pump();
+        var call = Assert.Single(p.ClientLocal.Calls);
+        Assert.True(call.Request!.SameAs(moves ? Requests.Tilt() : Requests.Profile()));
+        Answer(p.Client, p.ClientLocal);
+        p.Pump(2);
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
+    [Fact]
+    public void The_hosts_own_player_gets_a_camera_that_moves_and_tilts()
+    {
+        var net = new FakeNet { IsClient = true, IsHosting = true, LocalPlayer = Host, ServerWorld = 2, ClientWorld = 2 };
+        var local = new FakeLocal();
+        var host = NewHost(net, local);
+        host.ServerPump();
+        host.ClientPump();
+        host.Submit(11, TransportOp.Apply, 7, 1, Host, Requests.Tilt(), _results.Add);
+        host.ServerPump();
+        host.ClientPump();
+        Assert.True(Assert.Single(local.Calls).Request!.SameAs(Requests.Tilt()));
+        Answer(host, local);
+        host.ClientPump();
+        host.ServerPump();
+        Assert.True(Assert.Single(_results).Ok);
+    }
+
     // 0.2.0-dev.33.28: Camera.Kick on a server's lease, on a guest's client and on the host's own.
     [Fact]
     public void A_push_reaches_the_native_lease_that_shows_the_guests_camera()
