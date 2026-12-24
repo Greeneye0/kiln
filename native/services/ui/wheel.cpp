@@ -17,6 +17,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -66,6 +69,16 @@ std::mutex g_mu;  // g_wheel, g_running and tree-truncation warning sets
 std::shared_ptr<Wheel> g_wheel;
 std::vector<std::shared_ptr<Wheel>> g_running;
 std::set<KilnOwner> g_tree_title_warned, g_tree_label_warned;
+
+// In the mod's name in kiln.log, not kiln.ui's: its author reads it.
+void warn_for(KilnOwner owner, const char* fmt, ...) {
+    char text[256];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    if (g_api && g_api->log) g_api->log(owner, KILN_LOG_WARN, KilnStr{text, std::strlen(text)});
+}
 
 bool guarded_wheel_fn(KilnUiWheelFn fn, int32_t choice, void* user) {
     __try {
@@ -481,12 +494,12 @@ KilnResult wheel_open_tree(KilnOwner owner, const KilnUiWheelTree* def, KilnUiWh
                 if (cut_labels) warn_label = g_tree_label_warned.insert(owner).second;
             }
             if (warn_title) {
-                logf(KILN_LOG_WARN, "ui: wheel_open_tree title length %zu bytes exceeds %zu bytes and was cut",
-                     def->title.len, kwheel::kMaxTitleBytes);
+                warn_for(owner, "ui: wheel_open_tree title length %zu bytes exceeds %zu bytes and was cut",
+                         def->title.len, kwheel::kMaxTitleBytes);
             }
             if (warn_label) {
-                logf(KILN_LOG_WARN, "ui: wheel_open_tree cut %u label(s) longer than %zu bytes (longest %zu bytes)",
-                     cut_labels, kwheel::kMaxLabelBytes, max_label_len);
+                warn_for(owner, "ui: wheel_open_tree cut %u label(s) longer than %zu bytes (longest %zu bytes)",
+                         cut_labels, kwheel::kMaxLabelBytes, max_label_len);
             }
         }
         if (tree.rings > 1 && !wheel_rings_shown()) {

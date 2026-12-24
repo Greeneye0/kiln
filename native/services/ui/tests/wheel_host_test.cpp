@@ -39,6 +39,13 @@ void logf(int level, const char* fmt, ...) {
     va_end(ap);
     g_logs.emplace_back(level, buf);
 }
+static std::vector<KilnOwner> g_log_owners;  // of the lines written in a mod's name
+static void KILN_CALL log_as(KilnOwner owner, int32_t level, KilnStr text) {
+    g_log_owners.push_back(owner);
+    g_logs.emplace_back(level, std::string(text.ptr, text.len));
+}
+static const KilnApi g_fake_api = [] { KilnApi a{}; a.size = sizeof a; a.log = log_as; return a; }();
+const KilnApi* g_api = &g_fake_api;
 void set_error(const char* fmt, ...) { g_errors.push_back(fmt); }
 bool fail_open_allocation = false;
 KilnHandle next_handle() { if (fail_open_allocation) throw std::bad_alloc{}; static std::atomic<KilnHandle> h{1}; return h++; }
@@ -980,6 +987,7 @@ int main() {
                 if (lvl == KILN_LOG_WARN && msg.find("label") != std::string::npos && msg.find("256") != std::string::npos) ++label_warns;
             }
             CHECK(title_warns == 1 && label_warns == 1);
+            CHECK((kui::g_log_owners == std::vector<KilnOwner>{19, 19}));  // in the mod's name
             // wheel_open is untouched (no truncation warning logged)
             kui::g_logs.clear();
             const KilnStr flat_items[] = {KilnStr{long_label.data(), long_label.size()}};
