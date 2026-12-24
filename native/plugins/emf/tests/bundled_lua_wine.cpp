@@ -4,16 +4,20 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <string_view>
 
+#include "bundled_lua.h"
 #include "kiln_api.h"
 #include "services/kiln_profile.h"
+#include "services/kiln_types.h"
 #include "../lua/src/lua_host/library_api.h"
 
 namespace {
-std::string game, kiln, logs, config, state, script;
+std::string game, kiln, logs, config, state, script, sep_lua;
 std::string_view mode;
 std::string boot_log;
 std::mutex log_lock;
@@ -26,23 +30,88 @@ std::string utf8(const std::wstring& text) {
     return out;
 }
 
+std::string read_text(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return {};
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
 KilnStr kstr(std::string_view s) { return {s.data(), s.size()}; }
+
+bool is_profile_mode() {
+    return mode == "profile" || mode == "profile-old-separate" || mode == "profile-off-separate" ||
+           mode == "profile-newer-separate";
+}
 
 KilnProfileApi profile{
     .header = {sizeof(KilnProfileApi), KILN_PROFILE_VERSION},
     .mode = []() -> uint32_t {
         if (mode == "no-mods") return KILN_PROFILE_NO_MODS;
         if (mode == "invalid") return KILN_PROFILE_INVALID;
-        return mode == "profile" ? KILN_PROFILE_ACTIVE : KILN_PROFILE_LEGACY;
+        return is_profile_mode() ? KILN_PROFILE_ACTIVE : KILN_PROFILE_LEGACY;
     },
-    .count = [](uint32_t kind) -> uint32_t { return mode == "profile" && kind == KILN_PROFILE_KIND_EMF ? 1 : 0; },
+    .count = [](uint32_t kind) -> uint32_t {
+        if (kind != KILN_PROFILE_KIND_EMF) return 0;
+        if (mode == "profile") return 1;
+        if (mode == "profile-old-separate" || mode == "profile-off-separate" || mode == "profile-newer-separate") return 2;
+        return 0;
+    },
     .get = [](uint32_t kind, uint32_t index, KilnProfileMod* row) -> KilnResult {
-        if (kind != KILN_PROFILE_KIND_EMF || index != 0 || mode != "profile") return KILN_ERR_NOT_FOUND;
-        *row = {sizeof(KilnProfileMod), kind, kstr("lua-smoke"), kstr("1.0.0"), kstr(script), 1, 0};
-        return KILN_OK;
+        if (kind != KILN_PROFILE_KIND_EMF) return KILN_ERR_NOT_FOUND;
+        if (mode == "profile" && index == 0) {
+            *row = {sizeof(KilnProfileMod), kind, kstr("lua-smoke"), kstr("1.0.0"), kstr(script), 1, 0};
+            return KILN_OK;
+        }
+        if (mode == "profile-old-separate" || mode == "profile-off-separate" || mode == "profile-newer-separate") {
+            if (index == 0) {
+                const uint32_t en = mode == "profile-off-separate" ? 0u : 1u;
+                const char* ver = mode == "profile-newer-separate" ? "1.44.0" : "1.43.0";
+                *row = {sizeof(KilnProfileMod), kind, kstr("lua"), kstr(ver), kstr(sep_lua), en, 0};
+                return KILN_OK;
+            }
+            if (index == 1) {
+                *row = {sizeof(KilnProfileMod), kind, kstr("lua-smoke"), kstr("1.0.0"), kstr(script), 1, 0};
+                return KILN_OK;
+            }
+        }
+        return KILN_ERR_NOT_FOUND;
     },
     .dropins = []() -> uint32_t { return mode == "legacy" ? 1u << KILN_PROFILE_KIND_EMF : 0; },
     .config_dir = []() { return kstr(config); },
+};
+
+// Minimal fake kiln.types reporting the current game's PlayerState size (104 bytes) so kiln-emf can catch
+// stale pre-update lua.dll copies (compiled for 96-byte PlayerState) before LoadLibraryExW.
+struct FakeTypeTag {
+    const char* name;
+    const char* qualified;
+    uint32_t hash;
+    uint32_t size;
+};
+constexpr FakeTypeTag kPlayerState{"PlayerState", "keen::ecs::PlayerState",
+                                   kemf::bundled_lua::fnv1a_32("keen::ecs::PlayerState"), 104};
+
+KilnTypesApi types{
+    .header = {sizeof(KilnTypesApi), KILN_TYPES_VERSION},
+    .status = nullptr,
+    .type_count = nullptr,
+    .type_at = nullptr,
+    .type_by_hash = [](uint32_t hash) -> const KilnType* {
+        if (hash == kPlayerState.hash) return reinterpret_cast<const KilnType*>(&kPlayerState);
+        return nullptr;
+    },
+    .type_by_name = nullptr,
+    .type_info = [](const KilnType* t, KilnTypeInfo* out) -> KilnResult {
+        if (!t || !out || out->size < sizeof(KilnTypeInfo)) return KILN_ERR_INVALID_ARGUMENT;
+        const auto* tag = reinterpret_cast<const FakeTypeTag*>(t);
+        out->name = kstr(tag->name);
+        out->qualified_name = kstr(tag->qualified);
+        out->hash = tag->hash;
+        out->type_size = tag->size;
+        return KILN_OK;
+    },
 };
 
 int fail(const char* why) {
@@ -52,10 +121,16 @@ int fail(const char* why) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3) return fail("usage: <legacy|profile|no-mods|invalid|dedicated|own-emf> <expected ignored|runs>");
+    if (argc != 3)
+        return fail("usage: <mode> <ignored|runs|bundled-skips|separate-runs|separate-forced>");
     mode = argv[1];
     const std::string_view expect = argv[2];
-    if (expect != "ignored" && expect != "runs") return fail("invalid expectation");
+    if (expect != "ignored" && expect != "runs" && expect != "bundled-skips" && expect != "separate-runs" &&
+        expect != "separate-forced")
+        return fail("invalid expectation");
+    const bool expect_bundled = expect == "runs" || expect == "bundled-skips";
+    const bool expect_runs = expect != "ignored";
+
     wchar_t exe[MAX_PATH];
     const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
     if (!n || n == MAX_PATH) return fail("test executable path unavailable");
@@ -67,6 +142,7 @@ int main(int argc, char** argv) {
     config = kiln + "\\config";
     state = kiln + "\\state";
     script = game + "\\emf\\mods\\lua-smoke";
+    sep_lua = game + "\\lib-lua";
 
     static const KilnServiceHeader* libraries = nullptr;
     static KilnWorldEventFn world_cb = nullptr;
@@ -105,7 +181,10 @@ int main(int argc, char** argv) {
     api.build_info = [](KilnBuildInfo*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     api.feature = [](KilnStr) { return false; };
     api.service = [](KilnStr s, uint32_t) -> const void* {
-        return std::string_view(s.ptr, s.len) == KILN_PROFILE_SERVICE ? &profile : nullptr;
+        const std::string_view name(s.ptr, s.len);
+        if (name == KILN_PROFILE_SERVICE) return &profile;
+        if (name == KILN_TYPES_SERVICE) return &types;
+        return nullptr;
     };
     api.symbol = [](KilnStr, uintptr_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
     api.constant = [](KilnStr, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
@@ -126,10 +205,10 @@ int main(int argc, char** argv) {
     KilnPluginInfo info{.size = sizeof(KilnPluginInfo)};
     if (!start || start(&api, 1, &info) != KILN_OK || !info.on_ready) return fail("kiln-emf did not register");
     info.on_ready(info.user);
-    const auto bundled = GetModuleHandleW(L"lua.dll");
+    const auto loaded_lua = GetModuleHandleW(L"lua.dll");
     const emf::lua::LibraryApi* lib = nullptr;
     uint64_t pre_unload_srv = 0, pre_unload_cli = 0;
-    if (bundled && GetProcAddress(bundled, "kiln_emf_libraries_v1")) {
+    if (expect_bundled && loaded_lua && GetProcAddress(loaded_lua, "kiln_emf_libraries_v1")) {
         if (!libraries || libraries->size != sizeof(emf::lua::LibraryApi) || libraries->version != 1)
             return fail("Lua libraries table missing");
         lib = reinterpret_cast<const emf::lua::LibraryApi*>(libraries);
@@ -151,19 +230,40 @@ int main(int argc, char** argv) {
         pre_unload_srv = lib->epoch(lib->self, KILN_WORLD_SERVER);
         pre_unload_cli = lib->epoch(lib->self, KILN_WORLD_CLIENT);
         if (pre_unload_srv != e1 + 1 || pre_unload_cli != c0) return fail("KILN_WORLD_STOPPING did not reset only server epoch");
-    } else if (libraries) return fail("Lua libraries published without the bundled runtime");
+    } else if (!expect_bundled && libraries) {
+        return fail("Lua libraries published without the bundled runtime");
+    }
     if (info.on_unload) info.on_unload(info.user);
     if (lib) {
         if (lib->epoch(lib->self, KILN_WORLD_SERVER) <= pre_unload_srv ||
             lib->epoch(lib->self, KILN_WORLD_CLIENT) <= pre_unload_cli)
             return fail("on_unload did not reset both server and client library epochs");
     }
+
     std::lock_guard lock(log_lock);
     const auto lua = GetModuleHandleW(L"lua.dll");
-    if (expect == "ignored" && lua) return fail("unexpectedly mapped lua.dll");
-    if (expect != "ignored" && !lua) return fail("lua.dll did not map");
-    if ((expect == "runs") != (boot_log.find(smoke) != std::string::npos)) return fail("unexpected Lua script result");
-    if (expect != "ignored" && boot_log.find("bundled): loaded") == std::string::npos) return fail("Lua did not load as a bundled mod");
+    if (!expect_runs && lua) return fail("unexpectedly mapped lua.dll");
+    if (expect_runs && !lua) return fail("lua.dll did not map");
+    if (expect_runs != (boot_log.find(smoke) != std::string::npos)) return fail("unexpected Lua script result");
+    const bool loaded_as_bundled = boot_log.find("bundled): loaded") != std::string::npos;
+    if (expect_bundled != loaded_as_bundled) return fail(expect_bundled ? "Lua did not load as a bundled mod" : "bundled Lua loaded when separate was expected");
+
+    const std::string emf_json = read_text(root / L"kiln/state/emf.json");
+    if (expect == "runs") {
+        if (boot_log.find("EMF Lua host:") != std::string::npos) return fail("unexpected EMF Lua host warning");
+        if (emf_json.find("\"luaHost\"") != std::string::npos) return fail("unexpected luaHost entry in emf.json");
+    } else if (expect == "bundled-skips") {
+        if (boot_log.find("EMF Lua host: skipped separate") == std::string::npos) return fail("missing skipped-separate warning line");
+        if (boot_log.find("PlayerState (96 vs game 104)") == std::string::npos) return fail("missing PlayerState mismatch reason");
+        if (emf_json.find("\"bundled-skipped-separate\"") == std::string::npos) return fail("missing bundled-skipped-separate in emf.json");
+    } else if (expect == "separate-runs") {
+        if (boot_log.find("EMF Lua host: using separate") == std::string::npos) return fail("missing separate-used log line");
+        if (emf_json.find("\"separate-used\"") == std::string::npos) return fail("missing separate-used in emf.json");
+    } else if (expect == "separate-forced") {
+        if (boot_log.find("EMF Lua host: using separate") == std::string::npos) return fail("missing separate-forced log line");
+        if (boot_log.find("emf.luaHost") == std::string::npos) return fail("missing kiln.json override mention in log");
+        if (emf_json.find("\"separate-forced\"") == std::string::npos) return fail("missing separate-forced in emf.json");
+    }
     std::puts("PASS: bundled EMF Lua bootstrap");
     return 0;
 }

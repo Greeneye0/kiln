@@ -277,6 +277,7 @@ uint32_t server_session();
 const void* component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size);
 void* template_component_of(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size);
 uint32_t type_size(uint32_t qualified_hash);  // the game's reflected size of a keen type, 0 unknown
+uint32_t reflected_type_size(uint32_t qualified_hash);  // kiln.types static .rdata size (safe in on_ready), 0 unknown
 uint32_t fnv1a(std::string_view s);
 
 // ---------------------------------------------------------------------------------------------- ticks -----------
@@ -502,6 +503,7 @@ void commands_poll_files();  // commands.cpp, on the disk thread: emf_core.ini a
 // ---------------------------------------------------------------------------------------------- status ----------
 void write_status();
 void mark_status_dirty();
+std::string lua_host_status_json();  // JSON object for emf.json "luaHost" when a separate lua host met bundled, else ""
 extern std::string g_stepped_aside;  // why kiln-emf steps aside ("" = it runs)
 
 // ---------------------------------------------------------------------------------------------- strings ---------

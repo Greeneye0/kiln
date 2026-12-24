@@ -19,6 +19,33 @@ else
   cp "$lua_dir/lua.dll" "$lua_dir/mod.json" "$work/payload/"
 fi
 
+# Build a realistic pre-update lua.dll copy from the real compiled DLL by patching kTypes[PlayerState].size 104 -> 96.
+python3 -I - "$work/payload/lua.dll" "$work/old-lua.dll" <<'PY'
+import struct, sys
+from pathlib import Path
+
+data = bytearray(Path(sys.argv[1]).read_bytes())
+fnv = 0x811c9dc5
+for b in b"keen::ecs::PlayerState":
+    fnv = ((fnv ^ b) * 0x01000193) & 0xFFFFFFFF
+needle = struct.pack("<II", fnv, 104)
+patched = 0
+pos = 0
+while True:
+    idx = data.find(needle, pos)
+    if idx < 0:
+        break
+    # Verify kTypes entry tail padding (offset +20 from hash is pad=0) and flags (offset +16 from hash is 1)
+    if idx >= 16 and idx + 24 <= len(data):
+        flags, pad = struct.unpack_from("<II", data, idx + 16)
+        if flags == 1 and pad == 0:
+            struct.pack_into("<I", data, idx + 4, 96)
+            patched += 1
+    pos = idx + 4
+assert patched == 1, f"expected 1 kTypes[PlayerState] entry in lua.dll, patched {patched}"
+Path(sys.argv[2]).write_bytes(data)
+PY
+
 fixture() { # name mode expected [script API min] [host range] [script side]
   local name=$1 mode=$2 expected=$3 api=${4:-14} range=${5:->=1.25} side=${6:-server}
   local root=$work/$name
@@ -35,8 +62,30 @@ fixture() { # name mode expected [script API min] [host range] [script side]
   case $name in
     explicit-off)
       mkdir -p "$root/emf/mods/lua"
-      cp "$work/payload/lua.dll" "$root/emf/mods/lua/"
-      printf '{"id":"lua","version":"1.43.0","emf":20,"enabled":false}\n' > "$root/emf/mods/lua/mod.json" ;;
+      cp "$work/old-lua.dll" "$root/emf/mods/lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20,"enabled":false}\n' > "$root/emf/mods/lua/mod.json" ;;
+    explicit-off-forced)
+      mkdir -p "$root/emf/mods/lua"
+      cp "$work/old-lua.dll" "$root/emf/mods/lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20,"enabled":false}\n' > "$root/emf/mods/lua/mod.json"
+      printf '{"emf":{"luaHost":"separate"}}\n' > "$root/kiln/kiln.json" ;;
+    old-separate)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    old-separate-forced)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json"
+      printf '{"emf":{"luaHost":"separate"}}\n' > "$root/kiln/kiln.json" ;;
+    newer-separate)
+      mkdir -p "$root/lib-lua"
+      cp "$work/payload/lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.44.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
+    profile-off-separate)
+      mkdir -p "$root/lib-lua"
+      cp "$work/old-lua.dll" "$root/lib-lua/lua.dll"
+      printf '{"id":"lua","name":"Lua Scripts","version":"1.43.0","emf":20}\n' > "$root/lib-lua/mod.json" ;;
     bundle-off)
       printf '[lua]\nenabled=0\n' > "$root/kiln/config/emf/lua.ini" ;;
     invalid-bundle)
@@ -58,7 +107,12 @@ fixture dedicated dedicated runs
 fixture no-mods no-mods ignored
 fixture invalid-profile invalid ignored
 fixture own-emf own-emf runs  # Kiln hosts EMF mods even with EMF in the process (plugin.cpp, 17479e56)
-fixture explicit-off legacy ignored
+fixture explicit-off legacy runs  # switched-off separate copy does not block Kiln's bundled host
+fixture explicit-off-forced legacy ignored  # kiln.json emf.luaHost="separate" respects disabled separate copy
+fixture profile-off-separate profile-off-separate runs  # report's profile with old Lua Scripts off -> bundled runs cleanly
+fixture old-separate profile-old-separate bundled-skips  # report's profile with old 1.43.0 on -> bundled wins & warns
+fixture old-separate-forced profile-old-separate separate-forced  # owner rule: player can keep old copy via kiln.json
+fixture newer-separate profile-newer-separate separate-runs  # newer separate 1.44.0 fitting game -> separate runs & logs
 fixture bundle-off legacy ignored
 fixture invalid-bundle legacy ignored
 fixture missing legacy ignored
