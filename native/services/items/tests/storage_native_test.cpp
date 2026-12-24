@@ -10,6 +10,7 @@
 #include <map>
 #include <new>
 #include <thread>
+#include <set>
 // Freed memory is poisoned and never reused (the heap's free-list words would cover the poison), so a container node
 // used after another thread (or a callback) erased it faults at once instead of reading stale but plausible links.
 void* operator new(size_t n) {
@@ -1102,6 +1103,66 @@ void review_tests() {
         CHECK(logs_with(logged, "equipment:", "eq:_e1.charm") == 0);
         CHECK(kitems::model.players.at(7).equipment_retry.empty() && kitems::model.players.at(8).equipment_retry.empty());
         CHECK(kitems::returned.size() == callbacks); // Kiln's own returns queue no mod callback
+    }
+
+    // 6e. Logged out: the game takes the character with its holders and pages away, the entry stays for 250 steps. In that
+    //     time the storage's mod unloads (every server stop, a reload) and a parked return is under way. Neither may
+    //     turn storage off: the player who is still here keeps every item, and the last save still captures it.
+    {
+        const auto new_player = [&](uint32_t slot, uint64_t account) {
+            review_player(slot + 1);
+            const auto join = kitems::model.join(slot, account, {}, 100 + slot, 1);
+            auto doc = review_doc(account, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+            CHECK(kitems::restore(0, slot, join, &doc) == KILN_OK);
+            kitems::model.applied(slot, slot + 1);
+        };
+        const auto log_out = [&](uint32_t slot) { // what the game removes: the character and everything it owns
+            std::set<uint32_t> gone_entities{slot + 1};
+            for (const auto& [key, h] : kitems::model.players.at(slot).holders) {
+                gone_entities.insert(h.entity);
+                gone_entities.insert(h.pages.begin(), h.pages.end());
+            }
+            for (auto i = components.begin(); i != components.end();)
+                i = gone_entities.count(i->first.first) ? components.erase(i) : std::next(i);
+        };
+        review_register(61, "leave:bag", 8);
+        new_player(10, 110);
+        new_player(11, 111);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::model.players.at(10).holders.count("leave:bag") &&
+              kitems::model.players.at(11).holders.count("leave:bag"));
+        uint32_t stack[]{123, 7, 0};
+        std::memcpy(components[{kitems::model.players.at(11).holders.at("leave:bag").pages[0], kHashInventory}].data(),
+                    stack, 12);
+        log_out(10);
+        const auto quiet = storage_logs.size();
+        kitems::guard_client_inputs(server() + E.world_storage);
+        CHECK(storage_logs.size() == quiet); // an ordinary logout is no warning
+        before = kitems::model.last_event();
+        kitems::storage_owner_retiring(61, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled);
+        CHECK(!kitems::model.players.at(10).holders.count("leave:bag") &&
+              events_after(before, "leave:bag", KIS_EVENT_PARKED, 11).empty());
+        const auto stays = events_after(before, "leave:bag", KIS_EVENT_PARKED, 12);
+        CHECK(stays.size() == 1 && stays[0].items == 7);
+        CHECK(kitems::model.players.at(11).entries.size() == 1 &&
+              kitems::model.players.at(11).entries[0].records.size() == 1 &&
+              kitems::model.players.at(11).entries[0].records[0].count == 7);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::garbage.empty());
+
+        // the same player's items on their way back when it logs out
+        uint64_t leaver_ticket = 0;
+        CHECK(kitems::return_parked(62, 12, {"leave:bag", 9}, 100, nullptr, nullptr, &leaver_ticket) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        kitems::storage_program(access);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 2);
+        log_out(11);
+        kitems::post(nullptr, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty());
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
     }
 
     // 7. A character read at a join that does not parse: storage goes off (a layout mismatch, with a caps reason) and
