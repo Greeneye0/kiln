@@ -36,6 +36,8 @@ void difficulty_preset_types();  // the real root/preset/settings layout, reflec
 std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
 // 0.2.0-dev.32.2 (client-looks): the client's UI bundle's difficulty options (the game's member names) and their steps
 extern const char* const kUiOptions[29];
+void ui_bundle_types();
+std::vector<uint8_t> ui_bundle_bytes();
 std::vector<float> ui_steps(size_t i);
 void marker_types();  // keen::MapMarkerRegistryResource in the game's layout
 std::vector<uint8_t> marker_bytes(const std::vector<std::pair<uint32_t, bool>>& kinds);
