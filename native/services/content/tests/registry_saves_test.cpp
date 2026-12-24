@@ -147,8 +147,9 @@ int main() {
                                WriterKind kind = WriterKind::Registry) {
             FieldOutcome o;
             o.base = base, o.result = after, o.raw = path;
-            o.raw_spec = std::make_shared<FieldSpec>();
-            o.raw_spec->name = path, o.raw_spec->applies = applies;
+            FieldSpec sp;
+            sp.name = path, sp.applies = applies;
+            o.raw_spec = std::make_shared<const FieldSpec>(std::move(sp));
             ChainRow row;
             row.kind = kind, row.mod = "m", row.raw = path, row.after = after;
             o.chain = {row};
