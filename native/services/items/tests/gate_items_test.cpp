@@ -646,6 +646,7 @@ KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return 
 int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_gate->key_alive(f, k); }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_gate->field_by_name(r, f); }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_gate->field_by_lock_id(r, id); }
+uint32_t field_flags(uint32_t f) { return g_gate->field_flags(f); }
 ModState mod_state(std::string_view mod) { return g_gate->mod_state(mod); }
 std::optional<ModState> hosted_state(std::string_view mod) { return g_gate->hosted_state(mod); }
 KilnResult restore(const Record& r, std::string* why) { return g_gate->restore(r, why); }
