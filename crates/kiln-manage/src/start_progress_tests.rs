@@ -1096,6 +1096,9 @@ fn parse_detail_and_log_progress_handle_real_33_29_33_30_and_1_0_lines() {
         parse_detail("Preparing mods for the next start: 3 of 14", None),
         Some(DetailKind::PrepNextStart { done: 3, total: 14 })
     );
+
+    // Unicode line/paragraph separators become spaces in clean_mod_name.
+    assert_eq!(clean_mod_name("Line1\u{2028}Line2\u{2029}End"), "Line1 Line2 End");
 }
 
 #[test]

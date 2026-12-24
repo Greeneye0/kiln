@@ -4,7 +4,9 @@
 import type { LaunchMode, PreStart, StartStep, StartTimeline } from "../api/commands";
 import { toKilnError } from "../api/shared";
 import { t } from "../i18n";
-import { displayTaskMessage } from "../ui/taskTitle";
+import { cleanModName, displayTaskMessage, isolateModName } from "../ui/taskTitle";
+
+export { cleanModName };
 
 /** The label launch_play gives the `steam` step of a direct start (src-tauri commands/launch.rs). */
 export const DIRECT_STEP_LABEL = "Starting the game";
@@ -16,13 +18,6 @@ export type ParsedStepDetail =
   | { kind: "sf-commit" }
   | { kind: "sf-preparing" }
   | { kind: "data-decode"; percent: number };
-
-const BIDI_AND_CONTROL = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
-
-/** Cleans a mod display name for single-line startup progress (strips control & bidi overrides, collapses spaces). */
-export function cleanModName(raw: string): string {
-  return raw.replace(BIDI_AND_CONTROL, " ").replace(/\s+/g, " ").trim();
-}
 
 function parseOfPair(raw: string): { current: number; total: number } | null {
   const m = raw.trim().match(/^(\d+)\s+of\s+(\d+)$/);
@@ -101,7 +96,7 @@ function formatParsedDetail(parsed: ParsedStepDetail): string {
   switch (parsed.kind) {
     case "sf-pass":
       return parsed.modName
-        ? t("shell.startProgress.sfPassMod", { mod: parsed.modName, current: parsed.current, total: parsed.total })
+        ? t("shell.startProgress.sfPassMod", { mod: isolateModName(parsed.modName), current: parsed.current, total: parsed.total })
         : t("shell.startProgress.sfPassCount", { current: parsed.current, total: parsed.total });
     case "sf-commit":
       return t("shell.startProgress.sfPassCommit");

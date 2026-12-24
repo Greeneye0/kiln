@@ -48,6 +48,14 @@ export function parsePrepCount(message: string | null | undefined): PrepCount | 
   return null;
 }
 
+function monotonicPrepCount(parsed: PrepCount | null, remembered: PrepCount | null): PrepCount | null {
+  if (!parsed) return remembered;
+  if (!remembered) return parsed;
+  const total = Math.max(parsed.total, remembered.total);
+  const done = Math.min(Math.max(parsed.done, remembered.done), total);
+  return { done, total };
+}
+
 /** Running background preparation for `gameId` ("Preparing mods for the next start: 3 of 14"), or null when idle. */
 export function backgroundPrep(
   tasks: Record<TaskId, Task>,
@@ -61,7 +69,7 @@ export function backgroundPrep(
   if (task.message && WAITING_OR_PAUSED.has(task.message)) {
     return { task, text: displayTaskMessage(task.message, tr), count: remembered };
   }
-  const count = parsePrepCount(task.message) ?? remembered;
+  const count = monotonicPrepCount(parsePrepCount(task.message), remembered);
   const text = count
     ? tr("shell.cook.prepNextStartCount", { done: count.done, total: count.total })
     : tr("shell.cook.prepNextStart");
@@ -80,14 +88,14 @@ export function BackgroundPrepBanner({ gameId, deck = false }: { gameId: GameId;
   } else {
     const parsed = parsePrepCount(task.message);
     if (last.current.id !== task.id) last.current = { id: task.id, count: parsed };
-    else if (parsed) last.current.count = parsed;
+    else last.current.count = monotonicPrepCount(parsed, last.current.count);
   }
   const step = useTaskStep(task);
   if (!task) return null;
   const prep = backgroundPrep({ [task.id]: task }, [task.id], gameId, last.current.count, tr);
   if (!prep) return null;
   return (
-    <div className={deck ? "deck-mods-prep" : "k-mods-prep"} role="status" data-testid="mods-background-prep">
+    <div className={deck ? "deck-mods-prep" : "k-mods-prep"} role="status" aria-live="polite" aria-atomic="true" data-testid="mods-background-prep">
       <StepTrack step={step} small />
       <span className={deck ? "deck-mods-prep-text" : "k-mods-prep-text"}>{prep.text}</span>
     </div>

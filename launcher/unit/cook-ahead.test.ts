@@ -69,6 +69,9 @@ test("backgroundPrep formats Mods-page preparation text and hides when nothing i
   expect(prep("steam", null, task("a", "steam/", "running", COOK_AHEAD, "Waiting for the launcher's other work"))?.text)
     .toBe("Waiting for the launcher's other work");
   expect(parsePrepCount("Preparing ShroudForge mods: Alpha (3 of 14)")).toEqual({ done: 3, total: 14 });
+  // Monotonicity: switching from 1-based single-mod cook ("2 of 3") to 0-based multi-mod cook ("1 of 3 done") must never go backward.
+  expect(prep("steam", { done: 2, total: 3 }, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 3 done)"))?.text)
+    .toBe("Preparing mods for the next start: 2 of 3");
 });
 
 test("a task's failed mods are said once in a run of the launcher", () => {

@@ -106,7 +106,7 @@ pub fn clean_mod_name(raw: &str) -> String {
         if is_bidi_control(ch) {
             continue;
         }
-        if ch.is_control() || ch == ' ' {
+        if ch.is_control() || matches!(ch, ' ' | '\u{2028}' | '\u{2029}') {
             if !last_space {
                 out.push(' ');
                 last_space = true;

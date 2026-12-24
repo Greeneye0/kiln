@@ -3,9 +3,10 @@
 import { expect, test } from "bun:test";
 import type { StartStep, StartTimeline } from "../src/api/commands";
 import {
-  aboutText, askedSteamAt, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
+  aboutText, askedSteamAt, cleanModName, displayStepLabel, isAlreadyStarting, isDataDecodeStep, isVanillaStart,
   parseStepDetail, preStartLine, quietIsKiln, quietText, seededLaunch, startWords, stepLine, tookText,
 } from "../src/shell/startProgress";
+import { displayTaskMessage } from "../src/ui/taskTitle";
 import en from "../src/i18n/en.json";
 import de from "../src/i18n/de.json";
 import es from "../src/i18n/es.json";
@@ -18,7 +19,7 @@ import ptBR from "../src/i18n/pt-BR.json";
 import ru from "../src/i18n/ru.json";
 import zhCN from "../src/i18n/zh-CN.json";
 import { clearStartHistory, endAt, estimate, mockAsked, mockBegin, mockHoldsNextStart, mockProgress, mockStartEnded, ownerScript, setStartScript, type KeptStart, type StepNow } from "../src/api/mockProgress";
-import { registerLocale, resetLocalesForTests, setLanguage } from "../src/i18n";
+import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import shared from "../../crates/kiln-manage/tests/start-progress/estimate-cases.json";
 
 test("the time left is rounded as a person says it", () => {
@@ -243,11 +244,18 @@ test("1.0 ShroudForge pass and game-data decode lines format cleanly alongside 3
   expect(stepLine(sfMod)).toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
   expect(displayStepLabel(sfMod)).toBe("Preparing the game's files: Alpha Stacker, 3 of 14");
 
-  // Commas, non-Latin scripts, and bidi override controls in mod names
+  // Commas, non-Latin scripts, bidi overrides, Unicode line separators, and RTL Arabic names
+  expect(cleanModName("Alpha\u202ESpoof\u2028Next\u2029End")).toBe("AlphaSpoof Next End");
   expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: Shields, Swords, and Staves, 5 of 14", done: 3, total: 5 })))
     .toBe("Preparing the game's files: Shields, Swords, and Staves, 5 of 14");
   expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: \u202E日本語モッド\u202C, 4 of 12", done: 3, total: 5 })))
     .toBe("Preparing the game's files: 日本語モッド, 4 of 12");
+  expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: تعديل النار, 3 of 14", done: 3, total: 5 })))
+    .toBe("Preparing the game's files: \u2068تعديل النار\u2069, 3 of 14");
+  expect(displayTaskMessage("Preparing the game's files: Alpha\u202E\nBeta, 2 of 5", t))
+    .toBe("Preparing the game's files: Alpha Beta, 2 of 5");
+  expect(displayTaskMessage("Preparing the game's files: تعديل النار, 3 of 14", t))
+    .toBe("Preparing the game's files: \u2068تعديل النار\u2069, 3 of 14");
   expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files: writing game data", done: 3, total: 5 })))
     .toBe("Preparing the game's files: writing game data");
   expect(stepLine(step({ id: "early-plugins", label: "Running the early plugins", detail: "Preparing the game's files", done: 3, total: 5 })))
