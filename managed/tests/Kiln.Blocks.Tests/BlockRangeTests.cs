@@ -66,6 +66,32 @@ public sealed class BlockRangeTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("AIBlock.nightSight", 5)]
+    [InlineData("AIBlock.hearing", 11)]
+    [InlineData("AIBlock.threat", 101)]
+    [InlineData("AIBlock.helpRadius", 201)]
+    [InlineData("AIBlock.senseEvery", 0.01)]
+    [InlineData("AIBlock.senseEvery", 61)]
+    [InlineData("AIBlock.roam.max", 501)]
+    [InlineData("AIBlock.roam.fromHome", 1001)]
+    [InlineData("AIBlock.flee.max", 501)]
+    [InlineData("BodyBlock.scale", 21)]
+    [InlineData("CreatureBlock.stats.takes.fire", 11)]
+    public void A_number_above_what_is_known_to_work_loads_with_one_warning(string field, double value)
+    {
+        var c = Cases.Single(c => ((string)c!["id"]!).StartsWith(field + " ", StringComparison.Ordinal))!;
+        var block = c["block"]!.DeepClone();
+        Set(block, (string)c["field"]!, value, false);
+        var mod = new ModBlocks("range-test", 1) { ManifestClients = "mod" };
+        var type = typeof(IBlock).Assembly.GetType("Kiln." + (string)c["type"]!, true)!;
+        Compiler.Lower(mod, "thing", (IBlock)block.Deserialize(type, BlockJson.SharedOptions)!).Low.CommitAfter();
+        var warning = Assert.Single(mod.Warnings);
+        Assert.Contains("thing", warning, StringComparison.Ordinal);
+        Assert.Contains(FormattableString.Invariant($"{value}"), warning, StringComparison.Ordinal);
+        Assert.Contains("known to work: it is used as written", warning, StringComparison.Ordinal);
+    }
+
     private static string Reaction(Exception? error, IReadOnlyList<(string Field, string Problem)>? notes) => error != null ? "refused" : notes is { Count: > 0 } ? "warned" : "accepted";
     private static string Notes(IReadOnlyList<(string Field, string Problem)>? notes) => notes is { Count: > 0 } ? " " + string.Join("; ", notes.Select(n => $"{n.Field}: {n.Problem}")) : "";
 

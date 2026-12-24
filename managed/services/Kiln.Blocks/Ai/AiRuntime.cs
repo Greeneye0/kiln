@@ -47,6 +47,9 @@ internal static class AiRuntime
         public readonly HashSet<uint> Refused = new();
     }
 
+    /// <summary>The longest kiln.npcai keeps what a SenseFilter answered about a pair, in seconds (pair_set).</summary>
+    internal const double LongestAnswer = 86400;
+
     // ---- registration ----
 
     /// <summary>A creature block compiled: what of its AI needs the runtime. Nothing when it has no relations, filter or flee of its own.</summary>
@@ -279,7 +282,7 @@ internal static class AiRuntime
         var owner = AiNative.Owner(tr.Creature.Info.Mod);
         var view = new NpcView(tr.Entity);
         var seen = new HashSet<uint>();
-        var hold = (float)Math.Max(tr.Creature.Every * 4, 2);
+        var hold = (float)Math.Clamp(tr.Creature.Every * 4, 2, LongestAnswer);
         void Ask(EntityId other)
         {
             if (tr.FilterFailed || seen.Count >= 256 || other == tr.Entity || !seen.Add(other.Value)) return;

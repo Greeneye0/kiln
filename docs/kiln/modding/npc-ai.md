@@ -35,7 +35,7 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | Field | What it does | Game field |
 |---|---|---|
 | `Sight`, `SightAngle`, `Aggro`, `Leash` | See [npc-blocks.md](npc-blocks.md#ai) | `combatCommitmentSetup.view.*`, `homeZoneSetup.radius` |
-| `NightSight` | Share of `Sight` at night, 0..4 (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
+| `NightSight` | Share of `Sight` at night (the Vukah's 0.6) | `combatCommitmentSetup.view.nightRangeFactor` |
 | `Hears`, `Hearing` | Reacts to noise at all; share of the game's noise ranges | `noiseListenerSetup.isEnabled`, `listenRangeFactor` |
 | `Threat` | How much it draws enemies' attention, 1 as the game has it | `threatFactor` |
 | `Roam { Min, Max, FromHome }` | Wanders while idle; turns the game's Roaming on | `roamingSetup.*` |
@@ -48,6 +48,19 @@ Every creature of the block gets its own copy of the values (kiln.creatures' pri
 | `SenseFilter`, `SenseEvery` | Its view of single creatures and players (below) | kiln.npcai |
 | `PickTarget`, `PickEvery` | Your code picks its target | kiln.creatures |
 | `Tune` | Any other field by path; wins over the fields above | `Enemy01BehaviorState.*` |
+
+**What is known to work.** Kiln took only these ranges until now, and no problem inside them is known. A larger number is used as you write it, with a warning at
+load that names the block and the field. Nobody has tried it, so look at the creature in the game.
+
+| Field | Known to work |
+|---|---|
+| `NightSight` | 0 to 4 |
+| `Hearing` | 0 to 10 |
+| `Threat` | 0 to 100 |
+| `HelpRadius` | 0 to 200 m |
+| `Roam.Min`, `Roam.Max`, `Flee.Min`, `Flee.Max` | 0 to 500 m |
+| `Roam.FromHome` | 0 to 1,000 m |
+| `SenseEvery` | 0.05 to 60 seconds. Above 86,400 (a day) is an error: Kiln keeps an answer a day at most |
 
 ### Running away
 `Flee.Below` makes a creature run once its health is at or below that share; a rule can make it run too, with `Act.Flee()`. When it has run far
