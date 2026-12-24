@@ -309,8 +309,11 @@ class Chains(Game, unittest.TestCase):
             self.assertAlmostEqual(got, want, places=5)
         self.assertEqual((list(one["skinningData"]["jointIndices"]), list(one["skinningData"]["jointWeights"])),
                          ([names.index("spine"), 0, 0, 0], [255, 0, 0, 0]))
-        with self.assertRaisesRegex(PH.PhysicsError, r"colliders: 5 spheres: a chain has at most 4"):
-            ask([ball] * 5)
+        self.assertEqual([w for w in r["warnings"] if "spheres" in w], [])
+        d, _, _, r, _ = self.cook(path, ask([ball] * 5))  # the game uses none of the five: said, not refused
+        self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+        self.assertEqual(len(d["chain"]["chainColliders"][0]["spheres"]), 5)
+        self.assertEqual(len([w for w in r["warnings"] if "chains[0].colliders: 5 spheres" in w]), 1)
         with self.assertRaisesRegex(PH.PhysicsError, r"colliders\[0\]\.type: a chain collides with spheres only"):
             ask([{"type": "capsule", "a": {}, "b": {}}])
         for joint, message in ((None, r"colliders\[0\]\.joint: the model is skinned"), ("wing", r"'wing' is not a joint of skeleton"),

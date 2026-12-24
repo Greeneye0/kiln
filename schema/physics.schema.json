@@ -55,7 +55,7 @@
         "stiffness": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.8, "description": "One stiffness for stretch and bend." },
         "colliders": {
           "type": "array", "items": { "$ref": "#/$defs/collider" },
-          "description": "Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once: at most 32 spheres, a capsule counting as two."
+          "description": "Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. Up to 32 spheres work, a capsule counting as two; above that the game uses none of them (the cook warns)."
         }
       }
     },
@@ -110,8 +110,8 @@
         "bendStiffness": { "type": "number", "minimum": 0, "maximum": 1000000, "default": 5, "description": "The game's own coefficient (no unit claimed)." },
         "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres, stored in millimetres." },
         "colliders": {
-          "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/chainSphere" },
-          "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. At most 4 per chain: the game reads no capsule for a chain and skips every collider of a chain with more. Since 0.2.0-dev.33.28."
+          "type": "array", "items": { "$ref": "#/$defs/chainSphere" },
+          "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes), each on a joint. Up to 4 per chain work: the game uses none of them when a chain has more (the cook warns), and reads no capsule for a chain. Since 0.2.0-dev.33.28."
         }
       }
     },

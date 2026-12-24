@@ -61,7 +61,7 @@ public sealed class ModelPhysicsTests : IDisposable
     // The same request the cook's test hashes (tools/modelcook/tests/test_chains.py): a chain with spheres is another request,
     // one without is written as before chains had any.
     [Fact]
-    public void A_chains_spheres_are_part_of_the_request_and_at_most_four_spheres_on_joints()
+    public void A_chains_spheres_are_part_of_the_request_and_only_spheres_on_joints()
     {
         var ball = new ClothSphereBlock(0.2, 1.4, 0.1, 0.12, "spine");
         BodyBlock Body(params ClothColliderBlock[] spheres) => new() { Model = "m.gltf", Chains = [new ModelChainBlock { RootJoint = "a", TipJoint = "b", Colliders = spheres }] };
@@ -77,9 +77,9 @@ public sealed class ModelPhysicsTests : IDisposable
 
         var ctx = new BlockContext(Mod("m"), "pendant");
         NpcPhysics.Check(ctx, Body(ball, ball, ball, ball), "body");
+        NpcPhysics.Check(ctx, Body(ball, ball, ball, ball, ball), "body");  // the game uses none of five: the cook says so
         foreach (var (bad, field) in new (ClothColliderBlock[], string)[]
         {
-            ([ball, ball, ball, ball, ball], "body.chains[0].colliders"),
             ([new ClothCapsuleBlock(ball, ball with { Y = 1 })], "body.chains[0].colliders[0].type"),
             ([ball with { Joint = null }], "body.chains[0].colliders[0].joint"),
             ([ball with { Radius = 0 }], "body.chains[0].colliders[0].radius"),
@@ -139,7 +139,7 @@ public sealed class ModelPhysicsTests : IDisposable
     }
 
     [Fact]
-    public void The_models_colliders_count_each_once_up_to_32()
+    public void The_models_colliders_count_each_once_and_only_the_formats_255_is_refused()
     {
         ClothColliderBlock S(int i) => new ClothSphereBlock(i, 0, 0, 0.1);
         var same = Enumerable.Range(0, 20).Select(S).ToList();
@@ -148,15 +148,15 @@ public sealed class ModelPhysicsTests : IDisposable
             Model = "m.gltf",
             Cloth = [new ModelClothBlock { Pin = [1], Colliders = same }, new ModelClothBlock { Mesh = 1, Pin = [1], Colliders = same }],
         });
-        var e = Refused(new BodyBlock
+        // above 32 spheres the game uses none of them: the cook warns, the block is the author's
+        Compiler.Define(Mod("phys-colliders-33"), "cape", new BodyBlock
         {
             Model = "m.gltf",
             Cloth = [new ModelClothBlock { Pin = [1], Colliders = same }, new ModelClothBlock { Mesh = 1, Pin = [1], Colliders = Enumerable.Range(20, 13).Select(S).ToList() }],
         });
+        var e = Refused(new BodyBlock { Model = "m.gltf", Cloth = [new ModelClothBlock { Pin = [1], Colliders = Enumerable.Range(0, 256).Select(S).ToList() }] });
         Assert.Equal("cloth", e.Field);
-        Assert.Contains("come to 33 spheres", e.Problem, StringComparison.Ordinal);
-        var capsules = Enumerable.Range(0, 17).Select(i => (ClothColliderBlock)new ClothCapsuleBlock(new(i, 0, 0, 0.1), new(i, 1, 0, 0.1))).ToList();
-        Assert.Equal("cloth[0].colliders", Refused(new BodyBlock { Model = "m.gltf", Cloth = [new ModelClothBlock { Pin = [1], Colliders = capsules }] }).Field);
+        Assert.Contains("256 colliders", e.Problem, StringComparison.Ordinal);
     }
 
     [Fact]

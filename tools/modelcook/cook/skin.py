@@ -22,17 +22,16 @@ from . import gltf  # noqa: E402
 MAX_INFLUENCES = 4
 WEIGHT_SUM = 255
 MAX_MODEL_JOINTS = 256  # the stream's indices are u8
-MAX_LODS = 8  # the most any of the game's 10,470 models has; nothing in the loader limits it
-MAX_MATERIALS = 12  # the same; the loader keeps a growing array
-# Since 0.2.0-dev.33.28 a skinned model takes more: the number was this cook's own. The next walls are far off (4,096 materials
-# in the whole game); no game model has more than 12 and nobody has seen more drawn.
-MAX_SKINNED_MATERIALS = 32
+# What is known to work, never a limit: above these numbers the cook says so and writes the model all the same. A refusal is for what
+# the format cannot hold or the file does not say.
+SEEN_LODS = 8  # the most any of the game's 10,470 models has; nothing in the loader limits it
+SEEN_MATERIALS = 12  # the same; the loader keeps a growing array, and the whole game has room for 4,096
 # All the meshes of all LODs of a model without a skin. The game's path for fixed scenery keeps them in a list of 64 and ends
 # the game on the 65th (client 27410447, 0xe0460). Skinned models do not go that way (nine of the game's have more), and not
 # every model without a skin does: Flamebound Ledger, a placed block, has 122 and works. So this is said, never refused.
 MAX_STATIC_MESHES = 64
 BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that many radians for a rotation
-DROPPED_WEIGHT_ERROR = 0.10  # a vertex that loses more than this to the 4-influence limit would visibly change shape
+DROPPED_WEIGHT_SEEN = 0.10  # a vertex that loses more than this to the 4-influence limit visibly changes shape
 DROPPED_WEIGHT_WARN = 0.01
 ACTIVE_BLEND_SHAPES = 4  # the client applies at most this many at once to an instance, and none with more raised (client 0xf6de0)
 
@@ -257,10 +256,10 @@ def bind(doc, target):
             out.append(reduced)
         if bad is not None:
             raise SkinError(f"{where}: vertex {bad} has no weight, so it would collapse to the origin. Weight every vertex")
-        if worst > DROPPED_WEIGHT_ERROR:
-            raise SkinError(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences, and keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.0%} of a vertex's weight. "
-                            f"Limit them to {MAX_INFLUENCES} in your tool (in Blender: Weights > Limit Total)")
-        if worst > DROPPED_WEIGHT_WARN:
+        if worst > DROPPED_WEIGHT_SEEN:
+            warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences, and keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.0%} of a vertex's weight: "
+                            f"they will move differently than in your tool. Limit them to {MAX_INFLUENCES} there (in Blender: Weights > Limit Total)")
+        elif worst > DROPPED_WEIGHT_WARN:
             warnings.append(f"{where}: {over} vertices have more than {MAX_INFLUENCES} influences; keeping the heaviest {MAX_INFLUENCES} loses up to {worst:.1%} of a vertex's weight")
         p["influences"] = out
     _check_rest(doc, target, rest)
@@ -324,9 +323,10 @@ def _check_rest(doc, target, rest):
 
 
 def check_limits(lods, pixel_sizes, materials, skinned=False):
-    """Model-level limits, for a clear error here instead of a model that fails to load or draws wrong. Returns the warnings."""
-    if len(lods) > MAX_LODS:
-        raise SkinError(f"{len(lods)} LODs: no game model has more than {MAX_LODS}")
+    """What a model has to say to be written at all is an error. What is only more than anybody has seen work is a warning. Returns the warnings."""
+    said = []
+    if len(lods) > SEEN_LODS:
+        said.append(f"{len(lods)} LODs: cooked, but not known to work, no game model has more than {SEEN_LODS}")
     if pixel_sizes:
         if len(pixel_sizes) != len(lods):
             raise SkinError(f"{len(lods)} LODs and {len(pixel_sizes)} pixel sizes: give one per LOD, or none")
@@ -336,12 +336,10 @@ def check_limits(lods, pixel_sizes, materials, skinned=False):
             raise SkinError(f"pixel sizes {pixel_sizes}: each LOD's has to be larger than the one before")
     if not materials:
         raise SkinError("the model has no material: give \"material\" or \"materialMap\"")
-    most = MAX_SKINNED_MATERIALS if skinned else MAX_MATERIALS
-    if len(materials) > most:
-        kind = "with" if skinned else "without"
-        raise SkinError(f"{len(materials)} materials: a model {kind} a skin takes {most}. Merge them, or split the model")
+    if len(materials) > SEEN_MATERIALS:
+        said.append(f"{len(materials)} materials: cooked, but not known to work, no game model has more than {SEEN_MATERIALS}")
     meshes = sum(len(lod) for lod in lods)
     if not skinned and meshes > MAX_STATIC_MESHES:
-        return [f"{meshes} meshes in {len(lods)} LODs: fine for a placed block, but as fixed scenery the game takes "
-                f"{MAX_STATIC_MESHES} in all LODs together and ends on more. Merging primitives that share a material also draws faster"]
-    return []
+        said.append(f"{meshes} meshes in {len(lods)} LODs: fine for a placed block, but as fixed scenery the game takes "
+                    f"{MAX_STATIC_MESHES} in all LODs together and ends on more. Merging primitives that share a material also draws faster")
+    return said

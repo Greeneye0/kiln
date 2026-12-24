@@ -2190,7 +2190,7 @@
         "gravity": { "type": "number", "minimum": 0, "maximum": 50, "default": 9.81, "description": "m/s², downwards." },
         "damping": { "type": "number", "minimum": 0, "maximum": 0.99, "default": 0.4 },
         "stiffness": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.8 },
-        "colliders": { "type": "array", "items": { "$ref": "#/$defs/clothCollider" }, "description": "What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: at most 32 spheres, a capsule counting two." }
+        "colliders": { "type": "array", "items": { "$ref": "#/$defs/clothCollider" }, "description": "What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns)." }
       }
     },
     "clothSphere": {
@@ -2235,7 +2235,7 @@
         "stiffness": { "type": "number", "minimum": 1, "maximum": 1000000, "default": 10000 },
         "bendStiffness": { "type": "number", "minimum": 0, "maximum": 1000000, "default": 5 },
         "particleRadius": { "type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Metres." },
-        "colliders": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Since 0.2.0-dev.33.28." }
+        "colliders": { "type": "array", "items": { "$ref": "#/$defs/chainSphere" }, "description": "Spheres the chain does not pass through, in bind pose (metres, glTF axes). Up to 4 work; above that the game uses none of them (the cook warns). Since 0.2.0-dev.33.28." }
       }
     },
     "chainSphere": {

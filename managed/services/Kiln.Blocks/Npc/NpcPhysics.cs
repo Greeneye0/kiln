@@ -57,8 +57,8 @@ public sealed record ModelClothBlock
     public double Damping { get; init; } = .4;
     /// <summary>One stiffness for stretch and bend, above 0 and at most 1. Default 0.8.</summary>
     public double Stiffness { get; init; } = .8;
-    /// <summary>What it does not pass through. The colliders of all cloth of a model are one list: at most 32 spheres, a capsule counting as two,
-    /// a collider named twice counting once.</summary>
+    /// <summary>What it does not pass through. The colliders of all cloth of a model are one list, a collider named twice counting once.
+    /// Up to 32 spheres work, a capsule counting as two; above that the game uses none of them, and the cook warns.</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
 }
 
@@ -83,15 +83,16 @@ public sealed record ModelChainBlock
     public double BendStiffness { get; init; } = 5;
     /// <summary>Metres, [0, 1] (stored in millimetres). Default 0.</summary>
     public double ParticleRadius { get; init; }
-    /// <summary>Spheres the chain does not pass through: a mane against the neck, a tail against the rump. At most 4, each a
-    /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Since 0.2.0-dev.33.28.</summary>
+    /// <summary>Spheres the chain does not pass through: a mane against the neck, a tail against the rump. Each is a
+    /// <see cref="ClothSphereBlock"/> on a joint of the skeleton (the game reads no capsule for a chain). Up to 4 work; above that the game uses
+    /// none of them, and the cook warns. Since 0.2.0-dev.33.28.</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
 }
 
 internal static class NpcPhysics
 {
     internal const string ClothRow = "modelcook.cloth", ChainsRow = "modelcook.chains2";
-    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliderSpheres = 32, MaxChainSpheres = 4;
+    private const int MaxClothMeshes = 255, MaxParticles = 65535, MaxColliders = 255;  // field widths: what the game only ignores is written, and the cook says so
     private const double Weld = 1e-6;
     private const string Spec = "kiln-physics-1;";
 
@@ -170,12 +171,9 @@ internal static class NpcPhysics
                         throw new BlockError(ctx.Block, cw, "a collider is a ClothSphereBlock or a ClothCapsuleBlock");
                 }
             }
-            if (Spheres(cols) > MaxColliderSpheres)
-                throw new BlockError(ctx.Block, $"{at}.colliders", $"{Spheres(cols)} spheres (a capsule is two): the client takes at most {MaxColliderSpheres}");
             foreach (var x in cols) if (!all.Contains(x)) all.Add(x);
         }
-        if (Spheres(all) > MaxColliderSpheres)
-            throw new BlockError(ctx.Block, Join(path, "cloth"), $"the model's colliders come to {Spheres(all)} spheres (a capsule is two, each collider counted once): the client takes at most {MaxColliderSpheres}");
+        if (all.Count > MaxColliders) throw new BlockError(ctx.Block, Join(path, "cloth"), $"{all.Count} colliders: a model's are counted in 8 bits, at most {MaxColliders}");
         var chains = b.Chains ?? [];
         var pairs = new Dictionary<(string, string), int>();
         for (var i = 0; i < chains.Count; i++)
@@ -202,8 +200,6 @@ internal static class NpcPhysics
                 CheckSphere(ctx, s, cw);
                 if (s.Joint is null) throw new BlockError(ctx.Block, $"{cw}.joint", "the joint it follows: a model with chains has a skeleton");
             }
-            if (spheres.Count > MaxChainSpheres)
-                throw new BlockError(ctx.Block, $"{at}.colliders", $"{spheres.Count} spheres: a chain has at most {MaxChainSpheres} (the game skips all of a chain's colliders above that)");
         }
     }
 
@@ -214,8 +210,6 @@ internal static class NpcPhysics
         Range(ctx, s.Radius, 0, 8, $"{at}.radius", openLow: true);
         if (s.Joint is "") throw new BlockError(ctx.Block, $"{at}.joint", "'' is not a joint name (or null for a rigid collider)");
     }
-
-    private static int Spheres(IEnumerable<ClothColliderBlock> cols) => cols.Sum(c => c is ClothCapsuleBlock ? 2 : 1);
 
     // ---- the spec hash: tools/modelcook/cook/physics.py spec_bytes, the same bytes -------------------------------------------
 
