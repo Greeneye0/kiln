@@ -446,6 +446,49 @@ pub(crate) fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
+/// [`rename_no_replace`] with Windows antivirus retry (up to five seconds on access denied / sharing violation),
+/// failing with [`ErrorCode::Conflict`] when `to` already exists.
+pub(crate) fn rename_no_replace_new(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::time::Instant;
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+        let timeout = Duration::from_secs(5);
+        let start = Instant::now();
+        loop {
+            match rename_no_replace(from, to) {
+                Ok(true) => return Ok(()),
+                Ok(false) => return Err(Error::new(ErrorCode::Conflict, format!("{} already exists", to.display()))),
+                Err(e) => {
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    match e.raw_os_error().map(|code| code as u32) {
+                        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION) if !remaining.is_zero() => {
+                            std::thread::sleep(remaining.min(Duration::from_millis(25)));
+                        }
+                        _ => return Err(io_at(to, "renaming to")(e)),
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        match rename_no_replace(from, to) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::new(ErrorCode::Conflict, format!("{} already exists", to.display()))),
+            #[cfg(unix)]
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EINVAL)) => {
+                match std::fs::symlink_metadata(to) {
+                    Err(me) if me.kind() == std::io::ErrorKind::NotFound => rename_replace(from, to),
+                    Ok(_) => Err(Error::new(ErrorCode::Conflict, format!("{} already exists", to.display()))),
+                    Err(me) => Err(io_at(to, "inspecting")(me)),
+                }
+            }
+            Err(e) => Err(io_at(to, "renaming to")(e)),
+        }
+    }
+}
+
 /// [`write_atomic`] for a file whose new content must be on disk when this returns, a crash or power cut later
 /// included (the publish journal: an intent written here is what keeps a request from being sent twice). The temp file
 /// `<name>.tmp` is written and flushed (`fsync`; `FlushFileBuffers` on Windows), then it replaces `path` durably: on

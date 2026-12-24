@@ -140,7 +140,7 @@ Root: `$KILN_DATA_DIR`, else the folder the pointer `data-folder.json` in the de
 | `profiles/<pid>/data/` | per-mod data when the profile chooses `dataDir: profile` |
 | `web-panel-origins.json` | (0.2.0-dev.31.12) "Open web panel": each server panel's own loopback address and port (`{format: 1, servers: {"<key>": {ip: "127.x.y.z", port}}}`, `kiln_manage::admin::web_panel::origins`; key = the server id, or `<server id>@<certificate SHA-256>` for a panel with TLS, so a panel with another certificate gets another address and no panel's cookies reach another): 127.64.0.0 to 127.254.255.255, picked from a hash of the key and never given to another key, even after its server is removed (so no old cookie reaches a new server). An entry outside that range is not used (a new one is picked). Written under `web-panel-origins.json.lock` (several launchers on one data folder). Safe to delete: the same addresses come back from the same hashes |
 | `profiles/<pid>/config-sync/<installId>.json` | (0.2.0-dev.29.16) copy mode: the game's config copy of the profile as Kiln last left it (`kiln_manage::profile::config_sync_record`): `{format: 1, files: {"<path below config/, '/'-separated>": {sha256, size, mtimeNs}}}`, written after every copy into the game and every copy back (section 6). The hash decides; size and time are for a reader. Safe to delete: the next copy back then decides by time |
-| `profiles/<pid>/save-backups/<yyyymmddThhmmssZ>/` | automatic save backups, 10 kept (+ `backup.json`; `<backups>/saves/<installId>/` without a profile): one folder per source (`steam-<steamid>/`, `local/`, and Kiln's world records `kiln-characters/`, `kiln-worlds/`, `kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, 0.2.0-dev.32.8); `backup.json` `withoutMods` (0.2.0-dev.32.8) when it was made before a start without Kiln's mods (launch flow step 3) |
+| `profiles/<pid>/save-backups/<yyyymmddThhmmssZ>/` | automatic save backups, 10 kept (+ `backup.json`; `<backups>/saves/<installId>/` without a profile): one folder per source (`steam-<steamid>/`, `local/`, and Kiln's world records `kiln-characters/`, `kiln-worlds/`, `kiln-worldtables/`, `kiln-build-regions/`, `kiln-terrain/`, 0.2.0-dev.32.8; since 1.0.0 also per-world `kiln-transient/` and `kiln-spawn/` listed under `worldFiles` in `backup.json`, present even when empty `[]`, kept outside `entries` so 33.x restores cleanly); `backup.json` `withoutMods` (0.2.0-dev.32.8) when it was made before a start without Kiln's mods (launch flow step 3) |
 | `installs/<installId>.json` | the launcher's record of a game install: the `GameInstall` + a copy of its receipt; (dev.29.17) `start` (`StartSettings {mode?: 'steam'\|'direct', runner?, prefix?}`: how the player wants it started, left out while every choice is Kiln's default; kept whoever writes the record again; [custom-game-folders.md](custom-game-folders.md)) |
 | `installs/<installId>.notices-seen.json` | (dev.26) which activation notices the player has closed in the launcher for that game: `{format: 1, seen: [sha256 hex of each sentence]}`, oldest first, at most 512 (`kiln_manage::notices`, `notices_shown`; written through a temp file of its own random name) |
 | `installs/<installId>.notices-seen.lock` | (dev.27) an empty file two launchers lock while one of them reads, changes and writes the memory above, so neither drops what the other remembered (`kiln_manage::notices::mark_seen`). Never read; safe to delete while no launcher runs |
@@ -1391,9 +1391,16 @@ cooks nothing); `vanilla` and `no-mods`, nothing. Neither step refuses the start
    restore also copies Kiln's world records next to the saves: `kiln/data/characters` (`kiln-characters`,
    since 1.0.0 with its `items/`, the item values that travel with a character),
    `kiln/data/worlds` (`kiln-worlds`), `kiln/data/worldtables/worlds` (`kiln-worldtables`), `kiln/data/kiln.build/regions`
-   (`kiln-build-regions`), `kiln/data/kiln.terrain` (`kiln-terrain`) (`saves::backup_dirs`), so a restore brings a world's
-   Kiln content back with it; they are never listed as save slots. Restore only replaces files present in that backup:
-   an older backup without Kiln world records, or without `kiln-characters/items/`, leaves the current ones alone. Destinations come from the current
+   (`kiln-build-regions`), `kiln/data/kiln.terrain` (`kiln-terrain`) (`saves::backup_dirs`), and since 1.0.0 per-world
+   temporary-block journals (`kiln/data/kiln.build/transient/<world>.bin`/`.log`, `kiln-transient`) and Kiln-spawned
+   entity lists (`kiln/data/spawn/<world>.json`, `kiln-spawn`) under `worldFiles` in `backup.json` (and likewise in save
+   archives, profile save sets, and save transfers—stored under `kiln/data/kiln.build/regions/transient-*` and `spawn-*`
+   in transfer zips so 33.x still imports them cleanly), so a restore brings a world's
+   Kiln content back with it; they are never listed as save slots. When restoring a backup that includes `worldFiles`
+   (even `[]`), present live `kiln.build/transient` and `spawn` files for the restored worlds are moved aside first to
+   `<name>.before-restore-<stamp>` (never deleted) in the same all-or-nothing step before replacing the world files.
+   An older backup without `worldFiles`, without Kiln world records, or without `kiln-characters/items/`, leaves the
+   current ones alone (and returns `worldFilesOmitted: true` when `worldFiles` was absent for a world). Destinations come from the current
    save folders or the known Kiln folders in this game, never an absolute manifest origin; links below those roots
    are refused. Restore first makes its pre-restore backup, stages and verifies every file, and retains originals by
    rename until all replacements succeed; an ordinary copy/rename failure rolls back the whole operation. A rollback
@@ -1602,7 +1609,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | saves | `saves_list` | gameId | `SaveSlot[]` |
 | saves | `saves_backups` | gameId | `SaveBackup[]` (0.2.0-dev.32.14: with the core's backups before a new game version's first start, `newBuild` set; 0.2.0-dev.33.23: and its copies of worlds that were about to lose things from mods, `missingContent: {missing: string[]}` set) |
 | saves | `saves_backup` | gameId, note: string \| null | `SaveBackup` |
-| saves | `saves_restore` | gameId, backupId: string | null (game_running while it runs) |
+| saves | `saves_restore` | gameId, backupId: string | `SaveRestoreResult` (`{worldFilesOmitted?: boolean, worldFilesAside?: string[]}`; `game_running` while it runs) |
 | saves | `saves_delete` | gameId, backupId: string | null |
 | registry | `registry_pack_level_cap` | gameId | number \| null; read-only literal `balance.levelCap` from this install's enabled Kiln packs (including allowed drop-ins), even before the first start. Relative, conditional, conflicting or unreadable pack edits return null; the character editor then uses the applied registry report, then 50. |
 | editor | `editor_list_saves` | - | `EditorSaveFile[]` |

@@ -6406,6 +6406,8 @@
     "missingContentFirst": "Install the mods this world was saved with before you restore it: a start without them loses their things again.",
     "local": "local",
     "restored": "Restored",
+    "worldFilesOmitted": "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.",
+    "worldFilesAside": "Previous world files were kept aside as *.before-restore-* in {folder}.",
     "deleteAsk": "Delete this backup?",
     "backedUp": "Backed up",
     "backUpTitle": "Back up saves",
@@ -6835,7 +6837,13 @@
       "sfStepMods": "running the mods",
       "sfStepVerify": "checking the prepared game data",
       "sfStepWrite": "writing the game data",
-      "sfStepSave": "saving the result"
+      "sfStepSave": "saving the result",
+      "sfPassMod": "Preparing the game's files: {mod}, {current} of {total}",
+      "sfPassCount": "Preparing the game's files: {current} of {total}",
+      "sfPassCommit": "Preparing the game's files: writing game data",
+      "sfPassPreparing": "Preparing the game's files",
+      "dataDecode": "Reading the game's data after an update: {pct} %",
+      "dataDecodeStep": "Reading the game's data after an update"
     },
     "appShell": {
       "thanksgiving": "Happy Thanksgiving",
@@ -6904,7 +6912,10 @@
       "taskPausedStarting": "Paused while the game starts",
       "taskPausedSteam": "Paused while Steam updates the game",
       "taskDone": "{count} cooked",
-      "taskDoneFailed": "{done} cooked, {failed} failed ({names})"
+      "taskDoneFailed": "{done} cooked, {failed} failed ({names})",
+      "prepNextStartCount": "Preparing mods for the next start: {done} of {total}",
+      "prepNextStart": "Preparing mods for the next start",
+      "prepNextStartDone": "Mods prepared for the next start"
     },
     "catalogInstall": {
       "findGameFirst": "Find Enshrouded on Play first.",

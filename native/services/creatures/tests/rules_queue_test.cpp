@@ -83,6 +83,7 @@ uint32_t arsenal_count_kiln() { return 0; }
 void arsenal_map_stats(uint32_t* capacity, uint32_t* count) { *capacity = *count = 0; }
 void arsenal_release_owner(KilnOwner) {}
 bool brains_switch_for(KilnEntity) { return true; }
+void brains_stop_walker(KilnEntity) {}
 KilnResult arsenal_record_of(KilnEntity, const uint8_t**) { return KILN_ERR_NOT_FOUND; }
 }
 

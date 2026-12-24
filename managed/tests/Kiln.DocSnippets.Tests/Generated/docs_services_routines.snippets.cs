@@ -52,7 +52,7 @@ namespace DocSnippets.docs_services_routines_2
     {
         public async Task Run()
         {
-#line 132 "docs/kiln/services/routines.md"
+#line 134 "docs/kiln/services/routines.md"
 // once, in OnLoad: the miller works by day and walks to the market in the evening
 var day = Blocks.Define("millers-day", new RoutineBlock
 {

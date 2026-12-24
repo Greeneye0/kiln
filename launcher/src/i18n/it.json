@@ -6428,6 +6428,8 @@
     "missingContentFirst": "Installa le mod con cui è stato salvato questo mondo prima di ripristinarlo: un avvio senza di esse fa perdere di nuovo le loro cose.",
     "local": "locale",
     "restored": "Ripristinato",
+    "worldFilesOmitted": "Questo backup meno recente non includeva i blocchi temporanei né gli elenchi delle entità generate, quindi quelli attuali sono stati lasciati così com'erano.",
+    "worldFilesAside": "I file precedenti del mondo sono stati messi da parte come *.before-restore-* in {folder}.",
     "deleteAsk": "Eliminare questo backup?",
     "backedUp": "Backup fatto",
     "backUpTitle": "Backup dei salvataggi",
@@ -6857,7 +6859,13 @@
       "sfStepMods": "esecuzione delle mod",
       "sfStepVerify": "controllo dei dati di gioco preparati",
       "sfStepWrite": "scrittura dei dati di gioco",
-      "sfStepSave": "salvataggio del risultato"
+      "sfStepSave": "salvataggio del risultato",
+      "sfPassMod": "Preparazione dei file di gioco: {mod}, {current} di {total}",
+      "sfPassCount": "Preparazione dei file di gioco: {current} di {total}",
+      "sfPassCommit": "Preparazione dei file di gioco: scrittura dei dati di gioco",
+      "sfPassPreparing": "Preparazione dei file di gioco",
+      "dataDecode": "Lettura dei dati di gioco dopo un aggiornamento: {pct} %",
+      "dataDecodeStep": "Lettura dei dati di gioco dopo un aggiornamento"
     },
     "appShell": {
       "thanksgiving": "Buon Thanksgiving",
@@ -6926,7 +6934,10 @@
       "taskPausedStarting": "In pausa mentre il gioco si avvia",
       "taskPausedSteam": "In pausa mentre Steam aggiorna il gioco",
       "taskDone": "Compilate: {count}",
-      "taskDoneFailed": "Compilate: {done}, non riuscite: {failed} ({names})"
+      "taskDoneFailed": "Compilate: {done}, non riuscite: {failed} ({names})",
+      "prepNextStartCount": "Preparazione delle mod per il prossimo avvio: {done} di {total}",
+      "prepNextStart": "Preparazione delle mod per il prossimo avvio",
+      "prepNextStartDone": "Mod preparate per il prossimo avvio"
     },
     "catalogInstall": {
       "findGameFirst": "Prima trova Enshrouded in Gioca.",

@@ -38,10 +38,10 @@ int main() {
         s = c.read();
         check(s.mod_name == "beta-id" && s.current == 3 && s.total == 3, "blank fallback + clamp");
 
-        // Control chars stripped and whitespace collapsed.
-        c.update("mod", "gamma", "Line1\nLine2\r\t\x1b[31mRed", 2, 3);
+        // Control chars, Unicode line/paragraph separators, and UTF-8 bidi overrides stripped; whitespace collapsed.
+        c.update("mod", "gamma", "Line1\nLine2\r\t\x1b[31mRed\xe2\x80\xaeSpoof\xe2\x80\xa8Next\xe2\x80\xa9" "End", 2, 3);
         s = c.read();
-        check(s.mod_name == "Line1 Line2 [31mRed", "control chars sanitized", s.mod_name);
+        check(s.mod_name == "Line1 Line2 [31mRedSpoof Next End", "control, line-sep and bidi chars sanitized", s.mod_name);
 
         // Long UTF-8 string truncated cleanly on character boundary (multi-byte UTF-8: "é" is 2 bytes).
         std::string utf8_long;
@@ -50,6 +50,48 @@ int main() {
         s = c.read();
         check(s.mod_name.size() <= kMaxNameBytes && (s.mod_name.size() % 2) == 0, "utf8 truncation boundary",
               std::to_string(s.mod_name.size()));
+        const std::string formatted_long = format_line(s);
+        check(formatted_long.size() <= 255 && formatted_long.find(", 3 of 3") != std::string::npos,
+              "long utf8 formatted line fits 255 bytes with count", formatted_long);
+
+        // Long ASCII mod name in Win32 window keeps ", 3 of 14" within the 60-col window width (never clipped off by DT_END_ELLIPSIS).
+        c.update("mod", "long-ascii", std::string(140, 'A'), 3, 14);
+        s = c.read();
+        const std::string long_win = format_window_line(0x0409, s);
+        check(long_win.size() <= 64 && long_win.find(", 3 of 14") != std::string::npos,
+              "long name in window preserves count within panel width", long_win);
+
+        // Right-to-left Arabic mod name gets LRM isolation in the Win32 window so ", 3 of 14" never reorders,
+        // while the canonical English line stays clean for logs and progress.json.
+        c.update("mod", "ar", "تعديل النار", 3, 14);
+        s = c.read();
+        check(format_line(s) == "Preparing the game's files: تعديل النار, 3 of 14", "canonical Arabic line", format_line(s));
+        check(format_window_line(0x0409, s) == "Preparing the game's files: تعديل النار\xe2\x80\x8e, 3 of 14",
+              "window Arabic line isolates RTL with LRM", format_window_line(0x0409, s));
+
+        // Non-Latin scripts (Japanese, Cyrillic, Arabic) survive intact and format cleanly.
+        c.update("mod", "jp", "炎の鍛冶場、拡張", 3, 14);
+        s = c.read();
+        check(format_line(s) == "Preparing the game's files: 炎の鍛冶場、拡張, 3 of 14", "canonical line non-Latin",
+              format_line(s));
+        check(format_window_line(0x0407, s) == "Spieldateien werden vorbereitet: 炎の鍛冶場、拡張, 3 von 14",
+              "de window line", format_window_line(0x0407, s));
+        check(format_window_line(0x0411, s) == "ゲームのファイルを準備中: 炎の鍛冶場、拡張、14 中 3",
+              "ja window line", format_window_line(0x0411, s));
+        check(format_window_line(0x0804, s) == "正在准备游戏文件：炎の鍛冶場、拡張，3/14",
+              "zh-CN window line", format_window_line(0x0804, s));
+
+        // Commit & prepare lines in all 11 languages.
+        const uint16_t langs[] = {0x0409, 0x0407, 0x0c0a, 0x040c, 0x0410, 0x0411, 0x0412, 0x0415, 0x0416, 0x0419, 0x0804};
+        Snapshot commit_s;
+        commit_s.active = true;
+        commit_s.stage = "commit";
+        check(format_line(commit_s) == "Preparing the game's files: writing game data", "canonical commit line");
+        for (uint16_t id : langs) {
+            const std::string ml = format_window_line(id, s);
+            const std::string cl = format_window_line(id, commit_s);
+            check(!ml.empty() && ml.size() <= 255 && !cl.empty() && cl.size() <= 255, "11-lang lengths");
+        }
 
         c.end();
         s = c.read();

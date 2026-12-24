@@ -385,7 +385,7 @@ impl fmt::Display for VersionRange {
 /// bumps the mod API to 1.0.0 and never again. None while the API is 0.x: the cutoff is then [`crate::profile::KILN_API`],
 /// so each patch train's bump-api moves it. schema/fixtures/semver/api-requirement.json "finalZeroApi" is the recorded
 /// value; tests/parity.rs keeps this, the C# constant and that file equal.
-pub const FINAL_ZERO_API: Option<&str> = Some("0.2.75");
+pub const FINAL_ZERO_API: Option<&str> = Some("0.2.76");
 
 /// ApiRequirement.Cutoff: the recorded final 0.x API when it is a 0.x release, else the API stamp while it is 0.x. None
 /// when neither: a 1.x stamp with nothing recorded, or a recorded value that is not a 0.x release.

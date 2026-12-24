@@ -15,7 +15,7 @@ internal static class ApiRequirement
 {
     /// <summary>The final 0.x mod API, recorded in the change that bumps Kiln's mod API to 1.0.0 (and never again). Null while
     /// the API is 0.x: the cutoff is then the API this Kiln was built with, so each patch train's bump-api moves it.</summary>
-    public const string? FinalZeroApi = "0.2.75";
+    public const string? FinalZeroApi = "0.2.76";
 
     /// <summary>The last 0.x mod API whose bare floor a stable 1.x API admits (<see cref="Cutoff"/> of
     /// <see cref="FinalZeroApi"/> and <see cref="Kiln.Mods.RuntimeApiVersion"/>). Null: no 0.x floor is carried.</summary>

@@ -345,7 +345,7 @@
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
     <!-- A mod that ships assets/cooked ships the cook's reports: an older cook wrote this computer's folders into them. -->
     <KilnCookReports Root="$(_KilnPackStage)" />
-    <!-- Looks of one mesh name one blob (the cook). Where the players cook, the packed assets.json names one per model again. -->
+    <!-- Looks of one mesh name one blob (the cook). Where players cook on a Kiln older than 0.2.0-dev.33.28, the packed assets.json names one per model again. -->
     <KilnCookMeshes Root="$(_KilnPackStage)" />
     <!-- Exclusions and generated output can change the package after compilation. Recheck the final files. -->
     <KilnLibraryPackage Condition="'$(_KilnLibraryGenerated)' != ''" Root="$(_KilnPackStage)" Source="$(KilnManifestSource)" />

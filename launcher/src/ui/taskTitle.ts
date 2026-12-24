@@ -109,9 +109,45 @@ const EXACT_MESSAGES: Record<string, string> = {
   "Paused while the game runs": "shell.cook.taskPausedRunning",
   "Paused while the game starts": "shell.cook.taskPausedStarting",
   "Paused while Steam updates the game": "shell.cook.taskPausedSteam",
+  "Preparing mods for the next start": "shell.cook.prepNextStart",
+  "Mods prepared for the next start": "shell.cook.prepNextStartDone",
+  "Preparing the game's files": "shell.startProgress.sfPassPreparing",
+  "Preparing the game's files: writing game data": "shell.startProgress.sfPassCommit",
+  "Preparing ShroudForge mods": "shell.startProgress.sfPassPreparing",
 };
 
+const BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const CONTROL_OR_SEP = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g;
+const RTL_CHAR = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const MAX_MOD_NAME_CHARS = 160;
+
+/** Cleans a mod display name for single-line progress (strips bidi overrides/isolates, replaces control and Unicode
+ *  line/paragraph separators with spaces, collapses whitespace, and caps length). */
+export function cleanModName(raw: string): string {
+  const cleaned = raw.replace(BIDI_CONTROL, "").replace(CONTROL_OR_SEP, " ").replace(/\s+/g, " ").trim();
+  return cleaned.length > MAX_MOD_NAME_CHARS ? cleaned.slice(0, MAX_MOD_NAME_CHARS).trimEnd() : cleaned;
+}
+
+/** Wraps RTL mod names in Unicode First Strong Isolate (FSI..PDI) so surrounding Latin/number counts never reorder. */
+export function isolateModName(name: string): string {
+  return RTL_CHAR.test(name) ? `\u2068${name}\u2069` : name;
+}
+
 const MESSAGE_PATTERNS: readonly [RegExp, (m: RegExpMatchArray, tr: TFunction) => string][] = [
+  [/^Preparing mods for the next start: (\d+) of (\d+)$/, (m, tr) => tr("shell.cook.prepNextStartCount", { done: Number(m[1]), total: Number(m[2]) })],
+  [/^Preparing the game's files: (\d+) of (\d+)$/, (m, tr) => tr("shell.startProgress.sfPassCount", { current: Number(m[1]), total: Number(m[2]) })],
+  [/^Preparing the game's files: ([\s\S]+), (\d+) of (\d+)$/, (m, tr) => {
+    const mod = cleanModName(m[1]);
+    return mod
+      ? tr("shell.startProgress.sfPassMod", { mod: isolateModName(mod), current: Number(m[2]), total: Number(m[3]) })
+      : tr("shell.startProgress.sfPassCount", { current: Number(m[2]), total: Number(m[3]) });
+  }],
+  [/^Preparing ShroudForge mods: ([\s\S]+) \((\d+) of (\d+)\)$/, (m, tr) => {
+    const mod = cleanModName(m[1]);
+    return mod
+      ? tr("shell.startProgress.sfPassMod", { mod: isolateModName(mod), current: Number(m[2]), total: Number(m[3]) })
+      : tr("shell.startProgress.sfPassCount", { current: Number(m[2]), total: Number(m[3]) });
+  }],
   [/^Cooking (\d+) mods \((\d+) of (\d+) done, (\d+) failed\)$/, (m, tr) => tr("shell.cook.taskMultiFailed", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]), failed: Number(m[4]) })],
   [/^Cooking (\d+) mods \((\d+) of (\d+) done\)$/, (m, tr) => tr("shell.cook.taskMulti", { active: Number(m[1]), done: Number(m[2]), total: Number(m[3]) })],
   [/^Cooking (.+) \((\d+) of (\d+)\)$/, (m, tr) => tr("shell.cook.taskOneOf", { name: m[1], n: Number(m[2]), total: Number(m[3]) })],

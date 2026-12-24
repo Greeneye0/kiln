@@ -701,6 +701,7 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
     for (auto& [npc, a] : assignments_) {
         const uintptr_t dynamic = where ? where(npc) : 0;
         a.present = dynamic != 0;
+        if (!a.present) a.runtime->native_state = 0;
         if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE) &&
             // since 1.0: a hold that rests the worker yields to a routine that decides for him, and stands him while one is
             // suspended
@@ -728,21 +729,25 @@ bool Book::commit(const Resolver& where, const Resolver* saved, const Locator* l
         if (!rests) h.runtime->quiet = 0, h.rested = false;  // this step's worker runs, whatever a call in the host's Pre asks
         if (resting(h.flags) && slot_of.count(npc)) {
             // since 1.0: his routine decides, and the worker runs for it; the hold only keeps his home meanwhile
+            h.runtime->native_state = 0;
             if (h.flags & KILN_ROUTINES_HOLD_KEEP_HOME) keeps(binds[slot_of[npc]], h.runtime.get(), false);
             continue;
         }
         if (h.flags & KILN_ROUTINES_HOLD_PASSIVE) {
             // since 0.2.0-dev.32.3: decides nothing (the game, or his routine, does); keeps his home
             if (auto s = slot_of.find(npc); s != slot_of.end()) {
+                h.runtime->native_state = 0;
                 keeps(binds[s->second], h.runtime.get(), false);
                 continue;
             }
             Bind b{npc, where ? where(npc) : 0, hold_plan(), false, h.runtime.get()};
+            if (!b.dynamic) h.runtime->native_state = 0;
             keeps(b, h.runtime.get(), false);
             binds.push_back(std::move(b));
             continue;
         }
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
+        if (!b.dynamic) h.runtime->native_state = 0;
         b.hold = true;
         b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
         b.rest_worker = rests;  // since 1.0
@@ -939,6 +944,12 @@ void Book::post(const std::vector<Command>& sent) {
     }
     for (auto& [npc, a] : assignments_) {
         Runtime& rt = *a.runtime;
+        if (a.present) {
+            if (auto h = holds_.find(npc); h != holds_.end() && !(h->second.flags & KILN_ROUTINES_HOLD_PASSIVE) &&
+                (!resting(h->second.flags) || a.suspended) && h->second.runtime->native_state) {
+                rt.native_state = h->second.runtime->native_state;
+            }
+        }
         const bool manual = rt.manual;
         rt.manual = false;
         if (manual && !a.suspended) {

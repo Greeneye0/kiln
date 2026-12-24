@@ -360,7 +360,7 @@ struct Engine {
     virtual Call allocate(uintptr_t app, uint32_t width, uint32_t height, ImageRef* out) = 0;  // 0x14102cc50
     virtual Call release(uintptr_t app, ImageRef* ref) = 0;                   // 0x14102ed30 (clears ref)
     virtual Call update(uintptr_t preview, const Options& options, int64_t now, int64_t elapsed) = 0;  // 0x140243ed0
-    // ok only when this call's inner recording completed; failed while scene/model resources are unresolved.
+    // ok only when this call drew a picture into the target; failed while scene/model resources are unresolved.
     virtual Call render(uintptr_t preview, const ImageRef& target, uintptr_t context, const Options& options) = 0;
     // the stock publication check: failed while ImagePending(&target); ok fills the live width/height/format
     virtual Call published(const ImageRef& target, PublishedTarget* out) = 0;
@@ -398,6 +398,8 @@ class Backend final : public PreviewBackend {
         uint64_t slot[kSlots] = {};
         int64_t last = 0;
         bool clock = false, destroyed = false;
+        bool resized = false;    // its scene still has the size of the frames before
+        uint64_t used = 0;       // the fence of its last recorded frame (0: none)
         float rotation = 0.0f;  // stock S+0xf4 starts at 0
     };
     Engine& engine_;
@@ -574,6 +576,7 @@ public:
             s = 0;
         }
         i.width = width; i.height = height; i.next = 0; i.newest = kNoSlot;
+        i.resized = i.used != 0;
         return KILN_OK;
     }
     KilnResult set_rotation(uint64_t id, float radians) override {
@@ -621,6 +624,17 @@ public:
             r.skipped = true;  // nothing recorded this frame
             return r;
         }
+        // At the first frame of a new size the game's recorder tears the scene's size-dependent parts down and builds
+        // them anew, in the middle of recording. The game does that to its own preview only once the GPU has finished
+        // (0x140247770: resize flags 3), so nothing proves that every part may go while a frame before still uses it. A
+        // wait is no option inside a recording: this preview rests for the frames in flight instead (it is WAITING then
+        // anyway, the old picture is never shown at the new size).
+        if (i.resized && !fence_done(i.used, frame_.clock)) {
+            last_stage_ = "resize_wait";
+            r.skipped = true;
+            return r;
+        }
+        i.resized = false;
         // Never render over the picture the overlay draws: the newest published slot is skipped (it can be the next one
         // when the other slot's last frame published nothing).
         uint32_t use = i.next;
@@ -651,6 +665,7 @@ public:
         // From here the target is (or may be) in this frame's commands, whatever the outcome.
         t.fence = fence_of(frame_.clock);
         r.fence = t.fence;
+        i.used = t.fence;
         const Call updated = engine_.update(i.preview, options_, frame_.now, elapsed);
         const Call rendered = updated == Call::ok ? engine_.render(i.preview, t.ref, frame_.context, options_) : updated;
         if (rendered == Call::faulted) {

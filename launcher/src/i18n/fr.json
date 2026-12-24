@@ -6312,6 +6312,8 @@
     "missingContentFirst": "Installez les mods avec lesquels ce monde a été sauvegardé avant de le restaurer : un démarrage sans eux fait de nouveau perdre leurs éléments.",
     "local": "locale",
     "restored": "Restaurée",
+    "worldFilesOmitted": "Cette ancienne copie ne contenait pas les blocs temporaires ni les listes d'entités apparues ; les fichiers actuels ont donc été laissés tels quels.",
+    "worldFilesAside": "Les anciens fichiers du monde ont été mis de côté sous le nom *.before-restore-* dans {folder}.",
     "deleteAsk": "Supprimer cette copie de secours ?",
     "backedUp": "Copie faite",
     "backUpTitle": "Copier les sauvegardes",
@@ -6743,7 +6745,13 @@
       "sfStepMods": "exécution des mods",
       "sfStepVerify": "vérification des données du jeu préparées",
       "sfStepWrite": "écriture des données du jeu",
-      "sfStepSave": "enregistrement du résultat"
+      "sfStepSave": "enregistrement du résultat",
+      "sfPassMod": "Préparation des fichiers du jeu : {mod}, {current} sur {total}",
+      "sfPassCount": "Préparation des fichiers du jeu : {current} sur {total}",
+      "sfPassCommit": "Préparation des fichiers du jeu : écriture des données du jeu",
+      "sfPassPreparing": "Préparation des fichiers du jeu",
+      "dataDecode": "Lecture des données du jeu après une mise à jour : {pct} %",
+      "dataDecodeStep": "Lecture des données du jeu après une mise à jour"
     },
     "appShell": {
       "thanksgiving": "Joyeux Thanksgiving",
@@ -6812,7 +6820,10 @@
       "taskPausedStarting": "En pause pendant le lancement du jeu",
       "taskPausedSteam": "En pause pendant que Steam met à jour le jeu",
       "taskDone": "{count} préparé(s)",
-      "taskDoneFailed": "{done} préparé(s), {failed} en échec ({names})"
+      "taskDoneFailed": "{done} préparé(s), {failed} en échec ({names})",
+      "prepNextStartCount": "Préparation des mods pour le prochain lancement : {done} sur {total}",
+      "prepNextStart": "Préparation des mods pour le prochain lancement",
+      "prepNextStartDone": "Mods préparés pour le prochain lancement"
     },
     "catalogInstall": {
       "findGameFirst": "Trouvez d'abord Enshrouded sur la page Jouer.",

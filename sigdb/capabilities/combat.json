@@ -1164,7 +1164,7 @@
       ],
       "evidence": [
         "native/services/combat/combat.cpp:4047-4054",
-        "native/services/content/villagercombat.hpp:39",
+        "native/services/content/villagercombat.hpp:41",
         "native/services/combat/combat.cpp:4047-4054",
         "native/services/combat/combat.cpp:4047-4054"
       ],
@@ -1478,12 +1478,12 @@
       "writes": [
         {
           "what": "villager combat bodies (collider and hit reactions patched from the player template) published this start",
-          "at": "native/services/content/villagercombat.hpp:39-42"
+          "at": "native/services/content/villagercombat.hpp:41-44"
         }
       ],
       "evidence": [
         "native/services/combat/combat.cpp:1352-1355",
-        "native/services/content/villagercombat.hpp:39-42",
+        "native/services/content/villagercombat.hpp:41-44",
         "native/services/combat/combat.cpp:1352-1355",
         "native/services/combat/combat.cpp:1352-1355"
       ],

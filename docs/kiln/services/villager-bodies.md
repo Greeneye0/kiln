@@ -83,9 +83,11 @@ One resource patch of his template, owned by the first mod that names him:
 - the player's Combat and Solid collider shapes added beside his own Interaction and Steering shapes, mode by mode (a
   collider mode on another bone than the player's keeps his shapes alone), so he can be hit and players can still talk
   to him;
-- the brain's switches: he moves, turns, runs, uses the threat system and goes back to his home zone; no roaming,
-  investigating, fleeing home, alarms, calls for help, taunts, prowling, idle turns, cover search or interaction, no
-  dodges or flanks, never "guard me", and never destroyed after a death sequence;
+- the brain's switches: he moves, turns, runs, uses the threat system, goes back to his home zone and investigates hits from
+  outside his 90° view cone (with `Awareness`, `investigateSetup.useSuspiciousSequence` and
+  `awarenessSetup.checkFriendHitDistance` off, so neither noises nor nearby friend hits pull him off post and no skeleton
+  sequence plays); no roaming, fleeing home, alarms, calls for help, taunts, prowling, idle turns, cover search or
+  interaction, no dodges or flanks, never "guard me", and never destroyed after a death sequence;
 - his `ClientLocomotion.runSpeed` 4.5 (the game's villagers have 6.5, the Vukah 4.5): the speed from which the game plays his
   Run state when the brain lets the game pick his gait, so a fighter faster than about 4.5 m/s runs (his real walk and run
   speeds stay the game's). **Combat is off in the template:** his

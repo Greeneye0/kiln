@@ -218,7 +218,7 @@
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1144-1148",
+        "native/core/src/boot.cpp:1145-1149",
         "native/core/src/log.cpp:220-225",
         "native/core/src/api.cpp:191-194"
       ],
@@ -303,7 +303,7 @@
         "native/core/src/tick.cpp:839-856",
         "native/core/src/tick.cpp:1079-1094",
         "sigdb/symbols/server.json:38-47",
-        "native/services/saves/saves.cpp:1248",
+        "native/services/saves/saves.cpp:1251",
         "native/services/decisions/decisions.cpp:614"
       ],
       "confidence": "checked",

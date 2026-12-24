@@ -97,11 +97,11 @@ what it says.
   again (so is a package's folder whose earlier cooked files could not be put back after a failed cook).
   "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
   [../launcher/app.md](../launcher/app.md), "Cooking mods".
-- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
-  cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
-  cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
-  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
+  cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
+  cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
+  Kiln or cook-tool version; `--force`: every recipe, after a game update; `--no-cache`: skip the local per-model
+  cache (`KILN_MODEL_CACHE=0`). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
   system. `--check` works without a zstd decoder, as do sound and animation steps
@@ -126,6 +126,13 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first. Looks that make different parts transparent (a block of `"kind": "transparent"`) have a mesh each.
+- **Unchanged models are kept in a local cache across cooks.** When one model or clip of a mod changes, models whose
+  source files, materials, options, skeleton, tool version, Kiln version, platform and game layouts still match are
+  copied from the cache instead of cooked again, with the same bytes as a full cook. The cache lives outside the mod
+  folder (`%LOCALAPPDATA%\Kiln\model-cache` on Windows, `~/.cache/kiln/model-cache` on Linux, or under
+  `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
+  oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
+  `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places

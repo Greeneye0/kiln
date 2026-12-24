@@ -140,6 +140,14 @@ internal static unsafe class GameDataSectionStarter
     }
 
     private static bool _blocksStarted;
+    private static bool _initialBlocksChecked;
+
+    private static void FinishContentStep()
+    {
+        // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
+        if (StartProgress.Step("content") == StartProgress.Ok)
+            StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+    }
 
     // A data-only mod's blocks/*.json: nothing else would load Kiln.Blocks for it.
     internal static void StartBlocks()
@@ -150,22 +158,38 @@ internal static unsafe class GameDataSectionStarter
         {
             var t = Type.GetType("Kiln.BlocksStartup, Kiln.Blocks");
             if (t != null) RuntimeHelpers.RunClassConstructor(t.TypeHandle);
-            // progress.json: nothing will apply the blocks/ folders, so the step "content" Kiln.Host began is over
-            else if (StartProgress.Step("content") == StartProgress.Ok) StartProgress.Step("game", StartProgress.GameLabel(Kiln.Client.IsClient));
+            else FinishContentStep();
             Backend.Current.Log(0, t != null ? LogLevel.Info : LogLevel.Warn, t != null
                 ? "Kiln.Content: started Kiln.Blocks for a mod's blocks/ folder"
                 : "Kiln.Content: a mod has a blocks/ folder and Kiln.Blocks is not installed");
         }
         catch (Exception e)
         {
+            FinishContentStep();
             try { Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Content: starting Kiln.Blocks: {e.Message}"); } catch { }
         }
     }
 
+    internal static void ResetForTests()
+    {
+        _blocksStarted = false;
+        _initialBlocksChecked = false;
+        Tried.Clear();
+    }
+
     internal static void Tick(ulong step)
     {
-        // the 250-step poll, and as soon as the mods' OnLoad pass is done (station menus hold joins until the blocks pass ran)
-        if (!_blocksStarted && (step % 250 == 17 || (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded))) StartBlocks();
+        // Check once immediately after Mods.LoadAll finishes — even on client main-menu ticks whose step starts at
+        // MenuStepBase (1UL << 40), which previously missed `step < 2000` and waited up to 250 steps (~12 s) before
+        // starting Kiln.Blocks and advancing progress.json to "ready". Keep the early world-step check (`step < 2000 &&
+        // step % 10 == 7`) for server-only blocks mods loaded when a client starts a hosted world after the main-menu
+        // check found none, and keep the 250-step poll for mods hot-loaded later.
+        if (!_blocksStarted && ((!_initialBlocksChecked && Lifecycle.ModsLoaded) ||
+            (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded) || step % 250 == 17))
+        {
+            if (Lifecycle.ModsLoaded) _initialBlocksChecked = true;
+            StartBlocks();
+        }
         if (step % 50 != 13 || Tried.Count == Known.Length || !Content.GameDataAvailable) return;
         var table = GameDataNative.Waiting(Content.GD);
         if (table == null) return;

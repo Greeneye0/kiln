@@ -459,6 +459,36 @@ static void backend_zero_presents() {
     CHECK(e.destroys == 1 && e.releases == 2 && !core.busy());
 }
 
+// The rest before a resize counts from the last recorded frame, not from the last resize: a preview whose size changes
+// every frame (a dragged window) still draws, a new one draws its first frame at once, and one that was resized before
+// it ever drew has nothing to rest for.
+static void backend_resize_rest() {
+    FakeEngine e;
+    FakeBridge br;
+    Backend b(e, br, DescriptionConstants{});
+    Core core(&b, false);
+    core.bind(3, 17, 1);
+    KilnHandle h = 0, other = 0;
+    CHECK(core.create(1, 64, 48, &h) == KILN_OK && core.create(1, 20, 30, &other) == KILN_OK);
+    b.begin_frame(frame_at(1, 1, false));  // the instances are made, nothing is recorded (no inputs yet)
+    core.produce_all(1);
+    b.end_frame();
+    CHECK(e.creates == 2 && e.updates == 0);
+    CHECK(core.resize(h, 65, 48) == KILN_OK);
+    run(core, b, frame_at(2, 2));
+    CHECK(e.renders == 2 && info(core, h).state == KILN_PREVIEW_READY && info(core, other).state == KILN_PREVIEW_READY);
+    const unsigned before = e.renders;
+    for (uint32_t n = 0; n != 8; ++n) {
+        CHECK(core.resize(h, 66 + n, 48) == KILN_OK);
+        run(core, b, frame_at(3 + n, 3 + n));
+        CHECK(info(core, other).state == KILN_PREVIEW_READY);  // only the resized one rests
+    }
+    CHECK(e.renders == before + 8 + 4);  // `other` every frame, `h` every second one
+    core.revoke_owner(1);
+    for (uint32_t n = 11; n != 14; ++n) run(core, b, frame_at(n, n));
+    CHECK(e.live_refs.empty() && e.live_previews.empty() && !core.busy());
+}
+
 static void backend_lifetime() {
     // resize: new targets at once, the replaced ones retire through their own fences; destroy waits for the last use
     FakeEngine e;
@@ -475,26 +505,30 @@ static void backend_lifetime() {
     const std::set<uint64_t> old_refs = e.live_refs;
     CHECK(core.resize(h, 100, 80) == KILN_OK && core.resize(h, 128, 96) == KILN_OK);
     run(core, b, frame_at(3, 3));
-    CHECK(e.allocs == 3 && e.sizes.back() == std::make_pair(128u, 96u) && e.releases == 0);  // old ones still in flight
-    CHECK(core.retiring() == 2 && b.targets() == 3);
+    // the recorder rebuilds the 3D scene for a new size: never while the frame recorded at epoch 2 may be in flight
+    CHECK(e.renders == 2 && e.updates == 2 && e.allocs == 2 && std::strcmp(b.last_stage(), "resize_wait") == 0);
     PublishedTarget p;
-    CHECK(core.published(h, &p) == KILN_OK && p.width == 128 && p.height == 96 && p.slot == 0);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE);
     run(core, b, frame_at(4, 4));  // the old slot 0 (epoch 1) and slot 1 (epoch 2) are two frames old now
     CHECK(e.releases == 2 && std::set<uint64_t>(e.released.begin(), e.released.end()) == old_refs && core.retiring() == 0);
+    CHECK(e.renders == 3 && e.allocs == 3 && e.sizes.back() == std::make_pair(128u, 96u) && b.targets() == 1);
+    CHECK(core.published(h, &p) == KILN_OK && p.width == 128 && p.height == 96 && p.slot == 0);
     // pending targets publish nothing: the handle stays WAITING after a resize until a target is really produced
     e.pending = true;
     CHECK(core.resize(h, 32, 32) == KILN_OK);
     run(core, b, frame_at(5, 5));
-    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE && e.renders == 5);
-    e.pending = false;
+    CHECK(e.renders == 3);  // rests: the frame of epoch 4 is in flight
     run(core, b, frame_at(6, 6));
-    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 6);
+    CHECK(info(core, h).state == KILN_PREVIEW_WAITING && core.published(h, &p) == KILN_ERR_UNAVAILABLE && e.renders == 4);
+    e.pending = false;
+    run(core, b, frame_at(7, 7));
+    CHECK(info(core, h).state == KILN_PREVIEW_READY && info(core, h).frame == 7);
     // release: the instance is destroyed (and its targets released) only after its last use is two frames old
     const unsigned releases = e.releases;
     CHECK(core.release(h) == KILN_OK && core.busy());
-    run(core, b, frame_at(7, 7));
-    CHECK(e.destroys == 0 && core.busy());
     run(core, b, frame_at(8, 8));
+    CHECK(e.destroys == 0 && core.busy());
+    run(core, b, frame_at(9, 9));
     CHECK(e.destroys == 1 && e.live_previews.empty() && e.live_refs.empty() && e.releases > releases && !core.busy());
     CHECK(b.instances() == 0 && b.targets() == 0);
     // owner revocation frees the instance and the targets the same way
@@ -762,8 +796,10 @@ static void backend_bridge() {
     br.t[before].busy = true;
     CHECK(core.resize(r, 24, 24) == KILN_OK);
     run(core, b, frame_at(42, 42));
-    CHECK(core.published(r, &p) == KILN_OK && p.width == 24 && p.texture != before && core.retiring() == 2);
-    run(core, b, frame_at(43, 43)); run(core, b, frame_at(44, 44));
+    CHECK(core.published(r, &p) == KILN_ERR_UNAVAILABLE && core.retiring() == 2);  // rests for the frame of epoch 41
+    run(core, b, frame_at(43, 43));
+    CHECK(core.published(r, &p) == KILN_OK && p.width == 24 && p.texture != before);
+    run(core, b, frame_at(44, 44));
     CHECK(core.retiring() >= 1 && !br.t[before].released);  // still sampled in flight
     br.t[before].busy = false;
     epoch = 45;
@@ -924,7 +960,7 @@ static void capability_table() {
 namespace game {
 struct Calls {
     unsigned factory = 0, destroy = 0, update = 0, render = 0, allocate = 0, release = 0, pending = 0;
-    bool fault_render = false, skip_render = false;
+    bool fault_render = false, skip_render = false, never_ready = false, draws_nothing = false;
     uint64_t next = 0x9000;
     std::vector<std::vector<uint8_t>> descs;
     std::vector<std::vector<uint8_t>> frames;
@@ -936,8 +972,33 @@ struct Calls {
     std::vector<uint8_t> config;
     std::set<uintptr_t> previews;
     std::set<uint64_t> refs;
+    unsigned scene_fatal = 0, scene_sized = 0;
 } calls;
 std::map<uint64_t, std::pair<uint32_t, uint32_t>> sizes;
+// The preview's 3D scene as the game's functions treat it (client 27410447): Factory (0x140244280) creates it at the
+// size in its config with flags 8, and only a scene with a size has picture targets.
+struct Scene {
+    uint8_t unused0[0xc];
+    uint32_t flags;        // +0xc
+    uint8_t unused1[0xc];
+    uint32_t width, height;  // +0x1c
+    bool targets;
+    alignas(8) uint8_t unused2[0x80];
+    struct View* view;  // +0xa8, made with the scene and kept by a resize
+};
+struct View {
+    uint8_t unused[0x850];
+    uint32_t picture;  // +0x850, 0/1: SceneRender (0x14012dd40+0x73a) flips it when it draws
+};
+static_assert(offsetof(Scene, flags) == 0xc && offsetof(Scene, width) == 0x1c && offsetof(Scene, view) == 0xa8 &&
+              offsetof(View, picture) == 0x850);
+alignas(8) Scene scenes[32];
+View views[32];
+static Scene& scene_of(const void* preview) {
+    uintptr_t at = 0;
+    std::memcpy(&at, static_cast<const uint8_t*>(preview) + 0x20, 8);
+    return *reinterpret_cast<Scene*>(at);
+}
 void* factory(void* result, void* allocator, const void* config) {
     ++calls.factory;
     calls.allocator = reinterpret_cast<uintptr_t>(allocator);
@@ -947,6 +1008,14 @@ void* factory(void* result, void* allocator, const void* config) {
     static uint8_t storage[32][0x510] = {};  // real memory for the instance's recording-status byte
     const uintptr_t preview = reinterpret_cast<uintptr_t>(storage[calls.factory % 32]);
     std::memset(reinterpret_cast<void*>(preview), 0, 0x510);
+    Scene& scene = scenes[calls.factory % 32];
+    scene = {};
+    scene.flags = 8;
+    std::memcpy(&scene.width, static_cast<const uint8_t*>(config) + 0x20, 8);  // the config's size (factory.size)
+    scene.targets = scene.width && scene.height;
+    scene.view = &views[calls.factory % 32];
+    const uintptr_t scene_at = reinterpret_cast<uintptr_t>(&scene);
+    std::memcpy(reinterpret_cast<uint8_t*>(preview) + 0x20, &scene_at, 8);
     std::memcpy(r + 8, &preview, 8);
     calls.previews.insert(preview);
     return result;
@@ -956,8 +1025,10 @@ void destroy(void* allocator, void* preview) {
     calls.destroyed_allocator = reinterpret_cast<uintptr_t>(allocator);
     calls.previews.erase(reinterpret_cast<uintptr_t>(preview));
 }
-void update(void*, const void* options, int64_t now, int64_t elapsed) {
+void update(void* preview, const void* options, int64_t now, int64_t elapsed) {
     ++calls.update;
+    const uint32_t resource = 0x77;  // Update's scene resource request (+0x38), resident as every resource is
+    std::memcpy(static_cast<uint8_t*>(preview) + 0x38, &resource, 4);
     calls.options.assign(static_cast<const uint8_t*>(options), static_cast<const uint8_t*>(options) + 0x8d4);
     calls.frames.push_back(calls.options);
     calls.now = now; calls.elapsed = elapsed;
@@ -965,10 +1036,35 @@ void update(void*, const void* options, int64_t now, int64_t elapsed) {
 void render(void* preview, void* target, uint64_t optional, void* context, const void*) {
     if (calls.fault_render) throw 1;  // the host Windows shim turns __except into catch(...)
     if (calls.skip_render) return;  // matches Render's resource/revision early exits; leaves +0x508 untouched
-    static_cast<uint8_t*>(preview)[0x508] = 1;  // Render+0x6f9: inner recording returned all readiness bits (0x7ff)
-    ++calls.render;
     uint64_t index = 0;
     std::memcpy(&index, static_cast<const uint8_t*>(target) + 8, 8);
+    // InnerRender (0x1400f7df0+0x70..+0x117): a target of another size resizes a scene with flag 0x100; without the flag
+    // it is a fatal error if the scene has targets; a scene without targets draws nothing and returns status 0.
+    Scene& scene = scene_of(preview);
+    const auto [width, height] = sizes[index];
+    if (scene.width != width || scene.height != height) {
+        if (scene.flags & 0x100) {
+            scene.width = width;
+            scene.height = height;
+            scene.targets = true;
+            ++calls.scene_sized;
+        } else if (scene.targets) {
+            ++calls.scene_fatal;
+            return;
+        }
+    }
+    if (!scene.targets) {
+        static_cast<uint8_t*>(preview)[0x508] = 0;  // Render+0x6f9: status 0 != 0x7ff
+        return;
+    }
+    if (calls.draws_nothing) {
+        static_cast<uint8_t*>(preview)[0x508] = 0;  // SceneRender left early (a shared piece is not there yet): cleared only
+        return;
+    }
+    scene.view->picture = 1 - scene.view->picture;
+    // Render+0x6f9: 1 when the inner recording returned all eleven readiness bits (0x7ff); a picture is drawn either way
+    static_cast<uint8_t*>(preview)[0x508] = calls.never_ready ? 0 : 1;
+    ++calls.render;
     calls.rendered.push_back(index);
     calls.optional = optional;
     calls.context = reinterpret_cast<uintptr_t>(context);
@@ -1103,6 +1199,9 @@ static void glue() {
         {"preview/client.preview", 0x466b00}, {"preview/client.time", 0x47d4c8}, {"preview/client.time_prev", 0x47d4d0},
         {"preview/client.resources", 0x58}, {"preview/client.renderer", 0x50}, {"preview/client.shared", 0x10},
         {"preview/client.color_helper", 0x466af8}, {"preview/instance.recorded", 0x508},
+        {"preview/instance.scene", 0x20}, {"preview/instance.resource", 0x38}, {"preview/scene.flags", 0xc},
+        {"preview/scene.size", 0x1c}, {"preview/scene.auto_size", 0x100},
+        {"preview/scene.view", 0xa8}, {"preview/view.picture", 0x850},
         {"preview/renderer_config.max_scenes", 0x64}, {"preview/renderer_config.max_views", 0x68},
         {"preview/app.target_renderer", 0x5a0}, {"preview/ui.bundle", 0xc8}, {"preview/slot.bundle", 8},
         {"preview/bundle.full", 0xd168}, {"preview/ui.resource_slot", 0xd0}, {"preview/resources.directory", 0x48},
@@ -1570,6 +1669,10 @@ static void glue() {
     // the first real frame: instance, slot 0 target, update + render with the borrowed context, publication
     frame(a, r14, rbp);
     CHECK(game::calls.factory == 1 && game::calls.allocate == 1 && game::calls.update == 1 && game::calls.render == 1);
+    // kiln#430: the factory's scene has no size, so it draws nothing unless the recorder sizes it to Kiln's target
+    CHECK(game::calls.scene_sized == 1 && game::calls.previews.size() == 1);
+    CHECK(game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).width == 320 &&
+          game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).height == 240);
     CHECK(game::calls.allocator == 0xA110C && game::calls.context == context && game::calls.optional == 0);
     uint64_t cfg[6] = {};
     std::memcpy(cfg, game::calls.config.data(), 0x30);
@@ -1601,10 +1704,16 @@ static void glue() {
     CHECK(kui::preview_published(h, &p) && p.slot == 1);
     frame(a, r14, rbp);
     CHECK(game::calls.allocate == 2 && game::calls.render == 3 && game::calls.rendered[2] == game::calls.rendered[0]);
-    // resize: new targets now, the old ones only after two more engine frames
+    // resize: the recorder rebuilds the scene, so the preview rests until its last frame has left the GPU
     CHECK(api->resize(h, 160, 120) == KILN_OK);
     frame(a, r14, rbp);
-    CHECK(game::calls.allocate == 3 && game::calls.release == 0 && kui::preview_published(h, &p) && p.width == 160);
+    CHECK(game::calls.render == 3 && game::calls.scene_sized == 1 && !kui::preview_published(h, &p));
+    frame(a, r14, rbp);
+    CHECK(game::calls.allocate == 3 && kui::preview_published(h, &p) && p.width == 160);
+    // the scene follows the new size; without the flag a scene of another size is a fatal error in the game
+    CHECK(game::calls.scene_sized == 2 && game::calls.scene_fatal == 0);
+    CHECK(game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).width == 160 &&
+          game::scene_of(reinterpret_cast<void*>(*game::calls.previews.begin())).height == 120);
     frame(a, r14, rbp);
     frame(a, r14, rbp);
     CHECK(game::calls.release == 2 && game::calls.refs.size() == 2);
@@ -1941,6 +2050,7 @@ static void glue() {
         CHECK(api->resize(actor, 40, 60) == KILN_OK && api->set_rotation(actor, 0.75f) == KILN_OK);
         resolve(2);
         frame(a, r14, rbp);
+        frame(a, r14, rbp);
         CHECK(kui::preview_published(actor, &p) && p.width == 40 && p.height == 60);
         // Same client id, same template, same layout and parent, no intervening recording frame.
         storage[8] = KILN_WORLD_CLIENT;
@@ -2085,6 +2195,7 @@ static void glue() {
     CHECK(host_logs[2].second.find("frames=75") != std::string::npos);
     CHECK(host_logs[2].second.find("gate=none") != std::string::npos);
     CHECK(host_logs[2].second.find("backend_stage=ready") != std::string::npos);
+    CHECK(host_logs[2].second.find("scene=64x64 scene_resource=0x77 recorder=ready format=37") != std::string::npos);
     CHECK(host_logs[2].second.find("camera_ok=1") != std::string::npos);
     CHECK(host_logs[2].second.find("scene_refs_ok=1") != std::string::npos);
     for (int f = 0; f != 10; ++f) { frame(a, r14, rbp); fakevk::present(); }
@@ -2115,6 +2226,60 @@ static void glue() {
     CHECK(api->release(h) == KILN_OK);
     for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
     ui_context = addr(ui);
+
+    // kiln#430: the line of a preview that does not draw tells a Render that left early (nothing sized the scene, the
+    // recorder was not reached) from a recorder that ran and drew nothing.
+    note_ui_slot(reinterpret_cast<uintptr_t>(persistent_slot));
+    for (const bool early : {true, false}) {
+        host_logs.clear();
+        game::calls.skip_render = early;
+        game::calls.draws_nothing = !early;
+        CHECK(api->create(10, 64, 64, &h) == KILN_OK);
+        refresh();
+        for (int f = 0; f != 65; ++f) frame(a, r14, rbp);
+        CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_WAITING);
+        CHECK(host_logs.size() == 1 && host_logs[0].second.find("gate=render_skipped") != std::string::npos);
+        CHECK(!host_logs.empty() &&
+              host_logs[0].second.find(early ? "scene=0x0 scene_resource=0x77 recorder=not_reached format=0"
+                                             : "scene=64x64 scene_resource=0x77 recorder=nothing_drawn format=0") != std::string::npos);
+        game::calls.skip_render = game::calls.draws_nothing = false;
+        CHECK(api->release(h) == KILN_OK);
+        for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
+    }
+
+    // ... and a picture that is drawn is shown, whatever the game still has to load: ten of the recorder's eleven
+    // readiness bits are about work left anywhere in the renderer, can stay clear for ever, and the game checks none of
+    // them for its own preview. The line keeps the difference (recorder=drawn, not ready).
+    host_logs.clear();
+    game::calls.never_ready = true;
+    CHECK(api->create(10, 64, 64, &h) == KILN_OK);
+    refresh();
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > 0);
+    CHECK(kui::preview_published(h, &p) && p.width == 64);
+    CHECK(host_logs.size() == 1 && host_logs[0].first == KILN_LOG_INFO &&
+          host_logs[0].second.find("scene=64x64 scene_resource=0x77 recorder=drawn format=37") != std::string::npos);
+    // a second preview of another size has a scene of its own: neither resizes the other's
+    const unsigned sized = game::calls.scene_sized;
+    KilnHandle wide = 0;
+    CHECK(api->create(10, 96, 32, &wide) == KILN_OK);
+    for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
+    CHECK(kui::preview_published(wide, &p) && p.width == 96 && kui::preview_published(h, &p) && p.width == 64);
+    CHECK(game::calls.scene_sized == sized + 1 && game::calls.scene_fatal == 0);
+    CHECK(api->release(wide) == KILN_OK && api->info(h, &i) == KILN_OK);
+    const uint64_t shown = i.frame;
+    frame(a, r14, rbp);  // the next picture flips the index back
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame > shown);
+    // a later frame that draws nothing keeps the last picture
+    const uint64_t kept = i.frame;
+    game::calls.draws_nothing = true;
+    fakevk::present();
+    fakevk::present();
+    frame(a, r14, rbp);
+    CHECK(api->info(h, &i) == KILN_OK && i.state == KILN_PREVIEW_READY && i.frame == kept);
+    game::calls.never_ready = game::calls.draws_nothing = false;
+    CHECK(api->release(h) == KILN_OK);
+    for (int f = 0; f != 4; ++f) { frame(a, r14, rbp); fakevk::present(); }
 
     // the overlay's drawing goes off for the session (its device was lost): every handle FAILS with why, later ones too,
     // and the capability says so. A child process: it ends the session's backend.
@@ -2200,6 +2365,7 @@ int main() {
     captured_layouts();
     backend_contract();
     backend_zero_presents();
+    backend_resize_rest();
     backend_lifetime();
     backend_foreign_teardown();
     backend_publication();

@@ -114,10 +114,10 @@
     "managed/services/Kiln.World/WorldConcurrent.cs:337-361": "public static ConcurrentRead<ConcurrentEntity",
     "native/services/routines/engine.h:57": "enum : uint8_t { Start",
     "native/services/routines/engine.h:59": "enum : uint8_t { WantsRoam",
-    "native/services/routines/hooks.cpp:384-398": "void Engine::on_worker_after",
-    "native/services/routines/hooks.cpp:556-572": "bool Engine::walk(void",
-    "native/services/routines/hooks.cpp:765-806": "void Engine::steer(void",
-    "native/services/routines/hooks.cpp:856": "game.mark_written(t,",
+    "native/services/routines/hooks.cpp:395-409": "void Engine::on_worker_after",
+    "native/services/routines/hooks.cpp:568-584": "bool Engine::walk(void",
+    "native/services/routines/hooks.cpp:797-838": "void Engine::steer(void",
+    "native/services/routines/hooks.cpp:888": "game.mark_written(t,",
     "native/services/routines/routines.cpp:338": "constexpr uint32_t kActiveSize",
     "native/services/routines/routines.cpp:724-747": "bool decide_travel(std",
     "native/services/routines/routines.cpp:750-787": "bool locate(uint32_t",
@@ -130,9 +130,9 @@
     "native/services/routines/state.cpp:228-274": "// A station may hand",
     "native/services/routines/state.cpp:286-393": "// walk's own word (",
     "native/services/routines/state.cpp:685-721": {"text": "due_ = settles_.size", "offset": 1},
-    "native/services/routines/state.cpp:851-882": "void Book::publish(uint64_t",
-    "native/services/routines/state.cpp:890-899": "// Assignments change",
-    "native/services/routines/state.cpp:1007-1031": "bool Book::work_current",
+    "native/services/routines/state.cpp:856-887": "void Book::publish(uint64_t",
+    "native/services/routines/state.cpp:895-904": "// Assignments change",
+    "native/services/routines/state.cpp:1018-1042": "bool Book::work_current",
     "native/services/routines/surface.h:13-40": "// The signatures can"
   }
 }

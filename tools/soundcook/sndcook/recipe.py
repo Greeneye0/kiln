@@ -169,12 +169,21 @@ def needs_cook(path):
     rep = CP.fs_path(out / report_name(doc))
     if not rep.exists():
         return True
-    r = json.loads(rep.read_text())
-    if r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
+    try:
+        r = json.loads(rep.read_text())
+    except (OSError, ValueError):
         return True
-    for s in r.get("sources", []):
-        f = p.parent / s["file"]
-        if not f.exists() or sha256(f.read_bytes()) != s["sha256"]:
+    if not isinstance(r, dict) or r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
+        return True
+    recorded = r.get("sources", [])
+    if not isinstance(recorded, list):
+        return True
+    had = {s["file"].replace("\\", "/"): s["sha256"] for s in recorded if isinstance(s, dict) and isinstance(s.get("file"), str) and isinstance(s.get("sha256"), str)}
+    if any(src.replace("\\", "/") not in had for src in sources_of(doc, p.parent)):
+        return True
+    for src, h in had.items():
+        f = p.parent / src
+        if not f.exists() or sha256(f.read_bytes()) != h:
             return True
     return any(not CP.matches(p.parent / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -856,6 +865,10 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
     }
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, game.dir if game else None)  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     try:

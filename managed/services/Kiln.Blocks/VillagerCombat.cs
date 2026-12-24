@@ -44,8 +44,8 @@ public sealed record VillagerCombatBlock : IBlock
 
     /// <summary>The tuning premade his enemy brain comes from (<see cref="AIs"/>): <c>"companion"</c> (the default: the game's own
     /// player-ally fighter), <c>"vukah"</c>, <c>"scavenger"</c> or <c>"heavy"</c>. Whatever the premade, he does not roam,
-    /// investigate, flee, call for help or taunt. One villager has one brain in a start: two blocks with two brains for him
-    /// refuse the later mod.</summary>
+    /// flee, call for help or taunt (and investigates hits from behind without Awareness). One villager has one brain in a start:
+    /// two blocks with two brains for him refuse the later mod.</summary>
     public string Brain { get; init; } = "companion";
 
     // The 39 villager templates on the player's skeleton (graph 402df515, skeleton 87b29df6), by name and GUID.

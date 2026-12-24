@@ -21,7 +21,7 @@ import { badgeWord } from "../../ui/StatusPill";
 import * as up from "../../api/updates";
 import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
-import { useCookingAhead } from "../../shell/cookAhead";
+import { BackgroundPrepBanner, useCookingAhead } from "../../shell/cookAhead";
 import { useEnsureProfile } from "../../shell/firstRun";
 import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
 import { ModIcon, iconRef } from "../../shell/modIcons";
@@ -320,6 +320,7 @@ export default function Mods() {
         </DeckButton>
       ))}
       <ForeignClashNotice game={game} mods={mods} deck />
+      {game && <BackgroundPrepBanner gameId={game.id} deck />}
       {game && installed && !mods.error && <DeckUpdateButtons mi={mi} onFocus={() => setFocusKey(null)} />}
       {newLook && game && installed && !mods.error && (
         <div className="deck-places deck-nl-mods-quick" role="group" aria-label={t("deck.app.tabs.addMods")}>

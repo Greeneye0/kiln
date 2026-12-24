@@ -1,6 +1,6 @@
 {
   "description": "Kiln 1.0 compatibility. cases: whether apiVersion admits the mod API current with the cutoff lastZero (null: none), as Kiln decides it (C# ApiRequirement.Admits of Manifest.Parse; Rust ApiRequirement::try_parse(..).admits). cutoffs: the cutoff from the recorded final 0.x API and the API stamp (ApiRequirement.Cutoff / zero_api_cutoff): the stamp while it is 0.x, then the recorded value for good. finalZeroApi: the recorded final 0.x mod API, null until the change that bumps the mod API to 1.0.0 records it there, in ApiRequirement.FinalZeroApi and in semver.rs FINAL_ZERO_API.",
-  "finalZeroApi": "0.2.75",
+  "finalZeroApi": "0.2.76",
   "cutoffs": [
     {
       "finalZero": null,

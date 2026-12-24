@@ -3550,7 +3550,7 @@ const handlers: Record<string, Handler> = {
     if (running[S(a.gameId)]) reject("game_running", "Close the game before restoring.");
     if (!(backups[S(a.gameId)] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
     makeBackup(S(a.gameId), "restore", `before restoring ${S(a.backupId)}`);
-    return null;
+    return {};
   },
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },

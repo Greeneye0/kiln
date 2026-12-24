@@ -20,7 +20,7 @@
 #endif
 
 KILN_TEST_ASSERT(KILN_REGISTRY_VERSION == 1u, "kiln.registry v1");
-KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 104, "KilnRegistryApi: header + 12 pointers since lore_notes (registry P2 live API uses a separate table)");
+KILN_TEST_ASSERT(sizeof(KilnRegistryApi) == 112, "KilnRegistryApi: header + 13 pointers since decode_progress (registry P2 live API uses a separate table)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, header) == 0, "header");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, status) == 8, "status");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, schema_json) == 16, "schema_json");
@@ -34,6 +34,7 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryApi, subscribe_ready) == 72, "subscribe_re
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, unsubscribe) == 80, "unsubscribe");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, set_names) == 88, "set_names (dev.32)");
 KILN_TEST_ASSERT(offsetof(KilnRegistryApi, lore_notes) == 96, "lore_notes (dev.33.30)");
+KILN_TEST_ASSERT(offsetof(KilnRegistryApi, decode_progress) == 104, "decode_progress (1.0)");
 
 KILN_TEST_ASSERT(KILN_REGISTRY_STATUS_SIZE_V1 == 40, "KilnRegistryStatus v1: 40 bytes, what a caller built before dev.32 passes");
 KILN_TEST_ASSERT(sizeof(KilnRegistryStatus) == 48, "KilnRegistryStatus: v1 + report at its tail (0.2.0-dev.32)");
@@ -72,6 +73,11 @@ KILN_TEST_ASSERT(offsetof(KilnRegistryReady, size) == 0 && offsetof(KilnRegistry
                      offsetof(KilnRegistryReady, generation) == 8 && offsetof(KilnRegistryReady, world) == 16 &&
                      offsetof(KilnRegistryReady, reserved) == 20,
                  "ready event fields");
+KILN_TEST_ASSERT(sizeof(KilnRegistryDecodeProgress) == 24, "KilnRegistryDecodeProgress v1");
+KILN_TEST_ASSERT(offsetof(KilnRegistryDecodeProgress, size) == 0 && offsetof(KilnRegistryDecodeProgress, active) == 4 &&
+                     offsetof(KilnRegistryDecodeProgress, done) == 8 && offsetof(KilnRegistryDecodeProgress, total) == 12 &&
+                     offsetof(KilnRegistryDecodeProgress, percent) == 16 && offsetof(KilnRegistryDecodeProgress, generation) == 20,
+                 "decode progress fields");
 
 KILN_TEST_ASSERT(KILN_REGISTRY_APPLIES_NOW == 1 && KILN_REGISTRY_APPLIES_WORLDLOAD == 2 && KILN_REGISTRY_APPLIES_RESTART == 3,
                  "applies tags (the schema's \"applies\" and C#'s RegistryApplies: the same numbers)");
@@ -108,6 +114,8 @@ KILN_TEST_SIG(report_json, KilnResult(KILN_CALL*)(char*, size_t, size_t*));
 KILN_TEST_SIG(subscribe_ready, KilnResult(KILN_CALL*)(KilnOwner, KilnRegistryReadyFn, void*, KilnHandle*));
 KILN_TEST_SIG(unsubscribe, KilnResult(KILN_CALL*)(KilnHandle));
 KILN_TEST_SIG(set_names, KilnResult(KILN_CALL*)(KilnOwner, KilnRegistryNameFn, void*));
+KILN_TEST_SIG(lore_notes, KilnResult(KILN_CALL*)(KilnStr, char*, size_t, size_t*));
+KILN_TEST_SIG(decode_progress, KilnResult(KILN_CALL*)(KilnRegistryDecodeProgress*));
 
 #ifdef KILN_TEST_REGISTRY_HOST
 KILN_TEST_ASSERT(KILN_REGISTRY_HOST_VERSION == 7u, "kiln.internal.registry v7");

@@ -167,7 +167,14 @@
             "symbol": "preview/Render",
             "size": 1852
           },
-          "pattern": "48 8B 85 88 06 00 00 4C 8D 4D C0 4C 8B 85 98 06 00 00 48 8D 4C 24 60 48 8B 56 20 44 89 6D B0 0F 10 00 48 8B 85 90 06 00 00 48 89 45 A8 48 8D 45 98 48 89 44 24 20 0F 11 45 98 C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 ?? ?? ?? ??"
+          "pattern": "48 8B 85 88 06 00 00 4C 8D 4D C0 4C 8B 85 98 06 00 00 48 8D 4C 24 60 48 8B 56 {preview/instance.scene:d8} 44 89 6D B0 0F 10 00 48 8B 85 90 06 00 00 48 89 45 A8 48 8D 45 98 48 89 44 24 20 0F 11 45 98 C6 45 B4 {preview/render.layout:d8} 48 C7 45 B8 {preview/render.final_use:d32} E8 ?? ?? ?? ??"
+        },
+        {
+          "scope": {
+            "symbol": "preview/Render",
+            "size": 1852
+          },
+          "pattern": "4C 8B 79 08 0F 57 C0 48 89 58 E0 0F 57 C9 8B 59 {preview/instance.resource:d8}"
         }
       ]
     },
@@ -795,6 +802,42 @@
         }
       ]
     },
+    "@preview/InnerRender.scene": {
+      "comment": "0.2.0-dev.33.31 (kiln#430): InnerRender+0x75..+0x9a, the size check. It compares the target's size with the renderer scene's (+0x1c) and, when they differ, resizes the scene only if the scene's flags (+0xc) have the auto-size bit (0x100); without it a scene that has size-dependent targets is a fatal error and one without them is never drawn.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/InnerRender",
+            "size": 1139
+          },
+          "pattern": "48 8B 53 {preview/scene.size:d8} 48 89 85 ?? ?? 00 00 3B C2 75 0F 48 8B C8 48 C1 EA 20 48 C1 E9 20 3B CA 74 ?? F7 43 {preview/scene.flags:d8} {preview/scene.auto_size:d32} 0F 84"
+        }
+      ]
+    },
+    "@preview/InnerRender.view": {
+      "comment": "0.2.0-dev.33.31 (kiln#430): InnerRender+0x1ae..+0x1d2: it hands the scene's view (+0xa8; +0xa0 on 26430625) to SceneRender and tests the first bit of the returned status, the only one that says a picture was drawn.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/InnerRender",
+            "size": 1139
+          },
+          "pattern": "4C 8B 83 {preview/scene.view:d32} 48 8D 44 24 ?? 48 8B 95 ?? ?? ?? ?? 48 8D 4D ?? 4D 8B CD 48 89 44 24 20 E8 {preview/SceneRender:rel32} F6 45 ?? 01"
+        }
+      ]
+    },
+    "@preview/SceneRender.picture": {
+      "comment": "0.2.0-dev.33.31 (kiln#430): SceneRender+0x6dd..+0x73e, right after its last early exit: the view's picture index becomes 1 - itself. Every call that gets here draws and sets the status's first bit; a call that left before did not draw.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/SceneRender",
+            "size": 2048
+          },
+          "pattern": "4C 8D AF {preview/view.picture:d32} 0F 29 BC 24 ?? ?? ?? ?? 48 8D 4F 10 44 0F 29 84 24 ?? ?? ?? ?? B8 01 00 00 00 41 2B 45 00 B2 1A 44 0F 29 8C 24 ?? ?? ?? ?? 44 0F 29 94 24 ?? ?? ?? ?? 44 0F 29 9C 24 ?? ?? ?? ?? 44 0F 29 A4 24 ?? ?? ?? ?? 44 0F 29 AC 24 ?? ?? ?? ?? 44 0F 29 BC 24 ?? ?? ?? ?? 41 89 45 00"
+        }
+      ]
+    },
     "@preview/ImageFormatOf.body": {
       "comment": "Step 2c: leaf (no unwind data, ends at its ret): format = byte [[ref]+0x190][u16 ref+8]*0x30 + 0x15.",
       "find": [
@@ -1128,6 +1171,34 @@
     "preview/instance.recorded": {
       "value": 1288,
       "comment": "Output-only byte: Factory clears it; Render writes inner recorder status == 0x7ff, but early exits leave it unchanged. Reset only Kiln's instance before each Render; never publish a skipped call."
+    },
+    "preview/instance.scene": {
+      "value": 32,
+      "comment": "The preview instance's own renderer scene: Render hands it to InnerRender; Factory creates it with the stock FactorySize (0, 0)."
+    },
+    "preview/instance.resource": {
+      "value": 56,
+      "comment": "The preview instance's scene resource handle (0: not requested or not resident), read only for the waiting diagnostic."
+    },
+    "preview/scene.flags": {
+      "value": 12,
+      "comment": "The renderer scene's flag word. Factory leaves 8 on a preview scene; Kiln adds preview/scene.auto_size on its own."
+    },
+    "preview/scene.auto_size": {
+      "value": 256,
+      "comment": "The flag under which InnerRender sizes the scene to the target it is handed (kiln#430)."
+    },
+    "preview/scene.size": {
+      "value": 28,
+      "comment": "The renderer scene's size, width | height << 32 (0 until something sizes it), read only for the waiting diagnostic."
+    },
+    "preview/scene.view": {
+      "comment": "The renderer scene's view, which InnerRender hands to SceneRender (+0xa8; +0xa0 on 26430625); read only.",
+      "min_votes": 1
+    },
+    "preview/view.picture": {
+      "value": 2128,
+      "comment": "The view's picture index (0/1): SceneRender flips it when, and only when, it draws a picture. Kiln compares it before and after Render on its own preview (kiln#430)."
     },
     "preview/options.valid": {
       "value": 2256
@@ -1495,6 +1566,8 @@
         "@preview/ImageRelease.pin",
         "@preview/ImageSize.body",
         "@preview/InnerRender.format",
+        "@preview/InnerRender.scene",
+        "@preview/InnerRender.view",
         "@preview/LocalProducer.contract",
         "@preview/LocalProducer.inputs",
         "@preview/LocalProducer.pin",
@@ -1510,6 +1583,7 @@
         "@preview/RenderGraphOwner.pin",
         "@preview/RendererInit.contract",
         "@preview/RendererInit.pin",
+        "@preview/SceneRender.picture",
         "@preview/StockTarget.contract",
         "@preview/StockTarget.pin",
         "@preview/StockTarget.renderer",
@@ -1555,6 +1629,7 @@
         "preview/Render",
         "preview/RenderGraphOwner",
         "preview/RendererInit",
+        "preview/SceneRender",
         "preview/SelectionTarget",
         "preview/StockTarget",
         "preview/TeardownHook",
@@ -1620,6 +1695,8 @@
         "preview/instance.align",
         "preview/instance.bytes",
         "preview/instance.recorded",
+        "preview/instance.resource",
+        "preview/instance.scene",
         "preview/options.snapshot_bytes",
         "preview/options.valid",
         "preview/owner.device",
@@ -1640,6 +1717,10 @@
         "preview/resources.directory",
         "preview/resources.post",
         "preview/resources.scene",
+        "preview/scene.auto_size",
+        "preview/scene.flags",
+        "preview/scene.size",
+        "preview/scene.view",
         "preview/selection.count",
         "preview/selection.stride",
         "preview/slot.bundle",
@@ -1669,6 +1750,7 @@
         "preview/texture.width",
         "preview/ui.bundle",
         "preview/ui.resource_slot",
+        "preview/view.picture",
         "preview/vk_format.max",
         "preview/vulkan.device",
         "preview/vulkan.dispatch"
@@ -1731,6 +1813,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -1751,6 +1835,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 160,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -1780,6 +1868,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 1944,
               "preview/vulkan.dispatch": 1920
@@ -1839,6 +1928,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -1859,6 +1950,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 168,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -1888,6 +1983,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 2048,
               "preview/vulkan.dispatch": 2024
@@ -1947,6 +2043,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -1967,6 +2065,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 168,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -1996,6 +2098,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 2048,
               "preview/vulkan.dispatch": 2024
@@ -2055,6 +2158,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -2075,6 +2180,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 168,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -2104,6 +2213,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 2048,
               "preview/vulkan.dispatch": 2024
@@ -2163,6 +2273,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -2183,6 +2295,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 168,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -2212,6 +2328,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 2048,
               "preview/vulkan.dispatch": 2024
@@ -2271,6 +2388,8 @@
               "preview/instance.align": 8,
               "preview/instance.bytes": 1296,
               "preview/instance.recorded": 1288,
+              "preview/instance.resource": 56,
+              "preview/instance.scene": 32,
               "preview/options.snapshot_bytes": 2260,
               "preview/options.valid": 2256,
               "preview/owner.device": 8,
@@ -2291,6 +2410,10 @@
               "preview/resources.directory": 72,
               "preview/resources.post": 2320,
               "preview/resources.scene": 2256,
+              "preview/scene.auto_size": 256,
+              "preview/scene.flags": 12,
+              "preview/scene.size": 28,
+              "preview/scene.view": 168,
               "preview/selection.count": 24,
               "preview/selection.stride": 48,
               "preview/slot.bundle": 8,
@@ -2320,6 +2443,7 @@
               "preview/texture.width": 16,
               "preview/ui.bundle": 200,
               "preview/ui.resource_slot": 208,
+              "preview/view.picture": 2128,
               "preview/vk_format.max": 146,
               "preview/vulkan.device": 2048,
               "preview/vulkan.dispatch": 2024

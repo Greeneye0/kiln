@@ -5,7 +5,7 @@
   "anchors": {
     "managed/services/Kiln.Ui/EmfSettingsService.cs:60": "try { _found = Of(Services",
     "native/core/src/api.cpp:191-194": "return reg::post(owner",
-    "native/core/src/boot.cpp:1144-1148": "if (!tick::install())",
+    "native/core/src/boot.cpp:1145-1149": "if (!tick::install())",
     "native/core/src/log.cpp:220-225": "bool install_game_listener",
     "native/core/src/tick.cpp:839-856": {"text": "// A window service begun", "offset": 1},
     "native/core/src/tick.cpp:856-858": "if (need_post) {",
@@ -31,7 +31,7 @@
     "native/services/gameplay/gameplay.cpp:569-575": "cst(\"gameplay/events.map.count",
     "native/services/gameplay/gameplay.cpp:572": "if (feat(\"gameplay.emit",
     "native/services/queries/queries.cpp:333": "if (!g_world || !g_transform_hash ||",
-    "native/services/saves/saves.cpp:1248": "g_can_wait_jobs = feat",
+    "native/services/saves/saves.cpp:1251": "g_can_wait_jobs = feat",
     "native/services/spawn/spawn.cpp:1944": "if (!api->feature(KilnStr",
     "native/services/tools/hooks/presentation.cpp:444-453": "if(!brush_frames.empty",
     "native/services/world/world.cpp:83": "F.entities = feature",

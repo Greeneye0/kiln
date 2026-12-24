@@ -98,6 +98,23 @@ public sealed class NpcVillagerMindTests : IDisposable
     }
 
     [Fact]
+    public void A_like_companion_with_its_own_disable_list_keeps_that_exact_list()
+    {
+        var data = Lower(BlockJson.Parse<NpcBlock>("""
+            {"name":"Tobin","body":"fisher","combat":{},
+             "ai":{"like":"companion","disable":"Investigate, Roaming"}}
+            """));
+        var off = Enum.Parse<EnemyFeatures>((string)Mind(data)["disable"]!);
+        Assert.Equal(EnemyFeatures.Investigate | EnemyFeatures.Roaming | EnemyFeatures.CallForHelp, off);
+
+        var cleared = Lower(BlockJson.Parse<NpcBlock>("""
+            {"name":"Tobin","body":"fisher","combat":{},
+             "ai":{"like":"companion","disable":"None","callsForHelp":true}}
+            """));
+        Assert.Equal("None", (string?)Mind(cleared)["disable"]);
+    }
+
+    [Fact]
     public void A_brain_drives_him_while_he_fights()
     {
         NpcRuntime.Named(NpcRuntime.Brains, "villager-mind-guard", () => new StillBrain());

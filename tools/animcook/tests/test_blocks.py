@@ -113,6 +113,12 @@ class Blocks(unittest.TestCase):
         self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"))
         self.write({"format": 1, "creatures": {"golem": {"body": BODY, "animation": dict(ANIM, run="Slam")}}})
         self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "editing a block asks for a cook")
+        # Adding a brand-new block file (without touching cook.json or blocks/golem.json) must also ask for a cook.
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"))
+        self.write({"format": 1, "animations": {"extra": dict(ANIM)}}, name="extra.json")
+        self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "adding a new block file asks for a cook")
 
     def test_a_blend_inside_a_blend(self):
         by_speed = lambda slow, fast: {"blend": {"input": "moveDirection", "circular": False, "clips": {"2": slow, "5": fast}}}
