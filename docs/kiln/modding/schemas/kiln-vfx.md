@@ -54,7 +54,7 @@ One flat image on what lies under the effect. Its top is along the effect's forw
 | `roughness` | number |  | Default 0.7; blood is about 0.2. min 0 max 1 |
 | `size` | number |  | Metres across. Default 1. |
 | `surfaces` | `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` or array of `"terrain"` \| `"buildings"` \| `"roofs"` \| `"props"` \| `"characters"` \| `"buildingDecorations"` \| `"scatterDecorations"` \| `"all"` |  | What it may paint. Default everything but characters. |
-| `texture` | [png](#png) or object | yes | A PNG with alpha in your mod, power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). |
+| `texture` | [png](#png) or object | yes | A PNG with alpha in your mod, power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). |
 
 ## gradient
 
@@ -119,7 +119,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 
 ## materialPng
 
-Relative to your mod's folder. A power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). Pattern `\.[pP][nN][gG]$`. A file that must exist.
+Relative to your mod's folder. A power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Pattern `\.[pP][nN][gG]$`. A file that must exist.
 
 Type: string
 

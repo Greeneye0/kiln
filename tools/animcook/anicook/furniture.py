@@ -165,16 +165,16 @@ class Compiler(G.Compiler):
             open_, t_open = state(f"{w}.open", f".{w}.open", f[w]["open"], once=True)
             opened, _ = state(f"{w}.opened", f".{w}.opened", f[w]["opened"])
             close, t_close = state(f"{w}.close", f".{w}.close", f[w]["close"], once=True)
-            if blend > t_open:
-                self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s is longer than {w}.open ({f[w]['open']}, {t_open:g} s); using {blend:g} s as asked")
-            if blend > t_close:
-                self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s is longer than {w}.close ({f[w]['close']}, {t_close:g} s); using {blend:g} s as asked")
+            for role, seconds in (("open", t_open), ("close", t_close)):
+                if "blend" in f and blend > seconds:  # the way out of a clip that plays once starts within the clip
+                    self.warnings.append(f"graph {self.name}: furniture.blend: {blend:g} s is longer than {w}.{role} ({f[w][role]}, {seconds:g} s): "
+                                         f"the blend out of that clip takes {seconds:g} s, the others {blend:g} s")
             states += [open_, opened, close]
             others = [ids[x] for x in ("shut", *ways) if x != w]
             trans += [n.transition(f"open.{w}", closed, open_, blend, n.id_equals(f"cond.{w}", STATE_INPUT, ids[w])),
-                      n.transition(f"opened.{w}", open_, opened, blend, auto=True),
+                      n.transition(f"opened.{w}", open_, opened, min(blend, t_open), auto=True),
                       n.transition(f"close.{w}", opened, close, blend, n.id_equals_any(f"cond.{w}.leaves", STATE_INPUT, others)),
-                      n.transition(f"closed.{w}", close, closed, blend, auto=True)]
+                      n.transition(f"closed.{w}", close, closed, min(blend, t_close), auto=True)]
         top = n.machine("sm", self.name, states, closed, transitions=trans)
         top = self.with_layers(top)
         self.moving_leaves(f, ways)

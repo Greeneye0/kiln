@@ -405,7 +405,7 @@ constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185
 constexpr uint32_t kMaxFeedbackImages = 8;    // more is fatal in the loader: "SmallDynamicArray is out of elements"
 constexpr uint32_t kMaxMipRanges = 16;        // more is fatal in the texture system
 constexpr uint32_t kMaxMaterialTextureSide = 4096;      // tested side; larger power-of-two textures warn up to kMaxMaterialTextureHardSide
-constexpr uint32_t kMaxMaterialTextureHardSide = 32768; // StreamedTexture width/height uint16_t max power of two (matches carry.cpp 1<<15)
+constexpr uint32_t kMaxMaterialTextureHardSide = 16384; // the most many graphics cards make (and the PNG reader, for a square one)
 constexpr float kDefaultReflectance = 0.5028854608535767f;  // 3,070 of the game's 3,403
 
 // ---- transparent surfaces (docs/re/shaders.md 2) --------------------------------------------------------------------------------------

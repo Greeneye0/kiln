@@ -1072,8 +1072,8 @@ void test_soft_limits_and_level_max_warning() {
     CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 50) == KILN_OK);
     CHECK(ent.level() == 35);
     CHECK(has_log("creatures.levelMax"));
-    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 0) == KILN_ERR_INVALID_ARGUMENT);
-    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, -5) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, 0) == KILN_OK);   // below 1 counts as 1, as in 33.x
+    CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, -5) == KILN_OK);
     CHECK(set_number(kModOwner, 70, KILN_CF_LEVEL, std::numeric_limits<double>::quiet_NaN()) == KILN_ERR_INVALID_ARGUMENT);
 
     // W20: scale outside (0.01, 100) succeeds with warning; <= 0 / NaN refused.

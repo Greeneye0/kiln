@@ -1623,8 +1623,8 @@ bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, u
     int x = 0, y = 0, n = 0;
     const auto* bytes = static_cast<const stbi_uc*>(png);
     // the header's size first: a file that claims a huge picture is refused before anything is made for it
-    if (!stbi_info_from_memory(bytes, static_cast<int>(len), &x, &y, &n) || x <= 0 || y <= 0 || x > 4096 || y > 4096)
-        return false;
+    if (!stbi_info_from_memory(bytes, static_cast<int>(len), &x, &y, &n) || x <= 0 || y <= 0 || x > 16384 || y > 16384)
+        return false;  // overlay_store_core.cpp kMaxSide
     struct Free {
         void operator()(stbi_uc* p) const { stbi_image_free(p); }
     };

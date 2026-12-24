@@ -389,11 +389,9 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             auto* c = static_cast<uint8_t*>(component(e, H::Level, &n));
             uint32_t mx = 0;
             if (!rdc(c, n, 12, &mx)) return false;
-            if (!std::isfinite(v.number) || v.number < 1.0 || v.number > static_cast<double>(std::numeric_limits<uint32_t>::max()))
-                return false;
-            const long long rounded = std::llround(v.number);
-            if (rounded < 1 || rounded > static_cast<long long>(std::numeric_limits<uint32_t>::max())) return false;
-            uint32_t lv = static_cast<uint32_t>(rounded);
+            if (!std::isfinite(v.number)) return false;
+            // below 1 counts as 1 and past the field's width as its most, as the clamp to levelMax below
+            uint32_t lv = static_cast<uint32_t>(std::llround(std::clamp(v.number, 1.0, double{std::numeric_limits<uint32_t>::max()})));
             if (mx && lv > mx) {
                 if (warn)
                     warn_field_once(warn_owner, KILN_CF_LEVEL,

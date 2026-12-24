@@ -202,7 +202,7 @@ Vfx.PlayAt(pool, feet);   // on the server it reaches every Kiln client near it
 
 | Field | Means | Default |
 |---|---|---|
-| `texture` | a PNG with alpha, power of two on both sides, 4 to 32,768 (tested up to 4,096; larger warns). Needed | |
+| `texture` | a PNG with alpha, power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns). Needed | |
 | `normal` | a normal map: red points right, green to the image's top | flat |
 | `color`, `alpha` | a tint and a factor on the image's alpha | white, 1 |
 | `size`, `length` | metres across and from bottom to top | 1, `size` |

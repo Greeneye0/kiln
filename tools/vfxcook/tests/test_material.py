@@ -521,8 +521,8 @@ class Mistakes(Base):
             ({"normal": "../up.png"}, "materials.x.normal: ../up.png: must be relative", None),
             ({"albedo": "a.png"}, "materials.x.albedo: a.png: not a PNG", {"a.png": b"nope"}),
             ({"albedo": "a.png"}, "materials.x.albedo: a.png: 3x4 is not a power of two", {"a.png": png(3, 4)}),
-            ({"emissive": "a.png"}, "materials.x.emissive: a.png: 2x2 is outside 4..32768", {"a.png": png(2, 2)}),
-            ({"params": "a.png"}, "materials.x.params: a.png: 65536x4 is outside 4..32768", {"a.png": png(65536, 4)}),
+            ({"emissive": "a.png"}, "materials.x.emissive: a.png: 2x2 is outside 4..16384", {"a.png": png(2, 2)}),
+            ({"params": "a.png"}, "materials.x.params: a.png: 65536x4 is outside 4..16384", {"a.png": png(65536, 4)}),
         ):
             with self.subTest(want):
                 self.bad(block, want, files)

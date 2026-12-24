@@ -604,7 +604,7 @@ void threads() {
     CHECK(r.core.status().available);
 }
 
-void oversized_png_warns_above_4096_and_refuses_above_32768() {
+void oversized_png_warns_above_4096_and_refuses_above_16384() {
     Rig r;
     const auto big = png(8192, 4, 9);
     uint64_t h1 = 0, h2 = 0, bad = 0;
@@ -615,7 +615,7 @@ void oversized_png_warns_above_4096_and_refuses_above_32768() {
     for (const auto& [lvl, msg] : r.game.log_lines)
         if (lvl == KILN_LOG_WARN && msg.find("4096") != std::string::npos) ++warns;
     CHECK(warns == 1);
-    const auto too_big = png(32769, 4, 1);
+    const auto too_big = png(16385, 4, 1);
     CHECK(r.core.image_create(1, too_big.data(), too_big.size(), &bad) == KILN_ERR_INVALID_ARGUMENT && bad == 0);
 }
 
@@ -633,7 +633,7 @@ int main() {
     no_renderer_no_binds();
     rows_reused_late();
     renderer_change_and_fault();
-    oversized_png_warns_above_4096_and_refuses_above_32768();
+    oversized_png_warns_above_4096_and_refuses_above_16384();
     random_run();
     threads();
     std::printf("overlay_store_test: %d checks passed\n", g_checks.load());

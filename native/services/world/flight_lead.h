@@ -59,7 +59,7 @@ inline bool outside_tested(const Hint& h) {
     return h.bank > 90.f || h.nose > 90.f || h.turn > 90.f || h.most_bank > 180.f || h.most_climb > 90.f || h.most_dive > 90.f ||
            h.view_for_full_bank < 0.1f || h.view_for_full_bank > 180.f || h.answer > 5.f ||
            std::abs(h.pivot[0]) > 100.f || std::abs(h.pivot[1]) > 100.f || std::abs(h.pivot[2]) > 100.f ||
-           h.ease < 0.1f || h.ease > 10.f;
+           h.ease > 10.f;  // under 0.1 s it is 0.1 s (kLeastEase), as the API says
 }
 inline bool asks(const Hint& h) { return h.bank > 0 || h.nose > 0 || h.turn > 0; }
 

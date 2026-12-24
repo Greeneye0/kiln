@@ -152,7 +152,11 @@ public sealed partial class Villager
     /// teleported next to it as beyond <paramref name="catchUp"/> (<see cref="VillagerFollowOptions.NoPathCatchUp"/>); he
     /// stands where his walk ended meanwhile (the game's own roam no longer walks him toward home), also when he stands
     /// near the target. A villager asleep in his bed gets up the game's way first (Living Legends #48).</remarks>
-    public void Follow(EntityId target, double distance = 4, double catchUp = 40) => Villagers.StartFollow(this, target, distance, catchUp);
+    /// <param name="target">Whom he follows.</param>
+    /// <param name="distance">How close he keeps, in metres. Less than 1 counts as 1; <see cref="FollowWith"/> takes less.</param>
+    /// <param name="catchUp">Beyond this many metres he is teleported next to the target; 0 or less: never.</param>
+    public void Follow(EntityId target, double distance = 4, double catchUp = 40) =>
+        Villagers.StartFollow(this, target, distance >= 1 ? distance : 1, catchUp);
 
     /// <summary><see cref="Follow"/> with options (since 0.2.0-dev.32, mod API 0.2.33; Living Legends #45): how close he
     /// keeps, when he catches up, and how soon he sets off (<see cref="VillagerFollowOptions.StartDistance"/>; Follow's is

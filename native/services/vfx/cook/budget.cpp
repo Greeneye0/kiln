@@ -40,14 +40,14 @@ bool Budget::try_add(const BudgetNeed& need, std::string* why, std::vector<std::
             const uint32_t total = game_.materials + materials_ + need.materials;
             warnings->push_back("materials: needs " + std::to_string(need.materials) + ", " + std::to_string(room_materials()) +
                                 " left of the game's " + std::to_string(cap_.materials) + " Pbr material slots (" + std::to_string(total) +
-                                " total); models using materials past " + std::to_string(cap_.materials) + " stay unloaded and do not draw");
+                                " total); once they are taken, models that need another one do not draw, the game's own included");
         }
         if (need.grid_materials > room_grid_materials()) {
             const uint32_t total = game_.grid_materials + grid_materials_ + need.grid_materials;
             warnings->push_back("transparent materials (the game's Grid pool, which its building grid shares): needs " +
                                 std::to_string(need.grid_materials) + ", " + std::to_string(room_grid_materials()) + " left of " +
                                 std::to_string(cap_.grid_materials) + " (" + std::to_string(total) +
-                                " total); models using transparent materials past " + std::to_string(cap_.grid_materials) + " stay unloaded and do not draw");
+                                " total); once they are taken, what needs another one does not draw, the game's own included");
         }
     }
     vfx_ += need.vfx;

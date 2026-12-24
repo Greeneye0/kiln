@@ -228,7 +228,7 @@ public sealed record LightBlock
 /// draws 1,024 decals at once, its own included. Since 1.0.</summary>
 public sealed record DecalBlock
 {
-    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
+    /// <summary>The image: a PNG with alpha in your mod's folder, power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Needed. Blocks that differ only in <see cref="Color"/> share it.</summary>
     public VfxTexture? Texture { get; init; }
     /// <summary>A normal map in your mod's folder: red points right and green to the image's top. Default flat.</summary>
     public VfxTexture? Normal { get; init; }

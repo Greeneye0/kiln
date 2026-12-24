@@ -202,12 +202,6 @@ internal sealed class VillagerFollows
     internal void Follow(Villager v, EntityId target, double distance, double catchUp, object? owner, double? start = null, bool reAim = true,
         long noPathMs = NoPathCatchUpMs)
     {
-        if (!double.IsFinite(distance) || distance < 0)
-            throw new ArgumentOutOfRangeException(nameof(distance), distance, "Distance must be finite and 0 m or more");
-        if (distance < 1)
-            SoftLimits.WarnOnce("VillagerFollows.Distance",
-                () => $"Villager.Follow: Distance {distance:G} m is below the tested 1 m minimum; under 1 m the villager may crowd or bump the target",
-                owner as ModContext, scope: this, sink: _game.Warn);
         var f = Take(v, owner);
         if (f.Spot is not null) StayEnded?.Invoke(v.Entity);  // since 0.2.0-dev.32.3: a Follow in a Stay's place
         f.Target = target;

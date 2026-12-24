@@ -62,7 +62,7 @@ public readonly record struct FlightLead
     /// Use the <see cref="FlightVelocity.Pivot"/> of the flight. Default: the feet.</summary>
     public Vector3 Pivot { get; init; }
 
-    /// <summary>How long it takes to come and go when it is set, changed or held back (0 or more; tested 0.1 to 10 seconds). Default 0.3 s; less than 0.1 s counts as
+    /// <summary>How long it takes to come and go when it is set, changed or held back (0 or more; tested up to 10 seconds). Default 0.3 s; less than 0.1 s counts as
     /// 0.1 s, so that it never jumps.</summary>
     public TimeSpan Ease { get; init; } = TimeSpan.FromSeconds(0.3);
 
@@ -107,13 +107,9 @@ public readonly record struct FlightLead
             SoftLimits.WarnOnce("FlightLead.Pivot",
                 () => $"RideSeats.SetFlightLead: Pivot=({lead.Pivot.X:G}, {lead.Pivot.Y:G}, {lead.Pivot.Z:G}) m exceeds the tested ±100 m range; a far visual pivot swings the drawn mount far from its collision position",
                 mod);
-        if (lead.Ease < TimeSpan.FromSeconds(0.1))
-            SoftLimits.WarnOnce("FlightLead.EaseLow",
-                () => $"RideSeats.SetFlightLead: Ease={lead.Ease.TotalSeconds:G} s is below 0.1 s and counts as 0.1 s so the mount never jumps",
-                mod);
-        else if (lead.Ease > TimeSpan.FromSeconds(10))
-            SoftLimits.WarnOnce("FlightLead.EaseHigh",
-                () => $"RideSeats.SetFlightLead: Ease={lead.Ease.TotalSeconds:G} s exceeds the tested 0.1..10 s range; changes to the lead will blend very slowly",
+        if (lead.Ease > TimeSpan.FromSeconds(10))
+            SoftLimits.WarnOnce("FlightLead.Ease",
+                () => $"RideSeats.SetFlightLead: Ease={lead.Ease.TotalSeconds:G} s exceeds the tested 10 s; changes to the lead will blend very slowly",
                 mod);
     }
 

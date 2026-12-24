@@ -20,7 +20,7 @@ public enum OverlayGrowth
 /// </summary>
 public sealed record OverlayLayer
 {
-    /// <summary>A PNG in the mod's folder (<c>overlays/blood.png</c>), up to 32768 x 32768 (tested up to 4096 x 4096;
+    /// <summary>A PNG in the mod's folder (<c>overlays/blood.png</c>), up to 16384 x 16384 (tested up to 4096 x 4096;
     /// larger images warn once); 512 or 1024, tileable, is plenty. Every player needs the mod to see it. Null: the plain
     /// <see cref="Color"/>, which always grows as <see cref="OverlayGrowth.Fade"/>.</summary>
     public string? Texture { get; init; }

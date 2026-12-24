@@ -21,7 +21,7 @@ internal static class VisualsOverlayRuntime
     private const long OffGraceMs = 5_000;
     private const int MaxLogged = 64, MaxNamed = 8;
     private const int MaxImageSide = 4096;
-    private const int HardMaxImageSide = 32768;
+    private const int HardMaxImageSide = 16384;  // the most many graphics cards make: a larger one would fail for some players
     private const int MaxPngBytes = 64 << 20;  // matches native overlay_store_core.cpp kMaxPng (Class 3)
 
     private sealed class ServerLayer

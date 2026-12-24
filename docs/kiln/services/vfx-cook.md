@@ -78,7 +78,7 @@ the light lights the game's volumetric fog), `offset`. `fog` is stored in the li
 shaders mask bits 8-15 out; only kiln.ui's fog patch reads them ([modding/vfx.md](../modding/vfx.md#lights-and-fog)). The ABI (`KILN_VFX_ABI`) is unchanged: `kiln_light.hlsl` already
 copies the whole word into the game's light list, so the module needs no change.
 
-Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 32,768, tested up to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
+Decal (`decals`, a list): `texture` (a PNG with alpha, 4 to 16,384, tested up to 4,096, needed), `normal`, `color`, `alpha` (0 to 1), `size` (metres across, default 1), `length` (default `size`), `depth`
 (metres above and below the plane, default half the longer side, at least 0.25), `lifetime`, `fadeIn`, `fadeOut` (seconds, tested 0 to 86,400; larger warns), `rotation` (degrees about the surface's
 normal), `offset`, `roughness` (default 0.7), `metallic` (0), `maxSlope` (0 to 180 degrees, tested 5 to 180, default 66), `surfaces` (names; default all but `characters`), `flattenGrass` (0 to 1,
 default 1, or 0 when `surfaces` leaves out `terrain`). Values outside tested ranges warn once instead of refusing ([limits](../modding/limits.md#known-to-work-and-above-it)). Each decal is one entry with `kiln_decal`, or `kiln_decal_grass` when it flattens grass. What it looks like and how mods use it: [modding/vfx.md](../modding/vfx.md#decals-an-image-on-the-ground).

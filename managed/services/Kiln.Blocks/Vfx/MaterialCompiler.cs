@@ -71,7 +71,7 @@ internal static partial class Compiler
                 // Overflowing Pbr (4,096) or Grid (128) material tables puts excess materials into state 4 so their
                 // models do not draw (not fatal; docs/re/vfx.md 5.1, MaterialAcquire 0xcf540 / MaterialUpdate 0xd1490).
                 SoftLimits.WarnOnce(key,
-                    () => $"blocks: {mod.Id}: {ctx.Block}: {count + 1} new {pool} exceed the game's {room}-slot room across all mods; models using materials past the table stay unloaded and do not draw",
+                    () => $"blocks: {mod.Id}: {ctx.Block}: {count + 1} new {pool} exceed the game's {room}-slot room across all mods; once the table is full, models that need another material do not draw, the game's own included",
                     scope: mod, sink: msg => BlocksBridge.Log(LogLevel.Warn, msg));
             }
             return VfxBlockStatus.NotHere;

@@ -31,7 +31,7 @@ public sealed record MaterialBlock : IBlock
 {
     /// <summary>What it is, and where every other field starts from. Default <see cref="MaterialKind.Opaque"/>.</summary>
     public MaterialKind? Kind { get; init; }
-    /// <summary>Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 32768 (tested up to 4096; larger warns). Its alpha is what a cutout cuts by.</summary>
+    /// <summary>Colour: a PNG in your mod's folder, sRGB, a power of two on both sides, 4 to 16384 (tested up to 4096; larger warns). Its alpha is what a cutout cuts by.</summary>
     public string? Albedo { get; init; }
     /// <summary><c>#rrggbb</c>, sRGB: multiplies the albedo. Without one it is the colour.</summary>
     public string? Tint { get; init; }

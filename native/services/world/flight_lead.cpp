@@ -329,7 +329,7 @@ KilnResult KILN_CALL tell(uint32_t rider, uint32_t body, uint32_t what, const Hi
     one->round_trip = std::isfinite(round_trip) && round_trip >= 0 ? round_trip : -1;
     if (what == kLeads) {
         if (asks(*hint) && outside_tested(*hint) && !g_wide_warned.exchange(true, std::memory_order_relaxed))
-            KW_W("flight_lead: hint values exceed the tested ranges (angles 0..90/180 deg, ViewForFullBank 0.1..180 deg, Answer <= 5 s, Pivot +-100 m, Ease 0.1..10 s); applying as asked (Ease < 0.1 s counts as 0.1 s)");
+            KW_W("flight_lead: hint values exceed the tested ranges (angles 0..90/180 deg, ViewForFullBank 0.1..180 deg, Answer <= 5 s, Pivot +-100 m, Ease <= 10 s); applying as asked");
         one->lead.hint(*hint);  // a held one is eased out with the numbers it has
     }
     return KILN_OK;

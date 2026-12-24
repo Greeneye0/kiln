@@ -16,7 +16,7 @@ namespace kui::ovstore {
 namespace {
 constexpr size_t kMaxPng = 64u << 20;      // as Ui.LoadImage (Class 3 OOM guard)
 constexpr uint32_t kTestedMaxSide = 4096;  // tested side; larger images warn once up to kMaxSide
-constexpr uint32_t kMaxSide = 32768;       // format cap (Class 1)
+constexpr uint32_t kMaxSide = 16384;       // the most many graphics cards make (and the PNG reader, for a square one)
 constexpr uint32_t kLinearSteps = 4096;
 
 struct Srgb {
