@@ -293,7 +293,8 @@ const std::string& current_pack_dir() {
     static const std::string none;
     return none;
 }
-uintptr_t active_world() { return 0; }
+uintptr_t ready_world = 0;  // the world whose registries are ready (content.cpp try_ready)
+uintptr_t active_world() { return ready_world; }
 uint32_t active_kind() { return KILN_WORLD_SERVER; }
 DropLayout DL;
 void boot_late_check() {}
@@ -419,11 +420,25 @@ size_t store_flush(std::string*) { return 0; }
 // G6: newcontent's drop copies and item clones follow a replayed package's stand-ins (store.cpp); none here
 size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
-// registry_live.cpp: no registry stage here (the test's definitions have no registry id or fields)
-bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
-bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
+// registry_live.cpp, as far as a definition's "registryFields" need it: a perk of a mod that is gone is no perk of this start
+// ("gone:..."). `perks_unprepared`: the identities wait for the active world's thread, as in a client world's early pass.
+bool perks_unprepared = false;
+std::vector<std::string> initialized;  // the fields written into clones, in order
+bool registry_live_prepare_entry_identities(const registry::json& fields, std::string* why) {
+    if (!perks_unprepared || !fields.contains("perks")) return true;
+    return *why = "stable entry identities need the world registration thread", false;
+}
+bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json& fields, std::string* why, const Schema*) {
+    if (fields.contains("perks"))
+        for (const auto& perk : fields["perks"])
+            if (perk.get<std::string>().rfind("gone:", 0) == 0) return *why = "the perk " + perk.get<std::string>() + " is not known on this game build", false;
+    for (auto it = fields.begin(); it != fields.end(); ++it) initialized.push_back(it.key());
     return true;
 }
+// store.cpp: whether the game cuts stacks down to their item's max stack size
+bool stack_guard = false;
+bool guard_on() { return stack_guard; }
+bool guard_set(bool on, std::string*) { return stack_guard = on, true; }
 }  // namespace kc
 
 // ============================================================================================= the cases =========
@@ -1350,6 +1365,112 @@ void case_placeholder_hosted() {
     check(resolved(clone), "the server world writes it at its next due step");
 }
 
+// Missing content before a hosted world is read: the stand-ins are registered in the menu, ahead of the mods that load with
+// the world. One pass builds a stand-in made from such a mod's item, and a stand-in never holds a name against another item.
+void case_placeholder_ahead() {
+    boot();
+    worlds(true, true);
+    const auto define_one = [](const char* guid, const char* name, const char* base, bool stand_in) {
+        std::string def = std::string(R"({"guid":")") + guid + R"(","name":")" + name + R"(","base":")" + base + "\"";
+        if (stand_in) def += R"(,"placeholder":{"mod":"gone","item":"x"})";
+        std::string rep;
+        const bool ok = kc::nc_define(7, KILN_CONTENT_ITEMS, def + "}", false, "test", &rep) == KILN_OK;
+        if (!ok) std::printf("  define: %s\n", rep.c_str());
+        return ok;
+    };
+    const auto id_of_guid = [](const char* guid) {
+        uint8_t g[16];
+        kc::guid_parse(guid, g);
+        return kc::fnv1a(g, 16);
+    };
+    const char* addon = "a0000000-0000-4000-8000-000000000001";  // gone; made from the core mod's item
+    const char* old_core = "a0000000-0000-4000-8000-000000000002";  // gone; had the name the core mod's item has now
+    const char* core = "a0000000-0000-4000-8000-000000000003";  // a mod that loads with the world
+    const char* old_sword = "a0000000-0000-4000-8000-000000000004";  // gone; had a game item's name
+    check(define_one(addon, "Test_Addon", "Test_Core", true), "a stand-in made from an item that is not there yet");
+    check(define_one(old_core, "Test_Core", fake::kBase, true), "a stand-in with the name of that item");
+    check(define_one(old_sword, fake::kBase, fake::kBase, true), "a stand-in with a game item's name");
+    check(define_one(core, "Test_Core", fake::kBase, false), "the mod defines its item after them");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    check(fake::server_reg.get(id_of_guid(addon)) != 0, "the stand-in made from the later item is in the registry after one pass");
+    check(fake::server_reg.get(id_of_guid(old_core)) != 0 && fake::server_reg.get(id_of_guid(core)) != 0,
+          "the stand-in and the mod's item of its name are both in");
+    check(fake::server_reg.get(id_of_guid(old_sword)) != 0, "the stand-in with a game item's name is in");
+    check(fake::logged("not registered in the") == 0, "nothing was refused");
+    kc::NameRec named{};
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], "Test_Core", &named) && named.id == id_of_guid(core), "the name is the mod's item's");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], fake::kBase, &named) && named.id == fake::kBaseId, "the game item keeps its name");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], "Test_Addon", &named) && named.id == id_of_guid(addon),
+          "a name only a stand-in has still finds it");
+    check(kc::resolve_item(kc::g_ws[KILN_WORLD_SERVER], old_core, &named) && named.id == id_of_guid(old_core), "a stand-in answers to its GUID");
+}
+
+// A stand-in keeps stacks: nothing its gone mod had may keep it out of the registry, or keep others out.
+bool define_text(const std::string& def) {
+    std::string rep;
+    const bool ok = kc::nc_define(7, KILN_CONTENT_ITEMS, def, false, "test", &rep) == KILN_OK;
+    if (!ok) std::printf("  define: %s\n", rep.c_str());
+    return ok;
+}
+uint32_t id_of_text(const char* guid) {
+    uint8_t g[16];
+    kc::guid_parse(guid, g);
+    return kc::fnv1a(g, 16);
+}
+constexpr const char* kBlade = "b0000000-0000-4000-8000-000000000001";
+constexpr const char* kTool = "b0000000-0000-4000-8000-000000000002";
+std::string registry_item(const char* guid, const char* name, const char* id, bool stand_in) {
+    return std::string(R"({"guid":")") + guid + R"(","name":")" + name + R"(","base":")" + fake::kBase + R"(","registryId":")" + id +
+           R"(","registryKind":"items","registryFields":{"maxStack":5,"perks":["gone:fire"],"weight":2})" +
+           (stand_in ? R"(,"placeholder":{"mod":"gone","item":"x"}})" : "}");
+}
+
+void case_stand_in_unknown_perk() {
+    boot();
+    worlds(true, true);
+    check(define_text(registry_item(kBlade, "Gone_Blade", "gone:blade", true)), "a stand-in with a perk of its gone mod");
+    check(define_text(registry_item(kTool, "Mod_Tool", "test-items:tool", false)), "a mod's item with a perk nothing defines");
+    kc::initialized.clear();
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    check(fake::server_reg.get(id_of_text(kBlade)) != 0, "the stand-in is in the registry: its stacks stay");
+    const auto wrote = [](const char* f) { return std::count(kc::initialized.begin(), kc::initialized.end(), f) > 0; };
+    check(wrote("maxStack") && wrote("weight") && !wrote("perks"), "it has the values that can be set, not the perk");
+    check(fake::server_reg.get(id_of_text(kTool)) == 0, "a mod's own item is still refused, and says why");
+}
+
+void case_stand_in_holds_nobody_up() {
+    boot();
+    worlds(true, true);
+    kc::perks_unprepared = true;
+    check(define_text(registry_item(kBlade, "Gone_Blade", "gone:blade", true)), "a stand-in whose perks wait for the active world's thread");
+    define_item(0, false);
+    kc::sync_world(KILN_WORLD_CLIENT, fake::client_world);  // the server world is the active one
+    check(fake::client_reg.get(id_of(0)) != 0, "a mod's item is in the client world's registry all the same");
+    check(fake::client_reg.get(id_of_text(kBlade)) == 0, "the stand-in waits, no copy without its values is made for both worlds");
+    kc::sync_world(KILN_WORLD_SERVER, fake::server_world);
+    check(fake::server_reg.get(id_of(0)) != 0 && fake::server_reg.get(id_of_text(kBlade)) == 0, "so it does in the server world's first steps");
+    kc::ready_world = fake::server_world;
+    int steps = 0;
+    while (!kc::sync_world(KILN_WORLD_SERVER, fake::server_world) && steps < 50) ++steps;  // its thread, but they stay unknown
+    check(fake::server_reg.get(id_of_text(kBlade)) != 0, "its registries are ready: it takes the stand-in as it is");
+    check(steps > 0 && steps < 12, "after a few steps, long before the save is read");
+    check(kc::sync_world(KILN_WORLD_CLIENT, fake::client_world) && fake::client_reg.get(id_of_text(kBlade)) != 0,
+          "then the client world takes the stand-in, and is done");
+    kc::perks_unprepared = false;
+    kc::ready_world = 0;
+}
+
+void case_stand_in_stacks_are_not_cut() {
+    boot();
+    worlds(true, true);
+    kc::stack_guard = false;
+    define_item(0, false);
+    check(!kc::stack_guard, "a mod's item leaves the game's stack limit as it is");
+    check(define_text(std::string(R"({"guid":")") + kBlade + R"(","name":"Gone_Blade","base":")" + fake::kBase +
+                      R"(","fields":{"maxStackSize":10},"placeholder":{"mod":"gone","item":"x"}})"), "a stand-in");
+    check(kc::stack_guard, "with a stand-in the game cuts no stack down to its item's limit");
+}
+
 }  // namespace
 
 int main() {
@@ -1392,6 +1513,10 @@ int main() {
         {"a placeholder's held perk warning", &case_held_warning_placeholder},
         {"an item's held perk warning", &case_held_warning_item},
         {"placeholders in a hosted game", &case_placeholder_hosted},
+        {"stand-ins registered ahead of the mods", &case_placeholder_ahead},
+        {"a stand-in with a perk of its gone mod", &case_stand_in_unknown_perk},
+        {"a stand-in holds no other item up", &case_stand_in_holds_nobody_up},
+        {"stacks of a stand-in are not cut", &case_stand_in_stacks_are_not_cut},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {
