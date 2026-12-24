@@ -12,7 +12,6 @@ and per-key metadata JSON under `models/<p>/<key>.json`. All writes go to unique
 `os.replace`, blobs before metadata, and every read verifies sizes, SHA-256 digests and absence of symlinks so a
 half-written or corrupt entry is never used and never breaks a cook.
 """
-import functools
 import hashlib
 import json
 import os
@@ -21,13 +20,12 @@ import stat
 import struct
 import sys
 import time
-import uuid
 from pathlib import Path
 
 from kfc.archive import ContentHash, ResourceKey
 from kfc.blob import Decoder
 
-from . import material as MB, physics as PH, reuse as RU, steps as S
+from . import cookpaths as CP, material as MB, physics as PH, places as PL, rendermodel as RM, reuse as RU, steps as S
 
 CACHE_FORMAT = 1
 DEFAULT_MAX_MB = 1024
@@ -36,14 +34,16 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _DISABLED = frozenset({"", "0", "off", "false", "no", "none"})
 _SKIP_DIRS = frozenset({"tests", "lab", "samples", "native", "__pycache__", "node_modules"})
 
-# Types whose layouts affect modelcook's encoding or validation (excludes exe_sha256 so unrelated game hotfixes still hit).
-CACHE_TYPES = (
+# Types whose layouts affect modelcook's encoding or validation (excludes exe_sha256 and type RVAs so unrelated game
+# hotfixes still hit while layout, field, enum, or physics-type changes invalidate).
+CACHE_TYPES = tuple(dict.fromkeys((
     "keen::RenderModel",
     "keen::RenderMaterialResource",
     "keen::ModelHierarchyResource",
     "keen::AttachmentSlot",
     S.GRAPH_TYPE,
-)
+    *(name for group in RM.PHYSICS_LAYOUTS.values() for name in group),
+)))
 
 # Guard against adding a new input to steps.model without updating key().
 MODEL_PARAMS = frozenset({
@@ -64,12 +64,12 @@ def default_dir():
         if v:
             return Path(v).expanduser() / "model-cache"
     if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
+        base = os.environ.get("LOCALAPPDATA", "").strip()
         return (Path(base) if base else Path.home() / "AppData" / "Local") / "Kiln" / "model-cache"
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Caches" / "kiln" / "model-cache"
     xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
-    return (Path(xdg) if xdg else Path.home() / ".cache") / "kiln" / "model-cache"
+    return (Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache") / "kiln" / "model-cache"
 
 
 def default_max_bytes():
@@ -104,13 +104,20 @@ def resolve(spec):
     raise TypeError(f"cache: expected None, bool, path or ModelCache, got {type(spec).__name__}")
 
 
-@functools.lru_cache(maxsize=1)
+_TOOL_FP = None
+
+
 def tool_fingerprint():
-    """SHA-256 over the shipped Python sources of modelcook, kfc and animcook (excluding tests/labs/caches)."""
+    """SHA-256 over the shipped Python sources of modelcook, kfc and animcook (excluding tests/labs/caches).
+    Returns None if any source file cannot be read so the cook bypasses the cache instead of colliding."""
+    global _TOOL_FP
+    if _TOOL_FP is not None:
+        return _TOOL_FP
     here = Path(__file__).resolve().parent.parent  # tools/modelcook
     tools = here.parent
     roots = [("modelcook", here), ("kfc", tools / "kfc" / "kfc"), ("anicook", tools / "animcook" / "anicook")]
     h = hashlib.sha256()
+    seen = 0
     for tag, root in roots:
         if not root.is_dir():
             continue
@@ -126,16 +133,21 @@ def tool_fingerprint():
             try:
                 data = f.read_bytes()
             except OSError:
-                data = b""
+                return None
             h.update(struct.pack("<Q", len(data)))
             h.update(data)
-    return h.hexdigest()
+            seen += 1
+    if not seen:
+        return None
+    _TOOL_FP = h.hexdigest()
+    return _TOOL_FP
 
 
 def types_fingerprint(t, memo=None):
-    """SHA-256 of the TypeDb layouts modelcook uses (independent of unrelated game build metadata)."""
+    """SHA-256 of the TypeDb layouts modelcook uses, stripping exe-specific RVA addresses so hotfixes without
+    layout changes still hit the cache."""
     def compute():
-        closure = t.closure(CACHE_TYPES)["types"]
+        closure = [{k: v for k, v in rec.items() if k != "rva"} for rec in t.closure(CACHE_TYPES)["types"]]
         return hashlib.sha256(json.dumps(closure, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return memo.once(("cache:types", id(t)), compute) if memo is not None else compute()
 
@@ -331,11 +343,16 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             "chains_where": [c.where for c in physics.chains],
         }
 
+    tool_fp = tool_fingerprint()
+    if tool_fp is None:
+        return None, None
     eff_name = name or Path(gltf_files[0]).stem
     eff_stem = stem or eff_name
     payload = {
         "format": CACHE_FORMAT,
-        "tool": tool_fingerprint(),
+        "kiln": CP.kiln_version(),
+        "platform": sys.platform,
+        "tool": tool_fp,
         "types": types_fingerprint(t, memo),
         "gltfs": gltf_info,
         "base": base_info,
@@ -366,7 +383,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
 def _no_symlink(path):
     """Raise OSError if `path` exists and is a symlink."""
     try:
-        st = os.lstat(path)
+        st = os.lstat(CP.fs_path(path))
     except FileNotFoundError:
         return None
     if stat.S_ISLNK(st.st_mode):
@@ -391,7 +408,7 @@ def _ensure_dir(root, *parts):
     cur = Path(root)
     st = _no_symlink(cur)
     if st is None:
-        cur.mkdir(parents=True, exist_ok=True)
+        CP.fs_path(cur).mkdir(parents=True, exist_ok=True)
         st = _no_symlink(cur)
     if st is None or not stat.S_ISDIR(st.st_mode):
         raise OSError(f"cache root is not a directory: {cur}")
@@ -399,7 +416,7 @@ def _ensure_dir(root, *parts):
         cur = cur / part
         st = _no_symlink(cur)
         if st is None:
-            cur.mkdir(exist_ok=True)
+            CP.fs_path(cur).mkdir(exist_ok=True)
             st = _no_symlink(cur)
         if st is None or not stat.S_ISDIR(st.st_mode):
             raise OSError(f"cache path is not a directory: {cur}")
@@ -412,7 +429,7 @@ def _read_file_strict(path):
     if st is None or not stat.S_ISREG(st.st_mode):
         raise OSError(f"not a regular file: {path}")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
+    fd = os.open(CP.fs_path(path), flags)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(f"not a regular file: {path}")
@@ -425,23 +442,30 @@ def _read_file_strict(path):
 
 
 def _write_atomic(parent, name, data):
-    """Write `data` to a unique temp file in `parent` and atomically replace `parent / name`."""
-    tmp = parent / f".{name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    """Write `data` to a short unique temp file in `parent` and atomically replace `parent / name`."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(tmp, flags, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            fd = -1
-            f.write(data)
-        os.replace(tmp, parent / name)
-    except BaseException:
-        if fd >= 0:
-            os.close(fd)
+    dst = CP.fs_path(parent / name)
+    for _ in range(16):
+        tmp = CP.fs_path(parent / f".{os.urandom(6).hex()}.tmp")
         try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+            fd = os.open(tmp, flags, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            with os.fdopen(fd, "wb") as f:
+                fd = -1
+                f.write(data)
+            os.replace(tmp, dst)
+        except BaseException:
+            if fd >= 0:
+                os.close(fd)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+        return
+    raise OSError(f"no free temporary file name in {parent}")
 
 
 class ModelCache:
@@ -450,6 +474,13 @@ class ModelCache:
     def __init__(self, root, max_bytes=DEFAULT_MAX_MB << 20):
         self.root = Path(root)
         self.max_bytes = max_bytes
+        self.last_hits = 0
+        self.last_total = 0
+
+    def note_run(self, hits, total):
+        """Record the hit count of the most recent recipe run for CLI visibility."""
+        self.last_hits = hits
+        self.last_total = total
 
     def _model_path(self, k):
         return _check_chain(self.root, "models", k[:2], f"{k}.json")
@@ -495,6 +526,7 @@ class ModelCache:
             read.add(ext)
 
         files = {}
+        blob_paths = []
         for spec in file_specs:
             if not isinstance(spec, dict):
                 return None
@@ -510,11 +542,13 @@ class ModelCache:
             if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
                 return None
             files[rel] = data
+            blob_paths.append(bpath)
 
-        try:
-            os.utime(mpath, None)
-        except OSError:
-            pass
+        for p in (mpath, *blob_paths):
+            try:
+                os.utime(CP.fs_path(p), None)
+            except OSError:
+                pass
         return files, entries, report, read
 
     def put(self, k, files, entries, report, external):
@@ -535,7 +569,19 @@ class ModelCache:
                 except OSError:
                     needs_write = True
                 if needs_write:
-                    _write_atomic(bdir, sha, data)
+                    try:
+                        _write_atomic(bdir, sha, data)
+                    except PermissionError:
+                        # On Windows a concurrent reader or AV scan may momentarily hold the existing content-addressed blob.
+                        existing = _read_file_strict(bpath)
+                        if len(existing) != len(data) or hashlib.sha256(existing).hexdigest() != sha:
+                            raise
+                # Keep reused or freshly written blobs younger than FRESH_SECONDS before writing the model JSON
+                # so a concurrent prune cannot delete the blob in the gap before it is referenced.
+                try:
+                    os.utime(CP.fs_path(bpath), None)
+                except OSError:
+                    pass
                 file_specs.append({"rel": rel, "sha256": sha, "size": len(data)})
 
             mdir = _ensure_dir(self.root, "models", k[:2])
@@ -562,14 +608,32 @@ class ModelCache:
                 return
         except OSError:
             return
-        now = time.time() if now is None else now
+        lock_fd = -1
+        try:
+            lock_path = self.root / ".prune.lock"
+            _no_symlink(lock_path)
+            lock_fd = os.open(CP.fs_path(lock_path), os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            if not PL.lock_ex(lock_fd):
+                os.close(lock_fd)
+                return  # another cook is already pruning this cache
+        except OSError:
+            if lock_fd >= 0:
+                os.close(lock_fd)
+                lock_fd = -1
+        try:
+            self._prune_locked(time.time() if now is None else now)
+        finally:
+            if lock_fd >= 0:
+                PL.unlock(lock_fd)
+                os.close(lock_fd)
 
+    def _prune_locked(self, now):
         models = []  # (mtime, path, size, set_of_blob_shas)
         refcount = {}
         models_root = self.root / "models"
         try:
-            if _no_symlink(models_root) is not None and models_root.is_dir():
-                for sub in models_root.iterdir():
+            if _no_symlink(models_root) is not None and CP.fs_path(models_root).is_dir():
+                for sub in CP.fs_path(models_root).iterdir():
                     try:
                         if _no_symlink(sub) is None or not sub.is_dir():
                             continue
@@ -607,8 +671,8 @@ class ModelCache:
         blobs = {}  # sha -> (path, size, mtime)
         blobs_root = self.root / "blobs"
         try:
-            if _no_symlink(blobs_root) is not None and blobs_root.is_dir():
-                for sub in blobs_root.iterdir():
+            if _no_symlink(blobs_root) is not None and CP.fs_path(blobs_root).is_dir():
+                for sub in CP.fs_path(blobs_root).iterdir():
                     try:
                         if _no_symlink(sub) is None or not sub.is_dir():
                             continue

@@ -550,5 +550,15 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     let (code, out, _) = run_with_repo(&["--check"], &sword);
     assert_eq!((code, out.trim()), (0, format!("{r}: up to date").as_str()));
 
+    // 9. `kiln cook --force` reports per-model cache hits, and `--no-cache` disables the cache.
+    let (code, out, err) = run(&root, &["--force"], &sword);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = run(&root, &["--force"], &sword);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("from cache"), "warm kiln cook --force must report cache reuse: {out}");
+    let (code, out, err) = run(&root, &["--force", "--no-cache"], &sword);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("from cache"), "--no-cache must disable model cache: {out}");
+
     let _ = std::fs::remove_dir_all(&root);
 }

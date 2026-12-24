@@ -153,8 +153,11 @@ def cmd_recipe(a):
     if not recipe.own_steps(doc):
         return _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     k, t = _ctx(a)
-    r = recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, jobs=_jobs(a), say=_say, cache=_cache(a))
+    mc = _cache(a)
+    r = recipe.run(a.recipe, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, jobs=_jobs(a), say=_say, cache=mc)
     _say_warnings(r)
+    if mc is not None and mc.last_hits > 0:
+        print(f"modelcook: {mc.last_hits} of {mc.last_total} model(s) from cache")
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:
         for message in B.manifest_diagnostics(r["manifest"], recipe.TOOL):
@@ -265,8 +268,11 @@ def cmd_looks(a):
         print("cook needed" if need else "up to date")
         return 1 if need else 0
     k, t = _ctx(a)
-    r = recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, given=doc, jobs=_jobs(a), say=_say, cache=_cache(a))
+    mc = _cache(a)
+    r = recipe.run(path, k, t, exe_sha256=t.dump.get("exe_sha256"), update_manifest=a.update_manifest, given=doc, jobs=_jobs(a), say=_say, cache=mc)
     _say_warnings(r)
+    if mc is not None and mc.last_hits > 0:
+        print(f"modelcook: {mc.last_hits} of {mc.last_total} model(s) from cache")
     _say_steps(r)
     if r["manifest"]["missing"] or r["manifest"]["mismatched"]:
         for message in B.manifest_diagnostics(r["manifest"], recipe.TOOL):

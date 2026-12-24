@@ -483,6 +483,112 @@ class ModelCacheTests(Base):
         self.assertEqual(p3.returncode, 0, p3.stdout + p3.stderr)
         self.assertEqual(snapshot(mod), snap1)
         self.assertFalse(disabled_cache.exists())
+        # Mod authors see when cached models were reused, and never on cold or --no-cache runs.
+        self.assertNotIn("from cache", p1.stdout)
+        self.assertIn(f"modelcook: {MODELS} of {MODELS} model(s) from cache", p2.stdout)
+        self.assertNotIn("from cache", p3.stdout)
+
+    def test_rva_shift_still_hits_cache(self):
+        """A game hotfix that shifts .rdata RVAs without changing layouts must keep hitting the cache."""
+        r, mod = self.mod(STEPS)
+        self.cook_at(r, mod, cache_dir=self.cache_dir)
+        mut_dump = copy.deepcopy(self.t.dump)
+        for rec in mut_dump["types"]:
+            if "rva" in rec:
+                rec["rva"] = rec["rva"] + 0x1000
+        mut_t = TypeDb(mut_dump)
+        shutil.rmtree(mod / "assets/cooked")
+        patch, cooked = self.count_models()
+        with patch:
+            self.cook_at(r, mod, types=mut_t, cache_dir=self.cache_dir)
+        self.assertEqual(cooked, [], "shifting only type RVAs must not invalidate cached models")
+
+    def test_kiln_version_and_platform_invalidate_cache(self):
+        r, mod = self.mod(STEPS)
+        with mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.29"):
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        shutil.rmtree(mod / "assets/cooked")
+        patch, cooked = self.count_models()
+        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.30"):
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual(len(cooked), MODELS, "different KILN_COOK_VERSION must invalidate cache")
+
+        shutil.rmtree(mod / "assets/cooked")
+        other_plat = "win32" if sys.platform != "win32" else "linux"
+        patch, cooked = self.count_models()
+        with patch, mock.patch.dict(os.environ, KILN_COOK_VERSION="0.2.0-dev.33.30"), mock.patch.object(cache.sys, "platform", other_plat):
+            self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual(len(cooked), MODELS, "different platform must invalidate cache")
+
+    def test_default_dir_handles_windows_and_linux_edge_cases(self):
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("KILN_MODEL_CACHE", "KILN_DATA_DIR", "KILN_OUT", "XDG_CACHE_HOME", "LOCALAPPDATA")}
+        # Linux: relative XDG_CACHE_HOME must be ignored per XDG spec.
+        with mock.patch.dict(os.environ, {**clean_env, "XDG_CACHE_HOME": "relative/cache"}, clear=True), \
+             mock.patch.object(cache.os, "name", "posix"), mock.patch.object(cache.sys, "platform", "linux"):
+            self.assertEqual(cache.default_dir(), Path.home() / ".cache" / "kiln" / "model-cache")
+        # Windows: whitespace-only LOCALAPPDATA must fall back to ~/AppData/Local.
+        with mock.patch.dict(os.environ, {**clean_env, "LOCALAPPDATA": "   "}, clear=True), \
+             mock.patch.object(cache.os, "name", "nt"), mock.patch.object(cache.sys, "platform", "win32"):
+            self.assertEqual(cache.default_dir(), Path.home() / "AppData" / "Local" / "Kiln" / "model-cache")
+        # Explicit disable via KILN_MODEL_CACHE=0.
+        with mock.patch.dict(os.environ, {**clean_env, "KILN_MODEL_CACHE": "0"}, clear=True):
+            self.assertIsNone(cache.default_dir())
+
+    def test_put_refreshes_reused_blob_mtime_against_concurrent_prune(self):
+        mc = cache.ModelCache(self.cache_dir, max_bytes=1024 << 20)
+        blob = b"shared-blob-bytes"
+        k1 = "1" * 64
+        k2 = "2" * 64
+        self.assertTrue(mc.put(k1, {"cooked/a.bin": blob}, [], {"ok": True}, []))
+        sha = cache.hashlib.sha256(blob).hexdigest()
+        bpath = self.cache_dir / "blobs" / sha[:2] / sha
+        old = 1_600_000_000
+        os.utime(bpath, (old, old))
+        # Remove k1's model JSON so blob is unreferenced and old; then put k2 reusing the same blob.
+        (self.cache_dir / "models" / k1[:2] / f"{k1}.json").unlink()
+        self.assertTrue(mc.put(k2, {"cooked/a.bin": blob}, [], {"ok": True}, []))
+        self.assertGreater(bpath.stat().st_mtime, old, "reused blob mtime must be refreshed")
+        # Even if k2's JSON were momentarily absent, blob is fresh so prune must not delete it.
+        (self.cache_dir / "models" / k2[:2] / f"{k2}.json").unlink()
+        mc.prune()
+        self.assertTrue(bpath.is_file(), "fresh reused blob must survive concurrent prune")
+
+    def test_full_disk_falls_back_cleanly_and_still_prunes(self):
+        import errno
+        r, mod = self.mod(STEPS)
+        mc = cache.ModelCache(self.cache_dir, max_bytes=1024 << 20)
+        prune_calls = []
+        real_prune = mc.prune
+
+        def spy_prune(*a, **kw):
+            prune_calls.append(1)
+            return real_prune(*a, **kw)
+
+        with mock.patch.object(cache, "_write_atomic", side_effect=OSError(errno.ENOSPC, "No space left on device")), \
+             mock.patch.object(mc, "prune", side_effect=spy_prune):
+            rep, snap = self.cook_at(r, mod, cache_dir=mc)
+        self.assertTrue(rep["ok"])
+        self.assertTrue(prune_calls, "prune must still run when put fails on a full disk")
+        self.assertFalse(list(self.cache_dir.rglob("*.tmp")) if self.cache_dir.exists() else [])
+        shutil.rmtree(mod / "assets/cooked")
+        (mod / "assets/assets.json").unlink(missing_ok=True)
+        self.assertEqual((rep, snap), self.cook_at(r, mod, cache_dir=False))
+
+    def test_two_concurrent_cooks_share_cache_safely(self):
+        r1, mod1 = self.mod(STEPS)
+        r2, mod2 = self.mod(STEPS)
+        exe = self.root / "client" / "enshrouded.exe"
+        env = dict(os.environ, KILN_OUT=str(self.root / "out"), KILN_MODEL_CACHE=str(self.cache_dir))
+        cmd = lambda rec: [sys.executable, "-I", str(HERE.parent / "modelcook.py"), "--game", str(self.root / "client"),
+                           "--exe", str(exe), "recipe", str(rec), "--no-dispatch", "--update-manifest"]
+        p1 = subprocess.Popen(cmd(r1), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        p2 = subprocess.Popen(cmd(r2), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        o1, e1 = p1.communicate(timeout=300)
+        o2, e2 = p2.communicate(timeout=300)
+        self.assertEqual(p1.returncode, 0, o1 + e1)
+        self.assertEqual(p2.returncode, 0, o2 + e2)
+        self.assertEqual(snapshot(mod1), snapshot(mod2))
+        self.assertFalse(list(self.cache_dir.rglob("*.tmp")))
 
 
 if __name__ == "__main__":

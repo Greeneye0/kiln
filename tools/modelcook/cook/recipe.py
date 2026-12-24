@@ -610,6 +610,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                 got = cache.get(ck, args[0])
                 if got is not None:
                     hits[idx] = got
+    if cache is not None:
+        cache.note_run(len(hits), len(models))
     misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
     shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
     shared.asked.update(memo.asked)
@@ -617,7 +619,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
     farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
     n = 0
-    stored = False
+    attempted = False
     try:
         for step in plan:
             if "model" in step:
@@ -638,8 +640,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                     sources |= read
                     shared.used(mesh)
                     if cache is not None and keys[n][0] is not None and made[2].get("ok"):
-                        if cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1]):
-                            stored = True
+                        attempted = True
+                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])
                 n += 1
                 yield step, made
             elif "visual" in step:
@@ -650,7 +652,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     finally:
         if farm:
             farm.close()
-        if cache is not None and stored:
+        if cache is not None and attempted:
             cache.prune()
 
 
