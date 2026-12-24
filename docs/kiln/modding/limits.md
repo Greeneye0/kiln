@@ -159,7 +159,7 @@ behave unchanged.
 | Villager follow distance (`Villager.Follow` / `FollowWith`) | 1 m or more | Warns once below 1 m; uses the requested distance without clamping to 1 m | [NPCs](../services/npcs.md#following-since-020-dev3133) |
 | Animal auto-repair threshold (`Animals.AutoRepair`) | 5 s or more | Warns once below 5 s; checks at the requested threshold | [Animals](../services/animals.md#events-and-autorepair) |
 | Elite rank pattern length (`CreatureRanks`) | Up to 200 characters | Warns once; accepts longer patterns | [Creatures](../services/creatures.md#elites) |
-| Health floor (`min-health`) | 1 to 1,000,000,000 | Warns once above 1,000,000,000 up to `int.MaxValue` | [Creatures](../services/creatures.md#health-from-commands-since-020-dev3237) |
+| Creature max-health target (`/creature set max-health`) | 1 to 1,000,000,000 | Warns above 1,000,000,000 up to `int.MaxValue` | [Creatures](../services/creatures.md#health-from-commands-since-020-dev3237) |
 | Admin creature spawn count (`/creature spawn`) | 1–100 | Warns once above 100 and spawns the requested count | [Creatures](../services/creatures.md) |
 | Decal `lifetime`, `fadeIn`, `fadeOut` | 0–86,400 s | Warns once above 86,400 s; accepted up to `uint32` `killTimeInSeconds` (4,294,967,295 s) | [VFX cook](../services/vfx-cook.md) |
 | Decal `maxSlope` | 5–180° | Warns once below 5° (fades out on nearly every surface); 0–180° accepted | [VFX](vfx.md#decals-an-image-on-the-ground) |

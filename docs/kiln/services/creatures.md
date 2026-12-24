@@ -601,11 +601,11 @@ creature.
   it spawned with, whatever its level: there is no game recompute for Kiln to start. The reply says so; set health with
   `max-health`.
 - **`health <n>`** is `Combat.SetHealth` (clamped to 0..max). **`max-health <n>`** (or **`x<N>`**, N times the creature's
-  own maximum: `x10`) is `Combat.RaiseMaxHealth`: never lower than the creature's own, the current health keeps its share,
+  own maximum: `x10`; 1 to `int.MaxValue`, above 1,000,000,000 warns) is `Combat.RaiseMaxHealth`: never lower than the creature's own, the current health keeps its share,
   and Kiln's share follows its level; `max-health off` releases it, and the creature's maximum is its own again (the
   template's value, the current health keeping its share). A `max-health` below the creature's own changes nothing (the
   reply says so). Session only (the game does not save health).
-- **`min-health <n>`** lets hits land with their numbers and reactions (1 to `int.MaxValue`; above 1,000,000,000 warns once). Kiln lowers the damage to leave at least `n`
+- **`min-health <n>`** lets hits land with their numbers and reactions. Kiln lowers the damage to leave at least `n`
   health. Hits released together share the health above the floor. For instance, a 99 HP creature with a floor of 1
   reserves 60 and then 38 for two hits of 60 and 260 in the same step. Later handlers can reduce or cancel a hit,
   freeing the unused points for the next hit in the batch. The game chooses the order in which hits land. With
