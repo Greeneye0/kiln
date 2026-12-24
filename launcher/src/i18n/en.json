@@ -6406,6 +6406,7 @@
     "missingContentFirst": "Install the mods this world was saved with before you restore it: a start without them loses their things again.",
     "local": "local",
     "restored": "Restored",
+    "worldFilesOmitted": "This older backup did not include temporary blocks or spawned-entity lists, so the current ones were left as they are.",
     "deleteAsk": "Delete this backup?",
     "backedUp": "Backed up",
     "backUpTitle": "Back up saves",

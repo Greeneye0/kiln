@@ -1648,12 +1648,16 @@ export interface SlotOccupancy {
   targetDirLabel: string;
   steamCloud: boolean;
 }
+export interface SaveRestoreResult {
+  worldFilesOmitted?: boolean;
+}
 export interface RestoreArchiveResult {
   archiveId: string;
   restoredSlot: string;
   restoredFiles: string[];
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
 }
 export type SaveOwner = { kind: "shared" } | { kind: "profile"; profileId: ProfileId };
 export type SeedMode = "copy-current" | "empty" | "keep-existing";
@@ -1737,6 +1741,7 @@ export interface TransferImportResult {
   overwrittenFiles: number;
   backupId?: string | null;
   steamCloudWarning: boolean;
+  worldFilesOmitted?: boolean;
 }
 export interface EditorSaveFile {
   path: string;
@@ -3595,7 +3600,7 @@ export const savesList = (gameId: GameId) => call<SaveSlot[]>("saves_list", { ga
 export const savesBackups = (gameId: GameId) => call<SaveBackup[]>("saves_backups", { gameId });
 export const savesBackup = (gameId: GameId, note: string | null = null, expectedWorlds?: string[]) =>
   call<SaveBackup>("saves_backup", { gameId, note, expectedWorlds });
-export const savesRestore = (gameId: GameId, backupId: string) => call<null>("saves_restore", { gameId, backupId });
+export const savesRestore = (gameId: GameId, backupId: string) => call<SaveRestoreResult>("saves_restore", { gameId, backupId });
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });

@@ -6428,6 +6428,7 @@
     "missingContentFirst": "Instale os mods com que este mundo foi salvo antes de restaurá-lo: um início sem eles faz as coisas deles se perderem de novo.",
     "local": "local",
     "restored": "Restaurado",
+    "worldFilesOmitted": "Este backup mais antigo não incluía blocos temporários nem listas de entidades geradas, então os atuais foram mantidos como estavam.",
     "deleteAsk": "Excluir este backup?",
     "backedUp": "Backup feito",
     "backUpTitle": "Backup dos saves",

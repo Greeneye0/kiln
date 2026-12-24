@@ -6312,6 +6312,7 @@
     "missingContentFirst": "Installez les mods avec lesquels ce monde a été sauvegardé avant de le restaurer : un démarrage sans eux fait de nouveau perdre leurs éléments.",
     "local": "locale",
     "restored": "Restaurée",
+    "worldFilesOmitted": "Cette ancienne copie ne contenait pas les blocs temporaires ni les listes d'entités apparues ; les fichiers actuels ont donc été laissés tels quels.",
     "deleteAsk": "Supprimer cette copie de secours ?",
     "backedUp": "Copie faite",
     "backUpTitle": "Copier les sauvegardes",

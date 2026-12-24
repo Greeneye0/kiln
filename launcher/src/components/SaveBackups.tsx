@@ -84,7 +84,11 @@ export function SaveBackups({
       <ConfirmDanger open={!!restore} onClose={() => setRestore(null)} title={t("saveBackups.restoreAsk")} word={t("common.confirmWord.restore")} action={t("saveBackups.restore")}
         message={<>{restore?.missingContent && <>{t("saveBackups.missingContentFirst")} </>}{rich("saveBackups.restoreMessage", { local: <b>{t("saveBackups.local")}</b> })}</>}
         onConfirm={async () => {
-          try { await api.savesRestore(gameId, restore!.id); toast.ok(t("saveBackups.restored")); refreshAfterRestore(); }
+          try {
+            const res = await api.savesRestore(gameId, restore!.id);
+            toast.ok(t("saveBackups.restored"), res?.worldFilesOmitted ? t("saveBackups.worldFilesOmitted") : undefined);
+            refreshAfterRestore();
+          }
           catch (e) { toast.error(e); throw e; }
         }} />
       <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("saveBackups.deleteAsk")} word={t("common.confirmWord.delete")} action={t("common.delete")}

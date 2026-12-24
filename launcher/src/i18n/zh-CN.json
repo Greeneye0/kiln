@@ -6283,6 +6283,7 @@
     "missingContentFirst": "还原之前，请先安装保存该世界时所用的模组：没有它们就启动，会再次失去这些东西。",
     "local": "本地副本",
     "restored": "已还原",
+    "worldFilesOmitted": "这个旧备份不包含临时方块或已生成实体列表，因此保留了当前的文件未做改动。",
     "deleteAsk": "删除此备份？",
     "backedUp": "已备份",
     "backUpTitle": "备份存档",

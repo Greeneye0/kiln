@@ -47,13 +47,24 @@ pub async fn saves_backup(game_id: String, note: Option<String>, expected_worlds
     .await
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRestoreResult {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world_files_omitted: bool,
+}
+
 #[tauri::command]
-pub async fn saves_restore(game_id: String, backup_id: String) -> Result<(), Error> {
+pub async fn saves_restore(game_id: String, backup_id: String) -> Result<SaveRestoreResult, Error> {
     blocking(move || {
         let g = crate::state::game(&game_id)?;
         crate::state::refuse_running(&g)?;
         let saves = saves::backup_dirs_in(&g, &crate::state::save_roots()?);
-        saves::restore_to(&dirs()?, &g, &saves, &backup_id)
+        let outcome = saves::restore_to_outcome(&dirs()?, &g, &saves, &backup_id)?;
+        if outcome.world_files_omitted {
+            crate::commands::app::launcher_log("saves", &format!("restored backup {backup_id} for {}: {}", g.id, saves::WORLD_FILES_OMITTED_NOTE));
+        }
+        Ok(SaveRestoreResult { world_files_omitted: outcome.world_files_omitted })
     })
     .await
 }
@@ -121,7 +132,13 @@ pub async fn saves_archive_restore(
         let res = archive::restore_archive(&dirs()?, &g, &archive_id, target_slot.as_deref(), allow_overwrite)?;
         crate::commands::app::launcher_log(
             "saves",
-            &format!("restored archive {} into {} for {}", res.archive_id, res.restored_slot, g.id),
+            &format!(
+                "restored archive {} into {} for {}{}",
+                res.archive_id,
+                res.restored_slot,
+                g.id,
+                if res.world_files_omitted { format!("; {}", saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() }
+            ),
         );
         Ok(res)
     })
@@ -253,8 +270,13 @@ pub async fn saves_import_transfer(
         crate::commands::app::launcher_log(
             "saves",
             &format!(
-                "imported {:?} transfer for {} ({} files; overwritten {}; backup={:?})",
-                res.scope, g.id, res.imported_files, res.overwritten_files, res.backup_id
+                "imported {:?} transfer for {} ({} files; overwritten {}; backup={:?}){}",
+                res.scope,
+                g.id,
+                res.imported_files,
+                res.overwritten_files,
+                res.backup_id,
+                if res.world_files_omitted { format!("; {}", saves::WORLD_FILES_OMITTED_NOTE) } else { String::new() }
             ),
         );
         Ok(res)

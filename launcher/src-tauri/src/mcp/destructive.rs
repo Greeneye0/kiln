@@ -146,8 +146,12 @@ async fn ask_saves(a: Value, tool: &str) -> Result<Question, Error> {
 }
 
 async fn saves_restore(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {
-    saves::saves_restore(str_arg(&a, "game_id")?, str_arg(&a, "backup_id")?).await?;
-    Ok(json!({"restored": true}))
+    let res = saves::saves_restore(str_arg(&a, "game_id")?, str_arg(&a, "backup_id")?).await?;
+    if res.world_files_omitted {
+        Ok(json!({"restored": true, "note": kiln_manage::saves::WORLD_FILES_OMITTED_NOTE}))
+    } else {
+        Ok(json!({"restored": true}))
+    }
 }
 
 async fn saves_delete(_: Arc<Ctx>, a: Value) -> Result<Value, Error> {

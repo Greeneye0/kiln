@@ -419,13 +419,17 @@ export function ImportTransferModal({
     mutationFn: () =>
       api.savesImportTransfer(gameId, path, inspect && inspect.overwriteCount > 0 ? confirmOverwrite : false),
     onSuccess: (res) => {
-      toast.ok(
-        tr("saveTransfer.importedToast", { count: res.importedFiles }),
+      const details = [
         res.backupId
           ? tr("saveTransfer.importedBackupDetail", { backupId: res.backupId })
           : res.steamCloudWarning
             ? tr("saveArchives.archivedCloudDetail")
-            : undefined,
+            : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
+      toast.ok(
+        tr("saveTransfer.importedToast", { count: res.importedFiles }),
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onDone();
       onClose();

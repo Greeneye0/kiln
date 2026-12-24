@@ -6428,6 +6428,7 @@
     "missingContentFirst": "Installiere die Mods, mit denen diese Welt gespeichert wurde, bevor du sie wiederherstellst: Ein Start ohne sie lässt ihre Dinge wieder verschwinden.",
     "local": "lokal",
     "restored": "Wiederhergestellt",
+    "worldFilesOmitted": "Diese ältere Sicherung enthielt keine temporären Blöcke oder Listen gespawnter Objekte, daher blieben die aktuellen unverändert.",
     "deleteAsk": "Diese Sicherung löschen?",
     "backedUp": "Gesichert",
     "backUpTitle": "Spielstände sichern",

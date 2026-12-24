@@ -6323,6 +6323,7 @@
     "missingContentFirst": "복원하기 전에 이 월드를 저장할 때 쓴 모드를 설치하세요: 그 모드 없이 시작하면 그 물건들을 다시 잃습니다.",
     "local": "로컬",
     "restored": "복원함",
+    "worldFilesOmitted": "이 이전 백업에는 임시 블록과 소환된 엔티티 목록이 들어 있지 않아 현재 파일을 그대로 두었습니다.",
     "deleteAsk": "이 백업을 삭제할까요?",
     "backedUp": "백업함",
     "backUpTitle": "세이브 백업",

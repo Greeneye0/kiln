@@ -663,9 +663,13 @@ export function RestoreArchiveModal({
     onSuccess: (res) => {
       const idx = options.find((o) => o.slotKey === res.restoredSlot)?.slotIndex ?? null;
       const lbl = formatSlotLabel(archive!.kind, archive!.slotFormat, res.restoredSlot, idx);
+      const details = [
+        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : null,
+        res.worldFilesOmitted ? tr("saveBackups.worldFilesOmitted") : null,
+      ].filter(Boolean);
       toast.ok(
         tr("saveArchives.restoredToast", { name: archive!.name, slot: lbl }),
-        res.steamCloudWarning ? tr("saveArchives.archivedCloudDetail") : undefined,
+        details.length > 0 ? details.join(" ") : undefined,
       );
       onDone();
       onClose();

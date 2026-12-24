@@ -6428,6 +6428,7 @@
     "missingContentFirst": "Instala los mods con los que se guardó este mundo antes de restaurarlo: un inicio sin ellos hace que sus cosas se pierdan de nuevo.",
     "local": "local",
     "restored": "Restaurada",
+    "worldFilesOmitted": "Esta copia anterior no incluía los bloques temporales ni las listas de entidades generadas, así que los actuales se dejaron tal cual.",
     "deleteAsk": "¿Eliminar esta copia de seguridad?",
     "backedUp": "Copia hecha",
     "backUpTitle": "Copiar partidas",
