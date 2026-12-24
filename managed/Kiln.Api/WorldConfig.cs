@@ -78,6 +78,7 @@ public static partial class Config
             Backend.Current.Log(0, LogLevel.Error, $"config {id}: could not be bound to the open world: {e.Message}");
         }
         StartWatching();
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
         return file;
     }

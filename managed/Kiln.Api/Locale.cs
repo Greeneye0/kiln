@@ -44,6 +44,11 @@ public sealed class ModLocale
     private readonly object _lock = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private volatile Tables? _tables;
+    private static long _revision;
+
+    /// <summary>Counts every <see cref="Reload"/> of any mod's locale files (any thread): Kiln.Ui's Settings page reads
+    /// open forms and directory rows again at once instead of waiting for its next refresh tick.</summary>
+    internal static long Revision => Interlocked.Read(ref _revision);
 
     internal ModLocale(string modId, string directory, Logger? log, ModFiles? files = null)
     {
@@ -91,24 +96,72 @@ public sealed class ModLocale
     /// <summary>Some file has a key under <see cref="ConfigPrefix"/>.</summary>
     internal bool HasConfigTexts => Load().ConfigTexts;
 
+    /// <summary>The loaded tables token and every <c>config.*</c> key across all locale files (empty when none).</summary>
+    internal (object Token, string[] Keys) ConfigKeysInfo
+    {
+        get
+        {
+            var t = Load();
+            return (t, t.ConfigKeys);
+        }
+    }
+
     /// <summary>The Settings page: the text of <paramref name="key"/> as <see cref="GetIn"/> gives it, but a text left blank
     /// counts as missing and a key no file has is false and not logged: the page has words of its own then.
-    /// <paramref name="general"/>: a second key, asked in each language after the first, before the next language is.</summary>
-    internal bool TryGetIn(string language, string key, string? general, out string text)
+    /// <paramref name="general"/>: a second key, asked in each language after the first, before the next language is.
+    /// <paramref name="singleLine"/>: line breaks and tabs become single spaces (for labels, options and captions;
+    /// descriptions keep line breaks).</summary>
+    internal bool TryGetIn(string language, string key, string? general, out string text, bool singleLine = false)
     {
         var t = Load();
         foreach (var tag in t.Chain(language))
-            if (t.ByLanguage.TryGetValue(tag, out var table) && (Written(table, key) ?? (general is null ? null : Written(table, general))) is { } raw)
+            if (t.ByLanguage.TryGetValue(tag, out var table) &&
+                (Clean(table, key, singleLine) ?? (general is null ? null : Clean(table, general, singleLine))) is { } clean)
             {
-                text = Fill(raw.Trim(), []);
+                text = clean.IndexOf('{') < 0 && clean.IndexOf('}') < 0 ? clean : Fill(clean, []);
                 return true;
             }
         text = "";
         return false;
     }
 
-    private static string? Written(Dictionary<string, string> table, string key) =>
-        table.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw) ? raw : null;
+    private static string? Clean(Dictionary<string, string> table, string key, bool singleLine)
+    {
+        if (!table.TryGetValue(key, out var raw) || raw.Length == 0) return null;
+        var dirty = char.IsWhiteSpace(raw[0]) || char.IsWhiteSpace(raw[^1]);
+        if (!dirty)
+            for (var i = 0; i < raw.Length; i++)
+                if (char.IsControl(raw[i])) { dirty = true; break; }
+        if (!dirty) return raw;
+        var sb = new StringBuilder(raw.Length);
+        var space = false;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var c = raw[i];
+            if (singleLine)
+            {
+                if (c is '\r' or '\n' or '\t' or ' ')
+                {
+                    if (sb.Length > 0 && !space) { sb.Append(' '); space = true; }
+                }
+                else if (!char.IsControl(c))
+                {
+                    sb.Append(c);
+                    space = false;
+                }
+            }
+            else if (c == '\r')
+            {
+                if (i + 1 < raw.Length && raw[i + 1] == '\n') i++;
+                sb.Append('\n');
+            }
+            else if (c == '\n') sb.Append('\n');
+            else if (c == '\t') sb.Append(' ');
+            else if (!char.IsControl(c)) sb.Append(c);
+        }
+        var s = sb.ToString().Trim();
+        return s.Length > 0 ? s : null;
+    }
 
     /// <summary>The keys the English file has that <paramref name="language"/> has no text for in its own files: its file
     /// and its main variety's ("de-at" and "de"), without English. A language without a file is owed every key; English
@@ -130,6 +183,7 @@ public sealed class ModLocale
         lock (_lock) _reported.Clear();
         _tables = null;
         Load();
+        Interlocked.Increment(ref _revision);
     }
 
     /// <summary>The language tags tried for <paramref name="language"/>, in order: the language itself, its closest
@@ -445,13 +499,14 @@ public sealed class ModLocale
             ByLanguage = byLanguage;
             Languages = byLanguage.Keys.Order(StringComparer.Ordinal).ToArray();
             Keys = byLanguage.Values.SelectMany(t => t.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-            ConfigTexts = Keys.Any(k => k.StartsWith(ConfigPrefix, StringComparison.Ordinal));
+            ConfigKeys = Keys.Where(k => k.StartsWith(ConfigPrefix, StringComparison.Ordinal)).ToArray();
         }
 
         internal Dictionary<string, Dictionary<string, string>> ByLanguage { get; }
         internal string[] Languages { get; }
         internal string[] Keys { get; }
-        internal bool ConfigTexts { get; }
+        internal string[] ConfigKeys { get; }
+        internal bool ConfigTexts => ConfigKeys.Length > 0;
 
         internal string[] Chain(string language)
         {

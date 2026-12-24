@@ -753,6 +753,7 @@ internal static class ConfigFields
     /// "Map"), else the file's caption when there are several files or <paramref name="captionFiles"/> (<see cref="FileCaption"/>).</summary>
     public static List<SettingField> Of(IReadOnlyList<ConfigFile> files, string? skip = null, bool captionFiles = false)
     {
+        SettingsWords.CheckUnused(files);
         var fields = new List<SettingField>();
         foreach (var f in files)
         {
@@ -795,7 +796,7 @@ internal static class ConfigFields
         Func<string> where = () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{SettingsText.Humanize(e.Path)}' ({f.Id} {e.Path})";
         Action<string>? warn = f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null;
         var (visual, choices) = kind == SettingControl.Choice
-            ? SettingVisuals.Of(e, where, warn, option => words.Option(e.Path, option))
+            ? SettingVisuals.Of(e, where, warn, words.HasTexts ? option => words.Option(e.Path, option) : null)
             : (SettingVisual.None, Array.Empty<SettingChoice>());
         return new SettingField
         {

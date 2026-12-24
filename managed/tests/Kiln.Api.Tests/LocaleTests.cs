@@ -82,6 +82,11 @@ public sealed class LocaleTests : KilnTest
         Assert.Equal("", text);
         Assert.True(l.TryGetIn("de", "config.desc.description", null, out text));
         Assert.Equal("First\nSecond line {0} 100% ##id", text);
+        Assert.True(l.TryGetIn("de", "config.desc.description", null, out text, singleLine: true));
+        Assert.Equal("First Second line {0} 100% ##id", text);
+        var rev = ModLocale.Revision;
+        l.Reload();
+        Assert.True(ModLocale.Revision > rev);
     }
 
     [Fact]
