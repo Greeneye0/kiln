@@ -190,7 +190,9 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   is uncertain, or that kiln.item_costs answers `AlreadyRefunded`) is never held again while the server process runs. A
   hold forfeited only because its world ended (`WorldEnded`) stays in that world's save: when that world runs again (a
   restart, or a host who goes back to it, straight away or after another world), the hold comes back once with the time
-  it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  it had left, and its owner can still get it (`TamingRefundsReturnedEvent` of the same attempt). Across starts without
+  its taming mod, a held refund stays set aside in the world's save (`owner_missing`) and comes back when the mod
+  returns (since 1.0; 0.2.0-dev.33.28 and older drop it at a start without the mod). A list that lands after the 120 seconds is not read. A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
   record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
   in a later session: the tool is another item entity then (the receipt says `StaleSelection`). A known limit: a taming
   mod removed while it holds refunds keeps its last list (Kiln.Taming's later writes for it are refused), so if it is

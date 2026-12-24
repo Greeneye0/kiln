@@ -676,6 +676,178 @@ void test_stage_live() {
     check(f.carried() == 0 && f.stage(12, kMin).size() == 1, "close: what was loaded goes with the world");
 }
 
+void test_restore_missing_owner() {
+    auto add_pet = [](FakeCore& c) {
+        FieldTable p;
+        p.registry = "petState";
+        p.schema = "0.1.0";
+        p.fields = {{11, "taming.heldRefunds", 6, true}};
+        c.tables["petState"] = p;
+        c.regs.push_back("petState");
+    };
+    auto refund_rec = [](const std::string& key, const std::string& owner, const std::string& list,
+                         uint32_t removal = kRemovalKeep, bool released = false) {
+        Record r;
+        r.key = key;
+        r.field = 11;
+        r.name = "taming.heldRefunds";
+        r.owner = owner;
+        r.generation = 1;
+        r.kind = Kind::Once;
+        r.removal = removal;
+        r.base.list = "[]";
+        r.last.list = list;
+        r.since = 100;
+        r.released = released;
+        return r;
+    };
+    const Key kPetA{6, 101, 0}, kPetB{6, 202, 0};
+
+    // 1. Missing mod on KILN_GATE_F_RESTORE + KEEP stays parked as owner_missing across 5 loads (past kDropAfterLoads=3
+    //    and past kMatchWindowMs), with missed=0, written back unchanged every save, no duplicate rows on pump, and
+    //    adopted when the mod returns.
+    {
+        FakeCore core;
+        add_pet(core);
+        FakeHost host;
+        host.keys["pet:101"] = {Match::Matched, kPetA};
+        host.keys["pet:202"] = {Match::Matched, kPetB};
+        host.persisted["6:101"] = "pet:101";
+        host.persisted["6:202"] = "pet:202";
+        host.mods["mod-a"] = OwnerState::Loaded;
+        host.mods["mod-b"] = OwnerState::Absent;  // missing (uninstalled or .disabled)
+        Engine e(core, host);
+        const std::string list_a = R"([{"item":"0x1","attempt":"a"}])";
+        const std::string list_b = R"([{"item":"0x2","attempt":"b"}])";
+        auto bundles = one("petState", {refund_rec("pet:101", "mod-a", list_a), refund_rec("pet:202", "mod-b", list_b)});
+
+        // Five consecutive starts without mod-b: mod-a works live; only mod-b stays parked, never a miss, never dropped
+        for (int load = 1; load <= 5; ++load) {
+            core.calls.clear();
+            LiveRecord live_a{11, "taming.heldRefunds", kPetA, "mod-a", 1, Kind::Once, kHoldNone, {}, {}, 0, kRemovalKeep,
+                              Value{}, Value{}, {}};
+            live_a.base.list = "[]";
+            live_a.last.list = list_a;
+            core.live["petState"] = {live_a};
+            e.load(bundles, 200 + load, 0);
+            check(core.count("adopt") == 1 && core.calls[0].owner == "mod-a" && core.count("remove") == 0 && e.carried() == 1,
+                  ("restore-missing load " + std::to_string(load) + ": loaded mod adopted, missing mod parked (not removed)").c_str());
+            check(e.missing_owners() == std::vector<std::string>{"mod-b"},
+                  ("restore-missing load " + std::to_string(load) + ": missing_owners names mod-b").c_str());
+            const size_t rows_before = e.rows().size();
+            e.pump(2 * kMin);
+            e.pump(11 * kMin);
+            e.pump(20 * kMin);
+            check(e.rows().size() == rows_before && e.carried() == 1,
+                  ("restore-missing load " + std::to_string(load) + ": pumps neither drop nor duplicate parked rows").c_str());
+            bundles = e.stage(300 + load, 21 * kMin);
+            const Bundle b = decode(bundles.at(0).second).bundle;
+            bool ok_a = false, ok_b = false;
+            for (const Record& r : b.records) {
+                ok_a |= r.owner == "mod-a" && r.key == "pet:101" && r.last.list == list_a && r.parked.empty();
+                ok_b |= r.owner == "mod-b" && r.key == "pet:202" && r.last.list == list_b && r.parked == "owner_missing" &&
+                        r.missed == 0 && r.since == 100;
+            }
+            check(b.records.size() == 2 && ok_a && ok_b,
+                  ("restore-missing load " + std::to_string(load) + ": both records saved; mod-b unchanged with missed 0").c_str());
+        }
+
+        // Format-1 round trip: owner_missing carries no extra format/members (33.28 decode reads it cleanly)
+        const DecodeResult rt = decode(bundles.at(0).second);
+        check(rt.status == DecodeResult::Status::Ok && rt.skipped == 0 && rt.bundle.format == 1 &&
+                  encode(rt.bundle) == bundles.at(0).second,
+              "restore-missing: format-1 bundle with owner_missing round-trips byte for byte");
+
+        // mod-b comes back on the next start: adopted once, parked cleared
+        core.calls.clear();
+        host.mods["mod-b"] = OwnerState::Loaded;
+        e.load(bundles, 400, 0);
+        check(core.count("adopt") == 2 && core.count("remove") == 0 && e.carried() == 0 && e.missing_owners().empty(),
+              "restore-missing: when mod-b returns on a later start, both mods adopt cleanly");
+    }
+
+    // 2. Two mods on the EXACT SAME key of a KILN_GATE_F_RESTORE field: mod-a's live write never clobbers mod-b's
+    //    parked record; and if mod-b loads mid-session (or writes before pump), it adopts / supersedes cleanly.
+    {
+        FakeCore core;
+        add_pet(core);
+        FakeHost host;
+        host.keys["pet:101"] = {Match::Matched, kPetA};
+        host.persisted["6:101"] = "pet:101";
+        host.mods["mod-a"] = OwnerState::Loaded;
+        host.mods["mod-b"] = OwnerState::Absent;
+        Engine e(core, host);
+        const std::string list_a = R"([{"item":"0xa"}])", list_b = R"([{"item":"0xb"}])", list_b2 = R"([{"item":"0xb2"}])";
+        e.load(one("petState", {refund_rec("pet:101", "mod-a", list_a), refund_rec("pet:101", "mod-b", list_b)}), 500, 0);
+        LiveRecord live_a{11, "taming.heldRefunds", kPetA, "mod-a", 1, Kind::Once, kHoldNone, {}, {}, 0, kRemovalKeep,
+                          Value{}, Value{}, {}};
+        live_a.base.list = "[]";
+        live_a.last.list = list_a;
+        core.live["petState"] = {live_a};
+        const auto staged = e.stage(501, kMin);
+        const Bundle b = decode(staged.at(0).second).bundle;
+        check(b.records.size() == 2 && b.records[0].owner == "mod-a" && b.records[1].owner == "mod-b" &&
+                  b.records[1].parked == "owner_missing" && b.records[1].last.list == list_b,
+              "restore-missing same key: mod-a's live record preserves mod-b's parked record beside it");
+
+        // mod-b loads mid-session: pump adopts it after re-matching its key
+        host.mods["mod-b"] = OwnerState::Loaded;
+        const size_t asked = host.asked.size();
+        e.pump(2 * kMin);
+        check(core.count("adopt") == 2 && e.carried() == 0 && host.asked.size() == asked + 1,
+              "restore-missing mid-session: mod-b loading later re-matches and adopts");
+
+        // A live write by mod-b while its old record is still carried supersedes the parked record cleanly
+        e.load(staged, 502, 0);
+        host.mods["mod-b"] = OwnerState::Absent;
+        e.load(staged, 503, 0);
+        LiveRecord live_b{11, "taming.heldRefunds", kPetA, "mod-b", 1, Kind::Once, kHoldNone, {}, {}, 0, kRemovalKeep,
+                          Value{}, Value{}, {}};
+        live_b.base.list = "[]";
+        live_b.last.list = list_b2;
+        core.live["petState"] = {live_a, live_b};
+        const auto after_new = e.stage(504, kMin);
+        const Bundle b2 = decode(after_new.at(0).second).bundle;
+        bool has_b2 = false, has_old_b = false;
+        for (const Record& r : b2.records) {
+            has_b2 |= r.owner == "mod-b" && r.last.list == list_b2 && r.parked.empty();
+            has_old_b |= r.owner == "mod-b" && r.last.list == list_b;
+        }
+        check(has_b2 && !has_old_b && e.carried() == 0,
+              "restore-missing: a new live write by mod-b is never refused and supersedes the parked record");
+    }
+
+    // 3. Controls: released=true is still removed, removal=revert is still removed, failed mod stays owner_failed,
+    //    and non-RESTORE KEEP is still kept/dropped.
+    {
+        FakeCore core;
+        add_pet(core);
+        FakeHost host;
+        host.keys["pet:101"] = {Match::Matched, kPetA};
+        host.keys["world"] = {Match::Matched, kWorld};
+        host.mods["rel-mod"] = OwnerState::Loaded;      // released=true still removed even if loaded
+        host.mods["rev-mod"] = OwnerState::Absent;      // removal=revert on RESTORE still removed
+        host.mods["fail-mod"] = OwnerState::Installed;  // installed but failed still owner_failed
+        host.mods["keep-mod"] = OwnerState::Absent;     // non-RESTORE KEEP still kept & dropped
+        Engine e(core, host);
+        auto p = one("petState", {refund_rec("pet:101", "rel-mod", R"([{"r":1}])", kRemovalKeep, true),
+                                  refund_rec("pet:101", "rev-mod", R"([{"r":2}])", kRemovalRevert, false),
+                                  refund_rec("pet:101", "fail-mod", R"([{"r":3}])", kRemovalKeep, false)});
+        auto w = one("worldState", {once_rec("world", 1, "timeOfDay", "keep-mod", F(100), F(600), kRemovalKeep)});
+        p.insert(p.end(), w.begin(), w.end());
+        e.load(p, 600, 0);
+        std::set<std::string> removed_owners;
+        for (const auto& c : core.calls)
+            if (c.what == "remove") removed_owners.insert(c.owner);
+        check(removed_owners == std::set<std::string>{"rel-mod", "rev-mod", "keep-mod"},
+              "restore-missing controls: released, revert-on-restore, and non-restore keep are all still removed");
+        const auto staged = e.stage(601, kMin);
+        const Record* f = find_rec(staged, "petState");
+        check(e.carried() == 1 && f && f->owner == "fail-mod" && f->parked == "owner_failed" && e.missing_owners().empty(),
+              "restore-missing controls: failed mod still parks as owner_failed (not owner_missing)");
+    }
+}
+
 void test_refusals() {
     FakeCore core;
     FakeHost host;
@@ -720,6 +892,7 @@ int main() {
     test_released_removed_not_adopted();
     test_fields_and_bundles();
     test_stage_live();
+    test_restore_missing_owner();
     test_refusals();
     std::printf("gate_save_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
