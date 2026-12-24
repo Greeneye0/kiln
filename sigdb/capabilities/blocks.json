@@ -422,10 +422,10 @@
           "literals": [
             "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:849 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:536-552"
+          "at": "native/services/routines/hooks.cpp:553-569"
         }
       ],
       "api": [
@@ -442,10 +442,10 @@
         "native/services/routines/routines.cpp:1145-1151",
         "native/services/routines/state.cpp:55-60",
         "native/services/routines/state.cpp:228-274",
-        "native/services/routines/state.cpp:277-384",
-        "native/services/routines/hooks.cpp:536-552",
-        "native/services/routines/hooks.cpp:733-774",
-        "native/services/routines/hooks.cpp:382-396",
+        "native/services/routines/state.cpp:286-393",
+        "native/services/routines/hooks.cpp:553-569",
+        "native/services/routines/hooks.cpp:758-799",
+        "native/services/routines/hooks.cpp:384-398",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:293-331",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:348-385",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:768-801",
@@ -453,8 +453,8 @@
         "managed/services/Kiln.World/WorldConcurrent.cs:337-361",
         "managed/services/Kiln.Blocks/Npc/RoutineJson.cs:109-144",
         "native/services/routines/routines.cpp:824-863",
-        "native/services/routines/state.cpp:683-719",
-        "native/services/routines/state.cpp:888-897",
+        "native/services/routines/state.cpp:685-721",
+        "native/services/routines/state.cpp:890-899",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:156-192",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:69-84",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:96-123",
@@ -522,10 +522,10 @@
           "literals": [
             "native/services/routines/engine.h:57 keen::active_npc::State numbers Start 1 .. FinishTask 17 (compiled in; only the count 18 is checked)",
             "native/services/routines/engine.h:59 Decision numbers WantsRoam 1, WantsSit 2, WantsInteract 3, WantsSleep 5, WantsIdle 7",
-            "native/services/routines/hooks.cpp:824 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
+            "native/services/routines/hooks.cpp:849 MarkWritten bookkeeping words at record +8, +16, +24, +32 (u16), +34 (u8)",
             "native/services/routines/routines.cpp:335 ActiveNpcState 456, DynamicActiveNpcState 136, NpcCommon 1688 bytes, NpcCommon.taskFailures 0x68e"
           ],
-          "at": "native/services/routines/hooks.cpp:536-552"
+          "at": "native/services/routines/hooks.cpp:553-569"
         }
       ],
       "api": [
@@ -545,10 +545,10 @@
         "native/services/routines/routines.cpp:1145-1151",
         "native/services/routines/state.cpp:55-60",
         "native/services/routines/state.cpp:228-274",
-        "native/services/routines/state.cpp:277-384",
-        "native/services/routines/hooks.cpp:536-552",
-        "native/services/routines/hooks.cpp:733-774",
-        "native/services/routines/hooks.cpp:382-396",
+        "native/services/routines/state.cpp:286-393",
+        "native/services/routines/hooks.cpp:553-569",
+        "native/services/routines/hooks.cpp:758-799",
+        "native/services/routines/hooks.cpp:384-398",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:293-331",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:348-385",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:768-801",
@@ -557,8 +557,8 @@
         "managed/services/Kiln.Blocks/Npc/RoutineJson.cs:109-144",
         "native/services/routines/routines.cpp:1070-1073",
         "native/services/routines/state.cpp:193-209",
-        "native/services/routines/state.cpp:849-880",
-        "native/services/routines/state.cpp:1005-1029",
+        "native/services/routines/state.cpp:851-882",
+        "native/services/routines/state.cpp:1007-1031",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:396-452",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:464-517",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:558-628",
@@ -569,8 +569,8 @@
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:410-416",
         "managed/services/Kiln.Blocks/Npc/Routines.cs:133-165",
         "native/services/routines/routines.cpp:824-863",
-        "native/services/routines/state.cpp:683-719",
-        "native/services/routines/state.cpp:888-897",
+        "native/services/routines/state.cpp:685-721",
+        "native/services/routines/state.cpp:890-899",
         "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:156-192",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:69-84",
         "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:96-123",
