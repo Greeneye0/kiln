@@ -173,9 +173,27 @@ namespace {
 enum class Rule { Flag, Cost, Refund, Dig };
 struct RuleField {
     uint32_t index = 0;
+    uint32_t store_field = 0;  // KILN_RULES_FIELD_* (0..22)
     Rule kind = Rule::Flag;
     uint32_t bit = 0;
+    const char* name = "";
 };
+
+// Per-character Gate rules layer kept for the session so Gate ONCE writes and active holds re-project cleanly across
+// relogs (new entity ids or reused entity ids) and clear back to `below` on revert without resurrecting stale values.
+struct CharRules {
+    KilnRulesGateLayer layer{sizeof(KilnRulesGateLayer), 0, 0, 0, 0, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, 0};
+    uint32_t saved_below_mask = 0;  // bit i (0..22): saved_below[i] holds the below value remembered for revert matching
+    uint32_t once_mask = 0;         // bit i (0..22): a Gate ONCE write owns saved_below[i]
+    double saved_below[KILN_RULES_FIELD_COUNT] = {};
+    bool empty() const { return layer.present_mask == 0 && saved_below_mask == 0; }
+};
+struct BoundRule {
+    KilnEntity entity = 0;
+    uint64_t place = 0;   // session_stamp (else entity): distinguishes same-entity-id relogs
+    uint32_t handle = 0;  // connection handle tagged onto ent.gate.owner_handle
+};
+using CharPair = std::pair<uint64_t, uint64_t>;
 
 // ---- list changes (gate_ledger.h: what each entry held before any mod, and every change since) ----
 // A mod's list changes of one character's nodes or knowledge. By mod, not by owner, as the Gate's own list row is: a reload
@@ -281,6 +299,7 @@ struct State {
     KilnGateKindDesc desc{};
     uint32_t kind = 0, first = 0;
     std::unique_ptr<act::Table> table;
+    std::vector<KilnGateFieldDesc> fields;
     uint32_t level = 0, experience = 0, needed = 0, points = 0, points_total = 0, nodes = 0, knowledge = 0;
     std::vector<RuleField> rules;
     uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
@@ -295,6 +314,11 @@ struct State {
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, uint64_t>> sent;  // (entity, field) -> (value, step)
     // (entity, field) -> (asked, kept): the last request of a value the game kept another value of (the level cap)
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, int64_t>> kept;
+    // tick thread: character-keyed Gate rules layers projected onto whichever entity plays the character now
+    std::map<CharPair, CharRules> char_rules;
+    std::map<CharPair, BoundRule> rules_bound;
+    std::map<KilnEntity, CharPair> rules_entity_char;
+    uint64_t last_rules_ext_rev = UINT64_MAX;
 };
 std::unique_ptr<State> S;
 
@@ -352,6 +376,139 @@ KilnEntity entity_of(const KilnGateKey* key) {
 }
 const char* away() { return "gate:no_key: the character is not in game now (playerState is a value of a character that plays)"; }
 
+bool use_rules_store() {
+    return S && S->be.rules_effective && S->be.rules_below_gate && S->be.rules_set_gate_field && S->be.rules_set_gate_layer;
+}
+uint32_t handle_of(KilnEntity e) { return S && S->be.handle_of ? S->be.handle_of(S->be.user, e) : 0; }
+uint64_t place_of(KilnEntity e);
+KilnContentValue rule_value_cv(const RuleField& r, const KilnRulesPlayer& p) {
+    switch (r.kind) {
+        case Rule::Flag: return vbool((p.flags & r.bit) != 0);
+        case Rule::Cost: return vflt(p.build_cost);
+        case Rule::Refund: return vflt(p.build_refund);
+        case Rule::Dig: return vflt(p.dig_damage);
+    }
+    return KilnContentValue{};
+}
+double rule_value_d(const RuleField& r, const KilnRulesPlayer& p) {
+    switch (r.kind) {
+        case Rule::Flag: return (p.flags & r.bit) != 0 ? 1.0 : 0.0;
+        case Rule::Cost: return static_cast<double>(p.build_cost);
+        case Rule::Refund: return static_cast<double>(p.build_refund);
+        case Rule::Dig: return static_cast<double>(p.dig_damage);
+    }
+    return 0.0;
+}
+bool rule_same(const RuleField& r, double a, double b) {
+    return r.kind == Rule::Flag ? (a != 0.0) == (b != 0.0) : static_cast<float>(a) == static_cast<float>(b);
+}
+void sync_char_layer_from_store(CharPair cp, KilnEntity e) {
+    if (!S->be.rules_get_gate_layer) return;
+    auto crit = S->char_rules.find(cp);
+    if (crit == S->char_rules.end()) return;
+    KilnRulesGateLayer cur{};
+    cur.size = sizeof cur;
+    if (S->be.rules_get_gate_layer(S->be.user, e, &cur) != KILN_OK) return;
+    CharRules& cr = crit->second;
+    cr.layer = cur;
+    cr.once_mask &= cur.present_mask;
+    cr.saved_below_mask &= cur.present_mask;
+    if (cr.layer.present_mask == 0) {
+        if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+            S->rules_entity_char.erase(bit->second.entity);
+            S->rules_bound.erase(bit);
+        }
+    }
+    if (cr.empty()) S->char_rules.erase(crit);
+}
+void detach_rules_entity(KilnEntity e) {
+    auto eit = S->rules_entity_char.find(e);
+    if (eit == S->rules_entity_char.end()) return;
+    const CharPair cp = eit->second;
+    S->rules_entity_char.erase(eit);
+    if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end() && bit->second.entity == e) S->rules_bound.erase(bit);
+    S->be.rules_set_gate_layer(S->be.user, e, nullptr);
+}
+void ensure_char_rules_bound(const KilnGateKey& key, KilnEntity e) {
+    if (!use_rules_store() || !e) return;
+    const CharPair cp{key.a, key.b};
+    const uint64_t pl = place_of(e);
+    const uint32_t h = handle_of(e);
+    if (auto eit = S->rules_entity_char.find(e); eit != S->rules_entity_char.end() && eit->second != cp) detach_rules_entity(e);
+    if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+        if (bit->second.entity == e && bit->second.place == pl && bit->second.handle == h) {
+            sync_char_layer_from_store(cp, e);
+            return;
+        }
+        const KilnEntity old_e = bit->second.entity;
+        S->rules_bound.erase(bit);
+        if (auto oit = S->rules_entity_char.find(old_e); oit != S->rules_entity_char.end() && oit->second == cp) {
+            S->rules_entity_char.erase(oit);
+            if (old_e != e) S->be.rules_set_gate_layer(S->be.user, old_e, nullptr);
+        }
+    }
+    auto crit = S->char_rules.find(cp);
+    if (crit != S->char_rules.end() && crit->second.layer.present_mask != 0) {
+        crit->second.layer.owner_handle = h;
+        S->rules_bound[cp] = BoundRule{e, pl, h};
+        S->rules_entity_char[e] = cp;
+        S->be.rules_set_gate_layer(S->be.user, e, &crit->second.layer);
+        sync_char_layer_from_store(cp, e);
+    }
+}
+void sync_char_rules() {
+    if (!use_rules_store() || (S->rules_bound.empty() && S->char_rules.empty())) return;
+    const bool have_rev = S->be.rules_external_rev != nullptr;
+    const uint64_t rev = have_rev ? S->be.rules_external_rev(S->be.user) : 0;
+    const bool need_layer_sync = !have_rev || rev != S->last_rules_ext_rev;
+    std::vector<KilnEntity> to_detach;
+    std::vector<std::pair<CharPair, KilnEntity>> to_sync;
+    std::vector<std::pair<KilnGateKey, KilnEntity>> to_bind;
+    if (S->be.live_chars) {
+        constexpr size_t kCap = 64;
+        LiveChar live_buf[kCap];
+        const size_t live_n = S->be.live_chars(S->be.user, live_buf, kCap);
+        auto find_live = [&](CharPair cp) -> const LiveChar* {
+            for (size_t i = 0; i < live_n; ++i)
+                if (live_buf[i].a == cp.first && live_buf[i].b == cp.second) return &live_buf[i];
+            return nullptr;
+        };
+        for (const auto& [cp, br] : S->rules_bound) {
+            const LiveChar* lc = find_live(cp);
+            if (!lc || lc->entity != br.entity || lc->place != br.place || lc->handle != br.handle)
+                to_detach.push_back(br.entity);
+            else if (need_layer_sync) to_sync.emplace_back(cp, lc->entity);
+        }
+        for (KilnEntity e : to_detach) detach_rules_entity(e);
+        for (const auto& [cp, e] : to_sync) sync_char_layer_from_store(cp, e);
+        for (size_t i = 0; i < live_n; ++i) {
+            const CharPair cp{live_buf[i].a, live_buf[i].b};
+            if (S->rules_bound.count(cp)) continue;
+            const auto crit = S->char_rules.find(cp);
+            if (crit != S->char_rules.end() && crit->second.layer.present_mask != 0)
+                to_bind.emplace_back(key_of_words(cp.first, cp.second), live_buf[i].entity);
+        }
+    } else {
+        for (const auto& [cp, br] : S->rules_bound) {
+            const KilnGateKey k = key_of_words(cp.first, cp.second);
+            const KilnEntity live = entity_of(&k);
+            if (live != br.entity || (live != 0 && (place_of(live) != br.place || handle_of(live) != br.handle)))
+                to_detach.push_back(br.entity);
+            else if (live != 0 && need_layer_sync) to_sync.emplace_back(cp, live);
+        }
+        for (KilnEntity e : to_detach) detach_rules_entity(e);
+        for (const auto& [cp, e] : to_sync) sync_char_layer_from_store(cp, e);
+        for (const auto& [cp, cr] : S->char_rules) {
+            if (cr.layer.present_mask == 0 || S->rules_bound.count(cp)) continue;
+            const KilnGateKey k = key_of_words(cp.first, cp.second);
+            if (const KilnEntity live = entity_of(&k)) to_bind.emplace_back(k, live);
+        }
+    }
+    for (const auto& [k, live] : to_bind) ensure_char_rules_bound(k, live);
+    // Keep the revision read before syncing so a concurrent mod-thread set_by / revoke_owner bump is never swallowed.
+    if (have_rev) S->last_rules_ext_rev = rev;
+}
+
 // ---- reads ----
 KilnResult prog(KilnEntity e, KilnProgression* p) {
     *p = KilnProgression{};
@@ -408,13 +565,14 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
     if (const RuleField* r = rule_of(f)) {
         KilnRulesPlayer p{};
         p.size = sizeof p;
-        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
-        switch (r->kind) {
-            case Rule::Flag: *out = vbool((p.flags & r->bit) != 0); break;
-            case Rule::Cost: *out = vflt(p.build_cost); break;
-            case Rule::Refund: *out = vflt(p.build_refund); break;
-            case Rule::Dig: *out = vflt(p.dig_damage); break;
+        if (use_rules_store()) {
+            ensure_char_rules_bound(*key, e);
+            if (S->be.rules_effective(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+            *out = rule_value_cv(*r, p);
+            return KILN_OK;
         }
+        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        *out = rule_value_cv(*r, p);
         return KILN_OK;
     }
     if (const uint32_t attr = attr_of(f)) {
@@ -964,6 +1122,134 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
     if (!e) return refuse(out, away()), KILN_OK;
     if (w->field == S->nodes || w->field == S->knowledge) return list_write(key, w, e, out), KILN_OK;
     if (const RuleField* r = rule_of(w->field)) {
+        if (use_rules_store()) {
+            ensure_char_rules_bound(*key, e);
+            KilnRulesPlayer below_p{};
+            below_p.size = sizeof below_p;
+            if (S->be.rules_below_gate(S->be.user, e, &below_p) != KILN_OK)
+                return refuse(out, "gate:unmapped: kiln.rules is not here"), KILN_OK;
+            if (r->kind != Rule::Flag && (!std::isfinite(w->value.f) || w->value.f < 0.0 || !std::isfinite(static_cast<float>(w->value.f))))
+                return refuse(out, "gate:range: the rule value must be a finite non-negative float"), KILN_OK;
+            const double below = rule_value_d(*r, below_p);
+            const double asked = r->kind == Rule::Flag ? (w->value.i ? 1.0 : 0.0) : static_cast<double>(static_cast<float>(w->value.f));
+            const CharPair cp{key->a, key->b};
+            const uint32_t sf = r->store_field;
+            const uint32_t fbit = 1u << sf;
+            const auto crit = S->char_rules.find(cp);
+            const bool has_layer = crit != S->char_rules.end() && (crit->second.layer.present_mask & fbit) != 0;
+            const bool has_saved = crit != S->char_rules.end() && (crit->second.saved_below_mask & fbit) != 0;
+            const bool has_once = crit != S->char_rules.end() && (crit->second.once_mask & fbit) != 0;
+
+            auto clear_gate_field = [&](double* out_after) -> bool {
+                if (has_layer || has_saved) {
+                    uint32_t status = KILN_RULES_GATE_OK;
+                    const KilnResult rc = S->be.rules_set_gate_field(S->be.user, e, sf, 0u, 0u, 0.0, 0.0, 0u, out_after, &status);
+                    if (rc != KILN_OK) return false;
+                    CharRules& cr = crit->second;
+                    cr.layer.present_mask &= ~fbit;
+                    cr.layer.hold_mask &= ~fbit;
+                    cr.saved_below_mask &= ~fbit;
+                    cr.once_mask &= ~fbit;
+                    if (cr.layer.present_mask == 0) {
+                        cr.layer.owner_handle = 0;
+                        if (auto bit = S->rules_bound.find(cp); bit != S->rules_bound.end()) {
+                            S->rules_entity_char.erase(bit->second.entity);
+                            S->rules_bound.erase(bit);
+                        }
+                    }
+                    if (cr.empty()) S->char_rules.erase(crit);
+                }
+                return true;
+            };
+
+            auto default_value = [&]() -> double { return r->kind == Rule::Flag ? 0.0 : 1.0; };
+            if (w->bind == KILN_GATE_BIND_REVERT) {
+                if ((w->flags & KILN_GATE_BIND_F_CLEAR_LAYER) || !has_once) {
+                    if (!has_layer && !has_saved && !(w->flags & KILN_GATE_BIND_F_CLEAR_LAYER)) {
+                        if (rule_same(*r, asked, below)) {
+                            out->after = r->kind == Rule::Flag ? vbool(below != 0.0) : vflt(below);
+                            out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                            return KILN_OK;
+                        }
+                        return refuse(out, "gate:drifted: another layer holds this rule"), KILN_OK;
+                    }
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                    return KILN_OK;
+                }
+                if (rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
+                    double after = below;
+                    if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                    out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                    out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                    return KILN_OK;
+                }
+                // Reverting to a surviving active Gate ONCE row (has_once == true, no CLEAR_LAYER): fall through and
+                // write `asked` with once_mask set so a matching Rules.Apply value beneath cannot wipe the ONCE row.
+            }
+            const bool is_pin_hold = w->bind == KILN_GATE_BIND_HOLD && w->hold_kind == KILN_GATE_PIN;
+            if (w->bind == KILN_GATE_BIND_ONCE && rule_same(*r, asked, below) && rule_same(*r, asked, default_value())) {
+                double after = below;
+                if (!clear_gate_field(&after)) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                out->flags |= KILN_GATE_RESULT_INTERNAL_CLEARED;
+                return KILN_OK;
+            }
+            if (w->bind == KILN_GATE_BIND_HOLD && !is_pin_hold && !has_once && rule_same(*r, asked, below)) {
+                double after = below;
+                if ((has_layer || has_saved) && !clear_gate_field(&after))
+                    return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+                out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+                return KILN_OK;
+            }
+            // Keep hold_mask off for constant (PIN) holds and whenever a Gate ONCE write owns this field, so
+            // Rules.Apply or Creative matching the value beneath never drops the Gate layer or clears OtherOwners.
+            const bool from_hold = w->bind == KILN_GATE_BIND_HOLD && !has_once && !is_pin_hold;
+            const double store_sb = from_hold ? below : (has_saved ? crit->second.saved_below[sf] : below);
+            const uint32_t owner_h = handle_of(e);
+            double after = asked;
+            uint32_t status = KILN_RULES_GATE_OK;
+            const KilnResult rc =
+                S->be.rules_set_gate_field(S->be.user, e, sf, 1u, from_hold ? 1u : 0u, asked, store_sb, owner_h, &after, &status);
+            if (rc != KILN_OK) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
+            if (status == KILN_RULES_GATE_POLICY_DENIED)
+                return refuse(out, std::string("gate:refused: rules.json denies ") + r->name), KILN_OK;
+            if (status == KILN_RULES_GATE_HOOK_UNAVAILABLE)
+                return refuse(out, std::string("gate:unmapped: this build has no native hook for ") + r->name), KILN_OK;
+            CharRules& cr = S->char_rules[cp];
+            cr.layer.present_mask |= fbit;
+            cr.layer.owner_handle = owner_h;
+            if (from_hold) {
+                cr.layer.hold_mask |= fbit;
+            } else {
+                cr.layer.hold_mask &= ~fbit;
+                if (w->bind != KILN_GATE_BIND_HOLD) cr.once_mask |= fbit;
+            }
+            if (sf < KILN_RULES_FIELD_BOOL_COUNT) {
+                if (after != 0.0) cr.layer.bool_values |= fbit;
+                else cr.layer.bool_values &= ~fbit;
+                if (store_sb != 0.0) cr.layer.saved_bool_below |= fbit;
+                else cr.layer.saved_bool_below &= ~fbit;
+            } else {
+                const uint32_t fi = sf - KILN_RULES_FIELD_BOOL_COUNT;
+                cr.layer.floats[fi] = static_cast<float>(after);
+                cr.layer.saved_float_below[fi] = static_cast<float>(store_sb);
+            }
+            if (!has_saved || (from_hold && !(cr.once_mask & fbit))) {
+                cr.saved_below_mask |= fbit;
+                cr.saved_below[sf] = below;
+            }
+            S->rules_bound[cp] = BoundRule{e, place_of(e), owner_h};
+            S->rules_entity_char[e] = cp;
+            out->after = r->kind == Rule::Flag ? vbool(after != 0.0) : vflt(after);
+            if (status == KILN_RULES_GATE_POLICY_CLAMPED) {
+                out->outcome = KILN_GATE_CLAMPED;
+                std::snprintf(out->reason, sizeof out->reason, "gate:range: rules.json holds %s to %g", r->name, after);
+            }
+            return KILN_OK;
+        }
         KilnRulesPlayer p{};
         p.size = sizeof p;
         if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK)
@@ -1143,28 +1429,48 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     S->level = index_of("level"), S->experience = index_of("experience"), S->needed = index_of("experienceNeeded");
     S->points = index_of("skillPoints"), S->points_total = index_of("skillPointsTotal"), S->nodes = index_of("nodes");
     S->knowledge = index_of("knowledge");
-    const std::pair<const char*, uint32_t> flags[] = {
-        {"rules.flyAnywhere", KILN_RULES_FLY_ANYWHERE}, {"rules.buildOutsideBases", KILN_RULES_BUILD_OUTSIDE_BASES},
-        {"rules.ignoreNoBuildZones", KILN_RULES_IGNORE_NO_BUILD_ZONES}, {"rules.ignoreEnemies", KILN_RULES_IGNORE_ENEMIES},
-        {"rules.ignoreShroud", KILN_RULES_IGNORE_SHROUD}, {"rules.ignoreBasePermissions", KILN_RULES_IGNORE_BASE_PERMISSIONS},
-        {"rules.shroudFreeze", KILN_RULES_SHROUD_FREEZE}, {"rules.glideUnlimited", KILN_RULES_GLIDE_UNLIMITED},
-        {"rules.glideBoost", KILN_RULES_GLIDE_BOOST}, {"rules.glideSteer", KILN_RULES_GLIDE_STEER},
-        {"rules.freeCrafting", KILN_RULES_FREE_CRAFTING}, {"rules.keepConsumables", KILN_RULES_KEEP_CONSUMABLES},
-        {"rules.flight", KILN_RULES_CHARACTER_FLIGHT}, {"rules.noclip", KILN_RULES_NOCLIP},
-        // since 0.2.0-dev.32.2 (EMBER #12): more build-cursor refusals waived
-        {"rules.ignoreTooFar", KILN_RULES_IGNORE_TOO_FAR}, {"rules.ignoreOccupied", KILN_RULES_IGNORE_OCCUPIED},
-        {"rules.ignoreSurfaceAngle", KILN_RULES_IGNORE_SURFACE_ANGLE},
-        {"rules.ignoreTerrainMaterial", KILN_RULES_IGNORE_TERRAIN_MATERIAL}, {"rules.ignoreWater", KILN_RULES_IGNORE_WATER},
-        {"rules.noGlider", KILN_RULES_NO_GLIDER}};  // since 0.2.0-dev.32.12
-    for (const auto& [n, bit] : flags)
-        if (const uint32_t i = index_of(n); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Flag, bit});
-    if (const uint32_t i = index_of("rules.buildCost"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Cost, 0});
-    if (const uint32_t i = index_of("rules.buildRefund"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Refund, 0});
-    if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX) S->rules.push_back(RuleField{i, Rule::Dig, 0});
+    struct FlagSpec {
+        const char* name;
+        uint32_t store_field;
+        uint32_t bit;
+    };
+    const FlagSpec flags[] = {
+        {"rules.flyAnywhere", KILN_RULES_FIELD_FLY_ANYWHERE, KILN_RULES_FLY_ANYWHERE},
+        {"rules.buildOutsideBases", KILN_RULES_FIELD_BUILD_OUTSIDE_BASES, KILN_RULES_BUILD_OUTSIDE_BASES},
+        {"rules.ignoreNoBuildZones", KILN_RULES_FIELD_IGNORE_NO_BUILD_ZONES, KILN_RULES_IGNORE_NO_BUILD_ZONES},
+        {"rules.ignoreEnemies", KILN_RULES_FIELD_IGNORE_ENEMIES, KILN_RULES_IGNORE_ENEMIES},
+        {"rules.ignoreShroud", KILN_RULES_FIELD_IGNORE_SHROUD, KILN_RULES_IGNORE_SHROUD},
+        {"rules.ignoreBasePermissions", KILN_RULES_FIELD_IGNORE_BASE_PERMISSIONS, KILN_RULES_IGNORE_BASE_PERMISSIONS},
+        {"rules.ignoreTooFar", KILN_RULES_FIELD_IGNORE_TOO_FAR, KILN_RULES_IGNORE_TOO_FAR},
+        {"rules.ignoreOccupied", KILN_RULES_FIELD_IGNORE_OCCUPIED, KILN_RULES_IGNORE_OCCUPIED},
+        {"rules.ignoreSurfaceAngle", KILN_RULES_FIELD_IGNORE_SURFACE_ANGLE, KILN_RULES_IGNORE_SURFACE_ANGLE},
+        {"rules.ignoreTerrainMaterial", KILN_RULES_FIELD_IGNORE_TERRAIN_MATERIAL, KILN_RULES_IGNORE_TERRAIN_MATERIAL},
+        {"rules.ignoreWater", KILN_RULES_FIELD_IGNORE_WATER, KILN_RULES_IGNORE_WATER},
+        {"rules.shroudFreeze", KILN_RULES_FIELD_SHROUD_FREEZE, KILN_RULES_SHROUD_FREEZE},
+        {"rules.glideUnlimited", KILN_RULES_FIELD_GLIDE_UNLIMITED, KILN_RULES_GLIDE_UNLIMITED},
+        {"rules.glideBoost", KILN_RULES_FIELD_GLIDE_BOOST, KILN_RULES_GLIDE_BOOST},
+        {"rules.glideSteer", KILN_RULES_FIELD_GLIDE_STEER, KILN_RULES_GLIDE_STEER},
+        {"rules.noGlider", KILN_RULES_FIELD_NO_GLIDER, KILN_RULES_NO_GLIDER},
+        {"rules.freeCrafting", KILN_RULES_FIELD_FREE_CRAFTING, KILN_RULES_FREE_CRAFTING},
+        {"rules.keepConsumables", KILN_RULES_FIELD_KEEP_CONSUMABLES, KILN_RULES_KEEP_CONSUMABLES},
+        {"rules.flight", KILN_RULES_FIELD_FLIGHT, KILN_RULES_CHARACTER_FLIGHT},
+        {"rules.noclip", KILN_RULES_FIELD_NOCLIP, KILN_RULES_NOCLIP},
+    };
+    for (const auto& f : flags)
+        if (const uint32_t i = index_of(f.name); i != UINT32_MAX)
+            S->rules.push_back(RuleField{i, f.store_field, Rule::Flag, f.bit, f.name});
+    if (const uint32_t i = index_of("rules.buildCost"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_BUILD_COST, Rule::Cost, 0, "rules.buildCost"});
+    if (const uint32_t i = index_of("rules.buildRefund"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_BUILD_REFUND, Rule::Refund, 0, "rules.buildRefund"});
+    if (const uint32_t i = index_of("rules.digDamage"); i != UINT32_MAX)
+        S->rules.push_back(RuleField{i, KILN_RULES_FIELD_DIG_DAMAGE, Rule::Dig, 0, "rules.digDamage"});
+    S->fields.assign(schema::kCharacterStateFields, schema::kCharacterStateFields + schema::kCharacterStateFieldCount);
+    for (const auto& r : S->rules) S->fields[r.index].flags |= KILN_GATE_FIELD_SAVE_HOLDS_ONLY | KILN_GATE_FIELD_LIVE_REVERT;
     KilnGateKindDesc& d = S->desc;
     d.size = sizeof d, d.space = KILN_GATE_SPACE_INST;
     d.registry = KilnStr{schema::kCharacterStateRegistry, sizeof(schema::kCharacterStateRegistry) - 1};
-    d.fields = schema::kCharacterStateFields, d.field_count = schema::kCharacterStateFieldCount;
+    d.fields = S->fields.data(), d.field_count = static_cast<uint32_t>(S->fields.size());
     d.key_kind = schema::kCharacterStateKey, d.world_kind = KILN_WORLD_SERVER, d.side = schema::kCharacterStateSide;
     d.hold_point = KILN_GATE_POINT_PRE, d.user = S.get();
     d.resolve_key = &k_resolve, d.format_key = &k_format, d.key_alive = &k_alive, d.read = &k_read, d.read_json = &k_read_json;
@@ -1202,6 +1508,11 @@ bool started() { return S != nullptr; }
 uint32_t field(std::string_view name) {
     const uint32_t i = S ? index_of(name) : UINT32_MAX;
     return i == UINT32_MAX ? 0 : S->first + i;
+}
+uint32_t rules_once_mask(uint64_t a, uint64_t b) {
+    if (!S) return 0;
+    auto it = S->char_rules.find(CharPair{a, b});
+    return it == S->char_rules.end() ? 0 : it->second.once_mask;
 }
 
 namespace {
@@ -1314,8 +1625,14 @@ void step_jobs(Book& b) {
 }
 }  // namespace
 
+void sync_rules() {
+    if (!S) return;
+    sync_char_rules();
+}
+
 void pump() {
     if (!S) return;
+    sync_char_rules();
     take_answers(false);
     if (!S->books.empty()) {
         std::vector<std::shared_ptr<Book>> books;
@@ -1346,6 +1663,10 @@ void session_end() {
                          "gate:stale_key: the server world's session ended before the list was put back");
     }
     tell(false);
+    S->char_rules.clear();
+    S->rules_bound.clear();
+    S->rules_entity_char.clear();
+    S->last_rules_ext_rev = UINT64_MAX;
     std::lock_guard l(S->mu);
     S->sent.clear();
     S->kept.clear();

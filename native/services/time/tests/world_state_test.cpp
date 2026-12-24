@@ -600,6 +600,33 @@ void test_spawn_level_range() {
           std::string("a level over 1000 is refused by the argument check, 1000 runs: ") + r.reason);
 }
 
+void test_restore_settings_after_attach() {
+    Fixture f;
+    Settings s;
+    kiln::gate::Record rec{};
+    rec.world_kind = KILN_WORLD_SERVER;
+    rec.field = f.handle("settings.enemyDamageFactor");
+    rec.registry = "worldState";
+    rec.field_name = "settings.enemyDamageFactor";
+    rec.mod = "hard-mode";
+    rec.hold = true;
+    rec.hold_kind = KILN_GATE_PIN;
+    rec.lo = rec.hi = vf(2.5);
+    rec.base = vf(1.0);
+    rec.last = vf(2.5);
+    rec.key = kWorldKey;
+    std::string why;
+    check(f.g->restore(rec, &why) == KILN_ERR_UNAVAILABLE && has(why, "gate:no_binder"),
+          "settings restore before kiln.settings attaches is refused as gate:no_binder (" + why + ")");
+    KilnWorldStatePart st = settings_part(&s);
+    KilnHandle h = 0;
+    check(f.hub->attach(f.settings_svc, &st, &h) == KILN_OK, "kiln.settings attaches in on_ready");
+    why.clear();
+    check(f.g->restore(rec, &why) == KILN_OK, "settings restore succeeds once kiln.settings attached (" + why + ")");
+    f.turn();
+    check(s.v["settings.enemyDamageFactor"] == 2.5, "restored 33.x worldState.settings pin applies at first turn");
+}
+
 }  // namespace
 
 int main() {
@@ -616,5 +643,6 @@ int main() {
     test_action_nulls();
     test_ownerless_calls();
     test_spawn_level_range();
+    test_restore_settings_after_attach();
     return finish("world_state_test");
 }

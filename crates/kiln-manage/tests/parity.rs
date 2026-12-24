@@ -114,6 +114,17 @@ fn semver_api_requirement() {
         let got = ApiRequirement::try_parse(api).unwrap_or_else(|e| panic!("{api}: {e}")).admits(&v(current), last_zero.as_ref());
         assert_eq!(got, c["admits"].as_bool().unwrap(), "{api} on {current} (last 0.x {last_zero:?})");
     }
+    let advice_cases = doc["advice"].as_array().unwrap();
+    assert!(advice_cases.len() >= 25);
+    for c in advice_cases {
+        let (api, current) = (c["api"].as_str().unwrap(), c["current"].as_str().unwrap());
+        let last_zero = c["lastZero"].as_str().map(v);
+        let own = c["own"].as_str().map(v);
+        let got = ApiRequirement::try_parse(api)
+            .unwrap_or_else(|e| panic!("{api}: {e}"))
+            .advice_with_own(&v(current), last_zero.as_ref(), own.as_ref());
+        assert_eq!(got, c["advice"].as_str().unwrap(), "advice {api} on {current} (last 0.x {last_zero:?}, own {own:?})");
+    }
 }
 
 #[test]

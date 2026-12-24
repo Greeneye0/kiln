@@ -1,6 +1,6 @@
 {
   "description": "Kiln 1.0 compatibility. cases: whether apiVersion admits the mod API current with the cutoff lastZero (null: none), as Kiln decides it (C# ApiRequirement.Admits of Manifest.Parse; Rust ApiRequirement::try_parse(..).admits). cutoffs: the cutoff from the recorded final 0.x API and the API stamp (ApiRequirement.Cutoff / zero_api_cutoff): the stamp while it is 0.x, then the recorded value for good. finalZeroApi: the recorded final 0.x mod API, null until the change that bumps the mod API to 1.0.0 records it there, in ApiRequirement.FinalZeroApi and in semver.rs FINAL_ZERO_API.",
-  "finalZeroApi": "0.2.75",
+  "finalZeroApi": "0.2.76",
   "cutoffs": [
     {
       "finalZero": null,
@@ -316,6 +316,232 @@
       "current": "2.0.0",
       "lastZero": null,
       "admits": true
+    }
+  ],
+  "advice": [
+    {
+      "api": "~0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "~0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "^0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "^0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "=0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ""
+    },
+    {
+      "api": "=0.2.75",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "=0.2.75",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": ">=0.2.73 <1",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": ">=0.2.73 <1",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "[0.2.73,1.0)",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "[0.2.73,1.0]",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.73 - 0.2.75",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.73 - 0.2.75",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "0.2.x",
+      "current": "0.1.0",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.x",
+      "current": "0.1.0",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.73-rc.1",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.1.0-beta.1",
+      "advice": ""
+    },
+    {
+      "api": "0.2.73",
+      "current": "0.2.72",
+      "lastZero": null,
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "0.2.73",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": null,
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "0.2.76",
+      "current": "0.2.75",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "0.2.76",
+      "current": "0.2.75",
+      "lastZero": "0.2.75",
+      "own": "0.2.75",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": ">=0.2.76",
+      "current": "0.2.75",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "~0.2.73 || ^1.0",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "~0.2.73 || ^2.0",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "~0.1 || ^1.0",
+      "current": "0.2.72",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
+    },
+    {
+      "api": "~0.2.73",
+      "current": "1.0.0",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Look for a newer version of this mod; its author fixes this with \"apiVersion\": \"0.2\" in kiln.mod.json"
+    },
+    {
+      "api": "^0.2",
+      "current": "1.1.0-beta.1",
+      "lastZero": "0.2.75",
+      "own": "1.1.0-beta.1",
+      "advice": ""
+    },
+    {
+      "api": "^0.2",
+      "current": "2.0.0",
+      "lastZero": "0.2.75",
+      "own": "2.0.0",
+      "advice": ""
+    },
+    {
+      "api": "=1.0.1",
+      "current": "1.0.0",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ". Update Kiln"
+    },
+    {
+      "api": "=1.0.1",
+      "current": "1.0.0",
+      "lastZero": "0.2.75",
+      "own": "1.2.0",
+      "advice": ""
+    },
+    {
+      "api": "0.2.73",
+      "current": "1.0.0",
+      "lastZero": "0.2.75",
+      "own": "1.0.0",
+      "advice": ""
     }
   ]
 }

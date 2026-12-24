@@ -113,7 +113,8 @@ internal static class CommandMethods
             }
             if (rootNode is not null) root.Requires(rootLevel, rootNode);
             if (description is not null) root.Describe(description);
-            var registration = Commands.RegisterTyped(root, rootLevel, description, caller, "Commands.RegisterAll");
+            var place = list.Count == 1 ? Commands.FormatMethod(list[0].Info) : Commands.FormatType(type);
+            var registration = Commands.RegisterTyped(root, rootLevel, description, caller, "Commands.RegisterAll", place);
             if (retired) continue;
             if (list.Any(m => m.Attr.Sensitive)) registration.Sensitive();
             result.Add(registration);

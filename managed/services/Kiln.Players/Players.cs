@@ -261,8 +261,12 @@ public static unsafe partial class Players
     }
 
     // a KilnUnavailableException is a NotSupportedException: a catch written before dev.27 still catches it
-    private static Table* Require(string api) =>
-        T != null ? T : throw PlayersCaps.Off(PlayersCaps.Service, $"Players.{api}: kiln.players is unavailable on this server");
+    private static Table* Require(string api)
+    {
+        if (T != null) return T;
+        LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        return T != null ? T : throw PlayersCaps.Off(PlayersCaps.Service, $"Players.{api}: kiln.players is unavailable on this server");
+    }
 
     /// <summary>The table is here (the rows; no lookup after the first).</summary>
     internal static bool TableHere => T != null;

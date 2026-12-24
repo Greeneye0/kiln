@@ -1764,7 +1764,13 @@ preview = null;
   `ui.character_preview` row say whether it works here. `set_rotation(handle, radians)` and `create_entity(owner, subject, w, h, out)`
   are size-guarded v2 tail slots (check `header.size` through each slot before calling it).
 
-### Not yet seen in a real game (0.2.0-dev.32.2)
+### Not yet seen in a real game (0.2.0-dev.33.31)
+**Before 0.2.0-dev.33.31 the preview never drew in a game** and stayed `Waiting`: Kiln's copy of the game's preview had a
+3D scene without a size, and Kiln waited for loading work the game never waits for. The fix comes from the game's code;
+nobody has seen its picture in a running game yet. If one stays `Waiting`, send the `kiln.preview: waiting gate=...` line
+of `kiln.log`: `scene=` is its 3D scene's size, `scene_resource=` the scene it loaded, `recorder=` what the game's
+recorder did (`not_reached`, `nothing_drawn`; `drawn` while the game still loads something; `ready` with nothing left). `format=` is the picture's pixel format.
+
 The static checks cover 26430625 for local previews and 27054636, 27063612, 27093864, 27234833 and 27410447
 for both preview sources. Host tests use a fake engine and GPU with the real preview code. Live rendering
 remains unverified, including gear, dyes and hidden slots on a host and a joined client.
@@ -2437,7 +2443,11 @@ new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why i
 ([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)). **Since 0.2.0-dev.33.11**
 `Ui.OpenSettings(modId)` opens the menu on the **Settings** section: the directory of owners
 with no mod named, that mod's settings form with one (its row focused, as the Mods page's Settings button does); false
-when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens.
+when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens. **Since 1.0**
+`Ui.OpenServerWindow(modId, windowId)` opens the menu on the **Server** section with that already-offered server window
+chosen (the player still presses Open, and the player's server-window switches still apply; false and nothing opens when
+not offered, blocked or unavailable), and `Ui.SelectedServerWindow` reads the `(ModId, WindowId)` currently chosen there
+(or null).
 
 The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
 (a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.

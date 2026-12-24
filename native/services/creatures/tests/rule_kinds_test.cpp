@@ -38,6 +38,7 @@ bool seh_read(const void*, void*, size_t) { return false; }
 bool seh_write(void*, const void*, size_t) { return false; }
 bool seh_current_entity(void*, uint32_t* out) { return *out = 1, true; }
 bool brains_switch_for(KilnEntity) { return true; }
+void brains_stop_walker(KilnEntity) {}
 // the game's own entries need its reflection, which isn't here
 bool type_info(std::string_view name, TypeInfo*, std::string* err) { return *err = "no type " + std::string(name), false; }
 bool resolve_path(const TypeInfo&, std::string_view, FieldRef*, std::string*) { return false; }

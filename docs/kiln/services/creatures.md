@@ -515,7 +515,7 @@ attack, `NotSupportedException` when the creature has no arsenal (a villager, wi
 If the creature's arsenal changes later and lacks the forced index, the game picks on its own.
 With `PickAttack`, a creature's first selection answers "nothing available" until the tick has asked your code, so no natural attack slips through.
 
-**AI off.** The body, sequences and damage keep running. Decisions stop, and so does target upkeep: `enemy_combat_targets` checks the same switch and
+**AI off.** The body, sequences and damage keep running. Decisions stop, any active path walk is cleared (`DynamicPathWalker.targetPosition` and `lookAtTarget`), and target upkeep stops: `enemy_combat_targets` checks the same switch and
 clears `SelectedTargets`, so a `Brain` needs its own perception. `NetworkEnemy.state` holds its last value for clients.
 
 ### What blocks build on

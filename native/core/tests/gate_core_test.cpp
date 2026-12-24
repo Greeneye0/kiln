@@ -6,6 +6,7 @@
 // notices, sub-owners, layered kinds, actions, events, PENDING writes, the report and the persistence seams.
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 
 #include <algorithm>
 #include <future>
@@ -4800,6 +4801,287 @@ void test_int3_menu_actions() {
     check(local.get(1).health == 110, "the new client does not inherit the stop subscriber's action");
 }
 
+void test_review2_flags_and_restore_holds_only() {
+    struct State {
+        int64_t set_only = 10;
+        double holds_only = 1.0;
+    } st;
+    Fixture f;
+    KilnGateFieldDesc descs[2]{};
+    descs[0].name = ks("setOnly");
+    descs[0].type = KILN_REGISTRY_TYPE_INT;
+    descs[0].applies = KILN_REGISTRY_APPLIES_NOW;
+    descs[0].holds = 1u << KILN_GATE_PIN;
+    descs[0].cadence = KILN_GATE_CADENCE_STEP;
+    descs[0].flags = KILN_GATE_F_SAVED | KILN_GATE_FIELD_SET_ONLY;
+    descs[0].save = KILN_GATE_SAVE_WORLD;
+    descs[0].mapping = KILN_REGISTRY_MAPPED;
+    descs[0].lock_id = 9101;
+    descs[0].min = 0, descs[0].max = 1000;
+
+    descs[1].name = ks("holdsOnly");
+    descs[1].type = KILN_REGISTRY_TYPE_FLOAT;
+    descs[1].applies = KILN_REGISTRY_APPLIES_NOW;
+    descs[1].holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+    descs[1].cadence = KILN_GATE_CADENCE_STEP;
+    descs[1].flags = KILN_GATE_F_SAVED | KILN_GATE_FIELD_SAVE_HOLDS_ONLY;
+    descs[1].save = KILN_GATE_SAVE_WORLD;
+    descs[1].mapping = KILN_REGISTRY_MAPPED;
+    descs[1].lock_id = 9102;
+    descs[1].min = 0, descs[1].max = 1000;
+
+    KilnGateKindDesc kd{};
+    kd.size = sizeof kd;
+    kd.registry = ks("r2flags");
+    kd.space = KILN_GATE_SPACE_INST;
+    kd.side = KILN_SIDE_SERVER;
+    kd.world_kind = KILN_WORLD_SERVER;
+    kd.key_kind = KILN_GATE_KEY_WORLD;
+    kd.hold_point = KILN_GATE_POINT_PRE;
+    kd.fields = descs;
+    kd.field_count = 2;
+    kd.user = &st;
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.read = [](void* u, const KilnGateKey*, uint32_t field, KilnContentValue* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        *out = field == 0 ? vi(s->set_only) : vf(s->holds_only);
+        return KILN_OK;
+    };
+    kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        if (w->field == 0) {
+            s->set_only = w->value.i;
+            out->after = vi(s->set_only);
+        } else {
+            s->holds_only = w->value.f;
+            out->after = vf(s->holds_only);
+        }
+        out->outcome = KILN_GATE_APPLIED;
+        return KILN_OK;
+    };
+    uint32_t kid = 0, first = 0;
+    check(f.g->register_kind(f.svc, &kd, &kid, &first) == KILN_OK, "r2flags kind registers");
+    const KilnOwner m = f.mod("m");
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+
+    // 1. Public resolve() must strip KILN_GATE_FIELD_SAVE_HOLDS_ONLY (and SET_ONLY).
+    KilnGateField rf{};
+    rf.size = sizeof rf;
+    check(f.g->resolve(ks("r2flags[world].holdsOnly"), &rf, nullptr) == KILN_OK &&
+              !(rf.flags & (KILN_GATE_FIELD_SET_ONLY | KILN_GATE_FIELD_SAVE_HOLDS_ONLY)),
+          "r2flags: resolve() hides internal SAVE_HOLDS_ONLY and SET_ONLY bits");
+
+    // 2. A SET_ONLY field must STILL export its ONCE record when saving (not aliased as SAVE_HOLDS_ONLY).
+    KilnGateWrite ws = wr(first, wk, vi(42), KILN_GATE_OP_SET);
+    uint64_t ts = 0;
+    check(f.g->write(m, &ws, &ts) == KILN_OK, "r2flags: SET on setOnly queues");
+    f.turn();
+    check(res(*f.g, ts).outcome == KILN_GATE_APPLIED && st.set_only == 42, "r2flags: SET on setOnly applies");
+    bool saved_set_only = false;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.registry == "r2flags" && r.field_name == "setOnly" && !r.hold) saved_set_only = true;
+    });
+    check(saved_set_only, "r2flags: SET_ONLY ONCE record is exported in saved_only for_each_record");
+
+    // 3. A SAVE_HOLDS_ONLY numeric field must accept ADD and MUL (not aliased as SET_ONLY).
+    KilnGateWrite wa = wr(first + 1, wk, vf(2.5), KILN_GATE_OP_ADD);
+    uint64_t ta = 0, tm = 0;
+    check(f.g->write(m, &wa, &ta) == KILN_OK, "r2flags: ADD on holdsOnly queues");
+    f.turn();
+    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && st.holds_only == 3.5,
+          "r2flags: ADD applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, ta).reason) + ")");
+    KilnGateWrite wm = wr(first + 1, wk, vf(2.0), KILN_GATE_OP_MUL);
+    check(f.g->write(m, &wm, &tm) == KILN_OK, "r2flags: MUL on holdsOnly queues");
+    f.turn();
+    check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && st.holds_only == 7.0,
+          "r2flags: MUL applies on SAVE_HOLDS_ONLY field (" + std::string(res(*f.g, tm).reason) + ")");
+
+    // 4. Gate::restore() must refuse an earlier-build ONCE record on a SAVE_HOLDS_ONLY field (so gate_save parks it
+    // instead of adopting and silently dropping it on the next save), while accepting saved holds.
+    kiln::gate::Record once_rec{};
+    once_rec.world_kind = KILN_WORLD_SERVER;
+    once_rec.field = first + 1;
+    once_rec.registry = "r2flags";
+    once_rec.field_name = "holdsOnly";
+    once_rec.mod = "m";
+    once_rec.hold = false;
+    once_rec.base = vf(1.0);
+    once_rec.last = vf(7.0);
+    once_rec.key = wk;
+    std::string why;
+    check(f.g->restore(once_rec, &why) == KILN_ERR_UNAVAILABLE && has(why, "gate:session_only"),
+          "r2flags: Gate::restore refuses ONCE record on SAVE_HOLDS_ONLY field (" + why + ")");
+
+    kiln::gate::Record hold_rec = once_rec;
+    hold_rec.hold = true;
+    hold_rec.hold_kind = KILN_GATE_PIN;
+    hold_rec.lo = hold_rec.hi = vf(3.0);
+    why.clear();
+    check(f.g->restore(hold_rec, &why) == KILN_OK, "r2flags: Gate::restore accepts hold record on SAVE_HOLDS_ONLY field");
+}
+
+void test_review2_revert_row_truncation() {
+    struct TruncState {
+        double v = 15.0;
+    };
+    auto make_kind = [](TruncState* st) {
+        static KilnGateFieldDesc desc{};
+        desc.name = ks("stamina");
+        desc.type = KILN_REGISTRY_TYPE_FLOAT;
+        desc.applies = KILN_REGISTRY_APPLIES_NOW;
+        desc.holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+        desc.cadence = KILN_GATE_CADENCE_STEP;
+        desc.flags = KILN_GATE_F_SAVED;
+        desc.save = KILN_GATE_SAVE_WORLD;
+        desc.mapping = KILN_REGISTRY_MAPPED;
+        desc.lock_id = 9103;
+        desc.min = 0, desc.max = 100000;
+        KilnGateKindDesc kd{};
+        kd.size = sizeof kd;
+        kd.registry = ks("r2trunc");
+        kd.space = KILN_GATE_SPACE_INST;
+        kd.side = KILN_SIDE_SERVER;
+        kd.world_kind = KILN_WORLD_SERVER;
+        kd.key_kind = KILN_GATE_KEY_WORLD;
+        kd.hold_point = KILN_GATE_POINT_PRE;
+        kd.fields = &desc;
+        kd.field_count = 1;
+        kd.user = st;
+        kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+        kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+            *out = vf(static_cast<TruncState*>(u)->v);
+            return KILN_OK;
+        };
+        kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+            auto* s = static_cast<TruncState*>(u);
+            // Integer-backed float field (like playerState.attributes.stamina): truncates to int32 and returns vflt(int).
+            const int32_t iv = static_cast<int32_t>(w->value.f);
+            s->v = static_cast<double>(iv);
+            out->outcome = KILN_GATE_APPLIED;
+            out->after = vf(s->v);
+            return KILN_OK;
+        };
+        return kd;
+    };
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    // 1. Max 12.7 over base 15.0 + ONCE 5.0 -> unload ONCE -> release Max 12.7 must revert to 15.0 with no extra writes.
+    {
+        Fixture f;
+        TruncState st{15.0};
+        KilnGateKindDesc kd = make_kind(&st);
+        uint32_t kid = 0, first = 0;
+        f.g->register_kind(f.svc, &kd, &kid, &first);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        KilnGateHold hb = hd(first, wk, KILN_GATE_MAX, KilnContentValue{}, vf(12.7));
+        KilnHandle hh = 0;
+        f.g->hold(b, &hb, &hh, nullptr);
+        f.turn();
+        KilnGateWrite wa = wr(first, wk, vf(5.0));
+        uint64_t ta = 0;
+        f.g->write(a, &wa, &ta);
+        f.turn();
+        check(st.v == 5.0, "r2trunc Max: ONCE 5.0 applied under Max 12.7");
+        f.core.revoke(a);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(st.v == 12.0, "r2trunc Max: revoking ONCE lands at truncated hold 12.0");
+        const uint64_t hw0 = f.g->stats(KILN_WORLD_SERVER).hold_writes;
+        for (int i = 0; i < 5; ++i) f.turn();
+        check(f.g->stats(KILN_WORLD_SERVER).hold_writes == hw0,
+              "r2trunc Max: no redundant hold_writes after truncating revert (delta=" +
+                  std::to_string(f.g->stats(KILN_WORLD_SERVER).hold_writes - hw0) + ")");
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(st.v == 15.0,
+              "r2trunc Max: releasing Max 12.7 restores base 15.0 (got " + std::to_string(st.v) + ")");
+    }
+    // 2. Min 12.7 over base 10.0 + ONCE 20.0 -> unload ONCE -> release Min 12.7 must revert to 10.0 without looping.
+    {
+        Fixture f;
+        TruncState st{10.0};
+        KilnGateKindDesc kd = make_kind(&st);
+        uint32_t kid = 0, first = 0;
+        f.g->register_kind(f.svc, &kd, &kid, &first);
+        const KilnOwner a = f.mod("a"), b = f.mod("b");
+        KilnGateHold hb = hd(first, wk, KILN_GATE_MIN, vf(12.7));
+        KilnHandle hh = 0;
+        f.g->hold(b, &hb, &hh, nullptr);
+        f.turn();
+        KilnGateWrite wa = wr(first, wk, vf(20.0));
+        uint64_t ta = 0;
+        f.g->write(a, &wa, &ta);
+        f.turn();
+        check(st.v == 20.0, "r2trunc Min: ONCE 20.0 applied above Min 12.7");
+        f.core.revoke(a);
+        const uint64_t hw_before_revoke = f.g->stats(KILN_WORLD_SERVER).hold_writes;
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(st.v == 12.0, "r2trunc Min: revoking ONCE lands at truncated hold 12.0");
+        check(f.g->stats(KILN_WORLD_SERVER).hold_writes == hw_before_revoke,
+              "r2trunc Min: revoking ONCE triggers no redundant check_cell write (delta=" +
+                  std::to_string(f.g->stats(KILN_WORLD_SERVER).hold_writes - hw_before_revoke) + ")");
+        f.g->release(b, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(st.v == 10.0,
+              "r2trunc Min: releasing Min 12.7 restores base 10.0 (got " + std::to_string(st.v) + ")");
+    }
+}
+
+void test_review3_non_live_revert_hold_kind() {
+    struct State {
+        double v = 10.0;
+        std::vector<uint32_t> hold_kinds;
+    };
+    State st{};
+    static KilnGateFieldDesc desc{};
+    desc.name = ks("plain");
+    desc.type = KILN_REGISTRY_TYPE_FLOAT;
+    desc.applies = KILN_REGISTRY_APPLIES_NOW;
+    desc.holds = (1u << KILN_GATE_PIN) | (1u << KILN_GATE_MIN) | (1u << KILN_GATE_MAX);
+    desc.cadence = KILN_GATE_CADENCE_STEP;
+    desc.flags = KILN_GATE_F_SAVED;
+    desc.save = KILN_GATE_SAVE_WORLD;
+    desc.mapping = KILN_REGISTRY_MAPPED;
+    desc.lock_id = 9104;
+    desc.min = 0, desc.max = 100000;
+    KilnGateKindDesc kd{};
+    kd.size = sizeof kd;
+    kd.registry = ks("r3plain");
+    kd.space = KILN_GATE_SPACE_INST;
+    kd.side = KILN_SIDE_SERVER;
+    kd.world_kind = KILN_WORLD_SERVER;
+    kd.key_kind = KILN_GATE_KEY_WORLD;
+    kd.hold_point = KILN_GATE_POINT_PRE;
+    kd.fields = &desc;
+    kd.field_count = 1;
+    kd.user = &st;
+    kd.key_alive = [](void*, const KilnGateKey*) -> int32_t { return KILN_GATE_KEY_ALIVE; };
+    kd.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+        *out = vf(static_cast<State*>(u)->v);
+        return KILN_OK;
+    };
+    kd.write = [](void* u, const KilnGateKey*, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto* s = static_cast<State*>(u);
+        if (w->bind == KILN_GATE_BIND_HOLD) s->hold_kinds.push_back(w->hold_kind);
+        s->v = w->value.f;
+        out->outcome = KILN_GATE_APPLIED;
+        out->after = vf(s->v);
+        return KILN_OK;
+    };
+
+    Fixture f;
+    uint32_t kid = 0, first = 0;
+    f.g->register_kind(f.svc, &kd, &kid, &first);
+    const KilnOwner m = f.mod("m");
+    const KilnGateKey wk{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    KilnGateHold hp = hd(first, wk, KILN_GATE_PIN, vf(20.0));
+    KilnHandle hh = 0;
+    f.g->hold(m, &hp, &hh, nullptr);
+    f.turn();  // compose_cell BIND_HOLD
+    st.v = 5.0;
+    f.turn();  // check_cell BIND_HOLD
+    check(st.hold_kinds.size() == 2 && st.hold_kinds[0] == 0 && st.hold_kinds[1] == 0,
+          "r3plain: non-LIVE_REVERT field receives hold_kind == 0 on compose_cell and check_cell BIND_HOLD");
+}
+
 }  // namespace
 
 int main() {
@@ -4853,6 +5135,9 @@ int main() {
     test_review_saved_hold_base();
     test_restored_hold_base();
     test_float32_holds_and_reverts();
+    test_review2_flags_and_restore_holds_only();
+    test_review2_revert_row_truncation();
+    test_review3_non_live_revert_hold_kind();
     test_order_generations();
     test_refusals();
     test_binder_owner_revoked();

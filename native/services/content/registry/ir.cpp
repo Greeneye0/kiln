@@ -528,6 +528,11 @@ bool scalar_of(const json& j, FieldType type, const FieldSpec& f, Value* out, st
         case FieldType::Enum: {
             if (!j.is_string()) return *err = f.name + ": one of the names is expected, not " + brief(j), false;
             const std::string s = j.get<std::string>();
+            if (f.enum_values.empty() && f.open_enum) {
+                if (s.empty()) return *err = f.name + ": one of the names is expected", false;
+                *out = Value::text(s);
+                return true;
+            }
             const auto it = std::find_if(f.enum_values.begin(), f.enum_values.end(), [&](const std::string& e) { return glob_ci(e, s) && e.size() == s.size(); });
             if (it == f.enum_values.end()) {
                 std::string names;

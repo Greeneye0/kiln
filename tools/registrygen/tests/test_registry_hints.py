@@ -210,8 +210,9 @@ class HintsTest(unittest.TestCase):
         model = rg.load(REPO)
         text = rg.render_hints(model, REPO)
         named = {r[2].split(".", 1)[0] for r in rows(text, "Paths")} | {r[1].split(".", 1)[0] for r in rows(text, "Hooks")}
-        # (the Gate's registries, instance, assets and function, have no old paths)
-        self.assertEqual(sorted(n for n, r in model.registries.items() if not r.instance and not r.assets and not r.function), sorted(named))
+        # (the Gate's registries, instance, assets and function, have no old paths; one of shown texts alone, lore, has no field to name)
+        self.assertEqual(sorted(n for n, r in model.registries.items() if r.rows and not r.instance and not r.assets and not r.function), sorted(named))
+        self.assertEqual(["lore"], [n for n, r in model.registries.items() if not r.rows and not r.instance and not r.assets and not r.function])
 
     def test_gamedata_sections_follow_the_native_table(self):
         # the section -> root type table must name what gamedata_res.cpp builds each section from

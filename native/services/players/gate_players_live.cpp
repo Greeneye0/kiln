@@ -23,6 +23,7 @@
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
 #include "../quests/kiln_knowledge_internal.h"
+#include "../rules/kiln_rules_internal.h"
 #include "services/kiln_players.h"
 #include "services/kiln_combat.h"
 #include "services/kiln_world.h"
@@ -41,7 +42,12 @@ const T* table(const char* name, uint32_t version, size_t need) {
     return t && t->header.size >= need ? t : nullptr;
 }
 const KilnCharactersApi* characters() {
-    return table<KilnCharactersApi>(KILN_CHARACTERS_SERVICE, KILN_CHARACTERS_VERSION, offsetof(KilnCharactersApi, by_slot) + sizeof(void*));
+    static std::atomic<const KilnCharactersApi*> cached{nullptr};
+    if (const auto* have = cached.load(std::memory_order_acquire)) return have;
+    const auto* t =
+        table<KilnCharactersApi>(KILN_CHARACTERS_SERVICE, KILN_CHARACTERS_VERSION, offsetof(KilnCharactersApi, by_slot) + sizeof(void*));
+    if (t) cached.store(t, std::memory_order_release);
+    return t;
 }
 const KilnKnowledgeApi* knowledge() {
     return table<KilnKnowledgeApi>(KILN_KNOWLEDGE_SERVICE, KILN_KNOWLEDGE_VERSION, offsetof(KilnKnowledgeApi, revoke) + sizeof(void*));
@@ -49,11 +55,23 @@ const KilnKnowledgeApi* knowledge() {
 const KilnRulesApi* rules() {
     return table<KilnRulesApi>(KILN_RULES_SERVICE, KILN_RULES_VERSION, offsetof(KilnRulesApi, set_by) + sizeof(void*));
 }
+const KilnRulesInternalApi* rules_internal() {
+    static std::atomic<const KilnRulesInternalApi*> cached{nullptr};
+    if (const auto* have = cached.load(std::memory_order_acquire)) return have;
+    const auto* t = table<KilnRulesInternalApi>(KILN_RULES_INTERNAL_SERVICE, KILN_RULES_INTERNAL_VERSION,
+                                                sizeof(KilnRulesInternalApi));
+    if (t && t->layout_size == sizeof(KilnRulesInternalApi)) {
+        cached.store(t, std::memory_order_release);
+        return t;
+    }
+    return nullptr;
+}
 
-bool zero_id(const uint8_t id[16]) {
-    for (int i = 0; i < 16; ++i)
-        if (id[i]) return false;
-    return true;
+// True when `info` describes the exact live session in `p` (never a stale character left in the slot by a previous
+// connection while kiln.characters catches up).
+bool char_matches_player(const KilnCharacterInfo& info, const KilnPlayer& p) {
+    static_assert(KILN_CHARACTER_LIVE == 0x01u && KILN_CHARACTER_SIMULATED == 0x02u);
+    return kiln::gate_players::char_matches_player(info.flags, info.handle, info.id, p.handle);
 }
 
 // ---- the Backend ----
@@ -64,8 +82,7 @@ KilnEntity entity_of(void*, uint64_t a, uint64_t b) {
         if (!kiln::players::by_slot(slot, &p) || p.state != KILN_PLAYER_IN_GAME) continue;
         KilnCharacterInfo info{};
         info.size = sizeof info;
-        const bool have = c && c->by_slot(slot, &info) == KILN_OK && (info.flags & (KILN_CHARACTER_LIVE | KILN_CHARACTER_SIMULATED)) &&
-                          !zero_id(info.id);
+        const bool have = c && c->by_slot(slot, &info) == KILN_OK && char_matches_player(info, p);
         if (b == 0) {  // an account-only key (no character id on this build)
             if (!have && p.account_id == a) return p.entity;
             continue;
@@ -83,7 +100,7 @@ bool key_of(void*, KilnEntity e, uint64_t* a, uint64_t* b, uint64_t* account) {
     KilnCharacterInfo info{};
     info.size = sizeof info;
     const KilnCharactersApi* c = characters();
-    if (c && c->by_slot(p.slot, &info) == KILN_OK && (info.flags & (KILN_CHARACTER_LIVE | KILN_CHARACTER_SIMULATED)) && !zero_id(info.id)) {
+    if (c && c->by_slot(p.slot, &info) == KILN_OK && char_matches_player(info, p)) {
         kiln::gate_players::words_of(info.id, a, b);
         *account = info.account ? info.account : p.account_id;
         return true;
@@ -182,6 +199,42 @@ KilnResult rules_set(void*, KilnEntity e, const KilnRulesPlayer& in) {
     const KilnRulesApi* r = rules();
     return r ? r->set_by(g_owner, e, &in) : KILN_ERR_UNAVAILABLE;
 }
+KilnResult rules_effective(void*, KilnEntity e, KilnRulesPlayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_effective(e, out);
+}
+KilnResult rules_below_gate(void*, KilnEntity e, KilnRulesPlayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_below_gate(e, out);
+}
+KilnResult rules_set_gate_field(void*, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold, double value,
+                                double saved_below, uint32_t owner_handle, double* out_after, uint32_t* out_status) {
+    const KilnRulesInternalApi* r = rules_internal();
+    return r ? r->set_gate_field(e, field, present, from_hold, value, saved_below, owner_handle, out_after, out_status)
+             : KILN_ERR_UNAVAILABLE;
+}
+KilnResult rules_set_gate_layer(void*, KilnEntity e, const KilnRulesGateLayer* layer) {
+    const KilnRulesInternalApi* r = rules_internal();
+    return r ? r->set_gate_layer(e, layer) : KILN_ERR_UNAVAILABLE;
+}
+KilnResult rules_get_gate_layer(void*, KilnEntity e, KilnRulesGateLayer* out) {
+    const KilnRulesInternalApi* r = rules_internal();
+    if (!r) return KILN_ERR_UNAVAILABLE;
+    out->size = sizeof *out;
+    return r->get_gate_layer(e, out);
+}
+uint64_t rules_external_rev(void*) {
+    const KilnRulesInternalApi* r = rules_internal();
+    return r ? r->external_revision() : 0;
+}
+uint32_t handle_of(void*, KilnEntity e) {
+    KilnPlayer p{};
+    return kiln::players::get(e, &p) ? p.handle : 0;
+}
 const KilnCombatApi* combat() {
     return table<KilnCombatApi>(KILN_COMBAT_SERVICE, KILN_COMBAT_VERSION, offsetof(KilnCombatApi, attribute_set) + sizeof(void*));
 }
@@ -237,6 +290,30 @@ bool generation(void*, KilnEntity e, uint32_t* out) {
 // Kiln.Players reads it: what GateKey.Of(EntityRef) of a player sends; any thread, the last Pre snapshot)
 kiln::entitystamp::Source g_stamps;
 bool session_stamp(void*, KilnEntity e, uint64_t* out) { return g_stamps.now(e, kiln::entitystamp::kPlayers, out); }
+size_t live_chars(void*, kiln::gate_players::LiveChar* out, size_t cap) {
+    const KilnCharactersApi* c = characters();
+    size_t n = 0;
+    for (uint32_t slot = 0; slot < 16 && n < cap; ++slot) {
+        KilnPlayer p{};
+        if (!kiln::players::by_slot(slot, &p) || p.state != KILN_PLAYER_IN_GAME) continue;
+        KilnCharacterInfo info{};
+        info.size = sizeof info;
+        uint64_t a = 0, b = 0;
+        if (c && c->by_slot(slot, &info) == KILN_OK && char_matches_player(info, p)) {
+            kiln::gate_players::words_of(info.id, &a, &b);
+        } else if (p.account_id) {
+            a = p.account_id;
+            b = 0;
+        } else {
+            continue;
+        }
+        uint64_t pl = p.entity;
+        uint64_t st = 0;
+        if (session_stamp(nullptr, p.entity, &st) && st) pl = st;
+        out[n++] = kiln::gate_players::LiveChar{a, b, p.entity, pl, p.handle};
+    }
+    return n;
+}
 uint64_t step(void*) { return g_step.load(std::memory_order_relaxed); }
 
 // ---- kiln.internal.players.gate: other DLLs' old APIs ----
@@ -273,12 +350,20 @@ void ready() {
     b.knowledge = &know_list, b.knowledge_get = &know_get, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.knowledge_tell = &know_tell, b.loaded = &loaded;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
+    b.rules_effective = &rules_effective, b.rules_below_gate = &rules_below_gate;
+    b.rules_set_gate_field = &rules_set_gate_field, b.rules_set_gate_layer = &rules_set_gate_layer;
+    b.rules_get_gate_layer = &rules_get_gate_layer;
+    b.rules_external_rev = &rules_external_rev, b.live_chars = &live_chars, b.handle_of = &handle_of;
     b.combat_get = &combat_get, b.combat_set = &combat_set, b.generation = &generation, b.session_stamp = &session_stamp;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
     const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"
                                        : "players: the Gate did not take playerState (" + why + "); its old APIs work as before";
     g_api->log(g_owner, g_started ? KILN_LOG_INFO : KILN_LOG_WARN, KilnStr{line.data(), line.size()});
+}
+
+void sync_rules() {
+    if (g_started) kiln::gate_players::sync_rules();
 }
 
 void pre(uint64_t s) {

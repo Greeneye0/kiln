@@ -116,7 +116,8 @@ internal static unsafe class SkillsNative
         if (_t == null) _looked = false;
     }
 
-    /// <summary>Tests: a fake kiln.skills table (null: none, as offline). Kiln never calls this.</summary>
+    /// <summary>Tests: a fake kiln.skills table. Null forgets it: none, as offline, until GameTree.Need looks at the
+    /// backend again. Kiln never calls this.</summary>
     internal static void UseForTests(Table* table)
     {
         _t = table;
@@ -593,6 +594,8 @@ public static unsafe partial class GameTree
     {
         var t = SkillsNative.T;
         if (t != null) return t;
+        SkillsNative.LookAgain();  // a miss remembered from before the table came: asked once more, so the first call after it works
+        if ((t = SkillsNative.T) != null) return t;
         Rows.Ensure();
         throw ServiceCaps.Unavailable(Caps.Service, "kiln.skills is unavailable");
     }

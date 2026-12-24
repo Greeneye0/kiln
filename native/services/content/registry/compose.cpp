@@ -1260,7 +1260,9 @@ bool value_fits(const Value& v, const FieldSpec& f, std::string* why, bool eleme
         case FieldType::Bool:
             return v.kind == Value::Bool || (*why = f.name + ": true or false is expected", false);
         case FieldType::Enum:
-            if (v.kind == Value::Text && std::find(f.enum_values.begin(), f.enum_values.end(), v.t) != f.enum_values.end()) return true;
+            if (v.kind == Value::Text && ((f.enum_values.empty() && f.open_enum && !v.t.empty()) ||
+                                          std::find(f.enum_values.begin(), f.enum_values.end(), v.t) != f.enum_values.end()))
+                return true;
             return *why = f.name + ": one of the schema's names is expected", false;
         case FieldType::Id:
             if (v.kind == Value::None && f.optional) return true;  // an optional reference left empty

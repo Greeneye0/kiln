@@ -901,12 +901,21 @@ void report_decals_row() {
         if (!g_rows_started) return;
         r = g_registration_row;
     }
+    std::string grass_off;
     if (r.off.empty()) {
         std::lock_guard lk(g_mu);
-        if (!g_skip_decals.empty()) r = {"kiln.vfx ground decals are off: " + g_skip_decals, g_skip_decals_reason};
+        if (!g_skip_decals.empty()) r = {"kiln.vfx decals are off: " + g_skip_decals, g_skip_decals_reason};
+        else grass_off = g_modules.grass_off;
     }
-    report_row("vfx.decals", r, g_api->side() == KILN_SIDE_CLIENT ? "kiln.vfx ground decals"
-                                                                 : "kiln.vfx ground decals: a dedicated server builds them and relays their plays; each game client draws them");
+    std::string on;
+    if (g_api->side() == KILN_SIDE_CLIENT) {
+        on = grass_off.empty()
+                 ? "kiln.vfx decals (surfaces, following entities and grass flattening)"
+                 : "kiln.vfx decals (surfaces and following entities; grass flattening is off: " + grass_off + ")";
+    } else {
+        on = "kiln.vfx decals: a dedicated server builds no effects and relays decal plays to Kiln clients, which build and draw them";
+    }
+    report_row("vfx.decals", r, on.c_str());
 }
 
 // Lowers a row that is on (the first reason stays) and reports both; the members follow (ledger::set_available).
@@ -1652,6 +1661,7 @@ void build_on_update(void* fxc) {
                     g_modules.grass_off = "this game build changed the grass list's bindings: " + c.grass_why;
                 }
                 g_grass_off.store(true);
+                report_decals_row();
                 KV_E("vfx: this game build changed the grass list's bindings (%s): effects whose ground decals flatten grass don't play until Kiln "
                      "is updated; other effects are not affected",
                      c.grass_why.c_str());

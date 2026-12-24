@@ -60,6 +60,7 @@ struct FieldSpec {
     size_t max_items = 0;                // a list: at most this many (0 = no limit)
     size_t min_items = 0;                // a list: at least this many (0: it may be empty; the schema's minItems, gen::kListMins)
     std::vector<std::string> enum_values;
+    bool open_enum = false;  // unreflected raw enum (TreeSource): validated against reflection at write time
     bool read_only = false;
     Applies applies = Applies::Restart;
     std::string ref;  // an id (or a list of ids): the registry its ids name (the schema's "ref"); a reference the stage checks

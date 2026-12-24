@@ -385,7 +385,7 @@ impl fmt::Display for VersionRange {
 /// bumps the mod API to 1.0.0 and never again. None while the API is 0.x: the cutoff is then [`crate::profile::KILN_API`],
 /// so each patch train's bump-api moves it. schema/fixtures/semver/api-requirement.json "finalZeroApi" is the recorded
 /// value; tests/parity.rs keeps this, the C# constant and that file equal.
-pub const FINAL_ZERO_API: Option<&str> = Some("0.2.75");
+pub const FINAL_ZERO_API: Option<&str> = Some("0.2.76");
 
 /// ApiRequirement.Cutoff: the recorded final 0.x API when it is a 0.x release, else the API stamp while it is 0.x. None
 /// when neither: a 1.x stamp with nothing recorded, or a recorded value that is not a 0.x release.
@@ -439,12 +439,26 @@ impl ApiRequirement {
     }
 
     /// ApiRequirement.Advice: what to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y";
-    /// empty when there is no one thing to say (a gap in the range, or a range past 0.x that this Kiln is past). The line
-    /// the mod's author is asked to write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.
+    /// empty when there is no one thing to say (a gap in the range, a range past 0.x that this Kiln is past, or a
+    /// bounded 0.x range that an update to this build's API would jump past). The line the mod's author is asked to
+    /// write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.
     pub fn advice(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>) -> &'static str {
+        self.advice_with_own(runtime, last_zero, SemVersion::try_parse(crate::profile::KILN_API).as_ref())
+    }
+
+    /// [`ApiRequirement::advice`] with an explicit `own` (what an update of Kiln brings): a bounded 0.x range on an
+    /// old 0.x game gets `". Update Kiln"` only when `own` (or a later Kiln) would actually load it.
+    pub fn advice_with_own(&self, runtime: &SemVersion, last_zero: Option<&SemVersion>, own: Option<&SemVersion>) -> &'static str {
+        if self.admits(runtime, last_zero) {
+            return "";
+        }
         let (below, above) = (self.range.ends_below(runtime), self.range.starts_above(runtime));
         if above && !below {
-            return ". Update Kiln";
+            let helps = match own.filter(|o| o.compare(runtime) == Ordering::Greater) {
+                Some(o) => self.admits(o, last_zero) || !self.range.ends_below(o),
+                None => !self.range.ends_below(runtime),
+            };
+            return if helps { ". Update Kiln" } else { "" };
         }
         let written = SemVersion::new(0, 2, 0); // "apiVersion": "0.2"
         if below && !above && self.range.ends_below(&SemVersion::new(1, 0, 0))

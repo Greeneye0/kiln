@@ -168,6 +168,25 @@ class ByName(Base):
         blocks.write_text(blocks.read_text() + "\n")
         self.assertTrue(recipe.needs_cook(p))
 
+    def test_a_recipe_written_with_backslashes_is_up_to_date_after_its_cook(self):
+        """On Windows a recipe may say "src\\a.gltf", and the steps of the models the blocks place do. The report names the files with "/": the same
+        files, not new ones, there and where a mod shipped with its cooked files runs."""
+        p = self.mod("backslashes", [dict(self.STEP, materials="gltf", materialMap={"blade": "steel"})], {"steel": {}})
+        doc = json.loads(p.read_text())
+        doc["steps"][0].pop("stem")
+        p.write_text(json.dumps(doc))
+        self.run_recipe(p)
+        self.assertTrue((p.parent.parent / "blocks/frost_sword.materials.json").is_file())
+        self.assertFalse(recipe.needs_cook(p))
+        doc["steps"][0]["gltf"] = doc["steps"][0]["gltf"].replace("/", "\\")
+        p.write_text(json.dumps(doc))
+        file = next((p.parent.parent / "assets/cooked").rglob("cook-report.json"))
+        report = json.loads(file.read_text())
+        self.assertIn("src/frost_sword.gltf", report["sources"])
+        file.write_text(json.dumps(dict(report, recipe_sha256=steps.sha256(p.read_bytes()))))
+        self.assertEqual(recipe.sources_of(recipe.load(p), p), sorted([*report["sources"], "../blocks/frost_sword.materials.json"]))
+        self.assertFalse(recipe.needs_cook(p))
+
     def test_a_game_material_still_works_and_reads_no_blocks(self):
         p = self.mod("g", [dict(self.STEP, material="@mat")])
         self.run_recipe(p)

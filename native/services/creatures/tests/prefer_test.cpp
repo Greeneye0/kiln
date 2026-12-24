@@ -79,16 +79,27 @@ void logf(int, const char* fmt, ...) {
 bool on_tick() { return tick_ok; }
 uintptr_t world() { return the_world; }
 bool entity_exists(KilnEntity e) { return e < 8 && exists[e]; }
+bool allow_seh_io = false;
+std::vector<KilnEntity> walker_stops;
 uint8_t component_bytes[64];
 void* component(KilnEntity e, uint32_t, uint32_t* n) {
     if (n) *n = sizeof component_bytes;
     return entity_exists(e) ? component_bytes : nullptr;
 }
-bool seh_read(const void*, void*, size_t) { return false; }
-bool seh_write(void*, const void*, size_t) { return ++raw_writes, false; }
+bool seh_read(const void* p, void* out, size_t n) {
+    if (!allow_seh_io) return false;
+    std::memcpy(out, p, n);
+    return true;
+}
+bool seh_write(void* p, const void* in, size_t n) {
+    if (!allow_seh_io) return ++raw_writes, false;
+    std::memcpy(p, in, n);
+    return true;
+}
 bool seh_current_entity(void*, uint32_t* out) { return *out = 0, false; }
 RuleUses arsenal_uses() { return {}; }
 bool brains_switch_for(KilnEntity) { return true; }
+void brains_stop_walker(KilnEntity e) { walker_stops.push_back(e); }
 void arsenal_release_owner(KilnOwner) {}
 }  // namespace kcr
 
@@ -103,10 +114,14 @@ void reset() {
     g_prefer.clear();
     g_forgets.clear();
     g_forgets_ran.clear();
+    g_ai_off.clear();
     g_forget_world = 0;
     calls.clear();
     forgets.clear();
     released.clear();
+    walker_stops.clear();
+    allow_seh_io = false;
+    std::memset(component_bytes, 0, sizeof component_bytes);
     raw_writes = 0;
     ready_rc = prefer_rc = forget_rc = KILN_OK;
     tick_ok = true;
@@ -467,6 +482,31 @@ int main() {
     test_forget_claim_goes_back_after_it_ran();
     test_forget_owner_release();
     test_forget_world_change();
+    {
+        // Turning AI off on an active creature (1 -> 0) stops its path walker so path_walking does not carry on an
+        // in-progress walk while enemy01 is skipped; a second disable or an already-off entity (e.g. civilian villager)
+        // does not disturb the walker, and re-enabling does not stop it.
+        reset();
+        allow_seh_io = true;
+        g_off_enabled = 8;
+        component_bytes[8] = 1;
+        check(ai_switch_api(501, 2, 0) == KILN_OK && component_bytes[8] == 0 && walker_stops == std::vector<KilnEntity>{2},
+              "test_ai_switch_stops_walker: 1 -> 0 stops DynamicPathWalker once");
+        check(ai_switch_api(502, 2, 0) == KILN_OK && component_bytes[8] == 0 && walker_stops == std::vector<KilnEntity>{2},
+              "test_ai_switch_stops_walker: second owner while already off does not disturb walker");
+        check(ai_switch_api(501, 2, 1) == KILN_OK && component_bytes[8] == 0 && walker_stops == std::vector<KilnEntity>{2},
+              "test_ai_switch_stops_walker: first release keeps AI off while second owner holds it");
+        check(ai_switch_api(502, 2, 1) == KILN_OK && component_bytes[8] == 1 && walker_stops == std::vector<KilnEntity>{2},
+              "test_ai_switch_stops_walker: last release restores AI without stopping walker");
+        check(ai_switch_api(501, 2, 0) == KILN_OK && component_bytes[8] == 0 && walker_stops == std::vector<KilnEntity>({2, 2}),
+              "test_ai_switch_stops_walker: disabling again after re-enable stops walker again");
+        rules_release_owner(501);
+        check(component_bytes[8] == 1 && walker_stops == std::vector<KilnEntity>({2, 2}),
+              "test_ai_switch_stops_walker: owner release restores AI without stopping walker");
+        component_bytes[8] = 0;
+        check(ai_switch_api(503, 3, 0) == KILN_OK && walker_stops == std::vector<KilnEntity>({2, 2}),
+              "test_ai_switch_stops_walker: already-off creature (0 -> 0) leaves walker untouched");
+    }
     kcr::rules_lifetime_unload(nullptr);
     kiln::gate::functions::bind(nullptr);
     g_gf.reset();

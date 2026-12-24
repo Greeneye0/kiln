@@ -6,6 +6,7 @@
 #include "../../../core/src/entity_stamp.h"
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_players.h"
+#include "../../rules/rules_store.h"
 #include "../../quests/kiln_knowledge.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_combat.h"
@@ -28,6 +29,7 @@ namespace {
 struct Player {
     uint64_t a = 0, b = 0, account = 0;
     uint64_t stamp = 0;  // the session's Kiln identity stamp (Kiln.Players StampOf; 0: none)
+    uint32_t handle = 0;  // connection handle (KilnPlayer::handle; 0: defaults to entity id in fixture)
     int64_t level = 5, experience = 10, needed = 100;
     std::set<uint32_t> nodes, knowledge;
     std::map<uint32_t, uint32_t> flag_bits;  // a Flags entry's set flags (in `knowledge` while any is set)
@@ -68,6 +70,7 @@ struct Game {
     std::vector<Grant> grants;  // the game's own grants of the next step (its queue, before kiln.knowledge's requests)
     uint64_t next = 1, step = 1;
     int submits = 0, rules_sets = 0;
+    int entity_of_calls = 0, rules_get_layer_calls = 0;
     int reads = 0;  // of the lists: nodes, knowledge, one entry
     uint32_t level_cap = 1000;  // the game's player level cap (SET_LEVEL keeps the level within it)
     uint32_t refuse_node = 0;  // an unlock the game refuses
@@ -87,15 +90,23 @@ struct Game {
     std::vector<std::pair<Req, KilnProgressionResult>> applied;
     std::map<uint32_t, uint32_t> parent;  // a node hangs on this one: not unlocked without it, and it is not locked before
     std::function<void(const KReq&)> on_know;  // a test's look at each applied knowledge request, as the game makes it
+    std::function<void()> on_live_chars;       // optional hook invoked inside live_chars (concurrency regression tests)
     bool telling = false, tell_off = false;  // kiln.knowledge tells the game's own grants; it cannot on this build
     bool know_fallback = false;  // kiln.knowledge queues a grant and cannot say what it did (before / after not measured)
     Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
+    kiln_rules_store::Store rules_store;
+    uint32_t rules_hooks = 0xFFFFFFFFu;
+
+    void sync_player_rules(KilnEntity e) {
+        if (auto it = players.find(e); it != players.end()) it->second.rules = rules_store.get_effective(e, rules_hooks);
+    }
 
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gp::Backend backend() {
         gp::Backend b;
         b.user = this;
         b.entity_of = [](void* u, uint64_t a, uint64_t bb) -> KilnEntity {
+            ++of(u)->entity_of_calls;
             for (auto& [e, p] : of(u)->players)
                 if (p.a == a && p.b == bb) return e;
             return 0;
@@ -188,15 +199,66 @@ struct Game {
         b.rules_get = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
             auto it = of(u)->players.find(e);
             if (it == of(u)->players.end()) return KILN_ERR_NOT_FOUND;
-            *out = it->second.rules;
+            *out = of(u)->rules_store.get_effective(e, of(u)->rules_hooks);
             return KILN_OK;
         };
         b.rules_set = [](void* u, KilnEntity e, const KilnRulesPlayer& r) -> KilnResult {
             auto it = of(u)->players.find(e);
             if (it == of(u)->players.end()) return KILN_ERR_NOT_FOUND;
-            it->second.rules = r;
+            of(u)->rules_store.set_native(0, e, &r, of(u)->rules_hooks, nullptr, nullptr);
+            of(u)->sync_player_rules(e);
             ++of(u)->rules_sets;
             return KILN_OK;
+        };
+        b.rules_effective = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
+            if (!of(u)->players.count(e)) return KILN_ERR_NOT_FOUND;
+            *out = of(u)->rules_store.get_effective(e, of(u)->rules_hooks);
+            return KILN_OK;
+        };
+        b.rules_below_gate = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
+            if (!of(u)->players.count(e)) return KILN_ERR_NOT_FOUND;
+            *out = of(u)->rules_store.get_below_gate(e, of(u)->rules_hooks);
+            return KILN_OK;
+        };
+        b.rules_set_gate_field = [](void* u, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold, double value,
+                                    double saved_below, uint32_t owner_handle, double* out_after, uint32_t* out_status) -> KilnResult {
+            if (!of(u)->players.count(e)) return KILN_ERR_NOT_FOUND;
+            bool changed = false;
+            const KilnResult rc = of(u)->rules_store.set_gate_field(e, field, present != 0, from_hold != 0, value, saved_below,
+                                                                    of(u)->rules_hooks, out_after, out_status, nullptr, &changed,
+                                                                    owner_handle);
+            if (rc == KILN_OK && changed) {
+                of(u)->sync_player_rules(e);
+                ++of(u)->rules_sets;
+            }
+            return rc;
+        };
+        b.rules_set_gate_layer = [](void* u, KilnEntity e, const KilnRulesGateLayer* layer) -> KilnResult {
+            of(u)->rules_store.set_gate_layer(e, layer, of(u)->rules_hooks);
+            of(u)->sync_player_rules(e);
+            return KILN_OK;
+        };
+        b.rules_get_gate_layer = [](void* u, KilnEntity e, KilnRulesGateLayer* out) -> KilnResult {
+            ++of(u)->rules_get_layer_calls;
+            *out = of(u)->rules_store.get_gate_layer(e);
+            return KILN_OK;
+        };
+        b.rules_external_rev = [](void* u) -> uint64_t { return of(u)->rules_store.external_revision(); };
+        b.live_chars = [](void* u, gp::LiveChar* out, size_t cap) -> size_t {
+            if (of(u)->on_live_chars) of(u)->on_live_chars();
+            size_t n = 0;
+            for (const auto& [e, p] : of(u)->players) {
+                if (n >= cap) break;
+                const uint64_t pl = p.stamp ? p.stamp : e;
+                const uint32_t h = p.handle ? p.handle : e;
+                out[n++] = gp::LiveChar{p.a, p.b, e, pl, h};
+            }
+            return n;
+        };
+        b.handle_of = [](void* u, KilnEntity e) -> uint32_t {
+            auto it = of(u)->players.find(e);
+            if (it == of(u)->players.end()) return 0;
+            return it->second.handle ? it->second.handle : e;
         };
         b.step = [](void* u) { return of(u)->step; };
         b.session_stamp = [](void* u, KilnEntity e, uint64_t* out) {
@@ -512,6 +574,7 @@ struct Fixture {
         p.rules.build_cost = 1, p.rules.build_refund = 1, p.rules.dig_damage = 1;
         game.players[1] = p;
         game.cr = &cr;
+        game.rules_store.set_enforce_hooks(true);
         std::string why;
         const bool started = gp::start(&table, &kActions, svc, game.backend(), &why);
         check(started, "the binder registers playerState (" + why + ")");

@@ -343,6 +343,9 @@ void brains_world_event(const KilnWorldEvent* ev);
 // The AI switch to write when an owner's AI switch layer goes (rules.cpp): a villager with a body gets his brain's value,
 // any other creature "on" (tick)
 bool brains_switch_for(KilnEntity e);
+// Zeroes DynamicPathWalker.targetPosition and lookAtTarget when enemy01 turns off (rules.cpp ai_switch_write, tick), so
+// path_walking's zero-target branch stops an in-progress walk instead of carrying it on while enemy01 is skipped.
+void brains_stop_walker(KilnEntity e);
 KilnResult KILN_CALL villager_brain_api(KilnOwner owner, KilnEntity e, uint32_t on);
 KilnResult KILN_CALL villager_brains_status_api(KilnVillagerBrainsStatus* out);
 KilnResult KILN_CALL villager_return_to_post_api(KilnOwner owner, KilnEntity e, const KilnVec3* post);
