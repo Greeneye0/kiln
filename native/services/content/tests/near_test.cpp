@@ -1184,6 +1184,114 @@ static void test_wine_unplaceable_ladder_log() {
           lg.warning() ? lg.warning()->c_str() : "(none)");
 }
 
+// Review finding: keeping room in an arena for large blocks must never cause a small request to fail while that kept
+// room is all that remains in reach. Small requests prefer scraps and farther chunks first so large blocks win while
+// anything else exists, then fall back to the kept room without repeated scans until the arena is truly full.
+static void test_kept_room_last_resort() {
+    std::printf("== kept room last resort: small requests drain kept room without repeated scans before failing full\n");
+    // 1. Default 128 MB boot arena (4 MB kept for large blocks) with nothing free in the window.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        cfg.ladder_span = 0;  // keep only low arena in reach of 0x60000000
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(0x10000, 0x100000000ull, 4 * MB);
+        const uintptr_t t = 0x60000000;
+        const size_t almost_chunk = cfg.chunk - 16;  // forces one fresh 256 KB chunk per call
+        // Drain the 124 MB unreserved portion (496 chunks of 256 KB): 0 scans, 0 warnings.
+        const uint64_t q0 = sp.queries;
+        for (int i = 0; i < 496; ++i) check_alloc(sp, cfg, nm.alloc(t, almost_chunk), t, almost_chunk, "unreserved chunk");
+        CHECK(sp.queries == q0, "draining unreserved 124 MB takes 0 queries (%llu)", (unsigned long long)(sp.queries - q0));
+        CHECK(lg.warnings() == 0, "no warning in unreserved portion");
+
+        // Now only the 4 MB kept room (16 chunks of 256 KB) remains, and nothing is free in the window.
+        // First call scans once to confirm nothing else is free, then takes from kept room.
+        check_alloc(sp, cfg, nm.alloc(t, almost_chunk), t, almost_chunk, "first kept-room chunk");
+        CHECK(lg.warnings() == 0, "no warning when served from kept room");
+        const uint64_t q_after_first = sp.queries;
+        // Remaining 15 chunks drain the arena completely without scanning again.
+        for (int i = 1; i < 16; ++i) check_alloc(sp, cfg, nm.alloc(t, almost_chunk), t, almost_chunk, "kept-room chunk");
+        CHECK(sp.queries == q_after_first, "no repeated scans while draining kept room (%llu extra queries)",
+              (unsigned long long)(sp.queries - q_after_first));
+        CHECK(lg.warnings() == 0, "still no warning until arena is truly full");
+
+        // Truly full: now a small request returns 0, logs once saying "full", and does not re-scan.
+        CHECK(nm.alloc(t, 2112) == 0, "truly full arena returns 0");
+        CHECK(sp.queries == q_after_first, "full failure reuses cached scan (%llu extra queries)",
+              (unsigned long long)(sp.queries - q_after_first));
+        CHECK(lg.warnings() == 1, "one warning once truly full (%d)", lg.warnings());
+        CHECK(contains(lg.warning(), "full"), "failure text says full: %s", lg.warning() ? lg.warning()->c_str() : "(none)");
+        CHECK(nm.alloc(t, 2112) == 0 && lg.warnings() == 1 && sp.queries == q_after_first,
+              "subsequent failure in same neighbourhood is deduplicated without re-scanning");
+    }
+
+    // 2. Large requests still win as long as anything else is there: a free scrap is used before kept room.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        cfg.low_size = 2 * MB;  // 1 MB unreserved + 1 MB kept
+        cfg.ladder_span = 0;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        sp.fill(0x10000, 0x100000000ull, 4 * MB);
+        const uintptr_t scrap = 0x62000000;
+        sp.punch_range(scrap, 64 * KB);
+        const uintptr_t t = 0x60000000;
+        for (int i = 0; i < 4; ++i) check_alloc(sp, cfg, nm.alloc(t, cfg.chunk - 16), t, cfg.chunk - 16, "2 MB unreserved");
+        // Next small request must take the 64 KB scrap, leaving the 1 MB kept room untouched for the 804,816 B buff mirror.
+        const uintptr_t s = nm.alloc(t, 2112);
+        check_alloc(sp, cfg, s, t, 2112, "small takes scrap before kept room");
+        CHECK(s >= scrap && s < scrap + 64 * KB, "small landed in the 64 KB scrap (%llx)", (unsigned long long)s);
+        const uintptr_t big = nm.alloc(t, 804816);
+        check_alloc(sp, cfg, big, t, 804816, "large wins the preserved 1 MB kept room");
+        CHECK(big >= 0x78000000 && big < 0x78000000 + 2 * MB, "large landed in the low arena's kept room (%llx)", (unsigned long long)big);
+        CHECK(lg.warnings() == 0, "no warning");
+    }
+
+    // 3. Farther existing chunk (1..2 GB away) is preferred over eating a closer arena's kept room.
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        cfg.low_size = 2 * MB;  // at 0x78000000 (0.125 GB above target 0x70000000): 1 MB unreserved + 1 MB kept
+        cfg.ladder_span = 0;
+        NearMemory nm = make(sp, lg, cfg);
+        nm.boot();
+        const uintptr_t far_chunk = 0xD0000000ull;  // 1.5 GB above target 0x70000000 (> near_reach 1 GB, < reach)
+        sp.take(far_chunk, 256 * KB);
+        sp.ours[far_chunk] = 256 * KB;
+        nm.add(far_chunk, 256 * KB);
+        sp.fill(0x10000, 0x100000000ull, 4 * MB);
+        const uintptr_t t = 0x70000000;
+        for (int i = 0; i < 4; ++i) check_alloc(sp, cfg, nm.alloc(t, cfg.chunk - 16), t, cfg.chunk - 16, "drain closer unreserved");
+        // Next small request must use the farther chunk instead of touching the closer arena's kept room.
+        const uintptr_t s = nm.alloc(t, 2112);
+        check_alloc(sp, cfg, s, t, 2112, "small uses farther chunk before kept room");
+        CHECK(s >= far_chunk && s < far_chunk + 256 * KB, "small used farther chunk (%llx)", (unsigned long long)s);
+        check_alloc(sp, cfg, nm.alloc(t, 804816), t, 804816, "large still fits in closer arena's kept room");
+        CHECK(lg.warnings() == 0, "no warning");
+    }
+
+    // 4. New arena made by scan whose kept room is all that can satisfy a <= chunk request (e.g. 200 KB in a 1 MB hole).
+    {
+        SimSpace sp;
+        Logs lg;
+        Config cfg;
+        const uintptr_t t = 0x200000000ull;
+        sp.fill(t - 3 * GB, t + 3 * GB, 4 * MB);
+        const uintptr_t hole = t + 100 * MB;
+        sp.punch_range(hole, 1 * MB);  // large_reserve_of(1 MB) = 896 KB, unreserved = 128 KB < 200 KB
+        NearMemory nm = make(sp, lg, cfg);
+        const uintptr_t p = nm.alloc(t, 200000);
+        check_alloc(sp, cfg, p, t, 200000, "200 KB from new 1 MB arena's kept room");
+        CHECK(p >= hole && p + 200000 <= hole + 1 * MB, "served from the new 1 MB arena (%llx)", (unsigned long long)p);
+        CHECK(lg.warnings() == 0, "no warning");
+    }
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     // every test twice: as Windows answers a query, and as Wine does
@@ -1208,6 +1316,7 @@ int main() {
         test_wine_big_reserve_scraps();
         test_wine_legacy_va_layout();
         test_wine_unplaceable_ladder_log();
+        test_kept_room_last_resort();
     }
     std::printf("near-test: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

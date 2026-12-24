@@ -280,8 +280,9 @@ uintptr_t NearMemory::large_reserve_of(uintptr_t arena_size) const {
     return arena_size > small ? align_down(arena_size - small, gran) : 0;
 }
 
-// A new chunk from the nearest arena that has the room and whose chunk is in reach.
-bool NearMemory::from_arena(uintptr_t target, size_t n, uintptr_t window, uintptr_t* at, uintptr_t* size, bool* commit_failed) {
+// A new chunk from the nearest arena that has the room and whose chunk is in reach. Unless `allow_reserved` is set
+// (last resort when nothing else in reach can serve), keeps `large_reserve_of` back for requests larger than a chunk.
+bool NearMemory::from_arena(uintptr_t target, size_t n, uintptr_t window, bool allow_reserved, uintptr_t* at, uintptr_t* size, bool* commit_failed) {
     const uintptr_t gran = lim_.granularity;
     const uintptr_t need = align_up(n, gran);
     const uintptr_t wanted = std::max<uintptr_t>(cfg_.chunk, need);
@@ -290,7 +291,7 @@ bool NearMemory::from_arena(uintptr_t target, size_t n, uintptr_t window, uintpt
     uintptr_t best_d = 0, best_size = 0;
     for (Arena& a : arenas_) {
         const uintptr_t room = a.size - a.used;
-        const uintptr_t keep = (large || room <= cfg_.chunk) ? 0 : large_reserve_of(a.size);
+        const uintptr_t keep = (large || allow_reserved || room <= cfg_.chunk) ? 0 : large_reserve_of(a.size);
         const uintptr_t usable = room > keep ? room - keep : 0;
         if (usable < n) continue;
         const uintptr_t sz = std::min(wanted, usable);
@@ -461,13 +462,17 @@ bool NearMemory::new_arena(uintptr_t target, uintptr_t need, uintptr_t window, b
     // is the neighbourhood's.
     const uintptr_t bucket = target >> 26;
     const uint64_t now = space_.now_us();
-    scan_cached_ = false;
+    scan_reported_ = false;
     for (const Refusal& r : refusals_)
-        if (r.bucket == bucket && r.window == window && need >= r.need && now - r.at_us < cfg_.refusal_us) {
-            ++refused_total_;
-            scan_ = r.scan;
-            scan_cached_ = true;
-            return false;
+        if (r.bucket == bucket && r.window == window && now - r.at_us < cfg_.refusal_us) {
+            const bool whole = (r.scan.up.stop == Side::Edge || r.scan.up.stop == Side::Limit) &&
+                               (r.scan.down.stop == Side::Edge || r.scan.down.stop == Side::Limit) && r.scan.refused == 0;
+            if (need >= r.need || (whole && r.scan.largest < need)) {
+                ++refused_total_;
+                scan_ = r.scan;
+                scan_reported_ = r.reported;
+                return false;
+            }
         }
     uintptr_t at = 0, len = 0;
     ++scans_;
@@ -481,7 +486,7 @@ bool NearMemory::new_arena(uintptr_t target, uintptr_t need, uintptr_t window, b
                                    [&](const Refusal& r) { return now - r.at_us >= cfg_.refusal_us || (r.bucket == bucket && r.window == window); }),
                     refusals_.end());
     if (refusals_.size() >= 64) refusals_.erase(refusals_.begin());
-    refusals_.push_back(Refusal{bucket, need, window, now, scan_});
+    refusals_.push_back(Refusal{bucket, need, window, now, scan_, false});
     return false;
 }
 
@@ -505,11 +510,14 @@ uintptr_t NearMemory::alloc(uintptr_t target, size_t n) {
     const uintptr_t need = align_up(n, lim_.granularity);
     uintptr_t base = 0, size = 0;
     bool commit_failed = false;
-    bool found = from_arena(target, n, window, &base, &size, &commit_failed);
+    bool found = from_arena(target, n, window, false, &base, &size, &commit_failed);
     bool scanned = false;
     if (!found && !commit_failed) {
         scanned = true;
-        if (new_arena(target, need, window, nearest != nullptr)) found = from_arena(target, n, window, &base, &size, &commit_failed);
+        if (new_arena(target, need, window, nearest != nullptr)) {
+            found = from_arena(target, n, window, false, &base, &size, &commit_failed);
+            if (!found && !commit_failed) found = from_arena(target, n, window, true, &base, &size, &commit_failed);
+        }
     }
     if (found) {
         chunks_.push_back(Chunk{base, n, size});
@@ -517,9 +525,21 @@ uintptr_t NearMemory::alloc(uintptr_t target, size_t n) {
         return base;
     }
     if (nearest) return take(*nearest, n);
+    // Last resort: nothing unreserved, no free hole in the window, and no farther chunk could serve. Take from an
+    // arena's kept large-block room rather than fail a small request.
+    if (!commit_failed && from_arena(target, n, cfg_.reach, true, &base, &size, &commit_failed)) {
+        chunks_.push_back(Chunk{base, n, size});
+        note(0, "near memory: chunk " + num(chunks_.size()) + " at " + hex(base) + ", " + num(size / 1024) + " KB, for target " + hex(target));
+        return base;
+    }
     // Nothing: say what was seen, once for a neighbourhood (the caller's own line names each definition that goes without).
     if (!scanned) note(1, failure_text(target, n, window, nullptr, commit_failed));
-    else if (!scan_cached_) note(1, failure_text(target, n, window, &scan_, commit_failed));
+    else if (!scan_reported_) {
+        note(1, failure_text(target, n, window, &scan_, commit_failed));
+        const uintptr_t bucket = target >> 26;
+        for (Refusal& r : refusals_)
+            if (r.bucket == bucket && r.window == window) r.reported = true;
+    }
     return 0;
 }
 
@@ -579,11 +599,8 @@ std::string NearMemory::failure_text(uintptr_t target, size_t n, uintptr_t windo
             if (d < best) best = d, nearest = &a;
         }
         const uintptr_t far = std::max(dist(nearest->base, target), dist(nearest->base + nearest->size, target));
-        const uintptr_t room = nearest->size - nearest->used;
-        const uintptr_t keep = (align_up(n, lim_.granularity) > cfg_.chunk || room <= cfg_.chunk) ? 0 : large_reserve_of(nearest->size);
-        const uintptr_t usable = room > keep ? room - keep : 0;
-        const char* state = far >= window ? "out of reach" : room < n ? "full" : usable < n ? "reserved for large blocks" : "in reach";
-        t += "; " + num(arenas_.size()) + " arena(s), the nearest at " + hex(nearest->base) + " is " + size_text(best) + (nearest->base > target ? " above" : " below") + " the target: " + state;
+        t += "; " + num(arenas_.size()) + " arena(s), the nearest at " + hex(nearest->base) + " is " + size_text(best) + (nearest->base > target ? " above" : " below") + " the target: " +
+             (far >= window ? "out of reach" : nearest->size - nearest->used < n ? "full" : "in reach");
     }
     return t;
 }
