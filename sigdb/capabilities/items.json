@@ -2969,7 +2969,7 @@
         {
           "symbol": "saves/CapturesDone",
           "mode": "steer",
-          "at": "native/services/items/storage.cpp:2441"
+          "at": "native/services/items/storage.cpp:2521"
         }
       ],
       "writes": [
@@ -2997,7 +2997,7 @@
             "items/record.binding.level",
             "items/record.binding.gem"
           ],
-          "at": "native/services/items/storage.cpp:2377-2425"
+          "at": "native/services/items/storage.cpp:2453-2501"
         }
       ],
       "api": [
@@ -3006,7 +3006,7 @@
         "ExtraEquipmentSlot"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2377-2425",
+        "native/services/items/storage.cpp:2453-2501",
         "native/services/items/storage.cpp:209"
       ],
       "confidence": "guess",
@@ -3113,24 +3113,24 @@
         {
           "symbol": "characters/Capture",
           "mode": "observe",
-          "at": "native/services/items/storage.cpp:2461"
+          "at": "native/services/items/storage.cpp:2541"
         },
         {
           "symbol": "items/RecordFromStack",
           "mode": "observe",
-          "at": "native/services/items/storage.cpp:2462"
+          "at": "native/services/items/storage.cpp:2542"
         },
         {
           "symbol": "items/PideFromRecord",
           "mode": "observe",
-          "at": "native/services/items/storage.cpp:2465"
+          "at": "native/services/items/storage.cpp:2545"
         }
       ],
       "api": [
         "KilnItemsStorageApi.carried_map"
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2452-2479",
+        "native/services/items/storage.cpp:2532-2559",
         "native/services/items/carried_map.h:3",
         "native/services/items/tests/carried_sigdb_test.py:3"
       ],
@@ -3202,11 +3202,11 @@
       "writes": [
         {
           "what": "extra pages persisted with the character save",
-          "at": "native/services/items/storage.cpp:2448"
+          "at": "native/services/items/storage.cpp:2528"
         }
       ],
       "evidence": [
-        "native/services/items/storage.cpp:2448"
+        "native/services/items/storage.cpp:2528"
       ],
       "confidence": "guess",
       "note": "extra pages persisted with the character save; not walked"
@@ -3225,7 +3225,7 @@
         ]
       },
       "evidence": [
-        "native/services/items/storage.cpp:802"
+        "native/services/items/storage.cpp:858"
       ],
       "confidence": "guess",
       "note": "the persistence's health (failed or late writes); not walked"
@@ -3898,7 +3898,7 @@
             "characters/struct.extra_pages",
             "items/record.stride"
           ],
-          "at": "native/services/items/storage.cpp:2377-2425"
+          "at": "native/services/items/storage.cpp:2453-2501"
         }
       ],
       "api": [

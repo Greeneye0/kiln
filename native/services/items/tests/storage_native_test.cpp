@@ -10,6 +10,7 @@
 #include <map>
 #include <new>
 #include <thread>
+#include <set>
 // Freed memory is poisoned and never reused (the heap's free-list words would cover the poison), so a container node
 // used after another thread (or a callback) erased it faults at once instead of reading stale but plausible links.
 void* operator new(size_t n) {
@@ -1104,6 +1105,90 @@ void review_tests() {
         CHECK(kitems::returned.size() == callbacks); // Kiln's own returns queue no mod callback
     }
 
+    // 6e. Logged out: the game takes the character with its holders and pages away, the entry stays for 250 steps. In that
+    //     time the storage's mod unloads (every server stop, a reload) and a parked return is under way. Neither may
+    //     turn storage off: the player who is still here keeps every item, and the last save still captures it.
+    {
+        const auto new_player = [&](uint32_t slot, uint64_t account) {
+            review_player(slot + 1);
+            const auto join = kitems::model.join(slot, account, {}, 100 + slot, 1);
+            auto doc = review_doc(account, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+            CHECK(kitems::restore(0, slot, join, &doc) == KILN_OK);
+            kitems::model.applied(slot, slot + 1);
+        };
+        const auto log_out = [&](uint32_t slot) { // what the game removes: the character and everything it owns
+            std::set<uint32_t> gone_entities{slot + 1};
+            for (const auto& [key, h] : kitems::model.players.at(slot).holders) {
+                gone_entities.insert(h.entity);
+                gone_entities.insert(h.pages.begin(), h.pages.end());
+            }
+            for (auto i = components.begin(); i != components.end();)
+                i = gone_entities.count(i->first.first) ? components.erase(i) : std::next(i);
+        };
+        review_register(61, "leave:bag", 8);
+        new_player(10, 110);
+        new_player(11, 111);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::model.players.at(10).holders.count("leave:bag") &&
+              kitems::model.players.at(11).holders.count("leave:bag"));
+        uint32_t stack[]{123, 7, 0};
+        std::memcpy(components[{kitems::model.players.at(11).holders.at("leave:bag").pages[0], kHashInventory}].data(),
+                    stack, 12);
+        log_out(10);
+        const auto quiet = storage_logs.size();
+        kitems::guard_client_inputs(server() + E.world_storage);
+        CHECK(storage_logs.size() == quiet); // an ordinary logout is no warning
+        before = kitems::model.last_event();
+        kitems::storage_owner_retiring(61, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled);
+        CHECK(!kitems::model.players.at(10).holders.count("leave:bag") &&
+              events_after(before, "leave:bag", KIS_EVENT_PARKED, 11).empty());
+        const auto stays = events_after(before, "leave:bag", KIS_EVENT_PARKED, 12);
+        CHECK(stays.size() == 1 && stays[0].items == 7);
+        CHECK(kitems::model.players.at(11).entries.size() == 1 &&
+              kitems::model.players.at(11).entries[0].records.size() == 1 &&
+              kitems::model.players.at(11).entries[0].records[0].count == 7);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::garbage.empty());
+
+        // the same player's items on their way back when it logs out (phase 2, then a second player in phase 1):
+        // the temporary ~return/ holder is removed from the player's holders and queued through garbage cleanly.
+        const auto has_temp_holder = [](uint32_t slot) {
+            for (const auto& [k, h] : kitems::model.players.at(slot).holders)
+                if (k.rfind("~return/", 0) == 0)
+                    return true;
+            return false;
+        };
+        uint64_t leaver_ticket = 0;
+        CHECK(kitems::return_parked(62, 12, {"leave:bag", 9}, 100, nullptr, nullptr, &leaver_ticket) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        CHECK(has_temp_holder(11));
+        kitems::storage_program(access);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 2);
+        log_out(11);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty() && !has_temp_holder(11) && kitems::garbage.size() == 1);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::garbage.empty());
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
+
+        new_player(12, 112);
+        auto p12_parked = entry_for("leave:bag", KIS_ENTRY_PARKED, 8, KIS_PARK_UNREGISTERED);
+        p12_parked.records.push_back(review_record(0, 123, 5));
+        kitems::model.players.at(12).entries.push_back(p12_parked);
+        uint64_t phase1_ticket = 0;
+        CHECK(kitems::return_parked(62, 13, {"leave:bag", 9}, 100, nullptr, nullptr, &phase1_ticket) == KILN_OK);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 1 && has_temp_holder(12));
+        log_out(12);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty() && !has_temp_holder(12) && kitems::garbage.size() == 1);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::garbage.empty());
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
+    }
+
     // 7. A character read at a join that does not parse: storage goes off (a layout mismatch, with a caps reason) and
     //    the slot's previous character keeps nothing a new occupant of the slot could use or pair.
     std::vector<uint8_t> character(0x5500);
@@ -1970,6 +2055,7 @@ struct JoinTest {
         kitems::player_stride = kRecStride;
         kitems::account_offset = kRecAccount;
         kitems::id_offset = kRecCharacter;
+        kitems::state_offset = -1;
         fake_players.status = &record_status;
         fake_players.get = &record_get;
         kitems::players_api = &fake_players;
@@ -1978,6 +2064,7 @@ struct JoinTest {
         kitems::storage_reset();
         kitems::join_hook_lost = false;
         kitems::carried_on = false;
+        kitems::state_offset = -1;
         kitems::players_api = nullptr;
         kitems::world_api = nullptr;
         components = std::move(other_tests);
@@ -2266,6 +2353,129 @@ void new_character_join_tests() {
         auto doc = review_doc(66, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
         std::memset(doc.character, 0xC2, 16);
         CHECK(kitems::restore(0, 1, join, &doc) == KILN_ERR_NOT_FOUND && t.items_built() == 5);
+    }
+    {
+        std::puts("  live player transiently without InventorySetup keeps its holder and pending return");
+        JoinTest t;
+        review_register(91, "stay:bag", 8);
+        t.saved_character(0, 0x40, 55, 0xC1);
+        auto record = review_record(0, 123, 6);
+        auto entry = review_entry("stay:bag", KIS_ENTRY_LIVE, 8, 0, 0, 1);
+        auto doc = review_doc(55, KIS_SOURCE_SERVER, &entry, 1, &record, 1);
+        std::memset(doc.character, 0xC1, 16);
+        CHECK(kitems::restore(0, 0, t.join(0), &doc) == KILN_OK);
+        t.step();
+        CHECK(kitems::model.players.at(0).holders.count("stay:bag") == 1);
+        // Transiently missing InventorySetup while still IN_GAME: park freezes instead of discarding the holder.
+        components.erase({1, kHashInventorySetup});
+        CHECK(!kitems::character_gone(kitems::model.players.at(0)));
+        kitems::storage_owner_retiring(91, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::model.players.at(0).holders.empty());
+        CHECK(kitems::model.players.at(0).entries.size() == 1 &&
+              kitems::model.players.at(0).entries[0].records.size() == 1 &&
+              kitems::model.players.at(0).entries[0].records[0].count == 6);
+        // Pending phase-0 return waits instead of dropping as "the player left" while IN_GAME without InventorySetup.
+        components[{100, kHashInventorySetup}].assign(84, 0);
+        uint32_t chest_page = 101;
+        std::memcpy(components[{100, kHashInventorySetup}].data(), &chest_page, 4);
+        components[{100, kHashInventorySetup}][64] = 4;
+        components[{100, kHashInventorySetup}][81] = 8;
+        components[{100, kHashInventorySetup}][83] = 1;
+        components[{101, kHashInventory}].assign(96, 0);
+        uint64_t ticket = 0;
+        CHECK(kitems::return_parked(92, 1, {"stay:bag", 8}, 100, nullptr, nullptr, &ticket) == KILN_OK);
+        const auto creates_before = creates;
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.size() == 1 && kitems::returns.front().phase == 0 &&
+              creates == creates_before);
+        review_player(1);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 1);
+        const Access prog_access = kitems::structural_access;
+        move_no_room = true;
+        kitems::storage_program(prog_access);
+        move_no_room = false;
+        CHECK(kitems::returns.size() == 1 && kitems::returns.front().phase == 2);
+        // Missing InventorySetup in phase 2 while still IN_GAME: freezes unmoved records back into entries instead of dropping.
+        components.erase({1, kHashInventorySetup});
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::returns.empty() && kitems::model.players.at(0).holders.empty());
+        CHECK(kitems::model.players.at(0).entries.size() == 1 &&
+              kitems::model.players.at(0).entries[0].records.size() == 1 &&
+              kitems::model.players.at(0).entries[0].records[0].count == 6);
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_NO_ROOM);
+    }
+    {
+        std::puts("  slot taken by a new player inside 250 steps never uses the new player's InventorySetup");
+        JoinTest t;
+        review_register(93, "reused:bag", 8);
+        t.saved_character(0, 0x40, 55, 0xC1);
+        auto record = review_record(0, 123, 4);
+        auto entry = review_entry("reused:bag", KIS_ENTRY_LIVE, 8, 0, 0, 1);
+        auto doc = review_doc(55, KIS_SOURCE_SERVER, &entry, 1, &record, 1);
+        std::memset(doc.character, 0xC1, 16);
+        CHECK(kitems::restore(0, 0, t.join(0), &doc) == KILN_OK);
+        t.step();
+        const Holder old_h = kitems::model.players.at(0).holders.at("reused:bag");
+        // Queue a phase-0 return for Player A before Player A logs out.
+        auto parked = entry_for("reused:parked", KIS_ENTRY_PARKED, 8, KIS_PARK_UNREGISTERED);
+        parked.records.push_back(review_record(0, 123, 3));
+        kitems::model.players.at(0).entries.push_back(parked);
+        uint64_t a_ticket = 0;
+        CHECK(kitems::return_parked(94, 1, {"reused:parked", 13}, 1, nullptr, nullptr, &a_ticket) == KILN_OK);
+        // Player A logs out (entity + holder/pages destroyed); Player B (new/unsaved, handle 0x80) takes slot 0 and
+        // spawns entity 1 with a fresh InventorySetup before follow_players runs.
+        for (auto e : std::vector<uint32_t>{1, old_h.entity, old_h.pages[0]})
+            for (auto it = components.begin(); it != components.end();)
+                it = it->first.first == e ? components.erase(it) : std::next(it);
+        t.record(0, 0x80, 66, 0xC2, KILN_PLAYER_IN_GAME);
+        review_player(1);
+        CHECK(kitems::slot_reassigned(kitems::model.players.at(0)));
+        CHECK(kitems::character_gone(kitems::model.players.at(0)));
+        const auto quiet = storage_logs.size();
+        kitems::guard_client_inputs(server() + E.world_storage);
+        CHECK(storage_logs.size() == quiet);
+        // Mod unload + return_post do not fault on A's gone pages, do not create a return holder on B, and do not touch
+        // B's SlotSelection.
+        const uint64_t b_sel = KILN_SLOT_ID(7777, 1);
+        std::memcpy(components[{1, kHashSlotSelection}].data() + 14 * 8, &b_sel, 8);
+        const auto creates_before = creates;
+        kitems::storage_owner_retiring(93, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && creates == creates_before && kitems::model.players.at(0).holders.empty() &&
+              kitems::returns.empty());
+        CHECK(!kitems::returned.empty() && kitems::returned.back().result.status == KILN_ITEMS_DROPPED);
+        CHECK(kitems::storage::read<uint64_t>(components[{1, kHashSlotSelection}].data(), 14 * 8) == b_sel);
+        // A late capture or build pass for slot 0 does not pair or build A's storage on B.
+        review_register(96, "reused:parked", 8);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && creates == creates_before && kitems::model.players.at(0).holders.empty());
+        CHECK(t.save({0}).captures.empty());
+    }
+    {
+        std::puts("  same-step logout (live record state 4/5 before Pre) does not fault on mod unload");
+        JoinTest t;
+        constexpr size_t kRecState = 0x0a;
+        kitems::state_offset = kRecState;
+        review_register(95, "same:bag", 8);
+        t.saved_character(0, 0x40, 55, 0xC1);
+        player_records[kRecState] = 3; // IN_GAME in live record
+        auto doc = review_doc(55, KIS_SOURCE_NEW, nullptr, 0, nullptr, 0);
+        std::memset(doc.character, 0xC1, 16);
+        CHECK(kitems::restore(0, 0, t.join(0), &doc) == KILN_OK);
+        t.step();
+        const Holder h = kitems::model.players.at(0).holders.at("same:bag");
+        // UpdatePlayers case 4 removes entity 1 and sets live state 5, while players_api->get still has Pre's IN_GAME.
+        for (auto e : std::vector<uint32_t>{1, h.entity, h.pages[0]})
+            for (auto it = components.begin(); it != components.end();)
+                it = it->first.first == e ? components.erase(it) : std::next(it);
+        player_records[kRecState] = 5;
+        CHECK(record_state[0] == KILN_PLAYER_IN_GAME && !kitems::model.players.at(0).leaving);
+        CHECK(kitems::character_gone(kitems::model.players.at(0)));
+        kitems::storage_owner_retiring(95, nullptr);
+        kitems::post(nullptr, nullptr);
+        CHECK(kitems::enabled && kitems::model.players.at(0).holders.empty());
     }
 }
 // Persist.Carried: a new character brought nothing, so its join for the carried map is empty and complete, and the world
