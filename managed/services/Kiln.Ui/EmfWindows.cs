@@ -552,6 +552,14 @@ internal sealed class EmfWindowView
     internal static string BoxText(string shown, string from, string incoming, bool typing) =>
         typing || incoming == from ? shown : incoming;
 
+    /// <summary>The text the mod gives text box <paramref name="key"/> now, as the box takes it.</summary>
+    internal static string BoxIncoming(EmfWindowModel window, string key)
+    {
+        foreach (var r in window.Detail)
+            if (r.Type == EmfWindowRow.Text_ && r.Input && r.Key == key) return Sanitize(r.Text, r.Max > 0 ? r.Max : 64);
+        return "";
+    }
+
     /// <summary>A text cut to <paramref name="max"/> characters (not bytes; a surrogate pair is one), 0 = no limit.</summary>
     internal static string Cut(string text, int max)
     {
@@ -582,6 +590,19 @@ internal sealed class EmfWindowView
     /// <summary>The same for a card's other rows with a key: a controller's focus stays on a button when an update puts a row
     /// above it (a note after the first of two clicks), so its next press is the same button's.</summary>
     internal static string RowId(string key, int occurrence) => KeyId("##kemf.key.", key, occurrence);
+
+    /// <summary>A button's label with its id: the key alone behind "###", so that a button which asks again ("Retrain", then
+    /// "Really?") keeps the controller's focus too; without a key its number among its neighbours.</summary>
+    internal static string ButtonId(string text, string key, int occurrence, string unkeyed) =>
+        TextFit.NoId(text) + (key.Length > 0 ? "#" + RowId(key, occurrence) : unkeyed);
+
+    private int Occurrence(string key)
+    {
+        if (key.Length == 0) return 0;
+        _seenRowKeys.TryGetValue(key, out var nth);
+        _seenRowKeys[key] = nth + 1;
+        return nth;
+    }
 
     private static string KeyId(string prefix, string key, int occurrence)
     {
@@ -666,6 +687,7 @@ internal sealed class EmfWindowView
             _serial = window.Serial;
             _boxes.Clear();
             _board.Close();
+            _board.PressedA(UiWidgets.Input);  // an A held since before this window is no press in it
             _focusKey = null;
             _selectedRowKey = null;
             _list.Selected = -1;
@@ -760,7 +782,8 @@ internal sealed class EmfWindowView
                 var key = _board.Key!;
                 if (_board.Draw(ui) is { } text)
                 {
-                    if (_boxes.TryGetValue(key, out var box)) box.Text = text;  // shown until the mod answers, as after Enter
+                    // shown until the mod answers, as after Enter: also when an update gave the box a text meanwhile
+                    if (_boxes.TryGetValue(key, out var box)) (box.Text, box.From) = (text, BoxIncoming(window, key));
                     service.Event(window.Serial, EmfWindowNative.InputEvent, key, text);
                 }
             }
@@ -771,6 +794,11 @@ internal sealed class EmfWindowView
             ui.EndGamePanel();
         }
     }
+
+    /// <summary>Whether a card's row is a widget that takes the focus. A bar, a picture and a text with a tip leave the widget
+    /// before them the last one; for the card's first row that is one of the list's.</summary>
+    internal static bool IsStop(EmfWindowRow row) =>
+        row.Type is EmfWindowRow.Button or EmfWindowRow.Row or EmfWindowRow.Slot || (row.Type == EmfWindowRow.Text_ && row.Input);
 
     /// <summary>Whether the right stick scrolls the card: not while the focus is on the card (Dear ImGui does it then), nor
     /// while it is in a list that scrolls itself.</summary>
@@ -847,12 +875,13 @@ internal sealed class EmfWindowView
         ui.EndChild();
         var mid = k.BookFoot(foot, _listRows.Count == 0 ? null : k.RangeText(_list));
         var right = foot.X + foot.Width;
+        _seenRowKeys.Clear();
         for (var i = _footButtons.Count - 1; i >= 0; i--)  // from the right, in the mod's order
         {
             var b = _footButtons[i];
             var label = TextFit.NoId(b.Text);
             var (w, h) = k.ButtonSize(label, compact: true);
-            if (k.ButtonAt(right - w, mid - h / 2, label + "##kemf.foot" + i, UiButtonKind.Secondary,
+            if (k.ButtonAt(right - w, mid - h / 2, ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.foot" + i), UiButtonKind.Secondary,
                     new UiWidgetOptions { Compact = true, Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
             RightClick(ui, service, window, b);
@@ -917,13 +946,8 @@ internal sealed class EmfWindowView
                 float x = beside ? lineX : bx0, top = beside ? lineY : lineY + lineH + (i > first ? k.U(8) : 0);
                 float w = 0, h = 0;
                 var hasWidget = false;
-                var id = "##kemf.d" + i;
-                if (r.Key.Length > 0 && !r.Input)
-                {
-                    _seenRowKeys.TryGetValue(r.Key, out var nth);
-                    _seenRowKeys[r.Key] = nth + 1;
-                    id = RowId(r.Key, nth);
-                }
+                var nth = r.Input ? 0 : Occurrence(r.Key);
+                var id = r.Key.Length > 0 && !r.Input ? RowId(r.Key, nth) : "##kemf.d" + i;
                 switch (r.Type)
                 {
                     case EmfWindowRow.Text_ when r.Input:
@@ -1009,7 +1033,7 @@ internal sealed class EmfWindowView
                         hasWidget = true;
                         w = Math.Min(ButtonW(r), bx1 - x);
                         h = bh;
-                        if (k.ButtonAt(x, top, TextFit.NoId(r.Text) + id, UiButtonKind.Secondary,
+                        if (k.ButtonAt(x, top, ButtonId(r.Text, r.Key, nth, id), UiButtonKind.Secondary,
                                 new UiWidgetOptions { Disabled = r.Disabled, Selected = r.Selected, Width = w / k.Scale }, bx1 - x))
                             Click(service, window, r);
                         RightClick(ui, service, window, r);
@@ -1063,8 +1087,7 @@ internal sealed class EmfWindowView
                 }
                 if (hasWidget)
                 {
-                    // a bar and a picture are no stops, and leave the widget before them the last one
-                    if (r.Type is not (EmfWindowRow.Bar or EmfWindowRow.Image)) cardFocus |= ui.LastWidget.Focused;
+                    if (IsStop(r)) cardFocus |= ui.LastWidget.Focused;
                     if (r.Tooltip.Length > 0) ui.InfoTip(r.Tooltip);
                 }
                 lineH = beside ? Math.Max(lineH, h) : h;
@@ -1090,6 +1113,7 @@ internal sealed class EmfWindowView
         }
 
         // the actions, in lines of up to four pinned at the bottom (after the body for natural Tab/d-pad order)
+        _seenRowKeys.Clear();
         for (var i = 0; i < n; i++)
         {
             var b = window.Actions[i];
@@ -1097,7 +1121,7 @@ internal sealed class EmfWindowView
             var w = (x1 - x0 - gap * (inLine - 1)) / inLine;
             float bx = x0 + col * (w + gap), by = bottom - (lines - line) * (bh + gap) + gap;
             ui.PlaceNextWidget(bx, by, bx + w, by + bh);
-            if (ui.ActionButton(TextFit.NoId(b.Text) + "##kemf.pin" + i, i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
+            if (ui.ActionButton(ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.pin" + i), i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
                     new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
                 Click(service, window, b);
             RightClick(ui, service, window, b);

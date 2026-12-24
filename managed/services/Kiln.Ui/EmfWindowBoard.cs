@@ -2,7 +2,6 @@
 // The letter board of a Lua mod's window (kiln#417): a controller player who chooses a text box of the card types on
 // UiLetterBoard, over the whole window. Its main action sends the text as the box's `input` event; B leaves it and
 // sends nothing.
-#pragma warning disable KILNX033 // the letter board is experimental surface of this project
 
 namespace Kiln;
 

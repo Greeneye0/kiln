@@ -314,6 +314,10 @@ public sealed class EmfWindowsTests : IDisposable
         Assert.Equal("##kemf.key.retrain.1", EmfWindowView.RowId("retrain", 1));
         Assert.NotEqual(EmfWindowView.RowId("a#b", 0), EmfWindowView.RowId("a%23b", 0));
         Assert.NotEqual(EmfWindowView.RowId("name", 0), EmfWindowView.BoxId("name", 0));
+        // a button's id is its key alone ("###"), whatever its label says after an update; without a key its place
+        Assert.Equal("Retrain###kemf.key.retrain", EmfWindowView.ButtonId("Retrain", "retrain", 0, "##kemf.pin3"));
+        Assert.Equal("Really?###kemf.key.retrain.1", EmfWindowView.ButtonId("Really?", "retrain", 1, "##kemf.pin3"));
+        Assert.Equal("Retrain##kemf.pin3", EmfWindowView.ButtonId("Retrain", "", 0, "##kemf.pin3"));
         Assert.Equal("##kemf.in.name", EmfWindowView.BoxId("name", 0));
         Assert.Equal("##kemf.in.name.1", EmfWindowView.BoxId("name", 1));
         Assert.Equal("##kemf.in.a%23%23%23b", EmfWindowView.BoxId("a###b", 0));
@@ -368,6 +372,22 @@ public sealed class EmfWindowsTests : IDisposable
         {
             KilnText.ResetForTests();
         }
+    }
+
+    [Fact]
+    public void Only_a_widget_of_the_card_counts_as_its_focus_and_a_box_knows_the_mods_text()
+    {
+        Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Button, "k")));
+        Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Slot, "k")));
+        Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Text_, "k", "", EmfWindowRow.InputFlag)));
+        Assert.False(EmfWindowView.IsStop(Row(EmfWindowRow.Text_, "", "A text with a tip")));
+        Assert.False(EmfWindowView.IsStop(Row(EmfWindowRow.Bar)));
+        Assert.False(EmfWindowView.IsStop(Row(EmfWindowRow.Image)));
+
+        var window = new EmfWindowModel(1, "bm.stable", "Beasts", "", [],
+            [Row(EmfWindowRow.Text_, "", "name"), Row(EmfWindowRow.Text_, "name", "Re\nx", EmfWindowRow.InputFlag)], [], 0);
+        Assert.Equal("Rex", EmfWindowView.BoxIncoming(window, "name"));
+        Assert.Equal("", EmfWindowView.BoxIncoming(window, "gone"));
     }
 
     private static string RepoRoot([CallerFilePath] string source = "")
