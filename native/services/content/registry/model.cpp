@@ -1780,7 +1780,8 @@ void Model::seed_entries(const std::string& registry, std::vector<Entry> entries
     for (size_t i = 0; i < R.entries.size(); ++i) {
         R.by_id->emplace(R.entries[i].id, i);
         if (!R.entries[i].guid.empty()) R.by_guid.emplace(R.entries[i].guid, i);
-        const bool keep_zero_num = R.src && R.src->kind == map::EntryKind::Array && !R.src->id.empty();
+        const bool keep_zero_num = R.src && (R.src->kind == map::EntryKind::Arrays ||
+                                             (R.src->kind == map::EntryKind::Array && !R.src->id.empty()));
         if (R.entries[i].num || keep_zero_num) R.by_num.emplace(R.entries[i].num, i);
     }
 }

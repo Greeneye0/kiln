@@ -5,6 +5,8 @@
 // Plain data in and out (plus optional disk helpers): no game memory, no service table, no UI.
 #pragma once
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -12,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -99,7 +102,8 @@ struct CacheData {
 
 // Compact binary KBC1 serialization with full payload SHA-256 verification.
 bool serialize(const CacheData& data, std::string* out);
-bool deserialize(std::string_view bytes, CacheData* out, std::string* why = nullptr);
+bool deserialize(std::string_view bytes, CacheData* out, std::string* why = nullptr,
+                 const std::atomic<bool>* cancel = nullptr);
 
 // Capture a CacheData snapshot right after a full Model::fill() (and optional list_all()).
 bool capture_from_model(const std::string& family, const std::string& fingerprint, model::Source& source,
@@ -155,6 +159,23 @@ FileStamp file_stamp(const std::filesystem::path& path);
 bool write_file_atomic(const std::filesystem::path& path, std::string_view bytes, std::string* why = nullptr);
 // Read whole file with sharing enabled (FILE_SHARE_READ|WRITE|DELETE on Windows) and size cap.
 bool read_file_shared(const std::filesystem::path& path, std::string* out, size_t max_bytes = size_t{256} << 20,
-                      std::string* why = nullptr);
+                      std::string* why = nullptr, const std::atomic<bool>* cancel = nullptr);
+
+// True only for Kiln's own base cache filenames: <32 lowercase hex>.kbc, <32 lowercase hex>.json,
+// or an orphan temp file <32 lowercase hex>.(kbc|json).tmp.<pid>.<seq>. Never matches any other file.
+bool is_kiln_base_cache_file(std::string_view filename) noexcept;
+
+// Cutoff timestamp in std::filesystem::file_time_type::clock ticks for `min_age` before now.
+int64_t file_time_cutoff_ticks(std::chrono::hours min_age = std::chrono::hours(14 * 24));
+
+// Remove up to `max_remove` of Kiln's own old base cache files in `cache_dir` older than `min_age` (default 14 days).
+// Never removes `keep_filename`, symlinks, directories, or any non-Kiln file.
+size_t prune_old_caches(const std::filesystem::path& cache_dir, std::string_view keep_filename = {},
+                        size_t max_remove = 4, std::chrono::hours min_age = std::chrono::hours(14 * 24));
+
+// Same rule over a list of (filename, file_time_ticks) entries and a removal callback (for stage.cpp Env).
+size_t prune_old_caches_via(const std::vector<std::pair<std::string, int64_t>>& entries,
+                            const std::function<bool(const std::string&)>& remove_name,
+                            std::string_view keep_filename, int64_t cutoff_ticks, size_t max_remove = 4);
 
 }  // namespace kc::registry::base_parts

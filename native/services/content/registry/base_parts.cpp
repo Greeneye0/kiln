@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <mutex>
+#include <new>
 #include <unordered_map>
 
 #include "../../../core/src/services/boot_gamedata.h"
@@ -264,7 +266,7 @@ bool decode_value(BinReader& r, const std::vector<std::string>& sp, Value* out, 
             uint64_t n = 0;
             if (!r.varu(&n) || n > r.remaining()) return false;
             std::vector<Value> list;
-            list.reserve(static_cast<size_t>(n));
+            list.reserve(std::min<size_t>(static_cast<size_t>(n), 4096u));
             for (uint64_t i = 0; i < n; ++i) {
                 Value e;
                 if (!decode_value(r, sp, &e, depth + 1)) return false;
@@ -275,10 +277,11 @@ bool decode_value(BinReader& r, const std::vector<std::string>& sp, Value* out, 
         }
         case 7: {
             uint64_t n = 0;
-            if (!r.varu(&n) || n > r.remaining()) return false;
+            if (!r.varu(&n) || n > r.remaining() / 2) return false;
             out->kind = Value::Struct;
-            out->keys.reserve(static_cast<size_t>(n));
-            out->list.reserve(static_cast<size_t>(n));
+            const size_t cap = std::min<size_t>(static_cast<size_t>(n), 4096u);
+            out->keys.reserve(cap);
+            out->list.reserve(cap);
             for (uint64_t i = 0; i < n; ++i) {
                 std::string k;
                 Value e;
@@ -319,12 +322,12 @@ bool read_base_entry(BinReader& r, const std::vector<std::string>& sp, BaseModel
     *e = BaseModel::Entry{};
     if (!r.str_ref(sp, &e->id)) return false;
     uint64_t nf = 0;
-    if (!r.varu(&nf) || nf > r.remaining()) return false;
+    if (!r.varu(&nf) || nf > r.remaining() / 2) return false;
     for (uint64_t i = 0; i < nf; ++i) {
         std::string k;
         Value v;
         if (!r.str_ref(sp, &k) || !decode_value(r, sp, &v)) return false;
-        e->fields.emplace(std::move(k), std::move(v));
+        if (!e->fields.emplace(std::move(k), std::move(v)).second) return false;
     }
     uint64_t nt = 0;
     if (!r.varu(&nt) || nt > r.remaining()) return false;
@@ -335,19 +338,19 @@ bool read_base_entry(BinReader& r, const std::vector<std::string>& sp, BaseModel
     }
     if (!r.str_ref(sp, &e->removed_in)) return false;
     uint64_t ng = 0;
-    if (!r.varu(&ng) || ng > r.remaining()) return false;
-    e->drop_groups.reserve(static_cast<size_t>(ng));
+    if (!r.varu(&ng) || ng > r.remaining() / 2) return false;
+    e->drop_groups.reserve(std::min<size_t>(static_cast<size_t>(ng), 4096u));
     for (uint64_t i = 0; i < ng; ++i) {
         uint64_t a = 0, b = 0;
         if (!r.varu(&a) || !r.varu(&b)) return false;
         e->drop_groups.emplace_back(static_cast<size_t>(a), static_cast<size_t>(b));
     }
     uint64_t nc = 0;
-    if (!r.varu(&nc) || nc > r.remaining()) return false;
+    if (!r.varu(&nc) || nc > r.remaining() / 2) return false;
     for (uint64_t i = 0; i < nc; ++i) {
         std::string k, v;
         if (!r.str_ref(sp, &k) || !r.str_ref(sp, &v)) return false;
-        e->covers.emplace(std::move(k), std::move(v));
+        if (!e->covers.emplace(std::move(k), std::move(v)).second) return false;
     }
     return true;
 }
@@ -371,10 +374,11 @@ bool read_model_entry(BinReader& r, const std::vector<std::string>& sp, model::E
     if (!r.str_ref(sp, &e->id) || !r.str_ref(sp, &e->guid) || !r.str_ref(sp, &e->name) || !r.u32(&e->num) ||
         !r.key(&e->place.key) || !r.str_ref(sp, &e->place.type) || !r.str_ref(sp, &e->place.array) || !r.vari(&elem))
         return false;
+    if (elem < -1 || elem > INT32_MAX) return false;
     e->place.element = static_cast<int32_t>(elem);
     uint64_t nb = 0;
     if (!r.varu(&nb) || nb > r.remaining()) return false;
-    e->named_by.reserve(static_cast<size_t>(nb));
+    e->named_by.reserve(std::min<size_t>(static_cast<size_t>(nb), 4096u));
     for (uint64_t i = 0; i < nb; ++i) {
         std::string s;
         if (!r.str_ref(sp, &s)) return false;
@@ -665,206 +669,241 @@ bool serialize(const CacheData& data, std::string* out) {
     return true;
 }
 
-bool deserialize(std::string_view bytes, CacheData* out, std::string* why) {
+bool deserialize(std::string_view bytes, CacheData* out, std::string* why, const std::atomic<bool>* cancel) {
     auto fail = [&](const char* msg) {
         if (why) *why = msg;
         return false;
     };
-    if (bytes.size() < kHeaderBytes) return fail("base cache file is truncated");
-    BinReader hr(bytes.data(), kHeaderBytes);
-    char magic[8]{};
-    uint32_t ver = 0, flags = 0;
-    uint64_t payload_size = 0;
-    std::array<uint8_t, 32> expected_sha{};
-    if (!hr.bytes(magic, 8) || !hr.u32(&ver) || !hr.u32(&flags) || !hr.u64(&payload_size) || !hr.bytes(expected_sha.data(), 32))
-        return fail("base cache header unreadable");
-    if (std::memcmp(magic, kMagic, 8) != 0) return fail("base cache magic mismatch");
-    if (ver != kBinaryVersion || flags != 0) return fail("base cache version/flags mismatch");
-    if (payload_size != bytes.size() - kHeaderBytes) return fail("base cache size mismatch");
+    auto cancelled = [&]() noexcept { return cancel && cancel->load(std::memory_order_acquire); };
+    try {
+        if (cancelled()) return fail("cancelled");
+        if (bytes.size() < kHeaderBytes) return fail("base cache file is truncated");
+        BinReader hr(bytes.data(), kHeaderBytes);
+        char magic[8]{};
+        uint32_t ver = 0, flags = 0;
+        uint64_t payload_size = 0;
+        std::array<uint8_t, 32> expected_sha{};
+        if (!hr.bytes(magic, 8) || !hr.u32(&ver) || !hr.u32(&flags) || !hr.u64(&payload_size) || !hr.bytes(expected_sha.data(), 32))
+            return fail("base cache header unreadable");
+        if (std::memcmp(magic, kMagic, 8) != 0) return fail("base cache magic mismatch");
+        if (ver != kBinaryVersion || flags != 0) return fail("base cache version/flags mismatch");
+        if (payload_size != bytes.size() - kHeaderBytes) return fail("base cache size mismatch");
 
-    const std::string_view payload_view = bytes.substr(kHeaderBytes);
-    const auto actual_sha = kiln::boot_gd::sha256(payload_view);
-    if (actual_sha != expected_sha) return fail("base cache checksum mismatch");
+        const std::string_view payload_view = bytes.substr(kHeaderBytes);
+        kiln::boot_gd::Sha256 sha;
+        constexpr size_t kHashChunk = 256u << 10;
+        for (size_t off = 0; off < payload_view.size(); off += kHashChunk) {
+            if (cancelled()) return fail("cancelled");
+            sha.update(payload_view.substr(off, std::min(kHashChunk, payload_view.size() - off)));
+        }
+        const auto actual_sha = sha.final();
+        if (actual_sha != expected_sha) return fail("base cache checksum mismatch");
+        if (cancelled()) return fail("cancelled");
 
-    BinReader r(payload_view.data(), payload_view.size());
-    uint64_t nstr = 0;
-    if (!r.varu(&nstr) || nstr > kMaxStrings || nstr > r.remaining()) return fail("base cache string table count invalid");
-    std::vector<std::string> sp;
-    sp.reserve(static_cast<size_t>(nstr));
-    for (uint64_t i = 0; i < nstr; ++i) {
-        uint64_t len = 0;
-        if (!r.varu(&len) || len > kMaxStringBytes || len > r.remaining()) return fail("base cache string entry truncated");
-        std::string s(static_cast<size_t>(len), '\0');
-        if (len && !r.bytes(s.data(), static_cast<size_t>(len))) return fail("base cache string bytes truncated");
-        sp.push_back(std::move(s));
-    }
+        BinReader r(payload_view.data(), payload_view.size());
+        uint64_t nstr = 0;
+        if (!r.varu(&nstr) || nstr > kMaxStrings || nstr > r.remaining()) return fail("base cache string table count invalid");
+        std::vector<std::string> sp;
+        sp.reserve(std::min<size_t>(static_cast<size_t>(nstr), 65536u));
+        for (uint64_t i = 0; i < nstr; ++i) {
+            if ((i & 255u) == 0 && cancelled()) return fail("cancelled");
+            uint64_t len = 0;
+            if (!r.varu(&len) || len > kMaxStringBytes || len > r.remaining()) return fail("base cache string entry truncated");
+            std::string s(static_cast<size_t>(len), '\0');
+            if (len && !r.bytes(s.data(), static_cast<size_t>(len))) return fail("base cache string bytes truncated");
+            sp.push_back(std::move(s));
+        }
 
-    CacheData d;
-    if (!r.str_ref(sp, &d.family) || !r.str_ref(sp, &d.fingerprint) || !r.str_ref(sp, &d.digest))
-        return fail("base cache metadata invalid");
+        CacheData d;
+        if (!r.str_ref(sp, &d.family) || !r.str_ref(sp, &d.fingerprint) || !r.str_ref(sp, &d.digest))
+            return fail("base cache metadata invalid");
 
-    uint64_t nlists = 0;
-    if (!r.varu(&nlists) || nlists > r.remaining()) return fail("base cache lists invalid");
-    for (uint64_t i = 0; i < nlists; ++i) {
-        std::string type;
-        uint64_t nk = 0;
-        if (!r.str_ref(sp, &type) || !r.varu(&nk) || nk > r.remaining() / 24) return fail("base cache type list invalid");
-        std::vector<KilnAssetKey> keys(static_cast<size_t>(nk));
-        for (uint64_t j = 0; j < nk; ++j)
-            if (!r.key(&keys[static_cast<size_t>(j)])) return fail("base cache key truncated");
-        d.lists.emplace(std::move(type), std::move(keys));
-    }
-
-    uint64_t nrr = 0;
-    if (!r.varu(&nrr) || nrr > r.remaining() / 56) return fail("base cache read_resources invalid");
-    d.read_resources.reserve(static_cast<size_t>(nrr));
-    for (uint64_t i = 0; i < nrr; ++i) {
-        ReadResource rr;
-        if (!r.key(&rr.key) || !r.str_ref(sp, &rr.type) || !r.bytes(rr.sha.data(), 32))
-            return fail("base cache read_resource truncated");
-        d.read_resources.push_back(std::move(rr));
-    }
-
-    uint64_t nregs = 0;
-    if (!r.varu(&nregs) || nregs > r.remaining()) return fail("base cache registries invalid");
-    for (uint64_t i = 0; i < nregs; ++i) {
-        CachedRegistry cr;
-        uint8_t rflags = 0;
-        if (!r.str_ref(sp, &cr.name) || !r.u8(&rflags) || (rflags & ~7u) != 0)
-            return fail("base cache registry header invalid");
-        cr.unavailable = (rflags & 1u) != 0;
-        cr.is_resource_kind = (rflags & 2u) != 0;
-        cr.in_base = (rflags & 4u) != 0;
-        if (cr.is_resource_kind) {
-            uint64_t ne = 0;
-            if (!r.varu(&ne) || ne > r.remaining() / 24) return fail("base cache res_entries count invalid");
-            cr.res_entries.reserve(static_cast<size_t>(ne));
-            for (uint64_t j = 0; j < ne; ++j) {
-                CachedResEntry re;
-                uint8_t ef = 0;
-                if (!r.key(&re.key) || !r.str_ref(sp, &re.guid) || !r.str_ref(sp, &re.name) || !r.u32(&re.num) ||
-                    !r.u32(&re.key_member) || !r.u8(&ef) || (ef & ~3u) != 0)
-                    return fail("base cache res_entry invalid");
-                re.has_base_entry = (ef & 1u) != 0;
-                re.was_whole = (ef & 2u) != 0;
-                if (re.has_base_entry && !read_base_entry(r, sp, &re.base_entry)) return fail("base cache base_entry invalid");
-                cr.res_entries.push_back(std::move(re));
+        uint64_t nlists = 0;
+        if (!r.varu(&nlists) || nlists > r.remaining() / 2) return fail("base cache lists invalid");
+        for (uint64_t i = 0; i < nlists; ++i) {
+            if (cancelled()) return fail("cancelled");
+            std::string type;
+            uint64_t nk = 0;
+            if (!r.str_ref(sp, &type) || !r.varu(&nk) || nk > r.remaining() / 24) return fail("base cache type list invalid");
+            std::vector<KilnAssetKey> keys;
+            keys.reserve(std::min<size_t>(static_cast<size_t>(nk), 65536u));
+            for (uint64_t j = 0; j < nk; ++j) {
+                if ((j & 255u) == 0 && cancelled()) return fail("cancelled");
+                KilnAssetKey k{};
+                if (!r.key(&k)) return fail("base cache key truncated");
+                keys.push_back(k);
             }
-        } else {
+            if (!d.lists.emplace(std::move(type), std::move(keys)).second) return fail("base cache duplicate type list");
+        }
+
+        uint64_t nrr = 0;
+        if (!r.varu(&nrr) || nrr > r.remaining() / 57) return fail("base cache read_resources invalid");
+        d.read_resources.reserve(std::min<size_t>(static_cast<size_t>(nrr), 65536u));
+        for (uint64_t i = 0; i < nrr; ++i) {
+            if ((i & 255u) == 0 && cancelled()) return fail("cancelled");
+            ReadResource rr;
+            if (!r.key(&rr.key) || !r.str_ref(sp, &rr.type) || !r.bytes(rr.sha.data(), 32))
+                return fail("base cache read_resource truncated");
+            d.read_resources.push_back(std::move(rr));
+        }
+
+        uint64_t nregs = 0;
+        if (!r.varu(&nregs) || nregs > r.remaining() / 2) return fail("base cache registries invalid");
+        for (uint64_t i = 0; i < nregs; ++i) {
+            if (cancelled()) return fail("cancelled");
+            CachedRegistry cr;
+            uint8_t rflags = 0;
+            if (!r.str_ref(sp, &cr.name) || !r.u8(&rflags) || (rflags & ~7u) != 0)
+                return fail("base cache registry header invalid");
+            cr.unavailable = (rflags & 1u) != 0;
+            cr.is_resource_kind = (rflags & 2u) != 0;
+            cr.in_base = (rflags & 4u) != 0;
+            if (cr.is_resource_kind) {
+                uint64_t ne = 0;
+                if (!r.varu(&ne) || ne > r.remaining() / 35) return fail("base cache res_entries count invalid");
+                cr.res_entries.reserve(std::min<size_t>(static_cast<size_t>(ne), 65536u));
+                for (uint64_t j = 0; j < ne; ++j) {
+                    if ((j & 255u) == 0 && cancelled()) return fail("cancelled");
+                    CachedResEntry re;
+                    uint8_t ef = 0;
+                    if (!r.key(&re.key) || !r.str_ref(sp, &re.guid) || !r.str_ref(sp, &re.name) || !r.u32(&re.num) ||
+                        !r.u32(&re.key_member) || !r.u8(&ef) || (ef & ~3u) != 0)
+                        return fail("base cache res_entry invalid");
+                    re.has_base_entry = (ef & 1u) != 0;
+                    re.was_whole = (ef & 2u) != 0;
+                    if (re.has_base_entry && !read_base_entry(r, sp, &re.base_entry)) return fail("base cache base_entry invalid");
+                    cr.res_entries.push_back(std::move(re));
+                }
+            } else {
+                uint64_t np = 0;
+                if (!r.varu(&np) || np > r.remaining() / 34) return fail("base cache plain_entries count invalid");
+                cr.plain_entries.reserve(std::min<size_t>(static_cast<size_t>(np), 65536u));
+                for (uint64_t j = 0; j < np; ++j) {
+                    if ((j & 255u) == 0 && cancelled()) return fail("cancelled");
+                    model::Entry e;
+                    if (!read_model_entry(r, sp, &e)) return fail("base cache model_entry invalid");
+                    cr.plain_entries.push_back(std::move(e));
+                }
+                uint64_t nb = 0;
+                if (!r.varu(&nb) || nb > r.remaining() / 6) return fail("base cache base_entries count invalid");
+                cr.base_entries.reserve(std::min<size_t>(static_cast<size_t>(nb), 65536u));
+                for (uint64_t j = 0; j < nb; ++j) {
+                    if ((j & 255u) == 0 && cancelled()) return fail("cancelled");
+                    BaseModel::Entry be;
+                    if (!read_base_entry(r, sp, &be)) return fail("base cache plain base_entry invalid");
+                    cr.base_entries.push_back(std::move(be));
+                }
+            }
+            std::string rname = cr.name;
+            if (!d.registries.emplace(std::move(rname), std::move(cr)).second) return fail("base cache duplicate registry");
+        }
+
+        uint64_t nnf = 0;
+        if (!r.varu(&nnf) || nnf > r.remaining() / 2) return fail("base cache name_from invalid");
+        for (uint64_t i = 0; i < nnf; ++i) {
+            if (cancelled()) return fail("cancelled");
+            std::string path;
             uint64_t np = 0;
-            if (!r.varu(&np) || np > r.remaining() / 24) return fail("base cache plain_entries count invalid");
-            cr.plain_entries.reserve(static_cast<size_t>(np));
+            if (!r.str_ref(sp, &path) || !r.varu(&np) || np > r.remaining() / 25) return fail("base cache name_from list invalid");
+            std::vector<std::pair<KilnAssetKey, std::string>> pairs;
+            pairs.reserve(std::min<size_t>(static_cast<size_t>(np), 65536u));
             for (uint64_t j = 0; j < np; ++j) {
-                model::Entry e;
-                if (!read_model_entry(r, sp, &e)) return fail("base cache model_entry invalid");
-                cr.plain_entries.push_back(std::move(e));
+                if ((j & 255u) == 0 && cancelled()) return fail("cancelled");
+                KilnAssetKey k{};
+                std::string target;
+                if (!r.key(&k) || !r.str_ref(sp, &target)) return fail("base cache name_from entry invalid");
+                pairs.emplace_back(k, std::move(target));
             }
-            uint64_t nb = 0;
-            if (!r.varu(&nb) || nb > r.remaining()) return fail("base cache base_entries count invalid");
-            cr.base_entries.reserve(static_cast<size_t>(nb));
-            for (uint64_t j = 0; j < nb; ++j) {
-                BaseModel::Entry be;
-                if (!read_base_entry(r, sp, &be)) return fail("base cache plain base_entry invalid");
-                cr.base_entries.push_back(std::move(be));
+            if (!d.template_name_from.emplace(std::move(path), std::move(pairs)).second)
+                return fail("base cache duplicate name_from");
+        }
+
+        uint8_t has_bc = 0;
+        uint64_t nbc = 0;
+        if (!r.u8(&has_bc) || has_bc > 1 || !r.varu(&nbc) || nbc > r.remaining() / 9) return fail("base cache balance constants invalid");
+        d.has_balance_constants = has_bc != 0;
+        for (uint64_t i = 0; i < nbc; ++i) {
+            std::string k;
+            double v = 0;
+            if (!r.str_ref(sp, &k) || !r.f64(&v)) return fail("base cache balance constant invalid");
+            if (!d.balance_constants.emplace(std::move(k), v).second) return fail("base cache duplicate balance constant");
+        }
+
+        uint64_t nrc = 0;
+        if (!r.varu(&nrc) || nrc > r.remaining() / 2) return fail("base cache raw_cover invalid");
+        for (uint64_t i = 0; i < nrc; ++i) {
+            std::string reg;
+            uint64_t nm = 0;
+            if (!r.str_ref(sp, &reg) || !r.varu(&nm) || nm > r.remaining() / 3) return fail("base cache raw_cover reg invalid");
+            auto [it, inserted] = d.raw_cover.emplace(std::move(reg), std::map<std::string, BaseModel::Cover>{});
+            if (!inserted) return fail("base cache duplicate raw_cover reg");
+            auto& dst = it->second;
+            for (uint64_t j = 0; j < nm; ++j) {
+                std::string k, f;
+                uint8_t conv = 0;
+                if (!r.str_ref(sp, &k) || !r.str_ref(sp, &f) || !r.u8(&conv) || conv > 1) return fail("base cache raw_cover item invalid");
+                if (!dst.emplace(std::move(k), BaseModel::Cover{std::move(f), conv != 0}).second)
+                    return fail("base cache duplicate raw_cover item");
             }
         }
-        std::string rname = cr.name;
-        d.registries.emplace(std::move(rname), std::move(cr));
-    }
 
-    uint64_t nnf = 0;
-    if (!r.varu(&nnf) || nnf > r.remaining()) return fail("base cache name_from invalid");
-    for (uint64_t i = 0; i < nnf; ++i) {
-        std::string path;
-        uint64_t np = 0;
-        if (!r.str_ref(sp, &path) || !r.varu(&np) || np > r.remaining() / 24) return fail("base cache name_from list invalid");
-        std::vector<std::pair<KilnAssetKey, std::string>> pairs;
-        pairs.reserve(static_cast<size_t>(np));
-        for (uint64_t j = 0; j < np; ++j) {
-            KilnAssetKey k{};
-            std::string target;
-            if (!r.key(&k) || !r.str_ref(sp, &target)) return fail("base cache name_from entry invalid");
-            pairs.emplace_back(k, std::move(target));
+        uint64_t nsa = 0;
+        if (!r.varu(&nsa) || nsa > r.remaining() / 2) return fail("base cache same_as invalid");
+        for (uint64_t i = 0; i < nsa; ++i) {
+            std::string reg;
+            uint64_t nm = 0;
+            if (!r.str_ref(sp, &reg) || !r.varu(&nm) || nm > r.remaining() / 2) return fail("base cache same_as reg invalid");
+            auto [it, inserted] = d.same_as.emplace(std::move(reg), std::map<std::string, std::string>{});
+            if (!inserted) return fail("base cache duplicate same_as reg");
+            auto& dst = it->second;
+            for (uint64_t j = 0; j < nm; ++j) {
+                std::string k, v;
+                if (!r.str_ref(sp, &k) || !r.str_ref(sp, &v)) return fail("base cache same_as item invalid");
+                if (!dst.emplace(std::move(k), std::move(v)).second) return fail("base cache duplicate same_as item");
+            }
         }
-        d.template_name_from.emplace(std::move(path), std::move(pairs));
-    }
 
-    uint8_t has_bc = 0;
-    uint64_t nbc = 0;
-    if (!r.u8(&has_bc) || has_bc > 1 || !r.varu(&nbc) || nbc > r.remaining() / 8) return fail("base cache balance constants invalid");
-    d.has_balance_constants = has_bc != 0;
-    for (uint64_t i = 0; i < nbc; ++i) {
-        std::string k;
-        double v = 0;
-        if (!r.str_ref(sp, &k) || !r.f64(&v)) return fail("base cache balance constant invalid");
-        d.balance_constants.emplace(std::move(k), v);
-    }
-
-    uint64_t nrc = 0;
-    if (!r.varu(&nrc) || nrc > r.remaining()) return fail("base cache raw_cover invalid");
-    for (uint64_t i = 0; i < nrc; ++i) {
-        std::string reg;
-        uint64_t nm = 0;
-        if (!r.str_ref(sp, &reg) || !r.varu(&nm) || nm > r.remaining()) return fail("base cache raw_cover reg invalid");
-        auto& dst = d.raw_cover[reg];
-        for (uint64_t j = 0; j < nm; ++j) {
-            std::string k, f;
-            uint8_t conv = 0;
-            if (!r.str_ref(sp, &k) || !r.str_ref(sp, &f) || !r.u8(&conv) || conv > 1) return fail("base cache raw_cover item invalid");
-            dst.emplace(std::move(k), BaseModel::Cover{std::move(f), conv != 0});
+        uint64_t nret = 0;
+        if (!r.varu(&nret) || nret > r.remaining()) return fail("base cache retired invalid");
+        for (uint64_t i = 0; i < nret; ++i) {
+            std::string s;
+            if (!r.str_ref(sp, &s)) return fail("base cache retired item invalid");
+            d.retired.insert(std::move(s));
         }
-    }
 
-    uint64_t nsa = 0;
-    if (!r.varu(&nsa) || nsa > r.remaining()) return fail("base cache same_as invalid");
-    for (uint64_t i = 0; i < nsa; ++i) {
-        std::string reg;
-        uint64_t nm = 0;
-        if (!r.str_ref(sp, &reg) || !r.varu(&nm) || nm > r.remaining()) return fail("base cache same_as reg invalid");
-        auto& dst = d.same_as[reg];
-        for (uint64_t j = 0; j < nm; ++j) {
+        uint64_t nids = 0;
+        if (!r.varu(&nids) || nids > r.remaining() / 2) return fail("base cache ids invalid");
+        for (uint64_t i = 0; i < nids; ++i) {
+            if ((i & 255u) == 0 && cancelled()) return fail("cancelled");
             std::string k, v;
-            if (!r.str_ref(sp, &k) || !r.str_ref(sp, &v)) return fail("base cache same_as item invalid");
-            dst.emplace(std::move(k), std::move(v));
+            if (!r.str_ref(sp, &k) || !r.str_ref(sp, &v)) return fail("base cache id item invalid");
+            if (!d.ids.emplace(std::move(k), std::move(v)).second) return fail("base cache duplicate id item");
         }
-    }
 
-    uint64_t nret = 0;
-    if (!r.varu(&nret) || nret > r.remaining()) return fail("base cache retired invalid");
-    for (uint64_t i = 0; i < nret; ++i) {
-        std::string s;
-        if (!r.str_ref(sp, &s)) return fail("base cache retired item invalid");
-        d.retired.insert(std::move(s));
-    }
+        uint64_t nnums = 0;
+        if (!r.varu(&nnums) || nnums > r.remaining() / 5) return fail("base cache nums invalid");
+        for (uint64_t i = 0; i < nnums; ++i) {
+            if ((i & 255u) == 0 && cancelled()) return fail("cancelled");
+            std::string k;
+            uint32_t v = 0;
+            if (!r.str_ref(sp, &k) || !r.u32(&v)) return fail("base cache num item invalid");
+            if (!d.nums.emplace(std::move(k), v).second) return fail("base cache duplicate num item");
+        }
 
-    uint64_t nids = 0;
-    if (!r.varu(&nids) || nids > r.remaining()) return fail("base cache ids invalid");
-    for (uint64_t i = 0; i < nids; ++i) {
-        std::string k, v;
-        if (!r.str_ref(sp, &k) || !r.str_ref(sp, &v)) return fail("base cache id item invalid");
-        d.ids.emplace(std::move(k), std::move(v));
-    }
+        uint64_t ndec = 0;
+        if (!r.varu(&ndec) || ndec > r.remaining()) return fail("base cache decoded invalid");
+        for (uint64_t i = 0; i < ndec; ++i) {
+            std::string s;
+            if (!r.str_ref(sp, &s)) return fail("base cache decoded item invalid");
+            d.decoded.insert(std::move(s));
+        }
 
-    uint64_t nnums = 0;
-    if (!r.varu(&nnums) || nnums > r.remaining() / 4) return fail("base cache nums invalid");
-    for (uint64_t i = 0; i < nnums; ++i) {
-        std::string k;
-        uint32_t v = 0;
-        if (!r.str_ref(sp, &k) || !r.u32(&v)) return fail("base cache num item invalid");
-        d.nums.emplace(std::move(k), v);
+        if (!r.eof()) return fail("base cache has trailing garbage");
+        *out = std::move(d);
+        return true;
+    } catch (const std::bad_alloc&) {
+        return fail("base cache out of memory");
     }
-
-    uint64_t ndec = 0;
-    if (!r.varu(&ndec) || ndec > r.remaining()) return fail("base cache decoded invalid");
-    for (uint64_t i = 0; i < ndec; ++i) {
-        std::string s;
-        if (!r.str_ref(sp, &s)) return fail("base cache decoded item invalid");
-        d.decoded.insert(std::move(s));
-    }
-
-    if (!r.eof()) return fail("base cache has trailing garbage");
-    *out = std::move(d);
-    return true;
 }
 
 // ---- capture after full decode ----
@@ -873,6 +912,7 @@ bool capture_from_model(const std::string& family, const std::string& fingerprin
                         const map::RegMap& rm, const model::Need& need, const BaseModel& base,
                         const std::map<std::string, std::string>& ids, const std::map<std::string, uint32_t>& nums,
                         const std::set<std::string>& decoded, CacheData* out) {
+    if (!need.raw.empty()) return false;  // raw member requests are never written to the base cache
     const std::string digest = source.digest();
     if (digest.empty()) return false;
 
@@ -885,6 +925,7 @@ bool capture_from_model(const std::string& family, const std::string& fingerprin
     const auto keys_read = source.keys_read();
     d.read_resources.reserve(keys_read.size());
     for (const auto& [k, type] : keys_read) {
+        if (!lists.count(type)) continue;  // skip any non-registry freeze keys pre-touched outside Model::fill
         std::array<uint8_t, 32> sha{};
         std::string why;
         if (!source.resource_hash(k, type, &sha, &why)) return false;
@@ -1412,6 +1453,14 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
     bool balance_constants_used = prev.has_balance_constants;
     std::map<std::string, double> cur_balance_constants = prev.balance_constants;
     const bool balance_dirty = non_res_dirty["balance"] || non_res_dirty["knowledge"];
+    if (prev.has_balance_constants && !prev.registries.count("balance")) {
+        // Previously balance failed/was absent; if a balance resource now exists, fall back to full decode.
+        if (const map::EntrySource* bes = entry_source_of(rm, "balance")) {
+            bool ok = true;
+            (void)keys_of_non_resource("balance", *bes, rm.side, cur_lists, &ok);
+            if (ok) return res;
+        }
+    }
     if (!balance_dirty && prev.has_balance_constants) {
         model.seed_balance_constants(prev.balance_constants);
     } else if (prev.registries.count("balance") && !prev.registries.at("balance").unavailable) {
@@ -1498,6 +1547,12 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
         const auto& cur_ent = new_entries.at(reg);
         const size_t prev_ent_count = cr.is_resource_kind ? cr.res_entries.size() : cr.plain_entries.size();
         if ((prev_ent_count == 0) != (cur_ent.size() == 0)) deps_changed = true;
+        if (reg_has_conv(rm, reg, "nodeLinks")) {
+            // nodeLinks cross-links every entry in the same registry: if any entry changed/added/removed, redecode all.
+            if (cur_ent.size() != prev_ent_count) deps_changed = true;
+            for (const model::Entry& e : cur_ent)
+                if (!is_unchanged(e.place.key)) { deps_changed = true; break; }
+        }
 
         if (es->kind == map::EntryKind::Resource) {
             const auto& lookup = prev_res_lookup[reg];
@@ -1692,8 +1747,22 @@ bool write_file_atomic(const std::filesystem::path& path, std::string_view bytes
         cleanup();
         return false;
     }
-    if (!MoveFileExW(tmp.wstring().c_str(), path.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        if (why) *why = "atomic cache rename failed (win32 err " + std::to_string(GetLastError()) + ")";
+    // Bounded retry on transient sharing/access violations (e.g. antivirus/OneDrive scan or concurrent process rename).
+    static constexpr DWORD kRetryMs[] = {5, 10, 20, 40, 80};
+    bool renamed = false;
+    DWORD last_err = 0;
+    for (size_t attempt = 0; attempt <= std::size(kRetryMs); ++attempt) {
+        if (MoveFileExW(tmp.wstring().c_str(), path.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            renamed = true;
+            break;
+        }
+        last_err = GetLastError();
+        if ((last_err != ERROR_SHARING_VIOLATION && last_err != ERROR_ACCESS_DENIED) || attempt == std::size(kRetryMs))
+            break;
+        Sleep(kRetryMs[attempt]);
+    }
+    if (!renamed) {
+        if (why) *why = "atomic cache rename failed (win32 err " + std::to_string(last_err) + ")";
         cleanup();
         return false;
     }
@@ -1723,6 +1792,13 @@ bool write_file_atomic(const std::filesystem::path& path, std::string_view bytes
         cur += static_cast<size_t>(n);
         left -= static_cast<size_t>(n);
     }
+    while (ok && ::fsync(fd) != 0) {
+        if (errno == EINTR) continue;
+        if (errno == EINVAL || errno == EROFS) break;  // filesystem does not support fsync
+        ok = false;
+        if (why) *why = std::string("temp cache fsync failed: ") + std::strerror(errno);
+        break;
+    }
     if (ok && ::close(fd) != 0) {
         ok = false;
         if (why) *why = std::string("temp cache close failed: ") + std::strerror(errno);
@@ -1742,8 +1818,14 @@ bool write_file_atomic(const std::filesystem::path& path, std::string_view bytes
 #endif
 }
 
-bool read_file_shared(const std::filesystem::path& path, std::string* out, size_t max_bytes, std::string* why) {
+bool read_file_shared(const std::filesystem::path& path, std::string* out, size_t max_bytes, std::string* why,
+                      const std::atomic<bool>* cancel) {
     out->clear();
+    auto cancelled = [&]() noexcept { return cancel && cancel->load(std::memory_order_acquire); };
+    if (cancelled()) {
+        if (why) *why = "cancelled";
+        return false;
+    }
 #if defined(_WIN32)
     const HANDLE h = CreateFileW(path.wstring().c_str(), GENERIC_READ,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -1758,10 +1840,22 @@ bool read_file_shared(const std::filesystem::path& path, std::string* out, size_
         if (why) *why = "cache file size invalid or oversized";
         return false;
     }
-    std::string buf(static_cast<size_t>(sz.QuadPart), '\0');
+    std::string buf;
+    try {
+        buf.resize(static_cast<size_t>(sz.QuadPart));
+    } catch (const std::bad_alloc&) {
+        CloseHandle(h);
+        if (why) *why = "cache file out of memory";
+        return false;
+    }
     size_t got_total = 0;
     while (got_total < buf.size()) {
-        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(buf.size() - got_total, 16u << 20));
+        if (cancelled()) {
+            CloseHandle(h);
+            if (why) *why = "cancelled";
+            return false;
+        }
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(buf.size() - got_total, 1u << 20));
         DWORD got = 0;
         if (!ReadFile(h, buf.data() + got_total, chunk, &got, nullptr)) {
             CloseHandle(h);
@@ -1771,7 +1865,14 @@ bool read_file_shared(const std::filesystem::path& path, std::string* out, size_
         if (got == 0) break;
         got_total += got;
     }
+    char extra = 0;
+    DWORD extra_got = 0;
+    const bool grew = got_total == buf.size() && ReadFile(h, &extra, 1, &extra_got, nullptr) && extra_got > 0;
     CloseHandle(h);
+    if (grew) {
+        if (why) *why = "cache file grew while reading";
+        return false;
+    }
     if (got_total != buf.size()) {
         if (why) *why = "cache file truncated while reading";
         return false;
@@ -1790,10 +1891,23 @@ bool read_file_shared(const std::filesystem::path& path, std::string* out, size_
         if (why) *why = "cache file size invalid or oversized";
         return false;
     }
-    std::string buf(static_cast<size_t>(st.st_size), '\0');
+    std::string buf;
+    try {
+        buf.resize(static_cast<size_t>(st.st_size));
+    } catch (const std::bad_alloc&) {
+        ::close(fd);
+        if (why) *why = "cache file out of memory";
+        return false;
+    }
     size_t got_total = 0;
     while (got_total < buf.size()) {
-        const ssize_t n = ::read(fd, buf.data() + got_total, buf.size() - got_total);
+        if (cancelled()) {
+            ::close(fd);
+            if (why) *why = "cancelled";
+            return false;
+        }
+        const size_t chunk = std::min<size_t>(buf.size() - got_total, 1u << 20);
+        const ssize_t n = ::read(fd, buf.data() + got_total, chunk);
         if (n < 0) {
             if (errno == EINTR) continue;
             ::close(fd);
@@ -1803,7 +1917,18 @@ bool read_file_shared(const std::filesystem::path& path, std::string* out, size_
         if (n == 0) break;
         got_total += static_cast<size_t>(n);
     }
+    char extra = 0;
+    ssize_t extra_got = 0;
+    if (got_total == buf.size()) {
+        do {
+            extra_got = ::read(fd, &extra, 1);
+        } while (extra_got < 0 && errno == EINTR);
+    }
     ::close(fd);
+    if (extra_got > 0) {
+        if (why) *why = "cache file grew while reading";
+        return false;
+    }
     if (got_total != buf.size()) {
         if (why) *why = "cache file truncated while reading";
         return false;
@@ -1811,6 +1936,78 @@ bool read_file_shared(const std::filesystem::path& path, std::string* out, size_
     *out = std::move(buf);
     return true;
 #endif
+}
+
+bool is_kiln_base_cache_file(std::string_view filename) noexcept {
+    if (filename.size() < 36) return false;
+    for (size_t i = 0; i < 32; ++i) {
+        const char c = filename[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    const std::string_view rest = filename.substr(32);
+    if (rest == ".kbc" || rest == ".json") return true;
+    std::string_view tail;
+    if (rest.starts_with(".kbc.tmp.")) tail = rest.substr(9);
+    else if (rest.starts_with(".json.tmp.")) tail = rest.substr(10);
+    else return false;
+    const size_t dot = tail.find('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= tail.size()) return false;
+    auto all_digits = [](std::string_view s) noexcept {
+        for (char c : s)
+            if (c < '0' || c > '9') return false;
+        return !s.empty();
+    };
+    return all_digits(tail.substr(0, dot)) && all_digits(tail.substr(dot + 1));
+}
+
+int64_t file_time_cutoff_ticks(std::chrono::hours min_age) {
+    const auto cutoff = std::filesystem::file_time_type::clock::now() - min_age;
+    return static_cast<int64_t>(cutoff.time_since_epoch().count());
+}
+
+size_t prune_old_caches_via(const std::vector<std::pair<std::string, int64_t>>& entries,
+                            const std::function<bool(const std::string&)>& remove_name,
+                            std::string_view keep_filename, int64_t cutoff_ticks, size_t max_remove) {
+    if (!remove_name || max_remove == 0) return 0;
+    std::vector<std::pair<int64_t, std::string>> victims;
+    for (const auto& [name, mtime] : entries) {
+        if (name == keep_filename || !is_kiln_base_cache_file(name)) continue;
+        if (mtime <= cutoff_ticks) victims.emplace_back(mtime, name);
+    }
+    std::sort(victims.begin(), victims.end());
+    size_t removed = 0;
+    for (const auto& [mtime, name] : victims) {
+        (void)mtime;
+        if (removed >= max_remove) break;
+        if (remove_name(name)) ++removed;
+    }
+    return removed;
+}
+
+size_t prune_old_caches(const std::filesystem::path& cache_dir, std::string_view keep_filename, size_t max_remove,
+                        std::chrono::hours min_age) {
+    if (cache_dir.empty() || max_remove == 0) return 0;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(cache_dir, ec) || ec) return 0;
+    std::vector<std::pair<std::string, int64_t>> entries;
+    for (auto it = std::filesystem::directory_iterator(cache_dir, ec); !ec && it != std::filesystem::directory_iterator();
+         it.increment(ec)) {
+        std::error_code fe;
+        if (it->is_symlink(fe) || fe || !it->is_regular_file(fe) || fe) continue;
+        const std::u8string u8name = it->path().filename().u8string();
+        std::string name(u8name.begin(), u8name.end());
+        if (!is_kiln_base_cache_file(name)) continue;
+        const auto wt = it->last_write_time(fe);
+        if (fe) continue;
+        entries.emplace_back(std::move(name), static_cast<int64_t>(wt.time_since_epoch().count()));
+    }
+    return prune_old_caches_via(
+        entries,
+        [&](const std::string& name) {
+            std::error_code re;
+            return std::filesystem::remove(cache_dir / std::filesystem::path(std::u8string(name.begin(), name.end())), re) && !re;
+        },
+        keep_filename, file_time_cutoff_ticks(min_age), max_remove);
 }
 
 }  // namespace kc::registry::base_parts
