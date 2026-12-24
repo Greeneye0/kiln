@@ -641,7 +641,7 @@
           "via": ["spawn/ActorSpawnEntity", "survivors/StaffBed"]
         }
       ],
-      "evidence": ["native/services/quests/survivors.cpp:1382-1385"],
+      "evidence": ["native/services/quests/survivors.cpp:1385-1388"],
       "confidence": "checked",
       "note": "server player snapshot and matching summon tool required for placement"
     },

@@ -17,7 +17,7 @@ import { useNavigate } from "react-router-dom";
 import * as api from "../../api/commands";
 import type { LibraryVersion, ServerAddItem, ServerAddPlan, ServerMod, TaskId } from "../../api/commands";
 import { qk, useLibrary } from "../../api/hooks";
-import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
+import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, IconButton, Menu, Modal, Skeleton, TextInput, Toggle, displayTaskTitle, fmtBytes, pickPaths, runTask, toast, undoAction, type MenuItem } from "../../ui";
 import {
   AskHost, CheckUpdatesButton, DragChip, EffectBadges, LibraryPane, MatchDialog, PaneDrop, ServerUpdateMark, VersionDialog, askFirst, useModDrag, useServerUpdates,
   type DragLoad, type PaneName,
@@ -56,7 +56,7 @@ function PlanReview({ plan, onWrite, onCancel, busy }: { plan: RentedPlan; onWri
   const n = changeCounts(plan.changes);
   const empty = plan.changes.length === 0;
   return (
-    <Modal open onClose={busy ? () => {} : onCancel} locked={busy} width={640} title={plan.title}
+    <Modal open onClose={busy ? () => {} : onCancel} locked={busy} width={640} title={displayTaskTitle(plan.title, t)}
       footer={<>
         <Button variant="ghost" onClick={onCancel} disabled={busy}>{empty ? t("common.close") : t("common.cancel")}</Button>
         {!empty && <Button variant="primary" onClick={onWrite} loading={busy} disabled={stop && !stopped} data-testid="rented-write">{t("servers.rented.plan.write")}</Button>}

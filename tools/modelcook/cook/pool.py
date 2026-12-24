@@ -25,6 +25,8 @@ import time
 from collections import deque
 from pathlib import Path, PurePosixPath
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 HELPER = Path(__file__).resolve().parent / "helper.py"
 SAME = None  # in a helper's answer, a blob that is the one it sent last: the looks of one mesh stay one object in the cook
 PER_HELPER = 700 << 20   # the free memory each helper asks for, at least
@@ -255,7 +257,7 @@ class Farm:
             self.threads.append(th)
 
     def _start(self):
-        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
+        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + (["-B"] if sys.flags.dont_write_bytecode else []) + [str(HELPER)]
         low = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # Windows; elsewhere the helper lowers itself
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **({"creationflags": low} if low else {}))
         with self.cond:

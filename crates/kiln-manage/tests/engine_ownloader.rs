@@ -170,7 +170,7 @@ fn player_folders_are_never_touched() {
     assert!(!game.join("mods/stacks").exists());
     assert_eq!(std::fs::read(game.join("kiln/kept-mod-files/eml/stacks/settings.txt")).unwrap(), b"written by the player");
     assert!(rep.kept_files[0].contains("settings.txt"), "{rep:?}");
-    // an edited library file still makes the copy the player's: left as it is, neither refreshed nor removed
+    // an edited library file is the player's: it is kept aside, and the copy goes with its mod
     p.mods.eml = vec![pm(&a, true)];
     let rep = engine_mods::place(&dirs, &p, &game).unwrap();
     assert_eq!(std::fs::read(game.join("mods/stacks/settings.txt")).unwrap(), b"written by the player", "{rep:?}");
@@ -178,8 +178,11 @@ fn player_folders_are_never_touched() {
     put(&game, "mods/stacks/mod.json", br#"{"id":"stacks","name":"Edited","version":"1.0.0"}"#);
     p.mods.eml.clear();
     let rep = engine_mods::place(&dirs, &p, &game).unwrap();
-    assert_eq!(rep.changed, ["eml:stacks"]);
-    assert!(game.join("mods/stacks/settings.txt").is_file());
+    assert_eq!(rep.removed, ["eml:stacks"], "{rep:?}");
+    assert!(!game.join("mods/stacks").exists());
+    let kept = game.join("kiln/kept-mod-files/eml/stacks");
+    assert_eq!(std::fs::read(kept.join("mod.json.kept-1")).unwrap(), br#"{"id":"stacks","name":"Edited","version":"1.0.0"}"#);
+    assert_eq!(std::fs::read(kept.join("settings.txt")).unwrap(), b"written by the player");
 }
 
 #[test]

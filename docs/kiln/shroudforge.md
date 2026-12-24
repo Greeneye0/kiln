@@ -98,10 +98,14 @@ Notes:
   change blocks, but in a joined game only the server or host can. Run that mod there.") and a `kiln.log` line that
   names the mod when its own log line shows which one (0.2.0-dev.31.21). See
   [World edits in multiplayer](#world-edits-in-multiplayer) for mod authors.
-- **Updates:** the bundled runtime updates with Kiln. While Kiln hosts your installed copy, ShroudForge does not update
-  itself at game start, so its updater cannot replace Kiln's `dinput8.dll`. To update your own ShroudForge, run its
-  updater (`shroudforge/shroudforge.exe`) with the game closed. If it puts its own `dinput8.dll` back, reinstall Kiln
-  from the launcher; your mods stay.
+- **Updates:** Kiln keeps its bundled ShroudForge up to date through Kiln updates. Do not use ShroudForge's own
+  Updater or the Update/Repair buttons in its standalone window while Kiln runs your ShroudForge mods. While the game
+  runs under Kiln's bundled runtime, Kiln does not start ShroudForge's Updater controller, cancels any ShroudForge
+  system update or repair queued through standalone `shroudforge.exe` (leaving mod, modpack, schematic, uninstall and
+  maintenance tasks alone), and posts a warning in ShroudForge's window saying Kiln keeps it up to date. If standalone
+  `shroudforge.exe` updates ShroudForge while the game is closed, it writes ShroudForge's own `dbghelp.dll` back into
+  the game folder (and on upgrades from before 1.8.5 can move Kiln's `dinput8.dll` to ShroudForge's recycle bin); Kiln
+  Doctor's check before Play and the Doctor page catch both and offer to set `dbghelp.dll` aside and repair Kiln.
 - **Returning to standalone ShroudForge:** uninstall Kiln with the game closed. If the proxy is still Kiln's, the
   original SF proxy comes back byte-for-byte; installing twice or updating Kiln keeps the first backup. Reinstalling Kiln also recovers missing
   `dbghelp.dll` / `winmm.dll` from older switch-from-ShroudForge receipts, after checking their hashes. A newer helper

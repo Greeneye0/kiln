@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager};
 
 /// The Python the Windows bundle carries (`<resources>/python/python.exe`, tools/launcher/build-windows.sh). None on
 /// Linux and in a development build: the cook tools then run on the system's python3 (or `$KILN_PYTHON`).
-fn bundled_python(app: &AppHandle) -> Option<std::path::PathBuf> {
+pub(crate) fn bundled_python(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path().resolve("python/python.exe", tauri::path::BaseDirectory::Resource).ok().filter(|p| p.is_file())
 }
 
@@ -41,8 +41,8 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let python = bundled_python(&app);
     let title = match &mod_id {
-        Some(id) => format!("Cook {id}"),
-        None => "Cook mods".to_string(),
+        Some(id) => format!("Cooking {id}"),
+        None => "Cooking mods".to_string(),
     };
     Ok(spawn_task(&app, "cook_run", title, move |p| {
         cook::refuse_running(super::engines::game_running(&g)?)?;
@@ -53,17 +53,29 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
         let p = std::cell::RefCell::new(p);
         // Play's cook is the start's first step (launch_begin): each mod's time is its own (start_progress)
         let play = mod_id.is_none();
-        let run = cook::cook_due(&dirs, &g, mod_id.as_deref(), &locate, &mut |i, n, job, line| {
+        // how many mods the background cook did while Play waited for it: the start counts them in
+        let waited = std::cell::Cell::new(0);
+        let said = |i: usize, n: usize, job: &CookJob, line: Option<&str>| {
+            let (i, n) = (waited.get() + i, waited.get() + n);
             if play {
                 let key = kiln_manage::start_progress::cook_key(&job.id, &job.identity);
                 super::launch::track(&g.id, |t| t.cook_event(super::launch::now_ms(), i, n, &key, &job.name, line));
             }
-            let said = match line {
+            let text = match line {
                 None => format!("Cooking {} ({} of {n})", job.name, i + 1),
                 Some(l) => format!("{}: {l}", job.name),
             };
-            p.borrow_mut().report(Some(i as f32 / n.max(1) as f32), &said);
-        }, &|| p.borrow().canceled());
+            p.borrow_mut().report(Some(i as f32 / n.max(1) as f32), &text);
+        };
+        let canceled = || p.borrow().canceled();
+        // Play joins the background cook: it waits for the rest of it, then cooks what that left
+        // (kiln_manage::cook_ahead). No background round starts until this task ends.
+        let ahead = play.then(|| super::cook_ahead::ahead_of(&g.id));
+        let joined = ahead.as_ref().map(|a| a.join(&mut |i, n, job, line| said(i, n, job, line), &canceled));
+        let before = joined.as_ref().map_or(&[][..], |j| &j.cooked);
+        waited.set(before.len());
+        let run = cook::cook_due_after(&dirs, &g, mod_id.as_deref(), before, &locate,
+            &mut |i, n, job, line| said(i, n, job, line), &canceled);
         if play {
             super::launch::track(&g.id, |t| t.cook_done(super::launch::now_ms()));
         }

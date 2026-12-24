@@ -5,9 +5,18 @@
   "anchors": {
     "managed/services/Kiln.Content/Content.cs:68": "public static bool Ready",
     "managed/services/Kiln.Content/Content.cs:962-984": "/// (<c>equipment.visualEntity",
-    "managed/services/Kiln.Content/Content.cs:969-984": {"text": "public IReadOnlyList<string> SetRef(", "offset": 1},
-    "managed/services/Kiln.Content/ContentCapabilities.cs:20-21": {"text": "/// <summary>Kiln.Content's own row: this", "offset": 1},
-    "managed/services/Kiln.Content/ContentCapabilities.cs:23-26": {"text": "/// <summary>Kiln.Content's own row: typed", "offset": 1},
+    "managed/services/Kiln.Content/Content.cs:969-984": {
+      "text": "public IReadOnlyList<string> SetRef(",
+      "offset": 1
+    },
+    "managed/services/Kiln.Content/ContentCapabilities.cs:20-21": {
+      "text": "/// <summary>Kiln.Content's own row: this",
+      "offset": 1
+    },
+    "managed/services/Kiln.Content/ContentCapabilities.cs:23-26": {
+      "text": "/// <summary>Kiln.Content's own row: typed",
+      "offset": 1
+    },
     "managed/services/Kiln.Content/ContentCapabilities.cs:28-30": "/// <summary>Kiln.Content's session",
     "managed/services/Kiln.Content/ContentGameTexts.cs:100-105": "/// <summary>The capability",
     "managed/services/Kiln.Content/ContentGameTexts.cs:225-229": "var labels = ItemLabelData",
@@ -29,22 +38,20 @@
     "native/core/abi/services/kiln_registry_live.h:63": "#define KILN_REGISTRY_LIVE_SERVICE",
     "native/core/abi/services/kiln_registry_view.h:1-12": "/* SPDX-License-Identifier",
     "native/core/src/api.cpp:397": "return register_published(owner, name, table, true",
-    "native/core/src/services/boot_service.cpp:1341-1342": "else if (!row_available",
-    "native/core/src/services/boot_service.cpp:1465": "rows.push_back({\"mods.boot\",",
-    "native/services/content/content.cpp:700-711": "e.id = fnv1a(guid, 16",
-    "native/services/content/content.cpp:713-737": "void on_acquire_before",
-    "native/services/content/content.cpp:1462-1526": "void resolve() {",
-    "native/services/content/content.cpp:1463-1470": "E.reflection = feat(\"",
-    "native/services/content/content.cpp:1471-1475": "const bool hm = cst(\"",
-    "native/services/content/content.cpp:1476-1483": "// Maps of the same engine",
-    "native/services/content/content.cpp:1484-1492": "int64_t lc = 0, lcap",
-    "native/services/content/content.cpp:1493": "E.drops = feat(\"content",
-    "native/services/content/content.cpp:1494-1500": "int64_t clamp_stack =",
-    "native/services/content/content.cpp:1497": "if (E.guard) {",
-    "native/services/content/content.cpp:1501-1511": "// The clamp reads ItemInfo",
-    "native/services/content/content.cpp:1512-1518": "if (E.drops) {",
-    "native/services/content/content.cpp:1514": "s.acquire_after = gf",
-    "native/services/content/content.cpp:1738": "fog_client_subscribed",
+    "native/services/content/content.cpp:701-712": "e.id = fnv1a(guid, 16",
+    "native/services/content/content.cpp:714-738": "void on_acquire_before",
+    "native/services/content/content.cpp:1463-1527": "void resolve() {",
+    "native/services/content/content.cpp:1464-1471": "E.reflection = feat(\"",
+    "native/services/content/content.cpp:1472-1476": "const bool hm = cst(\"",
+    "native/services/content/content.cpp:1477-1484": "// Maps of the same engine",
+    "native/services/content/content.cpp:1485-1493": "int64_t lc = 0, lcap",
+    "native/services/content/content.cpp:1494": "E.drops = feat(\"content",
+    "native/services/content/content.cpp:1495-1501": "int64_t clamp_stack =",
+    "native/services/content/content.cpp:1498": "if (E.guard) {",
+    "native/services/content/content.cpp:1502-1512": "// The clamp reads ItemInfo",
+    "native/services/content/content.cpp:1513-1519": "if (E.drops) {",
+    "native/services/content/content.cpp:1515": "s.acquire_after = gf",
+    "native/services/content/content.cpp:1741": "fog_client_subscribed",
     "native/services/content/fog_live.cpp:62": "void KILN_CALL on_fog_frame",
     "native/services/content/fog_live.cpp:71": "void KILN_CALL on_fog_retire",
     "native/services/content/fog_live.cpp:78": "void KILN_CALL on_fog_updated",
@@ -58,27 +65,46 @@
     "native/services/content/gamedata_bootpatch.cpp:86-89": "constexpr char kRow[]",
     "native/services/content/gamedata_bootpatch.cpp:87": "constexpr char kBaseRulesRow",
     "native/services/content/gamedata_bootpatch.cpp:90-91": "constexpr size_t kMaxSets",
-    "native/services/content/gamedata_clones.cpp:1674-1702": "bool perk_grow_ready",
-    "native/services/content/gamedata_clones.cpp:1707-1714": "bool perk_free_ready",
-    "native/services/content/gamedata_clones.cpp:1799-1865": "bool perk_map_room(uintptr_t",
-    "native/services/content/gamedata_clones.cpp:1836": "if (!g_perk_map_create",
-    "native/services/content/gamedata_clones.cpp:1892-1934": "void perk_old_release",
-    "native/services/content/gamedata_clones.cpp:1905": "} else if (!g_perk_map_destroy",
-    "native/services/content/gamedata_clones.cpp:1950-1986": "bool ensure_perk(Def",
-    "native/services/content/gamedata_clones.cpp:2196-2204": "// 4,096-clone reservation",
-    "native/services/content/gamedata_clones.cpp:2196-2207": "// 4,096-clone reservation",
-    "native/services/content/gamedata_clones.cpp:2200": "void report_buff_room",
-    "native/services/content/gamedata_clones.cpp:2500-2525": "// The game's own lookup",
-    "native/services/content/gamedata_clones.cpp:3475-3485": {"text": "void clones_boot() {", "offset": 1},
-    "native/services/content/gamedata_clones.cpp:3480-3485": "g_templates = g_api->",
-    "native/services/content/gamedata_clones.cpp:3486": "g_can_get_buff = gf::",
-    "native/services/content/gamedata_creature_room.cpp:317-327": "void creature_budget",
+    "native/services/content/gamedata_clones.cpp:1745-1773": "bool perk_grow_ready",
+    "native/services/content/gamedata_clones.cpp:1778-1785": "bool perk_free_ready",
+    "native/services/content/gamedata_clones.cpp:1805-1819": "bool seq_grow_ready()",
+    "native/services/content/gamedata_clones.cpp:1945-1959": {
+      "text": "// What is wrong with",
+      "offset": 2
+    },
+    "native/services/content/gamedata_clones.cpp:1963-2048": {
+      "text": "// Room in `world`'s",
+      "offset": 3
+    },
+    "native/services/content/gamedata_clones.cpp:2009": "if (!g_perk_map_create",
+    "native/services/content/gamedata_clones.cpp:2027": "if (!rd(map, old.header",
+    "native/services/content/gamedata_clones.cpp:2055-2121": "bool perk_map_room(uintptr_t",
+    "native/services/content/gamedata_clones.cpp:2067-2115": "void map_old_release",
+    "native/services/content/gamedata_clones.cpp:2080": "} else if (!g_perk_map_destroy",
+    "native/services/content/gamedata_clones.cpp:2127-2163": "bool ensure_perk(Def",
+    "native/services/content/gamedata_clones.cpp:2373-2381": "// 4,096-clone reservation",
+    "native/services/content/gamedata_clones.cpp:2373-2384": "// 4,096-clone reservation",
+    "native/services/content/gamedata_clones.cpp:2377": "void report_buff_room",
+    "native/services/content/gamedata_clones.cpp:2677-2702": "// The game's own lookup",
+    "native/services/content/gamedata_clones.cpp:3688-3698": {
+      "text": "void clones_boot() {",
+      "offset": 1
+    },
+    "native/services/content/gamedata_clones.cpp:3693-3698": "g_templates = g_api->",
+    "native/services/content/gamedata_clones.cpp:3699": "g_can_get_buff = gf::",
+    "native/services/content/gamedata_creature_room.cpp:328-338": "void creature_budget",
     "native/services/content/gamedata_res.cpp:344-356": "// The loader keeps its",
-    "native/services/content/gamedata_span_arena.cpp:102-187": "bool verify_original_code",
-    "native/services/content/gamedata_span_arena.cpp:382": "if (hooks->detour_typed_checked(owner, dtor_addr",
-    "native/services/content/gamedata_span_arena.cpp:390": "if (hooks->detour_typed_checked(owner, reg_addr",
+    "native/services/content/gamedata_span_arena.cpp:103-188": "bool verify_original_code",
+    "native/services/content/gamedata_span_arena.cpp:214": "if (const auto before = template_room::bridge().before_register",
+    "native/services/content/gamedata_span_arena.cpp:237": "if (const auto before = template_room::bridge().before_destroy",
+    "native/services/content/gamedata_span_arena.cpp:395": "if (hooks->detour_typed_checked(owner, dtor_addr",
+    "native/services/content/gamedata_span_arena.cpp:403": "if (hooks->detour_typed_checked(owner, reg_addr",
     "native/services/content/gamedata_span_arena.h:182-187": "// Invariant: every overflow",
     "native/services/content/gamedata_span_arena.h:341-344": "auto write_word = [&](uintptr_t addr",
+    "native/services/content/gamedata_template_room.cpp:146": "Need count_need() {",
+    "native/services/content/gamedata_template_room.cpp:238": "bool on_before_register",
+    "native/services/content/gamedata_template_room.h:98-138": "Outcome first_template",
+    "native/services/content/gamedata_template_room.h:163-176": "bool before_destroy(",
     "native/services/content/ground_start.cpp:39-43": "if (!api->feature(kstr",
     "native/services/content/ground_start.h:350-354": "const uintptr_t ptr_slot",
     "native/services/content/include/kiln_registry_host.h:32-37": "#define KILN_REGISTRY_HOST_SERVICE",
@@ -110,9 +136,18 @@
     "native/services/content/newcontent.cpp:5912-5919": "bool fallback_text(void",
     "native/services/content/newcontent.cpp:5922": "const auto r = gf::content::locaSlotFind",
     "native/services/content/newcontent.cpp:5957-6020": "// or of another client",
-    "native/services/content/newcontent.cpp:6022-6036": {"text": "void text_language_boot", "offset": 1},
-    "native/services/content/newcontent.cpp:6038-6062": {"text": "KilnResult KILN_CALL nc_text_language_api", "offset": 1},
-    "native/services/content/newcontent.cpp:6064-6078": {"text": "KilnResult KILN_CALL nc_item_name_api", "offset": 1},
+    "native/services/content/newcontent.cpp:6022-6036": {
+      "text": "void text_language_boot",
+      "offset": 1
+    },
+    "native/services/content/newcontent.cpp:6038-6062": {
+      "text": "KilnResult KILN_CALL nc_text_language_api",
+      "offset": 1
+    },
+    "native/services/content/newcontent.cpp:6064-6078": {
+      "text": "KilnResult KILN_CALL nc_item_name_api",
+      "offset": 1
+    },
     "native/services/content/newcontent.cpp:6156": "void on_uitex_override",
     "native/services/content/newcontent.cpp:6193": "void on_all_after(gf",
     "native/services/content/newcontent.cpp:8480-8494": "int64_t storage = 0,",
@@ -131,7 +166,10 @@
     "native/services/content/newcontent.cpp:8607-8609": "N.recipe_ui = feat(\"",
     "native/services/content/newcontent.cpp:8610-8614": "const bool loca_wanted",
     "native/services/content/newcontent.cpp:8612-8634": "// text_language() / item_name() (since 0.2.0-dev.32.17):",
-    "native/services/content/newcontent.cpp:8636-8640": {"text": "// text(): the game'", "offset": 1},
+    "native/services/content/newcontent.cpp:8636-8640": {
+      "text": "// text(): the game'",
+      "offset": 1
+    },
     "native/services/content/newcontent.cpp:8642-8644": "if (N.uitex) {",
     "native/services/content/newcontent.cpp:8643": "s.ui_tex = gf::content",
     "native/services/content/newcontent.cpp:8652": "s.item_shown = gf::content",
@@ -166,48 +204,148 @@
     "native/services/content/store.cpp:1650": "const bool ok = on ? patch_code_byte(E.level_clamp",
     "native/services/content/tests/fog_live_sigdb_test.py:231-302": "def check_frame(x, symbols",
     "native/services/content/tests/ground_start_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/players/playerstate.cpp:1049-1055": {"text": "const uint8_t* guarded_buff", "offset": 1},
+    "native/services/players/playerstate.cpp:1049-1055": {
+      "text": "const uint8_t* guarded_buff",
+      "offset": 1
+    },
     "native/services/players/playerstate.cpp:1516": "F.buff_find = gf::gamedata",
     "native/services/quests/native_pack.cpp:1421-1434": "if (!gf::assets::resourceInit",
     "native/services/quests/native_pack.cpp:1433": "auto sub = gf::assets",
-    "regmap/common/abilities.json:1-445": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/arsenals.json:1-68": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/balance.json:1-686": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/buffs.json:1-104": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/creatures.json:1-454": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/difficulty.json:1-525": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/difficultyPresets.json:1-411": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/difficultyUi.json:1-336": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/drops.json:1-62": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/fog.json:1-187": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/impacts.json:1-77": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/intro.json:1-53": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/items.json:1-884": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/limits.json:1-30": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/loot.json:1-84": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/lootRules.json:1-57": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/mapMarkerLooks.json:1-24": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/mapZoom.json:1-33": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/materials.json:1-72": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/movement.json:1-162": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/perks.json:1-259": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/randomLoot.json:1-213": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/recipes.json:1-114": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/skills.json:1-102": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/spawns.json:1-106": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/stations.json:1-35": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/storage.json:1-57": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/terrainMaterials.json:1-72": {"text": "\"regmap\": 1,", "offset": 1},
-    "regmap/common/world.json:1-142": {"text": "\"regmap\": 1,", "offset": 1},
+    "regmap/common/abilities.json:1-445": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/arsenals.json:1-68": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/balance.json:1-686": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/buffs.json:1-104": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/creatures.json:1-454": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/difficulty.json:1-525": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/difficultyPresets.json:1-411": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/difficultyUi.json:1-336": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/drops.json:1-62": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/fog.json:1-187": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/impacts.json:1-77": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/intro.json:1-53": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/items.json:1-884": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/limits.json:1-30": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/loot.json:1-84": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/lootRules.json:1-57": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/mapMarkerLooks.json:1-24": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/mapZoom.json:1-33": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/materials.json:1-72": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/movement.json:1-162": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/perks.json:1-259": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/randomLoot.json:1-213": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/recipes.json:1-114": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/skills.json:1-102": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/spawns.json:1-106": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/stations.json:1-35": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/storage.json:1-57": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/terrainMaterials.json:1-72": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
+    "regmap/common/world.json:1-142": {
+      "text": "\"regmap\": 1,",
+      "offset": 1
+    },
     "sigdb/symbols/client.d/altar-ui-guard.json:5": "\"symbols\": {",
     "sigdb/symbols/client.d/fog-live.json:176-242": "\"render.fog_live\": {",
     "sigdb/symbols/client.d/fog-live.json:243-285": "\"render.fog_height\":",
     "sigdb/symbols/client.d/gamedata.json:62": "\"@gamedata/RegisterTemplateInfo.span1\":",
-    "sigdb/symbols/client.d/gamedata.json:332": "\"gamedata.template_records",
-    "sigdb/symbols/client.d/gamedata.json:384": "\"gamedata.perk_map_layout",
+    "sigdb/symbols/client.d/gamedata.json:516": "\"gamedata.template_records",
+    "sigdb/symbols/client.d/gamedata.json:560": "\"gamedata.template_table_layout",
+    "sigdb/symbols/client.d/gamedata.json:603": "\"gamedata.perk_map_layout",
+    "sigdb/symbols/client.d/gamedata.json:633": "\"gamedata.sequence_map_layout",
     "sigdb/symbols/server.d/gamedata.json:62": "\"@gamedata/RegisterTemplateInfo.span1\":",
-    "sigdb/symbols/server.d/gamedata.json:332": "\"gamedata.template_records",
-    "sigdb/symbols/server.d/gamedata.json:384": "\"gamedata.perk_map_layout",
-    "sigdb/symbols/server.d/loot.json:30-41": "\"@content/LootContextBuilt.fill\":"
+    "sigdb/symbols/server.d/gamedata.json:516": "\"gamedata.template_records",
+    "sigdb/symbols/server.d/gamedata.json:560": "\"gamedata.template_table_layout",
+    "sigdb/symbols/server.d/gamedata.json:603": "\"gamedata.perk_map_layout",
+    "sigdb/symbols/server.d/gamedata.json:633": "\"gamedata.sequence_map_layout",
+    "sigdb/symbols/server.d/loot.json:30-41": "\"@content/LootContextBuilt.fill\":",
+    "native/core/src/services/boot_service.cpp:1341-1342": "else if (!row_available",
+    "native/core/src/services/boot_service.cpp:1465": "rows.push_back({\"mods.boot\",",
+    "native/services/content/gamedata_clones.cpp:3475-3485": {
+      "text": "void clones_boot() {",
+      "offset": 1
+    }
   }
 }

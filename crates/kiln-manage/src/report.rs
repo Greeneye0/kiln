@@ -1234,7 +1234,7 @@ pub struct Finding {
     /// `creature-room-low` (0.2.0-dev.33.28: hardly any room left for mods' creature templates or action sequences),
     /// `effect-textures-full` (0.2.0-dev.33.28: the game had no room for an effect's texture, so effects are invisible),
     /// `effect-data-full` (0.2.0-dev.33.28: the game had no room for an effect's data, so effects are invisible),
-    /// `mod-failed`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
+    /// `mod-failed`, `boot-content`, `hosted-mods`, `hosted-off`, `crash`, `profile-invalid`, `newer-mods`, `mod-built-for-older-game`, `no-game`,
     /// `sf-profile-missing`, `sf-startup-failed`, `sf-startup-skipped`,
     /// `sf-mod-bundled-newer`, `ioring-kiln-content`, `server-usergroups-capital-keys`, `auto-loot-double`,
     /// `clr-failed`, `optiscaler`, `optiscaler-twice`, `optiscaler-dbghelp-wine`, `optiscaler-menu-key`, `install-blocked`,
@@ -4426,6 +4426,9 @@ pub fn build(input: &ReportInput) -> Report {
         if b.profile.mode == crate::state::ProfileMode::Invalid && !facts.profile_broken {
             cx.find("profile-invalid", Level::Problem, format!("The last start found the profile invalid and loaded no mods: {}.", b.profile.error.as_deref().unwrap_or("no reason given")));
         }
+        if let Some((level, text)) = boot_refusal(&game) {
+            cx.find("boot-content", level, text);
+        }
     }
     // kiln.log: the last boot as the log tells it (logs::boot_state)
     let kiln_text = kiln_log_read
@@ -4881,6 +4884,64 @@ struct Facts {
     webview_version: Option<String>,
     /// Sanitized active keyboard layout (e.g. `00000409 (hkl 0x04090409)`, `us`, `de (nodeadkeys)`).
     keyboard_layout: Option<String>,
+}
+
+// ---------------------------------------------------------------- the definition phase (boot.json "boot")
+
+const BOOT_JSON_MAX: u64 = 8 << 20;
+const BOOT_CAUSES_MAX: usize = 5;
+
+/// What the definition phase (Mod.OnBoot's content) refused at the last start: the causes, not the mods that fell with
+/// them ("GenerationAborted"). Every stopped start (boot.json `boot.exitCode`) is a problem finding at the top of the
+/// report, naming the mod, its cleaned message, and what to do; a refusal the start went on without is a warning.
+/// KR-Q5EY: two boot mods set one field (0x4B01); KR-GYU5: a required boot mod's OnBoot threw (CallbackFailed, 0x4B01).
+fn boot_refusal(game: &Path) -> Option<(Level, String)> {
+    let bytes = read_plain_bounded(&game.join(crate::paths::game::BOOT_JSON), BOOT_JSON_MAX)?;
+    let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let boot = v.get("boot")?;
+    let stopped = boot.get("exitCode").is_some_and(|c| !c.is_null() && c.as_u64() != Some(0));
+    let issues = crate::stopped_start::boot_issues(boot);
+    let mut causes: Vec<String> = Vec::new();
+    let mut any_needs_action = false;
+    for i in &issues {
+        let cause = match (&i.mod_id, &i.other_mod, &i.conflict_field) {
+            (Some(one), Some(other), Some(field)) => format!("{one} and {other} both change the same value of the game ({field}), \
+                and Kiln does not combine two mods on one value: switch one of them off"),
+            (Some(one), _, _) => {
+                any_needs_action = true;
+                format!("{one}: {}", i.message)
+            }
+            (None, _, _) => {
+                any_needs_action = true;
+                i.message.clone()
+            }
+        };
+        if !causes.contains(&cause) {
+            causes.push(cause);
+        }
+    }
+    if causes.is_empty() {
+        if !stopped {
+            return None;
+        }
+        let fallback = boot.get("stop").and_then(|s| s.get("reason")).and_then(serde_json::Value::as_str)
+            .or_else(|| boot.get("reason").and_then(serde_json::Value::as_str))
+            .and_then(|s| clean_build_text(s, 400))
+            .unwrap_or_else(|| "a required boot mod or service refused the start".to_string());
+        return Some((Level::Problem, format!(
+            "Kiln stopped the last start before the game's main menu, so no save was loaded: {fallback}. Correct that setting or switch the mod off."
+        )));
+    }
+    let more = if causes.len() > BOOT_CAUSES_MAX { "; ..." } else { "" };
+    causes.truncate(BOOT_CAUSES_MAX);
+    let causes = causes.join("; ");
+    let dot = if causes.ends_with('.') || !more.is_empty() { "" } else { "." };
+    Some(if stopped {
+        let action = if any_needs_action { " Correct that setting or switch the mod off." } else { "" };
+        (Level::Problem, format!("Kiln stopped the last start before the game's main menu, so no save was loaded: {causes}{more}{dot}{action}"))
+    } else {
+        (Level::Warning, format!("Kiln left out mod content at the last start: {causes}{more}{dot}"))
+    })
 }
 
 // ---------------------------------------------------------------- build verification and build packs
@@ -7313,7 +7374,7 @@ fn finish(mut cx: Ctx, mut s: String, sys: String, body: String, input: &ReportI
         // when no game was given, launcher.log still goes into the report here
         add_launcher_log(&mut cx, input, dirs, facts);
     }
-    cx.findings.sort_by_key(|f| f.level);
+    cx.findings.sort_by_key(|f| (f.level, f.id != "boot-content"));
     let _ = writeln!(s, "\n== Findings ==");
     if cx.findings.is_empty() {
         let _ = writeln!(s, "Nothing that explains a common failure was found.");
@@ -8319,5 +8380,90 @@ mod prefer_system32_report_tests {
         assert_eq!(pii_doc["webviewVersion"], "WebView2 v135.0.200.45-<user>");
         assert_eq!(pii_doc["keyboardLayout"], "us (<user>_dvorak)");
         assert!(!String::from_utf8_lossy(pii_raw).contains("alice"));
+    }
+}
+
+#[cfg(test)]
+mod boot_refusal_tests {
+    use super::*;
+
+    // boot.json "boot" of a player's report (KR-Q5EY), shortened
+    const CONFLICT: &str = r#"{"boot":{"exitCode":19201,"status":"aborted","published":false,"issues":[
+        {"code":"PrepareRefused","mod":"chest-storage-sizes","kind":"resourcePatches","phase":"prepare","warning":false,
+         "reason":"collector patches: \"InventorySetup.availableSlotCount\": Conflict: mod naji_quality_of_life_pack sets this field of 669facd1-dc9a-41ab-8fa5-6b9f98c6a382/keen::ecs::TemplateResource/0 too (72); two mods on one field are not combined"},
+        {"code":"GenerationAborted","mod":"backpack-upgrade-sizes","phase":"commit","warning":false,
+         "reason":"not published: chest-storage-sizes's boot content is required and a collector refused it"}]}}"#;
+
+    fn finding(tag: &str, boot_json: &str) -> Option<(Level, String)> {
+        let game = std::env::temp_dir().join(format!("km-boot-refusal-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        std::fs::write(game.join(crate::paths::game::BOOT_JSON), boot_json).unwrap();
+        let out = boot_refusal(&game);
+        std::fs::remove_dir_all(&game).unwrap();
+        out
+    }
+
+    #[test]
+    fn two_boot_mods_on_one_field_are_named_as_the_cause() {
+        let (level, text) = finding("conflict", CONFLICT).expect("finding");
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("chest-storage-sizes and naji_quality_of_life_pack both change the same value of the game (InventorySetup.availableSlotCount)"), "{text}");
+        assert!(text.contains("stopped the last start") && !text.contains("backpack-upgrade-sizes"), "the mods that fell with it are not causes: {text}");
+    }
+
+    // boot.json "boot" of a player's report (KR-GYU5): required boot mod threw in OnBoot on a bad setting
+    const CALLBACK_FAILED: &str = r#"{"format":1,"kiln":"0.2.0-dev.33.28","pid":16392,"written":"2026-12-23T19:58:26Z","side":"client","hooks":true,"profile":{"mode":"active"},"safeIdle":"also noted","boot":{
+        "exitCode":19201,"status":"aborted","published":false,"stop":null,"reason":"boot mod(s) backpack-upgrade-sizes (required)",
+        "owners":[{"id":"backpack-upgrade-sizes","state":"excluded-callback","required":true}],
+        "issues":[{"code":"CallbackFailed","mod":"backpack-upgrade-sizes","phase":"callback","warning":false,
+            "reason":"OnBoot failed: InvalidOperationException: tiny must be a multiple of 8 between 8 and 128. Got 10.; none of its definitions or files are in"}]}}"#;
+
+    #[test]
+    fn callback_failed_strips_wrapper_names_mod_message_and_action() {
+        let (level, text) = finding("gyu5", CALLBACK_FAILED).expect("finding");
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("backpack-upgrade-sizes: tiny must be a multiple of 8 between 8 and 128. Got 10."), "{text}");
+        assert!(text.contains("Correct that setting or switch the mod off"), "{text}");
+        assert!(!text.contains("OnBoot failed:") && !text.contains("InvalidOperationException:") && !text.contains("none of its definitions or files are in"), "{text}");
+    }
+
+    #[test]
+    fn report_build_puts_stopped_start_problem_first_with_mod_message_and_action() {
+        let game = std::env::temp_dir().join(format!("km-boot-refusal-build-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        std::fs::write(game.join(crate::paths::game::BOOT_JSON), CALLBACK_FAILED).unwrap();
+        let r = build(&ReportInput {
+            game_dir: Some(game.clone()),
+            tool: "kiln-launcher 0.2.0-dev.33.30".into(),
+            roots: Some(Vec::new()),
+            redactor: Some(Redactor::new(None, None, None)),
+            findings: vec![Finding { id: "earlier-problem".into(), level: Level::Problem, text: "Another problem".into() }],
+            ..Default::default()
+        });
+        let _ = std::fs::remove_dir_all(&game);
+        assert!(!r.findings.is_empty(), "expected findings in report");
+        assert_eq!(r.findings[0].id, "boot-content", "stopped start must be first: {:?}", r.findings);
+        assert_eq!(r.findings[0].level, Level::Problem);
+        assert!(r.findings[0].text.contains("backpack-upgrade-sizes: tiny must be a multiple of 8 between 8 and 128. Got 10."), "{}", r.findings[0].text);
+        assert!(r.findings[0].text.contains("Correct that setting or switch the mod off"), "{}", r.findings[0].text);
+        let findings_section = r.summary.split("== Findings ==\n").nth(1).unwrap_or("");
+        let first_line = findings_section.lines().next().unwrap_or("");
+        assert!(first_line.starts_with("- [problem] Kiln stopped the last start") && first_line.contains("backpack-upgrade-sizes"), "{first_line}");
+    }
+
+    #[test]
+    fn a_refusal_the_start_went_on_without_is_a_warning_and_a_published_start_says_nothing() {
+        let (level, text) = finding("optional", r#"{"boot":{"exitCode":null,"issues":[
+            {"code":"PrepareRefused","mod":"one-mod","warning":false,"reason":"collector vfx: no such effect"},
+            {"code":"PrepareRefused","mod":"noisy","warning":true,"reason":"only a warning"}]}}"#).expect("finding");
+        assert_eq!(level, Level::Warning);
+        assert!(text.contains("one-mod: collector vfx: no such effect") && !text.contains("noisy"), "{text}");
+        assert!(finding("fine", r#"{"boot":{"exitCode":null,"status":"published","issues":[]}}"#).is_none());
+        assert!(finding("none", r#"{"format":1}"#).is_none());
+        // a stopped start with no issue entries still becomes a problem finding via its stop/boot reason
+        let (level, text) = finding("no-issues", r#"{"boot":{"exitCode":19201,"reason":"Required mod failed","issues":[]}}"#).expect("finding");
+        assert_eq!(level, Level::Problem);
+        assert!(text.contains("Required mod failed") && text.contains("Correct that setting or switch the mod off"), "{text}");
     }
 }

@@ -25,6 +25,7 @@ from pathlib import Path
 
 from cook import pool  # tools/modelcook
 from kfc import anim
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
@@ -382,6 +383,10 @@ class Run:
                     at[name] = len(jobs) - 1
         except (TypeError, ValueError, AttributeError):
             return None, {}  # a clip that is not written as one: said in its turn
+        from . import native as N
+        self.farm = N.start(self.dir / st["gltf"], doc, sk, rt, jobs, wanted)
+        if self.farm is not None:
+            return self.farm, at
         if not wanted and len(jobs) < 8:  # a few clips are made sooner than helpers start
             return None, {}
         size = sum(map(len, doc.buffers))

@@ -1275,8 +1275,14 @@ export interface NativeJson {
     init?: { export?: string; result?: number | null; fault?: string | null; ms?: number } | null;
   }[];
 }
+export interface StopCause {
+  modId?: string | null;
+  name?: string | null;
+  message: string;
+}
 export interface StoppedStart {
   kind: "roster" | "boot-mod" | "content"; reason: string; mods: string[]; names: string[]; advice: string; utc: string; exitCode: number; pid: number;
+  causes?: StopCause[];
 }
 /** Read-only core snapshot, schema/state-capabilities.schema.json (since 0.2.0-dev.32.15). */
 export interface CapabilitiesJson {

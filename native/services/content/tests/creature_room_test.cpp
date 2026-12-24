@@ -371,6 +371,16 @@ void doctor(const char* file) {
     made += room::warning(sequences({{2171, 1800, "War Horse"}}, 1800)) + "\n";
     one(12999, 13000, {}, kUnknown);
     one(13000, 13000, {{12455, 400, "War Horse"}, {12855, 100, "More Spells"}, {12955, 30, "Bears"}, {12985, 16, "Ants"}}, kRecorded);
+    {  // Kiln's larger table (gamedata.template_room): its room is not the game's
+        room::Room r = room::tally(table(12454 + 3540, 16384), owners({{12455, 3540, "War Horse"}}), kRecorded);
+        r.larger = true;
+        made += room::warning(r) + "\n";
+    }
+    {  // an action sequence list Kiln made bigger and then could not again: the room is that list's
+        room::Room r = room::tally(ids(2170 + 5500, 16384), id_owners({{2171, 5500, "Bears"}}), kRecorded);
+        r.grown = true;
+        made += room::warning(r) + "\n";
+    }
     std::ifstream f(file, std::ios::binary);
     const std::string held((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     same(made, held, "the warnings are those of creature_room_warnings.txt (change it with kiln-manage's reader)");
@@ -382,6 +392,107 @@ void budget() {
     check(c.known && c.capacity == 13000 && c.game == 12454 && c.mods == 200 && c.loaders == 50, "the budget's four numbers");
     check(c.capacity - c.game - c.mods - c.loaders == 296, "what is free is what is left");
     check(!room::counts(room::tally(table(100, 13000), owners({}), kUnknown)).known, "not known: never reported as free");
+}
+
+// A list Kiln makes bigger when it is needed: nothing runs out, and the budget says what it can grow to.
+void grows() {
+    const room::Room t = room::tally(table(12454 + 312, 13000), owners(example()), kRecorded);
+    const std::vector<Owner> q = {{2171, 1900, "War Horse"}, {4071, 20, "More Spells"}};
+    room::Room s = sequences(q, 1920);
+    check(room::low(s), "a fixed list with 6 left is low");
+    s.grows_to = 8388608;
+    check(!room::low(s), "a list that grows never is");
+    same(room::line(t, &s),
+         "creature room: mods use 312 of the 546 templates the game leaves free (War Horse 190, More Spells 80, 4 others 42); 234 left; "
+         "mods use 1,920 action sequences (War Horse 1,900, More Spells 20); Kiln makes the list bigger when they need more",
+         "the line: no room left to count for the sequences, and nothing runs out first");
+    room::Voice voice;
+    const room::Said said = voice.say(t, &s);
+    check(said.line && said.warnings.empty(), "no warning for it");
+    const std::vector<std::string> rows = room::report(t, &s);
+    check(rows.back() == "action sequences: 4,096 places now (more when needed), 2,170 the game's own, 4,090 used, 6 left",
+          "kiln.templates: " + rows.back());
+    const room::Counts c = room::counts(s);
+    check(c.known && c.capacity == 8388608 && c.game == 2170 && c.mods == 1920, "the budget is what it can grow to");
+    room::Room u = sequences(q, 1920, kUnknown);
+    u.grows_to = 8388608;
+    same(room::line(t, &u).substr(room::line(t).size()),
+         "; 4,090 action sequences in this world, of which known mods use 1,920 action sequences (War Horse 1,900, More Spells 20); "
+         "Kiln makes the list bigger when they need more. What other loaders may have added cannot be told apart from the game's own",
+         "the game's own not known");
+}
+
+// Both lists bigger in one world (a start with many creature mods): Kiln's template table of 16,384 places and an action
+// sequence list Kiln has grown.
+void both_bigger() {
+    const auto templates = [](uint32_t bears, uint32_t ants, bool recorded = kRecorded) {
+        room::Room r = room::tally(table(12454 + bears + ants, 16384), owners({{12455, bears, "Bears"}, {12455 + bears, ants, "Ants"}}), recorded);
+        r.larger = true;
+        return r;
+    };
+    // a list of 16,384 slots has room for 8,192; grows_to 0: the next growth was refused
+    const auto grown = [](uint32_t bears, uint32_t ants, uint64_t grows_to, bool recorded = kRecorded) {
+        room::Room r = room::tally(ids(2170 + bears + ants, 16384), id_owners({{2171, bears, "Bears"}, {2171 + bears, ants, "Ants"}}), recorded);
+        r.grown = true, r.grows_to = grows_to;
+        return r;
+    };
+    const room::Room t = templates(900, 100), s = grown(4800, 200, 8388608);
+    const std::string both = "creature room: mods use 1,000 of the 3,930 templates the larger table leaves free (Bears 900, Ants 100); 2,930 left; "
+                             "mods use 5,000 action sequences (Bears 4,800, Ants 200); Kiln makes the list bigger when they need more";
+    same(room::line(t, &s), both, "both bigger: the line");
+    room::Voice voice;
+    const room::Said said = voice.say(t, &s);
+    check(said.line && said.warnings.empty(), "both bigger, room left: no warning");
+    const std::vector<std::string> rows = room::report(t, &s);
+    check(rows.size() == 6, "both bigger: the line, a heading, two mods, two tables");
+    if (rows.size() == 6) {
+        same(rows[1] + "|" + rows[2] + "|" + rows[3], "by mod (templates / action sequences):|  Bears: 900 / 4,800|  Ants: 100 / 200",
+             "both bigger: by mod");
+        same(rows[4], "templates: 16,384 places, 12,454 the game's own, 13,454 used, 2,930 left", "both bigger: the template table");
+        same(rows[5], "action sequences: 8,192 places now (more when needed), 2,170 the game's own, 7,170 used, 1,022 left",
+             "both bigger: the sequence list");
+    }
+    const room::Counts ct = room::counts(t), cs = room::counts(s);
+    check(ct.known && ct.capacity == 16384 && ct.game == 12454 && ct.mods == 1000 && ct.loaders == 0, "both bigger: the template budget");
+    check(cs.known && cs.capacity == 8388608 && cs.game == 2170 && cs.mods == 5000 && cs.loaders == 0, "both bigger: the sequence budget");
+
+    // templates run short there, sequences never do
+    const room::Room t2 = templates(3440, 100);
+    const room::Said short_of = voice.say(t2, &s);
+    check(short_of.warnings.size() == 1, "one warning: the templates");
+    same(short_of.warnings.empty() ? "" : short_of.warnings[0],
+         "creature room: almost full: 390 templates left of the 3,930 the larger table leaves free; most used by Bears 3,440, Ants 100. A "
+         "template that does not fit is refused",
+         "its room is the larger table's");
+
+    // the list grew once and cannot again: what is left is that list's, not what the game left
+    const room::Room s2 = grown(5400, 100, 0);
+    same(room::line(t, &s2),
+         "creature room: mods use 1,000 of the 3,930 templates the larger table leaves free (Bears 900, Ants 100); 2,930 left; mods use "
+         "5,500 of the 6,022 action sequences the larger table leaves free (Bears 5,400, Ants 100); 522 left",
+         "a refused second growth: the line");
+    check(voice.say(t2, &s2).warnings.size() == 1, "the sequences' warning, the templates' already said");
+    check(room::counts(s2).capacity == 8192, "the budget is that list's own size then");
+    const room::Room game_templates = room::tally(table(12454 + 312, 13000), owners(example()), kRecorded);
+    same(room::line(game_templates, &s2),
+         "creature room: mods use 312 of the 546 templates the game leaves free (War Horse 190, More Spells 80, 4 others 42); 234 left; "
+         "mods use 5,500 of the 6,022 action sequences the larger table leaves free (Bears 5,400, Ants 100); 522 left",
+         "only the list bigger: each says whose room it is");
+
+    // only the template table bigger, the list the game's (a build where it cannot grow)
+    const room::Room s3 = sequences({{2171, 100, "Bears"}}, 100);
+    same(room::line(t, &s3),
+         "creature room: mods use 1,000 of the 3,930 templates the larger table leaves free (Bears 900, Ants 100); 2,930 left; mods use 100 "
+         "of the 1,926 action sequences the game leaves free (Bears 100); 1,826 left",
+         "only the template table bigger");
+
+    // another loader kept no record: nothing is said to be free, and the reason stands once at the end
+    const room::Room tu = templates(900, 100, kUnknown), su = grown(4800, 200, 8388608, kUnknown);
+    same(room::line(tu, &su),
+         "creature room: 13,454 of 16,384 places for templates used, 2,930 left, known mods use 1,000 (Bears 900, Ants 100); 7,170 action "
+         "sequences in this world, of which known mods use 5,000 action sequences (Bears 4,800, Ants 200); Kiln makes the list bigger when "
+         "they need more. What other loaders may have added cannot be told apart from the game's own",
+         "both bigger, the game's own not known");
 }
 
 }  // namespace
@@ -396,6 +507,8 @@ int main(int argc, char** argv) {
     refusal();
     saying();
     budget();
+    grows();
+    both_bigger();
     doctor(argc > 1 ? argv[1] : "");
     if (g_failed) {
         std::printf("creature-room-test: %d FAILED\n", g_failed);

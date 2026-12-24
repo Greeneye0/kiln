@@ -96,7 +96,7 @@ def _dispatch(a, doc, extra):
             print(f"modelcook: steps of tool {tool!r}: no runner found", file=sys.stderr)
             rc = 1
             continue
-        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + \
+        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + \
               ["recipe", a.recipe, "--no-dispatch"] + extra
         print(f"modelcook: {tool} steps -> {' '.join(cmd[1:])}", file=sys.stderr)
         jobs = getattr(a, "jobs", None)
@@ -232,7 +232,7 @@ def _creature(a, real):
     cookpaths.write(real, (json.dumps(doc, indent=2) + "\n").encode())
     print(f"written {real}: it cooks the bodies and animations of blocks/*.json (keep it with the mod)")
     import subprocess
-    cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(DISPATCH["animcook"]), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else [])
+    cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + [str(DISPATCH["animcook"]), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else [])
     return subprocess.run(cmd + ["recipe", str(real)] + (["--update-manifest"] if a.update_manifest else [])).returncode
 
 

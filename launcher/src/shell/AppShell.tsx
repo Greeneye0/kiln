@@ -60,6 +60,7 @@ import { McpConfirmHost } from "../components/McpConfirmDialog";
 import { LeaveGuardHost } from "./leaveGuard";
 // the address a page sees while it lingers after it was left
 import { PageLocation } from "./pageLocation";
+import { useCookAheadFeed } from "./cookAhead";
 
 const MOTION = "(prefers-reduced-motion: reduce)";
 const reduced = () => typeof window !== "undefined" && !!window.matchMedia?.(MOTION).matches;
@@ -601,6 +602,7 @@ export function AppShell() {
   const loc = useLocation();
   const outlet = useOutlet();
   useTaskFeed();
+  useCookAheadFeed();
   useBackendEvents();
   useAutoDetect();
   const addMods = useAddMods();

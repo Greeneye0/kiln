@@ -113,7 +113,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         if reservation:
             calls = log.read_text().splitlines() if log.exists() else []
             assert status['mode'] == 'failed', (name, status)
-            assert calls == (['reserve'] if reservation == 'DENY_RESERVATION' else []), (name, calls)
+            # refused: kiln-eml is then asked why (its phase)
+            assert calls == (['reserve', 'eml-phase'] if reservation == 'DENY_RESERVATION' else []), (name, calls)
             print('PASS', name)
             return
         if failed is not None:
@@ -131,6 +132,8 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
             # false (the launcher then reads ShroudForge's record of the pass as this start's: kiln-manage sf_startup.rs)
             assert calls.count('prepare') == 1 and 'create' not in calls, (name, calls)
             assert status['mode'] == 'failed' and status.get('startupPrepared') is False, (name, status)
+            if verify:
+                verify(status, calls, result.stdout.decode(errors='replace'))
             print('PASS', name)
             return
         if expect_source is None:
@@ -150,6 +153,19 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
         if verify:
             verify(status, calls, result.stdout.decode(errors='replace'))
         print('PASS', name)
+    # KR-MYH9: the startup preparation can take minutes with nothing on screen: Kiln's progress window says what it is
+    # doing for as long as it runs (the core shows it after 2 s), and is gone before the runtime starts
+    def progress_line(status, calls, out):
+        assert calls.count('progress-begin') == calls.count('progress-end') == 1, calls
+        assert calls.index('progress-begin') < calls.index('prepare') < calls.index('progress-end') < calls.index('create'), calls
+        assert re.search(r'\[fake kiln\.progress\] title: .*ShroudForge', out), out
+        assert re.search(r'\[fake kiln\.progress\] task 7 line: .+ \(0 of 0\)', out), out
+    def progress_fails(status, calls, out):
+        assert calls.count('progress-begin') == calls.count('progress-end') == 1, calls
+        assert calls.index('progress-begin') < calls.index('prepare') < calls.index('progress-end'), calls
+        assert 'create' not in calls, calls
+    case('progress-line', extra_env={'KILN_SF_PROGRESS': '1'}, verify=progress_line)
+    case('progress-fails', installed='corrupt', extra_env={'KILN_SF_PROGRESS': '1', 'KILN_SF_FAIL_PREPARE': '1'}, verify=progress_fails)
     case('installed-corrupt', installed='corrupt')
     case('prepare-fails', installed='corrupt', extra_env={'KILN_SF_FAIL_PREPARE': '1'})
     case('installed-bad-abi', installed='bad-abi')
@@ -219,6 +235,39 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('standalone-unsafe-lock-path', lock_dir=True)
     case('closed-reservation', installed='corrupt', early=True, reservation='DENY_RESERVATION')
     case('short-eml-table', installed='corrupt', early=True, reservation='SHORT_EML_TABLE')
+    # KR-WKHT: EML's own dbghelp.dll, left in the game folder, had patched the game files, so kiln-eml had stood aside
+    # and refused the writer. kiln.log said only "requires kiln-eml v2 in its early phase", as if a version were wrong.
+    # Each refusal now says what happened and what to do, in kiln.log and in the status.
+    def refused(*want, forbid=()):
+        def check(status, calls, out):
+            line = next((l for l in out.splitlines() if 'ShroudForge mods do not run this start: ' in l), None)
+            assert line and 'requires kiln-eml v2' not in out, (status, out)
+            for words in want:
+                assert words in status['reason'] and words in line, (words, status, line)
+            for bad in forbid:
+                assert bad not in status['reason'] and bad not in line, (bad, status, line)
+        return check
+    def writer_case(name, want, eml_phase='0', state=None, extra=None, forbid=()):
+        env_ = {'KILN_SF_DENY_RESERVATION': '1', 'KILN_SF_EML_PHASE': eml_phase, **(extra or {})}
+        if state is not None:
+            env_['KILN_SF_EML_STATE'] = json.dumps(state)
+        case(name, early=True, extra_env=env_, failed=want[0], verify=refused(*want, forbid=forbid))
+    folder = 'C:\\Games\\Enshrouded\\'
+    loader = folder + 'dbghelp.dll'
+    writer_case('writer-other-loader', [loader, 'another mod loader', 'move it out of the game folder', 'verify the game files'],
+                eml_phase='3', state={'phase': 'aside', 'loaders': [loader]})
+    writer_case('writer-two-loaders', [loader, folder + 'dinput8_eml.dll', 'move them out of the game folder'],
+                eml_phase='3', state={'phase': 'aside', 'loaders': [loader, folder + 'dinput8_eml.dll']})
+    writer_case('writer-aside-by-plugin', ['another plugin owns patching', 'stood aside for another writer'],
+                eml_phase='3', state={'phase': 'aside', 'aside': 'another plugin owns patching'}, forbid=('dbghelp.dll',))
+    writer_case('writer-loader-unnamed', ["EML's own dbghelp.dll", 'before moving anything', 'Doctor'],
+                eml_phase='3', state={'phase': 'aside'})
+    writer_case('writer-not-locked', ['could not lock the game files'], forbid=("kiln.log's kiln-eml lines say more",))
+    writer_case('writer-internal-error', ['support report'], eml_phase='0',
+                extra={'KILN_SF_DENY_RESERVATION': 'internal'}, forbid=('could not lock',))
+    writer_case('writer-run-over', ['already started or finished', 'support report'], eml_phase='1')
+    case('writer-old-eml', early=True, extra_env={'KILN_SF_SHORT_EML_TABLE': '1'}, failed='Install Kiln again',
+         verify=refused('Install Kiln again'))
     # The runtime's own imports (version.dll, winmm.dll) come from its folder or System32, never from the game folder:
     # loading ShroudForge must not pull the game folder's proxies in (Somamint 12-06: OptiScaler died in its GPU check).
     def no_proxy(status, calls, out):

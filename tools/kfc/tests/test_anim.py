@@ -8,6 +8,7 @@ outside $KILN_OUT.
 """
 import math
 import os
+import random
 import sys
 import tempfile
 import unittest
@@ -60,6 +61,45 @@ class Synthetic(unittest.TestCase):
             self.assertLess(max(abs(a - b) for a, b in zip(pose[0][2], want[0][2])), 0.002)
             self.assertLess(abs(pose[1][1][1] - want[1][1][1]), 0.001)
         self.assertEqual(sorted(clip.segments[0].scale.default), [0, 1, 2], "constant at the default pose: default list")
+
+    def test_the_quick_search_picks_the_plain_searchs_keys(self):
+        """Which frames get a key decides a clip's bytes, and they have to be the same wherever it is cooked: the search that keeps what it knows
+        of a span against the one that looks at every frame again after each key, written with the sampler's own `_hermite`."""
+        def plain(values, tans, first, last, comps, tol):
+            keys = [first, last]
+            while True:
+                worst, worst_e = None, tol
+                for a, b in zip(keys, keys[1:]):
+                    for f in range(a + 1, b):
+                        dt = float(b - a)
+                        e = 0.0
+                        for c in range(comps):
+                            e = max(e, abs(anim._hermite(values[a][c], tans[a][c], values[b][c], tans[b][c], (f - a) / dt, dt) - values[f][c]))
+                        if e > worst_e:
+                            worst, worst_e = f, e
+                if worst is None:
+                    return keys
+                keys.append(worst)
+                keys.sort()
+
+        r = random.Random(7)
+        for comps in (3, 4):
+            for noise in (0.0, 1e-3, 0.2):
+                speed = [r.uniform(1, 12) for _ in range(comps)]
+                values = [[math.sin(speed[c] * f / 64) + r.uniform(-noise, noise) for c in range(comps)] for f in range(100)]
+                values[40:44] = [values[40]] * 4  # equal errors: the first of them gets the key
+                tans = anim._tangents(values)
+                for first, last in ((0, 1), (0, 63), (63, 99)):
+                    for tol in (7e-5, 5e-4, 0.05):
+                        self.assertEqual(anim._fit_track(values, tans, first, last, comps, tol), plain(values, tans, first, last, comps, tol),
+                                         (comps, noise, first, last, tol))
+
+    def test_the_keys_around_a_frame(self):
+        """The two keys the sampler interpolates between, at a segment's first and last frames too (it takes the 63rd bit as after them)."""
+        mask = 1 | 1 << 5 | 1 << 62 | 1 << 63
+        t = anim.Track(0, mask, [((i * 1000,) * 3, (0, 0, 0)) for i in range(4)])
+        for f, want in ((100.0, 0.0), (105.0, 1000.0), (162.0, 2000.0), (163.0, 3000.0), (162.5, 2500.0)):
+            self.assertEqual(anim._sample_track(t, 100, f, 1.0, 1.0, 3), [want] * 3, f)
 
     def test_clamp_flag_and_end_key(self):
         clip = anim.parse(anim.build(anim.encode(self._frames(100), self.dp, 1, fps=60, loop=False)))

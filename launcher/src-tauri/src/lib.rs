@@ -105,6 +105,8 @@ pub fn run() {
         .setup(|app| {
             // the release version the relay hears, as About shows it (commands/community.rs)
             commands::community::set_version(app.handle());
+            // the Python a cook runs on, told before anything can wake the background cook
+            commands::cook_ahead::set_python(commands::cook::bundled_python(app.handle()));
             // the main window (`create: false` in tauri.conf.json), sized and positioned from its saved bounds before first paint
             window::create_main_window(app)?;
             // the window exists: the render watchdog's clock starts, software mode reaches the webview (render.rs)
@@ -129,6 +131,8 @@ pub fn run() {
             window::on_window_event(window, event);
             if let tauri::WindowEvent::Focused(true) = event && window.label() == "main" {
                 status_feed::wake();
+                // mods copied in from outside, a game update: the background cook looks again (every few minutes at most)
+                commands::cook_ahead::focused(commands::app::Sink::from(tauri::Manager::app_handle(window)));
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event && window.label() == "main" {
                 if tray::close_requested(window) {
@@ -578,6 +582,8 @@ pub fn run() {
                 // a clean exit after the page started is no DMA-BUF crash: its start guard goes (render.rs)
                 render::leaving();
                 webproc::leaving();
+                // a background cook's tools end with the launcher, their mods put back
+                commands::cook_ahead::shutdown();
                 instance::leave();
                 peers::leaving();
                 watch::leaving();

@@ -77,7 +77,8 @@ CleanupResult r = Spawn.CleanupTracked(tag: "admin");         // destroy them (a
   `KILN_SPAWN_CAP_COMPONENTS`. Lab (abilities-test): `Vukah 2542 spawned with Faction 11 from a spawn component (read
   11)`, `a 2-byte Faction component is refused by the engine (code 7)`. kiln.abilities builds its impacts on it.
 - `TemplateInfo.NeverSaved`: the template itself carries DoNotSave (true for most enemies and many pickups); its
-  entities vanish at the next restart. `Expires`: the template has a LifeTime.
+  entities vanish at the next restart. `false` alone does not mean an entity is kept: see
+  [What a restart keeps](#what-a-restart-keeps). `Expires`: the template has a LifeTime.
 - `TemplateInfo.Family` (since 0.2.0-dev.32.18): the family the game itself files the template under, by the name the
   running build gives it: `"Container"`, `"Plant"`, `"LootPickup"`, `"Npc"`, `"None"` and so on. `Kind` is Kiln's
   guess from the template's name; `Family` is the game's own record, read from the template (its place comes from the
@@ -137,8 +138,24 @@ on a server in dev.27: `TryEntity`, `TryItem` and `DestroyIfAlive` call the same
 - With no player near, spawned creatures stand still and pickups do not fall: the area is not simulated. They were not
   culled within the test window.
 - A creature spawns with child entities (weak spots, VFX links) parented to it; `Destroy` removes those as well.
-- Persistence follows the template: DoNotSave templates (Vukah, the generic item pickup) are gone after a restart;
-  props (a barrel) are saved and come back with a new entity id. The server autosaves every 30 s and on SIGINT stop.
+- DoNotSave templates (Vukah, the generic item pickup) are gone after a restart; a barrel in a base comes back with a
+  new entity id. The server autosaves every 30 s and on SIGINT stop.
+
+### What a restart keeps
+
+The game decides this, for its own templates and for a mod's clones alike:
+
+- **Props, containers, plants, animals and most other things: only inside a base** (a Flame Altar's build zone,
+  `Build.Bases`, `PlayerBase.Contains`). What stands outside one, or in a world without an altar, is gone after the
+  restart. The position at the save counts, not the one it was spawned at.
+- **Villagers and other NPCs** (`Family` `Npc`, `Npc_Townsfolk`) **and tombstones: anywhere.**
+- **Never:** a template with `NeverSaved`, one of family `None`, and an entity spawned with `SpawnFlags.Transient`.
+- **The template has to be there when the world is loaded.** The save names it by GUID. Define a clone in `OnLoad` with
+  the same GUID each time; one that is defined later loses its entities at the load, and the next save makes that final.
+  The clone's place in the world's template table does not matter, and it may change between starts.
+
+A mod that wants a creature or a prop to stay outside a base keeps its position itself (Kiln.Saves, `WorldData`) and
+spawns it again after the load.
 
 ## Loot node (since 0.2.0-dev.33.17)
 

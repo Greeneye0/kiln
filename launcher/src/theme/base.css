@@ -43,10 +43,10 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 @property --mx { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --my { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --k { syntax: "<number>"; inherits: false; initial-value: 0; }
-.k-app { position: relative; height: 100%; min-height: 640px; min-width: 1024px; overflow: hidden; background: var(--k-bg-0);
+.k-app { position: relative; height: 100%; min-height: 0; min-width: 0; overflow: hidden; background: var(--k-bg-0);
   --k-notice-h: 0px;
   /* the kiln's mouth on Play: 40% of the width, 62.5% of the height, at most 800 px (shell/Stage.tsx draws the same) */
-  --kiln: min(800px, calc(max(1024px, 100vw) * .4), calc(max(640px, 100vh) * .625)); }
+  --kiln: min(800px, calc(100vw * .4), calc(100vh * .625)); }
 .k-stage { position: absolute; inset: 0; z-index: 0; }
 /* the static stage (no WebGL): the mouth's glow on the dark, and the wall glow around the pilot light */
 .k-fall { position: absolute; inset: 0; transition: opacity .6s;
@@ -98,6 +98,28 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
   .k-head-right { gap: 12px; }
   .k-head-state { min-width: 0; }
   .k-tray-btn .k-sc { max-width: 120px; }
+}
+/* Scaled/small viewports below 1024x640 (e.g. 200% scaling on 1080p = 960x540 or 200% zoom on 1280x800 = 640x400):
+   keep every page, header control and the Play mouth inside the viewport instead of clipping at 1024x640. */
+@media (max-width: 1023px), (max-height: 639px) {
+  .k-head { height: 60px; padding: 0 56px 0 14px; gap: 8px; }
+  .k-nav, .k-navb { height: 60px; }
+  .k-navb { padding: 0 6px; font-size: 15px; }
+  .k-nav-dia { bottom: 8px; }
+  .k-head-right { gap: 8px; }
+  .k-head-link, .k-head-state { font-size: 15px; }
+  .k-sheet { left: 10px; right: 10px; top: calc(60px + var(--k-notice-h)); }
+  .k-door.pilot { top: 14px; left: calc(100% - 46px); }
+  .k-hero { left: 20px; top: calc(70px + var(--k-notice-h)); bottom: 20px; width: min(560px, calc(100% - var(--kiln) - 56px)); }
+  .k-hero.with-mods { width: clamp(220px, calc(100% - var(--kiln) - 56px), 920px); }
+  .k-hero .k-title, .k-hero.with-mods .k-title { font-size: clamp(32px, min(7vw, 10vh), 84px); padding-bottom: 4px; }
+  .k-hero-say, .k-hero.with-mods .k-hero-say { font-size: clamp(16px, 2.2vw, 21px); }
+  .k-hero-pop { width: min(340px, calc(100vw - 40px)); }
+  .k-door.play { left: calc(100% - 16px - var(--w)); top: calc(100% - 20px - var(--w) * .88); }
+}
+@media (max-width: 820px) {
+  .k-head-state { display: none; }
+  .k-slinks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* ---------------------------------------------------------------- the Play page (in front of the stage) */
@@ -349,6 +371,8 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-mod-note { display: flex; align-items: baseline; gap: 0 8px; min-width: 0; font-size: 14.5px; line-height: 1.25; color: var(--k-text-2); white-space: nowrap; overflow: hidden; }
 .k-mod-note > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .k-mod-note .k-tone-idle { color: var(--k-text-2); }
+/* a mod the background cook works on: the task list's small step track and the word */
+.k-mod-note > .k-mod-cooking { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--k-text-1); }
 .k-mod-note .k-link { font-size: 14.5px; flex: none; }
 .k-mod-duplicates { margin-block: 12px; padding: 12px; border: 1px solid var(--k-gold-400); border-radius: 8px; overflow-wrap: anywhere; }
 .k-mod-duplicates p { margin: 6px 0; }
@@ -532,6 +556,12 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
    the grip and the id stay on its first line, a long id (or version) ending in "…". */
 .k-rented-mods { list-style: none; margin: 0; padding: 0; }
 .k-rented-mods .k-toggle { flex: none; }
+.k-rented-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.k-rented-changes > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 8px 10px;
+  border-radius: var(--k-radius-s); background: var(--k-bg-3); box-shadow: inset 0 0 0 1px var(--k-line); min-width: 0; }
+.k-rented-changes > li > code { overflow-wrap: anywhere; }
+.k-rented-changes > li > .k-hint { font-size: 14.5px; }
+.k-rented-changes > li > div.k-hint { flex: 1 0 100%; }
 .k-rented-mod-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .k-rented-mod-id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .k-rented-mod-id > strong, .k-rented-mod-name > .k-srv-mod-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -543,6 +573,12 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
    the window was cut off at its bottom edge; the wheel, Page Down and zoom could not reach it. */
 .k-server-body { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: 24px; }
 .k-server-body > * { flex-shrink: 0; }
+/* Very short viewports (e.g. 1280x800 at 200% zoom = 640x400): pinning the server head leaves too little room for
+   tall cards; scroll the whole server page together so every card can be viewed whole. */
+@media (max-height: 520px) {
+  .k-page-fill:has(> .k-server-body) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .k-server-body { overflow: visible; flex: none; min-height: auto; }
+}
 /* (0.2.0-dev.33.2) control-port servers: lists of mods, backups and logins; a log; the key's pin in groups */
 .k-control-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .k-control-list > li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--k-line); }

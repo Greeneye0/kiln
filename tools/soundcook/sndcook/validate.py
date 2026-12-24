@@ -3,6 +3,7 @@
 import math
 
 from kfc import sound as S
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 from . import pcm as P
 from . import res as R

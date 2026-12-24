@@ -376,17 +376,28 @@ fn locate(server: &Path, t: &ModTarget, copies: &EngineCopies) -> Result<Located
             Ok(at(d.clone(), id, name, version, !d.join(DISABLED).exists(), false, owned))
         }
         k if control::server_kinds().any(|s| s == k) => {
-            let mut found = Vec::new();
-            for (place, enabled) in [(control::root(server, k)?, true), (crate::engine_mods::server_disabled_root(k, server), false)] {
+            let mut found: Vec<(PathBuf, bool)> = Vec::new();
+            let mut places: Vec<(PathBuf, bool)> = control::roots(server, k)?.into_iter().map(|p| (p, true)).collect();
+            places.push((crate::engine_mods::server_disabled_root(k, server), false));
+            for (place, enabled) in places {
                 let d = place.join(folder);
                 crate::engine_mods::refuse_symlink_path(server, &d)?;
                 if d.is_dir() && !control::loader_folder(server, &d)
-                    && (control::read_marker(&d).is_some_and(|m| m.library.kind == k) || crate::engine_mods::folder_is(k, &d)) {
+                    && (control::read_marker(&d).is_some_and(|m| m.library.kind == k) || crate::engine_mods::folder_is(k, &d))
+                    && !found.iter().any(|(p, _)| crate::winpath::same_folder(p, &d))
+                {
                     found.push((d, enabled));
                 }
             }
             if found.len() > 1 {
-                return Err(Error::new(ErrorCode::Conflict, format!("{folder} is both on and off for {}", k.as_str())));
+                let both_states = found.iter().any(|(_, on)| *on) && found.iter().any(|(_, on)| !*on);
+                let msg = if both_states {
+                    format!("{folder} is both on and off for {}", k.as_str())
+                } else {
+                    let paths: Vec<String> = found.iter().map(|(p, _)| rel(server, p)).collect();
+                    format!("{folder} exists in more than one folder ({}); remove or move the duplicate copy first", paths.join(", "))
+                };
+                return Err(Error::new(ErrorCode::Conflict, msg));
             }
             let Some((d, enabled)) = found.pop() else { return Err(not_found()) };
             let (id, version, name) = crate::engine_mods::identity(&d);
@@ -1064,7 +1075,7 @@ pub fn match_plan(dirs: &DataDirs, instance: &ServerInstance, profile_id: &str) 
                 continue;
             }
         };
-        let mut item = super::add::plan_one(&server, &copies, r, &rec, running)?;
+        let mut item = super::add::plan_one(dirs, &server, &copies, r, &rec, running)?;
         item.effects = super::effects::of_entry(dirs, r);
         super::add::with_replaced(&server, &mut item);
         match item.action {
@@ -1094,6 +1105,9 @@ pub fn match_plan(dirs: &DataDirs, instance: &ServerInstance, profile_id: &str) 
 
 /// Where a listed server mod is.
 fn mod_path(server: &Path, kind: ModKind, m: &ServerMod) -> PathBuf {
+    if let Some(p) = &m.path {
+        return p.split('/').fold(server.to_path_buf(), |acc, seg| acc.join(seg));
+    }
     let on = control::root(server, kind).unwrap_or_else(|_| server.join("kiln/mods"));
     let off = crate::engine_mods::server_disabled_root(kind, server);
     let packaged = kind == ModKind::Kiln && crate::mod_package::is_package(Path::new(&m.folder));

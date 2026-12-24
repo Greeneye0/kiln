@@ -40,6 +40,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
+
 FORMAT = 1
 FILE = "assets/physics.json"
 

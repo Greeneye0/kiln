@@ -296,7 +296,7 @@ public static partial class Pets
     /// <param name="request">The request: a new request id for each intended request, and optionally the pet's
     /// <see cref="PetSnapshot.StateRevision"/> it was made on (<c>StaleRevision</c> if the pet moved on).</param>
     /// <returns>Ok with the pet once its body is live (or its anchor shown); else <c>Busy</c>, <c>Capacity</c>,
-    /// <c>NoSafeGround</c>, <c>BodyNotReady</c>, <c>DefinitionUnknown</c>, <c>CreatureUnknown</c>, <c>NotOwner</c>,
+    /// <c>NoSafeGround</c>, <c>GroundNotLooked</c>, <c>BodyNotReady</c>, <c>DefinitionUnknown</c>, <c>CreatureUnknown</c>, <c>NotOwner</c>,
     /// <c>OwnerOffline</c>, ... A body that goes down before the answer is <c>BodyDowned</c> with the real downed pet.</returns>
     /// <exception cref="ArgumentException">No pet, no owner, or an empty request id.</exception>
     /// <exception cref="KilnUnavailableException">The capability the call needs is off (named in its message).</exception>

@@ -565,10 +565,15 @@ def _plan(mod_dir, installed=False):
         raise BlocksError(f"blocks: {e}") from e
 
 
+def _written(path):
+    """A path as a recipe writes it: with "/", on Windows too."""
+    return path.replace(os.sep, "/") if isinstance(path, str) else path
+
+
 def steps_from_blocks(mod_dir, recipe_dir, p=None):
     """The steps the mod's blocks ask for, paths relative to the recipe's folder, each with its "tool"."""
     p = p if p is not None else _plan(mod_dir)
-    rel = lambda f: os.path.relpath(Path(mod_dir) / f, recipe_dir)  # noqa: E731
+    rel = lambda f: _written(os.path.relpath(Path(mod_dir) / f, recipe_dir))  # noqa: E731
     out = []
     for sk, file in p["skeletons"].items():
         out.append({"tool": "animcook", "op": "skeleton", "name": sk, "gltf": rel(file), "comment": "from blocks/*.json"})
@@ -601,7 +606,7 @@ def add_to(doc, recipe_path):
     if mod is None or not (mod / "blocks").is_dir():
         return doc
     have = {(st.get("op"), st.get("name")) for st in doc.get("steps", [])}
-    have |= {("clips", (st.get("skeleton"), st.get("gltf"))) for st in doc.get("steps", []) if st.get("op") == "clips"}
+    have |= {("clips", (st.get("skeleton"), _written(st.get("gltf")))) for st in doc.get("steps", []) if st.get("op") == "clips"}
     extra = []
     from . import cookpaths as CP
     p = _plan(mod, CP.installed(recipe_path))
@@ -647,7 +652,7 @@ def add_to(doc, recipe_path):
             extra.append(st)
     if extra or p["physics"]:
         doc = dict(doc, steps=list(doc.get("steps", [])) + extra)
-        doc["blocksSources"] = sorted(os.path.relpath(f, Path(recipe_path).resolve().parent) for f in J.files(mod / "blocks"))
+        doc["blocksSources"] = sorted(_written(os.path.relpath(f, Path(recipe_path).resolve().parent)) for f in J.files(mod / "blocks"))
     if p["physics"]:
         # a body's cloth and chains, whichever step cooks its model (one of the recipe's wins over the block's): modelcook reads them with physics.json
         doc["blocksPhysics"] = p["physics"]

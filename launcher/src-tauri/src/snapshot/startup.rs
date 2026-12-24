@@ -190,6 +190,8 @@ pub fn freeze() -> Result<Freeze, Error> {
     let mut freeze = Freeze { previous, folder: crate::folder::current(), exclusive: false };
     exclusive(&freeze.folder)?;
     freeze.exclusive = true;
+    // a background cook holds the folder while it runs: asked to stop, not waited out (kiln_manage::give_way)
+    let _asked = freeze.folder.located().ok().map(|l| kiln_manage::give_way::ask(&l.dirs.root));
     crate::state::wait_for_writers();
     Ok(freeze)
 }

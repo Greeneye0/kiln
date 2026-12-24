@@ -23,6 +23,7 @@ namespace kc {
 uint64_t store_failed_flush_revision() { return 0; }
 
 const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 0;
 StoreMutex mu;
 StoreMutex& store_mutex() { return mu; }
 bool rd(uintptr_t p, void* out, size_t n) { if (p < 0x1000) return false; std::memcpy(out, reinterpret_cast<void*>(p), n); return true; }

@@ -2901,6 +2901,8 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
             Ultimate ASI Loader and .asi plugins) are fixed there; activate this profile to change them before playing (play-once \
             keeps the active selection)"));
     }
+    // Ask any background cook off while hashing/copying Library mods into the game folder for this play-once launch.
+    let _asked = crate::give_way::ask(&dirs.root);
     // (kiln mode: the start's own launch plan, pinned by profile.once.json)
     #[cfg(feature = "sfi-scan")]
     if sfi.journaled() {
@@ -2910,6 +2912,7 @@ pub fn write_once(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
     // (its receipts spelled by the route this start decided)
     crate::engine_mods::place_xhl_core_for_once_routed(dirs, &profile, &install.path, &sfi.route)?;
     let (mut file, _, _, _) = prepare(dirs, &profile, install, &sfi.route, false)?;
+    drop(_asked);
     file.written = Some(now_rfc3339());
     // The single start follows this profile's plan: its compat rules (a [chain] proxy switched off, entries loaded late)
     // and its late natives, not the active profile's that chain.ini holds. once.ini carries [profile], [chain] and [late].

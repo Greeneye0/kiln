@@ -32,6 +32,7 @@ sys.path.insert(0, str(HERE.parent / "modelcook"))
 
 from cook.gltf import GltfError  # noqa: E402
 from kfc import anim  # noqa: E402
+from kfc.adding import sum  # noqa: E402  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import Kfc  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
 
@@ -78,7 +79,7 @@ def _dispatch(a, doc, extra):
             print(f"animcook: steps of tool {tool!r}: no runner found", file=sys.stderr)
             rc = 1
             continue
-        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + ["recipe", a.recipe, "--no-dispatch"] + extra
+        cmd = [sys.executable] + (["-I"] if sys.flags.isolated else []) + (["-X", "utf8"] if sys.flags.utf8_mode else []) + [str(script), "--game", str(a.game)] + (["--exe", a.exe] if a.exe else []) + ["recipe", a.recipe, "--no-dispatch"] + extra
         rc = subprocess.run(cmd).returncode or rc
     return rc
 

@@ -523,10 +523,10 @@ fn a_greeneye_mod_that_cannot_be_placed_does_not_stop_the_activation() {
     assert_eq!(file.mods.greeneye[1].path, z(&g.path.join("greeneye/unlock-map-markers")));
 }
 
-/// A copy whose DLL the player replaced is not Kiln's to update or remove. It stays, the switch goes on, and every
-/// activation says where it is and that Greeneye's own loader may still run it.
+/// A copy whose DLL the player replaced holds nothing back (KR-8NA2): an update or a switch-off keeps their build aside,
+/// says so, and goes on. A folder Kiln cannot tell for its own (no marker) stays, and is reported as possibly running.
 #[test]
-fn a_copy_the_player_edited_stays_and_is_reported_with_its_folder() {
+fn a_copy_the_player_edited_is_kept_aside_and_the_switch_goes_on() {
     let t = tmp("edited");
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0, PathMode::Z);
@@ -537,18 +537,20 @@ fn a_copy_the_player_edited_stays_and_is_reported_with_its_folder() {
     let copy = g.path.join("greeneye/unlock-map-markers");
     put(&copy, "unlock-map-markers.dll", b"the player's own build");
 
-    // an update: the edited copy is neither replaced nor deleted, and the new version runs from the Library
+    // an update: the player's DLL is kept aside and the new version goes in
     let mut p = profile::get(&dirs, &pid).unwrap();
     p.mods.greeneye = vec![pm(&v48, true)];
     profile::save(&dirs, &p).unwrap();
     let a = profile::activate(&dirs, &pid, &g).expect("one edited copy does not stop the switch");
-    assert_eq!(std::fs::read(copy.join("unlock-map-markers.dll")).unwrap(), b"the player's own build");
-    let kept = a.retained.iter().find(|r| r.path == copy).unwrap_or_else(|| panic!("the copy is reported: {a:?}"));
-    assert!(kept.may_run && !kept.reason.is_empty(), "{kept:?}");
+    let kept = g.path.join("kiln/kept-mod-files/greeneye/unlock-map-markers");
+    assert_eq!(std::fs::read(kept.join("unlock-map-markers.dll.kept-1")).unwrap(), b"the player's own build");
+    assert!(a.retained.is_empty() && a.kept_files.iter().any(|s| s.contains("unlock-map-markers.dll")), "{a:?}");
     let file = profile::read_game_profile(&g.path).unwrap().unwrap();
-    assert_eq!(file.mods.greeneye[0].path, z(&library::path_of(&dirs, &v48).unwrap()), "the profile does not name the edited copy");
+    assert_eq!(file.mods.greeneye[0].path, z(&copy));
 
-    // switched off: still there, still reported
+    // switched off with a folder that is no longer Kiln's copy: there, and reported
+    put(&copy, "unlock-map-markers.dll", b"another build");
+    std::fs::remove_file(copy.join(engine_mods::MARKER)).unwrap();
     let mut p = profile::get(&dirs, &pid).unwrap();
     p.mods.greeneye = vec![pm(&v48, false)];
     profile::save(&dirs, &p).unwrap();
@@ -827,7 +829,7 @@ fn hollow_halls_progression_keeps_edited_configs_and_progress_across_updates_and
     assert_eq!(std::fs::read_to_string(kept.join("hollow-halls-progression.ini")).unwrap(), "[Settings]\nResetOnBossKill=false\n");
     assert_eq!(std::fs::read_to_string(kept.join("progress.txt")).unwrap(), "hall1=cleared\n");
 
-    // Re-activate, then tamper with the DLL: owned() MUST STILL refuse to overwrite modified code binaries!
+    // Re-activate, then tamper with the DLL: the update keeps the player's DLL aside and places the new one
     activate_with(&dirs, &g, &pid, vec![pm(&v7, true)]);
     put(&copy, "hollow-halls-progression.dll", b"hand-replaced-dll");
     let v8 = import_into(&dirs, &hollow_halls_zip(&t.0, "1.0.8", &[]));
@@ -835,11 +837,10 @@ fn hollow_halls_progression_keeps_edited_configs_and_progress_across_updates_and
     p.mods.greeneye = vec![pm(&v8, true)];
     profile::save(&dirs, &p).unwrap();
     let act8 = profile::activate(&dirs, &pid, &g).unwrap();
-    assert!(
-        act8.retained.iter().any(|r| r.path == copy && r.reason.contains("managed copy changed")),
-        "modified .dll must still refuse replacement: {act8:?}"
-    );
-    assert_eq!(std::fs::read(copy.join("hollow-halls-progression.dll")).unwrap(), b"hand-replaced-dll");
+    assert!(act8.retained.is_empty() && act8.kept_files.iter().any(|s| s.contains("hollow-halls-progression.dll")), "{act8:?}");
+    assert_eq!(std::fs::read(kept.join("hollow-halls-progression.dll.kept-1")).unwrap(), b"hand-replaced-dll");
+    assert_eq!(std::fs::read(copy.join("hollow-halls-progression.dll")).unwrap(),
+        std::fs::read(library::path_of(&dirs, &v8).unwrap().join("hollow-halls-progression.dll")).unwrap());
     assert_eq!(std::fs::read_to_string(copy.join("progress.txt")).unwrap(), "hall1=cleared\n");
 }
 

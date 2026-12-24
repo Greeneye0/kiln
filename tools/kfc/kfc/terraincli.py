@@ -33,6 +33,7 @@ from pathlib import Path
 
 from . import voxeltile as vt
 from . import voxelworld as vw
+from .adding import sum  # match Python 3.14 float rounding across 3.10+
 from .archive import Kfc
 
 

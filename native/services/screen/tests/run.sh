@@ -22,3 +22,17 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -pthread -I"$he
 "$out/test_exposure_asan"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread -pthread -I"$here/../../../core/abi" -I"$here/.." "$here/test_exposure.cpp" "$here/../exposure.cpp" -o "$out/test_exposure_tsan"
 "$out/test_exposure_tsan" | tail -1
+# the pass (pass.cpp) over a fake Vulkan driver: which images it draws on (KR-JPQD). Its shaders are #embed'ed, which older compilers on
+# some runners do not know, so their bytes are written out for this compile.
+python3 -I - "$here/.." "$out/pass_src" <<'PY'
+import pathlib, re, sys
+src, out = map(pathlib.Path, sys.argv[1:])
+out.mkdir(parents=True, exist_ok=True)
+for name in ("pass.cpp", "chain.cpp"):
+    text = (src / name).read_text()
+    (out / name).write_text(re.sub(r'#embed "([^"]+)"', lambda m: ",".join(map(str, (src / m[1]).read_bytes())), text))
+PY
+g++ -std=c++2b -O1 -g -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui/vulkan-headers/include" -I"$here/.." \
+    "$here/test_pass.cpp" "$out/pass_src/pass.cpp" "$out/pass_src/chain.cpp" "$here/../core.cpp" "$here/../backdrop.cpp" "$here/../exposure.cpp" -o "$out/test_pass_asan"
+"$out/test_pass_asan"

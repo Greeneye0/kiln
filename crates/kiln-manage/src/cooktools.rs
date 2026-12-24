@@ -249,7 +249,7 @@ fn probe_within(program: &Path, root: &Path, limit: std::time::Duration) -> Opti
     let mut cmd = crate::hostenv::command(program);
     // -I: the current folder is not on the module path (a mod's folder is where `kiln cook` is usually run)
     cmd.arg("-I").arg("-c").arg(PROBE).arg(root.join("tools/kfc"));
-    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), &|| false).ok()?;
+    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), false, &|| false).ok()?;
     if !end.succeeded() {
         return None;
     }
@@ -419,13 +419,20 @@ impl CookTools {
     // shipped copy names its helper, or none, and never builds one: a player's machine compiles nothing.
     fn run(&self, script: &Path) -> Command {
         let mut cmd = crate::hostenv::command(&self.python.program);
-        cmd.arg("-I").arg(script);
+        // utf8: Windows' Python writes in the PC's old code page, and a tool that names a folder with a letter outside
+        // it (the game's, a mod's) would fail at that line
+        cmd.args(["-I", "-X", "utf8"]).arg(script);
         if self.source == Source::Shipped {
             cmd.env("KILN_SOUNDCOOK_NO_BUILD", "1");
             match &self.sound_helper {
                 Some(h) => cmd.env("KILN_SOUNDCOOK", h),
                 None => cmd.env_remove("KILN_SOUNDCOOK"),
             };
+        }
+        if let Some(h) = crate::cookclips::usable_helper() {
+            cmd.env("KILN_COOK_CLIPS", h);
+        } else if crate::cookclips::helper().is_some() || self.source == Source::Shipped {
+            cmd.env_remove("KILN_COOK_CLIPS");
         }
         quiet(&mut cmd);
         cmd
@@ -450,6 +457,7 @@ mod tests {
         for (_, script, _) in TOOLS {
             assert!(names.contains(&script), "{script} is carried");
         }
+        assert!(names.contains(&"tools/kfc/kfc/adding.py"));
         assert!(names.contains(&"tools/kfc/kfc/archive.py"));
         assert!(names.contains(&"tools/soundcook/types/game-sounds.bin"), "without it a game sound an update took away fails a cook");
         assert!(names.iter().all(|n| n.starts_with("tools/")));
@@ -536,7 +544,7 @@ mod tests {
         // modelcook too: its recipe may hold sound steps, which it hands to soundcook
         for cmd in [shipped.command("modelcook").unwrap(), shipped.command("soundcook").unwrap(), shipped.script_command("tools/modelcook/modelcook.py")] {
             let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-            assert_eq!(args[0], "-I", "{args:?}");
+            assert_eq!(args[..3], ["-I", "-X", "utf8"], "{args:?}");
             assert!(!args.iter().any(|a| a == "--native" || a == "--no-native"));
             let env: std::collections::HashMap<_, _> = cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_os_string()))).collect();
             assert_eq!(env.get("KILN_SOUNDCOOK"), Some(&Some(root.join("bin/kiln-soundcook").into_os_string())));

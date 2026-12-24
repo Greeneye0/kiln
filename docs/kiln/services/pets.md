@@ -129,7 +129,12 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   (`PetResult.Costs`, Kiln.Items' `CostReceipt`): no refund is invented.
 - **A place beside the owner** (summon, anchor, revive, catch-up) is looked for with voxel rays, of which the server
   answers 64 a step for all mods together. Since 0.2.0-dev.33.28 a search that they run out on goes on in the next step
-  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. A search that never got through is
+  (up to 2 s), so `NoSafeGround` means that every spot was looked at and none would do. When a pass finds no spot
+  because land it looked at is not loaded yet (for example right after a player joins), a summon, anchor or revive waits
+  and looks again every 0.25 s for up to 8 s, while a spot that is loaded and unsafe is refused with `NoSafeGround` at
+  once. A summon waiting for ground ends if the player leaves (`OwnerLeft`), dismisses (`NotSummoned`, and the dismiss
+  succeeds) or releases (`AlreadyReleased`) the pet, the mod unloads (`DefinitionUnloaded`), or the world stops
+  (`WorldEnded`). A search that never got through because queries stayed used up or the ground stayed unloaded is
   `GroundNotLooked`: nothing is known about the ground, and the same request can be made again.
 - **Revive:** quoted before anything starts (`ItemCosts.Check`, a read: nothing moves); a mod may refuse (`PetRevivingEvent`); the
   channel runs in simulation time (leaving range, the owner leaving or going down always cancel; moving past

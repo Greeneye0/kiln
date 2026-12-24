@@ -9,7 +9,10 @@ import { onKilnEvent, taskCancel, taskList, type CookRun, type KilnError, type T
 import { t, useT } from "../i18n";
 import { IconButton } from "./Button";
 import { useExitGhost } from "./motion";
+import { displayTaskTitle } from "./taskTitle";
 import { toast } from "./Toast";
+
+export { displayTaskTitle };
 
 interface Waiter { resolve: (r: unknown) => void; reject: (e: KilnError) => void }
 
@@ -33,9 +36,10 @@ function settle(task: Task) {
   }
 }
 
-/** "Install Kiln failed", "Install Kiln canceled": a finished task's sentence when it left no message. */
+/** "Installing Kiln failed", "Installing Kiln canceled": a finished task's sentence when it left no message. */
 function endedText(task: Task): string {
-  return task.state === "canceled" ? t("ui.taskProgress.titleCanceled", { title: task.title }) : t("ui.taskProgress.titleFailed", { title: task.title });
+  const title = displayTaskTitle(task.title);
+  return task.state === "canceled" ? t("ui.taskProgress.titleCanceled", { title }) : t("ui.taskProgress.titleFailed", { title });
 }
 
 export const useTasks = create<TaskStore>((set, get) => ({
@@ -197,20 +201,21 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   const ended = tk.state === "failed" || tk.state === "canceled" ? tk.state : undefined;
   const at = ended ? Math.min(2, Math.floor((tk.progress ?? 0) * 3)) : step;
   // A cook completes even on partial failure so Play can continue. Its last progress line may be from OnBoot.
-  const mods = tk.kind === "cook_run" && tk.state === "done" ? (tk.result as CookRun | undefined)?.mods : undefined;
+  const mods = (tk.kind === "cook_run" || tk.kind === "cook_ahead") && tk.state === "done" ? (tk.result as CookRun | undefined)?.mods : undefined;
   const failed = Array.isArray(mods) ? mods.filter((m) => !m.ok) : [];
   const failure = failed.length === 1 ? t("shell.cook.oneNotCooked", { name: failed[0].name })
     : failed.length ? [t("shell.cook.manyNotCooked", { count: failed.length }), failed.map((m) => m.name).join(", ")].join(" · ") : null;
   const message = tk.error?.message ?? failure ?? tk.message;
   const word = failure ? t("doctor.level.warning") : tk.state === "done" ? t("ui.taskProgress.done") : tk.state === "failed" ? t("ui.taskProgress.failed") : tk.state === "canceled" ? t("ui.taskProgress.canceled") : null;
+  const title = displayTaskTitle(tk.title, t);
   return (
-    <div className="k-task" role="status" aria-label={word ? t("ui.taskProgress.titleState", { title: tk.title, state: word }) : tk.title}>
+    <div className="k-task" role="status" aria-label={word ? t("ui.taskProgress.titleState", { title, state: word }) : title}>
       <div className="k-task-head">
-        <StepTrack step={at} end={ended} small label={tk.title} indeterminate percent={tk.progress === null || tk.progress === undefined ? undefined : Math.round(tk.progress * 100)} />
-        <span className="k-ellipsis" style={{ flex: 1 }}>{tk.title}</span>
+        <StepTrack step={at} end={ended} small label={title} indeterminate percent={tk.progress === null || tk.progress === undefined ? undefined : Math.round(tk.progress * 100)} />
+        <span className="k-ellipsis" style={{ flex: 1 }}>{title}</span>
         {word && <span className={`k-word-sm k-tone-${failure ? "warn" : tk.state === "done" ? "ok" : tk.state === "failed" ? "err" : "idle"}`}>{word}</span>}
         {running && tk.progress !== null && tk.progress !== undefined && <span className="k-task-pct">{Math.round(tk.progress * 100)}%</span>}
-        {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title: tk.title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
+        {running && cancel && <IconButton label={t("ui.taskProgress.cancelTask", { title })} size="s" icon={<X />} onClick={() => taskCancel(tk.id).catch((e) => toast.error(e))} />}
       </div>
       {message && <div className="k-task-msg" data-menu-copy={message} title={message}>{message}</div>}
     </div>
@@ -237,7 +242,8 @@ export function TaskTray() {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, [open]);
   if (!order.length) return null;
-  const label = lead ? (runningIds.length > 1 ? t("ui.taskProgress.andMore", { title: lead.title, count: runningIds.length - 1 }) : lead.title) : t("ui.taskProgress.tasks");
+  const leadTitle = lead ? displayTaskTitle(lead.title, t) : "";
+  const label = lead ? (runningIds.length > 1 ? t("ui.taskProgress.andMore", { title: leadTitle, count: runningIds.length - 1 }) : leadTitle) : t("ui.taskProgress.tasks");
   return (
     <div className="k-tray" ref={ref}>
       <button type="button" className={"k-tray-btn" + (lead ? "" : " idle")} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog"

@@ -133,6 +133,7 @@ internal sealed class TamingEngine
     internal ITamingBinder Binder = new NoBinder();
     internal Func<CancelableEvent, CancelableEvent> Ask = ev => Events.Post(ev);
     internal Action<KilnEvent> Tell = ev => Events.Post(ev);
+    internal Action<string> Warn = static _ => { };
     internal Func<Guid> NewId = Guid.NewGuid;
     /// <summary>The template a creatures registry id or a creature block's id names (null: none known).</summary>
     internal Func<string, Guid?> ResolveCreature = _ => null;
@@ -945,6 +946,8 @@ internal sealed class TamingEngine
         {
             h = new HeldRefund { Attempt = a.Id, Owner = a.RefundOwner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
             _held.Add(h);
+            if (!h.Owner.HasCharacter)
+                Warn($"Kiln.Taming: attempt {h.Attempt} ({h.Definition}): held refund has no paying character id (owner {h.Owner}), so it cannot be returned safely and will stay held until expiry or world end");
         }
         foreach (var p in paid)
         {
@@ -1161,14 +1164,17 @@ internal sealed class TamingEngine
             string? end = _world.WorldEpoch != h.Epoch ? TamingRefundsForfeitedEvent.WorldEnded : now >= h.Until ? TamingRefundsForfeitedEvent.Expired : null;
             if (end is not null)
             {
+                Forfeit(h);
                 Drop(h);
+                if (end == TamingRefundsForfeitedEvent.Expired)
+                    Warn($"Kiln.Taming: attempt {h.Attempt} ({h.Definition}): {h.Paid.Count} held refund(s) of {h.Owner} forfeited ({end})");
                 Tell(new TamingRefundsForfeitedEvent(h.Attempt, h.Owner, h.Definition, h.Paid.ToArray(), end));
                 if (h.Done.Count > 0) Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
                 continue;
             }
-            if (now - _heldChecked < HeldCheckSeconds || now < h.NextTry) continue;
-            if (!h.Owner.HasCharacter || h.Owner.SteamId == 0 || _world.Returned(h.Owner) is not { } back) continue;
-            if (back.Player.CharacterId != h.Owner.CharacterId || back.Player.SteamId != h.Owner.SteamId || back.Entity.IsNone) continue;
+            if (now >= _heldChecked && now - _heldChecked < HeldCheckSeconds || now < h.NextTry) continue;
+            if (!h.Owner.HasCharacter || _world.Returned(h.Owner) is not { } back) continue;
+            if (!SamePayingCharacter(h.Owner, back.Player) || back.Entity.IsNone) continue;
             var list = new List<(CostReceipt, Task<CostReceipt>)>();
             var round = h.Tries++;
             foreach (var paid in h.Paid)
@@ -1187,11 +1193,18 @@ internal sealed class TamingEngine
                 list.Add((paid, t));
             }
             h.Running = list;
-            h.Owner = back.Player;
+            // keep a known Steam id (never downgrade non-zero to 0 on a session without Steam auth), and upgrade 0 -> known
+            h.Owner = back.Player with { SteamId = h.Owner.SteamId != 0 ? h.Owner.SteamId : back.Player.SteamId };
             Keep(h);
         }
-        if (now - _heldChecked >= HeldCheckSeconds) _heldChecked = now;
+        if (now < _heldChecked || now - _heldChecked >= HeldCheckSeconds) _heldChecked = now;
     }
+
+    // The same character that paid: the paying character's CharacterId (never another character of the account, or an
+    // account-only rejoin when the paying character was unknown), and the same Steam id whenever both sides know it
+    // (falling back to CharacterId when Kiln does not know the Steam id, as PlayerRef.IsSamePerson does).
+    private static bool SamePayingCharacter(PlayerRef held, PlayerRef returned) =>
+        held.HasCharacter && returned.CharacterId == held.CharacterId && returned.IsSamePerson(held);
 
     // a held refund's outcome on the attempt's own view, while it is kept
     private void Record(HeldRefund h)
@@ -1201,6 +1214,17 @@ internal sealed class TamingEngine
         {
             a.Refunds.RemoveAll(r => r.Paid == d.Paid);
             a.Refunds.Add(d);
+        }
+    }
+
+    // clear Held on forfeited receipts while the closed attempt stays inspectable
+    private void Forfeit(HeldRefund h)
+    {
+        if (!_attempts.TryGetValue(h.Attempt, out var a)) return;
+        foreach (var p in h.Paid)
+        {
+            a.Refunds.RemoveAll(r => r.Paid == p);
+            a.Refunds.Add(new TamingRefund(p, null) { Held = false });
         }
     }
 

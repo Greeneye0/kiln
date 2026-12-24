@@ -751,7 +751,7 @@ pub fn install(app: &AppHandle) -> Result<String, Error> {
     emit(app);
     log("install requested");
     let a = app.clone();
-    let id = crate::commands::app::spawn_task(app, "update_install", "Update the launcher".into(), move |p| {
+    let id = crate::commands::app::spawn_task(app, "update_install", "Updating the launcher".into(), move |p| {
         let out = run_install(&a, p, None);
         state().busy = false;
         emit(&a);
@@ -771,7 +771,7 @@ pub fn switch(app: &AppHandle, target: Channel, restore: bool) -> Result<String,
     emit(app);
     log(&format!("switch to {} requested{}", target.as_str(), if restore { " (the before-beta copy goes back at the restart)" } else { "" }));
     let a = app.clone();
-    let title = if target == Channel::Beta { "Switch to the beta" } else { "Switch back to the release" };
+    let title = if target == Channel::Beta { "Switching to the beta" } else { "Switching back to the release" };
     let id = crate::commands::app::spawn_task(app, "update_switch", title.into(), move |p| {
         let out = run_install(&a, p, Some(target));
         state().busy = false;
@@ -956,6 +956,8 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
     // the servers this launcher started keep running: the next launcher takes them back by their run records
     // (0.2.0-dev.32.14; the Windows installer ends this process without an exit event)
     crate::supervise::leaving();
+    // a background cook's tool ends first, its mod put back: on Windows it runs on the Python the installer replaces
+    let _cooks = crate::commands::cook_ahead::leaving();
     if ready.installed {
         log(&format!("restarting into {}", ready.version));
         // from here on this process writes nothing more into a game folder: the new launcher takes over

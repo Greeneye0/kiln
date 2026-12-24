@@ -41,7 +41,7 @@ pub async fn mod_folders(game_id: String, profile_id: String) -> Result<kiln_man
 #[tauri::command]
 pub async fn found_add(app: AppHandle, game_id: String, profile_id: String, path: String) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
-    let title = format!("Add {}", path.rsplit('/').next().unwrap_or(&path));
+    let title = format!("Adding {}", path.rsplit('/').next().unwrap_or(&path));
     let a = app.clone();
     Ok(spawn_task(&app, "found_add", title, move |p| {
         let r = found::add(&dirs()?, &g, &profile_id, &path, p)?;

@@ -101,8 +101,10 @@ def needs_cook(path):
     r = json.loads(rep.read_text())
     if not r.get("ok") or r.get("recipe_sha256") != sha256(p.read_bytes()):
         return True
+    # a cook on Windows before 0.2.0-dev.33.30 wrote the names with "\\"
+    had = {k.replace("\\", "/"): h for k, h in r.get("sources", {}).items()}
     for f in _sources(base, doc):
-        if r.get("sources", {}).get(str(f.relative_to(base))) != (sha256(f.read_bytes()) if f.exists() else None):
+        if had.get(f.relative_to(base).as_posix().replace("\\", "/")) != (sha256(f.read_bytes()) if f.exists() else None):
             return True
     return any(not CP.matches(out / o["file"], o["sha256"]) for o in r.get("outputs", []))
 
@@ -191,7 +193,7 @@ def run(path, g, update_manifest=False):
         "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
         "tool": "tools/impact", "game": {"kfc": Path(g.kfc.path).name, "version": g.version,
                                          "exe_sha256": g.types.dump.get("exe_sha256")},
-        "sources": {str(f.relative_to(base)): (sha256(f.read_bytes()) if f.exists() else None) for f in _sources(base, doc)},
+        "sources": {f.relative_to(base).as_posix(): (sha256(f.read_bytes()) if f.exists() else None) for f in _sources(base, doc)},
         "inputs": in_rep,
         "outputs": [{"file": s["file"], "guid": s["guid"], "size": s["size"], "sha256": s["sha256"],
                      "natives": s["lint"]["natives"]} for s in steps if s["ok"]],
