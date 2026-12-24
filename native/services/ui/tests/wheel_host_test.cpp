@@ -971,6 +971,7 @@ int main() {
         // U05: wheel_open_tree warns once per owner when a title (> 64 B) or label (> 256 B) is cut; wheel_open stays silent
         {
             kui::g_logs.clear();
+            kui::g_log_owners.clear();  // cases above cut labels too
             const std::string long_title(80, 'T');
             const std::string long_label(300, 'L');
             const KilnUiWheelItem cut_items[] = {{KilnStr{long_label.data(), long_label.size()}, -1, 0}, {S("Short"), -1, 0}};
