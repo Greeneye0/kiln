@@ -86,7 +86,7 @@ from pathlib import Path
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
-from . import cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
 
 OPS = ("model", "visual", "worn")
 TOOL = "modelcook"
@@ -314,8 +314,11 @@ def needs_cook(path, given=None):
     rep = CP.fs_path(p.parent / doc.get("out", "cooked") / report_name(doc))
     if not rep.exists():
         return True
-    r = json.loads(rep.read_text())
-    if r.get("recipe_sha256") != S.sha256(_recipe_bytes(p, given)) or not r.get("ok"):
+    try:
+        r = json.loads(rep.read_text())
+    except (OSError, ValueError):
+        return True
+    if not isinstance(r, dict) or r.get("recipe_sha256") != S.sha256(_recipe_bytes(p, given)) or not r.get("ok"):
         return True
     if _legacy_server_report(r):
         # a server's cook of 0.2.0-dev.26: it marked the models' entries in assets.json, which made the server's copy another mod than the
@@ -343,8 +346,19 @@ def needs_cook(path, given=None):
     # a step that report knows nothing of: a worn look of the blocks in a recipe of another tool's, which its cook left to the looks run before
     if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", [])}:
         return True
-    if any(f not in sources and f not in made for f in _material_files(doc, p)):
+    # Any newly added source (assets/physics.json, blocks/*.json, material blocks) that was absent during the last cook.
+    if any(f not in sources and f not in made for f in sources_of(doc, p)):
         return True
+    try:
+        from anicook import blocks as AB
+    except ImportError:
+        AB = None
+    if AB is not None:
+        try:
+            if AB.npc_bodies(_mod_dir(p)) and not CP.fs_path(_mod_dir(p) / "assets/cooked/npc-bodies.v1.json").is_file():
+                return True
+        except AB.BlocksError:
+            return True
     if any(not CP.matches(p.parent / f, h) for f, h in made.items()):
         return True
     for src, h in sources.items():
@@ -361,7 +375,7 @@ def _skeleton_step(doc, name):
     return None
 
 
-def _target(doc, st, inputs, k, t, base_dir, path):
+def _target(doc, st, inputs, k, t, base_dir, path, sources=None):
     """What a model step binds to: a skin.Target, or None for a rigid model."""
     ref = st.get("skeleton")
     if ref is None:
@@ -380,7 +394,7 @@ def _target(doc, st, inputs, k, t, base_dir, path):
     from anicook.gltfdoc import Doc
     from anicook.graphgen import derive
     try:
-        sk = K.from_gltf(Doc(base_dir / sk_step["gltf"]), skin=sk_step.get("skin"), root=sk_step.get("root"))
+        sk = K.from_gltf(Doc(base_dir / sk_step["gltf"], sources=sources), skin=sk_step.get("skin"), root=sk_step.get("root"))
     except K.SkeletonError as e:
         raise RecipeError(f"skeleton {ref}: {e}") from e
     return S.SK.Target.from_skeleton(sk, sk_step.get("guid") or derive(anim_recipe.mod_id(doc, path), "skeleton", ref))
@@ -579,27 +593,55 @@ def _transparent(material, material_map, own):
     return (rest, tuple(sorted(key for key, value in named.items() if value != rest))) if rest or any(named.values()) else ()
 
 
-def _make_models(k, t, plan, jobs, say, sources):
+def _make_models(k, t, plan, jobs, say, sources, cache=None):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
+    With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again.
     sources: a set that takes the files beside the glTFs that were read (steps.model)."""
     models = [x["model"] for x in plan if "model" in x]
-    shared = RU.Shared(mesh for _, _, mesh in models)
-    farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
+    keys = []
+    hits = {}
+    memo = RU.Shared()
+    if cache is not None and models:
+        for idx, (args, kwargs, _) in enumerate(models):
+            ck, ext = CA.key(k, t, *args, memo=memo, **kwargs)
+            keys.append((ck, ext))
+            if ck is not None:
+                got = cache.get(ck, args[0])
+                if got is not None:
+                    hits[idx] = got
+    if cache is not None:
+        cache.note_run(len(hits), len(models))
+    misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
+    shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
+    shared.asked.update(memo.asked)
+    miss_jobs = [job for _, job in misses]
+    miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
+    farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
     n = 0
+    attempted = False
     try:
         for step in plan:
             if "model" in step:
                 args, kwargs, mesh = step["model"]
                 if say and len(models) > 1:
                     say(f"modelcook: model {n + 1} of {len(models)}")
-                made = farm.result(n) if farm else None
-                if made is None:
-                    made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=sources, **kwargs)
-                else:
-                    *made, read = made
+                hit = hits.get(n)
+                if hit is not None:
+                    *made, read = hit
                     sources |= read
-                shared.used(mesh)
+                else:
+                    made = farm.result(miss_pos[n]) if farm else None
+                    if made is None:
+                        read = set()
+                        made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
+                    else:
+                        *made, read = made
+                    sources |= read
+                    shared.used(mesh)
+                    if cache is not None and keys[n][0] is not None and made[2].get("ok"):
+                        attempted = True
+                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])
                 n += 1
                 yield step, made
             elif "visual" in step:
@@ -610,10 +652,14 @@ def _make_models(k, t, plan, jobs, say, sources):
     finally:
         if farm:
             farm.close()
+        if cache is not None and attempted:
+            cache.prune()
 
 
-def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None):
-    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress."""
+def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None, cache=None):
+    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress.
+    cache: None/False disables the per-model cache (cook/cache.py); True uses the default cache folder; a path or ModelCache uses that folder."""
+    model_cache = CA.resolve(cache)
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
@@ -742,13 +788,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
                     if _may_be_a_body(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
-                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p)),
+                        step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p, sources=sidecars)),
                                         dict(attach=st.get("attach"), physics=physics.get(model_file)))
                 else:
                     base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
                                   material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=out,
-                                  target=_target(doc, st, inputs, k, t, base_dir, p), global_scale=st.get("globalScale"),
+                                  target=_target(doc, st, inputs, k, t, base_dir, p, sources=sidecars), global_scale=st.get("globalScale"),
                                   own_materials=own, attach=st.get("attach"), bounds=st.get("bounds"), physics=physics.get(model_file), features=turned_on,
                                   mod=_chain_mod(doc, p, physics.get(model_file)),
                                   animated=_animated(doc, st, base_dir) if physics.get(model_file) is not None and physics.get(model_file).chains else None)
@@ -763,7 +809,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
-    for step, made in _make_models(k, t, plan, jobs, say, sidecars):
+    for step, made in _make_models(k, t, plan, jobs, say, sidecars, cache=model_cache):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model step on a dedicated server
             generated, said = step["skipped"]
@@ -908,6 +954,10 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             report["warnings"] = [warning]
     if left_over:
         report["warnings"] = report.get("warnings", []) + left_over
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)

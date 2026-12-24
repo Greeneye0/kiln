@@ -1420,7 +1420,8 @@ def _check_baseline_contract(base, reg, lr):
     """A partial lock alongside a complete schema must not erase published promises."""
     name = reg.name
     fields = lr["fields"]
-    if (not fields or len(reg.rows) != len(fields) or set(fields) != {r.path for r in reg.rows}
+    none_meant = not isinstance(reg, Declared) and rg.texts_alone(reg)
+    if (not (fields or none_meant) or len(reg.rows) != len(fields) or set(fields) != {r.path for r in reg.rows}
             or lr["version"] != reg.version):
         raise rg.LockError(f"baseline {base.label}: {name} fields or version disagree with {rg.LOCK}")
     if isinstance(reg, Declared):
