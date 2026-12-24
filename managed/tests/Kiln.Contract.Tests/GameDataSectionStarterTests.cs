@@ -152,6 +152,29 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
         Assert.Single(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Hosted_server_world_starts_blocks_quickly_after_main_menu_check_found_none()
+    {
+        const ulong menuStepBase = 1UL << 40;
+        ModsBackend.Current = new StaticMods();
+        Lifecycle.ModsLoaded = true;
+        // Client main menu runs its initial check with no client blocks mods loaded.
+        GameDataSectionStarter.Tick(menuStepBase + 1);
+        Assert.DoesNotContain(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+
+        // Player hosts a world: server-only mod with blocks/ loads and the server world starts at step 1.
+        var dir = Path.Combine(Path.GetTempPath(), $"kiln-gd-hosted-{Guid.NewGuid():N}");
+        _tempDirs.Add(dir);
+        Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+        var srvMod = new ModEntry("hosted-srv", "Hosted Srv", "1.0.0", dir, ModSide.Server, ModState.Loaded, null, [], 0,
+            new ModInfo("hosted-srv", "Hosted Srv", "1.0.0", dir));
+        ModsBackend.Current = new StaticMods(srvMod);
+
+        // Must pick up the server-only blocks mod by step 7 (without waiting for step 17 or 250).
+        for (ulong s = 1; s <= 7; s++) GameDataSectionStarter.Tick(s);
+        Assert.Single(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+    }
+
     private sealed class StaticMods(params ModEntry[] entries) : IModsBackend
     {
         public IReadOnlyList<ModEntry> All => entries;

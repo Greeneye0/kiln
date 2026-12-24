@@ -753,7 +753,8 @@ internal static class BlocksStartup
             }
             return;
         }
-        if (!_counted)
+        var reportStart = except == null;
+        if (reportStart && !_counted)
         {
             _counted = true;
             try
@@ -780,14 +781,15 @@ internal static class BlocksStartup
                     DoneLoads.Remove(m.Id);
                     continue;
                 }
-                var n = BlockJson.LoadMod(mod, m.Directory, (section, name) => Report($"{m.Id}: {section} {name}"));
+                var n = BlockJson.LoadMod(mod, m.Directory,
+                    reportStart ? (section, name) => Report($"{m.Id}: {section} {name}") : null);
                 BlocksBridge.Log(LogLevel.Info, $"blocks: {m.Id}: {n} block(s) from blocks/*.json, {mod.Errors.Count} error(s)");
             }
         }
         finally
         {
             // every mod of the start attempted (none due any more): the content step is over, "game" begins
-            if (!_finished && !Mods.All.Any(Due))
+            if (reportStart && !_finished && !Mods.All.Any(Due))
             {
                 _finished = true;
                 if (StartProgress.Step("content", "", "", _done, _total == 0 ? 0 : Math.Max(_total, _done)) == StartProgress.Ok)

@@ -282,6 +282,38 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         Assert.True(_ready);
     }
 
+    [Fact]
+    public void Eager_compile_during_OnLoad_does_not_end_mods_or_content_before_later_mods_load()
+    {
+        FakeCore(marked: true);  // menu mark already arrived
+        string a = Uid("onload-a"), b = Uid("onload-b"), c = Uid("onload-c");
+        var modA = Mod(a, ("a.json", $$"""{ "format": 1, "affixes": { "keen": {{Keen}} } }"""));
+        var modC = Mod(c, ("c.json", $$"""{ "format": 1, "affixes": { "edge": {{Keen.Replace("Keen", "Edge")}} } }"""));
+        // During LoadAll: modA loaded, modB is in OnLoad and calls Blocks.Find -> CompileLoaded(except: modB).
+        // modC has not loaded yet and Lifecycle.ModsLoaded is still false.
+        ModsBackend.Current = new ListedMods(modA);
+        Lifecycle.ModsLoaded = false;
+
+        BlocksStartup.CompileLoaded(except: b);
+
+        // Must stay on "mods" (not jump to "content" or "game"/"ready" mid-LoadAll!).
+        Assert.Equal("mods", _running);
+        Assert.False(_ready);
+        Assert.NotNull(Blocks.Find("keen", a));
+
+        // Now modC finishes loading, LoadAll enters "content", Lifecycle.ModsLoaded becomes true, and menu tick runs.
+        ModsBackend.Current = new ListedMods(modA, modC);
+        StartProgress.Step("content", "", $"the blocks of {a}, {c}");
+        Lifecycle.ModsLoaded = true;
+        const ulong menuStep = (1UL << 40) + 2;
+        Assert.NotEqual(3UL, menuStep % 10);
+        BlocksStartup.TickForTests(menuStep);
+
+        Assert.NotNull(Blocks.Find("edge", c));
+        Assert.Equal("game", _running);
+        Assert.True(_ready);
+    }
+
     private sealed class ListedMods(params ModEntry[] entries) : IModsBackend
     {
         public IReadOnlyList<ModEntry> All => entries;

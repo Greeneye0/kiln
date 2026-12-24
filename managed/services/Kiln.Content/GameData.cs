@@ -181,8 +181,11 @@ internal static unsafe class GameDataSectionStarter
     {
         // Check once immediately after Mods.LoadAll finishes — even on client main-menu ticks whose step starts at
         // MenuStepBase (1UL << 40), which previously missed `step < 2000` and waited up to 250 steps (~12 s) before
-        // starting Kiln.Blocks and advancing progress.json to "ready". Keep the 250-step poll for mods hot-loaded later.
-        if (!_blocksStarted && ((!_initialBlocksChecked && Lifecycle.ModsLoaded) || step % 250 == 17))
+        // starting Kiln.Blocks and advancing progress.json to "ready". Keep the early world-step check (`step < 2000 &&
+        // step % 10 == 7`) for server-only blocks mods loaded when a client starts a hosted world after the main-menu
+        // check found none, and keep the 250-step poll for mods hot-loaded later.
+        if (!_blocksStarted && ((!_initialBlocksChecked && Lifecycle.ModsLoaded) ||
+            (step < 2000 && step % 10 == 7 && Lifecycle.ModsLoaded) || step % 250 == 17))
         {
             if (Lifecycle.ModsLoaded) _initialBlocksChecked = true;
             StartBlocks();
