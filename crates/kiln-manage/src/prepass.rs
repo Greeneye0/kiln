@@ -27,7 +27,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// OS exclusive lock held by `kiln-prepass.exe` (and checked by `kiln-shroudforge` `prepass_guard.h`).
@@ -97,12 +97,27 @@ impl Drop for RuntimeHold {
     }
 }
 
+/// Lock guard over the active pre-start pass runtime versions.
+/// Held across runtime cleanup deletion (`pair.rs`) so no new `RuntimeHold` can claim a version being removed.
+pub struct ActiveRuntimeVersionsGuard(MutexGuard<'static, Vec<String>>);
+
+impl ActiveRuntimeVersionsGuard {
+    pub fn versions(&self) -> Vec<String> {
+        let mut versions = self.0.clone();
+        versions.sort();
+        versions.dedup();
+        versions
+    }
+}
+
+/// Locks the active pre-start pass runtime versions until the returned guard is dropped.
+pub fn lock_active_runtime_versions() -> ActiveRuntimeVersionsGuard {
+    ActiveRuntimeVersionsGuard(ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// Kiln runtime versions currently in use by a running pre-start pass (sorted and deduplicated).
 pub fn active_runtime_versions() -> Vec<String> {
-    let mut versions = ACTIVE_VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    versions.sort();
-    versions.dedup();
-    versions
+    lock_active_runtime_versions().versions()
 }
 
 // ---------------------------------------------------------------- progress & record types

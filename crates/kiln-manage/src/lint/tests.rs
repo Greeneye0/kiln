@@ -553,10 +553,6 @@ fn registry_clients_knows_every_shipped_registry() {
         if matches!(doc["kind"].as_str(), Some("instance" | "assets" | "function")) {
             continue;
         }
-        // nor about one without fields (lore: texts alone)
-        if doc["fields"].as_object().is_some_and(|f| f.is_empty()) {
-            continue;
-        }
         assert!(known.contains(name), "schema/registry/{name}.json is not in lint/registry.rs's field table: {known:?}");
         seen += 1;
     }
