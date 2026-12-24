@@ -1516,6 +1516,41 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void Hosted_before_load_stand_ins_do_not_leak_into_a_second_hosted_world()
+    {
+        WorldWithItems(WorldA, 4, new Item(Sword, "sword"));
+        WorldWithItems(WorldB, 2, StarGem);
+        var folderA = Path.Combine(_dataDir, WorldA.ToString("D"));
+        Directory.Move(folderA, folderA + ".away");
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        Ready();
+
+        Directory.Move(folderA + ".away", folderA);
+        Loading(WorldA, 5);
+        _state = 2;
+        Loaded(WorldA, 5);
+        Run(120);
+        Assert.True(MissingContent.ForThisWorld(NewContent.Definitions().Single(d => d.Guid == Sword)));
+        Leave();
+
+        Host(WorldB, 3);
+        var defs = NewContent.Definitions();
+        Assert.True(MissingContent.ForThisWorld(defs.Single(d => d.Guid == Gem)));
+        Assert.False(MissingContent.ForThisWorld(defs.Single(d => d.Guid == Sword)));
+    }
+
+    [Fact]
+    public void Hosted_brand_new_world_does_not_leak_earlier_worlds_stand_ins()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        StartClient();
+        Host(WorldB, 0);
+        var defs = NewContent.Definitions();
+        Assert.False(MissingContent.ForThisWorld(defs.Single(d => d.Guid == Gem)));
+    }
+
+    [Fact]
     public void An_item_that_gets_no_stand_in_counts_on_a_dedicated_server_too()
     {
         Items.Add(new Item(Gem, "star_gem", Mod: "gemmod"));

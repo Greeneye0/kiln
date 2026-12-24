@@ -18,4 +18,8 @@ KilnResult template_own_model(const uint8_t template_guid[16], uint8_t out[16]);
 // A resident model's skeleton (RenderModel.hierarchy; all zero: a rigid model). KILN_ERR_NOT_FOUND: no such model in
 // this game. KILN_ERR_UNAVAILABLE: this process can't tell (no model data, or not ready).
 KilnResult skeleton(const uint8_t model_guid[16], uint8_t out[16]);
+// The world this thread steps the mods for: the server world's while this game has one, else the client world's (a
+// player who joined a server: on_tick_thread() knows only server worlds, and keeps the last one's thread after it
+// ended). KILN_WORLD_KINDS: another thread.
+uint32_t mods_world(const KilnApi* api);
 }  // namespace kmr

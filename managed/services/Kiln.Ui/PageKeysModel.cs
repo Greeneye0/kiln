@@ -226,9 +226,9 @@ internal static partial class KeysModel
     }
 
     /// <summary>The groups whose owner's name (the mod's name, or Kiln) contains <paramref name="term"/>, any case, each with all its
-    /// actions and in the page's order, and of the other groups the actions whose context label contains it
-    /// (<see cref="KeyAction.ContextLabel"/>); every group, the same list, for an empty or blank term. The match is not on the
-    /// actions' names or ids.</summary>
+    /// actions and in the page's order, and of the other groups the actions whose name or context label, as the page shows them,
+    /// contains it (<see cref="KeyAction.Name"/>, <see cref="KeyAction.ContextLabel"/>); every group, the same list, for an empty
+    /// or blank term. The match is not on the actions' ids.</summary>
     public static IReadOnlyList<KeyGroup> Filter(IReadOnlyList<KeyGroup> groups, string? term)
     {
         var t = term?.Trim();
@@ -237,7 +237,8 @@ internal static partial class KeysModel
         foreach (var g in groups)
         {
             if (g.Name.Contains(t, StringComparison.OrdinalIgnoreCase)) found.Add(g);
-            else if (g.Actions.Where(a => a.ContextLabel?.Contains(t, StringComparison.OrdinalIgnoreCase) == true).ToArray() is { Length: > 0 } rows)
+            else if (g.Actions.Where(a => a.Name.Contains(t, StringComparison.OrdinalIgnoreCase) ||
+                         a.ContextLabel?.Contains(t, StringComparison.OrdinalIgnoreCase) == true).ToArray() is { Length: > 0 } rows)
                 found.Add(new KeyGroup(g.Name, rows));
         }
         return found;

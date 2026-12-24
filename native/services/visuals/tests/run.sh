@@ -4,6 +4,7 @@
 # - C11 ABI layout check
 # - Core composition, RCU snapshot, ResolveEquipmentVisuals and Glider simulation under ASan+UBSan
 # - Concurrent snapshot reads vs writer mutations under ThreadSanitizer
+# - The whole service against fake core services, ready in the order a game starts it
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 abi=$here/../../../core/abi
@@ -88,4 +89,7 @@ done
     -I"$abi" -I"$here/.." "$here/body_attach_test.cpp" -o "$out/body-attach-asan"
 "$out/body-attach-asan"
 
-echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + held items + ASan/UBSan + TSan)"
+# The whole service in a game's start order: what on_ready decides before kiln.world's has run (ready_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/ready_test.sh"
+
+echo "visuals-tests: PASS (C11 ABI + model refs + attachments + body shapes + body physics + held items + start order + ASan/UBSan + TSan)"

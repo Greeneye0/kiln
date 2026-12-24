@@ -330,8 +330,13 @@ class _Images:
         if data[:8] != PNG_MAGIC:
             raise MaterialError(f"{where}: image {name!r} is not a PNG: export PNG textures")
         w, h = _png_size(data)
-        if w & (w - 1) or h & (h - 1) or min(w, h) < 4 or max(w, h) > 4096:
-            raise MaterialError(f"{where}: image {name!r} is {w}x{h}: a material's textures are a power of two on both sides, 4 to 4096")
+        if w & (w - 1) or h & (h - 1) or min(w, h) < 4 or max(w, h) > 16384:
+            raise MaterialError(f"{where}: image {name!r} is {w}x{h}: a material's textures are a power of two on both sides, 4 to 16384")
+        if max(w, h) > 4096:
+            self.warnings.append(
+                f"{where}: image {name!r} is {w}x{h}: above 4096, the most every graphics card is promised to hold "
+                f"(more VRAM, and may fail on older cards)"
+            )
         uri = image.get("uri", "")
         if uri and not uri.startswith("data:"):
             full = (self.gltf_path.parent / uri).resolve()

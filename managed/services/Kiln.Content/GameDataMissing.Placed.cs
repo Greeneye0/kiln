@@ -148,8 +148,9 @@ internal static unsafe partial class GameDataMissing
             _unidentifiedAsked = false;
             _loadedWorld = new LoadedWorld(e.WorldId, e.Revision, e.WorldFile) { Checked = e.NewWorld };
             if (_firstLoad is null && HasServerWorld && Content.TryGameDataDefinitions(out var now)) _firstLoad = [.. now.Where(InGame).Select(d => d.Guid)];
-            if (e.NewWorld || !HasServerWorld) return;
-            MissingContent.WorldLoaded();  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
+            if (!HasServerWorld) return;
+            MissingContent.WorldLoaded(e.NewWorld);  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
+            if (e.NewWorld) return;
             CheckLoaded(force: false);
         }
         catch (Exception ex)
