@@ -6705,6 +6705,10 @@ uint32_t Gate::field_by_lock_id(std::string_view registry, uint32_t lock_id) {
         if (impl_->fields[k.first - 1 + i].desc.lock_id == lock_id) return k.first + i;
     return 0;
 }
+uint32_t Gate::field_flags(uint32_t field) {
+    const Impl::Bind b = impl_->bind_of(field);
+    return b.ok ? b.flags : 0;
+}
 ModState Gate::mod_state(std::string_view mod) {
     std::lock_guard l(impl_->omu);
     auto it = impl_->order_index.find(lower(mod));

@@ -503,6 +503,15 @@ size_t Engine::waiting() const {
     return static_cast<size_t>(std::count_if(pending_.begin(), pending_.end(), [](const Pending& p) { return p.state == State::Waiting; }));
 }
 
+std::vector<std::string> Engine::missing_owners() const {
+    std::vector<std::string> out;
+    for (const Pending& p : pending_)
+        if (p.state == State::ParkedOwner && p.rec.parked == "owner_missing") out.push_back(p.rec.owner);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 void Engine::close() {
     pending_.clear();
     opaque_.clear();
@@ -537,6 +546,15 @@ bool Engine::after_match(Pending& p) {
         p.state = State::ParkedOwner;
         p.rec.parked = "owner_failed";
         row(p, "parked", "its mod is installed but not loaded: set aside for the session, never reverted (Q2)");
+        return true;
+    }
+    // A field whose value lives only in Kiln (KILN_GATE_F_RESTORE: no game save behind it): removal=keep cannot leave it
+    // as plain game data, so keep the record set aside until its mod returns.
+    if (p.rec.removal == kRemovalKeep && core_.restore_field(p.registry, p.rec.field)) {
+        p.state = State::ParkedOwner;
+        p.rec.parked = "owner_missing";
+        p.rec.missed = 0;
+        row(p, "parked", "its mod is not installed; saved value waits for it");
         return true;
     }
     // not in the order: removal per record (D11), compare-before-write against `last`. Only on a key that names its thing
@@ -660,7 +678,10 @@ void Engine::pump(uint64_t now_ms) {
         if (p.state == State::Waiting) carried = decide(p);
         // the mod loaded (or went) later in the session: its key is matched again first, since the thing it named at the
         // load may be gone and its id reused since (R4)
-        else if (p.state == State::ParkedOwner && owner_state(p.rec.owner) != OwnerState::Installed) carried = decide(p);
+        else if (p.state == State::ParkedOwner) {
+            const OwnerState waiting_for = p.rec.parked == "owner_missing" ? OwnerState::Absent : OwnerState::Installed;
+            if (owner_state(p.rec.owner) != waiting_for) carried = decide(p);
+        }
         else if (p.state == State::ParkedField && p.rec.parked == "retired_field" && owner_state(p.rec.owner) == OwnerState::Absent) {
             row(p, "dropped", "a retired field of a mod that is not installed");
             carried = false;
