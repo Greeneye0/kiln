@@ -1989,6 +1989,17 @@ class Aliases(unittest.TestCase):
         finally:
             t.close()
 
+    def test_raw_start_save_note_doc_paragraph_on_four_registries_only(self):
+        model = rg.load(REPO)
+        lock = rg.read_lock(REPO)
+        for name in ("balance", "difficulty", "movement", "world"):
+            doc = rg.render_doc(model, lock, model.registries[name])
+            self.assertIn("RegistryFieldOutcome.SaveNote", doc, name)
+            self.assertIn("back up saves first", doc, name)
+        for name in ("fog", "mapMarkerLooks", "mapZoom", "intro", "difficultyUi", "difficultyPresets", "items"):
+            doc = rg.render_doc(model, lock, model.registries[name])
+            self.assertNotIn("RegistryFieldOutcome.SaveNote", doc, name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

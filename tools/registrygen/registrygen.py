@@ -2617,6 +2617,14 @@ def render_doc(model, lock, reg):
         if raw_at_start
         else f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}."
     )
+    if raw_at_start and reg.name in ("balance", "difficulty", "movement", "world"):
+        out += [
+            "",
+            "A start-time raw edit written in this registry that no mapped Kiln field covers is allowed; Kiln records a save "
+            "note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) and writes "
+            "one startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the "
+            "mod is removed, so back up saves first.",
+        ]
     retired = lr.get("retired") or {}
     if retired:
         out += ["", "## Retired names", "", "Never used again.", ""]

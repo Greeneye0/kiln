@@ -820,6 +820,11 @@ fields and a change takes effect after a restart; in a registry with live rows o
 start-time writer cannot write, or in a registry whose schema refuses raw paths (such as `limits`), is refused naming the
 registry, entry and path, never dropped.
 
+In `balance`, `difficulty`, `movement` and `world`, a written start-time raw edit that no mapped Kiln field covers is allowed
+and gets a save note in `kiln/state/registry.json` (`saves`, readable from C# via `RegistryFieldOutcome.SaveNote`) plus one
+startup log line per mod and registry: worlds or characters saved with it can keep what it allowed after the mod is removed,
+so back up saves first.
+
 A field whose read time Kiln has not traced yet ships with the more cautious value (worldLoad or restart, never now) and an
 unproven mapping (refused per entry, with a reason, until a Kiln update proves it). Fields in that state on the current build:
 no game code reads `items.fuel.burnTime`, the five `movement.slide.*` values, and `difficultyUi.durability` and
@@ -1055,7 +1060,8 @@ Every field row in `kiln/state/registry.json` (and the launcher's **Conflicts** 
 with a certainty (below). A mod reads the same for its own edits from C# with `Registries.Outcomes()` (since 0.2.0-dev.32.1):
 one `RegistryFieldOutcome` per field it wrote, with the mod whose value is in force (`Winner`, null when the game's or an older
 path's stands; `Won` when it is this mod), its own value (`Mine`), the value in force (`Applied`), the entry's name
-(`DisplayName`) and when the field applies; and one per edit the stage refused, with the reason (`Refused`). So a mod whose
+(`DisplayName`), when the field applies, and any save note from `registry.json`'s `saves` section (`SaveNote`, since 1.0.0,
+for both mapped and raw fields); and one per edit the stage refused, with the reason (`Refused`). So a mod whose
 player set a value can say why another one is in force. Read it after `Registries.Ready`, not per frame (it reads
 registry.json's body); a field past the report's row cap is not listed.
 
