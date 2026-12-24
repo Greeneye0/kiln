@@ -183,6 +183,7 @@
     "native/services/ui/character_preview.cpp:1315-1334": "kui::overlay_store::busy",
     "native/services/ui/character_preview.cpp:1357-1391": "uint32_t before = 0;",
     "native/services/ui/character_preview.cpp:1408-1438": "const auto fn_ready =",
+    "native/services/ui/character_preview.cpp:730-731": "if (!seh_ptr(made + s.instance_scene",
     "native/services/ui/character_preview.cpp:1546-1565": {"text": "auto teardown = gf::", "offset": 1},
     "native/services/ui/character_preview.cpp:1547": "auto teardown = gf::",
     "native/services/ui/character_preview.cpp:1553": "auto record_hook = gf",

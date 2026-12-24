@@ -1534,6 +1534,13 @@
             "preview/Destroy"
           ],
           "at": "native/services/ui/character_preview.cpp:1408-1438"
+        },
+        {
+          "what": "sets the auto-size flag on the 3D scene of Kiln's own preview, right after the factory, so the recorder builds that scene's picture targets",
+          "via": [
+            "preview/Factory"
+          ],
+          "at": "native/services/ui/character_preview.cpp:730-731"
         }
       ],
       "evidence": [
