@@ -166,6 +166,7 @@ internal sealed class NoClipTrack(INoClipWorld world)
         seenBefore = LastSeen;
         if (!On) return null;
         On = false;
+        _deadHandled = false;
         var dead = world.Dead;
         var teleported = _move is null && world.Teleports != _teleports;
         // Kiln's own move that timed out, carried out late: nobody teleported the character. In a hold, its step
@@ -263,8 +264,16 @@ internal sealed class NoClipTrack(INoClipWorld world)
         if (_deadHandled)
         {
             // Survived death under an external rule (Gate / native): respawned with NoClip still active.
+            // Respawn moves the body via the game's teleport counter: resync it so respawn is not misread as a
+            // post-respawn teleport, and drop any pre-death starting-place vouch.
             _deadHandled = false;
             _trip = null;
+            _vouched = null;
+            if (_move is null)
+            {
+                _teleports = world.Teleports;
+                _told = false;
+            }
             if (world.Position is { } respawn && world.InWorld(respawn))
             {
                 LastSeen = respawn;

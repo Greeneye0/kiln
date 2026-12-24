@@ -1140,8 +1140,9 @@ internal static unsafe class RulesRuntime
         if (r.Trip is { } trip)
         {
             // the requests are used up, and resolving reaches the tracker's Leaving
-            SpendNoClip(s.Entity, r.Before, trip);
+            var spent = SpendNoClip(s.Entity, r.Before, trip, log: false);
             Resolve();
+            if (spent || !clip.On) Log(LogLevel.Info, $"player {s.Entity}: NoClip ends ({trip})");
             if (clip.On) clip.ClearTrip();
         }
         if (r.Released || r.Held) PushNative(s);  // collision is back, or off again, from the next step
@@ -1154,12 +1155,12 @@ internal static unsafe class RulesRuntime
     private static void NoClipLeaving(PlayerState s)
     {
         if (s.Clip is not { } clip) return;
-        if (clip.Leaving(out var before) is { } reason) SpendNoClip(s.Entity, before, reason);
+        if (clip.Leaving(out var before) is { } reason) SpendNoClip(s.Entity, before, reason, log: true);
     }
 
     // A death or a teleport uses up the request of every rule set that asks for NoClip where the character was before
     // (a teleport out of an area must use up that area's request too) or is now.
-    private static void SpendNoClip(EntityId player, WorldPosition? before, NoClipEnd reason)
+    private static bool SpendNoClip(EntityId player, WorldPosition? before, NoClipEnd reason, bool log = true)
     {
         var now = World.Position(player);
         var spentAny = false;
@@ -1170,8 +1171,9 @@ internal static unsafe class RulesRuntime
                 if (set.Active && set.Rules.NoClip == true && (set.Scope.Covers(player, before) || set.Scope.Covers(player, now)))
                     spentAny |= spent.Add((set.Id, set.Version));
         }
-        if (spentAny) Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
+        if (log) Log(LogLevel.Info, $"player {player}: NoClip ends ({reason})");
         Dirty();
+        return spentAny;
     }
 
     // Reports what the tracker finished, after the player's rules and hooks are in their new state.
