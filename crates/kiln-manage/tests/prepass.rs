@@ -268,6 +268,11 @@ fn resolve_command_covers_windows_and_linux_proton_and_refuses_native_linux() {
     assert!(win_cmd.args.contains(&OsString::from("client")));
     assert!(win_cmd.args.contains(&OsString::from("0.2.0-dev.33.30-client")));
 
+    if cfg!(windows) {
+        eprintln!("skipped on Windows: the Linux host parts (they need a Linux host's paths)");
+        return;
+    }
+
     // 2. Linux host without Proton or Wine -> refuses (never runs native Linux binary).
     let empty_host = Host {
         home: Some(s.0.join("empty-home")),
@@ -277,11 +282,6 @@ fn resolve_command_covers_windows_and_linux_proton_and_refuses_native_linux() {
     };
     let err = prepass::resolve_command_on(false, &dirs, &client, &due, &[], &empty_host).unwrap_err();
     assert!(err.contains("no Proton or Wine"), "err={err}");
-
-    if cfg!(windows) {
-        eprintln!("skipped on Windows: the Proton part (its paths are a Linux host's)");
-        return;
-    }
 
     // 3. Linux host with Proton + prefix -> uses <proton>/files/bin/wine with Z:\ paths & headless env.
     let proton = s.0.join("compat/GE-Proton10-4");
