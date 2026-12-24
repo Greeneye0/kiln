@@ -117,6 +117,12 @@ class Blocks(unittest.TestCase):
         rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
         self.assertTrue(rep["ok"], rep)
         self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"))
+        # modelcook, which runs after this tool, makes the material blocks of a glTF: no animation comes from them
+        self.write({"format": 1, "comment": "Made by tools/modelcook from golem.glb.", "materials": {"golem.stone": {}}}, name="golem.materials.json")
+        self.assertFalse(R.needs_cook(self.mod / "assets" / "cook.json"), "the first cook of a mod does not ask for a second one")
+        self.write({"format": 1, "materials": {}, "animations": {"more": dict(ANIM)}}, name="own.materials.json")
+        self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "an author's file of that name with an animation in it")
+        (self.mod / "blocks" / "own.materials.json").unlink()
         self.write({"format": 1, "animations": {"extra": dict(ANIM)}}, name="extra.json")
         self.assertTrue(R.needs_cook(self.mod / "assets" / "cook.json"), "adding a new block file asks for a cook")
 
