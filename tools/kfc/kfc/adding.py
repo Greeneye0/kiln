@@ -5,7 +5,9 @@ Python 3.10 and 3.11 add floats plainly in built-in sum(), 3.12 and 3.13 apply N
 floats while still adding ints between floats uncompensated (and with an OS-dependent C long cutoff), and 3.14
 applies Neumaier compensation to exact floats, exact ints and complex numbers. On Python 3.14 and newer this
 module re-exports the built-in sum unchanged; on older versions it runs the same algorithm in Python so every
-supported version cooks the same bytes.
+supported version cooks the same bytes. That holds for sums of floats, ints and complex numbers, which is all the cook
+tools add up. True, False and subclasses of int or float between floats are not covered: the built-in sum of 3.14.10
+compensates them, that of 3.14.11 and the algorithm here do not.
 """
 import builtins as _builtins
 import struct as _struct
