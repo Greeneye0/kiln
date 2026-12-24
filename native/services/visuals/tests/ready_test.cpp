@@ -204,6 +204,7 @@ KilnHandle g_next_tap = 1;
 uint32_t g_drawing = kCreature;  // the creature the fake program is on
 int g_tap_refusals = 0;          // this many installs find a game thread that cannot be checked
 int g_tap_tries = 0;
+KilnResult g_tap_fault = KILN_OK;  // what an install that is not refused comes back with
 bool g_model_calls = false;      // acquireModel and releaseModel are resolved (the scenarios that draw)
 KilnResult game_call(uint32_t id, KilnCallFrame* frame);  // the drawing scenarios' game functions
 KilnGateFunctionsApi g_gate{};
@@ -228,6 +229,7 @@ void fake_gate() {
             --g_tap_refusals;
             return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
         }
+        if (g_tap_fault != KILN_OK) return g_tap_fault;
         g_taps.push_back({g_next_tap, d->func_id, d->tap_index, fn, user, d->destroy_user, d->on_disabled});
         *out = g_next_tap++;
         return KILN_OK;
@@ -333,6 +335,7 @@ uint32_t g_side = KILN_SIDE_CLIENT;
 bool g_qualified = true;  // qualified/visuals.creature_model
 KilnApi g_api{};
 KilnPluginInfo g_info{};
+std::vector<std::pair<KilnTaskFn, void*>>& g_posted = *new std::vector<std::pair<KilnTaskFn, void*>>;  // to the client world
 
 const void* service(KilnStr key, uint32_t) {
     const std::string name = text_of(key);
@@ -387,6 +390,11 @@ void start() {
     g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult {
         return KILN_ERR_UNAVAILABLE;
     };
+    g_api.post_world = [](KilnOwner owner, uint32_t kind, KilnTaskFn fn, void* user) -> KilnResult {
+        assert(owner == kVisuals && kind == KILN_WORLD_CLIENT && fn);
+        g_posted.push_back({fn, user});
+        return KILN_OK;
+    };
     g_api.register_service = [](KilnOwner, KilnStr name, const void* table) -> KilnResult {
         if (text_of(name) == KILN_VISUALS_SERVICE) g_visuals = static_cast<const KilnVisualsApi*>(table);
         return KILN_OK;
@@ -394,6 +402,12 @@ void start() {
     g_info.size = sizeof g_info;
     assert(kiln_plugin_main(&g_api, kVisuals, &g_info) == KILN_OK && g_visuals && g_info.on_ready && g_info.on_unload);
     g_info.on_ready(g_info.user);
+}
+// The client world's next step runs what was posted to it; what that posts waits for the step after.
+void client_step() {
+    const On before = std::exchange(g_on, On::ClientStep);
+    for (const auto& [fn, user] : std::exchange(g_posted, {})) fn(user);
+    g_on = before;
 }
 void stop() {
     g_info.on_unload(g_info.user);
@@ -821,6 +835,39 @@ void busy() {
     stop();
 }
 
+// As busy, but nobody asks for the creature's state (a native mod needn't): the client world's steps try again.
+void unasked() {
+    start();
+    world_ecs_read(true);
+    g_tap_refusals = 2;
+    assert(ask() == KILN_OK && !model_tap() && g_posted.size() == 1);
+    client_step();
+    assert(!model_tap() && g_tap_tries == 1 && g_posted.size() == 1);  // too early: it waits on
+    for (int i = 0; i < 100 && !model_tap(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        client_step();
+    }
+    assert(model_tap() && g_tap_tries == 3 && g_posted.empty() && drawn_with_the_chosen_model());
+    stop();
+}
+
+// Not now at the first try, a real fault at the second one: off for the session as with a fault at the first, and no
+// further try stops the game's threads.
+void broken() {
+    start();
+    world_ecs_read(true);
+    g_tap_refusals = 1;
+    g_tap_fault = KILN_ERR_INTERNAL;
+    assert(ask() == KILN_OK && on(kRow) && g_tap_tries == 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    KilnVisualsCreatureModelState s;
+    assert(state_of(&s) == KILN_ERR_UNAVAILABLE && g_tap_tries == 2);
+    assert(is(kRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED) && ask() == KILN_ERR_UNAVAILABLE);
+    client_step();
+    assert(state_of(&s) == KILN_ERR_UNAVAILABLE && g_tap_tries == 2 && g_posted.empty());
+    stop();
+}
+
 // A dedicated server says what to draw and reads no client ECS: nothing to wait for, nothing a change takes away.
 void server() {
     g_side = KILN_SIDE_SERVER;
@@ -839,7 +886,8 @@ int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> scenarios = {{"late", &late},       {"early", &early},     {"fault", &fault},
                                                          {"held", &held},       {"symbols", &symbols}, {"reorder", &reorder},
                                                          {"midway", &midway},   {"server", &server},   {"host", &host},
-                                                         {"joined", &joined},   {"rejoined", &rejoined}, {"busy", &busy}};
+                                                         {"joined", &joined},   {"rejoined", &rejoined}, {"busy", &busy},
+                                                         {"unasked", &unasked}, {"broken", &broken}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);
