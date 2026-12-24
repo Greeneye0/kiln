@@ -817,46 +817,100 @@ fn resolve_in_mod(mod_dir: &Path, base_dir: &Path, rel: &str) -> Option<PathBuf>
 /// Whether the sources recorded in a cook report are still present and unchanged relative to `base_dir` (the recipe's
 /// folder). `modelcook`, `animcook` and `impact` record `"sources": { path: sha256 | null }`; `soundcook` records
 /// `"sources": [ { "file": path, "sha256": sha256 } ]`.
-fn report_sources_current(mod_dir: &Path, base_dir: &Path, sources: &serde_json::Value) -> bool {
-    let check_file = |rel: &str, want: Option<&str>| -> bool {
-        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return false };
-        match want {
+///
+/// Paths outside `mod_dir` or through a symlink are not resolved here (the cook tool's own `--check` already verified
+/// them if the tool is still active), so they keep the report active instead of silently dropping receipt/version checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourcesState {
+    Current,
+    Stale,
+    Doubt,
+}
+
+fn report_sources_state(mod_dir: &Path, base_dir: &Path, sources: &serde_json::Value) -> SourcesState {
+    let check_file = |rel: &str, want: Option<&str>| -> SourcesState {
+        let Some(p) = resolve_in_mod(mod_dir, base_dir, rel) else { return SourcesState::Current };
+        let ok = match want {
             Some(want) => crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want)),
             None => !p.exists(),
-        }
+        };
+        if ok { SourcesState::Current } else { SourcesState::Stale }
     };
     match sources {
-        serde_json::Value::Object(map) => map.iter().all(|(rel, val)| {
-            if val.is_null() {
-                check_file(rel, None)
-            } else {
-                val.as_str().is_some_and(|h| check_file(rel, Some(h)))
+        serde_json::Value::Object(map) => {
+            let mut state = SourcesState::Current;
+            for (rel, val) in map {
+                let s = if val.is_null() {
+                    check_file(rel, None)
+                } else if let Some(h) = val.as_str() {
+                    check_file(rel, Some(h))
+                } else {
+                    return SourcesState::Doubt;
+                };
+                if s == SourcesState::Stale {
+                    state = SourcesState::Stale;
+                }
             }
-        }),
-        serde_json::Value::Array(arr) => arr.iter().all(|entry| {
-            let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
-            check_file(rel, Some(want))
-        }),
-        _ => false,
+            state
+        }
+        serde_json::Value::Array(arr) => {
+            let mut state = SourcesState::Current;
+            for entry in arr {
+                let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else {
+                    return SourcesState::Doubt;
+                };
+                if check_file(rel, Some(want)) == SourcesState::Stale {
+                    state = SourcesState::Stale;
+                }
+            }
+            state
+        }
+        _ => SourcesState::Doubt,
     }
 }
 
+/// Whether the outputs recorded in a cook report are still present and intact on disk.
+fn report_outputs_current(mod_dir: &Path, base_dir: &Path, out_dir: &Path, tool: &str, outputs: &serde_json::Value) -> bool {
+    let Some(arr) = outputs.as_array() else { return false };
+    let root = if tool == "impact" { out_dir } else { base_dir };
+    arr.iter().all(|entry| {
+        let (Some(rel), Some(want)) = (entry["file"].as_str(), entry["sha256"].as_str()) else { return false };
+        let Some(p) = resolve_in_mod(mod_dir, root, rel) else { return false };
+        crate::hash::sha256_file(&p).is_ok_and(|(have, _)| have.eq_ignore_ascii_case(want))
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ActiveReport {
+    tool: String,
+    kiln: Option<String>,
+    tool_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ActiveReports {
+    Current(Vec<ActiveReport>),
+    /// Something about the recipe or one of its reports could not be verified: when in doubt, cook.
+    Doubt,
+}
+
 /// The cook tools that wrote a current report for `recipe` (whose `top_tool` is `recipe`'s `"tool"`, default
-/// `"modelcook"`): `(tool_name, report_kiln)` for each report whose `ok` is true, whose `recipe_sha256` matches
-/// `recipe`'s bytes now, and whose recorded `sources` still match on disk.
+/// `"modelcook"`): each report whose `ok` is true, whose `recipe_sha256` matches `recipe`'s bytes now, whose recorded
+/// `sources` still match on disk, and whose recorded `outputs` are intact. Returns [`ActiveReports::Doubt`] whenever
+/// the recipe, output folder, or an existing report cannot be verified so `kiln cook` never skips in doubt.
 ///
 /// When a recipe's top tool has no steps of its own (every step belongs to a dispatched tool, or `steps` is empty),
 /// the top tool writes neither a report nor a receipt: only the dispatched tools that ran do. Checking receipts and
-/// Kiln versions against the tools that actually have current reports avoids re-cooking on an empty top tool while
-/// still catching a missing or stale receipt for any tool that produced files.
-fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> Vec<(String, Option<String>)> {
-    let Ok(recipe_bytes) = std::fs::read(recipe) else { return Vec::new() };
+/// Kiln/tool versions against the tools that actually have current reports avoids re-cooking on an empty top tool while
+/// still catching a missing or stale receipt, version mismatch, or corrupt report.
+fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> ActiveReports {
+    let Ok(recipe_bytes) = std::fs::read(recipe) else { return ActiveReports::Doubt };
     let recipe_sha = crate::hash::sha256_hex(&recipe_bytes);
     let doc = read_jsonc(recipe);
     let default_out = if top_tool == "impact" { "../assets/cooked/impact" } else { "cooked" };
     let out_str = doc.as_ref().and_then(|d| d["out"].as_str()).unwrap_or(default_out);
     let base_dir = recipe.parent().unwrap_or(mod_dir);
-    let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return Vec::new() };
+    let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return ActiveReports::Doubt };
 
     let mut candidates: Vec<(&str, PathBuf)> = vec![(top_tool, out_dir.join("cook-report.json"))];
     if top_tool != "impact" {
@@ -868,32 +922,47 @@ fn recipe_reports(mod_dir: &Path, recipe: &Path, top_tool: &str) -> Vec<(String,
     }
     let mut active = Vec::new();
     for (tool, report_path) in candidates {
+        match std::fs::symlink_metadata(&report_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return ActiveReports::Doubt,
+            Ok(_) => {}
+        }
         if crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).is_err() {
+            return ActiveReports::Doubt;
+        }
+        let Ok(bytes) = std::fs::read(&report_path) else { return ActiveReports::Doubt };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return ActiveReports::Doubt };
+        let Some(rec_sha) = v["recipe_sha256"].as_str() else { return ActiveReports::Doubt };
+        if !rec_sha.eq_ignore_ascii_case(&recipe_sha) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&report_path) else { continue };
-        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue };
         if v["ok"].as_bool() != Some(true) {
-            continue;
+            return ActiveReports::Doubt;
         }
-        if !v["recipe_sha256"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(&recipe_sha)) {
-            continue;
+        match report_sources_state(mod_dir, base_dir, &v["sources"]) {
+            SourcesState::Stale => continue,
+            SourcesState::Doubt => return ActiveReports::Doubt,
+            SourcesState::Current => {}
         }
-        if !report_sources_current(mod_dir, base_dir, &v["sources"]) {
-            continue;
+        if !v["outputs"].is_null() && !report_outputs_current(mod_dir, base_dir, &out_dir, tool, &v["outputs"]) {
+            return ActiveReports::Doubt;
         }
-        active.push((tool.to_string(), v["kiln"].as_str().map(str::to_owned)));
+        active.push(ActiveReport {
+            tool: tool.to_string(),
+            kiln: v["kiln"].as_str().map(str::to_owned),
+            tool_id: v["tool_id"].as_str().map(str::to_owned),
+        });
     }
-    active
+    ActiveReports::Current(active)
 }
 
-/// The Kiln version recorded in `assets/cooked/cook-report.looks.json`, if present and ok.
-fn looks_report_kiln(mod_dir: &Path) -> Option<String> {
+/// The Kiln and tool versions recorded in `assets/cooked/cook-report.looks.json`, or `None` if corrupt/unverifiable.
+fn looks_report_meta(mod_dir: &Path) -> Option<(Option<String>, Option<String>)> {
     let report_path = mod_dir.join("assets/cooked/cook-report.looks.json");
     crate::engine_mods::refuse_symlink_path(mod_dir, &report_path).ok()?;
     let bytes = std::fs::read(&report_path).ok()?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    (v["ok"].as_bool() == Some(true)).then(|| v["kiln"].as_str().map(str::to_owned)).flatten()
+    (v["ok"].as_bool() == Some(true)).then(|| (v["kiln"].as_str().map(str::to_owned), v["tool_id"].as_str().map(str::to_owned)))
 }
 
 /// The steps of [`cook_folder_watched`], the folder's lock held. `replaced`: [`SetAside::replaced`] of a clean cook.
@@ -913,6 +982,7 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
     let receipts_needed = opts.game.as_deref().filter(|g| g.join(crate::paths::game::KILN).is_dir());
     let kiln_range = crate::manifest::read_kiln(dir).ok().and_then(|m| m.kiln_range().map(str::to_owned));
     let tools_version = tools.version();
+    let tools_id = tools.tool_id();
 
     // 1. sound blocks
     match sound_blocks_watched(tools, dir, opts, replaced, &mut |l| tell(false, l, &mut text), stop) {
@@ -949,6 +1019,8 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         };
         let mut no_receipt = false;
         let mut newer_kiln = false;
+        let mut version_changed = false;
+        let mut doubt = false;
         let needed = if opts.force && !opts.check {
             true
         } else {
@@ -959,31 +1031,55 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                 true
             } else {
                 let rel = r.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-                let active = recipe_reports(dir, r, &tool);
                 let receipts = receipts_needed.map(|g| receipts_of(g, dir));
-                for (t, report_kiln) in &active {
-                    let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == *t && x.recipe == rel));
-                    if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
-                        no_receipt = true;
+                match recipe_reports(dir, r, &tool) {
+                    ActiveReports::Doubt => {
+                        doubt = true;
+                        true
                     }
-                    let cooked_by = rec.and_then(|(_, x)| x.kiln.as_deref()).or(report_kiln.as_deref());
-                    if kiln_range.as_deref().is_some_and(|kr| asks_newer_kiln_than(kr, cooked_by, tools_version.as_deref())) {
-                        newer_kiln = true;
+                    ActiveReports::Current(active) => {
+                        for rep in &active {
+                            let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == rep.tool && x.recipe == rel));
+                            if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
+                                no_receipt = true;
+                            }
+                            let cooked_by = rec.and_then(|(_, x)| x.kiln.as_deref()).or(rep.kiln.as_deref());
+                            if kiln_range.as_deref().is_some_and(|kr| asks_newer_kiln_than(kr, cooked_by, tools_version.as_deref())) {
+                                newer_kiln = true;
+                            }
+                            if let Some(tv) = tools_version.as_deref()
+                                && (rep.kiln.as_deref() != Some(tv) || rec.is_some_and(|(_, x)| x.kiln.as_deref() != Some(tv)))
+                            {
+                                version_changed = true;
+                            }
+                            if let Some(tid) = tools_id.as_deref()
+                                && (rep.tool_id.as_deref() != Some(tid) || rec.is_some_and(|(_, x)| x.tool_id.as_deref() != Some(tid)))
+                            {
+                                version_changed = true;
+                            }
+                        }
+                        if let Some(all) = &receipts {
+                            let npc_missing_receipt = !active.is_empty()
+                                && dir.join("assets/cooked/npc-bodies.v1.json").is_file()
+                                && !all.iter().any(|(_, x)| x.tool == "npc-bodies" && as_made(dir, x));
+                            let npc_receipt_stale = all.iter().any(|(_, x)| x.tool == "npc-bodies" && !as_made(dir, x));
+                            if npc_missing_receipt || npc_receipt_stale {
+                                no_receipt = true;
+                            }
+                        }
+                        no_receipt || newer_kiln || version_changed
                     }
                 }
-                if !active.is_empty() && dir.join("assets/cooked/npc-bodies.v1.json").is_file()
-                    && let Some(all) = &receipts
-                    && !all.iter().any(|(_, x)| x.tool == "npc-bodies" && as_made(dir, x))
-                {
-                    no_receipt = true;
-                }
-                no_receipt || newer_kiln
             }
         };
         if no_receipt && !opts.check {
             tell(false, &format!("kiln: {}: no receipt of this game lists its files: cooked again, so the game loads them", r.display()), &mut text);
+        } else if doubt && !opts.check {
+            tell(false, &format!("kiln: {}: cook report could not be verified: cooked again", r.display()), &mut text);
         } else if newer_kiln && !opts.check {
             tell(false, &format!("kiln: {}: cooked by an older Kiln than this mod asks for: cooked again", r.display()), &mut text);
+        } else if version_changed && !opts.check {
+            tell(false, &format!("kiln: {}: cooked by another Kiln or tool version: cooked again", r.display()), &mut text);
         }
         if opts.check {
             tell(false, &format!("{}: {}", r.display(), if needed { "cook needed" } else { "up to date" }), &mut text);
@@ -1053,10 +1149,11 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             } else {
                 let mut no_receipt = false;
                 let mut newer_kiln = false;
+                let mut version_changed = false;
+                let mut doubt = false;
                 let needed = if (opts.force && !opts.check) || !probe.ok {
                     true
-                } else {
-                    let report_kiln = looks_report_kiln(dir);
+                } else if let Some((report_kiln, report_tool_id)) = looks_report_meta(dir) {
                     let receipts = receipts_needed.map(|g| receipts_of(g, dir));
                     let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == "modelcook.looks" && x.recipe == "assets/cook.json"));
                     if receipts.is_some() && !rec.is_some_and(|(_, x)| as_made(dir, x)) {
@@ -1066,12 +1163,29 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                     if kiln_range.as_deref().is_some_and(|kr| asks_newer_kiln_than(kr, cooked_by, tools_version.as_deref())) {
                         newer_kiln = true;
                     }
-                    no_receipt || newer_kiln
+                    if let Some(tv) = tools_version.as_deref()
+                        && (report_kiln.as_deref() != Some(tv) || rec.is_some_and(|(_, x)| x.kiln.as_deref() != Some(tv)))
+                    {
+                        version_changed = true;
+                    }
+                    if let Some(tid) = tools_id.as_deref()
+                        && (report_tool_id.as_deref() != Some(tid) || rec.is_some_and(|(_, x)| x.tool_id.as_deref() != Some(tid)))
+                    {
+                        version_changed = true;
+                    }
+                    no_receipt || newer_kiln || version_changed
+                } else {
+                    doubt = true;
+                    true
                 };
                 if no_receipt && !opts.check {
                     tell(false, &format!("kiln: {} (looks): no receipt of this game lists its files: cooked again, so the game loads them", where_.display()), &mut text);
+                } else if doubt && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): cook report could not be verified: cooked again", where_.display()), &mut text);
                 } else if newer_kiln && !opts.check {
                     tell(false, &format!("kiln: {} (looks): cooked by an older Kiln than this mod asks for: cooked again", where_.display()), &mut text);
+                } else if version_changed && !opts.check {
+                    tell(false, &format!("kiln: {} (looks): cooked by another Kiln or tool version: cooked again", where_.display()), &mut text);
                 }
                 if opts.check {
                     tell(false, &format!("{} (looks): {}", where_.display(), if needed { "cook needed" } else { "up to date" }), &mut text);
@@ -1575,6 +1689,9 @@ pub struct Receipt {
     /// The Kiln whose cook tools wrote this receipt (`KILN_COOK_VERSION`). None: written before this field was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln: Option<String>,
+    /// Fingerprint of the cook tools' sources (`KILN_COOK_TOOL_ID`). None: written before this field was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_id: Option<String>,
     /// `cooked/<file>` -> SHA-256 (hex).
     #[serde(default)]
     pub files: BTreeMap<String, String>,
@@ -3458,11 +3575,11 @@ mod tests {
         let bsha = crate::hash::sha256_hex(b"{}");
 
         // No reports at all (empty top tool, no dispatched steps): no active tools.
-        assert!(recipe_reports(&mod_dir, &recipe, "animcook").is_empty());
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(Vec::new()));
 
         // Dispatched modelcook report (with ../blocks/hero.json source) + soundcook array-format report.
         std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
-            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30", "tool_id": "aaaa1111bbbb2222",
             "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
         })).unwrap()).unwrap();
         std::fs::write(cooked.join("cook-report.soundcook.json"), serde_json::to_vec(&serde_json::json!({
@@ -3470,11 +3587,43 @@ mod tests {
             "sources": [{ "file": "src/a.gltf", "sha256": msha }]
         })).unwrap()).unwrap();
         let active = recipe_reports(&mod_dir, &recipe, "animcook");
-        assert_eq!(active, vec![("modelcook".into(), Some("0.2.0-dev.33.30".into())), ("soundcook".into(), None)]);
+        assert_eq!(active, ActiveReports::Current(vec![
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: Some("aaaa1111bbbb2222".into()) },
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // External source outside mod_dir stays Current (does not drop the tool from receipt/version checks).
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "../../../shared/a.gltf": msha, "../blocks/hero.json": bsha }
+        })).unwrap()).unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(vec![
+            ActiveReport { tool: "modelcook".into(), kiln: Some("0.2.0-dev.33.30".into()), tool_id: None },
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // Deleted recorded output triggers Doubt.
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha },
+            "outputs": [{ "file": "cooked/missing.bin", "sha256": msha }]
+        })).unwrap()).unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Doubt);
 
         // Changing blocks/hero.json drops the stale modelcook report without touching soundcook.
+        std::fs::write(cooked.join("cook-report.modelcook.json"), serde_json::to_vec(&serde_json::json!({
+            "ok": true, "recipe_sha256": rsha, "kiln": "0.2.0-dev.33.30",
+            "sources": { "src/a.gltf": msha, "../blocks/hero.json": bsha }
+        })).unwrap()).unwrap();
         std::fs::write(mod_dir.join("blocks/hero.json"), b"{\"changed\":true}").unwrap();
-        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), vec![("soundcook".into(), None)]);
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Current(vec![
+            ActiveReport { tool: "soundcook".into(), kiln: None, tool_id: None },
+        ]));
+
+        // Corrupt JSON in a report triggers Doubt (never skipped silently).
+        std::fs::write(cooked.join("cook-report.modelcook.json"), b"{ not json").unwrap();
+        assert_eq!(recipe_reports(&mod_dir, &recipe, "animcook"), ActiveReports::Doubt);
+        std::fs::remove_file(cooked.join("cook-report.modelcook.json")).unwrap();
 
         // Path escaping the mod folder is refused.
         assert!(resolve_in_mod(&mod_dir, &assets, "../../outside").is_none());

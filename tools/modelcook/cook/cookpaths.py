@@ -357,6 +357,12 @@ def kiln_version():
     return v or None
 
 
+def tool_id():
+    """The cook tools' fingerprint (KILN_COOK_TOOL_ID, crates/kiln-manage/src/cooktools.rs), or None."""
+    v = os.environ.get("KILN_COOK_TOOL_ID", "").strip()
+    return v or None
+
+
 def receipt(game, recipe_path, tool, written):
     """Records what one cook wrote into the mod's assets/cooked, in the game's kiln/state/cook-receipts (one file per mod folder, recipe
     and tool, replaced by that recipe's next cook): each file by its path below the mod's assets folder (as assets.json names it) and
@@ -389,4 +395,6 @@ def receipt(game, recipe_path, tool, written):
            "files": dict(sorted(files.items()))}
     if v := kiln_version():
         doc["kiln"] = v
+    if tid := tool_id():
+        doc["tool_id"] = tid
     return write(folder / f"{key}.json", (json.dumps(doc, indent=1) + "\n").encode())
