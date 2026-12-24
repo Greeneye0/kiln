@@ -638,7 +638,8 @@ class Mistakes(Base):
     """Named errors, not bad bytes. A wrong block registers nothing; the rest of the file loads."""
 
     def expect(self, block, *needles):
-        c = cook(Mod(self.tmp / "m", "m", {"bad": block, "fine": {"light": {}}}), tmp=self.tmp / "m", ok=(1,))
+        tmp = Path(tempfile.mkdtemp(dir=self.tmp))  # a test may expect more than one mistake
+        c = cook(Mod(tmp, "m", {"bad": block, "fine": {"light": {}}}), tmp=tmp, ok=(1,))
         text = "\n".join(c.report["errors"])
         for n in needles:
             self.assertIn(n, text)
