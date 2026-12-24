@@ -375,6 +375,25 @@ public sealed class EmfWindowsTests : IDisposable
     }
 
     [Fact]
+    public void Right_on_a_row_goes_to_a_control_of_the_card_that_can_be_pressed()
+    {
+        Assert.True(EmfWindowView.TakesFocus(Row(EmfWindowRow.Button, "k")));
+        Assert.True(EmfWindowView.TakesFocus(Row(EmfWindowRow.Row, "k")));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Button, "k", "", EmfWindowRow.DisabledFlag)));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Text_, "k", "", EmfWindowRow.InputFlag)));
+        Assert.False(EmfWindowView.TakesFocus(Row(EmfWindowRow.Image, "k")));
+
+        EmfWindowModel Window(EmfWindowRow[] detail, EmfWindowRow[] actions) =>
+            new(1, "bm.stable", "Beasts", "", [], detail, actions, 0);
+        var text = Row(EmfWindowRow.Text_, "", "Loyalty 3");
+        var button = Row(EmfWindowRow.Button, "k");
+        Assert.True(EmfWindowView.HasCardStop(Window([text, button], [])));
+        Assert.True(EmfWindowView.HasCardStop(Window([text], [button])));
+        Assert.False(EmfWindowView.HasCardStop(Window([text], [])));
+        Assert.False(EmfWindowView.HasCardStop(Window([], [button])));
+    }
+
+    [Fact]
     public void Only_a_widget_of_the_card_counts_as_its_focus_and_a_box_knows_the_mods_text()
     {
         Assert.True(EmfWindowView.IsStop(Row(EmfWindowRow.Button, "k")));

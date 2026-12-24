@@ -527,6 +527,8 @@ internal sealed class EmfWindowView
     private readonly Dictionary<string, Box> _boxes = [];
     private readonly Dictionary<string, int> _seenBoxKeys = [];
     private readonly Dictionary<string, int> _seenRowKeys = [];
+    private bool _toCard;  // Right on a list row this frame: the card's first control in view takes the focus
+    private int _tiltWas;  // the left stick's direction last frame (KeysModel.StickTilt)
     private readonly EmfWindowBoard _board = new();
     private bool _pressedA;  // the controller's A went down this frame
     private readonly List<EmfWindowRow> _listRows = [], _footButtons = [];
@@ -800,6 +802,41 @@ internal sealed class EmfWindowView
     internal static bool IsStop(EmfWindowRow row) =>
         row.Type is EmfWindowRow.Button or EmfWindowRow.Row or EmfWindowRow.Slot || (row.Type == EmfWindowRow.Text_ && row.Input);
 
+    /// <summary>Whether Right on a list row can put the focus on <paramref name="row"/> of the card. Not on a text box: the
+    /// focus set from code starts typing in one.</summary>
+    internal static bool TakesFocus(EmfWindowRow row) => row.Clickable && IsStop(row);
+
+    /// <summary>Whether the card has a control that Right on a list row can go to; else Right stays Dear ImGui's.</summary>
+    internal static bool HasCardStop(EmfWindowModel window)
+    {
+        if (window.Detail.Count == 0) return false;  // one pane: its actions are in the list's foot
+        foreach (var r in window.Detail) if (TakesFocus(r)) return true;
+        foreach (var r in window.Actions) if (TakesFocus(r)) return true;
+        return false;
+    }
+
+    // Dear ImGui moves right only to a control level with the row, and a card often has none there. Right on a list row goes to
+    // the card's first control in view instead. The keys are claimed, so ImGui does not move on them too.
+    private void RightToCard(UiDraw ui, EmfWindowModel window)
+    {
+        _toCard = false;  // one the card did not take is not kept
+        var tilt = 0;
+        if (UiWidgets.Input.Device == UiInputDevice.Gamepad)
+            for (var i = 0; i < PadInput.Controllers && tilt == 0; i++)
+                if (PadInput.Read(i) is { Connected: true } st) tilt = KeysModel.StickTilt(st.LeftStick);
+        var pushed = tilt > 0 && _tiltWas <= 0;
+        _tiltWas = tilt;
+        if (!_list.Focused || !HasCardStop(window)) return;
+        _toCard = ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | ui.KeyPressed(UiKey.Right, claim: true) | pushed;
+    }
+
+    private void FocusFromList(UiDraw ui, EmfWindowRow row)
+    {
+        if (!_toCard || !TakesFocus(row)) return;
+        _toCard = false;
+        ui.FocusKeyboardHere();
+    }
+
     /// <summary>Whether the right stick scrolls the card: not while the focus is on the card (Dear ImGui does it then), nor
     /// while it is in a list that scrolls itself.</summary>
     internal static bool StickMoves(bool cardFocus, bool listFocus, bool listFits) => !cardFocus && (!listFocus || listFits);
@@ -870,6 +907,7 @@ internal sealed class EmfWindowView
                     _focusKey = movedKey.Length > 0 ? movedKey : null;
                 }
                 _list.End();
+                RightToCard(ui, window);
             }
         }
         ui.EndChild();
@@ -948,6 +986,7 @@ internal sealed class EmfWindowView
                 var hasWidget = false;
                 var nth = r.Input ? 0 : Occurrence(r.Key);
                 var id = r.Key.Length > 0 && !r.Input ? RowId(r.Key, nth) : "##kemf.d" + i;
+                if (top + 1 >= ctop) FocusFromList(ui, r);  // not one that is scrolled away above
                 switch (r.Type)
                 {
                     case EmfWindowRow.Text_ when r.Input:
@@ -1120,6 +1159,7 @@ internal sealed class EmfWindowView
             int line = i / 4, inLine = Math.Min(4, n - line * 4), col = i % 4;
             var w = (x1 - x0 - gap * (inLine - 1)) / inLine;
             float bx = x0 + col * (w + gap), by = bottom - (lines - line) * (bh + gap) + gap;
+            FocusFromList(ui, b);
             ui.PlaceNextWidget(bx, by, bx + w, by + bh);
             if (ui.ActionButton(ButtonId(b.Text, b.Key, Occurrence(b.Key), "##kemf.pin" + i), i == 0 ? UiButtonKind.Primary : UiButtonKind.Secondary,
                     new UiWidgetOptions { Disabled = b.Disabled, Selected = b.Selected }))
