@@ -437,6 +437,78 @@ void test_transient_gate_idle_and_unbound_throttle() {
           "gate: bound maintenance_needed wakes pre and before_save");
 }
 
+void test_restored_world_mismatch_and_matching_journal() {
+    // Reproduces why kiln.build/transient/<world>.bin/.log must travel with a world's backup.
+    // Case A (lasting block disappears): at T0 cell 0 holds player stone (10); later it is dug to air (0) and a mod
+    // writes transient stone (before=0, after=10). Restoring the T0 world while keeping the T1 journal puts air back
+    // over the player's T0 stone; restoring T0's empty journal (setting T1's aside) leaves the player's stone intact.
+    {
+        MemStore t1;
+        Journal j(t1, logger());
+        j.bind(W);
+        Write temp_stone(0, 0, 0, 1, 10);
+        temp_stone.old[0] = 0;  // dug to air before the transient write
+        temp_stone.cur[0] = 10;
+        check(transient(j, temp_stone), "case A: T1 transient stone recorded on disk");
+        check(j.compact(), "case A: T1 journal compacted");
+
+        Journal mismatched(t1, logger());
+        mismatched.bind(W);
+        std::vector<Cell> t0_world(kCells, 1);
+        t0_world[0] = 10;  // T0's lasting player stone
+        Bits back{}, gone{};
+        decide(mismatched.entries().at({0, 0, 0}), t0_world.data(), &back, &gone);
+        check(t0_world[0] == 0 && back.get(0),
+              "case A (mismatch): T0 world with T1 journal overwrites player's lasting stone with air");
+
+        MemStore t0;  // T0 had no transient journal (T1 files set aside)
+        Journal matched(t0, logger());
+        matched.bind(W);
+        check(matched.pending_blocks() == 0,
+              "case A (matched): T0 world with T0 empty journal has nothing pending and keeps player's stone");
+    }
+
+    // Case B (temporary block stays for good): at T0 the world holds a mod's temporary wall (before=0, after=20)
+    // recorded in T0's journal. By T1 it was put back and retired after two saves, leaving T1's journal empty.
+    // Restoring T0 with T1's empty journal leaves the temporary wall forever; restoring T0's journal puts air back.
+    {
+        MemStore t0;
+        Journal j(t0, logger());
+        j.bind(W);
+        Write temp_wall(0, 0, 0, 1, 20);
+        temp_wall.old[0] = 0;
+        temp_wall.cur[0] = 20;
+        check(transient(j, temp_wall), "case B: T0 temporary wall recorded");
+        check(j.compact(), "case B: T0 journal compacted");
+
+        // Snapshot T0's files before T1 retires them.
+        MemStore t1 = t0;
+        Journal after_restart(t1, logger());
+        after_restart.bind(W);
+        std::vector<Cell> cur(kCells, 1);
+        cur[0] = 20;
+        Bits back{}, gone{};
+        decide(after_restart.entries().at({0, 0, 0}), cur.data(), &back, &gone);
+        after_restart.settle({0, 0, 0}, back, gone);
+        after_restart.retire_restored();
+        check(after_restart.compact(), "case B: T1 retired journal compacted");
+
+        Journal mismatched(t1, logger());
+        mismatched.bind(W);
+        check(mismatched.pending_blocks() == 0,
+              "case B (mismatch): T0 world with T1 empty journal never puts back T0's temporary wall");
+
+        Journal matched(t0, logger());
+        matched.bind(W);
+        std::vector<Cell> restored_world(kCells, 1);
+        restored_world[0] = 20;
+        Bits rback{}, rgone{};
+        decide(matched.entries().at({0, 0, 0}), restored_world.data(), &rback, &rgone);
+        check(restored_world[0] == 0 && rback.get(0),
+              "case B (matched): T0 world with restored T0 journal puts air back over T0's temporary wall");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -456,6 +528,7 @@ int main() {
     test_bad_snapshot_aside();
     test_a_world_without_identity_unbinds();
     test_transient_gate_idle_and_unbound_throttle();
+    test_restored_world_mismatch_and_matching_journal();
     std::printf("transient journal: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
