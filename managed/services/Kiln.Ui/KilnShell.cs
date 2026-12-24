@@ -425,6 +425,7 @@ internal static partial class KilnShell
     {
         Nav.ResetSession();
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static void CheckProfile()
@@ -434,6 +435,7 @@ internal static partial class KilnShell
         catch (Exception) { return; }
         if (!Nav.CheckProfile(dir)) return;
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static bool IsLocationValid(ShellLocation loc)
@@ -788,7 +790,11 @@ internal static partial class KilnShell
         while (Volatile.Read(ref _request) is { } w)
         {
             Volatile.Write(ref _applyingRequest, w);
-            if (Interlocked.CompareExchange(ref _request, null, w) != w) continue;
+            if (Interlocked.CompareExchange(ref _request, null, w) != w)
+            {
+                Volatile.Write(ref _applyingRequest, null);
+                continue;
+            }
             try
             {
                 if (Resolve(w) is { } section) Navigate(section, w.Target, now);

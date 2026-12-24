@@ -66,8 +66,11 @@ internal sealed class PageServer : IKilnPage
     /// <summary>The key of the offered window currently chosen on this page (any thread).</summary>
     internal string? Choice => _choice;
 
+    /// <summary>Clears in-memory Server page selection state on profile change or restart.</summary>
+    internal void ResetSession() => _choice = null;
+
     /// <summary>Tests: clear the chosen window key between test cases.</summary>
-    internal void ResetChoiceForTests() => _choice = null;
+    internal void ResetChoiceForTests() => ResetSession();
 
     // ---- the facts ----
 

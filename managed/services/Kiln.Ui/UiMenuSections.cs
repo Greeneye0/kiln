@@ -318,7 +318,7 @@ public static unsafe partial class Ui
         if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
             return false;
         if (modId.Contains('/') || windowId.Contains('/')) return false;
-        if (ServerSection.State?.Invoke() is not { Blocked: null } state) return false;
+        if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return false;
         var key = modId + "/" + windowId;
         var offered = false;
         foreach (var w in state.Windows)
@@ -343,7 +343,7 @@ public static unsafe partial class Ui
             if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
                 return null;
             if (KilnShell.ServerWindowChoice() is not { Length: > 0 } key) return null;
-            if (ServerSection.State?.Invoke() is not { Blocked: null } state) return null;
+            if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return null;
             var offered = false;
             foreach (var w in state.Windows)
                 if (string.Equals(w.Key, key, StringComparison.Ordinal)) { offered = true; break; }

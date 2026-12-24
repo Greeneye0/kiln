@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln#409: Ui.OpenServerWindow(modId, windowId) and Ui.SelectedServerWindow (UiMenuSections.cs, PageServer.cs).
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Kiln.FakeUi;
 using Xunit;
@@ -188,5 +189,103 @@ public sealed class OpenServerWindowTests : IDisposable
         Assert.False(UiApi.OpenServerWindow("alpha", "main"));
         Assert.False(FakeUiTable.MenuOpen);
         Assert.Null(UiApi.SelectedServerWindow);
+    }
+
+    [Fact]
+    public void Handles_null_windows_list_and_resets_choice_on_session_reset()
+    {
+        // A default ServerWindowsState has Blocked == null and Windows == null: must never throw NRE.
+        ServerSection.State = static () => default;
+        Assert.False(UiApi.OpenServerWindow("alpha", "main"));
+        Assert.False(FakeUiTable.MenuOpen);
+        Assert.Null(UiApi.SelectedServerWindow);
+
+        // Restoring normal state and applying a choice, then resetting session clears PageServer._choice.
+        _offered = [("alpha/main", "Alpha Main")];
+        ServerSection.State = () => new ServerWindowsState(
+            AllOn: true, HereKnown: true, HereOn: true, Blocked: _blocked, Windows: _offered, Picked: null);
+        Assert.True(UiApi.OpenServerWindow("alpha", "main"));
+        KilnShell.SetForTests(open: true, section: ShellSection.Server);
+        KilnShell.TakeRequestsForTests();
+        Assert.Equal(("alpha", "main"), UiApi.SelectedServerWindow);
+
+        KilnShell.ResetSession();
+        Assert.Null(UiApi.SelectedServerWindow);
+        Assert.Null(Assert.IsType<PageServer>(KilnShell.Provided(ShellSection.Server)).ChoiceForTests);
+    }
+
+    [Fact]
+    public void Respects_drawing_off_disabled_shell_disconnect_before_list_and_concurrent_handoff()
+    {
+        // Before the server's window list arrives (not connected yet).
+        _blocked = "server_windows.none_server";
+        _offered = [];
+        Assert.False(UiApi.OpenServerWindow("alpha", "main"));
+        Assert.False(FakeUiTable.MenuOpen);
+        Assert.Null(UiApi.SelectedServerWindow);
+
+        // Once connected and offered, overlay drawing off and disabled shell still block.
+        _blocked = null;
+        _offered = [("alpha/main", "Alpha Main"), ("beta/shop", "Beta Shop")];
+        FakeUiTable.StatusError = "the overlay's drawing is off: NVIDIA Streamline is installed";
+        Assert.False(UiApi.OpenServerWindow("alpha", "main"));
+        Assert.False(FakeUiTable.MenuOpen);
+        Assert.Null(UiApi.SelectedServerWindow);
+        FakeUiTable.StatusError = "";
+
+        KilnShell.TurnOff(new InvalidOperationException("test fault"));
+        Assert.False(UiApi.OpenServerWindow("alpha", "main"));
+        Assert.False(FakeUiTable.MenuOpen);
+        Assert.Null(UiApi.SelectedServerWindow);
+        KilnShell.ResetForTests();
+
+        // Cross-thread request and concurrent SelectedServerWindow read across TakeRequests never flickers null.
+        Assert.True(UiApi.OpenServerWindow("alpha", "main"));
+        KilnShell.SetForTests(open: true, section: ShellSection.Server);
+        KilnShell.TakeRequestsForTests();
+        using var stop = new ManualResetEventSlim(false);
+        var sawNull = 0;
+        var reader = new Thread(() =>
+        {
+            while (!stop.IsSet)
+            {
+                if (UiApi.SelectedServerWindow is null) Interlocked.Exchange(ref sawNull, 1);
+            }
+        });
+        var writer = new Thread(() =>
+        {
+            for (var i = 0; i < 400; i++)
+                Assert.True(UiApi.OpenServerWindow(i % 2 == 0 ? "beta" : "alpha", i % 2 == 0 ? "shop" : "main"));
+        });
+        reader.Start();
+        writer.Start();
+        for (var i = 0; i < 400; i++) KilnShell.TakeRequestsForTests();
+        writer.Join();
+        stop.Set();
+        reader.Join();
+        Assert.Equal(0, sawNull);
+
+        // Disconnect clears visibility of the selection and prevents reopening.
+        _blocked = "server_windows.none_server";
+        _offered = [];
+        FakeUiTable.MenuOpen = false;
+        Assert.Null(UiApi.SelectedServerWindow);
+        Assert.False(UiApi.OpenServerWindow("alpha", "main"));
+        Assert.False(FakeUiTable.MenuOpen);
+    }
+
+    [Fact]
+    public void Public_members_carry_client_only_and_any_thread_and_are_stable_api()
+    {
+        var uiType = typeof(UiSettingsActions).Assembly.GetType("Kiln.Ui")!;
+        var open = uiType.GetMethod("OpenServerWindow")!;
+        Assert.NotNull(open.GetCustomAttribute<ClientOnlyAttribute>());
+        Assert.NotNull(open.GetCustomAttribute<AnyThreadAttribute>());
+        Assert.Null(open.GetCustomAttribute<ExperimentalAttribute>());
+
+        var selected = uiType.GetProperty("SelectedServerWindow")!;
+        Assert.NotNull(selected.GetCustomAttribute<ClientOnlyAttribute>());
+        Assert.NotNull(selected.GetCustomAttribute<AnyThreadAttribute>());
+        Assert.Null(selected.GetCustomAttribute<ExperimentalAttribute>());
     }
 }
