@@ -3,7 +3,9 @@
 // Kiln, over channel kiln:carried-items v1 (not required), and the admission of what the player's Kiln offers at a join. The
 // world's record and its staging are CarriedStore.cs, the player's copy CarriedCompanion.cs, the rules CarriedItems.cs.
 //
-//   server -> client  CarriedHello   a visit began: the character, the visit's token, the format and size this world takes
+//   server -> client  CarriedHello   a visit began: the character, the visit's token, the format and size this world takes; again
+//                                    until the offer came (kiln.net drops a message that waited 2 s behind a busy join and
+//                                    has already said it was sent)
 //   client -> server  CarriedOffer   the player's copy as it is (or none, or why it is kept back)
 //   server -> client  CarriedResult  what this world did with it
 //   server -> client  CarriedUpdate  the character's newest published snapshot (both writes of its save done)
@@ -134,13 +136,22 @@ internal static class CarriedSync
     internal const int MaxText = 4096;  // a reason text from the other side, read as untrusted input
     private const ushort MsgHello = 1, MsgOffer = 2, MsgResult = 3, MsgUpdate = 4, MsgAck = 5;
 
-    /// <summary>Steps (one per 25 ticks, about a second) a visit waits for the player's offer, and for the world's join
-    /// pass of the character and its progress decision after it: the window of player storage's offer
-    /// (<see cref="StorageOfferWindow"/>, 15 seconds of ticks), timed by the same class.</summary>
-    internal const int OfferSteps = (int)(StorageOfferWindow.TimeoutSteps / TicksPerStep);
+    /// <summary>One step of the visits (<see cref="Step"/>) in ms of the world's own time: every limit here is a number of
+    /// steps, so of seconds. Not a number of ticks: a server runs more of them in a second than the 25 once counted here.
+    /// A world that stood still makes one step after it, not one for every second it missed.</summary>
+    internal const double StepMs = 1000;
 
-    /// <summary>The server ticks of one step (<see cref="Tick"/> steps every 25th).</summary>
-    internal const ulong TicksPerStep = 25;
+    /// <summary>Steps a visit waits for the player's offer, and for the world's join pass of the character and its progress
+    /// decision after it: the window of player storage's offer (<see cref="StorageOfferWindow"/>, 15 seconds), timed by
+    /// the same class.</summary>
+    internal const int OfferSteps = (int)(StorageOfferWindow.TimeoutSteps / WindowPerStep);
+
+    /// <summary>What <see cref="StorageOfferWindow"/> counts in one step: its 25 a second.</summary>
+    internal const ulong WindowPerStep = 25;
+
+    /// <summary>A hello without an offer goes again every so many steps while the window is open: longer than kiln.net lets a
+    /// message wait (2 s), so there is never more than one of a visit's in its queue.</summary>
+    internal const int HelloSteps = 3;
 
     /// <summary>An update not acknowledged goes again (same id) every <see cref="RetrySteps"/>, at most <see cref="MaxTries"/> times.</summary>
     internal const int RetrySteps = 5, MaxTries = 6;
@@ -150,7 +161,8 @@ internal static class CarriedSync
 
     private static NetChannel? _channel;
     private static bool _started;
-    private static ulong _ticks, _steps;
+    private static ulong _steps;
+    private static double _sinceStep;  // ms of the world's time since the last step
     private static readonly Dictionary<uint, Visit> Visits = new();
     private static readonly List<Visit> Leaving = new();
 
@@ -163,8 +175,8 @@ internal static class CarriedSync
     internal sealed class Visit(CarriedPresence p, ulong step)
     {
         /// <summary>The offer's window from the visit's start, and after the offer the window of the join pass and the
-        /// visit's progress decision (both <see cref="StorageOfferWindow"/>, on the steps' tick clock).</summary>
-        public readonly StorageOfferWindow Window = new(step * TicksPerStep);
+        /// visit's progress decision (both <see cref="StorageOfferWindow"/>, on the steps' clock).</summary>
+        public readonly StorageOfferWindow Window = new(step * WindowPerStep);
         public StorageOfferWindow? Settling;
 
         public readonly CharacterKey Key = p.Key;
@@ -177,7 +189,12 @@ internal static class CarriedSync
         public readonly ulong Started = step;
         public ICarriedLink? Link = p.Link;
         public bool Connected => Local || Link is { Ready: true, Speaks: true };
-        public bool HelloSent, Imports = true, ServerHeld;
+        /// <summary>A hello went out (it may still have been lost); when the next one is due without an offer; how many went.</summary>
+        public bool HelloSent;
+        public ulong NextHello;
+        public int Hellos;
+
+        public bool Imports = true, ServerHeld;
         public int MaxCharacters;
 
         /// <summary>The join's carried pairs, and the item refs the join built, by entity id (read once, at the start).</summary>
@@ -258,7 +275,8 @@ internal static class CarriedSync
     {
         Visits.Clear();
         Leaving.Clear();
-        _steps = _ticks = 0;
+        _steps = 0;
+        _sinceStep = 0;
         _clientCharacter = _clientVisit = Guid.Empty;
         _clientTakesUpdates = false;
         _clientServer = null;
@@ -278,7 +296,7 @@ internal static class CarriedSync
             foreach (var ack in ClientAcks())
                 if (_clientServer is not null && _clientServer == Network.Server) channel.SendToServer(ack);
         }
-        if (++_ticks % TicksPerStep != 0)
+        if (!StepDue(tick.WallDeltaMs))
         {
             // Finish a hosted read on the next tick without advancing the one-second visit clocks.
             foreach (var v in Visits.Values)
@@ -287,6 +305,15 @@ internal static class CarriedSync
             return;
         }
         if (Lifecycle.IsServerRunning && Players.Available && SavesRuntime.WorldDataReady) Step(Present());
+    }
+
+    /// <summary>Whether the world's time since the last step, with <paramref name="ms"/> more, makes one.</summary>
+    internal static bool StepDue(double ms)
+    {
+        _sinceStep += ms;
+        if (_sinceStep < StepMs) return false;
+        _sinceStep %= StepMs;
+        return true;
     }
 
     /// <summary>The visits now: CharacterSync's sessions, who is in game as which character, hosted-local or server-owned, as
@@ -431,15 +458,22 @@ internal static class CarriedSync
                                                   "and nothing is sent to it", participates: false);
                 return;
             }
-            if (!v.HelloSent)
+            if (!v.OfferCame && (!v.HelloSent || _steps >= v.NextHello) && _steps - v.Started < OfferSteps)
             {
+                // Sent says it was accepted, not that it arrived: asked again until the offer is here.
+                var asked = v.HelloSent;
                 v.HelloSent = true;  // loopback may answer in Send
-                if (!link.Send(new CarriedHello(v.Key.Id, v.Token, Format, link.MaxBytes, v.Imports))) v.HelloSent = false;
+                if (link.Send(new CarriedHello(v.Key.Id, v.Token, Format, link.MaxBytes, v.Imports)))
+                {
+                    v.Hellos++;
+                    v.NextHello = _steps + HelloSteps;
+                }
+                else v.HelloSent = asked;
             }
         }
         if (v.OfferCame)
         {
-            v.Settling ??= new StorageOfferWindow(v.OfferAt * TicksPerStep);
+            v.Settling ??= new StorageOfferWindow(v.OfferAt * WindowPerStep);
             var matched = SavesRuntime.Store.Instances.JoinMatched(v.Key, v.Entity, v.Stamp);
             // a mod may refuse the visit's progress import (CharacterImportingEvent): its carried values wait for that answer
             var progress = CharacterSync.ProgressGate(v.Entity, v.Key, out _);
@@ -457,16 +491,16 @@ internal static class CarriedSync
                 finally { instances.EndPass(); }
                 return;
             }
-            if (v.Settling.Poll(_steps * TicksPerStep, vanilla: false))
+            if (v.Settling.Poll(_steps * WindowPerStep, vanilla: false))
                 Decide(v, CarriedVerdict.Missing, (matched
                         ? "the player's progress offer did not come in time (a mod may refuse the visit's import)"
                         : "the world's own records of the character were not matched to its items in time") +
                     ": the player's copy is not taken and stays as it is", participates: false, timedOut: true);
             return;
         }
-        if (v.Window.Poll(_steps * TicksPerStep, vanilla: false))
-            Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds: nothing is taken, nothing is sent this visit",
-                participates: false, timedOut: true);
+        if (v.Window.Poll(_steps * WindowPerStep, vanilla: false))
+            Decide(v, CarriedVerdict.Missing, $"no answer from the player's Kiln within {OfferSteps} seconds{(v.Hellos > 1 ? $" (asked {v.Hellos} times)" : "")}: " +
+                                              "nothing is taken, nothing is sent this visit", participates: false, timedOut: true);
     }
 
     /// <summary>kiln.items joins a certain new character from its first world save, with an empty and complete carried join:
@@ -1031,13 +1065,18 @@ internal static class CarriedSync
     // ---------------------------------------------------------------------------------------------- client side ----
 
     // A new hello retires the previous route immediately. Never retain a NetContext across ticks.
+    // The same visit's hello again: the world has no offer yet, the answer to the last one may be lost. It is answered
+    // again; a file still being read is answered with once, and updates an answer has allowed stay allowed (they may
+    // be on their way: this hello can have been sent before the offer arrived).
     internal static void ClientHello(CarriedHello m, NetPeer? server)
     {
+        var again = m.Character == _clientCharacter && m.Visit == _clientVisit && server == _clientServer;
+        if (again && _reply is not null) return;
         DropOffer();
         _clientServer = server;
         _clientCharacter = m.Character;
         _clientVisit = m.Visit;
-        _clientTakesUpdates = false;
+        if (!again) _clientTakesUpdates = false;
         _reply = (m, m.Format == Format && m.Imports ? CarriedCompanion.LoadLater(m.Character) : null);
     }
 

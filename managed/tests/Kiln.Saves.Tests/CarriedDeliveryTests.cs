@@ -175,6 +175,7 @@ public sealed class CarriedDeliveryTests : IDisposable
     private sealed class TestLink(EntityId player) : ICarriedLink
     {
         public bool IsReady = true, HasChannel = true, DropAcks, DropUpdates, HoldOffers, HoldWrites;
+        public int LostHellos;  // so many of the next hellos: accepted for sending, dropped on the way (kiln.net's queue)
         public int Limit = 256 * 1024;  // kiln.net's default maxMessageBytes, on both ends
         public readonly List<object> Sent = [];
         public readonly List<CarriedOffer> Offers = [];
@@ -189,6 +190,11 @@ public sealed class CarriedDeliveryTests : IDisposable
         public bool Send(CarriedHello m)
         {
             Sent.Add(m);
+            if (LostHellos > 0)
+            {
+                LostHellos--;
+                return true;
+            }
             var offer = Wire(AnswerHello(Wire(m, (x, w) => x.Encode(w), CarriedHello.Decode), Limit), (x, w) => x.Encode(w), CarriedOffer.Decode);
             Offers.Add(offer);
             if (!HoldOffers) CarriedSync.Offered(player, offer);
@@ -1301,8 +1307,8 @@ public sealed class CarriedDeliveryTests : IDisposable
             Sessions.Clear();
         }
 
-        // timing: the window is StorageOfferWindow's (15 s of ticks); before 1.0's follow-up the visit waited one step more
-        Assert.Equal(StorageOfferWindow.TimeoutSteps, (ulong)CarriedSync.OfferSteps * CarriedSync.TicksPerStep);
+        // timing: the window is StorageOfferWindow's (15 s); before 1.0's follow-up the visit waited one step more
+        Assert.Equal(StorageOfferWindow.TimeoutSteps, (ulong)CarriedSync.OfferSteps * CarriedSync.WindowPerStep);
         var silent = new TestLink(a) { HoldOffers = true };
         Step((a, silent));  // the visit begins (step 0 of its window)
         var v = CarriedSync.VisitOf(a)!;
@@ -1313,6 +1319,108 @@ public sealed class CarriedDeliveryTests : IDisposable
         Step((a, silent));  // 15 steps: decided, the same step player storage's window ends (the old rule took a 16th)
         Assert.True(storage.Poll(StorageOfferWindow.TimeoutSteps, vanilla: false));
         Assert.Equal((true, true), (v.Decided, v.TimedOut));
+        Assert.Equal(5, silent.Of<CarriedHello>().Count());  // at 0, 3, 6, 9 and 12: none in the step the window ends
+        Assert.Contains("asked 5 times", v.Reason);
+    }
+
+    // ---- a hello or its answer lost on the way (kiln#436): kiln.net says "sent" and drops it 2 s later behind a busy join ----
+
+    [Fact]
+    public void ALostHelloGoesAgainUntilTheOfferIsHere()
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { LostHellos = 2 };
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        for (var i = 1; i < CarriedSync.HelloSteps; i++) Step((b, link));
+        Assert.Single(link.Of<CarriedHello>());  // the first may still be waiting in kiln.net's queue
+        Step((b, link));
+        Assert.Equal(2, link.Of<CarriedHello>().Count());
+        Assert.False(v.Decided);
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((b, link));  // the third arrives and is answered
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+        Assert.Equal(s1.Id, v.CopyId);
+        Assert.Equal(v.Token, Assert.Single(link.Of<CarriedHello>().Select(h => h.Visit).Distinct()));  // one visit, asked again
+        for (var i = 0; i < CarriedSync.OfferSteps; i++) Step((b, link));
+        Assert.Equal(3, link.Of<CarriedHello>().Count());  // answered: not asked again
+
+        // the visit counts in full: its next save is the player's copy
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 1);
+        Assert.Equal((2ul, "world-b"), (Copy()!.Revision, Copy()!.World));
+    }
+
+    [Fact]
+    public void ALostOfferIsGivenAgainAndASecondOneChangesNothing()
+    {
+        var (_, s1) = FirstVisit();
+        var b = Join(Enter(_rootB, "world-b", load: null));
+        var link = new TestLink(b) { HoldOffers = true };  // the player's answer doesn't arrive
+        Step((b, link));
+        var v = CarriedSync.VisitOf(b)!;
+        for (var i = 0; i < CarriedSync.HelloSteps; i++) Step((b, link));
+        Assert.Equal(2, link.Offers.Count);
+        Assert.All(link.Offers, o => Assert.Equal(CarriedCodec.Encode(s1), o.Snapshot));
+        link.Deliver();
+        CarriedSync.Offered(b, link.Offers[0] with { Snapshot = null });  // the first one after all, behind it: one offer counts
+        Step((b, link));
+        Assert.Equal((CarriedVerdict.Accept, true), (v.Verdict, v.Participates));
+        Assert.Equal(7, Travels(_h.World.At(b, 3)));
+
+        // a hello sent before the offer arrived reaches the player last: the visit's updates still land
+        CarriedSync.ClientHello(link.Of<CarriedHello>().Last(), null);
+        SetTravels(_h.World.At(b, 3), 8);
+        Save(b, 1);
+        Assert.Equal((2ul, "world-b"), (Copy()!.Revision, Copy()!.World));
+        Assert.Equal(Copy()!.Id, v.AckedId);
+    }
+
+    [Fact]
+    public void TheSameHelloAgainIsOneReadAndOneAnswerWhileTheFirstIsWaiting()
+    {
+        FirstVisit();
+        var hello = new CarriedHello(Hero.Id, Guid.NewGuid(), CarriedSync.Format, 0, true);
+        var reads = 0;
+        CarriedCompanion.ResetForTests();
+        WorldStore.IoHook = op => { if (op == "read") Interlocked.Increment(ref reads); };
+        try
+        {
+            CarriedSync.ClientHello(hello, null);
+            Written();
+            var once = reads;
+            Assert.NotEqual(0, once);
+            CarriedSync.ClientHello(hello, null);
+            Written();
+            Assert.Equal(once, reads);
+        }
+        finally
+        {
+            WorldStore.IoHook = _hook;
+        }
+        var answers = 0;
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        Assert.Equal(1, answers);
+        CarriedSync.ClientHello(hello, null);  // asked again: the answer was lost
+        Written();
+        CarriedSync.SendOffer(0, _ => ++answers > 0);
+        Assert.Equal(2, answers);
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(24.5)]
+    public void AStepIsASecondAtEveryTickRateAndAWorldThatStoodStillMakesOne(double ticksPerSecond)
+    {
+        CarriedSync.ResetForTests();
+        var steps = 0;
+        for (var i = 0; i < (int)(15 * ticksPerSecond) + 1; i++)
+            if (CarriedSync.StepDue(1000 / ticksPerSecond)) steps++;
+        Assert.Equal(15, steps);  // the window's 15 seconds; at 60 a second they were over after 6
+        Assert.True(CarriedSync.StepDue(20_000));  // a long freeze
+        Assert.False(CarriedSync.StepDue(1000 / ticksPerSecond));
     }
 
     // ---- the player's side: writes off the tick, acknowledged only when that exact write landed for its visit ----
