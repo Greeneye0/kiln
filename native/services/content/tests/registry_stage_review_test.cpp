@@ -1238,6 +1238,7 @@ class Recording : public model::Source {
     bool list(const std::string& type, std::vector<KilnAssetKey>* out, std::string* why) override { return in_->list(type, out, why); }
     bool count(const model::Place& p, size_t* n, std::string* why) override { return in_->count(p, n, why); }
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_->member(p, path, out, why); }
+    EnumLookup enum_names(const model::Place& p, const std::string& path, std::vector<std::string>* out) override { return in_->enum_names(p, path, out); }
     std::string digest() override { return in_->digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_->keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_->touch(key, type, why); }

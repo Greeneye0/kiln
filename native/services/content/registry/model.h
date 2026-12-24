@@ -75,6 +75,10 @@ class Source {
         *n = j.size();
         return true;
     }
+    // For raw edits of enum members: the enum's reflected value names when this source has reflection.
+    // Unknown: this source has no reflection metadata (decoded tree); NotEnum: reflected and not an enum; Enum: *out populated.
+    enum class EnumLookup : uint8_t { Unknown, NotEnum, Enum };
+    virtual EnumLookup enum_names(const Place&, const std::string&, std::vector<std::string>*) { return EnumLookup::Unknown; }
     // The base view's digest of what was read (empty: none).
     virtual std::string digest() = 0;
     // Every resource read so far (with its type), and a read of one without decoding it (the cache's check: the digest

@@ -82,5 +82,8 @@ bool identity(const std::string& name);
 // client-only step 3 (the offline client proof): where the one member at path below at lies in its resource's bytes, as an
 // offset from the resource's start and its type's size. false + *why: no such single member, or outside the bytes.
 bool span(const Node& at, const std::string& path, size_t* offset, size_t* size, std::string* why);
+// For raw edits of enum members: every value name the game's reflection knows for the enum leaf at path below at.
+// false: path does not resolve to one reflected enum leaf (not an enum, or no enum values table).
+bool enum_names(const Node& at, const std::string& path, std::vector<std::string>* out);
 
 }  // namespace kc::rbytes

@@ -237,6 +237,162 @@ std::shared_ptr<const map::Row> raw_row(const FieldRef& ref, const FieldSpec& sp
     for (const std::string& name : spec.enum_values) row->values[name] = name;
     return row;
 }
+// Resource-relative normalized member paths a boot field touches inside its BootResource (e.g. "presets[3].settings.playerhealthfactor"
+// for difficultyPresets[game:hard].playerHealthFactor, matching a raw edit under difficulty). When every registry row on a list field
+// targets a single index (e.g. mapZoom levels[0].scale), narrows to those indices so unrelated indices do not false-conflict.
+std::vector<std::string> boot_resource_paths(const BootField& bf, const FieldOutcome& fo) {
+    std::vector<std::string> out;
+    if (!bf.reg || !bf.row || bf.row->paths.empty()) return out;
+    auto norm = [](const std::string& p) {
+        std::string k, err;
+        return raw_key(p, &k, &err) ? k : lc(p);
+    };
+    auto add = [&](std::string p) {
+        if (!p.empty() && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
+    };
+    std::string prefix;
+    if (bf.reg->entries.kind == map::EntryKind::Array && bf.element >= 0 && !bf.reg->entries.array.empty())
+        prefix = bf.reg->entries.array + "[" + std::to_string(bf.element) + "].";
+    bool any_reg = false, all_indexed = true;
+    for (const ChainRow& c : fo.chain) {
+        if (c.kind != WriterKind::Registry) continue;
+        any_reg = true;
+        if (!c.element.on || c.element.all) {
+            all_indexed = false;
+            break;
+        }
+    }
+    if (any_reg && all_indexed) {
+        const std::string base = prefix + bf.row->paths[0];
+        for (const ChainRow& c : fo.chain) {
+            if (c.kind != WriterKind::Registry) continue;
+            const std::string elem = base + "[" + std::to_string(c.element.index) + "]";
+            if (!c.element.leaf.empty()) {
+                const auto leaf = bf.reg->rows.find(c.element.list + "[]." + c.element.leaf);
+                if (leaf != bf.reg->rows.end() && !leaf->second.paths.empty()) {
+                    for (const std::string& lp : leaf->second.paths) add(norm(elem + "." + lp));
+                    continue;
+                }
+            }
+            add(norm(elem));
+        }
+        return out;
+    }
+    for (const std::string& p : bf.row->paths) add(norm(prefix + p));
+    return out;
+}
+
+bool paths_overlap(const std::string& a, const std::string& b) {
+    if (a == b) return true;
+    const std::string& lo = a.size() < b.size() ? a : b;
+    const std::string& hi = a.size() < b.size() ? b : a;
+    if (hi.compare(0, lo.size(), lo) != 0) return false;
+    const char next = hi[lo.size()];
+    return next == '.' || next == '[';
+}
+
+// Shared-resource conflicts across registries (e.g. a raw edit under difficulty vs a typed edit under difficultyPresets, or
+// across difficultyUi / intro / mapZoom on keen::FbUiBundle): boot_bridge writes plain (typed) fields first and raw fields
+// second onto the same resource copy, so overlapping edits from different mods in different registries must report a conflict
+// naming both mods.
+void cross_registry_boot_conflicts(const std::vector<BootResource>& boot, const std::set<FieldRef>& written, Result* res) {
+    struct Entry {
+        FieldRef field;
+        const FieldOutcome* fo = nullptr;
+        bool raw = false;
+        bool relative = false;
+        std::string winner;
+        std::string raw_display;
+        std::vector<std::string> paths;
+    };
+    for (const BootResource& rb : boot) {
+        std::vector<Entry> active;
+        for (const BootField& bf : rb.fields) {
+            if (bf.family || !bf.reg || !bf.row) continue;
+            const FieldRef outcome_ref = bf.target.registry.empty() ? bf.field : bf.target;
+            if (!written.count(outcome_ref)) continue;
+            const auto fo_it = res->fields.find(bf.field);
+            if (fo_it == res->fields.end() || !has_registry_row(fo_it->second)) continue;
+            const FieldOutcome& fo = fo_it->second;
+            Entry e;
+            e.field = bf.field;
+            e.fo = &fo;
+            e.raw = is_raw_field(bf.field.field);
+            e.winner = fo.winner;
+            for (const ChainRow& c : fo.chain) {
+                if (c.kind != WriterKind::Registry) continue;
+                e.relative = c.list == ListOp::None && !c.op.set && !c.op.base_game;
+                break;
+            }
+            if (e.winner.empty())
+                for (auto it = fo.chain.rbegin(); it != fo.chain.rend(); ++it)
+                    if (it->kind == WriterKind::Registry && !it->mod.empty()) {
+                        e.winner = it->mod;
+                        break;
+                    }
+            if (e.raw) e.raw_display = !fo.raw.empty() ? fo.raw : bf.field.field.substr(4);
+            e.paths = boot_resource_paths(bf, fo);
+            if (!e.winner.empty() && !e.paths.empty()) active.push_back(std::move(e));
+        }
+        for (size_t i = 0; i < active.size(); ++i) {
+            for (size_t j = i + 1; j < active.size(); ++j) {
+                const Entry& a = active[i];
+                const Entry& b = active[j];
+                if (a.field.registry == b.field.registry) continue;
+                if (!a.raw && !b.raw) continue;
+                if (a.winner == b.winner) continue;
+                bool overlap = false;
+                for (const std::string& pa : a.paths) {
+                    for (const std::string& pb : b.paths)
+                        if (paths_overlap(pa, pb)) {
+                            overlap = true;
+                            break;
+                        }
+                    if (overlap) break;
+                }
+                if (!overlap) continue;
+                Line l;
+                l.certainty = Certainty::Certain;
+                if (a.raw != b.raw) {
+                    const Entry& r = a.raw ? a : b;
+                    const Entry& p = a.raw ? b : a;
+                    l.kind = r.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                    l.field = p.field;
+                    l.winner = r.winner;
+                    l.loser = p.winner;
+                    const std::string p_place = p.field.text();
+                    const std::string r_entry = r.field.registry + "[" + r.field.id + "]";
+                    const std::string p_val = report_value_text(p.fo->result);
+                    const std::string r_val = report_value_text(r.fo->result);
+                    l.text = l.kind == LineKind::ComposedOn
+                                 ? p_place + ": " + r.winner + "'s change (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                       ") composed on " + p.winner + "'s " + p_val + " -> " + r_val +
+                                       " (same resource; raw edits run after typed edits)"
+                                 : p_place + ": " + r.winner + " sets " + r_val + " (raw path \"" + r.raw_display + "\" on " + r_entry +
+                                       ") over " + p.winner + "'s " + p_val + " (same resource; raw edits run after typed edits)";
+                } else {
+                    l.kind = b.relative ? LineKind::ComposedOn : LineKind::Overridden;
+                    l.field = b.field;
+                    l.winner = b.winner;
+                    l.loser = a.winner;
+                    const std::string a_entry = a.field.registry + "[" + a.field.id + "]";
+                    const std::string b_entry = b.field.registry + "[" + b.field.id + "]";
+                    const std::string a_val = report_value_text(a.fo->result);
+                    const std::string b_val = report_value_text(b.fo->result);
+                    l.text = l.kind == LineKind::ComposedOn
+                                 ? b_entry + ": " + b.winner + "'s change (raw path \"" + b.raw_display + "\") composed on " + a.winner +
+                                       "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry + ") -> " + b_val +
+                                       " (same resource; the later edit wins)"
+                                 : b_entry + ": " + b.winner + " sets " + b_val + " (raw path \"" + b.raw_display + "\") over " + a.winner +
+                                       "'s " + a_val + " (raw path \"" + a.raw_display + "\" on " + a_entry +
+                                       ") (same resource; the later edit wins)";
+                }
+                res->lines.push_back(std::move(l));
+            }
+        }
+    }
+}
+
 // A raw path the start-time writer could not write, naming the registry, the entry and the path as the mod wrote it.
 std::string raw_refusal(const FieldRef& ref, const ChainRow& c, const std::string& why) {
     const std::string path = c.raw.empty() ? ref.field.substr(4) : c.raw;
@@ -300,6 +456,7 @@ class Inventory final : public model::Source {
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_.member(p, path, out, why); }
     bool has_member(const model::Place& p, const std::string& path, std::string* why) override { return in_.has_member(p, path, why); }
     bool list_size(const model::Place& p, const std::string& path, size_t* n, std::string* why) override { return in_.list_size(p, path, n, why); }
+    EnumLookup enum_names(const model::Place& p, const std::string& path, std::vector<std::string>* out) override { return in_.enum_names(p, path, out); }
     std::string digest() override { return in_.digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_.keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_.touch(key, type, why); }
@@ -3805,6 +3962,8 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         // before report caps; preserve it across runtime reports (live changes cannot rebuild these boot values).
         std::set<FieldRef> written;
         for (const auto& o : outcomes) if (o.ok) written.insert(o.field);
+        cross_registry_boot_conflicts(d.boot, written, &res);
+        d.counts.conflicts = static_cast<uint32_t>(res.lines.size() + d.meta.hook_lines.size());
         json values = json::array(), order = json::array();
         std::map<std::string, json> contributions;
         // P3x: the same rows grouped by Kiln field ("difficulty.enemyDamageFactor.max": its entries' values), one digest each, so
