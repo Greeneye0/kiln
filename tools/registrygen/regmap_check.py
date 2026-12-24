@@ -1311,8 +1311,8 @@ def main(argv=None):
             if not a.exe or not a.side:
                 print("regmap_check: --record needs --exe and --side", file=sys.stderr)
                 return 2
-            prev = json.loads(Path(a.previous).read_text()) if a.previous else previous_record(root, a.side, a.game_build)
-            entries = json.loads(Path(a.entries).read_text()) if a.entries else None
+            prev = json.loads(Path(a.previous).read_text(encoding="utf-8")) if a.previous else previous_record(root, a.side, a.game_build)
+            entries = json.loads(Path(a.entries).read_text(encoding="utf-8")) if a.entries else None
             if entries is None:
                 print("regmap_check: no --entries: the previous record's aliases are carried as they are", file=sys.stderr)
             prev_table = load_id_table(Path(a.ids_in)) if a.ids_in else None
