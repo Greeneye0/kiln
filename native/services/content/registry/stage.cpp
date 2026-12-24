@@ -1353,9 +1353,11 @@ struct Runner::Impl {
         std::set<std::string> element_types;  // resource types some registry's entries are elements of
         for (const auto& [name, rmap] : rm.registries) {
             if (rmap.entries.kind == map::EntryKind::Array) element_types.insert(rmap.entries.resource_type);
-            for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
+            if (rmap.entries.kind != map::EntryKind::LoreNotes)
+                for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
         }
         for (const auto& [name, rmap] : rm.registries) {
+            if (rmap.entries.kind == map::EntryKind::LoreNotes) continue;  // no fields: nothing an edit could write
             // a singleton that is the head of such a resource (lootRules in the loot registry's resource): only from paths
             if (rmap.entries.kind == map::EntryKind::Single && element_types.count(rmap.entries.resource_type)) {
                 fields.partial.insert(name);
@@ -1677,6 +1679,9 @@ struct Runner::Impl {
             return reason;
         if (!supported)
             return *why = "no record text backend for " + name, KILN_CAP_REASON_SERVICE_OLDER;
+        // A lore note's texts answer its own loca tags through the text lookup: no game memory is written, so there is no
+        // record layout to have verified (the notes themselves are read by name through the game's reflection).
+        if (name == "lore") return reason;
         if (!rm.verified() || rm.exe_sha256 != env.exe_sha256 || rm.build.exe_sha256 != rm.exe_sha256 ||
             rm.build.side != env.side || rm.side != env.side || rm.common_digest.empty() ||
             map::record_rank(rm.build, rm.common_digest, true) < 2)
@@ -1747,6 +1752,12 @@ struct Runner::Impl {
         };
         for (const auto& reg : gen::kRegistries) {
             const std::string prefix = std::string("registry.") + reg.name;
+            if (!reg.count) {  // texts alone (lore): no field to prove on a build, so the registry is there on either side
+                const KilnResult rc = env.report_cap(prefix, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                                                     "no fields: its entries have a name and a description alone (" + prefix + ".game_texts)");
+                if (rc != KILN_OK) log(1, "registry: capability " + prefix + " could not be reported (rc " + std::to_string(rc) + ")");
+                continue;
+            }
             CapCoverage best = CapCoverage::WrongSide;
             size_t verified_fields = 0, here_fields = 0, not_read_fields = 0;
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
@@ -1797,16 +1808,19 @@ struct Runner::Impl {
                     "GameStart only; " + (available ? std::string("entry backend ready") : reason));
             }
         }
-        // 0.2.0-dev.33.3 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
+        // 0.2.0-dev.33.3 F / 33.30 lore: one game entry's own name and description ("gameTexts" by exact id)
         if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
             if (spec.texts.empty() || declared::is_declared_name(name)) continue;
             std::string why;
             const uint32_t reason = game_text_reason(name, &why);
             const bool available = reason == KILN_CAP_REASON_NONE;
+            const bool is_lore = name == "lore";
+            const std::string prefix = is_lore ? "GameStart or live; " : "GameStart only; ";
+            const std::string ok_detail = is_lore
+                ? std::string("a lore note's title and body answer the game's own text lookup for that note")
+                : std::string("one game entry's own texts: its record gets a text tag of its own on this client, the entries sharing the game's tag keep theirs");
             env.report_cap("registry." + name + ".game_texts", available ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
-                           "GameStart only; " + (available ? std::string("one game entry's own texts: its record gets a text tag of its own on this "
-                                                                         "client, the entries sharing the game's tag keep theirs")
-                                                           : why));
+                           prefix + (available ? ok_detail : why));
         }
     }
 };
@@ -3271,7 +3285,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             const auto guid = d.ids.find(key);
             uint8_t bytes[16]{};
             if (num == d.nums.end() || !num->second) why = "no stable numeric identity on this build";
-            else if (ref.registry != "buffs" &&
+            else if (ref.registry != "buffs" && ref.registry != "lore" &&  // a buff type and a journal page have no GUID
                      (guid == d.ids.end() || !guid_parse(guid->second, bytes) ||
                       std::all_of(std::begin(bytes), std::end(bytes), [](uint8_t b) { return !b; })))
                 why = "no stable object identity on this build";
@@ -3953,11 +3967,13 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live.rollback = d.rollback;
         live.left_out = d.left_out;
         live.generations = &d.generations;
+        live.sides = &d.sides;
         live.partial_base = d.data_only && !d.full_live;
         std::string text_why;
         live.can_receive_item_texts = d.env.side == "client" && d.game_text_reason("items", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_perk_texts = d.env.side == "client" && d.game_text_reason("perks", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_buff_texts = d.env.side == "client" && d.game_text_reason("buffs", &text_why) == KILN_CAP_REASON_NONE;
+        live.can_receive_lore_texts = d.env.side == "client" && d.game_text_reason("lore", &text_why) == KILN_CAP_REASON_NONE;
         // Reconstruct the accepted layers in compose order, including personal overlays that the
         // boot comparison omits. Each turn belongs to this process. An owner never crosses the wire.
         if (!start_result->game_texts.empty()) {

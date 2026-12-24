@@ -6,6 +6,7 @@
 #include "drop_walk.h"
 #include "fog_live.h"  // live fog: game:fog's render route (fog_live.cpp on the client)
 #include "registry/declared.h"
+#include "registry/game_texts.h"
 #include "registry/saves.h"
 
 #include <algorithm>
@@ -5216,6 +5217,43 @@ void compose_changes() {
     g.in->result = std::move(result);
 }
 
+// Lore note texts changed while the game runs (registry "lore", SetTexts): the committed changes' rows, in commit order, are the
+// text lookup's live layer (newcontent.cpp, over this start's texts and the server's). A later change's language replaces an
+// earlier one's. A change reverted, gone with its owner or left out of this world is not in the list, so the note shows the
+// start's text or the game's own again. Caller holds store_mutex().
+void sync_live_lore_texts() {
+    if (!nc_live_lore_texts_hook || !g.in) return;
+    std::vector<const LiveState::Change*> active;
+    for (const auto& [h, change] : g.changes)
+        if (change.order && !retired(change.owner) && !inactive_now(change)) active.push_back(&change);
+    std::sort(active.begin(), active.end(), [](const auto* a, const auto* b) { return a->order < b->order; });
+    std::vector<GameTextRow> rows;
+    for (const auto* change : active)
+        for (const auto& batch : change->batches)
+            for (const auto& edit : batch.edits) {
+                if (!edit.game_texts || edit.registry != "lore") continue;
+                std::string id = lower(edit.select.id);
+                if (id.find(':') == std::string::npos) id = "game:" + id;
+                const auto shown = g.in->result.game_texts.find({"lore", id});
+                // refused by the composition (no such note): nothing of it shows
+                if (shown == g.in->result.game_texts.end() ||
+                    std::find(shown->second.mods.begin(), shown->second.mods.end(), change->mod) == shown->second.mods.end())
+                    continue;
+                // a server-side mod's texts go to the joining players, as this start's do (stage.cpp's game_text_rows)
+                const bool send = g.in->server_mods.count(change->mod) != 0;
+                for (const auto& [slot, texts] : edit.texts)
+                    rows.push_back({"lore", id, 0, slot, texts, change->mod, {}, change->owner, send});
+            }
+    nc_live_lore_texts_hook(rows);
+}
+
+bool has_lore_texts(const std::vector<registry::Batch>& batches) {
+    for (const auto& batch : batches)
+        for (const auto& edit : batch.edits)
+            if (edit.game_texts && edit.registry == "lore") return true;
+    return false;
+}
+
 bool refuse_removals(const std::map<registry::EntryRef, std::string>& failures) {
     bool changed = false;
     for (const auto& [ref, why] : failures) changed |= g.removal_failures.emplace(ref, why).second;
@@ -5627,6 +5665,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
                     if (auto fo = g.in->result.fields.find(ref); fo != g.in->result.fields.end())
                         refuse(ref, registry_rows(fo->second), "the game memory write failed; this edit was not applied");
     }
+    sync_live_lore_texts();
     for (const auto& r : prior) keep_row(r);
     if (extra) for (const auto& r : *extra) keep_row(r);
     for (const auto& r : rejected) keep_row(r);
@@ -6831,8 +6870,9 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
             reason = "RestartRequired: this start runs on the rolled-back registry plan " + in.rollback.substr(0, 12) + ", which leaves mod " + c.mod +
                      " out (registry.json rollback.leftOut); its registry edits apply after kilnctl registry rollback --clear and a restart";
         } else if (edit.entry != registry::EntryOp::None || !edit.raw.empty()) reason = "live changes use mapped Kiln fields, not entry add/remove or raw game paths";
-        else if (!edit.texts.empty()) {
+        else if (!edit.texts.empty() && !(edit.game_texts && edit.registry == "lore")) {
             // 32.37 lane G: an added entry's name and description are its definition's, made once per start
+            // (a lore note's texts answer the game's text lookup, so those change while the game runs: sync_live_lore_texts)
             s.restart = true;
             reason = "RestartRequired: " + edit.registry + " names and descriptions are given at GameStart (the added entry's definition carries them); restart the game to change them";
         }
@@ -7821,6 +7861,12 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     // live fog: the renderer's snapshot (and its link) is made on the world thread by apply_changes; a turn whose
     // composition holds a fog row of a live point, or that replaces one, lands the classic way
     if (p->classic.empty() && (fog_live_rows(p->result) || fog_live_rows(g.in->result))) p->classic = "game:fog's live fog is handed over by the classic way";
+    const bool lore_turn = std::any_of(p->calls.begin(), p->calls.end(), [](const PlanCall& c) { return has_lore_texts(c.batches); }) ||
+                           std::any_of(p->replaced.begin(), p->replaced.end(), [](const auto& r) {
+                               const auto it = g.changes.find(r.second);
+                               return it != g.changes.end() && has_lore_texts(it->second.batches);
+                           });
+    if (p->classic.empty() && lore_turn) p->classic = "lore note texts are handed over by the classic way";
     if (g.bind_epoch != p->bind_epoch || table_loaded || !p->classic.empty()) {
         // stale only in its bindings: prepared again unless asked; a turn the preparation does not cover lands the classic way
         if (p->classic.empty() && !(flags & kRegistryInstallAnyway)) return free_later(std::move(p)), *stale = 2, KILN_ERR_UNAVAILABLE;
@@ -7945,7 +7991,7 @@ KilnResult registry_live_revert(KilnOwner owner, uint64_t handle, RegistryLiveRe
             reply.skipped = foreign_slots(slots);
             if (!reverted.error.empty()) { reply.outcome = RegistryLiveOutcome::Unverified; reply.reason = reverted.error; }
             else if (reply.skipped) { reply.outcome = RegistryLiveOutcome::Skipped; reply.reason = "another writer's bytes were left unchanged during revert"; }
-        } else if (active) { compose_changes(); queue_change_report(); }
+        } else if (active) { compose_changes(); sync_live_lore_texts(); queue_change_report(); }
     }
     if (out) *out = reply;
     return KILN_OK;
@@ -8028,6 +8074,7 @@ void registry_live_world_stop() {
     g.tables_changed = false; g.tables_changed_at = 0; g.tables_changed_count = 0; g.report_owed = false; g.change_report_immediate = false; g.report_owed_at = 0;
     if (g.in) {
         compose_changes();
+        sync_live_lore_texts();
         fog_disarm();  // Cancel Gate work and restore the primary renderer on its next update.
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump
     }

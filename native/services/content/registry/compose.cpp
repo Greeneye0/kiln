@@ -567,7 +567,47 @@ bool select(const View& v, const Schema& schema, const State& s, const std::stri
             if (e && !e->removed_in.empty()) return *why = id + " was removed by game build " + e->removed_in + "; this edit was not applied", false;
             if (e && e->retired) return *why = id + " is retired (ids are never reused); this edit was not applied", false;
             if (e && e->removed && !e->retired) return *dropped_by = e->removed_by, true;
-            return *why = "no entry " + id + " in " + reg, false;
+            if (reg != "lore") return *why = "no entry " + id + " in " + reg, false;
+            // A lore note's id is eight hexadecimal digits or an object's name: an unknown one is refused naming ids like it.
+            auto edit_dist = [](const std::string& a, const std::string& b, size_t cap) -> size_t {
+                if (a.size() > b.size() + cap || b.size() > a.size() + cap) return cap + 1;
+                std::vector<size_t> prev(b.size() + 1), cur(b.size() + 1);
+                for (size_t j = 0; j <= b.size(); ++j) prev[j] = j;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    cur[0] = i + 1;
+                    size_t row_min = cur[0];
+                    for (size_t j = 0; j < b.size(); ++j) {
+                        const size_t cost = a[i] == b[j] ? 0 : 1;
+                        cur[j + 1] = std::min({prev[j + 1] + 1, cur[j] + 1, prev[j] + cost});
+                        if (cur[j + 1] < row_min) row_min = cur[j + 1];
+                    }
+                    if (row_min > cap) return cap + 1;
+                    prev.swap(cur);
+                }
+                return prev[b.size()];
+            };
+            const std::string needle = id.find(':') == std::string::npos ? id : id.substr(id.find(':') + 1);
+            const size_t max_dist = std::max<size_t>(4, id.size() / 3);
+            std::vector<std::pair<size_t, std::string>> near;
+            size_t scanned = 0;
+            const State* root = s.root();
+            for (auto it = root->at.lower_bound(EntryKey{reg, ""});
+                 it != root->at.end() && it->first.registry == reg && scanned < 8192; ++it, ++scanned) {
+                const std::string& cand = it->first.id;
+                if (!v.exists(reg, cand)) continue;
+                const std::string cname = cand.find(':') == std::string::npos ? cand : cand.substr(cand.find(':') + 1);
+                size_t score = edit_dist(id, cand, max_dist);
+                if (!needle.empty() && cname.find(needle) != std::string::npos) score = std::min<size_t>(score, 1);
+                if (score <= max_dist) near.emplace_back(score, cand);
+            }
+            std::sort(near.begin(), near.end());
+            if (near.size() > 5) near.resize(5);
+            std::string msg = "no entry " + id + " in " + reg;
+            if (!near.empty()) {
+                msg += "; similar: ";
+                for (size_t i = 0; i < near.size(); ++i) msg += (i ? ", " : "") + near[i].second;
+            }
+            return *why = std::move(msg), false;
         }
         if (keep(id)) ids->push_back(id);
         return true;
@@ -2093,7 +2133,11 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         note_row(fo);
     }
     if (previous) {
-        out.game_texts = previous->game_texts;  // a later pass is not a new GameStart
+        out.game_texts = previous->game_texts;  // preserved across passes; live lore gameTexts compose on top
+        for (const auto& [ref, gt] : previous->game_texts) {
+            if (EntryState* entry = s.entry(ref.registry, ref.id)) entry->game_texts = gt;
+            c.game_text_refs.insert(ref);
+        }
         s.fields = previous->fields; // summaries travel with the chains: exclusive/yield stay exact
         for (const auto& [ref, definition] : previous->definitions) {
             if (!s.entry(ref.registry, ref.id) && !prepared) {
