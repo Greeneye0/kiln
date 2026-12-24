@@ -241,6 +241,15 @@ void diff_on_ready() {
                       : "not attributed (this core has no kiln.hooks note_owned)");
 }
 
+uint32_t reflected_type_size(uint32_t qualified_hash) {
+    if (!g_types || !g_types->type_by_hash || !g_types->type_info || !qualified_hash) return 0;
+    const KilnType* t = g_types->type_by_hash(qualified_hash);
+    if (!t) return 0;
+    KilnTypeInfo info{};
+    info.size = sizeof info;
+    return g_types->type_info(t, &info) == KILN_OK ? info.type_size : 0;
+}
+
 namespace {
 
 void* api_get_component(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size_out) {

@@ -136,7 +136,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:448",
+        "native/plugins/emf/src/plugin.cpp:450",
         "native/plugins/emf/src/settings.cpp:843",
         "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
       ],
@@ -156,7 +156,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:460",
+        "native/plugins/emf/src/plugin.cpp:462",
         "native/plugins/emf/src/canvas_host.cpp:354"
       ],
       "confidence": "checked",
@@ -175,7 +175,7 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:451",
+        "native/plugins/emf/src/plugin.cpp:453",
         "native/plugins/emf/src/api_game.cpp:1581"
       ],
       "confidence": "checked",

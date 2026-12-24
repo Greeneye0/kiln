@@ -40,6 +40,7 @@ pub mod effect_data;
 pub mod effect_textures;
 mod libraries;
 pub(crate) mod loader_read;
+pub(crate) mod lua_host;
 pub mod missing_content;
 pub mod quick;
 pub mod server;
@@ -120,6 +121,8 @@ pub enum Check {
     CompatLayers,
     /// The Embervale Toolkit next to the game: named, never touched.
     EmbervaleToolkit,
+    /// A separate EMF Lua host (`lua` mod) alongside Kiln's bundled Lua host (`kiln/plugins/emf-lua/`).
+    EmfLuaHost,
 }
 
 /// Who carries a fix out.
@@ -446,6 +449,7 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
     findings.extend(effect_textures::check(game));
     findings.extend(effect_data::check(game));
     findings.extend(toolkit::check(game));
+    findings.extend(lua_host::check(input, profile_file.as_ref()));
     let history = read_history(game);
     let history_problem = history.as_ref().err().map(|_| "Kiln Doctor could not read its repair history. It will leave your files alone.".to_string());
     skipped.extend(history_problem.clone());
@@ -2851,6 +2855,7 @@ pub fn report_finding(scan: &Scan) -> Option<crate::report::Finding> {
                 Check::EffectTextures | Check::EffectData => "bring invisible effects back",
                 Check::CompatLayers => "clear Windows compatibility settings",
                 Check::EmbervaleToolkit => "name the Embervale Toolkit",
+                Check::EmfLuaHost => "review separate EMF Lua host",
             };
             format!("{label} ({})", f.id)
         })
