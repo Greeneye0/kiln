@@ -1299,7 +1299,8 @@ std::string edit_field(const Edit& e) { return e.raw.empty() ? e.field : raw_fie
 // game entry's texts are the game's loca tags, shared with whatever else names them, and an entry an older front-end defined (a
 // block, NewContent.Register, kiln.gamedata define) has the texts its definition gives. All or nothing over the selection (an entry
 // point's per-entry edit refuses that entry alone). A later edit's languages replace those languages of the slot; the others stay.
-// A lore note's later text for every language ("*") replaces them all: a language an earlier mod named is picked before "*".
+// A later text for every language ("*") replaces them all (both added entries and game entries): a language an earlier mod named
+// is picked before "*".
 void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<std::string>* resolved) {
     const RegistrySpec* reg = c.schema.registry(e.registry);
     for (const auto& [slot, t] : e.texts)
@@ -1337,6 +1338,7 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
     for (const std::string& id : take) {
         EntryState* x = s.entry(e.registry, id);
         for (const auto& [slot, t] : e.texts) {
+            if (t.count("*")) x->texts[slot].clear();
             for (const auto& [lang, text] : t) x->texts[slot][lang] = text;
             x->texts_by[slot].push_back(w.mod);
         }
@@ -1353,7 +1355,7 @@ void run_texts(Ctx& c, State& s, const Who& w, const Edit& e, const std::vector<
                                            "'s; " + w.mod + "'s shows (the later in load order)", Certainty::Certain, {}});
         };
         for (const auto& [slot, t] : e.texts) {
-            if (e.registry == "lore" && t.count("*")) {
+            if (t.count("*")) {
                 std::erase_if(g.by[slot], [&](const auto& earlier) {
                     if (t.count(earlier.first)) return false;  // replaced below, language by language
                     overridden(slot, earlier.first, earlier.second);

@@ -574,8 +574,9 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   "Frost Lance"): never empty. registry.json's rows name an added entry the same way from the start on (`displayName`: its
   own name, `en` first, source `mod`; else its like entry's name), before a world has the entry.
 - **Changing them.** An `alter` or `final` edit with `select` and `name` / `description` (no `field`; C#: `SetTexts`) changes the
-  texts of the entries it selects that a mod added through the registry, this mod's or another's. A language it gives replaces
-  that language; the others stay (give `*` to replace the every-language text; the languages others gave stay theirs).
+  texts of the entries it selects that a mod added through the registry, this mod's or another's. An object replaces only the
+  languages it names and leaves the others as they are; a plain string (or `*`, every language) replaces what earlier mods gave in
+  any language.
 - **Order.** Deterministic, the stage's own: the add, then every `alter`, then every `final`; within a pass, the mods in load
   order (the mods built before the Gate first, then those built for it, each in load order), and a mod's edits in the order it
   made them. The last writer of a language wins. A copy of another added entry (`like` naming it) starts from that entry's
@@ -587,7 +588,8 @@ registry.Alter(stage => stage.Items.SetTexts("my-mod:frost_lance", new RegistryT
   `stage.Buffs.SetTexts(buffId, texts)`. In pack JSON choose the matching registry, give the exact selector
   (for this item, `"select": "game:ammo_t1_spell_ice_bolt_lvl5"`) and set `"gameTexts": true`. Each changed
   slot receives a private tag. Other entries that shared the original text and clones that inherit it keep their
-  names and descriptions. Pattern edits still refuse stock entries. Change a block's texts on its definition.
+  names and descriptions. As with lore notes and added entries, a plain string replaces what earlier mods gave in any language,
+  while an object changes only the languages it names. Pattern edits still refuse stock entries. Change a block's texts on its definition.
 - **Sharing and withdrawal.** On servers, use a server-side mod with `"clients": "kiln"` to send its translations
   on the content channel. A joining client with content sync enabled resolves the stable ID against its own verified
   map. Locally installed edits take priority for the same slot and language. Shared mods still declare their edits

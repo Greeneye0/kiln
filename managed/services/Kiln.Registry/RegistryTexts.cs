@@ -10,7 +10,9 @@ namespace Kiln.Registry;
 /// <summary>A text players see, in every language or per language: <c>new RegistryText("Frost Lance") { ["de"] = "Frostlanze" }</c>.
 /// A language key is <c>"en"</c>, <c>"de"</c>, <c>"pt-BR"</c> (case and <c>_</c> or <c>-</c> do not matter), or <c>"*"</c> for every
 /// language; the game's language picks its own key, then its primary language (<c>"pt"</c>), then <c>"en"</c>, then <c>"*"</c>;
-/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text. Since
+/// when none match, the original stock text or the base entry's text applies. A plain string converts to the every-language text
+/// (<c>"*"</c>): in a later edit it replaces what earlier mods gave in any language, while an object with language keys changes only
+/// the languages it names. Since
 /// 0.2.0-dev.32.37.</summary>
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 {

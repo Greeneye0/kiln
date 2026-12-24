@@ -96,8 +96,8 @@ internal static unsafe class GameItemTextSync
             if (registry is not ("items" or "perks" or "buffs" or "lore")) continue;
             var key = (registry, row[^3]!.GetValue<string>(), row[^2]!.GetValue<string>());
             if (!cells.TryGetValue(key, out var languages)) cells[key] = languages = new();
-            // a lore text for every language replaces the ones an earlier mod gave (newcontent.cpp rebuild_lore_texts)
-            if (registry == "lore" && row[^1]!.AsObject().ContainsKey("*")) languages.Clear();
+            // a text for every language replaces the ones an earlier mod gave (compose.cpp, newcontent.cpp)
+            if (row[^1]!.AsObject().ContainsKey("*")) languages.Clear();
             foreach (var (lang, text) in row[^1]!.AsObject()) languages[lang] = text?.DeepClone();
         }
         if (cells.Count == 0 || JsonNode.Parse(json) is not JsonObject doc) return json;

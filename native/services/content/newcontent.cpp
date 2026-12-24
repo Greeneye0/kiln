@@ -6782,6 +6782,7 @@ void rebuild_game_texts() {
         if (!added) {
             auto& dst = it->second;
             if (dst.reg_kind != row.reg_kind || dst.guid != row.guid) { dst = row; continue; }
+            if (row.texts.count("*")) dst.texts.clear();
             for (const auto& [lang, value] : row.texts) dst.texts[lang] = value;
             dst.mods = row.mods;
         }

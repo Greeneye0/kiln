@@ -1411,11 +1411,27 @@ void joined() {
                                    {"buffs|game:chill", {num, ""}}};
     });
     auto replace = [](const char* s) { return kc::nc_replace_game_texts_api(1, {s, std::strlen(s)}); };
-    check(replace(R"([["game:ice","name",{"en":"Snow"}],["perks","game:frost","name",{"en":"Ice","de":"Eis"}],["buffs","game:chill","description",{"en":"Freeze"}]])") == KILN_OK, "mixed snapshot resolves locally on demand");
+    check(replace(R"([["game:ice","name",{"en":"Snow","de":"Schnee"}],["perks","game:frost","name",{"en":"Ice","de":"Eis"}],["buffs","game:chill","description",{"en":"Freeze","de":"Frieren"}]])") == KILN_OK, "mixed snapshot resolves locally on demand");
     std::map<std::string, std::string> failed;
     submit_and_step({rows().front()}, &failed);
     check(item_label(kLvl5) == "Snow" && item_label(num, 2) == "Perk" && item_label(num, 2, "de") == "Eis" &&
           item_label(num, 5) == "Freeze", "local edit overlays a single joined language");
+    // 1.0: a local plain string ("*") replaces every remote language for items, perks and buffs too
+    submit_and_step({{"items", "game:ice", kLvl5, "name", {{"*", "All Ice"}}, "local-all", kLvl5Guid, 16, false},
+                     {"perks", "game:frost", num, "name", {{"*", "All Perk"}}, "local-all", kLvl5Guid, 16, false},
+                     {"buffs", "game:chill", num, "description", {{"*", "All Buff"}}, "local-all", {}, 16, false}},
+                    &failed);
+    check(failed.empty() && item_label(kLvl5) == "All Ice" && item_label(kLvl5, 0, "de") == "All Ice" &&
+          item_label(num, 2) == "All Perk" && item_label(num, 2, "de") == "All Perk" &&
+          item_label(num, 5) == "All Buff" && item_label(num, 5, "de") == "All Buff",
+          "local plain string replaces remote languages for items, perks and buffs");
+    kc::nc_game_text_owner_gone(16);
+    step();
+    check(item_label(kLvl5) == "Snow" && item_label(kLvl5, 0, "de") == "Schnee" &&
+          item_label(num, 2) == "Ice" && item_label(num, 2, "de") == "Eis" &&
+          item_label(num, 5) == "Freeze" && item_label(num, 5, "de") == "Frieren",
+          "withdrawing the plain string restores every remote language");
+    submit_and_step({rows().front()}, &failed);
     for (auto bad : {R"([["items","game:ice","name",{"en":"Bad"}]])",
                      R"([["other","game:chill","name",{"en":"Bad"}]])", R"([["buffs","game:frost","name",{"en":"Bad"}]])",
                      R"([["buffs","game:chill","name",{"en":"A"}],["buffs","game:chill","name",{"en":"B"}]])"})

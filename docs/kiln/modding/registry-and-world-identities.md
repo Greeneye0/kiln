@@ -33,7 +33,8 @@ public sealed class TkGameTextMod : Mod
 - **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
   match, the original game translation remains. Omit a slot to keep the original name or description.
   `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
-- **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
+- **Conflicts.** The last writer for a slot and language wins: an object changes only the languages it names, while a
+  plain string (`*`, every language) replaces what earlier mods gave in any language. The registry report lists contributors under
   `gameTexts`. Unloading the code owner withdraws its slot and language contributions on the next client
   step. Restart to change GameStart declarations, including file-based edits. The startup report and shared
   fingerprint describe the original declarations.

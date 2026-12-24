@@ -466,22 +466,31 @@ public sealed unsafe class ContentTextTests : FakeTableTest
     }
 
     [Fact]
-    public void A_later_lore_text_for_every_language_replaces_the_earlier_ones()
+    public void A_later_text_for_every_language_replaces_the_earlier_ones_in_every_registry()
     {
         var layers = new JsonArray
         {
             new JsonArray("mod-a", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["en"] = "First", ["de"] = "Erster" }),
             new JsonArray("mod-b", "lore", "game:lore_1a2b3c4d", "name", new JsonObject { ["*"] = "For All" }),
-            new JsonArray("mod-a", "game:ice", "name", new JsonObject { ["en"] = "Ice" }),
-            new JsonArray("mod-b", "game:ice", "name", new JsonObject { ["*"] = "Any" }),
+            new JsonArray("mod-a", "game:ice", "name", new JsonObject { ["en"] = "Ice", ["de"] = "Eis" }),
+            new JsonArray("mod-b", "game:ice", "name", new JsonObject { ["*"] = "Any Item" }),
+            new JsonArray("mod-c", "game:ice", "name", new JsonObject { ["fr"] = "Glace" }),
+            new JsonArray("mod-a", "perks", "game:perk_x", "name", new JsonObject { ["en"] = "Sharp", ["de"] = "Scharf" }),
+            new JsonArray("mod-b", "perks", "game:perk_x", "name", new JsonObject { ["*"] = "Any Perk" }),
+            new JsonArray("mod-a", "buffs", "game:buff_y", "description", new JsonObject { ["en"] = "Cold", ["de"] = "Kalt" }),
+            new JsonArray("mod-b", "buffs", "game:buff_y", "description", new JsonObject { ["*"] = "Any Buff" }),
         };
-        var packed = GameItemTextSync.Merge("""{"format":1,"@definitions":[]}""", layers, new HashSet<string> { "mod-a", "mod-b" });
+        var packed = GameItemTextSync.Merge("""{"format":1,"@definitions":[]}""", layers, new HashSet<string> { "mod-a", "mod-b", "mod-c" });
         var records = JsonNode.Parse(packed)!["@definitions"]!.AsArray();
         var lore = Assert.Single(records, r => r!["gameLoreTexts"] is not null)!["gameLoreTexts"]!.AsArray();
         Assert.Equal("""{"*":"For All"}""", Assert.Single(lore)![2]!.ToJsonString());
-        // an item's name keeps its rule of 33.3: language by language
         var items = Assert.Single(records, r => r!["gameItemTexts"] is not null)!["gameItemTexts"]!.AsArray();
-        Assert.Equal("Ice", Assert.Single(items)![2]!["en"]!.GetValue<string>());
+        Assert.Equal("""{"*":"Any Item","fr":"Glace"}""", Assert.Single(items)![2]!.ToJsonString());
+        var entries = Assert.Single(records, r => r!["gameEntryTexts"] is not null)!["gameEntryTexts"]!.AsArray();
+        var perk = Assert.Single(entries, r => r![0]!.GetValue<string>() == "perks")!;
+        Assert.Equal("""{"*":"Any Perk"}""", perk[3]!.ToJsonString());
+        var buff = Assert.Single(entries, r => r![0]!.GetValue<string>() == "buffs")!;
+        Assert.Equal("""{"*":"Any Buff"}""", buff[3]!.ToJsonString());
     }
 
     [Fact]

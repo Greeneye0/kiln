@@ -137,8 +137,8 @@ public static class RegistryEntryOperations
         ArgumentNullException.ThrowIfNull(entries); ArgumentNullException.ThrowIfNull(texts); entries.AddLikeCore(id, like, configure, texts: texts);
     }
     /// <summary>Changes the name and description of the items <paramref name="pattern"/> selects (an id or a glob), in the alter or
-    /// final pass: items a mod added through the registry, this mod's or another's. A text left null stays as it is; a language a
-    /// later edit gives replaces that language only. A game item, or one an older API or a block defined, is refused with the reason
+    /// final pass: items a mod added through the registry, this mod's or another's. A text left null stays as it is; an object replaces
+    /// only the languages it names, while a plain string (every language, <c>"*"</c>) replaces what earlier mods gave in any language. A game item, or one an older API or a block defined, is refused with the reason
     /// (its texts are the game's, or its definition's). GameStart only: a later entry point's edit is RestartRequired, since the
     /// added item's definition carries its texts. Since 0.2.0-dev.32.37.</summary>
     /// <exception cref="ArgumentException"><paramref name="texts"/> gives neither a name nor a description.</exception>
@@ -163,7 +163,8 @@ public static class RegistryEntryOperations
     /// <summary>Sets the name or description of one item by exact ID during GameStart Alter or Final.
     /// Other items sharing the original text keep it. The client chooses its current language, then its primary
     /// language, English and finally <c>*</c>. If none match, it uses the original translation. For the same
-    /// slot and language the later mod wins, and the conflict report names both. Registry additions take a
+    /// slot and language the later mod wins, and the conflict report names both; a plain string (every language, <c>"*"</c>)
+    /// replaces what earlier mods gave in any language, while an object changes only the languages it names. Registry additions take a
     /// regular text edit. Later entry points return RestartRequired. Since 0.2.0-dev.33.3.</summary>
     /// <remarks>Declare shared edits on both peers. The client reports presentation support through
     /// <c>registry.items.game_texts</c> and needs a verified mapping for every requested slot. If a slot
@@ -186,6 +187,7 @@ public static class RegistryEntryOperations
     }
     /// <summary>Sets the name or description of one perk by exact ID during GameStart Alter or Final.
     /// Other perks sharing the original text keep it, and perk clones inherit the unmodified stock tag.
+    /// A plain string replaces what earlier mods gave in any language; an object changes only the languages it names.
     /// Check <c>registry.perks.game_texts</c> for client presentation support. Server-side mods with
     /// <c>"clients": "kiln"</c> sync stock perk translations to compatible joining clients. Since 0.2.0-dev.33.3.</summary>
     /// <param name="entries">The perk entries in this Alter or Final pass.</param>
@@ -200,6 +202,7 @@ public static class RegistryEntryOperations
     }
     /// <summary>Sets the name or description of one buff by exact ID during GameStart Alter or Final.
     /// Other buffs sharing the original text keep it, and buff clones inherit the unmodified stock tag.
+    /// A plain string replaces what earlier mods gave in any language; an object changes only the languages it names.
     /// Check <c>registry.buffs.game_texts</c> for client presentation support. Server-side mods with
     /// <c>"clients": "kiln"</c> sync stock buff translations to compatible joining clients. Since 0.2.0-dev.33.3.</summary>
     /// <param name="entries">The buff entries in this Alter or Final pass.</param>

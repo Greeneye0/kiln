@@ -820,6 +820,86 @@ int main() {
             CHECK(item_ref.size() == 1 && item_ref[0].reason.find("4096") != std::string::npos,
                   ("an item's text is still at most 4,096 bytes: " + (item_ref.empty() ? std::string("accepted") : item_ref[0].reason)).c_str());
         }
+
+        // 1.0: a later plain string ("*") replaces what earlier mods gave in any language in items, perks and buffs too
+        // (both stock gameTexts entries and mod-added entries), while a language object changes only the languages it names
+        {
+            Schema ms = t;
+            BaseModel mb = tb;
+            for (const char* extra : {"perks", "buffs"}) {
+                RegistrySpec spec;
+                spec.name = extra;
+                spec.version = "1.0.0";
+                spec.add = true;
+                spec.remove = false;
+                spec.texts = {"name", "description"};
+                ms.registries[extra] = spec;
+            }
+            BaseModel::Entry perk_e, buff_e;
+            perk_e.id = "game:perk_frost";
+            buff_e.id = "game:buff_chill";
+            mb.registries["perks"] = {perk_e};
+            mb.registries["buffs"] = {buff_e};
+
+            const std::vector<std::pair<std::string, std::string>> targets = {
+                {"items", "game:potion"},
+                {"perks", "game:perk_frost"},
+                {"buffs", "game:buff_chill"},
+            };
+            for (const auto& [reg, game_id] : targets) {
+                const auto stock = [&](const char* mod_id, const json& name_val, const json& desc_val = nullptr) {
+                    json e = {{"registry", reg}, {"select", game_id}, {"gameTexts", true}, {"name", name_val}};
+                    if (!desc_val.is_null()) e["description"] = desc_val;
+                    return batch(ms, mod_id, "alter", json::array({e}).dump());
+                };
+                const Batch ma = stock("mod-a", {{"en", "First"}, {"de", "Erster"}}, {{"en", "Long desc"}});
+                const Batch mb_plain = stock("mod-b", "One Name");
+                const Batch mc_obj = stock("mod-c", {{"de", "Nur Deutsch"}});
+
+                const Result r_plain = compose(ms, mb, {}, {mod("mod-a", {ma}), mod("mod-b", {mb_plain})});
+                const auto gt = r_plain.game_texts.find({reg, game_id});
+                const auto told = [&](const std::string& lang) {
+                    return std::count_if(r_plain.lines.begin(), r_plain.lines.end(), [&](const Line& l) {
+                        return l.kind == LineKind::Overridden && l.winner == "mod-b" && l.loser == "mod-a" &&
+                               l.field.registry == reg && l.text.find("in language " + lang + " was mod-a's") != std::string::npos;
+                    });
+                };
+                using ByMap = std::map<std::string, std::string>;
+                CHECK(gt != r_plain.game_texts.end() && gt->second.texts.at("name") == TextSet({{"*", "One Name"}}) &&
+                          gt->second.by.at("name") == ByMap({{"*", "mod-b"}}) &&
+                          gt->second.texts.at("description") == TextSet({{"en", "Long desc"}}),
+                      (reg + ": a later plain string replaces earlier mods' languages on a stock entry").c_str());
+                CHECK(told("en") == 1 && told("de") == 1,
+                      (reg + ": override report names both replaced languages").c_str());
+
+                const Result r_obj = compose(ms, mb, {}, {mod("mod-a", {ma}), mod("mod-b", {mb_plain}), mod("mod-c", {mc_obj})});
+                const auto gto = r_obj.game_texts.find({reg, game_id});
+                CHECK(gto != r_obj.game_texts.end() &&
+                          gto->second.texts.at("name") == TextSet({{"*", "One Name"}, {"de", "Nur Deutsch"}}) &&
+                          gto->second.by.at("name").at("*") == "mod-b" && gto->second.by.at("name").at("de") == "mod-c",
+                      (reg + ": a later object replaces only the language it names").c_str());
+
+                // added entries follow the same rule
+                const std::string added_id = "mod-a:own";
+                const Batch add_own = batch(ms, "mod-a", "add",
+                    json::array({{{"registry", reg}, {"entry", "add"}, {"id", added_id}, {"like", game_id},
+                                  {"name", {{"en", "Added En"}, {"de", "Added De"}}}, {"description", {{"en", "Added Desc"}}}}}).dump());
+                const Batch alt_plain = batch(ms, "mod-b", "alter",
+                    json::array({{{"registry", reg}, {"select", added_id}, {"name", "Plain Added"}}}).dump());
+                const Batch alt_obj = batch(ms, "mod-c", "alter",
+                    json::array({{{"registry", reg}, {"select", added_id}, {"name", {{"fr", "Ajoute"}}}}}).dump());
+                const Result ra_plain = compose(ms, mb, {}, {mod("mod-a", {add_own}), mod("mod-b", {alt_plain})});
+                const auto da = ra_plain.definitions.find({reg, added_id});
+                CHECK(da != ra_plain.definitions.end() && da->second.texts.at("name") == TextSet({{"*", "Plain Added"}}) &&
+                          da->second.texts.at("description") == TextSet({{"en", "Added Desc"}}),
+                      (reg + ": a later plain string replaces earlier languages on an added entry").c_str());
+                const Result ra_obj = compose(ms, mb, {}, {mod("mod-a", {add_own}), mod("mod-b", {alt_plain}), mod("mod-c", {alt_obj})});
+                const auto dao = ra_obj.definitions.find({reg, added_id});
+                CHECK(dao != ra_obj.definitions.end() &&
+                          dao->second.texts.at("name") == TextSet({{"*", "Plain Added"}, {"fr", "Ajoute"}}),
+                      (reg + ": a later object on an added entry changes only the language it names").c_str());
+            }
+        }
     }
 
     // Codex R4-02: a value's text as to_json().dump() writes it, counted without making it (a registry's read refuses a value longer
