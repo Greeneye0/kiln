@@ -245,7 +245,15 @@ bool normalize(const Value& in, uint32_t reg_type, Value* out, std::string* why)
         *why = "gate:not_exact: the field holds true or false";
         return false;
     case KILN_CV_FLOAT:
-        if (numeric(in.type)) { *out = vflt(as_d(in)); return true; }
+        if (numeric(in.type)) {
+            const double d = as_d(in);
+            if (!std::isfinite(d)) {
+                *why = "gate:range: the value must be a finite number";
+                return false;
+            }
+            *out = vflt(d);
+            return true;
+        }
         *why = "gate:not_exact: the field holds a number";
         return false;
     case KILN_CV_GUID:
@@ -5167,20 +5175,36 @@ struct Gate::Impl {
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         const Value k = kept(res, target);
-                        const bool rounded = (res.outcome == KILN_GATE_APPLIED || res.outcome == KILN_GATE_CLAMPED) &&
-                                             res.after.type != KILN_CV_NONE && !same(res.after, target);
-                        std::lock_guard l(W.tmx);
-                        if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
-                        Value unheld = r.before;
-                        if (rounded && same(target, r.before)) {
-                            for (OwnerRow& row : c.rows)
-                                if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
-                            unheld = k;
+                        const bool prec_round =
+                            res.after.type != KILN_CV_NONE && !same(res.after, target) &&
+                            ((target.type == KILN_CV_FLOAT && res.after.type == KILN_CV_FLOAT &&
+                              static_cast<float>(as_d(target)) == static_cast<float>(as_d(res.after))) ||
+                             (target.type == KILN_CV_FLOAT && res.after.type == KILN_CV_INT &&
+                              std::trunc(as_d(target)) == static_cast<double>(res.after.i)));
+                        const bool rounded =
+                            (res.outcome == KILN_GATE_CLAMPED && res.after.type != KILN_CV_NONE && !same(res.after, target)) ||
+                            (res.outcome == KILN_GATE_APPLIED && prec_round);
+                        const bool live_below = res.outcome == KILN_GATE_APPLIED && res.after.type != KILN_CV_NONE &&
+                                                !same(res.after, target) && !prec_round;
+                        {
+                            std::lock_guard l(W.tmx);
+                            if (rounded) c.asked = target, c.kept_value = res.after, c.has_kept = true, c.kept_step = W.step;
+                            else if (live_below) c.has_kept = false;
+                            Value unheld = r.before;
+                            if (live_below) {
+                                unheld = k;
+                            } else if (rounded && same(target, r.before)) {
+                                for (OwnerRow& row : c.rows)
+                                    if (&row != &r && row.kind == KILN_GATE_ONCE && same(row.after, r.before)) row.after = k;
+                                unheld = k;
+                            }
+                            c.last = k, c.left = k;
+                            c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
+                            c.published = k, c.has_published = true;
+                            publish(W, c, k);
                         }
-                        c.last = k, c.left = k;
-                        c.unheld = unheld, c.has_unheld = true, c.held_made = !same(k, unheld);
-                        c.published = k, c.has_published = true;
-                        publish(W, c, k);
+                        if (live_below && cfg.holds && !c.holds.empty() && !same(apply_holds(c, k, nullptr), k))
+                            check_cell(W, c, b, W.step);
                     }
                 } else {
                     outcome = "reverted";
@@ -6882,6 +6906,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 out.push_back(std::move(r));
             }
             const bool saved_hold = out.size() != first_hold && c.held_made && c.has_unheld;
+            if (saved_only && (b.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) continue;
             once.clear();
             for (const Impl::OwnerRow& row : c.rows) {
                 if (saved_only && (row.flags & KILN_GATE_SESSION)) continue;
@@ -6933,6 +6958,10 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
             auto append_queued = [&](const std::vector<Impl::Entry>& entries) {
                 for (const auto& e : entries) {
                     if (!e.rec || (e.rec->flags & KILN_GATE_SESSION)) continue;
+                    if (!e.rec->hold) {
+                        const Impl::Bind qb = impl_->bind_of(e.field);
+                        if (qb.ok && (qb.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) continue;
+                    }
                     if (e.op == Impl::Op::Restore && e.rec->hold) {
                         const auto cell = W.cells.find(impl_->cell_of(e.field, e.key));
                         if (cell != W.cells.end() && Impl::hold_for_mod(cell->second, e.rec->mod)) continue;
@@ -7019,6 +7048,18 @@ KilnResult Gate::restore(const Record& r, std::string* why) {
     if (b.space != KILN_GATE_SPACE_INST) {
         if (why) *why = "gate:use_a_layer: only instance records are restored";
         return KILN_ERR_INVALID_ARGUMENT;
+    }
+    {
+        std::shared_lock l(impl_->kmu);
+        const Impl::FieldInfo& f = impl_->fields[r.field - 1];
+        if (std::string m = impl_->mapping_reason(f); !m.empty()) {
+            if (why) *why = std::move(m);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        if (f.desc.save == KILN_GATE_SAVE_SESSION || (b.desc.flags & KILN_GATE_KIND_NO_SAVE)) {
+            if (why) *why = "gate:session_only: " + f.name + " is session-only on this build";
+            return KILN_ERR_UNAVAILABLE;
+        }
     }
     const uint32_t wk = std::min<uint32_t>(b.desc.world_kind, 2);
     Impl::Entry e;

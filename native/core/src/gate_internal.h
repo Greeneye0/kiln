@@ -107,6 +107,8 @@ enum {
 #define KILN_GATE_FIELD_TRANSACTIONAL (1u << 30)
 /* This scalar has a client-world read through the kind's read_replica callback. */
 #define KILN_GATE_FIELD_READ_REPLICA (1u << 29)
+/* World-saved field whose persistent holds save with the world while one-off ONCE writes and noted writes stay session-only. */
+#define KILN_GATE_FIELD_SAVE_HOLDS_ONLY (1u << 28)
 
 /* KilnGateFieldDesc.save */
 enum { KILN_GATE_SAVE_WORLD = 0, KILN_GATE_SAVE_SESSION = 1 };
