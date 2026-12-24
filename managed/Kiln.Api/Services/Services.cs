@@ -24,8 +24,13 @@ internal static unsafe class Services
             return p;
         }
         Missed(name, minVersion, header, (uint)sizeof(T));
+        MissedForTests?.Invoke();
         return null;
     }
+
+    /// <summary>Tests: called on every lookup that found no table, whichever backend answered it. Kiln.TestKit notes who
+    /// asked when a test's own backend answered, so that a miss the caller remembers is forgotten when a harness starts.</summary>
+    internal static Action? MissedForTests;
 
     // Get<T>'s causes for a null (one record per name and cause).
     private const int TableSmaller = 1, VersionBelow = 2, NotThere = 3, NoCore = 4;

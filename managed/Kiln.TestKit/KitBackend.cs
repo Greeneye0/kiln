@@ -28,6 +28,7 @@ internal sealed class KitBackend : IKilnBackend, ICapabilityOverrides
 #pragma warning restore CA2255
     internal static void ModuleInit()
     {
+        Services.MissedForTests = MissCaches.NoteMissed;  // a miss under a test's own backend
         FakeTables.Register();
         TypesFake.Publish();
         WorldTable.Publish();
