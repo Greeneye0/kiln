@@ -893,6 +893,11 @@ KilnResult KILN_CALL api_hide_attachments(KilnOwner owner, uint32_t client, cons
     } else if (!g_draw.hook && count) {
         g_draw.hook = AttachmentDraw::modify<&on_attachment_draw>(
             g_owner, 0, 0, "visuals/AttachmentHideCall", &disable_attachment_draw);
+        if (g_draw.hook.status() == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+            // Not now: a game thread could not be checked and nothing was written. The next list tries again.
+            g_draw.plan.clear();
+            return KILN_ERR_UNAVAILABLE;
+        }
         if (!g_draw.hook) {
             g_draw.faulted.store(true, std::memory_order_release);
             g_draw.ready.store(false, std::memory_order_release);

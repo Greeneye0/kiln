@@ -4,16 +4,23 @@
 // world.ecs_read comes on afterwards, reported by kiln-world on the same thread. Nothing here calls into the service
 // but its plugin main, its on_ready and on_unload, what it subscribed, and the table it registered.
 // One scenario per process (argv[1]): the service keeps its state for the life of the process.
+// The scenarios "host" and "joined" go on into the game's drawing program: a stack frame, scene, model manager and mesh
+// loader laid out with the offsets sigdb has for the newest client build (chain_offsets.inc, made by ready_test.sh).
 #undef NDEBUG
+#include <algorithm>
+#include <array>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <thread>
 #include <vector>
 
 #include "game_functions/render.g.h"
@@ -24,6 +31,7 @@
 #include "services/kiln_client.h"
 #include "services/kiln_gamedata.h"
 #include "services/kiln_gate_functions.h"
+#include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
 #include "services/kiln_visuals.h"
 #include "services/kiln_world.h"
@@ -54,6 +62,10 @@ constexpr uint32_t kCreature = 8000;
 constexpr uint8_t kTemplate[16] = {0xaa, 1}, kOwnModel[16] = {0x11, 2}, kChosenModel[16] = {0x33, 3};
 constexpr uintptr_t kModelChanged = 0x30cbf3;
 const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachment_draw";
+const std::map<std::string, int64_t> kOffsets = {
+#include "chain_offsets.inc"
+};
+size_t offset(const char* name) { return static_cast<size_t>(kOffsets.at(name)); }
 
 KilnStr str(const char* s) { return KilnStr{s, std::strlen(s)}; }
 std::string text_of(KilnStr s) { return s.ptr ? std::string(s.ptr, s.len) : std::string(); }
@@ -137,6 +149,16 @@ bool is(const std::string& name, uint32_t state, uint32_t reason) {
 bool on(const std::string& name) { return is(name, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE); }
 bool waits(const std::string& name) { return is(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING); }
 
+// ---- which worlds run, and which thread this is ----
+enum class On { ServerStep, ClientStep, Elsewhere };
+On g_on = On::ServerStep;
+bool g_server_world = true, g_client_world = true;  // a host has both; a joined player only the client's
+bool g_one_thread = false;  // this game hosted before, and the last server world's thread steps the client world now
+bool server_thread() { return g_on == On::ServerStep || (g_one_thread && g_on == On::ClientStep); }
+bool world_thread(uint32_t kind) {
+    return kind == KILN_WORLD_SERVER ? server_thread() : kind == KILN_WORLD_CLIENT && g_on == On::ClientStep;
+}
+
 // ---- kiln.world ----
 uint32_t g_ecs = 0;  // what capabilities() answers
 KilnWorldApi g_world{};
@@ -144,9 +166,11 @@ KilnWorldApi g_world{};
 void fake_world() {
     g_world.header = {sizeof g_world, KILN_WORLD_VERSION};
     g_world.capabilities = [] { return g_ecs; };
-    g_world.game_world_session = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT ? uint64_t{5} : uint64_t{0}; };
-    g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
+    // counts every start and stop: not 0 again after a world ended
+    g_world.game_world_session = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT ? uint64_t{5} : uint64_t{2}; };
+    g_world.entity_open = [](KilnOwner, uint64_t, uint32_t kind, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
         if (!(g_ecs & KILN_WORLD_CAP_ECS_READ)) return KILN_ERR_UNAVAILABLE;
+        if (kind == KILN_WORLD_SERVER ? !g_server_world : !g_client_world) return KILN_ERR_NOT_FOUND;
         ref->entity = e;
         return KILN_OK;
     };
@@ -178,12 +202,18 @@ struct Tap {
 std::vector<Tap>& g_taps = *new std::vector<Tap>;
 KilnHandle g_next_tap = 1;
 uint32_t g_drawing = kCreature;  // the creature the fake program is on
+int g_tap_refusals = 0;          // this many installs find a game thread that cannot be checked
+int g_tap_tries = 0;
+bool g_model_calls = false;      // acquireModel and releaseModel are resolved (the scenarios that draw)
+KilnResult game_call(uint32_t id, KilnCallFrame* frame);  // the drawing scenarios' game functions
 KilnGateFunctionsApi g_gate{};
 
 void fake_gate() {
     g_gate.header = {sizeof g_gate, KILN_GATE_FUNCTIONS_VERSION};
     g_gate.state = [](uint32_t id) -> uint32_t {
-        return id == gf::world::currentEntityId::kStableId || id == gf::render::outlineInstance::kStableId
+        return id == gf::world::currentEntityId::kStableId || id == gf::render::outlineInstance::kStableId ||
+                       (g_model_calls && (id == gf::visuals::acquireModel::kStableId ||
+                                          id == gf::visuals::releaseModel::kStableId))
                    ? KILN_GF_STATE_RESOLVED : 0u;
     };
     g_gate.tap_state = [](uint32_t id, uint32_t tap) -> uint32_t {
@@ -193,6 +223,11 @@ void fake_gate() {
     };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user,
                               KilnHandle* out) -> KilnResult {
+        ++g_tap_tries;
+        if (g_tap_refusals > 0) {
+            --g_tap_refusals;
+            return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
+        }
         g_taps.push_back({g_next_tap, d->func_id, d->tap_index, fn, user, d->destroy_user, d->on_disabled});
         *out = g_next_tap++;
         return KILN_OK;
@@ -207,7 +242,7 @@ void fake_gate() {
         return KILN_ERR_NOT_FOUND;
     };
     g_gate.call = [](KilnOwner, uint32_t id, KilnCallFrame* frame) -> KilnResult {
-        if (id != gf::world::currentEntityId::kStableId) return KILN_ERR_UNAVAILABLE;
+        if (id != gf::world::currentEntityId::kStableId) return game_call(id, frame);
         *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(frame->gpr[1])) = g_drawing;
         frame->rax = frame->gpr[1];
         return KILN_OK;
@@ -278,6 +313,8 @@ void fake_data() {
     };
     g_gamedata.get = [](uint32_t, uint32_t, KilnStr, KilnContentValue* out, KilnContentValue*) -> KilnResult {
         if (const auto meanwhile = std::exchange(g_during_lookup, nullptr)) meanwhile();
+        // the game data belongs to the world that drives the mods: the server's on a host, else the client's
+        if (!world_thread(g_server_world ? KILN_WORLD_SERVER : KILN_WORLD_CLIENT)) return KILN_ERR_WRONG_THREAD;
         out->type = KILN_CV_GUID;
         std::memcpy(out->guid, kOwnModel, 16);
         return KILN_OK;
@@ -285,7 +322,7 @@ void fake_data() {
     g_client.header = {sizeof g_client, KILN_CLIENT_VERSION};
     g_client.state = [](KilnClientState* s) -> KilnResult {
         s->side = KILN_SIDE_CLIENT;
-        s->session = KILN_SESSION_HOST;
+        s->session = g_server_world ? KILN_SESSION_HOST : KILN_SESSION_REMOTE;
         s->client_session = 3;
         return KILN_OK;
     };
@@ -323,7 +360,8 @@ void start() {
     };
     g_api.feature = [](KilnStr name) {
         const std::string n = text_of(name);
-        return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw";
+        return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw" ||
+               (n == "qualified/visuals.creature_model_loading" && g_model_calls);
     };
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string, int64_t> values = {
@@ -331,8 +369,9 @@ void start() {
             {"visuals/model.guid", 0},     {"visuals/model.ready", 16}, {"outline/scene.renderer", 8},
             {"visuals/scene.models", 16},
         };
-        const auto it = values.find(text_of(name));
-        if (it == values.end()) return KILN_ERR_NOT_FOUND;
+        const auto& from = g_model_calls ? kOffsets : values;
+        const auto it = from.find(text_of(name));
+        if (it == from.end()) return KILN_ERR_NOT_FOUND;
         *out = it->second;
         return KILN_OK;
     };
@@ -341,8 +380,9 @@ void start() {
         *out = kModelChanged;
         return KILN_OK;
     };
-    g_api.on_tick_thread = [] { return true; };
-    g_api.on_world_thread = [](uint32_t) { return false; };
+    g_api.server_world = [] { return g_server_world ? uintptr_t{0x5000} : uintptr_t{0}; };
+    g_api.on_tick_thread = &server_thread;
+    g_api.on_world_thread = &world_thread;
     g_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
     g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult {
         return KILN_ERR_UNAVAILABLE;
@@ -368,6 +408,9 @@ KilnResult ask() {
     std::memcpy(r.model_guid, kChosenModel, 16);
     return g_visuals->creature_models(kMod, &r, 1, sizeof r, 0);
 }
+// Creatures.Of(x).ResetModel(), as Kiln.Visuals sends it: the whole table, now without the creature.
+KilnResult take_back() { return g_visuals->creature_models(kMod, nullptr, 0, sizeof(KilnVisualsCreatureModel),
+                                                           KILN_VISUALS_CREATURE_MODELS_REPLACE); }
 KilnResult state_of(KilnVisualsCreatureModelState* out) {
     *out = {};
     out->size = sizeof *out;
@@ -397,6 +440,179 @@ bool drawn_with_the_chosen_model() {
     regs.rdi = hi;
     tap->fn(&regs, 0, tap->user);
     return regs.rbx == chosen_lo && regs.rdi == chosen_hi;
+}
+
+// ---- the game's drawing program and what it reads, in the game's own layout ----
+class Drawing {
+    using Bytes = std::vector<uint8_t>;
+    using Id = std::array<uint8_t, 16>;
+    static constexpr uint32_t kGeneration = 7;
+
+    Bytes stack_ = Bytes(0x400), locals_ = Bytes(0x400), scene_ = Bytes(0x200), renderer_ = Bytes(0x200),
+          models_ = Bytes(offset("visuals/models.meshes") + 0x20), loader_ = Bytes(0x400), entries_ = Bytes(0xd0 * 16);
+    uint64_t waiting_[1] = {0};
+    uint32_t component_ = 0;  // the creature's ModelComponent: the render instance's handle comes first
+    std::map<Id, std::unique_ptr<Bytes>> model_;
+    std::map<uint32_t, std::unique_ptr<Bytes>> instance_;
+    uint32_t next_handle_ = 1;
+
+    template <class T>
+    static void put(Bytes& at, size_t offset, T value) {
+        assert(offset + sizeof value <= at.size());
+        std::memcpy(at.data() + offset, &value, sizeof value);
+    }
+    template <class T>
+    static T get(const Bytes& at, size_t offset) {
+        T value;
+        std::memcpy(&value, at.data() + offset, sizeof value);
+        return value;
+    }
+    static uintptr_t address(Bytes& b) { return reinterpret_cast<uintptr_t>(b.data()); }
+    static Id id_of(const uint8_t* bytes) {
+        Id id;
+        std::copy_n(bytes, 16, id.begin());
+        return id;
+    }
+    uint8_t* entry(uint32_t index) { return entries_.data() + index * offset("visuals/meshes.stride"); }
+
+public:
+    std::set<Id> loading;  // models whose mesh is still being read
+    int jumps = 0, creates = 0;
+
+    Drawing() {
+        // [rsp + drm.component] -> the component; [rbp + (int8) drm.scene] -> scene -> renderer -> models -> mesh loader
+        put(stack_, offset("visuals/drm.component"), reinterpret_cast<uintptr_t>(&component_));
+        put(locals_, 0x200 + static_cast<int8_t>(offset("visuals/drm.scene")), address(scene_));
+        put(scene_, offset("outline/scene.renderer"), address(renderer_));
+        put(renderer_, offset("visuals/scene.models"), address(models_));
+        put(models_, offset("visuals/models.meshes"), address(loader_));
+        put(loader_, offset("visuals/meshes.entries"), address(entries_));
+        put(loader_, offset("visuals/meshes.waiting"), reinterpret_cast<uintptr_t>(&waiting_[0]));
+    }
+
+    // 0x103320: the model of a GUID, set up and read when it is asked for the first time; one reference more
+    Bytes* acquire(const uint8_t* guid) {
+        auto& at = model_[id_of(guid)];
+        if (!at) {
+            at = std::make_unique<Bytes>(0x100);
+            std::memcpy(at->data() + offset("visuals/model.guid"), guid, 16);
+            const uint32_t index = static_cast<uint32_t>(model_.size());
+            put(*at, offset("visuals/model.mesh"), index | kGeneration << 16);
+            entry(index)[offset("visuals/meshes.generation")] = kGeneration;
+        }
+        put(*at, offset("visuals/model.refs"), get<uint32_t>(*at, offset("visuals/model.refs")) + 1);
+        load();
+        return at.get();
+    }
+    // 0x109980: one reference less; the last one frees the model
+    void release(const Bytes* model) {
+        for (auto it = model_.begin(); it != model_.end(); ++it)
+            if (it->second && it->second.get() == model) {
+                const uint32_t refs = get<uint32_t>(*it->second, offset("visuals/model.refs"));
+                assert(refs > 0);
+                put(*it->second, offset("visuals/model.refs"), refs - 1);
+                if (refs == 1) it->second = nullptr;
+                return;
+            }
+        assert(!"a model the manager doesn't have");
+    }
+    uint32_t references(const uint8_t* guid) const {
+        const auto it = model_.find(id_of(guid));
+        return it == model_.end() || !it->second ? 0 : get<uint32_t>(*it->second, offset("visuals/model.refs"));
+    }
+    // The model and mesh loaders' own step: everything not listed as loading is done.
+    void load() {
+        for (auto& [id, m] : model_) {
+            if (!m) continue;
+            const bool done = !loading.count(id);
+            const uint32_t index = get<uint32_t>(*m, offset("visuals/model.mesh")) & 0xffff;
+            put(*m, offset("visuals/model.ready"), uint8_t{1});
+            entry(index)[offset("visuals/meshes.loads")] = done ? 0 : 1;
+            waiting_[0] = done ? waiting_[0] & ~(uint64_t{1} << index) : waiting_[0] | uint64_t{1} << index;
+        }
+    }
+    uint8_t* instance(uint32_t handle) const {
+        const auto it = instance_.find(handle);
+        return it == instance_.end() ? nullptr : it->second->data();
+    }
+    bool is(const void* renderer, const void* models) const {
+        return (!renderer || renderer == renderer_.data()) && (!models || models == models_.data());
+    }
+
+    // dynamic_render_model on the creature, once a frame on the client world's thread, up to its create.
+    void frame() {
+        const On before = std::exchange(g_on, On::ClientStep);
+        load();
+        for (int pass = 0;; ++pass) {
+            assert(pass < 2 && "a second jump in one pass would never end");
+            KilnRegisters regs{};
+            regs.r14 = reinterpret_cast<uintptr_t>(this);
+            regs.rsp = address(stack_);
+            regs.rbp = address(locals_) + 0x200;
+            std::memcpy(&regs.rbx, kOwnModel, 8);
+            std::memcpy(&regs.rdi, kOwnModel + 8, 8);
+            regs.rip = 0x30cca4;
+            const KilnRegisters was = regs;
+            if (const Tap* tap = model_tap()) tap->fn(&regs, 0, tap->user);
+            assert(regs.r14 == was.r14 && regs.rsp == was.rsp && regs.rbp == was.rbp);
+            if (regs.rip == kModelChanged) {  // 0x30cbf3: the body goes, and the program comes by the tap again
+                ++jumps;
+                assert(component_);
+                release(reinterpret_cast<const Bytes*>(owner_of(component_)));
+                instance_.erase(std::exchange(component_, 0));
+                continue;
+            }
+            assert(regs.rip == was.rip);
+            if (!component_) {  // 0xfe9d0 with rbx:rdi
+                uint8_t guid[16];
+                std::memcpy(guid, &regs.rbx, 8);
+                std::memcpy(guid + 8, &regs.rdi, 8);
+                Bytes* model = acquire(guid);
+                component_ = next_handle_++;
+                auto& body = instance_[component_] = std::make_unique<Bytes>(0x1b0);
+                put(*body, offset("visuals/inst.model"), reinterpret_cast<uintptr_t>(model->data()));
+                ++creates;
+            }
+            break;
+        }
+        g_on = before;
+    }
+    const Bytes* owner_of(uint32_t handle) const { return by_data(get<uintptr_t>(*instance_.at(handle), offset("visuals/inst.model"))); }
+    const Bytes* by_data(uintptr_t data) const {
+        for (const auto& [id, m] : model_)
+            if (m && reinterpret_cast<uintptr_t>(m->data()) == data) return m.get();
+        assert(!"a body with a model that was freed");
+        return nullptr;
+    }
+    // What a player sees: the body's model, nothing while its mesh isn't there.
+    bool wears(const uint8_t* guid) const {
+        if (!component_) return false;
+        const Bytes* m = owner_of(component_);
+        return !std::memcmp(m->data() + offset("visuals/model.guid"), guid, 16) && !loading.count(id_of(guid));
+    }
+    void slow(const uint8_t* guid) { loading.insert(id_of(guid)); }
+    void loaded(const uint8_t* guid) { loading.erase(id_of(guid)); }
+};
+Drawing* g_draw_program = nullptr;
+
+KilnResult game_call(uint32_t id, KilnCallFrame* frame) {
+    if (!g_draw_program) return KILN_ERR_UNAVAILABLE;
+    if (g_on != On::ClientStep) return KILN_ERR_WRONG_THREAD;  // all three belong to the game's main thread
+    const auto* first = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(frame->gpr[0]));
+    const auto* second = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(frame->gpr[1]));
+    if (id == gf::render::outlineInstance::kStableId) {
+        assert(g_draw_program->is(first, nullptr));
+        frame->rax = reinterpret_cast<uintptr_t>(g_draw_program->instance(static_cast<uint32_t>(frame->gpr[1])));
+    } else if (id == gf::visuals::acquireModel::kStableId) {
+        assert(g_draw_program->is(nullptr, first));
+        frame->rax = reinterpret_cast<uintptr_t>(g_draw_program->acquire(second)->data());
+    } else if (id == gf::visuals::releaseModel::kStableId) {
+        assert(g_draw_program->is(nullptr, first));
+        g_draw_program->release(g_draw_program->by_data(reinterpret_cast<uintptr_t>(second)));
+    } else {
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return KILN_OK;
 }
 
 // ---- scenarios ----
@@ -505,6 +721,106 @@ void reorder() {
     stop();
 }
 
+// The whole way in a player's game, `mods` being the thread its mods tick on: a choice before the entity reads are on is
+// refused and the same one after it is taken; the old body stays until the new model is loaded, then it is swapped in
+// one frame; taking the choice back does the same the other way, and no model reference is left over.
+void chain(On mods) {
+    g_model_calls = true;
+    g_on = On::Elsewhere;  // the boot thread
+    start();
+    g_on = mods;
+    assert(ask() == KILN_ERR_UNAVAILABLE);
+    g_on = On::Elsewhere;
+    world_ecs_read(true);
+    assert(on(kRow));
+
+    Drawing game;
+    g_draw_program = &game;
+    game.frame();
+    assert(game.wears(kOwnModel) && game.creates == 1 && !model_tap());
+
+    assert(ask() == KILN_ERR_WRONG_THREAD);  // no other thread may
+    g_on = mods;
+    game.slow(kChosenModel);
+    assert(ask() == KILN_OK && model_tap());
+    KilnVisualsCreatureModelState s;
+    for (int i = 0; i < 5; ++i) {
+        game.frame();
+        assert(game.wears(kOwnModel) && !game.jumps && game.references(kChosenModel) == 1);
+        assert(state_of(&s) == KILN_OK && s.state == KILN_VISUALS_MODEL_LOADING);
+        assert(!std::memcmp(s.own_model, kOwnModel, 16));
+    }
+    game.loaded(kChosenModel);
+    game.frame();
+    assert(game.wears(kChosenModel) && game.jumps == 1 && game.creates == 2);
+    game.frame();
+    assert(state_of(&s) == KILN_OK && s.state == KILN_VISUALS_MODEL_CHOSEN && !std::memcmp(s.drawn_model, kChosenModel, 16));
+    for (int i = 0; i < 3; ++i) game.frame();
+    assert(game.jumps == 1 && game.creates == 2);
+    assert(game.references(kChosenModel) == 1 && game.references(kOwnModel) == 0);  // the body's own
+
+    uint8_t guid[16];  // this fake game data has no props: only that the thread is the right one
+    KilnVisualsModelBox box{};
+    assert(g_visuals->model_guid(0, str("a_prop"), guid) != KILN_ERR_WRONG_THREAD);
+    assert(g_visuals->model_bounds(0, str("a_prop"), &box) != KILN_ERR_WRONG_THREAD);
+
+    assert(take_back() == KILN_OK && model_tap());
+    for (int i = 0; i < 4; ++i) game.frame();
+    assert(game.wears(kOwnModel) && game.jumps == 2 && game.creates == 3);
+    assert(game.references(kOwnModel) == 1 && game.references(kChosenModel) == 0);
+    assert(state_of(&s) == KILN_OK && s.state == KILN_VISUALS_MODEL_OWN && !model_tap());
+    stop();
+}
+
+// A hosted game: the mods tick with the server world, the program draws on the client's thread.
+void host() { chain(On::ServerStep); }
+
+// A player who joined a server: there is no server world, and the mods tick with the client's.
+void joined() {
+    g_server_world = false;
+    chain(On::ClientStep);
+}
+
+// The same after hosting a world before: the core still knows the last server world's thread, which steps the client now.
+void rejoined() {
+    g_server_world = false;
+    g_one_thread = true;
+    chain(On::ClientStep);
+}
+
+// A game thread stood in the bytes when the hook went in: the choice waits and the next question tries again. Nothing is
+// switched off, neither here nor for hidden attachments.
+void busy() {
+    start();
+    world_ecs_read(true);
+    g_tap_refusals = 2;
+    assert(ask() == KILN_OK && !model_tap() && g_tap_tries == 1);
+    KilnVisualsCreatureModelState s;
+    assert(state_of(&s) == KILN_OK && s.state == KILN_VISUALS_MODEL_LOADING && g_tap_tries == 1);  // not in every step
+    for (int i = 0; i < 100 && !model_tap(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        assert(state_of(&s) == KILN_OK && on(kRow));
+    }
+    assert(model_tap() && g_tap_tries == 3 && drawn_with_the_chosen_model());
+
+    KilnVisualsAttachmentHide h{};
+    h.remaining_ms = 1000;
+    KilnVisualsAttachment& a = h.attachment;
+    a.size = sizeof a;
+    a.parent = kCreature;
+    a.child = kCreature + 1;
+    a.incarnation = a.parent_incarnation = 1;
+    a.session = 1;
+    a.slot = 1;
+    a.flags = KILN_VISUALS_ATTACH_RIGID;
+    std::memcpy(a.template_guid, kTemplate, 16);
+    std::memcpy(a.model_guid, kChosenModel, 16);
+    g_tap_refusals = 1;
+    assert(g_visuals->hide_attachments(kMod, 3, &h, 1) == KILN_ERR_UNAVAILABLE && on(kDrawRow));
+    assert(g_visuals->hide_attachments(kMod, 3, &h, 1) == KILN_OK && on(kDrawRow));  // the list is sent again anyway
+    stop();
+}
+
 // A dedicated server says what to draw and reads no client ECS: nothing to wait for, nothing a change takes away.
 void server() {
     g_side = KILN_SIDE_SERVER;
@@ -522,7 +838,8 @@ void server() {
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> scenarios = {{"late", &late},       {"early", &early},     {"fault", &fault},
                                                          {"held", &held},       {"symbols", &symbols}, {"reorder", &reorder},
-                                                         {"midway", &midway},   {"server", &server}};
+                                                         {"midway", &midway},   {"server", &server},   {"host", &host},
+                                                         {"joined", &joined},   {"rejoined", &rejoined}, {"busy", &busy}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);

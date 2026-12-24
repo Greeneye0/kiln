@@ -10,6 +10,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -63,6 +64,8 @@ Table& g_table = *new Table();  // never destroyed: the program's threads may ou
 
 std::mutex g_hook_mu;
 gf::Subscription g_hook;
+std::chrono::steady_clock::time_point g_hook_again{};  // not tried before this; g_hook_mu
+uint32_t g_hook_refused = 0;
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -199,17 +202,33 @@ void disabled(KilnHandle) {
 }
 
 // The hook is set exactly while the table has something to do. Never called from inside the tap.
-bool sync_hook() {
+// KILN_HOOKS_ERR_UNCHECKED: not now (a thread of the game stood in the bytes to replace, or could not be checked, and
+// nothing was written). The rows stay and a later call tries again: whoever waits for a row asks for its state.
+KilnResult sync_hook() {
+    using namespace std::chrono_literals;
     std::lock_guard lock(g_hook_mu);
     if (!g_table.wanted() || g_faulted.load(std::memory_order_acquire)) {
         g_hook.reset();
-        return true;
+        return KILN_OK;
     }
-    if (!g_hook) g_hook = Tap::modify<&on_draw>(g_owner, 0, 0, "visuals/CreatureModelDraw", &disabled);
-    return static_cast<bool>(g_hook);
+    if (g_hook) return KILN_OK;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < g_hook_again) return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
+    g_hook = Tap::modify<&on_draw>(g_owner, 0, 0, "visuals/CreatureModelDraw", &disabled);
+    if (g_hook) return KILN_OK;
+    const KilnResult rc = g_hook.status();
+    if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+        // every try stops the game's other threads for its check: a few a second, then seldom
+        ++g_hook_refused;
+        g_hook_again = now + (g_hook_refused < 20 ? std::chrono::milliseconds(250) : std::chrono::milliseconds(5000));
+        if (g_hook_refused == 1 || g_hook_refused == 20)
+            logf(KILN_LOG_WARN, "creature model: the drawing hook was refused %u time(s) (a game thread could not be checked); "
+                                "tried again", g_hook_refused);
+    }
+    return rc == KILN_OK ? static_cast<KilnResult>(KILN_ERR_UNAVAILABLE) : rc;
 }
 
-bool tick_thread() { return g_api && g_api->on_tick_thread && g_api->on_tick_thread(); }
+bool tick_thread() { return kmr::mods_world(g_api) != KILN_WORLD_KINDS; }
 
 // Why a creature whose own model is `own` could not wear `model`; kNone also when this game can't tell.
 uint32_t refusal(const uint8_t own[16], const uint8_t model[16]) {
@@ -222,8 +241,8 @@ uint32_t refusal(const uint8_t own[16], const uint8_t model[16]) {
 
 // The template of an entity in the world this thread steps.
 KilnResult entity_template(uint32_t entity, uint8_t templ[16]) {
-    const uint32_t kind = g_api->on_world_thread && g_api->on_world_thread(KILN_WORLD_SERVER) ? KILN_WORLD_SERVER
-                                                                                             : KILN_WORLD_CLIENT;
+    const uint32_t kind = kmr::mods_world(g_api);
+    if (kind == KILN_WORLD_KINDS) return KILN_ERR_WRONG_THREAD;
     const uint64_t session = g_world->game_world_session(kind);
     if (!session) return KILN_ERR_NOT_FOUND;
     KilnObjectRef ref{};
@@ -398,7 +417,7 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
         (void)sync_hook();
         return KILN_ERR_UNAVAILABLE;
     }
-    if (!sync_hook()) {
+    if (const KilnResult rc = sync_hook(); rc != KILN_OK && rc != static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
         disabled(0);
         return KILN_ERR_UNAVAILABLE;
     }
@@ -412,7 +431,7 @@ KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatur
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
-    (void)sync_hook();  // the last revert is done: the hook goes
+    (void)sync_hook();  // the last revert is done: the hook goes; or it was refused before: tried again
     uint8_t templ[16]{};
     const KilnResult here = entity_template(entity_id, templ);
     Seen s;
