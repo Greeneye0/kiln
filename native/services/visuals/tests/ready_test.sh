@@ -30,6 +30,6 @@ for source in "$here/ready_test.cpp" "$here"/../{visuals,visuals_core,model_ref,
 done
 for job in "${jobs[@]}"; do wait "$job"; done
 "$cxx" "${flags[@]}" "${objects[@]}" -o "$out/ready-test"
-for scenario in late early fault held symbols reorder midway server host joined rejoined busy; do
+for scenario in late early fault held symbols reorder midway server host joined rejoined busy unasked broken; do
     "$out/ready-test" "$scenario"
 done

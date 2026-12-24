@@ -66,6 +66,7 @@ std::mutex g_hook_mu;
 gf::Subscription g_hook;
 std::chrono::steady_clock::time_point g_hook_again{};  // not tried before this; g_hook_mu
 uint32_t g_hook_refused = 0;
+bool g_hook_posted = false;  // hook_again waits for the client world's next step; g_hook_mu
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -201,23 +202,30 @@ void disabled(KilnHandle) {
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the creature model hook could not run");
 }
 
+void KILN_CALL hook_again(void*);
+
 // The hook is set exactly while the table has something to do. Never called from inside the tap.
 // KILN_HOOKS_ERR_UNCHECKED: not now (a thread of the game stood in the bytes to replace, or could not be checked, and
-// nothing was written). The rows stay and a later call tries again: whoever waits for a row asks for its state.
+// nothing was written). The rows stay, and the client world's steps try again whether anybody asks or not.
 KilnResult sync_hook() {
-    using namespace std::chrono_literals;
     std::lock_guard lock(g_hook_mu);
     if (!g_table.wanted() || g_faulted.load(std::memory_order_acquire)) {
         g_hook.reset();
         return KILN_OK;
     }
+    constexpr auto kNotNow = static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
     if (g_hook) return KILN_OK;
+    if (!g_ready.load(std::memory_order_acquire)) return kNotNow;  // off or unloading: no new hook
     const auto now = std::chrono::steady_clock::now();
-    if (now < g_hook_again) return static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED);
-    g_hook = Tap::modify<&on_draw>(g_owner, 0, 0, "visuals/CreatureModelDraw", &disabled);
-    if (g_hook) return KILN_OK;
-    const KilnResult rc = g_hook.status();
-    if (rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
+    KilnResult rc = kNotNow;
+    if (now >= g_hook_again) {
+        g_hook = Tap::modify<&on_draw>(g_owner, 0, 0, "visuals/CreatureModelDraw", &disabled);
+        if (g_hook) {
+            g_hook_refused = 0;  // the next install starts over with short waits
+            return KILN_OK;
+        }
+        rc = g_hook.status();
+        if (rc != kNotNow) return rc == KILN_OK ? static_cast<KilnResult>(KILN_ERR_UNAVAILABLE) : rc;
         // every try stops the game's other threads for its check: a few a second, then seldom
         ++g_hook_refused;
         g_hook_again = now + (g_hook_refused < 20 ? std::chrono::milliseconds(250) : std::chrono::milliseconds(5000));
@@ -225,7 +233,27 @@ KilnResult sync_hook() {
             logf(KILN_LOG_WARN, "creature model: the drawing hook was refused %u time(s) (a game thread could not be checked); "
                                 "tried again", g_hook_refused);
     }
-    return rc == KILN_OK ? static_cast<KilnResult>(KILN_ERR_UNAVAILABLE) : rc;
+    if (!g_hook_posted && g_api->post_world)
+        g_hook_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &hook_again, nullptr) == KILN_OK;
+    return rc;
+}
+
+// The hook after the table changed, or tried again. False: a refusal that is not "not now", at whichever try. That is a
+// fault: creature models are off for the session and nothing tries again.
+bool follow_table() {
+    const KilnResult rc = sync_hook();
+    if (rc == KILN_OK || rc == static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) return true;
+    disabled(0);
+    return false;
+}
+
+// The client world's thread, before its step: the thread that draws is not in the program then.
+void KILN_CALL hook_again(void*) {
+    {
+        std::lock_guard lock(g_hook_mu);
+        g_hook_posted = false;
+    }
+    (void)follow_table();
 }
 
 bool tick_thread() { return kmr::mods_world(g_api) != KILN_WORLD_KINDS; }
@@ -359,7 +387,7 @@ void creatures_update() {
 
 void creatures_retire(KilnOwner owner) {
     g_table.retire(owner);
-    (void)sync_hook();
+    (void)follow_table();
 }
 
 void creatures_unload() {
@@ -417,21 +445,17 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
         (void)sync_hook();
         return KILN_ERR_UNAVAILABLE;
     }
-    if (const KilnResult rc = sync_hook(); rc != KILN_OK && rc != static_cast<KilnResult>(KILN_HOOKS_ERR_UNCHECKED)) {
-        disabled(0);
-        return KILN_ERR_UNAVAILABLE;
-    }
-    return KILN_OK;
+    return follow_table() ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 KilnResult KILN_CALL creature_model_state(uint32_t entity_id, KilnVisualsCreatureModelState* out) {
     if (!entity_id || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_ready.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (!follow_table()) return KILN_ERR_UNAVAILABLE;  // the last revert is done: the hook goes; or it is tried again
     const uint32_t size = out->size;
     std::memset(out, 0, sizeof *out);
     out->size = size;
-    (void)sync_hook();  // the last revert is done: the hook goes; or it was refused before: tried again
     uint8_t templ[16]{};
     const KilnResult here = entity_template(entity_id, templ);
     Seen s;

@@ -1061,7 +1061,7 @@
         {
           "symbol": "visuals/CreatureModelDraw",
           "mode": "steer",
-          "at": "native/services/visuals/creature_model.cpp:217"
+          "at": "native/services/visuals/creature_model.cpp:222"
         }
       ],
       "writes": [
@@ -1101,7 +1101,7 @@
         "CreatureModels.TryGet"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:305",
+        "native/services/visuals/creature_model.cpp:333",
         "sigdb/symbols/client.d/visual-attachments.json:248"
       ],
       "confidence": "checked",
@@ -1128,7 +1128,7 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:180"
+          "at": "native/services/visuals/creature_model.cpp:181"
         },
         {
           "what": "The same reference given back.",
@@ -1138,15 +1138,15 @@
           "constants": [
             "visuals/scene.models"
           ],
-          "at": "native/services/visuals/creature_model.cpp:184"
+          "at": "native/services/visuals/creature_model.cpp:185"
         }
       ],
       "api": [
         "KilnVisualsApi.creature_models"
       ],
       "evidence": [
-        "native/services/visuals/creature_model.cpp:273",
-        "native/services/visuals/creature_model.cpp:151",
+        "native/services/visuals/creature_model.cpp:301",
+        "native/services/visuals/creature_model.cpp:152",
         "sigdb/symbols/client.d/visual-attachments.json:308"
       ],
       "confidence": "checked",
