@@ -1969,13 +1969,14 @@ internal static class SettingsDraw
 
     /// <summary>A wrapped paragraph from (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> pixels wide, one
     /// line under the other at the style's line advance; answers where it ends.</summary>
-    public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken ink, float x, float y, float width, float s)
+    public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken? ink, float x, float y, float width, float s,
+        float lineHeight = 0)
     {
         var lines = Lines(ui, text, style, width);
-        var lh = LineHeight(ui, t, style, s);
+        var lh = lineHeight > 0 ? lineHeight : LineHeight(ui, t, style, s);
         foreach (var line in lines)
         {
-            Text(ui, t, x, y, line, style, ink);
+            Text(ui, t, x, y, Fit(ui, line, style, width), style, ink);
             y += lh;
         }
         return y;

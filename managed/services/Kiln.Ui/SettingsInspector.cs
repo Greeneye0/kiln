@@ -184,8 +184,31 @@ internal sealed class SettingsInspector
         var rawFull = t.TypeOf(GameTextStyle.UiControl).Size;
         using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, TextFit.SizeFor(rawNeed - 40 * s, rawW - 40 * s, rawFull, 14))))
             ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // a long word in the setting's name (German compounds at 150 % size and 140 % text scale) is smaller so it fits the column
+        var titleType = t.TypeOf(TitleStyle);
+        var titleFull = titleType.Size;
+        var titleSize = titleFull;
+        if (titleFull > 0 && w > 0)
+        {
+            var labelW = ui.MeasureStyledText(f.Label, TitleStyle).Width;
+            if (labelW > w)
+            {
+                var maxWord = f.Label.IndexOf(' ') < 0 && f.Label.IndexOf('\n') < 0 ? labelW : 0f;
+                if (maxWord == 0f)
+                    foreach (var word in f.Label.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                        maxWord = Math.Max(maxWord, ui.MeasureStyledText(word, TitleStyle).Width);
+                titleSize = TextFit.SizeFor(maxWord, w, titleFull, 18);
+            }
+        }
         var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
-        y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
+        if (titleSize < titleFull)
+        {
+            titleLh *= titleSize / titleFull;
+            var titleInk = titleType.Color == UiToken.Ink ? (UiToken?)null : UiToken.Ink;
+            using (ui.TokenOverride(UiKit.Sized(t, TitleStyle, titleSize)))
+                y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, titleInk, x0, top + TitleMiddle * s + below - titleLh / 2, w, s, titleLh);
+        }
+        else y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
         var textEnd = y;
         if (f.Description is { Length: > 0 } about)
