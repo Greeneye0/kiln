@@ -35,7 +35,7 @@ namespace DocSnippets.docs_modding_registries_views_2
     {
         public async Task Run()
         {
-#line 100 "docs/kiln/modding/registries/views.md"
+#line 105 "docs/kiln/modding/registries/views.md"
 if (!RegistryViews.Available) return;                                                     // the views open after the stage
 var templates = RegistryViews.Find("template")!;
 var fireball = templates["game:projectile_player_staff_fireball_1"];
@@ -55,7 +55,7 @@ namespace DocSnippets.docs_modding_registries_views_3
     {
         public async Task Run()
         {
-#line 130 "docs/kiln/modding/registries/views.md"
+#line 135 "docs/kiln/modding/registries/views.md"
 if (!Registries.Available) return;                                                        // kiln.registry.live
 Registries.Change(stage => stage.View("template")["game:projectile_player_staff_fireball_1"]
     .Set("components[lifeTime].lifeTime", TimeSpan.FromSeconds(2.5)));                     // impacts.lifetime
@@ -75,7 +75,7 @@ namespace DocSnippets.docs_modding_registries_views_4
     {
         public async Task Run()
         {
-#line 171 "docs/kiln/modding/registries/views.md"
+#line 176 "docs/kiln/modding/registries/views.md"
 // template: a GUID a live API gave you (Kiln.Spawn's Template of a spawned entity, a boss kill's template)
 if (!RegistryViews.Available) return;                                                     // the views open after the stage
 if (RegistryViews.Find("template") is { } templates && templates.Select("guid:" + template) is [var id, ..])
