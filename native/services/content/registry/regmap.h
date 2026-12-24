@@ -32,8 +32,9 @@ enum class Backend : uint8_t { Live, Boot, None, Hook };
 enum class RowState : uint8_t { Mapped, Unproven, Unmapped };
 // Hooks: no resource: one entry ("unnamed" gives its name) whose fields are values the game's code holds as fixed numbers and
 // Kiln answers through hooks of its own (limits.h); each row's path names one of those values. Arrays: several game sources
-// (EntrySource::sources), every element of each one's array member an entry.
-enum class EntryKind : uint8_t { Resource, Array, Single, Hooks, Arrays };
+// (EntrySource::sources), every element of each one's array member an entry. LoreNotes: the game's lore notes, listed by
+// model::lore_notes from two resource types (sources names both, so the cache follows a change of either); no fields.
+enum class EntryKind : uint8_t { Resource, Array, Single, Hooks, Arrays, LoreNotes };
 // Unproven (kilnctl regproof): nothing is wrong that the proof can see, but the lab gave no evidence for the row on this build
 // (the record's "reasons" says what is missing); kept off like Changed, with that reason instead of "a Kiln update is needed".
 enum class BuildRow : uint8_t { Ok, Changed, Unmapped, Unproven };

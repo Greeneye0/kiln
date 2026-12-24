@@ -16,7 +16,8 @@ namespace Kiln.Registry;
 [Experimental("KILNX031")]
 public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 {
-    /// <summary>The longest text, in UTF-8 bytes (kiln.content's longest name).</summary>
+    /// <summary>The longest name or description of an item, a perk or a buff, in UTF-8 bytes (kiln.content's longest name).
+    /// A lore note's title and text have no such limit.</summary>
     public const int MaxBytes = 4096;
 
     private readonly SortedDictionary<string, string> _texts = new(StringComparer.Ordinal);
@@ -25,11 +26,11 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
     public RegistryText() { }
 
     /// <summary>The text in every language (<c>"*"</c>).</summary>
-    /// <exception cref="ArgumentException">The text is empty or longer than <see cref="MaxBytes"/>.</exception>
+    /// <exception cref="ArgumentException">The text is empty.</exception>
     public RegistryText(string text) => this["*"] = text;
 
     /// <summary>The text of a language key (null: none of its own). Setting null takes the language's text away.</summary>
-    /// <exception cref="ArgumentException">The key is not a language key, or the text is empty or longer than <see cref="MaxBytes"/>.</exception>
+    /// <exception cref="ArgumentException">The key is not a language key, or the text is empty.</exception>
     public string? this[string language]
     {
         get => _texts.TryGetValue(Key(language), out var text) ? text : null;
@@ -41,8 +42,7 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
                 _texts.Remove(key);
                 return;
             }
-            if (value.Length == 0) throw new ArgumentException("a shown text is not empty (leave it out to keep the like entry's)", nameof(value));
-            if (System.Text.Encoding.UTF8.GetByteCount(value) > MaxBytes) throw new ArgumentException($"a shown text is at most {MaxBytes} bytes", nameof(value));
+            if (value.Length == 0) throw new ArgumentException("a shown text is not empty (leave it out to keep the text there is)", nameof(value));
             _texts[key] = value;
         }
     }
@@ -86,9 +86,11 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 
 /// <summary>Name and description for a registry addition or an exact stock entry that supports text edits.
 /// An omitted slot keeps the existing text. Since 0.2.0-dev.32.37.</summary>
-/// <remarks>Declare stock edits in a GameStart Alter or Final pass. Each client needs the corresponding
+/// <remarks>Declare stock edits in a GameStart Alter or Final pass (a lore note's also with <c>Registries.Change</c> while the
+/// game runs). Each client needs the corresponding
 /// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Stock
-/// items, perks and buffs support per-entry text edits. Clients without Kiln see the original stock text.</remarks>
+/// items, perks, buffs and lore notes support per-entry text edits. Clients without Kiln see the original stock text. An
+/// item's, perk's or buff's text is at most <see cref="RegistryText.MaxBytes"/> bytes; a lore note's has no limit.</remarks>
 [Experimental("KILNX031")]
 public sealed record RegistryTexts
 {
@@ -120,10 +122,13 @@ public sealed record RegistryTexts
     internal void WriteTo(JsonObject edit, string parameter)
     {
         if (Name is null && Description is null) throw new ArgumentException("give a Name, a Description or both", parameter);
+        var limited = edit["registry"]?.GetValue<string>() != "lore";  // a lore note's text is as long as it is
         foreach (var (slot, text) in new[] { ("name", Name), ("description", Description) })
         {
             if (text is null) continue;
             if (text.IsEmpty) throw new ArgumentException($"the {slot} has no text in any language", parameter);
+            if (limited && text.Languages.Values.Any(t => System.Text.Encoding.UTF8.GetByteCount(t) > RegistryText.MaxBytes))
+                throw new ArgumentException($"the {slot} is at most {RegistryText.MaxBytes} bytes", parameter);
             edit[slot] = text.ToJson();
         }
     }

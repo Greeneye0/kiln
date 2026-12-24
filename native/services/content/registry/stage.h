@@ -242,11 +242,15 @@ struct LiveHandoff {
     // The Gate: every mod's generation this start (mod id -> 1 for a mod built for the Gate; a mod not here is 0): a live change's
     // edits compose and bind in its mod's generation.
     const std::map<std::string, uint8_t>* generations = nullptr;
+    // Every mod's side as the manifests give it (mod id -> "client" | "server" | "both"): a server-side mod's live lore texts
+    // go to the joining players.
+    const std::map<std::string, std::string>* sides = nullptr;
     // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
     bool partial_base = false;
     bool can_receive_item_texts = false;
     bool can_receive_perk_texts = false;
     bool can_receive_buff_texts = false;
+    bool can_receive_lore_texts = false;
     std::vector<GameTextRow> game_text_rows;
 };
 

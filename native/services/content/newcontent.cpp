@@ -6510,6 +6510,7 @@ uint8_t game_text_reg_kind(const std::string& registry) {
     if (registry == "items") return kGameTextItems;
     if (registry == "perks") return kGameTextPerks;
     if (registry == "buffs") return kGameTextBuffs;
+    if (registry == "lore") return kGameTextLore;
     return UINT8_MAX;
 }
 const char* game_text_reg_name(uint8_t reg_kind) {
@@ -6517,6 +6518,7 @@ const char* game_text_reg_name(uint8_t reg_kind) {
         case kGameTextItems: return "items";
         case kGameTextPerks: return "perks";
         case kGameTextBuffs: return "buffs";
+        case kGameTextLore: return "lore";
         default: return "?";
     }
 }
@@ -6542,7 +6544,9 @@ bool g_game_text_linked = false;
 // A draw callback reads a complete, immutable set of applied labels, without waiting for the world thread.
 using GameLabels = std::map<GameTextKey, TextSet>;
 std::atomic<std::shared_ptr<const GameLabels>> g_game_labels;
-std::vector<GameTextWant> g_game_local, g_game_remote;
+// GameStart's rows, the server's (content sync), and the live changes' lore rows (registry "lore" only: the others are
+// GameStart only).
+std::vector<GameTextWant> g_game_local, g_game_remote, g_game_live_lore;
 GameTextCatalog g_game_catalog;
 std::function<GameTextCatalog()> g_game_prepare;
 uint64_t g_game_catalog_generation = 0;
@@ -6569,10 +6573,152 @@ void game_labels_applied(const WorldState& ws) {
     g_game_labels.store(next->empty() ? nullptr : std::move(next));
 }
 
+// ---- lore notes (registry "lore") ----
+// A note's title and body are loca tags of the game's own, which its journal and its note window look up. A mod's text
+// answers that tag itself (g_game_text_maps, no stand-in: a language the mod does not give shows the game's own), so no game
+// memory is written and a change applies at any time. Lore rows stay out of the record plan (g_game_text_want). Notes the
+// game gives one tag (some plaques share a title) show one text.
+struct LoreCatalog {
+    std::vector<LoreNote> notes;
+    std::unordered_map<std::string, size_t> by_id;
+    std::unordered_map<uint32_t, uint32_t> tag_uses;
+};
+struct LoreOverride {
+    TextSet texts;
+    std::map<std::string, std::string> by;  // language -> the mods whose text shows
+};
+using LoreOverrides = std::unordered_map<uint32_t, LoreOverride>;  // by loca tag
+std::mutex g_lore_mu;  // the source and the making of the catalog (may be taken under store_mutex, never the other way)
+LoreSource g_lore_source;
+std::string g_lore_why;
+uint64_t g_lore_failed_at = 0;
+std::atomic<std::shared_ptr<const LoreCatalog>> g_lore_catalog;
+std::atomic<std::shared_ptr<const LoreOverrides>> g_lore_overrides;
+std::map<uint32_t, const TextEntry*> g_lore_applied;  // store_mutex: the tags the lookup answers now
+std::set<uint32_t> g_lore_shared_told, g_lore_one_text_told;  // store_mutex
+
+std::shared_ptr<const LoreCatalog> make_lore_catalog(std::vector<LoreNote> notes) {
+    auto c = std::make_shared<LoreCatalog>();
+    c->notes = std::move(notes);
+    for (size_t i = 0; i < c->notes.size(); ++i) {
+        const LoreNote& n = c->notes[i];
+        c->by_id.emplace(n.id, i);
+        if (n.title_tag) ++c->tag_uses[n.title_tag];
+        if (n.text_tag && n.text_tag != n.title_tag) ++c->tag_uses[n.text_tag];
+    }
+    return c;
+}
+
+// The notes, read from the game's data on first need (nullptr + *why: not readable yet). polled: a read that may come every
+// frame (LoreNotes) asks the game's data again after 5 s at the earliest; who has texts to show always asks.
+std::shared_ptr<const LoreCatalog> lore_catalog(std::string* why = nullptr, bool polled = false) {
+    if (auto c = g_lore_catalog.load(std::memory_order_acquire)) return c;
+    std::lock_guard lock(g_lore_mu);
+    if (auto c = g_lore_catalog.load(std::memory_order_acquire)) return c;
+    const uint64_t now = GetTickCount64();
+    if (polled && g_lore_failed_at && now - g_lore_failed_at < 5000) {
+        if (why) *why = g_lore_why;
+        return nullptr;
+    }
+    std::vector<LoreNote> notes;
+    std::string w = "the registry stage is not up";
+    bool ok = false;
+    if (g_lore_source) {
+        try {
+            ok = g_lore_source(&notes, &w);
+        } catch (const std::exception& e) {
+            w = e.what();
+        }
+        if (ok && notes.empty()) ok = false, w = "the game's data lists no lore notes";
+    }
+    if (!ok) {
+        if (g_lore_source) g_lore_failed_at = now ? now : 1;
+        g_lore_why = w;
+        if (why) *why = w;
+        LOGW("registry texts: the game's lore notes cannot be listed: %s", w.c_str());
+        return nullptr;
+    }
+    g_lore_failed_at = 0;
+    auto c = make_lore_catalog(std::move(notes));
+    g_lore_catalog.store(c, std::memory_order_release);
+    return c;
+}
+
+const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, uint32_t fallback);
+
+void drop_lore_text_locked(uint32_t tag, const TextEntry* entry) {  // g_text_mu held
+    auto& shard = g_game_text_maps[tag & (kShards - 1)];
+    const auto cur = shard.load();
+    if (!cur) return;
+    const auto it = cur->find(tag);
+    if (it == cur->end() || it->second.entry != entry) return;
+    auto next = std::make_shared<GameTextMap>(*cur);
+    next->erase(tag);
+    shard.store(std::move(next), std::memory_order_release);
+    g_game_text_count.fetch_sub(1, std::memory_order_release);
+    g_text_gen.fetch_add(1, std::memory_order_release);
+}
+
+// The lore rows of all three layers as one text per tag, and on a client the lookup answers exactly those tags. A later row's
+// languages go over the earlier ones; a later text for every language ("*") replaces them all, or nobody whose language an
+// earlier row names would see it. Caller holds store_mutex().
+void rebuild_lore_texts() {
+    const auto is_lore = [](const GameTextWant& w) { return w.reg_kind == kGameTextLore; };
+    const bool any = std::any_of(g_game_remote.begin(), g_game_remote.end(), is_lore) ||
+                     std::any_of(g_game_local.begin(), g_game_local.end(), is_lore) || !g_game_live_lore.empty();
+    auto next = std::make_shared<LoreOverrides>();
+    const auto cat = any ? lore_catalog() : nullptr;
+    if (cat)
+        for (const auto* group : {&g_game_remote, &g_game_local, &g_game_live_lore})
+            for (const GameTextWant& row : *group) {
+                if (!is_lore(row)) continue;
+                const auto found = cat->by_id.find(row.id);
+                if (found == cat->by_id.end()) {
+                    LOGW("registry texts: no lore note %s in this game's data; its text is not shown", row.id.c_str());
+                    continue;
+                }
+                const LoreNote& note = cat->notes[found->second];
+                const uint32_t tag = row.slot == 0 ? note.title_tag : note.text_tag;
+                if (!tag) {
+                    LOGW("registry texts: lore note %s has no %s in the game", row.id.c_str(), row.slot == 0 ? "title" : "body text");
+                    continue;
+                }
+                if (const auto uses = cat->tag_uses.find(tag); uses != cat->tag_uses.end() && uses->second > 1 &&
+                                                              g_lore_shared_told.insert(tag).second)
+                    LOGI("registry texts: the game gives %u lore notes the %s of %s: they all show the mod's text", uses->second,
+                         row.slot == 0 ? "title" : "body text", row.id.c_str());
+                if (note.title_tag == note.text_tag && g_lore_one_text_told.insert(tag).second)
+                    LOGI("registry texts: the game gives lore note %s one text for its title and its body: both show the mod's last one",
+                         row.id.c_str());
+                LoreOverride& o = (*next)[tag];
+                if (row.texts.count("*")) o = {};
+                for (const auto& [lang, text] : row.texts) o.texts[lang] = text, o.by[lang] = row.mods;
+            }
+    g_lore_overrides.store(next->empty() ? nullptr : next, std::memory_order_release);
+    if (!g_api || g_api->side() != KILN_SIDE_CLIENT) return;
+    std::lock_guard lock(g_text_mu);
+    for (auto it = g_lore_applied.begin(); it != g_lore_applied.end();) {
+        const auto want = next->find(it->first);
+        if (want != next->end() && want->second.texts == it->second->set) {
+            ++it;
+            continue;
+        }
+        drop_lore_text_locked(it->first, it->second);
+        it = g_lore_applied.erase(it);
+    }
+    for (const auto& [tag, o] : *next) {
+        if (g_lore_applied.count(tag)) continue;
+        if (const TextEntry* entry = publish_game_text_locked(tag, o.texts, 0)) g_lore_applied.emplace(tag, entry);
+        else LOGW("registry texts: a lore text is not shown: the game texts kept for this run reached the limit (64 MiB, 65,536 texts); "
+                  "restart the game");
+    }
+}
+
 void rebuild_game_texts() {
     // The server contributes a lower layer, so a player's installed translation keeps precedence.
     std::map<GameTextKey, GameTextWant> merged;
     for (const auto* group : {&g_game_remote, &g_game_local}) for (const auto& row : *group) {
+        if (row.reg_kind == kGameTextLore) continue;  // rebuild_lore_texts
         auto [it, added] = merged.emplace(GameTextKey{row.reg_kind, row.num, row.slot}, row);
         if (!added) {
             auto& dst = it->second;
@@ -6581,8 +6727,9 @@ void rebuild_game_texts() {
             dst.mods = row.mods;
         }
     }
+    rebuild_lore_texts();
     json wire = json::array();
-    for (const auto& row : g_game_local) if (row.broadcast) {
+    for (const auto* group : {&g_game_local, &g_game_live_lore}) for (const auto& row : *group) if (row.broadcast) {
         if (row.reg_kind == kGameTextItems)
             wire.push_back({row.mods, row.id, row.slot == 0 ? "name" : "description", row.texts});
         else
@@ -6629,8 +6776,9 @@ void retire_game_text_owners(bool try_only) {
         g_game_retiring.clear();
         g_game_retire_pending.store(false, std::memory_order_release);
     }
-    if (std::erase_if(g_game_local, [](const auto& row) { return row.owner && g_game_gone.count(row.owner); }))
-        rebuild_game_texts();
+    const auto gone = [](const auto& row) { return row.owner && g_game_gone.count(row.owner); };
+    const size_t dropped = std::erase_if(g_game_local, gone) + std::erase_if(g_game_live_lore, gone);
+    if (dropped) rebuild_game_texts();
 }
 
 // A clone of a stock item must still inherit the unmodified tag, even on the hosted server thread.
@@ -6705,7 +6853,7 @@ const TextEntry* publish_game_text_locked(uint32_t tag, const TextSet& texts, ui
         static size_t count = 0, bytes = 0;
         size_t added = 0;
         for (const auto& [lang, text] : texts) added += lang.size() + text.size();
-        if (count >= 8192 || added > 8 * 1024 * 1024 - bytes) {
+        if (count >= 65536 || added > 64u * 1024 * 1024 - bytes) {
             if (views.empty()) g_game_text_views.erase(tag);
             return nullptr;
         }
@@ -7257,7 +7405,7 @@ bool nc_registry_game_text_slot(const std::string& registry, const std::string& 
     if (reg_kind == UINT8_MAX) return *why = "unsupported text registry " + registry, false;
     const int index = slot == "name" ? 0 : slot == "description" ? 2 : -1;
     uint32_t off = 0;
-    if (index < 0 || !game_text_field_offset(reg_kind, index, &off))
+    if (index < 0 || (reg_kind != kGameTextLore && !game_text_field_offset(reg_kind, index, &off)))
         return *why = "no verified " + registry + " text field for " + slot, false;
     if (texts.empty()) return *why = "no text given for " + slot, false;
     if (texts.size() == 1 && (texts.count("*") || texts.count("en"))) return true;
@@ -7271,16 +7419,49 @@ bool nc_registry_game_text_slot(const std::string& registry, const std::string& 
 // apply it. A world-local refusal cannot change GameStart admission or the join digest.
 bool nc_registry_game_text_support(const std::string& registry, std::string* why);
 
+void nc_lore_source(LoreSource source) {
+    std::lock_guard lock(g_lore_mu);
+    g_lore_source = std::move(source);
+    g_lore_failed_at = 0;
+    g_lore_catalog.store(nullptr, std::memory_order_release);
+}
+
+void nc_lore_catalog(std::vector<LoreNote> notes) {
+    nc_lore_source([notes = std::move(notes)](std::vector<LoreNote>* out, std::string*) { return *out = notes, true; });
+    std::lock_guard lock(store_mutex());
+    rebuild_game_texts();
+}
+
+// The live changes' lore texts, the whole set each time. Caller holds store_mutex().
+void nc_registry_live_lore_texts(const std::vector<GameTextRow>& rows) {
+    std::vector<GameTextWant> live;
+    for (const auto& r : rows) {
+        if (r.registry != "lore" || (r.owner && g_game_gone.count(r.owner))) continue;
+        if (r.slot != "name" && r.slot != "description") continue;
+        TextSet t;
+        for (const auto& [lang, text] : r.texts) t[lang_key(lang)] = text;
+        if (!t.empty()) live.push_back({r.registry, r.id, kGameTextLore, 0, r.slot == "name" ? 0 : 2, std::move(t), r.mods, {}, r.owner, r.broadcast});
+    }
+    if (live == g_game_live_lore) return;  // every recomposition hands the set over
+    g_game_live_lore = std::move(live);
+    rebuild_game_texts();
+}
+[[maybe_unused]] const bool g_live_lore_wired = (nc_live_lore_texts_hook = &nc_registry_live_lore_texts, true);
+
 void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::string, std::string>* failed) {
     retire_game_text_owners();
+    const bool has_lore = std::any_of(rows.begin(), rows.end(), [](const GameTextRow& r) { return r.registry == "lore"; });
+    std::string lore_why;
+    const auto lore = has_lore ? lore_catalog(&lore_why) : nullptr;  // before the store's lock
     std::lock_guard lock(store_mutex());
     ensure_game_text_hooks_wired();
     const bool client = g_api && g_api->side() == KILN_SIDE_CLIENT;
-    std::string reg_why[3];
-    const bool reg_ok[3] = {
+    std::string reg_why[4];
+    const bool reg_ok[4] = {
         nc_registry_game_text_support("items", &reg_why[kGameTextItems]),
         nc_registry_game_text_support("perks", &reg_why[kGameTextPerks]),
         nc_registry_game_text_support("buffs", &reg_why[kGameTextBuffs]),
+        nc_registry_game_text_support("lore", &reg_why[kGameTextLore]),
     };
     std::vector<GameTextWant> want;
     for (const auto& [registry, id, num, slot, texts, mods, guid, owner, broadcast] : rows) {
@@ -7299,6 +7480,10 @@ void nc_registry_game_texts(const std::vector<GameTextRow>& rows, std::map<std::
         std::string why;
         if (client && !nc_registry_game_text_slot(registry, slot, t, &why)) { (*failed)[key] = registry + " " + id + ": " + why; continue; }
         const int index = slot == "name" ? 0 : 2;
+        if (reg_kind == kGameTextLore && !(lore && lore->by_id.count(id))) {
+            (*failed)[key] = "lore " + id + ": " + (lore ? "the game's data has no such lore note" : lore_why);
+            continue;
+        }
         std::array<uint8_t, 16> expected{};
         if (reg_kind == kGameTextItems || reg_kind == kGameTextPerks) {
             if (!guid_parse(guid, expected.data()) || expected == std::array<uint8_t, 16>{}) {
@@ -7362,6 +7547,44 @@ KilnResult KILN_CALL nc_game_item_text_api(uint32_t item, uint32_t description, 
     return result ? textnames::copy_out(*result, buf, cap, len) : KILN_ERR_NOT_FOUND;
 }
 
+// The lore notes and what mods show in them: {"available", "reason", "notes": [{"id", "journal", "collectionId",
+// "categoryId", "pageIndex", "collectionTag", "titleTag", "textTag", "title": {language: text}, "titleBy": {language: mod},
+// "text", "textBy"}]}. id: one note (NOT_FOUND if there is none), empty: all. Any thread, either side.
+KilnResult KILN_CALL nc_lore_texts_api(KilnStr id, char* buf, size_t cap, size_t* len) {
+    if (len) *len = 0;
+    if (buf && cap) *buf = 0;
+    if ((!buf && cap) || (id.len && !id.ptr) || id.len > 256) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        retire_game_text_owners();
+        std::string why;
+        const auto cat = lore_catalog(&why, true);
+        const auto overrides = g_lore_overrides.load(std::memory_order_acquire);
+        json notes = json::array();
+        auto row = [&](const LoreNote& n) {
+            json r = {{"id", n.id}, {"journal", n.journal}, {"collectionId", n.collection_id}, {"categoryId", n.category_id},
+                      {"pageIndex", n.page_index}, {"collectionTag", n.collection_tag}, {"titleTag", n.title_tag}, {"textTag", n.text_tag}};
+            const auto put = [&](const char* text, const char* by, uint32_t tag) {
+                if (!overrides || !tag) return;
+                if (const auto o = overrides->find(tag); o != overrides->end()) r[text] = o->second.texts, r[by] = o->second.by;
+            };
+            put("title", "titleBy", n.title_tag);
+            put("text", "textBy", n.text_tag);
+            notes.push_back(std::move(r));
+        };
+        if (cat && id.len) {
+            const auto found = cat->by_id.find(lower(std::string(id.ptr, id.len)));
+            if (found == cat->by_id.end()) return KILN_ERR_NOT_FOUND;
+            row(cat->notes[found->second]);
+        } else if (cat) {
+            for (const LoreNote& n : cat->notes) row(n);
+        }
+        const json doc = {{"available", cat != nullptr}, {"reason", cat ? std::string() : why}, {"notes", std::move(notes)}};
+        return textnames::copy_out(doc.dump(-1, ' ', false, json::error_handler_t::replace), buf, cap, len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len) {
     retire_game_text_owners();
     std::lock_guard lock(store_mutex());
@@ -7369,10 +7592,11 @@ KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len
 }
 
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot) {
-    if (!snapshot.ptr || !snapshot.len || snapshot.len > 1024 * 1024) return KILN_ERR_INVALID_ARGUMENT;
+    // lore texts are long: the snapshot's bounds are content sync's own (maxContentKiB goes to 65,536), no text has one of its own
+    if (!snapshot.ptr || !snapshot.len || snapshot.len > (size_t{64} << 20)) return KILN_ERR_INVALID_ARGUMENT;
     try {
         const auto doc = json::parse(snapshot.ptr, snapshot.ptr + snapshot.len, nullptr, false);
-        if (!doc.is_array() || doc.size() > 2048) return KILN_ERR_INVALID_ARGUMENT;
+        if (!doc.is_array() || doc.size() > 8192) return KILN_ERR_INVALID_ARGUMENT;
         std::unique_lock lock(store_mutex());
         if (doc.empty()) {
             const uint32_t cur_rem = g_game_remote_session.load(std::memory_order_relaxed);
@@ -7387,7 +7611,7 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
         };
         std::vector<ParsedRow> parsed;
         parsed.reserve(doc.size());
-        bool need_reg[3] = {false, false, false};
+        bool need_reg[4] = {false, false, false, false};
         for (const auto& r : doc) {
             if (!r.is_array() || (r.size() != 3 && r.size() != 4)) return KILN_ERR_INVALID_ARGUMENT;
             const bool has_reg = r.size() == 4;
@@ -7406,11 +7630,16 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
             for (const auto& [lang, text] : r[i_texts].items()) {
                 if (!valid_lang(lang) || !text.is_string()) return KILN_ERR_INVALID_ARGUMENT;
                 const auto& value = text.get_ref<const std::string&>();
-                if (value.empty() || value.size() > 4096 || value.find('\0') != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
+                if (value.empty() || value.find('\0') != std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
                 pr.texts.emplace(lang, value);
             }
             need_reg[pr.reg_kind] = true;
             parsed.push_back(std::move(pr));
+        }
+        if (need_reg[kGameTextLore]) {  // the first read of the notes, without the store's lock
+            lock.unlock();
+            lore_catalog();
+            lock.lock();
         }
         KilnSessionInfo si{};
         si.size = sizeof si;
@@ -7419,7 +7648,7 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
             if (!session || !g_api || !g_api->session || g_api->session(&si) != KILN_OK ||
                 !si.worlds[KILN_WORLD_CLIENT] || si.sessions[KILN_WORLD_CLIENT] != session)
                 return false;
-            for (uint8_t k = 0; k < 3; ++k)
+            for (uint8_t k = 0; k < 4; ++k)
                 if (need_reg[k] && !nc_registry_game_text_support(game_text_reg_name(k), &why)) return false;
             return true;
         };
@@ -7427,10 +7656,12 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
         auto catalog_find = [&](const std::string& reg, const std::string& id) {
             return g_game_catalog.find(reg + "|" + id);
         };
-        bool missing_any = g_game_catalog.empty();
-        if (!missing_any) {
+        // the record registries' rows need the start's id table; a lore row is found by its id when the texts are put together
+        const bool records = need_reg[kGameTextItems] || need_reg[kGameTextPerks] || need_reg[kGameTextBuffs];
+        bool missing_any = records && g_game_catalog.empty();
+        if (records && !missing_any) {
             for (const auto& pr : parsed)
-                if (catalog_find(pr.registry, pr.id) == g_game_catalog.end()) {
+                if (pr.reg_kind != kGameTextLore && catalog_find(pr.registry, pr.id) == g_game_catalog.end()) {
                     missing_any = true;
                     break;
                 }
@@ -7448,11 +7679,21 @@ KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapsho
             g_game_catalog = std::move(catalog);
             g_game_prepare = {};
         }
-        if (g_game_catalog.empty()) return KILN_ERR_UNAVAILABLE;
+        if (records && g_game_catalog.empty()) return KILN_ERR_UNAVAILABLE;
         std::vector<GameTextWant> next;
         next.reserve(parsed.size());
         std::set<GameTextKey> seen;
+        std::set<std::pair<std::string, int>> seen_lore;
         for (auto& pr : parsed) {
+            if (pr.reg_kind == kGameTextLore) {
+                // a note this game does not have (another game build on the server) costs that note's text and no other: it is said
+                // in the log (rebuild_lore_texts)
+                const int index = pr.slot == "name" ? 0 : 2;
+                if (!nc_registry_game_text_slot(pr.registry, pr.slot, pr.texts, &why) || !seen_lore.emplace(pr.id, index).second)
+                    return KILN_ERR_INVALID_ARGUMENT;
+                next.push_back({std::move(pr.registry), std::move(pr.id), pr.reg_kind, 0, index, std::move(pr.texts), "server sync", {}});
+                continue;
+            }
             const auto found = catalog_find(pr.registry, pr.id);
             if (found == g_game_catalog.end() || !found->second.first) return KILN_ERR_NOT_FOUND;
             std::array<uint8_t, 16> guid{};
@@ -7488,6 +7729,10 @@ uint32_t nc_registry_game_text_reason(const std::string& registry, std::string* 
     if (!g_api || g_api->side() != KILN_SIDE_CLIENT)
         return *why = "texts show on game clients: each Kiln client gives its own records their tags (this side keeps the game's)",
                KILN_CAP_REASON_WRONG_SIDE;
+    if (reg_kind == kGameTextLore) {  // the text lookup alone; the notes are listed on first use
+        if (!g_text_on) return *why = "the hook on the game's text lookup is not in: " + g_text_off, KILN_CAP_REASON_SYMBOL_MISSING;
+        return KILN_CAP_REASON_NONE;
+    }
     KilnSessionInfo si{};
     si.size = sizeof si;
     if (!g_game_text_linked || !g_api->on_world_thread || !g_api->singleton || !g_api->session || g_api->session(&si) != KILN_OK || !si.lifecycle)

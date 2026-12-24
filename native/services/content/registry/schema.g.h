@@ -89,6 +89,7 @@ inline constexpr Registry kRegistries[] = {
     {50, "intro", "0.1.0", true, false, "", true, 547, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
     {51, "mapMarkerLooks", "0.1.0", true, false, "", true, 551, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
     {53, "knowledge", "0.1.1", true, false, "", false, 552, 2, 4096u, "", ""},
+    {675, "lore", "0.1.0", true, false, "", false, 554, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
 };
 
 inline constexpr Field kFields[] = {

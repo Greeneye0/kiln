@@ -200,7 +200,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 ## ClothSphereBlock `0.2.17` — A sphere collider of cloth, in the model's bind pose: metres, glTF axes (y up), as the model file has them.
 - `ClothSphereBlock(double X, double Y, double Z, double Radius, string? Joint = null)`
 - `Joint { get; init; } -> string?` — The skeleton joint it follows with all its weight (the joint's name, or `j<index>`).
-- `Radius { get; init; } -> double` — Metres, above 0 and at most 8.
+- `Radius { get; init; } -> double` — Metres, above 0 (known to work up to 8 m).
 - `X { get; init; } -> double` — Its centre.
 - `Y { get; init; } -> double` — Its centre.
 - `Z { get; init; } -> double` — Its centre.
@@ -320,39 +320,22 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Weight { get; init; } -> double?` — How strongly the layer applies.
 
 ## ModelChainBlock `0.2.17` — A chain of the skeleton's joints the game swings (its chains2): from `ModelChainBlock.RootJoint`, whose parent stays animated, to `ModelChainBlock.TipJoint` along one...
-- `BendStiffness { get; init; } -> double` — The game's own coefficient, [0, 1000000].
+- `BendStiffness { get; init; } -> double` — The game's own coefficient (known to work in [0, 1000000]).
 - `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` `0.2.74` — Spheres the chain does not pass through: a mane against the neck, a tail against the rump.
-- `Damping { get; init; } -> double` — [0, 0.99].
-- `ParticleMassKg { get; init; } -> double` — The mass of one moving joint in kg (not of the chain), [0.001, 100].
-- `ParticleRadius { get; init; } -> double` — Metres, [0, 1] (stored in millimetres).
+- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
+- `ParticleMassKg { get; init; } -> double` — The mass of one moving joint in kg (not of the chain), above 0 (known to work in [0.001, 100]).
+- `ParticleRadius { get; init; } -> double` — Metres, [0, 65.535] (stored in u16 millimetres; known to work in [0, 1]).
 - `RootJoint { get; init; } -> string` — The first joint that swings: a name of the model's skeleton.
-- `Stiffness { get; init; } -> double` — The game's own coefficient, [1, 1000000].
+- `Stiffness { get; init; } -> double` — The game's own coefficient (known to work in [1, 1000000]).
 - `TipJoint { get; init; } -> string` — The last joint, below the root.
 
 ## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
 - `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.
-- `Damping { get; init; } -> double` — [0, 0.99].
-- `Gravity { get; init; } -> double` — m/s2 downwards, [0, 50].
-- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, [0.001, 100], spread over its particles by the area around each.
+- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
+- `Gravity { get; init; } -> double` — m/s2 downwards (known to work in [0, 50]).
+- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around...
 - `Mesh { get; init; } -> int` — The glTF mesh, by its index in the file.
 - `ParticleIds { get; init; } -> IReadOnlyList<int>?` — One id (0 or more) per POSITION element of the primitive.
 - `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
 - `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
-- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend, above 0 and at most 1.
-
-## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — A villager keeps the game's AI.
-- `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — A villager keeps the game's behaviour.
-- `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
-- `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
-- `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
-- `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
-- `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.
-- `Place { get; init; } -> NpcPlace?` — Where it is put in the world.
-- `Roster { get; init; } -> RosterBlock?` — Its place in the game's roster of NPCs.
-- `Routine { get; init; } -> PartRef<RoutineBlock>?` `0.2.17` — Its day plan: a routine of this mod (a handle from `Blocks.Define`, or its name), or a plan written here, which...
-- `Talk { get; init; } -> DialogueDefinition?` — What it says: a dialogue (`Dialogues.Define`), or the handle of a `DialogueBlock`...
-- `TalkName { get; init; } -> string?` — A dialogue by name, in JSON `"talk"`: a `DialogueBlock` of this mod by its block name, or one of the mod's...
-- `Vendor { get; init; } -> VendorBlock?` — What it sells, at its workshop.
-- `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
+- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).

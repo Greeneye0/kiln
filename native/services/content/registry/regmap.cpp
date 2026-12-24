@@ -109,9 +109,10 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                         : kind == "single" ? EntryKind::Single
                         : kind == "hooks"  ? EntryKind::Hooks
                         : kind == "arrays" ? EntryKind::Arrays
-                                           : EntryKind::Resource;
-    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays")
-        errs->push_back(r + ": entries.kind is resource, array, single, hooks or arrays");
+                        : kind == "loreNotes" ? EntryKind::LoreNotes
+                                              : EntryKind::Resource;
+    if (kind != "resource" && kind != "array" && kind != "single" && kind != "hooks" && kind != "arrays" && kind != "loreNotes")
+        errs->push_back(r + ": entries.kind is resource, array, single, hooks, arrays or loreNotes");
     out->entries.resource_type = str(e, "resourceType");
     const bool hooks = out->entries.kind == EntryKind::Hooks;
     if (out->entries.kind == EntryKind::Arrays) {
@@ -168,6 +169,15 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     out->entries.key_member = str(e, "keyMember");
     if (!out->entries.key_member.empty() && out->entries.key != "items") errs->push_back(r + ": entries.keyMember goes with \"key\": \"items\"");
     if (out->entries.kind == EntryKind::Array && out->entries.array.empty()) errs->push_back(r + ": entries.array names the member that holds the entries");
+    if (out->entries.kind == EntryKind::LoreNotes) {  // model::lore_notes reads both; the cache follows both
+        if (out->entries.resource_type != "keen::JournalRegistryResource")
+            errs->push_back(r + ": entries of kind loreNotes read keen::JournalRegistryResource");
+        for (const char* type : {"keen::JournalRegistryResource", "keen::ecs::TemplateResource"}) {
+            EntrySource one;
+            one.resource_type = type;
+            out->entries.sources.push_back(std::move(one));
+        }
+    }
     if (e.contains("withComponent")) {  // template roots only: the entries are the templates holding one of these components
         const json& wc = e["withComponent"];
         if (!wc.is_array() || wc.empty() || out->entries.kind != EntryKind::Resource) errs->push_back(r + ": entries.withComponent is a list of component types (resource entries)");
@@ -495,6 +505,15 @@ bool load_dir(const std::string& dir, const std::string& side, const std::string
         }
         if (p.stem().string() != m.registry) errs->push_back(p.filename().string() + ": the file of registry \"" + m.registry + "\" is " + m.registry + ".json");
         out->registries[m.registry] = std::move(m);
+    }
+    // The lore notes have no fields, so nothing of them is mapped or proven on a build: their entries are declared here and
+    // not in regmap/common, whose digest every verified build record is bound to.
+    if (!out->registries.count("lore")) {
+        RegistryMap notes;
+        if (load_common(json{{"regmap", 1}, {"registry", "lore"},
+                             {"entries", {{"kind", "loreNotes"}, {"resourceType", "keen::JournalRegistryResource"}}}},
+                        &notes, errs))
+            out->registries["lore"] = std::move(notes);
     }
     // J1: Kiln's no-reader list (outside common/, so not in its digest); a bad file explains nothing and names why
     if (const fs::path nr = root / "notread.json"; fs::exists(nr, ec)) {

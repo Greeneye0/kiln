@@ -1,0 +1,29 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "lore",
+  "typeName": "Lore",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for. A mod replaces a note's title and text (SetTexts, or a data pack's gameTexts edit), per language, at the start or while the game runs.",
+  "ids": {
+    "game": "game:lore_<8 hex digits of a journal page's id> | game:lore_<object template name>",
+    "mod": "(none)",
+    "rule": "A journal page is lore_ and its page id as eight lower-case hexadecimal digits. A note only an object in the world holds (a plaque, a signpost, a scroll the journal has no page for) is lore_ and the object's template name in lower case. The id is the same in every language, on clients and on dedicated servers. LoreNotes.All() and LoreNotes.Find(...) list them with their titles and texts.",
+    "names": "The title the note shows now (a mod's first, else the game's own), else a name made from its id."
+  },
+  "traits": {},
+  "fields": {},
+  "entry": {
+    "add": false,
+    "addDoc": "Lore notes are the game's own; change a note's title or text with SetTexts.",
+    "remove": false,
+    "removeDoc": "Character saves record the pages a player has found by their ids.",
+    "texts": [
+      "name",
+      "description"
+    ]
+  },
+  "raw": "refused"
+}

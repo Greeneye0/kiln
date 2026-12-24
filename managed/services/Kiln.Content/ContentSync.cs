@@ -1030,7 +1030,11 @@ public static unsafe class ContentSync
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
-        json = GameItemTextSync.WithDefinitions(json, eligible);
+        var maxBytes = (long)SyncSettings.Current.MaxContentKiB * 1024;
+        json = GameItemTextSync.WithDefinitions(json, eligible, maxBytes, out var loreTooBig);
+        if (loreTooBig != _loreTooBig && (_loreTooBig = loreTooBig) != 0)
+            Log(LogLevel.Warn, $"content sync: with its mods' lore note texts the server's content is {loreTooBig / 1024} KiB, over its limit of " +
+                               $"{maxBytes / 1024} KiB (maxContentKiB, up to 65536): the lore texts are not sent, joining players see the game's own notes");
         json = WithPrograms(json, out var programCount);
         json = WithItemIndex(json);  // last: the one part a client can go without, left out when it alone passes maxContentKiB
         var filtered = WithoutBalance(json, out var balanceFields);
@@ -1244,6 +1248,7 @@ public static unsafe class ContentSync
     }
 
     private static bool _indexCapLogged, _indexRoomLogged;
+    private static long _loreTooBig;  // the size last told (Build)
 
     /// <summary>Server (null-item): adds <c>"@kilnItems"</c>, the index of the items this server defines, which a Kiln client lacking one
     /// answers with the null item on the real item's own base and names in its tooltip (<see cref="ItemIndex"/>).</summary>

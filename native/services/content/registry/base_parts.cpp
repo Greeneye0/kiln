@@ -474,6 +474,9 @@ IdMaps id_maps_of_cached(const CachedRegistry& cr, const std::map<std::string, s
     return m;
 }
 
+// Kinds whose entries come from several resource types (EntrySource::sources), every resource of each a dependency.
+bool many_sources(const map::EntrySource& es) { return es.kind == map::EntryKind::Arrays || es.kind == map::EntryKind::LoreNotes; }
+
 std::vector<KilnAssetKey> keys_of_non_resource(const std::string& reg, const map::EntrySource& es, const std::string& side,
                                                const std::map<std::string, std::vector<KilnAssetKey>>& cur_lists, bool* ok) {
     std::vector<KilnAssetKey> out;
@@ -493,7 +496,7 @@ std::vector<KilnAssetKey> keys_of_non_resource(const std::string& reg, const map
         out.push_back(it->second[0]);
         return out;
     }
-    if (es.kind == map::EntryKind::Arrays) {
+    if (many_sources(es)) {
         for (const map::EntrySource& one : es.sources) {
             if (!side_available(one.side, side)) continue;
             const auto it = cur_lists.find(one.resource_type);
@@ -1169,7 +1172,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
                 bool ok = true;
                 const auto keys = keys_of_non_resource(reg, *es, rm.side, cur_lists, &ok);
                 if (!ok) return res;  // missing Single/Array resource -> fall back to full decode for exact error handling
-                if (es->kind == map::EntryKind::Arrays) {
+                if (many_sources(*es)) {
                     for (const map::EntrySource& one : es->sources) {
                         if (!side_available(one.side, rm.side)) continue;
                         for (const KilnAssetKey& k : cur_lists.at(one.resource_type))
@@ -1398,7 +1401,7 @@ LoadOutput try_load_or_update(const CacheData& prev, const std::string& expected
             if (!ok) return res;
             bool dirty = false;
             // Check resource hashes & list changes.
-            if (es->kind == map::EntryKind::Arrays) {
+            if (many_sources(*es)) {
                 for (const map::EntrySource& one : es->sources) {
                     if (!side_available(one.side, rm.side)) continue;
                     const auto pit = prev.lists.find(one.resource_type);

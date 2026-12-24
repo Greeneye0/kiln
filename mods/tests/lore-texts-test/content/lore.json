@@ -1,0 +1,5 @@
+{ "format": 1, "registry": { "alter": [
+  { "registry": "lore", "select": "game:lore_loresingle_02_grassland_plains_huntressclue_01", "gameTexts": true,
+    "name": { "en": "A clue (from a data file)", "de": "Ein Hinweis (aus einer Datei)" },
+    "description": { "en": "<b>This note</b> was rewritten by a data file." } }
+] } }

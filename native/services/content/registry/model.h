@@ -27,6 +27,7 @@
 
 #include "../../../core/src/services/boot_archive_view.h"
 #include "compose.h"
+#include "game_texts.h"
 #include "regmap.h"
 
 namespace kc::registry::model {
@@ -95,6 +96,11 @@ class Source {
 // kiln.assets' bytes through a base view that serves bytes (LiveView), decoded through the game's reflection. list(type
 // hash) lists a type's keys (kiln.assets resource_list).
 using Lister = std::function<bool(uint32_t type_hash, std::vector<KilnAssetKey>* out)>;
+// Every lore note of the game's data: the journal's lore pages (a collection with a lore category that is no tutorial), in
+// the journal's order, then each template with a LoreReading whose title and body pair is no journal page, by template
+// name. Ids through assign_ids (a build's pins hold). places (optional): where each one is. false + *why: not readable.
+bool lore_notes(Source& src, const map::Aliases& aliases, std::vector<LoreNote>* out, std::vector<Place>* places,
+                std::vector<std::string>* notes, std::string* why);
 std::unique_ptr<Source> live_source(kiln::boot_view::BaseView& view, Lister list);
 // A base view that serves decoded trees (kiln.boot's query "resource:<guid>/<type hash>/<part>"); list_tree lists a type.
 using TreeLister = std::function<bool(const std::string& type, std::vector<KilnAssetKey>* out, std::string* why)>;
