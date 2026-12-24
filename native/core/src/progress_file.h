@@ -34,7 +34,8 @@ namespace kiln::progress_file {
 
 using progress::clip;
 
-inline constexpr uint64_t kDetailEveryMs = 250;  // a change of label, detail or count: at most this often
+inline constexpr uint64_t kDetailEveryMs = 250;     // a change of label, detail or count: at most this often
+inline constexpr uint64_t kHeartbeatEveryMs = 15000; // unchanged non-empty step report: refresh atMs/mtime at most this often
 inline constexpr uint64_t kPartMinMs = 500;      // a part shorter than this is not kept
 inline constexpr size_t kMaxParts = 16;          // per step
 
@@ -358,7 +359,17 @@ public:
 
     Result step(std::string_view id, std::string_view label = {}, std::string_view detail = {}, uint64_t done = 0,
                 uint64_t total = 0) {
-        return apply([&](uint64_t now, Model::Change* c) { return model_.step(id, label, detail, done, total, now, c); });
+        return apply([&](uint64_t now, Model::Change* c) {
+            const Result r = model_.step(id, label, detail, done, total, now, c);
+            // A slow living step (such as a post-update game-data decode moving within the same 1 %) repeats its
+            // non-empty label/detail as a heartbeat: allow refreshing atMs/mtime at most once per kHeartbeatEveryMs so
+            // the launcher's quiet check does not mistake live progress for a hang.
+            if (r == Result::ok && *c == Model::Change::none && (!label.empty() || !detail.empty()) &&
+                writes_ > 0 && now >= last_write_ && now - last_write_ >= kHeartbeatEveryMs) {
+                *c = Model::Change::later;
+            }
+            return r;
+        });
     }
     Result skip_to(std::string_view id, std::string_view label, std::string_view detail, std::vector<std::string>* dropped) {
         return apply([&](uint64_t now, Model::Change* c) { return model_.skip_to(id, label, detail, now, c, dropped); });

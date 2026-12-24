@@ -143,6 +143,28 @@ int main() {
         b.w.step("early-plugins");
         b.at(6000);
         CHECK(b.written.size() == 4);
+        // a living step that reports non-empty progress after the heartbeat interval (15 s) refreshes atMs / file mtime
+        b.now = 6000;
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(6000);
+        CHECK(b.written.size() == 5);
+        b.now = 12000;  // 6 s later (< 15 s): same text does not spam disk
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(12000);
+        CHECK(b.written.size() == 5);
+        b.now = 21000;  // 15 s after the last write: same non-empty text refreshes atMs so a slow living step stays alive
+        b.w.step("early-plugins", "Reading the game's data after an update", "35 %");
+        b.at(21000);
+        CHECK(b.written.size() == 6 && b.last()["atMs"] == 21000);
+        // clearing detail writes once, and a repeat empty call 20 s later never refreshes
+        b.now = 22000;
+        b.w.step("early-plugins");
+        b.at(22000);
+        CHECK(b.written.size() == 7);
+        b.now = 42000;
+        b.w.step("early-plugins");
+        b.at(42000);
+        CHECK(b.written.size() == 7);
     }
     // ---- the thread: the last change is written when its time comes, with no further call ----
     // The writer's own thread against the test's clock (the clock seam the game fills with its real one): the time it

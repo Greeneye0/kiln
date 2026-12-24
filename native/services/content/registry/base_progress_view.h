@@ -78,8 +78,8 @@ inline WindowText window_text(uint16_t langid) noexcept {
                            "Odczytywanie danych gry po aktualizacji"};
         case 0x16: return {"Lendo os dados do jogo",
                            "Lendo os dados do jogo após uma atualização"};
-        case 0x19: return {"Читаем данные игры",
-                           "Читаем данные игры после обновления"};
+        case 0x19: return {"Чтение данных игры",
+                           "Чтение данных игры после обновления"};
         case 0x04: return {"正在读取游戏数据",
                            "更新后正在读取游戏数据"};
         default: return {"Reading the game's data",
@@ -90,7 +90,9 @@ inline WindowText window_text(uint16_t langid) noexcept {
 inline std::string format_window_line(uint16_t langid, uint32_t pct) {
     const auto wt = window_text(langid);
     const std::string p = std::to_string(std::min(pct, 100u));
-    if ((langid & 0x3ffu) == 0x04) return std::string(wt.prefix) + "：" + p + " %";
+    const uint16_t primary = langid & 0x3ffu;
+    if (primary == 0x04) return std::string(wt.prefix) + "：" + p + " %";
+    if (primary == 0x0c) return std::string(wt.prefix) + " : " + p + " %";
     return std::string(wt.prefix) + ": " + p + " %";
 }
 
@@ -148,7 +150,8 @@ class DecodeObserver {
             if (cbs_.window_begin) {
                 task_ = cbs_.window_begin(window_text(cbs_.langid).title);
                 if (task_ && cbs_.window_update) {
-                    const uint32_t pct = std::min<uint32_t>(snap.percent(), 99u);
+                    const uint32_t pct = std::max(max_pct_, std::min<uint32_t>(snap.percent(), 99u));
+                    max_pct_ = pct;
                     cbs_.window_update(task_, format_window_line(cbs_.langid, pct), pct, 100);
                     last_window_pct_ = pct;
                 }
@@ -166,7 +169,9 @@ class DecodeObserver {
         last_gen_ = snap.generation;
         last_done_ = snap.done;
 
-        const uint32_t pct = std::min<uint32_t>(snap.percent(), 99u);
+        // Keep reported percentage monotonic across generations (e.g. cache-hash gen 1 -> full-decode gen 2).
+        const uint32_t pct = std::max(max_pct_, std::min<uint32_t>(snap.percent(), 99u));
+        max_pct_ = pct;
         if (task_ && cbs_.window_update && (first_show || pct != last_window_pct_)) {
             cbs_.window_update(task_, format_window_line(cbs_.langid, pct), pct, 100);
             last_window_pct_ = pct;
@@ -181,7 +186,7 @@ class DecodeObserver {
         }
         if (cbs_.log) {
             const bool should_log = first_show || (pct != last_log_pct_ &&
-                (pct >= last_log_pct_ + kLogStepPct || pct < last_log_pct_ || (t >= last_log_ms_ && t - last_log_ms_ >= kLogEveryMs)));
+                (pct >= last_log_pct_ + kLogStepPct || (t >= last_log_ms_ && t - last_log_ms_ >= kLogEveryMs)));
             if (should_log) {
                 cbs_.log(format_decode_line(pct));
                 last_log_pct_ = pct;
@@ -242,6 +247,7 @@ class DecodeObserver {
     uint64_t task_ = 0;
     uint16_t last_gen_ = 0;
     uint32_t last_done_ = 0;
+    uint32_t max_pct_ = 0;
     uint32_t last_window_pct_ = UINT32_MAX;
     uint32_t last_step_pct_ = UINT32_MAX;
     uint64_t last_step_ms_ = 0;

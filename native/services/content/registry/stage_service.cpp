@@ -745,7 +745,7 @@ Env make_env() {
             cbs.progress_restore = [prog, active_step, is_client]() {
                 if (*active_step == "mods") {
                     const char* lbl = "Waiting for the game to load the mods";
-                    const char* det = is_client ? "they load in the game's first menu frame" : "they load on the server's first step";
+                    const char* det = is_client ? "they load in the game's first menu frame" : "they load at the server world's first step";
                     prog->step(KilnStr{"mods", 4}, KilnStr{lbl, std::strlen(lbl)}, KilnStr{det, std::strlen(det)}, 0, 0);
                 } else if (*active_step == "game") {
                     const char* lbl = is_client ? "The game is loading its main menu" : "The server is starting its world";

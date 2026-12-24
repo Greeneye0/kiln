@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../registry/base_progress_view.h"
+#include "../../../core/src/progress_file.h"
 
 namespace {
 
@@ -299,6 +300,126 @@ void test_threaded_tsan() {
           "threaded observer reported progress and restored cleanly");
 }
 
+void test_monotonic_percent_across_generations() {
+    base_progress::Counter c;
+    uint64_t clock = 1000;
+    std::vector<uint64_t> win_pcts;
+    std::vector<std::string> details;
+    std::vector<std::string> logs;
+
+    DecodeObserver::Callbacks cbs;
+    cbs.clock_ms = [&] { return clock; };
+    cbs.read_snapshot = [&] { return c.snapshot(); };
+    cbs.window_begin = [&](const std::string&) { return 5u; };
+    cbs.window_update = [&](uint64_t, const std::string&, uint64_t done, uint64_t) { win_pcts.push_back(done); };
+    cbs.window_end = [&](uint64_t) {};
+    cbs.progress_step = [&](const std::string&, const std::string& d) { details.push_back(d); };
+    cbs.progress_restore = [&] {};
+    cbs.log = [&](const std::string& l) { logs.push_back(l); };
+
+    {
+        DecodeObserver obs(cbs);
+        // Gen 1 (incremental cache hash) reaches 50 % after 2 s, then misses and finishes.
+        c.begin(10000);
+        c.set_done(5000);
+        clock = 3500;
+        obs.poll_once();
+        check(!details.empty() && details.back() == "50 %", "gen 1 reached 50 %");
+        c.finish(false);
+
+        // Gen 2 (full Model::fill fallback) begins at 0 % and climbs through 20 % -> 70 %.
+        // Reported percent must NEVER go backward below 50 %.
+        c.begin(10000);
+        c.set_done(500);
+        clock = 4000;
+        obs.poll_once();
+        check(win_pcts.back() >= 50, "window percent never went backward on gen 2 start");
+        check(details.back() == "50 %", "progress.json percent never went backward on gen 2 start");
+        for (const auto& l : logs)
+            check(l.find(" 5 %") == std::string::npos && l.find(" 0 %") == std::string::npos,
+                  "log never went backward on gen 2: " + l);
+
+        // Still advancing in gen 2 at 20 % after 15 s: refreshes heartbeat at 50 % without regressing.
+        c.set_done(2000);
+        clock = 19500;
+        obs.poll_once();
+        check(details.size() == 2 && details.back() == "50 %", "gen 2 still heartbeats while catching up");
+
+        // Once gen 2 passes 50 %, percent resumes climbing.
+        c.set_done(7000);
+        clock = 21000;
+        obs.poll_once();
+        check(details.back() == "70 %" && win_pcts.back() == 70, "percent climbs past high-water mark");
+        c.finish(true);
+    }
+}
+
+void test_real_progress_file_writer_heartbeat_and_hang() {
+    using namespace kiln::progress_file;
+    base_progress::Counter c;
+    uint64_t clock = 1000;
+    std::vector<std::string> files;
+    Identity who{42, "1.0.0", "client", "2026-12-24T12:00:00.000Z"};
+    Writer writer(
+        Model(who, {"start", "mods", "content", "game"}),
+        [&](const std::string& text) {
+            files.push_back(text);
+            return true;
+        },
+        [&] { return clock; },
+        /*threaded=*/false);
+    writer.first("start", 0);
+    writer.pump();
+    clock = 1000;
+    writer.step("mods", "Waiting for the game to load the mods", "they load in the game's first menu frame");
+    writer.loading();
+    writer.pump();
+    const size_t baseline_writes = files.size();
+
+    DecodeObserver::Callbacks cbs;
+    cbs.clock_ms = [&] { return clock; };
+    cbs.read_snapshot = [&] { return c.snapshot(); };
+    cbs.window_begin = [&](const std::string&) { return 0u; };
+    cbs.progress_step = [&](const std::string& label, const std::string& detail) {
+        writer.step("mods", label, detail, 0, 0);
+        writer.pump();
+    };
+    cbs.progress_restore = [&] {
+        writer.step("mods", "Waiting for the game to load the mods", "they load in the game's first menu frame", 0, 0);
+        writer.pump();
+    };
+
+    {
+        DecodeObserver obs(cbs);
+        c.begin(10000);
+        c.set_done(3500);
+        clock = 3500;  // +2.5 s -> first decode write at 35 %
+        obs.poll_once();
+        check(files.size() == baseline_writes + 1, "first slow decode writes progress.json");
+
+        // Slow moving decode within the SAME 1 % (3500 -> 3520 -> 3540) over 40 s:
+        // must ACTUALLY rewrite progress.json via real Writer so QUIET_MS (60 s) never fires!
+        c.set_done(3520);
+        clock = 19000;  // +15.5 s
+        obs.poll_once();
+        check(files.size() == baseline_writes + 2,
+              "heartbeat within same 1 % actually rewrites progress.json via real Writer");
+        check(nlohmann::json::parse(files.back())["atMs"] == 19000, "heartbeat updates atMs");
+
+        // Now STALL completely for 120 s (no counter change): Writer must emit ZERO new files!
+        const size_t before_stall = files.size();
+        for (uint64_t dt = 5000; dt <= 120000; dt += 5000) {
+            clock = 19000 + dt;
+            obs.poll_once();
+            writer.pump();
+        }
+        check(files.size() == before_stall, "stalled decode emits zero progress.json writes");
+        c.finish(true);
+    }
+    check(nlohmann::json::parse(files.back())["steps"].back()["label"] == "Waiting for the game to load the mods",
+          "stop restores mods step label in progress.json");
+}
+
 }  // namespace
 
 int main() {
@@ -309,6 +430,8 @@ int main() {
         test_slow_decode_client_and_hang_safety();
         test_dedicated_server_no_window();
         test_threaded_tsan();
+        test_monotonic_percent_across_generations();
+        test_real_progress_file_writer_heartbeat_and_hang();
         std::printf("registry-decode-progress-test: %d checks passed\n", g_checks);
         return 0;
     } catch (const std::exception& e) {
