@@ -27,7 +27,10 @@ constexpr const char* kFileName = "player-states.json";
 constexpr size_t kNameMax = 64;  // code points
 constexpr double kBlendMax = 5.0;      // known to work; longer blends warn, never refuse
 constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
-constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, never refuses
+constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, up to kBlendDepthMost
+// A blend N deep stacks N + 1 poses in the 131,072 bytes a creature gets for them, and the game writes on past the end without a check. The
+// player's graph is one for every mod and runs on the server too; it has room for 13 more poses under a state of SM_Main.
+constexpr int kBlendDepthMost = 8;
 constexpr size_t kPoseNumbers = 2;
 // How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
 // as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would
