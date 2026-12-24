@@ -67,6 +67,7 @@ internal static class CreatureModelSync
     private static readonly HashSet<uint> Unsettled = new();
     private static readonly Dictionary<uint, int> Misses = new();
     private static bool _dirty;  // this game's native table lags its rows
+    private static bool _nativeOn;  // native took rows at the last step
     private static uint _clientSession, _serverSession;
     private static int _pollAt;   // where the next poll of more than PollAtOnce creatures goes on
     private static long? _tidyAt; // when native kiln.visuals is asked to take its draw link out, if nothing needs it
@@ -97,7 +98,7 @@ internal static class CreatureModelSync
             Watches.Clear();
             Unsettled.Clear();
             Misses.Clear();
-            _dirty = false;
+            _dirty = _nativeOn = false;
             _clientSession = _serverSession = 0;
             _pollAt = 0;
             _tidyAt = null;
@@ -212,13 +213,29 @@ internal static class CreatureModelSync
             {
                 Watches.Clear();
                 Unsettled.Clear();
-                // the bodies went with the world: nothing to take off them
-                _host.NativeModels([], VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop);
+                DropNative();
             }
         }
         ServerReset?.Invoke();
         if (drop.Length == 0 || !_host.IsServer) return;
         foreach (var f in CreatureModelWire.EncodeClear(drop, _host.MaxMessageBytes)) _host.Broadcast(CreatureModelWire.MsgClear, f);
+    }
+
+    /// <summary>Server: its world is ending (ServerStopping). A mod can choose models for the next one before this
+    /// service's first tick in it (in ServerStarted), so that tick must not take the rows for the old world's.</summary>
+    internal static void ServerStopping()
+    {
+        ClearAll();
+        lock (Gate) _serverSession = 0;
+    }
+
+    /// <summary>Native forgets every row: the bodies went with their world, so nothing is taken off them. Refused on a
+    /// thread that steps no world (one that only ends it): then the next step hands over the table as it is.</summary>
+    private static void DropNative()
+    {
+        if (_host.NativeModels([], VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop) !=
+            VisualsNative.ErrWrongThread) return;
+        lock (Gate) _dirty = true;
     }
 
     /// <summary>Server: a Kiln client's kiln:models is ready: it gets every row held.</summary>
@@ -332,7 +349,7 @@ internal static class CreatureModelSync
             _dirty = false;
             _tidyAt = _host.NowMs + TidyAfterMs;
         }
-        _host.NativeModels([], VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop);
+        DropNative();
     }
 
     /// <summary>A game that draws, every step: a joined client drops the last world's rows in a new one and brings its
@@ -358,7 +375,14 @@ internal static class CreatureModelSync
                     dropped = true;
                 }
             }
-            if (dropped) _host.NativeModels([], VisualsNative.CreatureModelsReplace | VisualsNative.CreatureModelsDrop);
+            if (dropped) DropNative();
+        }
+        var on = _host.Available;
+        lock (Gate)
+        {
+            // native drops every row when creature models go off, and has none of those chosen before
+            if (on && !_nativeOn && (_host.IsServer ? Rows : Received).Count != 0) _dirty = true;
+            _nativeOn = on;
         }
         ApplyNative();
         Poll();
