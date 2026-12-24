@@ -60,7 +60,11 @@ KilnResult KILN_CALL t_declare(KilnOwner owner, KilnStr doc, char* report, size_
     std::string name = j.is_object() && j.contains("registry") && j["registry"].is_string() ? j["registry"].get<std::string>() : std::string();
     const bool existed = !name.empty() && g_host->declared(name);
     const bool ok = g_host->declare_text(str(doc), mod, "code:" + mod, owner, kiln_own, known(), &errors);
-    report_out(dump({{"ok", ok}, {"errors", errors}}), report, cap, out_len);
+    json rep = {{"ok", ok}, {"errors", errors}};
+    if (ok && !name.empty()) {
+        if (const auto found = g_host->find(name); found && !found->warnings.empty()) rep["warnings"] = found->warnings;
+    }
+    report_out(dump(rep), report, cap, out_len);
     if (ok) return KILN_OK;
     return staged && existed ? KILN_ERR_UNAVAILABLE : KILN_ERR_INVALID_ARGUMENT;
 }

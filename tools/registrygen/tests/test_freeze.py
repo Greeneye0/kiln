@@ -800,20 +800,48 @@ class Declared(Base):
         d = copy.deepcopy(DECLARED)
         d["doc"] = "é" * 2048
         d["fields"]["mode"]["values"] = ["a" * 64]
-        self.assertEqual(self.tree(declared=d).model().errors, [])
+        m = self.tree(declared=d).model()
+        self.assertEqual(m.errors, [])
+        self.assertEqual(m.warnings, [])
         for case, change in {
             "empty": lambda x: x.update(doc=""),
-            "utf8": lambda x: x.update(doc=d["doc"] + "x"),
             "game name": lambda x: x.update(doc="keen::Example"),
             "offset": lambda x: x.update(doc="offset +0X6"),
             "field doc": lambda x: x["fields"]["speed"].update(doc=False),
             "timing": lambda x: x["fields"]["parts"].update(joinedClient="bogus"),
             "long enum": lambda x: x["fields"]["mode"].update(values=["a" * 65]),
             "newline": lambda x: x["fields"]["mode"].update(values=["a\n"]),
-            "rows": lambda x: x["fields"].update({f"f{i}": d["fields"]["speed"] for i in range(509)}),
         }.items():
             with self.subTest(case=case):
                 self.assertTrue(self.tree(declared=bump(d, "0.1.1", change)).model().errors)
+
+    def test_declared_soft_limits_warn_instead_of_refusing(self):
+        # doc > 4096 UTF-8 bytes warns and succeeds; game words in a long doc still refuse
+        d = copy.deepcopy(DECLARED)
+        d["doc"] = "é" * 2048 + "x"
+        m = self.tree(declared=d).model()
+        self.assertEqual(m.errors, [])
+        self.assertTrue(any("4096" in w for w in m.warnings), m.warnings)
+        bad_doc = copy.deepcopy(d)
+        bad_doc["doc"] = ("a" * 4100) + " keen::Example"
+        self.assertTrue(self.tree(declared=bad_doc).model().errors)
+
+        # > 512 fields warns and succeeds (bounded by 1 MiB schema limit)
+        many = copy.deepcopy(DECLARED)
+        many["fields"].update({f"f{i}": DECLARED["fields"]["speed"] for i in range(509)})
+        m_fields = self.tree(declared=many).model()
+        self.assertEqual(m_fields.errors, [])
+        self.assertTrue(any("512" in w for w in m_fields.warnings), m_fields.warnings)
+
+        # maxItems > 4096 warns and succeeds, while single list literals stay capped at 4096 and fixedLength > 4096 refuses
+        wide = copy.deepcopy(DECLARED)
+        wide["fields"]["items"]["maxItems"] = 8192
+        m_items = self.tree(declared=wide).model()
+        self.assertEqual(m_items.errors, [])
+        self.assertTrue(any("4096" in w and "maxItems" in w for w in m_items.warnings), m_items.warnings)
+        over_default = copy.deepcopy(wide)
+        over_default["fields"]["items"]["default"] = ["game:a"] * 4097
+        self.assertTrue(self.tree(declared=over_default).model().errors)
 
     def test_declaration_size_and_depth_are_loader_limits(self):
         d = copy.deepcopy(DECLARED)
@@ -888,7 +916,8 @@ class Declared(Base):
     def test_invalid_declared_records_cannot_pass_as_additions(self):
         for path, values in (("speed", {"default": True}), ("speed", {"default": 11}), ("items", {"unit": 1}),
                              ("speed", {"optional": True}), ("speed", {"typeName": "bad"}),
-                             ("mode", {"default": "gone"}), ("items", {"maxItems": 4097}),
+                             ("mode", {"default": "gone"}), ("items", {"maxItems": 0}),
+                             ("items", {"ops": "indexed", "fixedLength": 4097}),
                              ("items", {"ops": "indexed"}), ("items", {"lengthOffset": 1}),
                              ("items", {"ops": "indexed", "lengthField": "speed"}),
                              ("items", {"of": {"type": "flags", "values": ["x"]}})):

@@ -108,13 +108,15 @@ DECLARED_FIELD = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "un
                   "maxItems", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset",
                   "joinedClient", "default"}
 DECLARED_TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list")
-# The loader rejects the entire declaration if one of these is exceeded (registry/declared.h).
+# Hard Class 3 caps (refused past them) vs. tested soft bounds (warned above, containers grow; registry/declared.h).
 MAX_DECLARED_BYTES = 1 << 20
 MAX_DECLARED_DEPTH = 32
 MAX_DECLARED_FIELDS = 512
 MAX_DECLARED_ENTRIES = 65536
 MAX_DECLARED_VALUES = 1 << 20
 MAX_DOC_BYTES = 4096
+MAX_LIST_VALUES = 4096
+MAX_INT32 = (1 << 31) - 1
 
 
 def major(v):
@@ -337,6 +339,7 @@ class Declared:
     src: str
     doc: dict
     rows: list = dc_field(default_factory=list)
+    warnings: list = dc_field(default_factory=list)
 
     @property
     def version(self):
@@ -675,12 +678,14 @@ def parse_declared(d, name, src, errors, targets, *, text):
     if error := _declared_json_error(d):
         errors.append(f"{name}: {error}")
         return dreg
-    issues = check_declared(d, name)
+    issues = check_declared(d, name, dreg.warnings)
     fields = d.get("fields")
     if isinstance(fields, dict) and fields:
-        walk_declared(dreg, fields, "", d.get("applies"), "", False, issues, targets)
+        walk_declared(dreg, fields, "", d.get("applies"), "", False, issues, targets, dreg.warnings)
         if len(dreg.rows) > MAX_DECLARED_FIELDS:
-            issues.append(f"{name}: at most {MAX_DECLARED_FIELDS} declared fields")
+            dreg.warnings.append(
+                f"{name}: {len(dreg.rows)} declared fields (known to work up to {MAX_DECLARED_FIELDS}; continuing, bounded by the 1 MiB declaration limit)"
+            )
         if not issues:
             issues += rg.check_lengths({name: dreg})
             for row in dreg.rows:
@@ -714,14 +719,18 @@ def _declared_type_name(s):
     return isinstance(s, str) and len(s) <= 64 and rg.TYPE_NAME.fullmatch(s)
 
 
-def _declared_text(q, text, errors, *, required=False, bounded=True):
-    if not isinstance(text, str) or (required and not text) or (bounded and len(text.encode()) > MAX_DOC_BYTES):
-        errors.append(f"{q}: expected text of {int(required)} to {MAX_DOC_BYTES} bytes" if bounded else f"{q}: expected text")
+def _declared_text(q, text, errors, *, required=False, bounded=True, warnings=None):
+    if not isinstance(text, str) or (required and not text):
+        errors.append(f"{q}: expected non-empty text" if required else f"{q}: expected text")
     elif rg.GAME_WORDS.search(text):
         errors.append(f"{q}: Kiln names only in declared registry text")
+    elif bounded and len(text.encode()) > MAX_DOC_BYTES and warnings is not None:
+        warnings.append(
+            f"{q}: text is {len(text.encode())} bytes (known to work up to {MAX_DOC_BYTES} bytes; continuing, bounded by the 1 MiB declaration limit)"
+        )
 
 
-def check_declared(d, name):
+def check_declared(d, name, warnings=None):
     errs = []
     for k in ("registrySchema", "registry", "declaredBy", "version", "stability", "doc", "fields"):
         if k not in d:
@@ -742,7 +751,7 @@ def check_declared(d, name):
     if (d.get("stability") == "experimental" or "experimentalId" in d) and \
             not re.fullmatch(r"KILNX[0-9]{3}", str(d.get("experimentalId", ""))):
         errs.append(f"{name}: an experimental registry needs its experimentalId (KILNX0nn)")
-    _declared_text(name + ".doc", d.get("doc"), errs, required=True)
+    _declared_text(name + ".doc", d.get("doc"), errs, required=True, warnings=warnings)
     if "typeName" in d and not _declared_type_name(d["typeName"]):
         errs.append(f"{name}: typeName must be a C# type name")
     if "applies" in d and d["applies"] not in rg.APPLIES:
@@ -844,19 +853,29 @@ def _declared_value(spec, value):
     if kind == "ref":
         return (value is None and spec.get("optional", False)) or (isinstance(value, str) and ":" in value)
     if kind == "list":
-        return (isinstance(value, list) and len(value) <= spec.get("maxItems", 4096)
+        limit = min(spec.get("maxItems", MAX_LIST_VALUES), MAX_LIST_VALUES)
+        return (isinstance(value, list) and len(value) <= limit
                 and len(value) == spec.get("fixedLength", len(value))
                 # ir.cpp element_value uses the list's FieldSpec. Only scalar ref fields can be optional.
                 and all(v is not None and _declared_value(spec["of"], v) for v in value))
     return kind == "struct" and _declared_values(spec["fields"], value, element_keys=set())
 
 
-def _declared_list(q, spec, of, ops, ro, errors):
-    # declared.cpp Walk::fields, including the loader's existing 4096-value limit.
+def _declared_list(q, spec, of, ops, ro, errors, warnings=None):
+    # declared.cpp Walk::fields: fixedLength stays bounded by ir.cpp kMaxListValues (4096) because a single list literal
+    # cannot hold more; maxItems above 4096 warns (bounded by int32 for RegistryFieldSpec.MaxItems).
     fixed = "fixedLength" in spec or "lengthField" in spec
-    for key in ("fixedLength", "maxItems"):
-        if key in spec and (type(spec[key]) is not int or not 1 <= spec[key] <= 4096):
-            errors.append(f"{q}: {key} is a whole number from 1 to 4096")
+    if "fixedLength" in spec and (type(spec["fixedLength"]) is not int or not 1 <= spec["fixedLength"] <= MAX_LIST_VALUES):
+        errors.append(f"{q}: fixedLength is a whole number from 1 to {MAX_LIST_VALUES}")
+    if "maxItems" in spec:
+        n = spec["maxItems"]
+        if type(n) is not int or not 1 <= n <= MAX_INT32:
+            errors.append(f"{q}: maxItems is a whole number from 1 to {MAX_INT32}")
+        elif n > MAX_LIST_VALUES and warnings is not None:
+            warnings.append(
+                f"{q}: maxItems is {n} (known to work up to {MAX_LIST_VALUES}; single list values and list ops stay capped at "
+                f"{MAX_LIST_VALUES} in the IR, while composed lists can grow up to maxItems via appends)"
+            )
     if "lengthField" in spec and ("fixedLength" in spec or not isinstance(spec["lengthField"], str)
                                   or not spec["lengthField"]):
         errors.append(f"{q}: lengthField names a field and cannot accompany fixedLength")
@@ -871,7 +890,7 @@ def _declared_list(q, spec, of, ops, ro, errors):
         errors.append(f"{q}[]: ops, default and applies belong on the list")
 
 
-def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, targets):
+def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, targets, warnings=None):
     """The rows of a declared registry, as declared.cpp's Walk reads them (applies and readOnly inherit; every value and list
     says joinedClient, declared_gen's rule for Kiln's own)."""
     for key, spec in fields.items():
@@ -902,7 +921,7 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
             errors.append(f"{q}: readOnly is true or false")
         for k in ("doc", "unit", "since"):
             if k in spec:
-                _declared_text(f"{q}.{k}", spec[k], errors)
+                _declared_text(f"{q}.{k}", spec[k], errors, warnings=warnings)
         if "joinedClient" in spec and spec["joinedClient"] not in rg.JOINED_CLIENT:
             errors.append(f"{q}: joinedClient is one of {', '.join(rg.JOINED_CLIENT)}")
         if "typeName" in spec and not _declared_type_name(spec["typeName"]):
@@ -923,7 +942,7 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
                     errors.append(f"{q}: a struct has no {k} (its fields have)")
             sub = spec.get("fields")
             if isinstance(sub, dict) and sub:
-                walk_declared(dreg, sub, path + ".", a, list_path, ro, errors, targets)
+                walk_declared(dreg, sub, path + ".", a, list_path, ro, errors, targets, warnings)
             else:
                 errors.append(f"{q}: fields must be a non-empty object")
             continue
@@ -940,13 +959,13 @@ def walk_declared(dreg, fields, prefix, applies, list_path, read_only, errors, t
             ops = rg.check_ops(q, spec, "list", ro, errors)
             if of["type"] != "struct":
                 rg.check_scalar(q + "[]", of, errors, targets, declared=True)
-            _declared_list(q, spec, of, ops, ro, errors)
+            _declared_list(q, spec, of, ops, ro, errors, warnings)
             enum = of.get("typeName", "") if of["type"] == "enum" else ""
             dreg.rows.append(rg.Row(dreg.name, path, "list", a, ops, ro, dict(spec), element=of["type"], enum_type=enum))
             if of["type"] == "struct":
                 sub = of.get("fields")
                 if isinstance(sub, dict) and sub:
-                    walk_declared(dreg, sub, path + "[].", a, path, ro, errors, targets)
+                    walk_declared(dreg, sub, path + "[].", a, path, ro, errors, targets, warnings)
                 else:
                     errors.append(f"{q}[]: fields must be a non-empty object")
             continue

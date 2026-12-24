@@ -112,6 +112,7 @@ void declare_kiln_own() {
 
 void bind_service(std::string (*bound_mod)(KilnOwner, bool*), std::string (*owner_text)(KilnOwner)) {
     if (!g_api) return;
+    host().set_warn([](const std::string& w) { LOGW("registry: warning: %s", w.c_str()); });
     declare_kiln_own();
     read_mod_files();
     ml::bind_registry();  // kiln:stationMenus over kiln.stationmenus' layouts

@@ -214,6 +214,7 @@ class Model:
     errors: list
     root: str = "."
     declared: dict = dc_field(default_factory=dict)  # Kiln's own declared registries (freeze.Declared): locked, never generated
+    warnings: list = dc_field(default_factory=list)
 
 
 def _freeze():
@@ -277,7 +278,8 @@ def load(root):
     definitions = {n for n, r in regs.items() if not (r.instance or r.assets or r.function)}
     declared, declared_errors = _freeze().load_declared(root, definitions)
     errors += declared_errors
-    return Model(regs, errors, str(root), declared)
+    warnings = [w for d in declared.values() for w in d.warnings]
+    return Model(regs, errors, str(root), declared, warnings)
 
 
 def check_schema(reg, known, root=None):
@@ -5994,6 +5996,8 @@ def main(argv=None):
         for e in errs:
             print(f"registrygen: {e}", file=sys.stderr)
         return 1
+    for w in model.warnings:
+        print(f"registrygen: warning: {w}", file=sys.stderr)
     outputs = render(model, lock)
     if a.check:
         bad = stale(root, outputs)

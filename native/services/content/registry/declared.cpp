@@ -169,6 +169,7 @@ struct Walk {
     std::vector<std::pair<std::string, json>> defaults;  // path, its default (checked once every row is in)
     const std::string& name;
     void err(const std::string& s) { errs->push_back(name + "." + s); }
+    void warn(const std::string& s) { d->warnings.push_back(name + "." + s); }
 
     // registrygen check_ops: a read-only field takes none; a writable one needs ops that fit its type.
     FieldOps ops(const std::string& q, const json& spec, const std::string& t, bool ro) {
@@ -262,8 +263,11 @@ struct Walk {
             for (const char* k : {"doc", "unit", "since"})
                 if (spec.contains(k)) {
                     std::string w;
-                    if (!spec[k].is_string() || spec[k].get<std::string>().size() > kMaxDocBytes) err(path + ": " + k + " is a text of at most 4096 bytes");
+                    if (!spec[k].is_string()) err(path + ": " + k + " must be text");
                     else if (game_words(spec[k].get<std::string>(), &w)) err(path + "." + k + ": names the game's \"" + w + "\" (Kiln names only)");
+                    else if (const size_t n = spec[k].get<std::string>().size(); n > kMaxDocBytes)
+                        warn(path + "." + k + ": text is " + std::to_string(n) + " bytes (known to work up to " + std::to_string(kMaxDocBytes) +
+                             " bytes; continuing, bounded by the 1 MiB declaration limit)");
                 }
             if (spec.contains("typeName") && !(spec["typeName"].is_string() && type_name_ok(spec["typeName"].get<std::string>())))
                 err(path + ": typeName must be a C# type name");
@@ -311,9 +315,19 @@ struct Walk {
                 if (f.ops == FieldOps::Indexed && !fixed) err(path + ": ops indexed is for a list of fixed length (fixedLength or lengthField)");
                 if (f.ops == FieldOps::Indexed && (ot == "struct" || ot == "flags")) err(path + ": ops indexed needs plain values");
                 if (spec.contains("maxItems")) {
-                    if (!spec["maxItems"].is_number_integer() || spec["maxItems"].get<int64_t>() < 1 || spec["maxItems"].get<int64_t>() > static_cast<int64_t>(kMaxListValues))
-                        err(path + ": maxItems is a whole number from 1 to 4096");
-                    else f.max_items = spec["maxItems"].get<size_t>();
+                    constexpr int64_t kMaxInt32 = std::numeric_limits<int32_t>::max();
+                    const bool bad = !spec["maxItems"].is_number_integer() ||
+                                     (spec["maxItems"].is_number_unsigned()
+                                          ? (spec["maxItems"].get<uint64_t>() < 1 || spec["maxItems"].get<uint64_t>() > static_cast<uint64_t>(kMaxInt32))
+                                          : (spec["maxItems"].get<int64_t>() < 1 || spec["maxItems"].get<int64_t>() > kMaxInt32));
+                    if (bad) err(path + ": maxItems is a whole number from 1 to " + std::to_string(kMaxInt32));
+                    else {
+                        f.max_items = spec["maxItems"].get<size_t>();
+                        if (f.max_items > kMaxListValues)
+                            warn(path + ": maxItems is " + std::to_string(f.max_items) + " (known to work up to " + std::to_string(kMaxListValues) +
+                                 "; single list values and list ops stay capped at " + std::to_string(kMaxListValues) +
+                                 " in the IR, while composed lists can grow up to maxItems via appends)");
+                    }
                 }
                 f.element = type_of(ot);
                 if (ot != "struct") {
@@ -439,8 +453,13 @@ bool parse_checked(const json& doc, const std::string& mod, const std::string& s
     if (out->stability != "experimental" && out->stability != "stable") err("stability is experimental or stable");
     out->spec.version = out->version;
     if (doc.contains("doc")) {
-        if (!doc["doc"].is_string() || doc["doc"].get<std::string>().empty() || doc["doc"].get<std::string>().size() > kMaxDocBytes) err("doc is a text of 1 to 4096 bytes");
-        else out->doc = doc["doc"].get<std::string>();
+        if (!doc["doc"].is_string() || doc["doc"].get<std::string>().empty()) err("doc must be non-empty text");
+        else {
+            out->doc = doc["doc"].get<std::string>();
+            if (out->doc.size() > kMaxDocBytes)
+                out->warnings.push_back(who + ".doc: text is " + std::to_string(out->doc.size()) + " bytes (known to work up to " +
+                                        std::to_string(kMaxDocBytes) + " bytes; continuing, bounded by the 1 MiB declaration limit)");
+        }
     }
     if (doc.contains("experimentalId") && !(doc["experimentalId"].is_string() && doc["experimentalId"].get<std::string>().size() == 8 &&
                                             doc["experimentalId"].get<std::string>().rfind("KILNX", 0) == 0))
@@ -509,7 +528,9 @@ bool parse_checked(const json& doc, const std::string& mod, const std::string& s
     }
     Walk w{out, errors, {}, who};
     if (doc.contains("fields")) w.fields(doc["fields"], "", top, "", false);
-    if (out->spec.fields.size() > kMaxFields) err("at most " + std::to_string(kMaxFields) + " fields");
+    if (out->spec.fields.size() > kMaxFields)
+        out->warnings.push_back(who + ": " + std::to_string(out->spec.fields.size()) + " fields (known to work up to " +
+                                std::to_string(kMaxFields) + "; continuing, bounded by the 1 MiB declaration limit)");
     // lengthField: a read-only whole number of the same registry (registrygen check_lengths)
     for (const auto& [p, f] : out->spec.fields) {
         if (f.length_field.empty()) continue;
@@ -661,6 +682,11 @@ void NumberView::close() {
 
 Host::~Host() { close_numbers_locked(); }
 
+void Host::set_warn(WarnFn fn) {
+    std::lock_guard lk(mu_);
+    warn_ = std::move(fn);
+}
+
 void Host::close_numbers_locked() {
     for (const auto& weak : numbers_)
         if (auto number = weak.lock()) number->close();
@@ -770,6 +796,8 @@ bool Host::declare_impl(const json& doc, const std::string& mod, const std::stri
     std::vector<std::string> errs;
     const bool ok = parse(doc, mod, source, kiln_own, known, &d, &errs);
     std::vector<std::pair<std::string, std::string>> pushes;
+    std::vector<std::string> warnings;
+    WarnFn warn_cb;
     {
         std::lock_guard lk(mu_);
         if (known_.registries.empty()) known_ = known;
@@ -778,8 +806,6 @@ bool Host::declare_impl(const json& doc, const std::string& mod, const std::stri
                 errs.push_back(d.name + ": already declared by " + it->second.d.mod + " (" + it->second.d.source + "); this declaration (" + source + ") is not taken");
             else if (it != decls_.end() && staged_)
                 errs.push_back(d.name + ": a changed declaration waits for the next start (the registry was composed at this start's stage)");
-            else if (it == decls_.end() && decls_.size() >= kMaxDeclared)
-                errs.push_back(d.name + ": at most " + std::to_string(kMaxDeclared) + " declared registries");
         }
         if (!ok || !errs.empty()) {
             refused_[{mod, source}] = errs;
@@ -790,6 +816,13 @@ bool Host::declare_impl(const json& doc, const std::string& mod, const std::stri
         Decl& x = decls_[d.name];
         const bool fresh = x.d.name.empty();
         x.d = std::move(d);
+        if (fresh && decls_.size() > kMaxDeclared && declared_warned_.insert(x.d.mod).second) {
+            x.d.warnings.push_back(x.d.name + ": " + std::to_string(decls_.size()) +
+                                   " declared registries in this process (known to work up to " + std::to_string(kMaxDeclared) +
+                                   "; continuing as the table grows, while state/registry.json lists at most 2000 declared rows)");
+        }
+        warnings = x.d.warnings;
+        warn_cb = warn_;
         x.number_source_digest = std::move(source_digest);
         x.owner = owner;
         x.kiln_own = kiln_own;
@@ -801,6 +834,8 @@ bool Host::declare_impl(const json& doc, const std::string& mod, const std::stri
             pushes.emplace_back(x.d.name, dump(resolved_json(x.d.name, r)));
         }
     }
+    if (warn_cb)
+        for (const std::string& w : warnings) warn_cb(w);
     push(pushes);
     return true;
 }
@@ -1160,6 +1195,8 @@ bool Host::recompose(std::string* why) {
 int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, uint64_t* handle, std::string* report) {
     *handle = 0;
     std::vector<std::pair<std::string, std::string>> pushes;
+    std::string warn_msg;
+    WarnFn warn_cb;
     json rep = {{"accepted", 0}, {"refused", json::array()}};
     {
         std::lock_guard lk(mu_);
@@ -1170,10 +1207,8 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
         }
         size_t held = 0, bytes = 0;
         for (const auto& [h, l] : live_) held += l.owner == owner, bytes += l.bytes;
-        if (held >= kMaxLiveChanges || bytes + ir.size() > kMaxLiveBytes) {
-            rep["error"] = held >= kMaxLiveChanges
-                               ? "this owner holds " + std::to_string(kMaxLiveChanges) + " live changes of declared registries: revert one first"
-                               : "the live changes of declared registries would hold more than 64 MiB of IR: revert some first";
+        if (bytes + ir.size() > kMaxLiveBytes) {
+            rep["error"] = "the live changes of declared registries would hold more than 64 MiB of IR: revert some first";
             *report = dump(rep);
             return KILN_ERR_INVALID_ARGUMENT;
         }
@@ -1273,10 +1308,18 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
             } else {
                 *handle = h;
                 rep["handle"] = h;
+                if (held + 1 > kMaxLiveChanges && live_warned_.insert(owner).second) {
+                    warn_msg = "owner for mod " + mod + " holds " + std::to_string(held + 1) +
+                               " live changes of declared registries (known to work up to " + std::to_string(kMaxLiveChanges) +
+                               "; continuing as the table grows, bounded by 64 MiB total live IR)";
+                    rep["warnings"] = json::array({warn_msg});
+                    warn_cb = warn_;
+                }
             }
         }
         for (const Refusal& x : refused) rep["refused"].push_back({{"n", x.n}, {"reason", x.reason}});
     }
+    if (warn_cb && !warn_msg.empty()) warn_cb(warn_msg);
     push(pushes);
     told();
     *report = dump(rep);
@@ -1306,6 +1349,7 @@ void Host::owner_gone(uint64_t owner) {
         for (auto it = live_.begin(); it != live_.end();)
             if (it->second.owner == owner) it = live_.erase(it), any = true;
             else ++it;
+        live_warned_.erase(owner);
         for (auto it = subs_.begin(); it != subs_.end();)
             if (it->second.owner == owner) it = subs_.erase(it);
             else ++it;
@@ -1425,6 +1469,7 @@ std::vector<std::string> Host::summary_lines(const Result& r) const {
             out.push_back("registry: refused: declared registry " + name + ": " + std::to_string(lo->second) + " added entr" + (lo->second == 1 ? "y" : "ies") +
                           " left out of its values: Kiln holds at most " + std::to_string(kMaxValues) + " values of one declared registry");
         for (const std::string& why : unresolved_locked(x)) out.push_back("registry: refused: declared registry " + name + ": " + why);
+        for (const std::string& w : x.d.warnings) out.push_back("registry: warning: " + w);
     }
     for (const auto& [who, errs] : refused_)
         out.push_back("registry: a declaration was refused (" + who.first + ", " + who.second + "): " + (errs.empty() ? std::string("?") : errs.front()) +
@@ -1485,6 +1530,7 @@ void Host::reset() {
     close_numbers_locked();
     staged_names_.clear();
     decls_.clear(), refused_.clear(), resolved_.clear(), kept_.clear(), stub_ids_.clear(), live_.clear(), subs_.clear(), left_out_.clear();
+    declared_warned_.clear(), live_warned_.clear();
     last_refused_.clear();
     staged_ = false;
     known_ = Schema{};

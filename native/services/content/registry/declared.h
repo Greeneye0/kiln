@@ -44,20 +44,20 @@ using json = nlohmann::json;
 enum class Backend : uint8_t { Kiln = 0, Binder = 1 };
 const char* backend_name(Backend b);
 
-// Bounds (refused past them, never cut).
-constexpr size_t kMaxSchemaBytes = 1u << 20;     // one declaration's text
-constexpr size_t kMaxFields = 512;               // rows of one declared registry
-constexpr size_t kMaxEntries = 65536;            // entries of one declared registry (declared + a binder's)
+// Hard Class 3 bounds (refused past them) vs. tested soft bounds (warned above, containers grow).
+constexpr size_t kMaxSchemaBytes = 1u << 20;     // hard: one declaration's text
+constexpr size_t kMaxFields = 512;               // soft: rows of one declared registry (warns above; bounded by 1 MiB schema)
+constexpr size_t kMaxEntries = 65536;            // hard: entries of one declared registry (declared + a binder's)
 // review-gate-g13 R2: the values Kiln holds of one declared registry: every entry's fields with their defaults, a list's
 // elements and a list element's leaves one each (a 1 MiB declaration of empty entries and big list defaults asked for billions)
-constexpr size_t kMaxValues = 1u << 20;
-constexpr size_t kMaxEntriesBytes = 16u << 20;   // one entries document
-constexpr size_t kMaxDeclared = 256;             // declared registries in one process
-constexpr size_t kMaxDocBytes = 4096;            // one doc text
+constexpr size_t kMaxValues = 1u << 20;          // hard
+constexpr size_t kMaxEntriesBytes = 16u << 20;   // hard: one entries document
+constexpr size_t kMaxDeclared = 256;             // soft: declared registries in one process (warns once per mod; state/registry.json caps declared rows at GateCaps::rows = 2000)
+constexpr size_t kMaxDocBytes = 4096;            // soft: one doc text (warns above; bounded by 1 MiB schema)
 // review-gate-g13 R6: live changes held (as kiln.registry.live bounds its changes: 64 MiB of IR); every recompose composes them
-constexpr size_t kMaxLiveChanges = 256;          // per owner
-constexpr size_t kMaxLiveBytes = 64u << 20;      // their IR, every owner's
-constexpr size_t kMaxDepth = 32;                 // nesting levels of a declaration or an entries document (the IR's bound; Kiln's own use 8)
+constexpr size_t kMaxLiveChanges = 256;          // soft: per owner (warns once per owner; bounded by 64 MiB total live IR)
+constexpr size_t kMaxLiveBytes = 64u << 20;      // hard: their IR, every owner's
+constexpr size_t kMaxDepth = 32;                 // hard: nesting levels of a declaration or an entries document (the IR's bound; Kiln's own use 8)
 
 // One declared registry: its spec (as the IR and composition read it) and what the declaration says beside it.
 struct Declaration {
@@ -72,6 +72,7 @@ struct Declaration {
     std::vector<BaseModel::Entry> entries;  // the declaration's own entries (with defaults filled in)
     std::string digest;      // SHA-256 of the declaration's canonical text (the plan cache's key part)
     json schema;             // the document as given (views, schema_json, kilnctl, the C# catalog)
+    std::vector<std::string> warnings;  // non-fatal soft-limit warnings emitted while admitting this declaration
 };
 
 // One declaration from its JSON. mod: who declares it (the folder's mod, the code's owner's mod, "kiln"); kiln_own: Kiln's own
@@ -146,6 +147,9 @@ class Host {
                                              const std::string& source_digest = {});
     ~Host();
     using Fn = std::function<void(const std::string& registry, const std::string& resolved_json, uint64_t generation)>;
+    using WarnFn = std::function<void(const std::string& warning)>;
+    // Optional sink for soft-limit warnings (called outside mu_).
+    void set_warn(WarnFn fn);
 
     // ---- declarations ----
     // One declaration (a mod folder's file, code before the stage, Kiln's own). owner: the declaring owner (0: a file, Kiln's
@@ -294,6 +298,9 @@ class Host {
     bool tell_ = false;                               // R8: a recompose since recomposed_ was last called
     std::map<std::string, size_t> left_out_;          // registry -> entries added at the stage left out of its resolved values (kMaxValues)
     std::map<uint64_t, Sub> subs_;
+    WarnFn warn_;
+    std::set<std::string> declared_warned_;           // mods already warned past kMaxDeclared
+    std::set<uint64_t> live_warned_;                  // owners already warned past kMaxLiveChanges
     uint64_t next_handle_ = 1;
     uint64_t generation_ = 0;
     bool staged_ = false;
