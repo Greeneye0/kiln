@@ -132,7 +132,7 @@ bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 // ---- combo hand-over (since Kiln 1.0): FollowUp.localExecutionTime scaling in actor_basics ----
 ComboHandoverTable g_combo;
 ComboCounters g_combo_counters;
-MidHook2 g_follow_up;
+kiln::MidHook2 g_follow_up;
 uintptr_t g_follow_up_site = 0;
 std::atomic<bool> g_follow_up_active{false};
 bool g_follow_up_on = false;
