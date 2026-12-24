@@ -123,6 +123,8 @@ void patching() {
           "Investigate stays on so hits from outside the 90-degree cone turn him toward the attacker (Awareness stays off); no roaming, flee, alarm, taunt, prowl or interaction, and no Combat until a mod's order");
     check(set["Enemy01BehaviorState.investigateSetup.useSuspiciousSequence"] == false,
           "no suspicious sequence in Investigate (skips sub-state 1, uses PathWalker and Turn_* states present in graph 402df515)");
+    check(set["Enemy01BehaviorState.awarenessSetup.checkFriendHitDistance"] == 0,
+          "friend hits do not set Investigate's urgent flag while Awareness is off");
     check(set["Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration"] == false, "the enemy brain never destroys him after a death");
     check(set["Enemy01BehaviorState.guardSetup.canGuardPlayer"] == false, "no \"guard me\"");
     check(set["Enemy01BehaviorState.dodgingSetup.isEnabled"] == false && set["Enemy01BehaviorState.flankingSetup.isEnabled"] == false,

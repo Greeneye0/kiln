@@ -51,17 +51,21 @@ constexpr char kBodyRow[] = "villagers.combat.body";  // kiln.content's: this st
 constexpr char kProgram[] = "enemy01";
 constexpr char kBrain[] = "DynamicEnemy01BehaviorState";
 constexpr char kPathWalker[] = "DynamicPathWalker";
+constexpr char kSettings[] = "EnemySettings";
 constexpr uint64_t kScanStepsFailed = 25, kScanStepsActive = 250;  // waiting or pending: every Pre
 constexpr int32_t kPriority = 1000000;  // first among the Befores: the switch is set before any other stage reads it
 constexpr char kNoView[] = "no slot view";  // kiln.world's ACTIVE-stage detail when the program has none (since 0.2.0-dev.32.3)
 
 // keen::enemy01::State and keen::ecs::PathWalkerState values (server 41bef0566 / client 598f0973)
 constexpr uint8_t kStateIdle = 2;
+constexpr uint8_t kStateInvestigate = 5;
 constexpr uint8_t kStateCombat = 6;
 constexpr uint8_t kStateReturnHome = 7;
 constexpr uint8_t kStateWaitAtHome = 9;
 constexpr uint8_t kWalkerStateUnknown = 15;
 constexpr float kSamePostSq = 0.05f * 0.05f;  // kiln-game-value: not a game value: Kiln allows 5 cm of post drift
+constexpr uint8_t kInvestigateUrgentBit = 1u << 2;  // kiln-game-value: kept: InvestigateData.flags bit 2 (not reflected as an enum)
+constexpr int64_t kInvestigateSuppressNs = 4000000000LL;  // kiln-game-value: not a game value: out-of-leash Investigate quiet window (4 s)
 
 const KilnWorldApi* W = nullptr;
 const KilnCapsApi* g_caps = nullptr;
@@ -106,6 +110,7 @@ bool g_scanned = false;
 KilnHandle g_wrap = 0;
 int32_t g_list = -1, g_slot = -1;               // DynamicEnemy01BehaviorState in enemy01's descriptor
 int32_t g_walker_list = -1, g_walker_slot = -1; // DynamicPathWalker in enemy01's descriptor (optional)
+int32_t g_settings_list = -1, g_settings_slot = -1; // EnemySettings in enemy01's descriptor (optional, read)
 bool g_walker_tried = false;
 int64_t g_off_walker_state = -1;                // DynamicPathWalker.state (1 byte)
 int64_t g_off_walking = -1;                     // DynamicPathWalker.isWalkingActive (1 byte)
@@ -132,6 +137,12 @@ int64_t g_off_home = -1;                        // DynamicEnemy01BehaviorState.h
 int64_t g_off_target_valid = -1;                // DynamicEnemy01BehaviorState.movementTargetIsValid (1 byte)
 int64_t g_off_move_target = -1;                 // DynamicEnemy01BehaviorState.movementTarget (float3, 12 bytes)
 int64_t g_off_return_start = -1;                // DynamicEnemy01BehaviorState.returnHomeStartTime (keen::Time, 8 bytes)
+bool g_investigate_tried = false;
+int64_t g_off_susp_pos = -1;                    // DynamicEnemy01BehaviorState.awarenessData.lastSuspiciousPosition (WorldPosition, 24 bytes)
+int64_t g_off_inv_state = -1;                   // DynamicEnemy01BehaviorState.investigateData.state (1 byte)
+int64_t g_off_inv_next = -1;                    // DynamicEnemy01BehaviorState.investigateData.nextAllowedInvestigateTime (keen::Time, 8 bytes)
+int64_t g_off_inv_flags = -1;                   // DynamicEnemy01BehaviorState.investigateData.flags (1 byte)
+int64_t g_off_leash = -1;                       // EnemySettings.maxTargetDistanceToHomeZone (float, 4 bytes)
 // The world's ECS time at this step's Pre (the core's tick_info: clock period x clock, docs/re/time.md), what enemy01's
 // states read as "now" (server 41bef0566 0x6649b0: the same period and clock). A walk to a post starts with
 // returnHomeStartTime = this (since 0.2.0-dev.33.2): ReturnHome's update gives the path walker 0.5 s from that time before
@@ -265,13 +276,100 @@ bool return_layout_ok() {
            g_off_return_start >= 0 && g_off_walker_state >= 0 && g_off_walking >= 0;
 }
 
-bool same_post(const float a[3], const float b[3]) {
-    const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-    return dx * dx + dy * dy + dz * dz <= kSamePostSq;
+// Resolved independently of return_layout_ok so a build without one of the Investigate fields never breaks ReturnToPost.
+void resolve_investigate_layout() {
+    resolve_return_layout();
+    if (g_investigate_tried) return;
+    g_investigate_tried = true;
+    TypeInfo t;
+    std::string err;
+    uint32_t off = 0, sz = 0;
+    if (type_info("keen::ecs::DynamicEnemy01BehaviorState", &t, &err)) {
+        if (field_layout(t, "awarenessData.lastSuspiciousPosition", &off, &sz) && sz == 24)
+            g_off_susp_pos = static_cast<int64_t>(off);
+        if (field_layout(t, "investigateData.state", &off, &sz) && sz == 1)
+            g_off_inv_state = static_cast<int64_t>(off);
+        if (field_layout(t, "investigateData.nextAllowedInvestigateTime", &off, &sz) && sz == 8)
+            g_off_inv_next = static_cast<int64_t>(off);
+        if (field_layout(t, "investigateData.flags", &off, &sz) && sz == 1)
+            g_off_inv_flags = static_cast<int64_t>(off);
+    }
+    if (type_info("keen::ecs::EnemySettings", &t, &err) &&
+        field_layout(t, "maxTargetDistanceToHomeZone", &off, &sz) && sz == 4)
+        g_off_leash = static_cast<int64_t>(off);
+}
+
+bool investigate_leash_layout_ok() {
+    return g_off_state >= 0 && g_off_home >= 0 && g_off_target_valid >= 0 && g_off_susp_pos >= 0 &&
+           g_off_inv_state >= 0 && g_off_inv_next >= 0 && g_off_inv_flags >= 0 && g_off_leash >= 0;
+}
+
+int64_t suppress_investigate_until(int64_t now, int64_t current) {
+    const int64_t until = now > std::numeric_limits<int64_t>::max() - kInvestigateSuppressNs
+                              ? std::numeric_limits<int64_t>::max()
+                              : now + kInvestigateSuppressNs;
+    return current > until ? current : until;
+}
+
+bool susp_beyond_leash(const int64_t susp[3], const float home[3], float leash) {
+    if (!std::isfinite(leash) || leash <= 0.0f) return false;
+    if (susp[0] == 0 && susp[1] == 0 && susp[2] == 0) return false;
+    const double dx = fixed_to_m(susp[0]) - static_cast<double>(home[0]);
+    const double dy = fixed_to_m(susp[1]) - static_cast<double>(home[1]);
+    const double dz = fixed_to_m(susp[2]) - static_cast<double>(home[2]);
+    const double limit = static_cast<double>(leash);
+    return dx * dx + dy * dy + dz * dz > limit * limit;
 }
 
 bool fits(int64_t off, uint32_t len, uint32_t cap) {
     return off >= 0 && (!cap || static_cast<uint64_t>(off) + len <= cap);
+}
+
+// enemy01's Investigate state never reads EnemySettings.maxTargetDistanceToHomeZone, so a hit from beyond a guard's
+// leash would otherwise send him running out past the leash to lastSuspiciousPosition. Clearing an out-of-leash
+// suspicious position and setting nextAllowedInvestigateTime before enemy01's update prevents Investigate from starting
+// (or finishes an active one cleanly via Investigate's own IsFinished -> ReturnHome path), while any later hit from
+// inside the leash still zeroes nextAllowedInvestigateTime in enemy01's HitEvent handler immediately.
+void apply_investigate_leash_pre(KilnEntity e) {
+    resolve_investigate_layout();
+    if (!investigate_leash_layout_ok()) return;
+    uint32_t dn = 0, esn = 0;
+    auto* d = static_cast<uint8_t*>(component(e, H::Dyn, &dn));
+    const auto* es = static_cast<const uint8_t*>(component(e, H::Settings, &esn));
+    const int64_t off_en = rules_ai_switch_offset();
+    if (!d || !dn || !es || !esn || !fits(off_en, 1, dn) || !fits(g_off_leash, 4, esn) || !fits(g_off_state, 1, dn) ||
+        !fits(g_off_home, 12, dn) || !fits(g_off_target_valid, 1, dn) || !fits(g_off_susp_pos, 24, dn) ||
+        !fits(g_off_inv_state, 1, dn) || !fits(g_off_inv_next, 8, dn) || !fits(g_off_inv_flags, 1, dn))
+        return;
+    uint8_t enabled = 0;
+    float leash = 0.0f;
+    int64_t susp[3] = {};
+    float home[3] = {};
+    if (!seh_read(d + off_en, &enabled, 1) || enabled != 1 || !seh_read(es + g_off_leash, &leash, 4) ||
+        !seh_read(d + g_off_susp_pos, susp, 24) || !seh_read(d + g_off_home, home, 12) ||
+        !susp_beyond_leash(susp, home, leash))
+        return;
+    uint8_t st = 0, flags = 0;
+    int64_t cur_next = 0;
+    if (!seh_read(d + g_off_state, &st, 1) || !seh_read(d + g_off_inv_flags, &flags, 1) ||
+        !seh_read(d + g_off_inv_next, &cur_next, 8))
+        return;
+    static constexpr uint8_t kZero24[24] = {};
+    const uint8_t cleared = static_cast<uint8_t>(flags & ~kInvestigateUrgentBit);
+    const int64_t next = suppress_investigate_until(g_now_ns.load(std::memory_order_relaxed), cur_next);
+    const uint8_t zero = 0;
+    seh_write(d + g_off_susp_pos, kZero24, 24);
+    seh_write(d + g_off_inv_flags, &cleared, 1);
+    seh_write(d + g_off_inv_next, &next, 8);
+    if (st == kStateInvestigate) {
+        seh_write(d + g_off_inv_state, &zero, 1);
+        seh_write(d + g_off_target_valid, &zero, 1);
+    }
+}
+
+bool same_post(const float a[3], const float b[3]) {
+    const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    return dx * dx + dy * dy + dz * dz <= kSamePostSq;
 }
 
 void reset_value(const WalkerReset& r, uint8_t out[24]) {
@@ -514,6 +612,12 @@ struct SliceCtx {
     int64_t off_move_target;
     int64_t off_return_start;
     bool return_ok;
+    int64_t off_susp_pos;
+    int64_t off_inv_state;
+    int64_t off_inv_next;
+    int64_t off_inv_flags;
+    int64_t off_leash;
+    bool investigate_ok;
 };
 
 int find_return(const List* list, KilnEntity e) {
@@ -554,6 +658,38 @@ uint32_t KILN_CALL each(uint64_t* iter, uint32_t, KilnEntity e, void* user) {
                 W->game_slice_mark(c.slice, iter, g_walker_list, g_walker_slot);
                 marked_walker = true;
                 pw[c.off_walking] = 1;
+            }
+        }
+        if (c.investigate_ok && g_settings_list >= 0 && fits(c.off_state, 1, n) && fits(c.off_home, 12, n) &&
+            fits(c.off_target_valid, 1, n) && fits(c.off_susp_pos, 24, n) && fits(c.off_inv_state, 1, n) &&
+            fits(c.off_inv_next, 8, n) && fits(c.off_inv_flags, 1, n)) {
+            uint32_t esn = 0;
+            uint8_t esw = 0;
+            const auto* es =
+                static_cast<const uint8_t*>(W->game_slice_slot(c.slice, iter, g_settings_list, g_settings_slot, &esn, &esw));
+            if (es && fits(c.off_leash, 4, esn)) {
+                float leash = 0.0f;
+                int64_t susp[3] = {};
+                float home[3] = {};
+                std::memcpy(&leash, es + c.off_leash, 4);
+                std::memcpy(susp, d + c.off_susp_pos, 24);
+                std::memcpy(home, d + c.off_home, 12);
+                if (susp_beyond_leash(susp, home, leash)) {
+                    if (!marked_dyn) {
+                        W->game_slice_mark(c.slice, iter, g_list, g_slot);
+                        marked_dyn = true;
+                    }
+                    std::memset(d + c.off_susp_pos, 0, 24);
+                    d[c.off_inv_flags] = static_cast<uint8_t>(d[c.off_inv_flags] & ~kInvestigateUrgentBit);
+                    int64_t cur_next = 0;
+                    std::memcpy(&cur_next, d + c.off_inv_next, 8);
+                    const int64_t next = suppress_investigate_until(g_now_ns.load(std::memory_order_relaxed), cur_next);
+                    std::memcpy(d + c.off_inv_next, &next, 8);
+                    if (d[c.off_state] == kStateInvestigate) {
+                        d[c.off_inv_state] = 0;
+                        d[c.off_target_valid] = 0;
+                    }
+                }
             }
         }
         const int ridx = find_return(c.list, e);
@@ -622,7 +758,8 @@ void KILN_CALL stage(KilnGameSlice* slice, void*) {
     s_slices.fetch_add(1, std::memory_order_relaxed);
     SliceCtx c{slice, g_live.load(std::memory_order_acquire), false, rules_ai_switch_offset(), g_off_walking, g_off_target,
                g_off_look, g_off_state, g_off_home, g_off_target_valid, g_off_move_target, g_off_return_start,
-               return_layout_ok()};
+               return_layout_ok(), g_off_susp_pos, g_off_inv_state, g_off_inv_next, g_off_inv_flags, g_off_leash,
+               investigate_leash_layout_ok()};
     if (c.off < 0) return;
     uintptr_t layout = 0;
     if (W->game_slice_archetype(slice, &layout) == KILN_OK) {
@@ -648,6 +785,8 @@ bool find_slot(int32_t index) {
     bool found_brain = false;
     g_walker_list = -1;
     g_walker_slot = -1;
+    g_settings_list = -1;
+    g_settings_slot = -1;
     for (int32_t l : {int32_t(KILN_GAME_LIST_WRITE), int32_t(KILN_GAME_LIST_WRITE_OPT)}) {
         KilnStr names[64]{};
         const int32_t n = W->game_program_list(KILN_WORLD_SERVER, index, l, names, 64);
@@ -659,6 +798,16 @@ bool find_slot(int32_t index) {
             } else if (g_walker_list < 0 && (sv(names[i]) == kPathWalker || sv(names[i]) == "keen::ecs::DynamicPathWalker")) {
                 g_walker_list = l;
                 g_walker_slot = i;
+            }
+        }
+    }
+    for (int32_t l : {int32_t(KILN_GAME_LIST_READ), int32_t(KILN_GAME_LIST_READ_OPT)}) {
+        KilnStr names[64]{};
+        const int32_t n = W->game_program_list(KILN_WORLD_SERVER, index, l, names, 64);
+        for (int32_t i = 0; i < n && i < 64; ++i) {
+            if (g_settings_list < 0 && (sv(names[i]) == kSettings || sv(names[i]) == "keen::ecs::EnemySettings")) {
+                g_settings_list = l;
+                g_settings_slot = i;
             }
         }
     }
@@ -680,6 +829,7 @@ void ask_for_stage() {
         return;
     }
     resolve_return_layout();
+    resolve_investigate_layout();
     const KilnResult rc = W->game_program_wrap(g_owner, KILN_WORLD_SERVER, index, KILN_WRAP_BEFORE, kPriority, &stage, nullptr, &g_wrap);
     if (rc != KILN_OK || !g_wrap) {
         g_wrap = 0;
@@ -821,8 +971,11 @@ void brains_pre() {
         // The last active slice may already have handled a post before the wrap stopped.
         // Retire those generations before the fallback sees the queue.
         prune_done_returns();
-        for (KilnEntity e : g_bodies)
-            if (write_switch(e, brain_on(e))) s_pre_writes.fetch_add(1, std::memory_order_relaxed);
+        for (KilnEntity e : g_bodies) {
+            const bool on = brain_on(e);
+            if (write_switch(e, on)) s_pre_writes.fetch_add(1, std::memory_order_relaxed);
+            if (on) apply_investigate_leash_pre(e);
+        }
         for (auto it = g_returns.begin(); it != g_returns.end();) {
             if (brain_on(it->first) && apply_return_pre(it->first, it->second.post)) it = g_returns.erase(it);
             else ++it;

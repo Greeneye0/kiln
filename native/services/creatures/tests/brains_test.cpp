@@ -56,8 +56,13 @@ constexpr uint32_t kDynState = 0x0;     // DynamicEnemy01BehaviorState.state (1 
 constexpr uint32_t kDynHome = 0x10;     // DynamicEnemy01BehaviorState.homeZonePosition (float3, 12 bytes)
 constexpr uint32_t kDynTargetValid = 0x1c;  // DynamicEnemy01BehaviorState.movementTargetIsValid (1 byte)
 constexpr uint32_t kDynMoveTarget = 0x20;   // DynamicEnemy01BehaviorState.movementTarget (float3, 12 bytes)
+constexpr uint32_t kDynSuspPos = 0x248;     // DynamicEnemy01BehaviorState.awarenessData.lastSuspiciousPosition (WorldPosition, 24 bytes)
+constexpr uint32_t kDynInvState = 0x270;    // DynamicEnemy01BehaviorState.investigateData.state (1 byte)
+constexpr uint32_t kDynInvNext = 0x278;     // DynamicEnemy01BehaviorState.investigateData.nextAllowedInvestigateTime (keen::Time, 8 bytes)
+constexpr uint32_t kDynInvFlags = 0x288;    // DynamicEnemy01BehaviorState.investigateData.flags (1 byte)
 constexpr uint32_t kDynReturnStart = 0x420; // DynamicEnemy01BehaviorState.returnHomeStartTime (keen::Time, 8 bytes)
 constexpr int64_t kEnabled = 0x498;     // DynamicEnemy01BehaviorState.enabled
+constexpr uint32_t kSettingsLeash = 0x3c;   // EnemySettings.maxTargetDistanceToHomeZone (float, 4 bytes)
 constexpr uint32_t kWalkerState = 0x0;  // DynamicPathWalker.state (1 byte)
 constexpr uint32_t kTargetPos = 0xb0;   // DynamicPathWalker.targetPosition (float3, 12 bytes)
 constexpr uint32_t kLookAt = 0xbc;      // DynamicPathWalker.lookAtTarget (float3, 12 bytes)
@@ -77,15 +82,35 @@ constexpr uint32_t kMaxArrive = 0xdc;       // maxArriveTargetDistance (ReturnHo
 constexpr uintptr_t kVillagerArchetype = 1, kEnemyArchetype = 2;
 
 struct Entity {
-    bool npc = false, brain = false;
+    bool npc = false, brain = false, has_settings = false;
     uint8_t dyn[1256] = {};
     uint8_t npc_state[136] = {};
     uint8_t walker[456] = {};
+    uint8_t settings[68] = {};
     uint8_t& state() { return dyn[kDynState]; }
     uint8_t& target_valid() { return dyn[kDynTargetValid]; }
     uint8_t& enabled() { return dyn[kEnabled]; }
+    uint8_t& inv_state() { return dyn[kDynInvState]; }
+    uint8_t& inv_flags() { return dyn[kDynInvFlags]; }
     uint8_t& walker_state() { return walker[kWalkerState]; }
     uint8_t& walking() { return walker[kWalkingActive]; }
+    void set_leash(float metres) {
+        has_settings = true;
+        std::memcpy(settings + kSettingsLeash, &metres, 4);
+    }
+    void set_susp_pos(double x, double y, double z) {
+        const int64_t v[3] = {static_cast<int64_t>(std::llround(x * 4294967296.0)),
+                              static_cast<int64_t>(std::llround(y * 4294967296.0)),
+                              static_cast<int64_t>(std::llround(z * 4294967296.0))};
+        std::memcpy(dyn + kDynSuspPos, v, 24);
+    }
+    bool susp_zero() const { return !kcr::is_nonzero(dyn + kDynSuspPos, 24); }
+    void set_inv_next(int64_t t) { std::memcpy(dyn + kDynInvNext, &t, 8); }
+    int64_t inv_next() const {
+        int64_t t = 0;
+        std::memcpy(&t, dyn + kDynInvNext, 8);
+        return t;
+    }
     void set_home(float x, float y, float z) {
         const float v[3] = {x, y, z};
         std::memcpy(dyn + kDynHome, v, 12);
@@ -197,6 +222,10 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
         if (size) *size = g.walker_size;
         return it->second.walker;
     }
+    if (hash == H::Settings && it->second.has_settings) {
+        if (size) *size = sizeof it->second.settings;
+        return it->second.settings;
+    }
     return nullptr;
 }
 bool entity_exists(KilnEntity e) { return g.ents.count(e) != 0; }
@@ -213,6 +242,12 @@ bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
         out->qname = std::string(qname);
         out->size = 1256;
         out->record = 2;
+        return true;
+    }
+    if (qname == "keen::ecs::EnemySettings") {
+        out->qname = std::string(qname);
+        out->size = 68;
+        out->record = 3;
         return true;
     }
     return false;
@@ -282,6 +317,34 @@ bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, ui
             *size = 8;
             return true;
         }
+        if (name == "awarenessData.lastSuspiciousPosition") {
+            *offset = kDynSuspPos;
+            *size = 24;
+            return true;
+        }
+        if (name == "investigateData.state") {
+            *offset = kDynInvState;
+            *size = 1;
+            return true;
+        }
+        if (name == "investigateData.nextAllowedInvestigateTime") {
+            *offset = kDynInvNext;
+            *size = 8;
+            return true;
+        }
+        if (name == "investigateData.flags") {
+            *offset = kDynInvFlags;
+            *size = 1;
+            return true;
+        }
+        return false;
+    }
+    if (t.qname == "keen::ecs::EnemySettings") {
+        if (name == "maxTargetDistanceToHomeZone") {
+            *offset = kSettingsLeash;
+            *size = 4;
+            return true;
+        }
         return false;
     }
     return false;
@@ -310,10 +373,17 @@ int32_t KILN_CALL f_program_find(uint32_t kind, KilnStr name) {
 }
 int32_t KILN_CALL f_program_list(uint32_t, int32_t index, int32_t list, KilnStr* names, uint32_t cap) {
     static const char* write[] = {"Actor", "ActorInput", "DynamicEnemy01BehaviorState", "DynamicFleeSensor", "DynamicPathWalker"};
+    static const char* read_opt[] = {"Boss", "EnemySettings"};
     if (index != 42) return -1;
-    if (list != KILN_GAME_LIST_WRITE) return 0;
-    for (uint32_t i = 0; i < 5 && i < cap; ++i) names[i] = kstr(write[i]);
-    return 5;
+    if (list == KILN_GAME_LIST_WRITE) {
+        for (uint32_t i = 0; i < 5 && i < cap; ++i) names[i] = kstr(write[i]);
+        return 5;
+    }
+    if (list == KILN_GAME_LIST_READ_OPT) {
+        for (uint32_t i = 0; i < 2 && i < cap; ++i) names[i] = kstr(read_opt[i]);
+        return 2;
+    }
+    return 0;
 }
 KilnResult KILN_CALL f_wrap(KilnOwner, uint32_t kind, int32_t index, int32_t st, int32_t prio, KilnWrapStageFn fn_, void*, KilnHandle* out) {
     if (g.refuse_wrap || kind != KILN_WORLD_SERVER || index != 42) return KILN_ERR_UNAVAILABLE;
@@ -362,8 +432,14 @@ KilnResult KILN_CALL f_slice_iterate(KilnGameSlice* s, KilnSliceEntityFn each_, 
 }
 void* KILN_CALL f_slice_slot(KilnGameSlice* s, const uint64_t* iter, int32_t list, int32_t i, uint32_t* size, uint8_t* writable) {
     auto* fs = reinterpret_cast<FakeSlice*>(s);
-    if (g_no_slot || list != KILN_GAME_LIST_WRITE) return nullptr;
+    if (g_no_slot) return nullptr;
     Entity& x = g.ents[fs->ids[iter[0]]];
+    if (list == KILN_GAME_LIST_READ_OPT && i == 1 && x.has_settings) {
+        if (size) *size = sizeof x.settings;
+        if (writable) *writable = 0;
+        return x.settings;
+    }
+    if (list != KILN_GAME_LIST_WRITE) return nullptr;
     if (i == 2) {  // DynamicEnemy01BehaviorState is write[2]
         *size = sizeof x.dyn;
         *writable = 1;
@@ -487,6 +563,14 @@ void fresh(Fake f = Fake{}) {
     kcr::g_off_target_valid = -1;
     kcr::g_off_move_target = -1;
     kcr::g_off_return_start = -1;
+    kcr::g_settings_list = -1;
+    kcr::g_settings_slot = -1;
+    kcr::g_investigate_tried = false;
+    kcr::g_off_susp_pos = -1;
+    kcr::g_off_inv_state = -1;
+    kcr::g_off_inv_next = -1;
+    kcr::g_off_inv_flags = -1;
+    kcr::g_off_leash = -1;
     g_side = KILN_SIDE_SERVER;
     g_clock = 600;
     g_core.tick_info = &a_tick_info;
@@ -1492,6 +1576,116 @@ void test_a_layout_without_the_walk_says_so_once(const char* field, const char* 
     stop_world();
 }
 
+// Hits from beyond a leashed guard's EnemySettings.maxTargetDistanceToHomeZone must not pull him past his leash via
+// Investigate (enemy01's Investigate never reads EnemySettings). Inside the leash, or without one, stays untouched.
+void test_investigate_leash_clears_out_of_leash_suspicious_position() {
+    fresh();
+    g.directory = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = kStateIdle;
+    g.ents[10].set_home(100.0f, 50.0f, 200.0f);
+    g.ents[10].set_leash(20.0f);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);
+
+    // Zero suspicious position: nothing touched, nothing marked.
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.marks.empty());
+
+    // Hit inside the 20 m leash (6 m and 19.9 m): left alone so Investigate turns him toward the attacker.
+    g.ents[10].set_susp_pos(106.0, 50.0, 200.0);
+    g.ents[10].inv_flags() = 4;
+    g.ents[10].set_inv_next(0);
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(!g.ents[10].susp_zero() && g.ents[10].inv_flags() == 4 && g.ents[10].inv_next() == 0);
+    CHECK(g.marks.empty());
+
+    g.ents[10].set_susp_pos(119.9, 50.0, 200.0);
+    slice({10}, kVillagerArchetype);
+    CHECK(!g.ents[10].susp_zero() && g.marks.empty());
+
+    // Hit from beyond the 20 m leash (35 m east) while Idle: cleared before enemy01 reads HasBeenHitRecently / NeedsToInvestigate.
+    g.ents[10].set_susp_pos(135.0, 50.0, 200.0);
+    g.ents[10].inv_flags() = 5;  // bit 0 (other flag) + bit 2 (urgent)
+    g.ents[10].set_inv_next(0);
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].susp_zero());
+    CHECK(g.ents[10].inv_flags() == 1);  // bit 2 cleared, other bits preserved
+    CHECK(g.ents[10].inv_next() >= now_ns() + 3000000000LL);
+    CHECK(g.marks.size() == 1 && g.marks[0] == 10);
+
+    // Next slice sees zero suspicious position and does not re-mark.
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.marks.empty());
+
+    // Straight-line 3D distance (15 m east + 15 m up = 21.2 m > 20 m leash): also cleared.
+    g.ents[10].set_susp_pos(115.0, 65.0, 200.0);
+    g.ents[10].inv_flags() = 4;
+    g.ents[10].set_inv_next(0);
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].susp_zero() && g.ents[10].inv_flags() == 0 && g.marks.size() == 1);
+
+    // Already in Investigate (5) with MoveToSuspiciousPosition (3) when leash shrinks or hit lands beyond leash:
+    // resets sub-state to 0 and clears movementTargetIsValid so Investigate::Update(0) finishes to ReturnHome.
+    g.ents[10].state() = 5;  // Investigate
+    g.ents[10].inv_state() = 3;
+    g.ents[10].target_valid() = 1;
+    g.ents[10].set_susp_pos(135.0, 50.0, 200.0);
+    g.ents[10].inv_flags() = 4;
+    g.ents[10].set_inv_next(0);
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].susp_zero() && g.ents[10].inv_state() == 0 && g.ents[10].target_valid() == 0);
+    CHECK(g.ents[10].inv_flags() == 0 && g.ents[10].inv_next() >= now_ns() + 3000000000LL);
+    CHECK(g.marks.size() == 1);
+
+    // Unlimited leash (0) or no EnemySettings: 35 m hit stays untouched.
+    g.ents[10].state() = kStateIdle;
+    g.ents[10].set_leash(0.0f);
+    g.ents[10].set_susp_pos(135.0, 50.0, 200.0);
+    g.ents[10].inv_flags() = 4;
+    g.ents[10].set_inv_next(0);
+    g.marks.clear();
+    slice({10}, kVillagerArchetype);
+    CHECK(!g.ents[10].susp_zero() && g.ents[10].inv_flags() == 4 && g.marks.empty());
+
+    g.ents[10].has_settings = false;
+    slice({10}, kVillagerArchetype);
+    CHECK(!g.ents[10].susp_zero() && g.ents[10].inv_flags() == 4 && g.marks.empty());
+    stop_world();
+
+    // Pre fallback (stage refused): enforces the same leash bound.
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10, /*enabled=*/0);
+    g.ents[10].state() = 5;  // Investigate
+    g.ents[10].inv_state() = 3;
+    g.ents[10].target_valid() = 1;
+    g.ents[10].set_home(100.0f, 50.0f, 200.0f);
+    g.ents[10].set_leash(20.0f);
+    pre();
+    CHECK(villager_brain_api(42, 10, 1) == KILN_OK);
+    g.ents[10].set_susp_pos(135.0, 50.0, 200.0);
+    g.ents[10].inv_flags() = 4;
+    g.ents[10].set_inv_next(0);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);
+    CHECK(g.ents[10].susp_zero() && g.ents[10].inv_state() == 0 && g.ents[10].target_valid() == 0);
+    CHECK(g.ents[10].inv_flags() == 0 && g.ents[10].inv_next() >= now_ns() + 3000000000LL);
+    stop_world();
+}
+
 }  // namespace
 
 int main() {
@@ -1518,6 +1712,7 @@ int main() {
     test_return_after_stage_loss();
     test_a_null_post_ends_the_walk_home();
     test_a_walk_to_the_post_starts_from_a_clean_walk_request();
+    test_investigate_leash_clears_out_of_leash_suspicious_position();
     test_a_layout_without_the_walk_says_so_once("returnHomeStartTime", "DynamicEnemy01BehaviorState.returnHomeStartTime");
     test_a_layout_without_the_walk_says_so_once("maxIterations", "DynamicPathWalker.maxIterations");
     std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
