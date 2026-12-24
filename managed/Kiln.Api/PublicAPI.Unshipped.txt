@@ -202,6 +202,9 @@ Kiln.ItemIconAttribute
 Kiln.ItemIconAttribute.Item.get -> string!
 *REMOVED*[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
 Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
+Kiln.ItemPickerAttribute
+Kiln.ItemPickerAttribute.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.ItemPickerAttribute.ItemPickerAttribute(params string![]! categories) -> void
 *REMOVED*[KILNX033]Kiln.ModInfo.Icon.get -> string?
 Kiln.ModInfo.Icon.get -> string?
 *REMOVED*[KILNX033]Kiln.ModInfo.Icon.init -> void

@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Asignación de teclas",
-    "search": "Buscar mods y etiquetas",
-    "no_match": "Ningún mod coincide con la búsqueda.",
+    "search": "Buscar mods y acciones",
+    "no_match": "Ningún mod ni acción coincide con la búsqueda.",
     "caption": "Asignaciones de acciones",
     "kiln": "Kiln",
     "menu": "Abrir el menú de Kiln",
@@ -2385,6 +2385,22 @@
       "ask": "¿Olvidar las posiciones de las ventanas de {owner}?",
       "keep": "Conservar posiciones",
       "confirm": "Olvidar posiciones"
+    },
+    "items": {
+      "none": "Ningún objeto",
+      "count": {
+        "one": "{count} objeto",
+        "other": "{count} objetos"
+      },
+      "chosen": "Elegido",
+      "chosen_count": "Elegidos ({count})",
+      "all": "Todos los objetos",
+      "add": "Añadir",
+      "remove": "Quitar",
+      "remove_all": "Quitar todo",
+      "done": "Listo",
+      "unknown": "No está en este juego",
+      "empty": "Aún no has elegido nada. Escribe para buscar entre todos los objetos o elige una categoría."
     },
     "locked": {
       "server": "Lo fija el servidor",

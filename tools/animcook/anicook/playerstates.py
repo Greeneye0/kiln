@@ -42,9 +42,13 @@ TOP_KEYS = ("format", "states")
 STATE_KEYS = ("clip", "like", "blendIn", "loop", "speed", "kind", "blend", "timed")
 BLEND_KEYS = ("input", "clips", "smoothing", "circular")
 NAME_MAX = 64  # characters (Unicode code points)
-BLEND_MAX = 5.0  # seconds
+BLEND_MAX = 5.0  # seconds known to work; longer blends warn, never refuse
 SMOOTHING = 0.2  # a blend's default, as a creature's graph has it
-BLEND_DEPTH = 4  # blends in one another: the game's own graphs go three deep
+BLEND_DEPTH = 4  # known-to-work nesting (the game's own graphs go three deep); deeper warns
+# Deeper is refused. All mods share the player's graph, and the game stacks its poses in 131,072 bytes without looking at the end (posestack.py):
+# 26 poses for the player's 102 joints. Counted on the game's graph (12-23), a pose in SM_Main has room for 13 of them even if each node nobody
+# has read costs two more. A blend N deep takes N + 1, a nested machine two at most.
+BLEND_DEPTH_MOST = 8
 GAME_FLOATS = dict(ENGINE_FLOATS, groundSpeed=0x251EA4F4)  # the game's numbers by name, as Kiln.PlayerAnim's GraphInputId has them
 POSE_NUMBERS = 2  # numbers of its own a pose reads: the places of the game's that the player's graph never reads (playergraph.SPARE_FLOATS)
 BLEND_VALUE = re.compile(r"\s*[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?\s*", re.A)  # as a creature's graph writes a value
@@ -131,6 +135,11 @@ class State:
         self.pose = self.timed = False
         self.blend = None
         self.status = self.reason = None
+        self.warnings = []
+
+    def warn(self, text):
+        if text not in self.warnings:
+            self.warnings.append(text)
 
     def clips(self):
         """[(reference, GUID)] of every clip the state plays."""
@@ -161,6 +170,8 @@ class State:
             out["numbers"] = [{"name": name, "id": f"0x{number:08x}"} for name, number in self.numbers()]
         if self.timed:
             out["start"] = f"0x{start_id(self.id):08x}"
+        if self.warnings:
+            out["warnings"] = list(self.warnings)
         return out
 
 
@@ -223,8 +234,10 @@ def _check_blend(st, value, at, depth):
         if isinstance(what, str) and what:
             items.append((v, what, clip_guid(st.mod, what)))
         elif isinstance(what, _Pairs) and [k for k, _ in what] == ["blend"]:
+            if depth >= BLEND_DEPTH_MOST:
+                return None, f"{here}: blends go {BLEND_DEPTH_MOST} deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end"
             if depth >= BLEND_DEPTH:
-                return None, f"{here}: blends go {BLEND_DEPTH} deep at most"
+                st.warn(f"blend: nested more than {BLEND_DEPTH} deep (the game's own graphs go 3 deep; deeper blends stack more poses against the 131,072-byte pose stack)")
             inner, why = _check_blend(st, what[0][1], here, depth + 1)
             if why:
                 return None, why
@@ -274,10 +287,13 @@ def _check_state(st, value):
             problems.append(f"like {like!r}: State or Machine/State")
     if "blendIn" in d:
         v = d["blendIn"]
-        if not _number(v) or not 0 <= v <= BLEND_MAX:
-            problems.append(f"blendIn: seconds from 0 to {BLEND_MAX:g}")
+        fv = game_float(v) if _number(v) and v >= 0 else None
+        if fv is None:
+            problems.append("blendIn: 0 seconds or more (a float32)")
         else:
-            st.blend_in = f32(v)
+            st.blend_in = fv
+            if fv > BLEND_MAX:
+                st.warn(f"blendIn: above {BLEND_MAX:g} seconds (known to work from 0 to {BLEND_MAX:g}; longer blends are untested)")
     if "loop" in d:
         if not isinstance(d["loop"], bool):
             problems.append("loop: true or false")

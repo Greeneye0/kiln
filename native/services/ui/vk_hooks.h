@@ -77,4 +77,21 @@ inline bool resolver_bypasses_export(uintptr_t exported, uintptr_t resolved, uin
     return exported && resolved && resolved != exported && winevulkan && resolved_owner == winevulkan;
 }
 
+// Under Wine: what vulkan-1.dll is, so which hooks go in (vk.cpp). Only `forwarder` does without the hooks on
+// vkGetInstanceProcAddr and vkGetDeviceProcAddr.
+enum class WineVulkan {
+    forwarder,  // Wine's own: every export forwards to winevulkan.dll, whose resolvers hand out those same functions
+    crossover,  // Wine's own, but its resolvers hand out other functions of winevulkan than the exports
+    loader,     // the exports aren't winevulkan's: a real Vulkan loader, whose resolvers give the driver's and layers' own
+};
+
+// `exported` and `resolved`: vkCreateInstance by GetProcAddress and by vkGetInstanceProcAddr; the owners: the modules
+// the two lie in (0 none); `winevulkan`: that module (0 not loaded: the GetProcAddress above loads it when it forwards).
+inline WineVulkan wine_vulkan(uintptr_t exported, uintptr_t resolved, uintptr_t resolved_owner, uintptr_t exported_owner,
+                              uintptr_t winevulkan) {
+    if (resolver_bypasses_export(exported, resolved, resolved_owner, winevulkan)) return WineVulkan::crossover;
+    if (exported && (!winevulkan || exported_owner != winevulkan)) return WineVulkan::loader;
+    return WineVulkan::forwarder;
+}
+
 }  // namespace kui::vk_hooks

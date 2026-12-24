@@ -560,6 +560,33 @@ fn registry_clients_knows_every_shipped_registry() {
 }
 
 #[test]
+fn registry_clients_knows_lore_game_texts_packs() {
+    use serde_json::json;
+    for (clients, want_advice) in [("none", true), ("kiln", false)] {
+        let dir = std::env::temp_dir().join(format!("kiln-lint-lore-clients-{clients}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(
+            dir.join("kiln.mod.json"),
+            json!({"id":"lore-pack","name":"Lore Pack","version":"1.0.0","apiVersion":"0.2","side":"server","clients":clients,"license":"MIT"}).to_string(),
+        ).unwrap();
+        std::fs::write(
+            dir.join("content/notes.json"),
+            json!({"format":1,"registry":{"alter":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"New title"}]}}).to_string(),
+        ).unwrap();
+        let r = lint_paths(&[dir.clone()], &LintOptions { no_catalog: true, ..Default::default() });
+        let advice: Vec<_> = r.diagnostics.iter().filter(|d| d.code == "KL213").collect();
+        if want_advice {
+            assert_eq!(advice.len(), 1, "{clients}: {:?}", r.diagnostics);
+            assert!(advice[0].message.contains("\"clients\": \"kiln\""), "{advice:?}");
+        } else {
+            assert!(advice.is_empty(), "{clients}: {advice:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn registry_clients_does_not_guess_for_code_mixed_or_raw_packs() {
     use serde_json::json;
     let loot = json!({"registry":"loot","select":{"id":"*"},"field":"stack.max","op":2});

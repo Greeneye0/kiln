@@ -5,7 +5,8 @@
 #include "overlay_guard_runtime.h"
 // kiln.ui: the game's Vulkan presents (docs/re/client-render.md).
 //
-// Interception
+// Interception (under Wine, which of the first three it is goes by where vulkan-1.dll's export of vkCreateInstance lies
+// and by what vkGetInstanceProcAddr hands out for it: vk_hooks.h WineVulkan; one kiln.log line says it)
 //  - Wine/Proton: vulkan-1.dll's exports forward to winevulkan.dll, and winevulkan's vkGetDeviceProcAddr returns those
 //    same exported functions, so inline hooks on them (resolved through vulkan-1 with GetProcAddress) see every call
 //    the game makes, however it got its pointers.
@@ -13,6 +14,9 @@
 //    behind the stubs, so a hook on an export sees nothing of a game that resolves its pointers, as this one does. There
 //    Kiln hooks vkGetInstanceProcAddr / vkGetDeviceProcAddr too, as on Windows; the two addresses of vkCreateInstance
 //    tell such a Wine from the others (vk_resolvers.h).
+//  - A real Vulkan loader in a Wine prefix (a native vulkan-1.dll with the override vulkan-1=n; a Windows Vulkan layer
+//    such as ReShade's needs one): the exports lie in vulkan-1.dll, not in winevulkan.dll, and the game's device
+//    functions are the driver's and the layers' own. Kiln takes the Windows way.
 //  - Windows: the loader's exports are trampolines the game does not use for device calls; Kiln hooks
 //    vkGetInstanceProcAddr / vkGetDeviceProcAddr and hands out its own functions for the few it needs.
 // Drawing (only while something is to be drawn)
@@ -42,6 +46,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <string>
 #include <memory>
@@ -59,6 +64,7 @@
 #include "mesh_glow_shader.h"
 #include "surface_shader.h"
 #include "chat_setting.h"
+#include "pre_overlay_list.h"
 #include "ui.h"
 #include "upscale.h"
 #include "upscale_reentry.h"
@@ -284,7 +290,8 @@ struct Swap {
     uint32_t min_images = 2;
     bool drawable = false;  // created with COLOR_ATTACHMENT usage
     VkImageUsageFlags usage = 0;
-    std::vector<VkImage> listed;  // the driver's image list, fetched once for the pre-overlay callback
+    std::vector<VkImage> listed;  // the swapchain's images: one list for the overlay and the pre-overlay callback (swap_images)
+    bool relisted = false;        // ... read a second time: the game presented an image past its end
     bool ready = false;     // resources below exist
     bool submitted = false; // resources may be in flight: never free these on an allocation failure
     uint64_t chain = 0, generation = 0; // linked only by an observed oldSwapchain, never by a recycled handle
@@ -463,7 +470,7 @@ struct DeviceOps final : vkext::Ops {
 };
 
 // ImGui's function loader: instance functions through the real vkGetInstanceProcAddr, the rest through the device,
-// last the module's exports (on Wine every function is exported by winevulkan). Texture uploads use the async
+// last the module's exports (Wine's own vulkan-1.dll exports every function). Texture uploads use the async
 // multi-buffered upload ring in imgui_impl_vulkan.cpp and never invoke vkQueueWaitIdle.
 PFN_vkVoidFunction imgui_loader(const char* name, void*) {
     PFN_vkVoidFunction f = nullptr;
@@ -549,10 +556,41 @@ bool ensure_pool(Device& d, uint32_t family) {
     return true;
 }
 
-bool ensure_swap_resources(Device& d, Swap& s) {
-    if (s.ready) return true;
+// The swapchain's images, one list (Swap::listed) for the overlay's resources and for the pre-overlay subscribers, which get it with each
+// frame (pre_overlay_list.h), so the two never disagree about an image: a frame generation mod's vulkan-1.dll answered two questions about
+// one swapchain with different lists (KR-JPQD). Read when first needed, and once more should the game present an image past its end.
+// False: there is no image `index` in it.
+bool swap_images(Device& d, Swap& s, uint32_t index) {
+    if (index < s.listed.size()) return true;
+    if (!s.listed.empty()) {
+        if (s.relisted) return false;
+        s.relisted = true;
+    }
     uint32_t n = 0;
     if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, nullptr) != VK_SUCCESS || n == 0 || n > 16) return false;
+    std::vector<VkImage> listed(n);
+    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, listed.data()) != VK_SUCCESS || n == 0 || n > listed.size()) return false;
+    listed.resize(n);
+    if (s.relisted)
+        logf(KILN_LOG_WARN, "ui: the game presents image %u of swapchain %p, past the %zu it listed: asked again, it lists %u", index,
+             reinterpret_cast<void*>(s.swapchain), s.listed.size(), n);
+    s.listed = std::move(listed);
+    return index < s.listed.size();
+}
+
+// The list was read again: what the overlay made for the old images goes, as at a recreation (its presents' semaphores are kept).
+void drop_swap_resources(Device& d, Swap& s) {
+    destroy_swap_resources(d, s);
+    s.submitted_images = 0;
+    s.reacquired = false;
+    s.mixed_queues = false;
+    s.submit_queue = VK_NULL_HANDLE;
+}
+
+bool ensure_swap_resources(Device& d, Swap& s) {
+    if (s.ready) return true;
+    if (!swap_images(d, s, 0)) return false;
+    const uint32_t n = static_cast<uint32_t>(s.listed.size());
     // Reserve room to retire even overlapping active swapchains. Only checked when creating resources.
     size_t reserved = d.retired_signals.size();
     for (const auto& [key, swap] : g_swaps) if (swap.device == d.device) reserved += swap.done.size();
@@ -560,8 +598,7 @@ bool ensure_swap_resources(Device& d, Swap& s) {
         return fail(KILN_LOG_WARN, "too many Vulkan presents have no completion proof",
                     "swapchains changed before their presents could be reclaimed; keeping their semaphores and passing through game presents");
     d.retired_signals.reserve(Device::max_signals);
-    s.images.resize(n);
-    if (d.fn.vkGetSwapchainImagesKHR(d.device, s.swapchain, &n, s.images.data()) != VK_SUCCESS) return false;
+    s.images = s.listed;
     s.pass = (d.imgui_pass && d.imgui_format == s.format) ? d.imgui_pass : make_pass(d, s.format);
     if (!s.pass) return false;
     s.views.assign(n, VK_NULL_HANDLE);
@@ -773,10 +810,15 @@ bool draw(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* out_wait, ui
     logged_steps = true;
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: device %p, swapchain %p image %u", reinterpret_cast<void*>(d.device), reinterpret_cast<void*>(s->swapchain), index);
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: queue family %u", family);
-    if (!ensure_pool(d, family) || !ensure_swap_resources(d, *s) || index >= s->images.size())
+    bool resources = ensure_pool(d, family) && swap_images(d, *s, index);
+    if (resources && s->ready && s->images != s->listed) drop_swap_resources(d, *s);  // read again, here or for the pre-overlay callback
+    if (g_failed.load(std::memory_order_acquire)) return false;
+    resources = resources && ensure_swap_resources(d, *s) && index < s->images.size();
+    if (!resources)
         return fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
-                    "the overlay's command pool, image views, framebuffers, fences or semaphores for the %ux%u swapchain could not be made",
-                    s->extent.width, s->extent.height);
+                    "the overlay's command pool, image views, framebuffers, fences or semaphores for the %ux%u swapchain could not be made "
+                    "(the game presents image %u, the swapchain lists %zu)",
+                    s->extent.width, s->extent.height, index, s->listed.size());
     refresh_display_scale(*s);  // a Windows display-scale or monitor change since the last frame (display_scale.h)
     const float dpi = g_dpi.load();
     if (steps) logf(KILN_LOG_INFO, "ui: first draw: resources ready, creating ImGui");
@@ -1049,17 +1091,22 @@ bool run_pre_overlay(VkQueue queue, const VkPresentInfoKHR* info, VkSemaphore* w
     // the subscribers' work goes to the present's queue with its family: never a guessed one (vk_present.h)
     uint32_t family = 0;
     if (present_queue(d, queue, &family) != vk_present::QueueUse::drawable) return false;
-    if (s->listed.empty()) {
-        uint32_t n = 0;
-        if (d.fn.vkGetSwapchainImagesKHR(d.device, s->swapchain, &n, nullptr) != VK_SUCCESS || n == 0) return false;
-        std::vector<VkImage> listed(n);
-        if (d.fn.vkGetSwapchainImagesKHR(d.device, s->swapchain, &n, listed.data()) != VK_SUCCESS) return false;
-        s->listed = std::move(listed);
+    if (!swap_images(d, *s, index)) {
+        if (s->relisted)
+            fail(KILN_LOG_ERROR, "its Vulkan resources could not be made",
+                 "the game presents image %u of swapchain %p, past the %zu it listed even after asking again",
+                 index, reinterpret_cast<void*>(s->swapchain), s->listed.size());
+        return false;
     }
-    if (index >= s->listed.size()) return false;
 
-    KilnUiPreOverlay p{};
-    p.size = sizeof p;
+    // the public struct, with the list past its end for kiln.screen (pre_overlay_list.h)
+    static_assert(sizeof(VkImage) == sizeof(void*));
+    KilnUiPreOverlayList list{};
+    list.images = reinterpret_cast<void* const*>(s->listed.data());
+    list.image_count = static_cast<uint32_t>(s->listed.size());
+    list.magic = kKilnUiPreOverlayListMagic;
+    KilnUiPreOverlay& p = list.frame;
+    p.size = sizeof list;
     p.image_index = index;
     p.instance = d.instance ? d.instance : g_instance;
     p.physical_device = d.physical;
@@ -1964,8 +2011,8 @@ bool read_code(const void* at, uint8_t* out, size_t size) {
     }
 }
 
-// The file name of the module `at` lies in ("" when it is in none).
-void module_name_of(const void* at, char* out, size_t cap) {
+// The file name of the module `at` lies in, or its whole path ("" when it is in none).
+void module_name_of(const void* at, char* out, size_t cap, bool whole = false) {
     out[0] = 0;
     HMODULE m = nullptr;
     wchar_t path[MAX_PATH] = {};
@@ -1973,7 +2020,7 @@ void module_name_of(const void* at, char* out, size_t cap) {
                             reinterpret_cast<LPCWSTR>(at), &m) || !m || !GetModuleFileNameW(m, path, MAX_PATH))
         return;
     const wchar_t* name = path;
-    for (const wchar_t* c = path; *c; ++c)
+    for (const wchar_t* c = path; *c && !whole; ++c)
         if (*c == L'\\' || *c == L'/') name = c + 1;
     WideCharToMultiByte(CP_UTF8, 0, name, -1, out, static_cast<int>(cap) - 1, nullptr, nullptr);
     out[cap - 1] = 0;
@@ -2183,8 +2230,24 @@ bool enable_hook(const PreparedHook& p) {
     return true;
 }
 
-// The fog shader patch's two hooks on Wine, where Kiln hooks winevulkan's exports (behind the proc-address wrappers they are
-// two more names in swap_in).
+// One kiln.log line, once: which of the three this Wine's vulkan-1.dll is (vk_hooks.h WineVulkan), and the two addresses
+// of vkCreateInstance with their files, which say so.
+void say_wine_vulkan(const vk_hooks::HandedOut& h) {
+    const auto file = [](const void* at) {
+        char path[MAX_PATH] = "";
+        if (at) module_name_of(at, path, sizeof(path), true);
+        return std::string(path[0] ? path : "no module");
+    };
+    logf(KILN_LOG_INFO, "ui: Vulkan under Wine: vulkan-1.dll is %s (vkCreateInstance: exported at %p in %s, handed out by "
+         "vkGetInstanceProcAddr at %p in %s)",
+         h.way == vk_hooks::WineVulkan::loader ? "a real Vulkan loader, not Wine's own: Kiln hooks its exports and the resolvers, as on Windows"
+         : h.way == vk_hooks::WineVulkan::crossover ? "Wine's own, but hands out other functions than it exports, as CrossOver's does: Kiln hooks its exports and the resolvers"
+                                                    : "Wine's own: Kiln hooks its exports",
+         h.exported, file(h.exported).c_str(), h.resolved, file(h.resolved).c_str());
+}
+
+// The fog shader patch's two hooks on Wine's own Vulkan, where Kiln hooks winevulkan's exports (behind the proc-address
+// wrappers they are two more names in swap_in).
 // Optional: nothing else of the overlay depends on them, and a failure here is only the patch not running. This is the whole
 // of what the patch needs installed, kept apart so that an installer which hooks only these two (with the overlay's drawing off)
 // can call it (kiln#203, DESIGN 8: not built, the owner chose overlay-only).
@@ -2234,17 +2297,18 @@ bool vk_install() {
     auto P = [&](const char* n) { return reinterpret_cast<void*>(GetProcAddress(vulkan.module, n)); };
     bool ok = true, attempted = false;
     std::vector<PreparedHook> prepared;
-    // Wine's proc-address exports are detoured only where they bypass the other exports (file header). Asked once, before
-    // the first hook: Wine does not change, and later the answer would be Kiln's own function.
-    static int bypass = -1;  // g_install_mu
-    if (wine && bypass < 0) {
+    // Under Wine, what vulkan-1.dll is (file header). Asked once, before the first hook: the file does not change, and
+    // later the resolver's answer would be Kiln's own function.
+    static std::optional<vk_hooks::WineVulkan> found;  // g_install_mu
+    if (wine && !found) {
         const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan.module, L"winevulkan.dll");
-        bypass = h.bypass ? 1 : 0;
-        if (h.resolved != h.exported)
-            logf(KILN_LOG_INFO, "ui: this Wine exports vkCreateInstance at %p and its vkGetInstanceProcAddr gives %p: Kiln %s", h.exported,
-                 h.resolved, h.bypass ? "hooks vkGetInstanceProcAddr and vkGetDeviceProcAddr too" : "hooks the exports only");
+        found = h.way;
+        say_wine_vulkan(h);
     }
-    const bool resolvers = !wine || bypass == 1;
+    // vulkan-1.dll is the one Wine brings: the hooks on its exports see the game's calls (CrossOver: only with the
+    // resolvers'). A real Vulkan loader, and Windows: the game's device functions come from the resolvers.
+    const bool wine_own = wine && *found != vk_hooks::WineVulkan::loader;
+    const bool resolvers = !wine || *found != vk_hooks::WineVulkan::forwarder;
     // Each export decides independently: one fresh prologue must never retire/re-hook the other live exports.
     // Prepare every original before enabling ANY new hook: a concurrent Windows proc-address lookup or device
     // creation must not observe null/stale resolver/command originals halfway through an install.
@@ -2257,8 +2321,8 @@ bool vk_install() {
     if (wine && !h_gipa.hook) R.gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(P("vkGetInstanceProcAddr"));
     if (wine && !h_gdpa.hook) R.gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(P("vkGetDeviceProcAddr"));
     const bool instance_ok = hook(h_create_instance, P("vkCreateInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_instance)),
-                                  R.create_instance, "vkCreateInstance", attempted, prepared, wine);
-    if (wine) ok &= instance_ok;
+                                  R.create_instance, "vkCreateInstance", attempted, prepared, wine_own);
+    if (wine_own) ok &= instance_ok;
     hook(h_destroy_instance, P("vkDestroyInstance"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_destroy_instance)),
          R.destroy_instance, "vkDestroyInstance", attempted, prepared, false);
     ok &= hook(h_create_device, P("vkCreateDevice"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_device)),
@@ -2276,9 +2340,9 @@ bool vk_install() {
     ok &= hook(h_present, P("vkQueuePresentKHR"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_present)),
                R.present, "vkQueuePresentKHR", attempted, prepared);
     const bool surface_ok = hook(h_create_surface, P("vkCreateWin32SurfaceKHR"), reinterpret_cast<void*>(KUI_VK_ENTRY(hk_create_surface)),
-                                 R.create_surface, "vkCreateWin32SurfaceKHR", attempted, prepared, wine);
-    if (wine) ok &= surface_ok;
-    if (wine) prepare_fog_shader_hooks(vulkan.module, attempted, prepared);
+                                 R.create_surface, "vkCreateWin32SurfaceKHR", attempted, prepared, wine_own);
+    if (wine_own) ok &= surface_ok;
+    if (wine_own) prepare_fog_shader_hooks(vulkan.module, attempted, prepared);
     for (const PreparedHook& p : prepared) {
         const bool enabled = enable_hook(p);
         if (p.required) ok &= enabled;
@@ -2288,8 +2352,11 @@ bool vk_install() {
     if (attempted) {
         ++g_installs;
         logf(ok ? KILN_LOG_INFO : KILN_LOG_WARN, "ui: Vulkan hooks %s (%s path, vulkan-1 at %p, install #%d)", ok ? "installed" : "INCOMPLETE",
-             !wine ? "Windows: proc-address wrappers" : resolvers ? "Wine: winevulkan exports and proc-address wrappers"
-                                                                  : "Wine: winevulkan exports", reinterpret_cast<void*>(vulkan.module), g_installs);
+             !wine ? "Windows: proc-address wrappers"
+             : !wine_own ? "Wine: a Vulkan loader's exports and proc-address wrappers"
+             : resolvers ? "Wine: winevulkan exports and proc-address wrappers"
+                         : "Wine: winevulkan exports",
+             reinterpret_cast<void*>(vulkan.module), g_installs);
     }
     return ok;
 }

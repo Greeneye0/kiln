@@ -14,12 +14,14 @@ namespace hot {
 struct StartNotes {
     static constexpr size_t kKeep = 4; // patterns and places named in the line; the counts count them all
     unsigned finds = 0, missed = 0, unhooked = 0;
+    double findMs = 0; // all of its finds together
     std::vector<std::string> missedPatterns;
     std::vector<uint32_t> unhookedRvas;
 
-    void Find(const char* pattern, bool found)
+    void Find(const char* pattern, bool found, double ms = 0)
     {
         ++finds;
+        findMs += ms;
         if (found) return;
         ++missed;
         if (missedPatterns.size() >= kKeep) return;
@@ -31,6 +33,14 @@ struct StartNotes {
     {
         ++unhooked;
         if (unhookedRvas.size() < kKeep) unhookedRvas.push_back(rva);
+    }
+
+    // How long the start spent in find, for the line that gives the start's own time: ", 41 finds in 25 ms", or empty.
+    std::string Finds() const
+    {
+        return finds ? ", " + std::to_string(finds) + (finds == 1 ? " find in " : " finds in ") +
+                           std::to_string(static_cast<long long>(findMs + 0.5)) + " ms"
+                     : std::string();
     }
 
     // The line for kiln.log after the start, empty when there is nothing to say. `code`: where find's code came from.

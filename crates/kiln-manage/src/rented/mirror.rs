@@ -14,10 +14,11 @@ use std::path::{Path, PathBuf};
 /// removed engine mods, and the game folder's `mods` (ShroudForge, Enshwick, Flame, Shroudtopia).
 pub const TREES: [&str; 6] = ["kiln/mods", "kiln/native", "kiln/eml/mods", "kiln/disabled", "kiln/kept-mod-files", "mods"];
 /// Single files: Kiln's receipt, the launcher's receipt of synced engine mods, the last boot and mod states, kiln.json,
-/// Kiln's loader (to tell whose it is), and Kilnwarden's endpoint (its own address on the internet, when it has one).
+/// Kiln's loader (to tell whose it is), Kilnwarden's endpoint (its own address on the internet, when it has one), and
+/// ShroudForge's state and modloader config (to know whether ShroudForge runs EML mods and where its mods folder is).
 /// Read only: of these, only the engine receipt is ever written back.
-pub const FILES: [&str; 7] = ["kiln/.install.json", "kiln/state/server-library.json", "kiln/state/boot.json", "kiln/state/mods.json", "kiln/kiln.json", "dinput8.dll",
-    "kiln/data/kilnwarden/launcher-endpoint.json"];
+pub const FILES: [&str; 9] = ["kiln/.install.json", "kiln/state/server-library.json", "kiln/state/boot.json", "kiln/state/mods.json", "kiln/kiln.json", "dinput8.dll",
+    "kiln/data/kilnwarden/launcher-endpoint.json", "shroudforge/state.json", "shroudforge/config/modloader-config.json"];
 /// Dot names the mod logic reads, which a host may leave out of its listings (vsftpd without `-a`).
 pub const DOT_NAMES: [&str; 2] = [".kiln-source.json", ".disabled"];
 /// Folders nested deeper than this are not followed (a mod is a few levels deep).
@@ -229,7 +230,17 @@ pub fn list_remote(s: &mut Session) -> Result<Listing> {
         out.dirs.extend(l.dirs);
         out.skipped.extend(l.skipped);
     }
+    // Nothing at all of what the mirror tracks: a server without Kiln and mods, or a game folder that isn't there (its
+    // own listing said so above), which must not read like one: an install would make the folders where the server
+    // never looks.
+    if out.files.is_empty() && out.dirs.is_empty() && matches!(cache.get(""), Some(None)) {
+        return Err(no_game_folder(s));
+    }
     Ok(out)
+}
+
+pub(super) fn no_game_folder(s: &Session) -> Error {
+    Error::not_found(format!("Game folder was not found on the server ({}). Check the folder in your host's file manager.", s.describe()))
 }
 
 /// Every file and folder under the tracked places of a local server folder (folders end in `/`), with size and time.

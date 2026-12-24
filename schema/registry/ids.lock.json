@@ -36880,6 +36880,51 @@
           "properties": {}
         }
       }
+    },
+    "lore": {
+      "id": 675,
+      "version": "1.0.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        },
+        {
+          "version": "1.0.0",
+          "freeze": true
+        }
+      ],
+      "fields": {},
+      "retired": {},
+      "stability": "stable",
+      "frozen": "1.0.0",
+      "contract": {
+        "kind": "definitions",
+        "typeName": "Lore",
+        "side": "both",
+        "ids": {
+          "game": "game:lore_<8 hex digits of a journal page's id> | game:lore_<object template name>",
+          "mod": "(none)",
+          "rule": "A journal page is lore_ and its page id as eight lower-case hexadecimal digits. A note only an object in the world holds (a plaque, a signpost, a scroll the journal has no page for) is lore_ and the object's template name in lower case. The id is the same in every language, on clients and on dedicated servers. LoreNotes.All() and LoreNotes.Find(...) list them with their titles and texts."
+        },
+        "entry": {
+          "add": false,
+          "remove": false,
+          "texts": [
+            "name",
+            "description"
+          ]
+        },
+        "raw": "refused",
+        "editsPerCall": 4096,
+        "traits": [],
+        "aliases": {},
+        "names": {
+          "types": {},
+          "enums": {},
+          "properties": {}
+        }
+      }
     }
   },
   "retiredRegistries": {},

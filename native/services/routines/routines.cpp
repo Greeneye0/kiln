@@ -163,6 +163,14 @@ struct WorkerFrame {
 thread_local WorkerFrame t_worker_stack[kStackMax]{};
 thread_local uint32_t t_worker_depth = 0;
 
+struct FinishEntry {
+    void* ctx = nullptr;
+    uintptr_t caller = 0;
+    Engine::FinishFrame frame{};
+};
+thread_local FinishEntry t_finish_stack[kStackMax]{};
+thread_local uint32_t t_finish_depth = 0;
+
 void on_worker_before_cb(gf::routines::villagerWorker::BeforeEvent& ev) {
     const auto act = g_engine.on_worker_before(ev.ctx);
     if (act == Engine::WorkerAction::Skip) {
@@ -179,6 +187,7 @@ void on_worker_after_cb(gf::routines::villagerWorker::AfterEvent& ev) {
     const WorkerFrame& top = t_worker_stack[t_worker_depth - 1];
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     --t_worker_depth;
+    if (t_worker_depth == 0) t_finish_depth = 0;
     // Always restore t_auth/keep_home even if a lower-priority before subscriber cancelled the call.
     g_engine.on_worker_after(ev.ctx, true);
 }
@@ -212,17 +221,11 @@ void on_set_state_after_cb(gf::routines::setState::AfterEvent& ev) {
     if (!ev.cancelled()) g_engine.on_set_state_after(ev.ctx, ev.state, frame);
 }
 
-struct FinishEntry {
-    void* ctx = nullptr;
-    uintptr_t caller = 0;
-    Engine::FinishFrame frame{};
-};
-thread_local FinishEntry t_finish_stack[kStackMax]{};
-thread_local uint32_t t_finish_depth = 0;
-
 void on_finish_before_cb(gf::routines::finishState::BeforeEvent& ev) {
-    const auto frame = g_engine.on_finish_state_before(ev.ctx);
-    if (frame.watch && t_finish_depth < kStackMax) {
+    // Also for a call somebody canceled already: its after runs too, and must find its own entry, not an outer call's.
+    if (t_finish_depth >= kStackMax) return;
+    const auto frame = g_engine.on_finish_state_before(ev.ctx, ev.condition);
+    if (frame.watch) {
         t_finish_stack[t_finish_depth++] = FinishEntry{ev.ctx, ev.caller(), frame};
     }
 }
@@ -233,7 +236,7 @@ void on_finish_after_cb(gf::routines::finishState::AfterEvent& ev) {
     if (top.ctx != ev.ctx || top.caller != ev.caller()) return;
     const Engine::FinishFrame frame = top.frame;
     --t_finish_depth;
-    if (!ev.cancelled()) g_engine.on_finish_state_after(ev.ctx, ev.condition, frame);
+    g_engine.on_finish_state_after(ev.ctx, ev.condition, frame, !ev.cancelled() && !ev.unwinding());
 }
 
 void on_sleep_override_cb(gf::routines::sleepCheck::OverrideEvent& ev) {

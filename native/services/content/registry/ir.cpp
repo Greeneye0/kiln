@@ -82,7 +82,7 @@ bool texts_of(const json& e, const RegistrySpec& reg, const std::string& registr
             return *err = registry + ": its entries take no " + slot + (takes.empty() ? " (no shown texts: the game shows none of its own for them, or not from a field Kiln gives)" : " (they take " + takes + ")"), false;
         }
         TextSet t;
-        if (!text_set_of(e[slot], slot, &t, err)) return false;
+        if (!text_set_of(e[slot], slot, &t, err, registry == "lore" ? kMaxLoreTextBytes : kMaxTextBytes)) return false;
         (*out)[slot] = std::move(t);
     }
     return true;
@@ -90,12 +90,14 @@ bool texts_of(const json& e, const RegistrySpec& reg, const std::string& registr
 
 }  // namespace
 
-bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err) {
+bool text_set_of(const json& j, const std::string& slot, TextSet* out, std::string* err, size_t max_bytes) {
     auto text = [&](const json& v, const std::string& where) -> bool {
         if (!v.is_string()) return *err = where + " is a text, not " + brief(v), false;
         const std::string& t = v.get_ref<const std::string&>();
-        if (t.empty()) return *err = where + " is empty (leave it out to keep the like entry's own)", false;
-        if (t.size() > kMaxTextBytes) return *err = where + " is longer than " + std::to_string(kMaxTextBytes) + " bytes", false;
+        if (t.empty()) return *err = where + " is empty (leave it out to keep the text there is)", false;
+        if (t.size() > max_bytes) return *err = where + " is longer than " + std::to_string(max_bytes) + " bytes", false;
+        // the game reads a text to its first NUL: a note would silently end there
+        if (max_bytes == kMaxLoreTextBytes && t.find('\0') != std::string::npos) return *err = where + " contains a NUL character", false;
         return true;
     };
     out->clear();

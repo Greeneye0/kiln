@@ -200,6 +200,49 @@ internal static unsafe class PlatesSettings
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
+    // ---- settings that hold items (the shell scenes settings-items*; mod API 1.0) ----
+
+    public sealed class LootSettings
+    {
+        [Comment("Pick up what lies on the ground around you.")]
+        public bool PickUp { get; set; } = true;
+
+        [Comment("Items that are never picked up."), ItemPicker]
+        public List<string> NeverPickUp { get; set; } =
+            ["Material_T1_Resin", "Material_T2_Amber", "Material_T1_Flame_Essence_Spark", "Material_T1_Fog_Core01_ShroudCore", "OtherMod_Lantern"];
+
+        [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+        public string Bait { get; set; } = "Material_T1_Resin";
+
+        [Comment("Always sold."), ItemPicker]
+        public List<uint> AlwaysSold { get; set; } = [];
+
+        [Comment("How far loot is picked up from.")]
+        [Range(2, 40, 1, Unit = "m")]
+        public int Radius { get; set; } = 20;
+    }
+
+    /// <summary>A form with settings that hold items; with <paramref name="open"/> (such a setting) its item page, searched for
+    /// <paramref name="search"/> or in the view <paramref name="view"/>.</summary>
+    internal static void ItemsScene(PlateRun r, string? open = null, string search = "", int view = 0)
+    {
+        Fixture(r);
+        Register<LootSettings>("loot-rules", "Loot Rules", Path.Combine(r.Work, "session"));
+        // the game's own list is read from the game: here every item Kiln ships a name for
+        GameItemCatalog.TextsInOverride = () => true;
+        GameItemCatalog.IdsOverride = () => ([.. ItemCatalog.ShippedDebugNames().Select(x => x.Id)], []);
+        GameItemCatalog.Synchronous = true;
+        _ = GameItemCatalog.Ready;
+        Scene(r, "loot-rules", "loot-rules/" + (open ?? "neverPickUp"), fixture: false);
+        if (open is null || KilnShell.Provided(ShellSection.Settings) is not PageSettings page) return;
+        var f = SettingsOwners.Source("loot-rules")!.Owner().Fields.Single(x => x.Key == "loot-rules/" + open);
+        page.OpenItems(f, f.Value);
+        page.ItemRows.SetSearch(f.Items!, search);
+        if (view > 0) page.ItemRows.View = view;
+        r.Settle(4);
+        page.Back(new ShellPageContext(KilnShell.Nav));  // the next scene starts on the form
+    }
+
     // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
     // "only around 4-6 mods showing before you have to scroll") ----
 

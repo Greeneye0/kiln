@@ -477,9 +477,12 @@ int main(int argc,char** argv) {
     const bool held_running=pres_qualified&&!offline_build&&!hooks_off;
     uint32_t hotbar=7;CHECK(::table.header.size>=offsetof(KilnToolsApi,hotbar_slot)+sizeof(void*)&&::table.hotbar_slot);
     CHECK(::table.hotbar_slot(&hotbar)==(held_running?KILN_ERR_NOT_FOUND:KILN_ERR_UNAVAILABLE)&&hotbar==UINT32_MAX);
+    CHECK(std::string(kiln_unload_step()).empty());
     const auto installed=events.size();info.on_unload(nullptr);
     CHECK(events.size()==installed+1&&events.back()=="close and drain");CHECK(!hook_retirements&&!owner_retirements&&observer_tick&&observer_world);
+    CHECK(std::string(kiln_unload_step())=="impact_close:timeout");
     drained=true;info.on_unload(nullptr);
+    CHECK(std::string(kiln_unload_step())=="done");
     CHECK(hook_retirements==1&&owner_retirements==1&&!observer_tick&&!observer_world);
     CHECK(position("held Post stopped")<position("presentation hooks retired"));
     hotbar=7;CHECK(::table.hotbar_slot(&hotbar)==KILN_ERR_UNAVAILABLE&&hotbar==UINT32_MAX); // the observer stopped

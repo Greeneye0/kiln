@@ -194,8 +194,7 @@ def _say_run(r):
         if s["op"] == "clips":
             for c in s["clips"]:
                 e = c["errors"]
-                print(f"clip {c['name']}: {c['frames']} frames, {c['bytes']} B, {c['keys']} keys, max error {e['rotationDeg']:.3f} deg {e['position'] * 1000:.2f} mm"
-                      + ("" if c["ok"] else " TOO LARGE"))
+                print(f"clip {c['name']}: {c['frames']} frames, {c['bytes']} B, {c['keys']} keys, max error {e['rotationDeg']:.3f} deg {e['position'] * 1000:.2f} mm")
                 for w in c["warnings"]:
                     print(f"  warning: {w}")
         else:

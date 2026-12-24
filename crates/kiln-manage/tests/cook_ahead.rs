@@ -219,7 +219,11 @@ fn cooks_what_is_due_takes_in_a_mod_added_meanwhile_and_then_does_nothing() {
         assert!(!r.joined);
         assert_eq!(cooked(&r), mods(&[("a", true), ("b", true), ("c", true)]));
     });
-    assert_eq!(w.runs(), ["a", "b", "c"]);
+    let mut runs = w.runs();
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[2], "c");
+    runs[..2].sort();
+    assert_eq!(runs, ["a", "b", "c"]);
     assert_eq!(blob(&w.game, "c").as_deref(), Some("cooked c one"));
     assert!(cook::plan(&w.game).unwrap().iter().all(|j| j.reason.is_none()));
 
@@ -243,17 +247,34 @@ fn cooks_what_is_due_takes_in_a_mod_added_meanwhile_and_then_does_nothing() {
 fn a_mod_removed_while_another_cooks_is_not_cooked() {
     let Some(w) = world("removed") else { return };
     let ahead = Ahead::default();
-    profile(&w.game, &["a", "b"]);
-    w.hold("a");
+    // Fill more than every possible concurrent place (even if a sibling test holds `PlayHold` at `threads - 1`)
+    // with smaller held mods so `b` stays queued behind them.
+    let slots = kiln_manage::cook_pool::host_threads().max(1);
+    let held_owned: Vec<String> = (0..slots).map(|i| format!("a{i}")).collect();
+    let held_refs: Vec<&str> = held_owned.iter().map(String::as_str).collect();
+    let mut all_refs = held_refs.clone();
+    all_refs.push("b");
+    profile(&w.game, &all_refs);
+    std::fs::write(folder(&w.game, "b").join("assets/pad.bin"), vec![b'x'; 16 * 1024]).unwrap();
+    for id in &held_refs {
+        w.hold(id);
+    }
     std::thread::scope(|s| {
         let round = s.spawn(|| w.pass(&ahead));
-        w.started("a");
-        profile(&w.game, &["a"]);
-        w.release("a");
+        w.started("a0");
+        profile(&w.game, &held_refs);
+        for id in &held_refs {
+            w.release(id);
+        }
         let r = round.join().unwrap();
-        assert_eq!((cooked(&r), r.stop), (mods(&[("a", true)]), Stop::Done));
+        let expected: Vec<(String, bool)> = held_owned.iter().map(|id| (id.clone(), true)).collect();
+        assert_eq!((cooked(&r), r.stop), (expected, Stop::Done));
     });
-    assert_eq!(w.runs(), ["a"]);
+    let mut runs = w.runs();
+    runs.sort();
+    let mut expected_runs = held_owned;
+    expected_runs.sort();
+    assert_eq!(runs, expected_runs);
 }
 
 #[test]
@@ -373,6 +394,7 @@ fn cancel_stops_it_and_it_waits_for_a_change() {
     let ahead = Ahead::default();
     profile(&w.game, &["a", "b"]);
     w.hold("a");
+    w.hold("b");
     std::thread::scope(|s| {
         let round = s.spawn(|| w.pass(&ahead));
         w.started("a");
@@ -382,10 +404,13 @@ fn cancel_stops_it_and_it_waits_for_a_change() {
         assert_eq!((r.stop, r.run.mods.len()), (Stop::Canceled, 0));
     });
     w.release("a");
+    w.release("b");
     assert!(!w.game.path.join("kiln/state/cooked.json").exists());
+    let runs_before = w.runs().len();
+    assert!((1..=2).contains(&runs_before));
     // another look at an unchanged game starts nothing again
     let r = w.pass(&ahead);
-    assert_eq!((r.stop, r.run.mods.len(), w.runs().len()), (Stop::Done, 0, 1));
+    assert_eq!((r.stop, r.run.mods.len(), w.runs().len()), (Stop::Done, 0, runs_before));
     // a change does
     write_mod(&w.game, "b", "two");
     assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true), ("b", true)]));
@@ -434,13 +459,17 @@ fn play_waits_for_the_cook_that_runs_and_cooks_nothing_twice() {
     profile(&w.game, &["a", "b", "c"]);
     put(w.ctl("b.fail"), "");
     w.hold("a");
+    w.hold("b");
+    w.hold("c");
     std::thread::scope(|s| {
-        // in the middle: the first mod cooks, two wait
+        // in the middle: the round cooks mods side by side while held
         let round = s.spawn(|| w.pass(&ahead));
         w.started("a");
         let releaser = s.spawn(|| {
             wait_for("Play to hear of the mod that cooks", || !seen.lock().unwrap().is_empty());
             w.release("a");
+            w.release("b");
+            w.release("c");
         });
         let said = play(&w, &ahead, &seen);
         releaser.join().unwrap();
@@ -450,12 +479,18 @@ fn play_waits_for_the_cook_that_runs_and_cooks_nothing_twice() {
         assert!(r.joined);
         assert_eq!(cooked(&r), said);
     });
-    assert_eq!(w.runs(), ["a", "b", "c"]);
-    assert_eq!(*seen.lock().unwrap(), ["a", "b", "c"]);
+    let mut runs = w.runs();
+    runs.sort();
+    assert_eq!(runs, ["a", "b", "c"]);
+    let mut heard = seen.lock().unwrap().clone();
+    heard.sort();
+    assert_eq!(heard, ["a", "b", "c"]);
 
     // just after the last mod: nothing to wait for, and only the failed one is tried again (Play does)
     assert_eq!(play(&w, &ahead, &seen), mods(&[("b", false)]));
-    assert_eq!(w.runs(), ["a", "b", "c", "b"]);
+    let runs2 = w.runs();
+    assert_eq!(runs2.len(), 4);
+    assert_eq!(runs2.last().map(String::as_str), Some("b"));
 
     // before any round: Play cooks, and the background finds nothing left
     write_mod(&w.game, "c", "two");
@@ -715,6 +750,154 @@ fn a_canceled_play_does_not_wait_for_ever() {
         assert!(took < Duration::from_secs(20), "waited {took:?}");
         assert_eq!(round.join().unwrap().stop, Stop::Canceled);
     });
+}
+
+/// Every reader of a Library Kiln mod folder (server sync, pack build/archive/assemble/lacking, remote upload,
+/// play-once profile copy) asks the background cook off before hashing or copying it, so the cook stops and puts
+/// `assets/cooked` back instead of racing with the reader.
+#[test]
+fn library_readers_ask_the_background_cook_off_before_reading() {
+    use kiln_manage::library::{self, LibraryRef};
+    use kiln_manage::modpack::pack;
+    use kiln_manage::profile::{self, ProfileMod};
+    use kiln_manage::server::control as server_control;
+    use kiln_manage::server::instance::ServerInstance;
+    use kiln_manage::task::NoProgress;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let Some(w) = world("lib-readers") else { return };
+    let src = w.root.0.join("src/a");
+    put(src.join("kiln.mod.json"), &json!({
+        "id": "a", "name": "Mod A", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll"
+    }).to_string());
+    put(src.join("M.dll"), "fake managed assembly");
+    put(src.join("assets/cook.json"), r#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#);
+    put(src.join("data.txt"), "one");
+
+    let rep = library::import(&w.dirs, &[src], &mut NoProgress).unwrap();
+    let lib_ref: LibraryRef = rep.imported.into_iter().chain(rep.existing).next().expect("imported ref");
+    let lib_dir = library::path_of(&w.dirs, &lib_ref).unwrap();
+    let mod_tag = lib_dir.file_name().unwrap().to_str().unwrap().to_string();
+
+    // Point the client game's active profile directly at the Library entry (as PathMode::Absolute does).
+    put(w.game.path.join("kiln/profile.json"), &json!({
+        "format": 1, "id": "p", "generation": 1,
+        "mods": { "kiln": [{ "id": "a", "path": lib_dir.display().to_string(), "enabled": true }] }
+    }).to_string());
+
+    let ahead = Ahead::default();
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
+    let cooked_before = std::fs::read_to_string(lib_dir.join("assets/cooked/horse.blob")).unwrap();
+    assert_eq!(cooked_before, format!("cooked {mod_tag} one"));
+
+    // Create a saved profile containing `a` for pack::build_from and profile::write_once.
+    let mut prof = profile::create(&w.dirs, "pack-src", None).unwrap();
+    prof.mods.kiln.push(ProfileMod {
+        id: lib_ref.id.clone(),
+        version: lib_ref.version.clone(),
+        hash: lib_ref.hash.clone(),
+        enabled: true,
+    });
+    profile::save(&w.dirs, &prof).unwrap();
+
+    let server_dir = w.root.0.join("srv");
+    std::fs::create_dir_all(server_dir.join("kiln")).unwrap();
+    let server: ServerInstance = serde_json::from_value(json!({
+        "id": "s", "name": "s", "kind": "local", "dir": server_dir,
+        "backupDir": w.root.0.join("srv-bak"),
+        "port": 27140, "queryPort": 27140, "wine": null, "policy": "any", "source": "launcher", "remote": null
+    })).unwrap();
+
+    let cfg_dir = w.root.0.join("cfg");
+    std::fs::create_dir_all(&cfg_dir).unwrap();
+    let pack_out = w.root.0.join("pack-out");
+    let once_game = game_at(&w.root.0, "once");
+
+    // Pre-build a PackIndex once (while idle) so lacking_for and assemble_for have a real index to check against.
+    let seed_req = pack::BuildRequest { profile: prof.id.clone(), name: Some("Seed".into()), version: "1.0.0".into(), ..Default::default() };
+    let seed = pack::build_from(&w.dirs, &prof, &cfg_dir, &seed_req, &w.root.0.join("seed-out"), &mut NoProgress).unwrap();
+
+    let run_case = |label: &str, op: &mut dyn FnMut()| {
+        // Clear cook state so `a` is due again without altering its Library identity hash.
+        let _ = std::fs::remove_file(w.game.path.join("kiln/state/cooked.json"));
+        let _ = std::fs::remove_dir_all(w.game.path.join("kiln/state/cook-receipts"));
+        ahead.forget();
+        let _ = std::fs::remove_file(w.ctl(&format!("{mod_tag}.started")));
+        w.hold(&mod_tag);
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let round = s.spawn(|| {
+                let r = w.pass(&ahead);
+                done.store(true, Ordering::SeqCst);
+                r
+            });
+            w.started(&mod_tag);
+            assert_eq!(std::fs::read_to_string(lib_dir.join("assets/cooked/horse.blob")).unwrap(), "half", "{label}");
+            op();
+            // The reader must have stopped the background cook WHILE hold is still in place.
+            let wait_until = Instant::now() + Duration::from_secs(3);
+            while !done.load(Ordering::SeqCst) && Instant::now() < wait_until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let stopped_by_reader = done.load(Ordering::SeqCst);
+            w.release(&mod_tag);
+            let r = round.join().unwrap();
+            assert!(stopped_by_reader, "{label}: did not ask the background cook off before reading");
+            assert_eq!((r.stop.clone(), cooked(&r)), (Stop::Asked, vec![]), "{label}");
+            assert_eq!(std::fs::read_to_string(lib_dir.join("assets/cooked/horse.blob")).unwrap(), cooked_before, "{label}");
+        });
+    };
+
+    run_case("server::control::sync", &mut || {
+        let res = server_control::sync(&w.dirs, &server, std::slice::from_ref(&lib_ref), &mut NoProgress).unwrap();
+        assert_eq!(res.len(), 1, "{res:?}");
+        assert_eq!(std::fs::read_to_string(server_dir.join("kiln/mods/a/data.txt")).unwrap(), "one");
+        assert!(!server_dir.join("kiln/mods/a/assets/cooked").exists(), "server copy omits client cook outputs");
+    });
+
+    run_case("modpack::pack::build_from", &mut || {
+        let req = pack::BuildRequest { profile: prof.id.clone(), name: Some("Test Pack".into()), version: "1.0.0".into(), ..Default::default() };
+        let built = pack::build_from(&w.dirs, &prof, &cfg_dir, &req, &pack_out, &mut NoProgress).unwrap();
+        assert_eq!(built.index.mods.len(), 1);
+    });
+
+    run_case("modpack::pack::mod_archive", &mut || {
+        let arc = w.root.0.join("mod-archive.zip");
+        let stored = pack::mod_archive(&w.dirs, &lib_ref, &arc).unwrap();
+        assert!(stored.size > 0 && arc.is_file());
+    });
+
+    run_case("modpack::pack::lacking_for", &mut || {
+        let missing = pack::lacking_for(&w.dirs, &seed.index, &|_| false).unwrap();
+        assert!(missing.is_empty(), "Library mod should not appear lacking: {missing:?}");
+    });
+
+    run_case("modpack::pack::assemble_for", &mut || {
+        let out = w.root.0.join("assembled.kilnpack");
+        let asm = pack::assemble_for(&w.dirs, &seed.index, &|_| false, &BTreeMap::new(), &BTreeMap::new(), &out).unwrap();
+        assert_eq!(asm.from_library, ["a"]);
+    });
+
+    #[cfg(feature = "control-client")]
+    run_case("control::client::library_upload", &mut || {
+        let tmp = w.root.0.join("upload-tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = kiln_manage::control::client::library_upload(&w.dirs, &lib_ref, &tmp).unwrap();
+        assert!(zip_path.is_file());
+    });
+
+    run_case("profile::write_once", &mut || {
+        let pf = profile::write_once(&w.dirs, &prof.id, &once_game).unwrap();
+        assert_eq!(pf.mods.kiln.len(), 1);
+    });
+
+    // Once all readers are done, the background cook finishes cleanly on the next round.
+    let _ = std::fs::remove_file(w.game.path.join("kiln/state/cooked.json"));
+    let _ = std::fs::remove_dir_all(w.game.path.join("kiln/state/cook-receipts"));
+    ahead.forget();
+    w.release(&mod_tag);
+    assert_eq!(cooked(&w.pass(&ahead)), mods(&[("a", true)]));
 }
 
 /// Measures what a wake costs when nothing is due: ten cookable mods of 100 files of 100 KiB each (100 MiB).

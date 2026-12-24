@@ -20,6 +20,7 @@
 #include "../content.h"
 #include "../../players/progression_internal.h"
 #include "../../items/items_internal.h"
+#include "services/kiln_caps.h"
 #include "services/kiln_gamedata.h"
 #include "../registry/formulas.h"
 #include "../registry/report.h"
@@ -2845,6 +2846,104 @@ void live_transactions() {
     check(registry_live_revert(77, h, &reply) == KILN_ERR_NOT_FOUND, "revert does not reuse stale handles");
 }
 
+// Lore note texts (registry "lore") changed while the game runs: the text lookup gets the accepted changes' rows in commit
+// order, and the whole set again after a revert, an unload and the world's end. A client that cannot show them refuses the change.
+std::vector<GameTextRow> g_lore_rows;
+void lore_note_texts_live() {
+    const auto before = nc_live_lore_texts_hook;
+    nc_live_lore_texts_hook = [](const std::vector<GameTextRow>& rows) { g_lore_rows = rows; };
+    std::string cannot;
+    bool client = false;
+    const auto notes = [&](RegistryLive& in) {
+        registry::BaseModel::Entry one, two;
+        one.id = "game:lore_1a2b3c4d", two.id = "game:lore_1a2b3c4e";
+        in.base.registries["lore"] = {one, two};
+        in.server_mods = {"first"};
+        if (client) {
+            auto rm = std::make_shared<registry::map::RegMap>(*g_regmap);
+            rm->side = "client";
+            in.regmap = rm;
+        }
+        in.text_support = [&](const std::string& registry, std::string* why) -> uint32_t {
+            if (cannot.empty() || registry != "lore") return KILN_CAP_REASON_NONE;
+            return *why = cannot, KILN_CAP_REASON_SYMBOL_MISSING;
+        };
+    };
+    const auto start = [&] {
+        world();
+        g_stage_extra = notes;
+        g_files.clear(), g_lore_rows.clear();
+        stage({});
+        registry_live_world_begin();
+        apply_registry_files({});
+    };
+    const auto change = [&](KilnOwner owner, const std::string& mod, const std::string& id, const std::string& texts, RegistryLiveReply* reply) {
+        uint64_t h = 0;
+        check(registry_live_begin(owner, mod, 4, &h) == KILN_OK && h, "begin");
+        registry_live_submit(owner, h, R"({"ir":1,"mod":")" + mod + R"(","stage":"alter","edits":[{"registry":"lore","select":")" + id +
+                                           R"(","gameTexts":true,)" + texts + "}]}", reply, nullptr);
+        check(registry_live_commit(owner, h, reply) == KILN_OK, "commit");
+        return h;
+    };
+    const auto rows = [] {
+        std::string s;
+        for (const auto& r : g_lore_rows) {
+            s += r.mods + (r.broadcast ? "+" : "") + " " + r.id.substr(r.id.size() - 2) + " " + r.slot;
+            for (const auto& [language, text] : r.texts) s += " " + language + "=" + text;
+            s += ";";
+        }
+        return s;
+    };
+    start();
+    RegistryLiveReply reply;
+    const auto one = change(77, "first", "game:lore_1a2b3c4d", R"("name":{"en":"A","de":"B"},"description":"C")", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4d description *=C;first+ 4d name de=B en=A;", "a live change: " + rows());
+    const auto two = change(78, "second", "game:lore_1a2b3c4d", R"("name":{"en":"D"})", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4d description *=C;first+ 4d name de=B en=A;second 4d name en=D;",
+          "a second mod's comes after it, and only a server-side mod's is sent on: " + rows());
+    check(registry_live_revert(77, one, &reply) == KILN_OK && rows() == "second 4d name en=D;", "the first taken back leaves the second's: " + rows());
+    change(77, "first", "game:lore_1a2b3c4d", R"("name":{"en":"E"})", &reply);
+    check(rows() == "second 4d name en=D;first+ 4d name en=E;", "changed again: now the later one: " + rows());
+    registry_live_owner_gone(78);
+    registry_live_publish();
+    apply_registry_files({});
+    check(rows() == "first+ 4d name en=E;", "the second mod unloaded: its text goes, the other's stays: " + rows());
+    check(registry_live_revert(78, two, &reply) != KILN_OK, "an unloaded mod's handle is dead");
+    change(77, "first", "game:lore_00000000", R"("name":"X")", &reply);
+    check(reply.outcome != RegistryLiveOutcome::Applied && rows() == "first+ 4d name en=E;", "an unknown note is refused: " + reply.reason);
+    registry_live_world_stop();
+    check(rows().empty(), "the world's end takes a world's changes back: " + rows());
+
+    // A ModLoad live lore change survives world_stop; retiring its owner while no world is loaded still clears its lore texts.
+    start();
+    {
+        uint64_t mh = 0;
+        check(registry_live_begin(79, "first", KILN_REGISTRY_LIVE_MOD_LOAD, &mh) == KILN_OK && mh, "begin ModLoad lore");
+        registry_live_submit(79, mh, R"({"ir":1,"mod":"first","stage":"alter","edits":[{"registry":"lore","select":"game:lore_1a2b3c4d","gameTexts":true,"name":"Across"}]})",
+                             &reply, nullptr);
+        check(registry_live_commit(79, mh, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied, "commit ModLoad lore");
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore active: " + rows());
+        registry_live_world_stop();
+        check(rows() == "first+ 4d name *=Across;", "ModLoad lore survives world_stop: " + rows());
+        registry_live_owner_gone(79);
+        registry_live_publish();
+        check(rows().empty(), "retiring a ModLoad owner outside a world clears its lore texts: " + rows());
+    }
+
+    client = true;
+    start();
+    change(77, "first", "game:lore_1a2b3c4e", R"("description":"F")", &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && rows() == "first+ 4e description *=F;", "a client that shows texts takes the change");
+    registry_live_world_stop();
+    cannot = "the hook on the game's text lookup is not in";
+    start();
+    change(77, "first", "game:lore_1a2b3c4e", R"("description":"F")", &reply);
+    check(reply.outcome != RegistryLiveOutcome::Applied && rows().empty(), "one that cannot refuses it");
+    registry_live_world_stop();
+    g_stage_extra = nullptr;
+    nc_live_lore_texts_hook = before;
+}
+
 // review2 S5 remainder: kiln.registry.live's C table (registry/live_table.cpp: the wrappers kiln-content.dll registers),
 // bound to a fake owner table and generation: argument and owner checks, the result struct, the copies out.
 std::string fake_bound_mod(KilnOwner owner, bool* revoked) {
@@ -5513,6 +5612,7 @@ int main() {
         {"gate-writes-loops gate_writes_reads_see", gate_writes_reads_see},
         {"gate-writes-loops gate_writes_level_bound_dependency", gate_writes_level_bound_dependency},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
+        {"lore_note_texts_live", lore_note_texts_live},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
         {"report_caps_lists", report_caps_lists},

@@ -293,4 +293,59 @@ public sealed class VfxAbi2Tests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void Values_above_known_ranges_warn_and_compile()
+    {
+        var mod = new ModBlocks("vfx-warn", 1) { ManifestClients = "mod" };
+        var big = new VfxBlock
+        {
+            Particles =
+            [
+                Spark with
+                {
+                    Burst = 100000, MaxCount = 5000, Duration = 100000, Delay = 100000,
+                    Align = ParticleAlign.Velocity, Stretch = 200,
+                    Flipbook = new Flipbook { Columns = 2048, Rows = 2 },
+                },
+                .. Enumerable.Repeat(Spark, 27),
+            ],
+            Light = new LightBlock { Lifetime = 100000, FadeIn = 100000, FadeOut = 100000, Flicker = 2 },
+        };
+        Compiler.Define(mod, "big", big);
+        var mat = new MaterialBlock
+        {
+            Normal = new NormalMap("tex/n.png", 24),
+            Reflectance = 2f,
+            Emissive = new EmissiveBlock { Color = "#ffffff", Exposure = 2f },
+            Translucent = 2f,
+            Dissolve = new DissolveBlock { Width = 2f, NoiseBlend = 2f },
+        };
+        Compiler.Define(mod, "bigmat", mat);
+        var warns = string.Join("\n", mod.Warnings);
+        foreach (var needle in new[] { "particles", "burst", "maxCount", "stretch", "flipbook.columns", "light.flicker",
+                     "normal.strength", "reflectance", "emissive.exposure", "translucent", "dissolve.width", "dissolve.noiseBlend" })
+            Assert.Contains(needle, warns);
+    }
+
+    private static string? VfxError(VfxBlock block) =>
+        Record.Exception(() => Compiler.Define(new ModBlocks("vfx-limit", 1) { ManifestClients = "mod" }, "big", block))?.Message;
+
+    [Fact]
+    public void An_effect_the_game_has_no_room_for_is_refused()
+    {
+        List<ParticleBlock> most = [.. Enumerable.Repeat(Spark, 32)];
+        Assert.Null(VfxError(new VfxBlock { Particles = most }));
+        Assert.Contains("65 particle entries", VfxError(new VfxBlock { Particles = most, Light = new LightBlock() }));
+        Assert.Null(VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798914 }] }));
+        Assert.Contains("798915 is outside 1..798914", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 798915 }] }));
+        Assert.Contains("takes 73 MiB", VfxError(new VfxBlock { Particles = [Spark with { MaxCount = 500000 }, Spark with { MaxCount = 500000 }] }));
+    }
+
+    [Fact]
+    public void Decal_rotation_min_above_max_is_refused()
+    {
+        var err = VfxError(new VfxBlock { Decals = [new DecalBlock { Texture = "decals/mark.png", Rotation = new VfxRange(180f, 90f) }] });
+        Assert.NotNull(err);
+        Assert.Contains("min is above max", err);
+    }
 }

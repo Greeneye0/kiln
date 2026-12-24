@@ -19,7 +19,7 @@ public sealed record PlayerAnimPose(string Name)
     /// <summary>The clips it mixes, instead of one <see cref="Clip"/>.</summary>
     public PlayerAnimBlend? Blend { get; init; }
 
-    /// <summary>Seconds it blends in over, 0 to 5.</summary>
+    /// <summary>Seconds it blends in over, 0 or more (known to work up to 5).</summary>
     public float BlendIn { get; init; } = 0.15f;
 
     /// <summary>Repeats the clip, as every pose did before. False: it plays once and stays at its last frame until the mod
@@ -51,7 +51,7 @@ public sealed record PlayerAnimBlend
     /// <summary>Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.</summary>
     public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. Four deep at most.</summary>
+    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own (known to work up to 4 deep; 8 at most).</summary>
     public IDictionary<string, PlayerAnimBlend> Nested { get; init; } = new Dictionary<string, PlayerAnimBlend>();
 
     /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
@@ -138,7 +138,7 @@ public static unsafe partial class PlayerAnimStates
     /// <param name="pose">The pose.</param>
     /// <exception cref="ArgumentNullException">An argument or one of its texts is null.</exception>
     /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>, or
-    /// <see cref="PlayerAnimPose.BlendIn"/> is outside 0 to 5.</exception>
+    /// <see cref="PlayerAnimPose.BlendIn"/> is negative or not finite.</exception>
     [BootThreadOnly]
     public static PlayerAnimDefineResult DefinePlayerPose(BootContext boot, PlayerAnimPose pose)
     {
@@ -163,12 +163,13 @@ public static unsafe partial class PlayerAnimStates
 
     private const string PoseLike = "SM_Main/Parry_FullBody";
 
-    private const int BlendDepth = 4; // playerstates.BLEND_DEPTH
+    private const int BlendDepth = 8; // kBlendDepthMost of the native side: the game's pose stack has a fixed end
 
     // What the JSON for the native side cannot carry; the native side checks the rest. The depth also ends a blend that holds itself.
     private static string? Wrong(PlayerAnimBlend? blend, string at, int depth)
     {
-        if (depth > BlendDepth) return $"{at}: blends go {BlendDepth} deep at most";
+        if (depth > BlendDepth)
+            return $"{at}: blends go {BlendDepth} deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end";
         if (blend is not { Clips: { } clips, Nested: { } nested }) return $"{at}: a blend, its Clips or its Nested is null";
         if (blend.Smoothing is { } smoothing && !double.IsFinite(smoothing)) return $"{at}: smoothing: -1 (none) or more, and finite at game precision";
         foreach (var (value, inner) in nested)

@@ -17,9 +17,9 @@
       "type": "object",
       "description": "One effect. It needs particles, a light or decals.",
       "properties": {
-        "particles": { "type": "array", "maxItems": 27, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 27 with a light, 27 without (each takes two of a VFX's 55 entries; a light and each decal take one)." },
+        "particles": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/particle" }, "description": "What spawns and how it looks. At most 32, or 31 with a light: each particle takes two entries and a light or each decal takes one, and an effect with more than 64 ends the game. Warns above 55 entries, the game's largest. The parameter data must fit in 64 KiB." },
         "light": { "$ref": "#/$defs/light" },
-        "decals": { "type": "array", "maxItems": 55, "items": { "$ref": "#/$defs/decal" }, "description": "Flat images on the ground, or on whatever lies under them. Each takes one of the 55 entries." },
+        "decals": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/decal" }, "description": "Flat images on the ground, or on whatever lies under them. Each takes one of the 64 entries (warns above 55)." },
         "sound": { "type": "string", "minLength": 1, "description": "A sound's name. Not played yet: counted in the budget of 10 new sounds in VFX." },
         "cullDistance": {
           "description": "Metres. Beyond this nothing is simulated or drawn. A number is the far distance; [near, far] gives both. Default [50, 75].",
@@ -36,13 +36,13 @@
       "type": "object",
       "description": "A particle emitter. It needs a burst or a rate.",
       "properties": {
-        "burst": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Particles at the start, and at each loop." },
-        "rate": { "type": "number", "minimum": 0, "description": "Particles per second. At most 64 spawn per tick." },
+        "burst": { "type": "integer", "minimum": 0, "description": "Particles at the start, and at each loop. At most 64 spawn per tick, so a large burst takes a while. Warns above 65535; a burst ends at 1048576." },
+        "rate": { "type": "number", "minimum": 0, "description": "Particles per second. At most 64 spawn per tick, about 3840 a second: more warns." },
         "duration": { "type": "number", "minimum": 0, "description": "Seconds of emission. Without it a rate runs until the effect is stopped; a burst alone needs none." },
         "delay": { "type": "number", "minimum": 0, "description": "Seconds before the first spawn." },
         "loop": { "type": "boolean", "description": "Start again after the duration, which must be above 0." },
         "time": { "enum": ["real", "speed"], "description": "What the emitter's clock follows. real: the game's time. speed: the play's speed parameter too, so delay, duration, rate, bursts and loops run at half pace at speed 0.5; how long a particle lives doesn't change. Default real. Since 1.0." },
-        "maxCount": { "type": "integer", "minimum": 1, "maximum": 4096, "description": "Particles alive at once. Derived when left out. The game reads it on the CPU, where the shaders can't enforce it, so it stops at 4096." },
+        "maxCount": { "type": "integer", "minimum": 1, "maximum": 798914, "description": "Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round." },
         "lifetime": { "$ref": "#/$defs/positiveValue", "description": "Seconds a particle lives: a number or [min, max]. Default 1." },
         "speed": { "$ref": "#/$defs/value", "description": "Metres per second at spawn: a number or [min, max]. Default 1." },
         "spread": {
@@ -68,7 +68,7 @@
         },
         "align": { "enum": ["camera", "velocity", "ground", "across"], "description": "velocity: a camera-facing quad turns to point the way it moves (sparks, rain, streaks). ground (since 0.2.0-dev.33.28): the quad lies flat, whatever the camera and the effect's tilt, its picture's top where the effect points. across (since 0.2.0-dev.33.28): the quad stands across alignAxis, or across the way the particle moves. ground and across take no mesh, faceCamera or spinAxis; spin turns them about their own direction. Default camera." },
         "alignAxis": { "$ref": "#/$defs/vec3", "description": "With align across: the direction the quad stands across, in the effect's space. Without it: the way the particle moves, or the effect's forward while it doesn't move. Since 0.2.0-dev.33.28." },
-        "stretch": { "type": "number", "minimum": 0, "maximum": 100, "description": "With align velocity: extra length in metres per metre per second of speed." },
+        "stretch": { "type": "number", "minimum": 0, "description": "With align velocity: extra length in metres per metre per second of speed. Warns above 100." },
         "shader": {
           "description": "Advanced: this mod's own particle hooks, a hook module (.spv) built with kiln-vfxcook shader build and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be used, Kiln's own sprite draws the particle.",
           "oneOf": [
@@ -115,7 +115,7 @@
         "color": { "$ref": "#/$defs/gradient", "description": "sRGB over the particle's life. Default white." },
         "intensity": { "type": "number", "minimum": 0, "description": "Multiplies the colour, which may then exceed 1. Default 1." },
         "texture": {
-          "description": "A PNG in your mod, power of two on both sides, 4 to 2048. Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square).",
+          "description": "A PNG in your mod, power of two on both sides, 4 to 16384 (warns above 2048). Without one (and without a material, flipbook, shader or mesh) the particle is the game's soft round glow (since 0.2.0-dev.32.37; before, a white square).",
           "oneOf": [
             { "$ref": "#/$defs/png" },
             {
@@ -134,8 +134,8 @@
           "type": "object",
           "description": "The texture is a grid of frames.",
           "properties": {
-            "columns": { "type": "integer", "minimum": 1, "maximum": 1024 },
-            "rows": { "type": "integer", "minimum": 1, "maximum": 1024 },
+            "columns": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "rows": { "type": "integer", "minimum": 1, "maximum": 65535 },
             "fps": { "type": "number", "minimum": 0, "description": "Frames per second. Without it the grid plays once over the particle's life." }
           },
           "additionalProperties": false
@@ -175,7 +175,7 @@
               "type": "object",
               "properties": {
                 "map": { "$ref": "#/$defs/materialPng" },
-                "strength": { "type": "number", "minimum": 0, "maximum": 16, "description": "Scales the slope. Default 1." },
+                "strength": { "type": "number", "minimum": 0, "description": "Scales the slope. Default 1. Warns above 16." },
                 "yDown": { "type": "boolean", "description": "Green points down, as in DirectX maps." },
                 "comment": {}
               },
@@ -190,8 +190,8 @@
         "roughness": { "$ref": "#/$defs/unit", "description": "The value without a map, a factor with one. Default by kind, 0.7 for opaque." },
         "metallic": { "$ref": "#/$defs/unit", "description": "The value without a map, a factor with one. Default by kind, 0 for opaque." },
         "reflectance": {
-          "description": "Non-metal specular, a number. \"params\" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use.",
-          "oneOf": [ { "$ref": "#/$defs/unit" }, { "enum": ["params"] } ]
+          "description": "Non-metal specular, a number (warns above 1). \"params\" reads it from the alpha of the params map. Default 0.503, what nearly all of the game's materials use.",
+          "oneOf": [ { "type": "number", "minimum": 0 }, { "enum": ["params"] } ]
         },
         "emissive": {
           "description": "What glows: a PNG, a colour, or both with a strength.",
@@ -204,7 +204,7 @@
                 "map": { "$ref": "#/$defs/materialPng" },
                 "color": { "$ref": "#/$defs/colour", "description": "sRGB. Multiplies the map; without one it is the colour." },
                 "strength": { "type": "number", "minimum": 0, "description": "Default 1, 4 for kind emissive." },
-                "exposure": { "$ref": "#/$defs/unit", "description": "How much it follows the camera's exposure correction. Default 0.75." },
+                "exposure": { "type": "number", "description": "How much it follows the camera's exposure correction. Default 0.75. Warns outside 0..1." },
                 "comment": {}
               },
               "additionalProperties": false
@@ -222,7 +222,7 @@
         "snow": { "type": "boolean", "description": "Takes snow. Default true." },
         "wetness": { "type": "boolean", "description": "Darkens in the rain. Default true." },
         "vertexColor": { "type": "boolean", "description": "Multiply the albedo by the model's vertex colour." },
-        "translucent": { "$ref": "#/$defs/unit", "description": "How much light comes through from behind. Default 0, 1 for kind foliage." },
+        "translucent": { "type": "number", "minimum": 0, "description": "How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1." },
         "dissolve": {
           "description": "The game can fade it in and out with an edge glow, as it does to creatures and placed objects.",
           "oneOf": [
@@ -231,9 +231,9 @@
               "type": "object",
               "properties": {
                 "color": { "$ref": "#/$defs/colour", "description": "The edge's glow. Default white." },
-                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "The edge's width. Default 0.05." },
+                "width": { "type": "number", "exclusiveMinimum": 0, "description": "The edge's width. Default 0.05. Warns above 1." },
                 "noiseTiling": { "type": "number", "minimum": 0, "description": "Noise repeats per metre. Default 0.5." },
-                "noiseBlend": { "$ref": "#/$defs/unit", "description": "Noise against distance from the centre. Default 0.3." },
+                "noiseBlend": { "type": "number", "minimum": 0, "description": "Noise against distance from the centre. Default 0.3. Warns above 1." },
                 "comment": {}
               },
               "additionalProperties": false
@@ -270,7 +270,7 @@
         "lifetime": { "type": "number", "minimum": 0, "description": "Seconds. Default 0: until the effect is stopped." },
         "fadeIn": { "type": "number", "minimum": 0, "description": "Seconds." },
         "fadeOut": { "type": "number", "minimum": 0, "description": "Seconds, at the end of the lifetime or after the effect stops." },
-        "flicker": { "type": "number", "minimum": 0, "maximum": 1 },
+        "flicker": { "type": "number", "minimum": 0, "description": "Flicker depth. Warns above 1." },
         "fog": { "type": "number", "minimum": 0, "maximum": 1, "description": "0 to 1: how much the light lights the game's volumetric fog. Default 1 (as every game light); 0: no glow in fog or mist. Surfaces are lit the same. Needs Kiln's fog patch, which is on by default." },
         "offset": { "$ref": "#/$defs/vec3", "description": "Metres, in the effect's space." },
         "comment": {}

@@ -187,7 +187,10 @@ if [[ -f $k/plugins/kiln-eml.dll ]]; then
   install -m 644 "$repo/gpl/kiln-eml/NOTICE.txt" "$k/plugins/kiln-eml.NOTICE.txt"
 fi
 # ShroudForge's runtime (GPL-3 component) when it was built: third_party/shroudforge/kiln/build.sh $KILN_OUT/shroudforge-build
-if [[ -d $sfb ]]; then rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"; fi
+if [[ -d $sfb ]]; then
+  rsync -a --delete "$sfb/" "$k/plugins/shroudforge/"
+  [[ -s $out/prepass/win/bin/kiln-prepass.exe ]] && install -m 644 "$out/prepass/win/bin/kiln-prepass.exe" "$k/plugins/shroudforge/kiln-prepass.exe"
+fi
 # Enshwick's loader (MIT) for kiln-enshwick when it was built (native/plugins/enshwick/tools/build-runtime.sh, default
 # $KILN_OUT/enshwick-runtime), laid out as the runtime bundle's enshwick component
 ewb=$out/enshwick-runtime

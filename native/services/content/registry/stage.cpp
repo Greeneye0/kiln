@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: the stage runner (stage.h).
 #include "stage.h"
+#include "base_early.h"
+#include "base_parts.h"
 #include "boot_hooks.h"
 #include "saves.h"
 #include "archive_journal.h"
@@ -296,6 +298,8 @@ class Inventory final : public model::Source {
     }
     bool count(const model::Place& p, size_t* n, std::string* why) override { return in_.count(p, n, why); }
     bool member(const model::Place& p, const std::string& path, json* out, std::string* why) override { return in_.member(p, path, out, why); }
+    bool has_member(const model::Place& p, const std::string& path, std::string* why) override { return in_.has_member(p, path, why); }
+    bool list_size(const model::Place& p, const std::string& path, size_t* n, std::string* why) override { return in_.list_size(p, path, n, why); }
     std::string digest() override { return in_.digest(); }
     std::vector<std::pair<KilnAssetKey, std::string>> keys_read() const override { return in_.keys_read(); }
     bool touch(const KilnAssetKey& key, const std::string& type, std::string* why) override { return in_.touch(key, type, why); }
@@ -350,14 +354,18 @@ std::string regmap_digest(const map::RegMap& rm) {
 }
 
 // Stable full models share a family across mod sets; raw requests are never serialized into this cache.
+// Keyed by the build-time decoder fingerprint (decoder sources, schema, ids.lock.json, regmap/common) instead of
+// env.kiln_version, so a Kiln update with an unchanged decoder keeps the base cache while any decoder/schema/ids/regmap
+// change (including 33.x <-> 1.0 switches in either direction) is a guaranteed miss.
 std::string cache_family(const Env& env, const map::RegMap& rm, const model::Need& need) {
     // a base read whole (every field and trait) holds the component traits of the selectors it was read for only (EMBER #10)
     const json request = need.all && need.raw.empty() && need.components.empty() ? json{{"all", true}} : need_json(need);
-    return sha_hex(std::string(model::kDecoderVersion) + "\nentry-metadata-1\n" + env.kiln_version + "\n" + env.side + "\n" + env.exe_sha256 + "\n" +
+    return sha_hex(std::string(model::kDecoderVersion) + "\nentry-metadata-1\n" + base_parts::kFormatTag + "\n" +
+        base_parts::active_fingerprint() + "\n" + env.side + "\n" + env.exe_sha256 + "\n" +
         (rm.has_build ? (rm.build.verified ? "verified" : "unverified") : "none") + "\n" + regmap_digest(rm) + "\n" +
         plan_cache::schema_digest(env.schema ? *env.schema : generated_schema()) + "\n" + request.dump());
 }
-std::string cache_path(const std::string& family) { return "cache/" + family.substr(0, 32) + ".json"; }
+std::string cache_path(const std::string& family) { return "cache/" + family.substr(0, 32) + ".kbc"; }
 // start speed (dev.32 round 3): a data-only start's base cache is keyed by what its edits read, so another mod set keeps another
 // one: the newest kPartialCaches of them stay (the one just written among them), the whole base's cache of this build always.
 constexpr size_t kPartialCaches = 8;
@@ -385,51 +393,143 @@ double env_ms(const Env& env) {
 std::string base_identity(const std::string& family, const std::string& digest, const json& lists) {
     return sha_hex("kiln-base-identity 1\n" + family + "\n" + digest + "\n" + lists.dump());
 }
-bool read_base_cache(const Env& env, const std::string& family, model::Source& source, LiveData* out, std::string* identity = nullptr) {
-    if (!env.read_data) return false;
+std::atomic<bool> g_pruned_old_caches{false};
+void maybe_prune_old_caches(const Env& env, const std::string& written_family) {
+    if (!env.list_data || !env.remove_data) return;
+    if (g_pruned_old_caches.exchange(true, std::memory_order_acq_rel)) return;
+    const std::string keep = cache_path(written_family).substr(6);
+    std::vector<std::pair<std::string, int64_t>> entries;
+    for (const Env::DataEntry& f : env.list_data("cache")) entries.emplace_back(f.name, f.time);
+    base_parts::prune_old_caches_via(
+        entries,
+        [&](const std::string& name) { return env.remove_data("cache/" + name); },
+        keep, base_parts::file_time_cutoff_ticks(std::chrono::hours(14 * 24)), 4);
+}
+bool read_base_cache(const Env& env, const std::string& family, const map::RegMap& rm, const Schema& schema,
+                     const model::Need& need, model::Source& source, Inventory& inventory, LiveData* out,
+                     std::string* identity = nullptr, std::string* base_how = nullptr,
+                     std::string* miss_reason = nullptr) {
+    (void)inventory;
+    if (!env.read_data) {
+        if (miss_reason) *miss_reason = "cache storage unavailable";
+        return false;
+    }
     const double t0 = env_ms(env);
-    const auto text = env.read_data(cache_path(family));
-    if (!text) return false;
-    try {
-        const double t_read = env_ms(env);
-        const json c = json::parse(*text, nullptr, false);
-        const double t_parsed = env_ms(env);
-        if (!c.is_object() || c.value("family", std::string()) != family || !c.at("keys").is_array() || !c.at("lists").is_object()) return false;
-        for (auto it = c["lists"].begin(); it != c["lists"].end(); ++it) {
-            std::vector<KilnAssetKey> now; std::string why;
-            if (!it.value().is_string() || !source.list(it.key(), &now, &why) || keys_digest(now) != it.value().get<std::string>()) return false;
+    base_parts::CacheData parsed;
+    size_t cache_bytes = 0;
+    bool from_early = false;
+    double early_read_parse_ms = 0.0;
+    double early_wait_ms = 0.0;
+    double t_read = t0;
+    double t_parsed = t0;
+    auto early = base_early::global_early_reader().take(family, base_parts::active_fingerprint());
+    if (early.result == base_early::TakeResult::Hit && early.data) {
+        parsed = std::move(*early.data);
+        cache_bytes = early.file_bytes;
+        early_read_parse_ms = early.read_parse_ms;
+        early_wait_ms = early.wait_ms;
+        from_early = true;
+        t_read = t_parsed = env_ms(env);
+    } else {
+        const auto text = env.read_data(cache_path(family));
+        if (!text) {
+            if (miss_reason) *miss_reason = early.fingerprint_mismatch ? "Kiln's decoder changed" : "no cache file yet";
+            return false;
         }
-        for (const auto& k : c["keys"]) {
-            KilnAssetKey key{}; std::string why;
-            if (!k.is_array() || k.size() != 2 || !key_parse(k[0].get<std::string>(), &key) || !source.touch(key, k[1].get<std::string>(), &why)) return false;
+        t_read = env_ms(env);
+        cache_bytes = text->size();
+        std::string why;
+        if (!base_parts::deserialize(*text, &parsed, &why)) {
+            if (miss_reason) *miss_reason = why.empty() ? "cache file unreadable" : ("cache file unreadable: " + why);
+            return false;
         }
-        LiveData data;
-        if (source.digest() != c.value("digest", std::string())) return false;
-        const double t_checked = env_ms(env);
-        if (!base_in(c.at("base"), &data.base)) return false;
-        data.ids = c.at("ids").get<std::map<std::string, std::string>>();
-        data.nums = c.at("nums").get<std::map<std::string, uint32_t>>();
-        data.decoded = c.at("decoded").get<std::set<std::string>>();
-        *out = std::move(data);
-        if (identity) *identity = base_identity(family, c.value("digest", std::string()), c["lists"]);
-        // P3x: where a cache hit's time goes (the file, its parse, the check of every resource it was decoded from, the load)
-        if (env.log) env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(c["keys"].size()) +
-            " resource(s), digest " + c.value("digest", std::string()).substr(0, 16) + "; " + std::to_string(text->size() / 1024) + " KiB read in " +
-            ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", its resources checked in " + ms_text(t_checked - t_parsed) +
-            ", loaded in " + ms_text(env_ms(env) - t_checked) + "): not decoded again");
+        t_parsed = env_ms(env);
+    }
+
+    // Use a local Inventory so a cache Miss never pollutes the caller's Inventory before cold Model::fill().
+    Inventory tmp_inv(source);
+    model::Model inc_model(tmp_inv, rm, schema);
+    auto list_fn = [&tmp_inv](const std::string& type, std::vector<KilnAssetKey>* keys, std::string* w) {
+        return tmp_inv.list(type, keys, w);
+    };
+    base_parts::LoadOutput loaded =
+        base_parts::try_load_or_update(parsed, family, base_parts::active_fingerprint(), rm, schema, need, source, list_fn, inc_model);
+    if (loaded.status == base_parts::LoadStatus::Miss) {
+        if (miss_reason) *miss_reason = "cache did not match current game resources";
+        return false;
+    }
+
+    LiveData data;
+    data.base = std::move(loaded.base);
+    data.ids = std::move(loaded.ids);
+    data.nums = std::move(loaded.nums);
+    data.decoded = std::move(loaded.decoded);
+    *out = std::move(data);
+
+    json lists_json = json::object();
+    for (const auto& [type, keys] : loaded.lists) lists_json[type] = keys_digest(keys);
+    if (identity) *identity = base_identity(family, loaded.digest, lists_json);
+
+    if (loaded.status == base_parts::LoadStatus::Hit) {
+        const double t_done = env_ms(env);
+        if (base_how) *base_how = "base cache";
+        if (env.log) {
+            if (from_early)
+                env.log(0, "registry: the cache holds the base of this start (0 of " + std::to_string(loaded.resources_total) +
+                    " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB read ahead in " +
+                    ms_text(early_read_parse_ms) + ", waited " + ms_text(early_wait_ms) + ", checked in " +
+                    ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " on stage)");
+            else
+                env.log(0, "registry: the cache holds the base of this start (0 of " + std::to_string(loaded.resources_total) +
+                    " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB from disk in " +
+                    ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " +
+                    ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " total)");
+        }
         return true;
-    } catch (const std::exception&) { return false; } // damaged cache is a miss, never a partial model
+    }
+
+    // Incremental B2 update: persist updated per-resource cache and include write time in the logged total.
+    const double t_write0 = env_ms(env);
+    bool wrote = false;
+    if (loaded.updated_cache && env.write_data) {
+        std::string bin;
+        if (base_parts::serialize(*loaded.updated_cache, &bin) && env.write_data(cache_path(family), bin)) {
+            wrote = true;
+            base_early::global_early_reader().note_written(family);
+            maybe_prune_old_caches(env, family);
+        }
+    }
+    const double t_done = env_ms(env);
+    if (base_how)
+        *base_how = "base cache, " + std::to_string(loaded.resources_decoded) + " of " + std::to_string(loaded.resources_total) + " decoded";
+    if (env.log)
+        env.log(0, "registry: the cache holds the base of this start (" + std::to_string(loaded.resources_decoded) +
+            " of " + std::to_string(loaded.resources_total) + " resources decoded again, " +
+            (from_early ? "read ahead" : "from disk") + ", " + ms_text(t_done - t0) +
+            (wrote ? ("; cache updated in " + ms_text(t_done - t_write0)) : "; cache not updated") + ")");
+    return true;
 }
 void write_base_cache(const Env& env, const std::string& family, model::Source& source, const Inventory& inventory,
+                      const model::Model& model, const map::RegMap& rm, const model::Need& need,
                       const BaseModel& base, const std::map<std::string, std::string>& ids,
                       const std::map<std::string, uint32_t>& nums, const std::set<std::string>& decoded) {
-    if (!env.write_data) return;
-    const std::string digest = source.digest();
-    if (digest.empty()) return;
-    json keys = json::array();
-    for (const auto& [key, type] : source.keys_read()) keys.push_back({key_text(key), type});
-    env.write_data(cache_path(family), json{{"format", 1}, {"family", family}, {"digest", digest}, {"keys", keys},
-        {"lists", inventory.lists()}, {"base", base_out(base)}, {"ids", ids}, {"nums", nums}, {"decoded", decoded}}.dump());
+    if (!env.write_data || !need.raw.empty()) return;
+    std::map<std::string, std::vector<KilnAssetKey>> raw_lists;
+    for (const auto& [type, _] : inventory.lists()) {
+        std::vector<KilnAssetKey> keys;
+        std::string why;
+        if (!source.list(type, &keys, &why)) return;
+        raw_lists.emplace(type, std::move(keys));
+    }
+    base_parts::CacheData data;
+    if (!base_parts::capture_from_model(family, base_parts::active_fingerprint(), source, raw_lists, model, rm, need,
+                                        base, ids, nums, decoded, &data))
+        return;
+    std::string bin;
+    if (base_parts::serialize(data, &bin) && env.write_data(cache_path(family), bin)) {
+        base_early::global_early_reader().note_written(family);
+        maybe_prune_old_caches(env, family);
+    }
 }
 
 // ---- inputs ----
@@ -780,8 +880,14 @@ struct Runner::Impl {
             if (x.field == "game_texts") out->refused.push_back(x);
         return out;
     }
-    static void apply_game_texts(Result& next, const GameTextsSnap& s) {
-        next.game_texts = s.game_texts;
+    static void apply_game_texts(Result& next, const GameTextsSnap& s, bool keep_live_lore = false) {
+        if (keep_live_lore) {
+            std::erase_if(next.game_texts, [](const auto& row) { return row.first.registry != "lore"; });
+            for (const auto& [ref, gt] : s.game_texts)
+                if (ref.registry != "lore") next.game_texts[ref] = gt;
+        } else {
+            next.game_texts = s.game_texts;
+        }
         std::erase_if(next.refused, [](const Refusal& r) { return r.field == "game_texts"; });
         next.refused.insert(next.refused.end(), s.refused.begin(), s.refused.end());
     }
@@ -1310,9 +1416,11 @@ struct Runner::Impl {
         std::set<std::string> element_types;  // resource types some registry's entries are elements of
         for (const auto& [name, rmap] : rm.registries) {
             if (rmap.entries.kind == map::EntryKind::Array) element_types.insert(rmap.entries.resource_type);
-            for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
+            if (rmap.entries.kind != map::EntryKind::LoreNotes)
+                for (const map::EntrySource& src : rmap.entries.sources) element_types.insert(src.resource_type);
         }
         for (const auto& [name, rmap] : rm.registries) {
+            if (rmap.entries.kind == map::EntryKind::LoreNotes) continue;  // no fields: nothing an edit could write
             // a singleton that is the head of such a resource (lootRules in the loot registry's resource): only from paths
             if (rmap.entries.kind == map::EntryKind::Single && element_types.count(rmap.entries.resource_type)) {
                 fields.partial.insert(name);
@@ -1634,6 +1742,9 @@ struct Runner::Impl {
             return reason;
         if (!supported)
             return *why = "no record text backend for " + name, KILN_CAP_REASON_SERVICE_OLDER;
+        // A lore note's texts answer its own loca tags through the text lookup: no game memory is written, so there is no
+        // record layout to have verified (the notes themselves are read by name through the game's reflection).
+        if (name == "lore") return reason;
         if (!rm.verified() || rm.exe_sha256 != env.exe_sha256 || rm.build.exe_sha256 != rm.exe_sha256 ||
             rm.build.side != env.side || rm.side != env.side || rm.common_digest.empty() ||
             map::record_rank(rm.build, rm.common_digest, true) < 2)
@@ -1709,6 +1820,12 @@ struct Runner::Impl {
         };
         for (const auto& reg : gen::kRegistries) {
             const std::string prefix = std::string("registry.") + reg.name;
+            if (!reg.count) {  // texts alone (lore): no field to prove on a build, so the registry is there on either side
+                const KilnResult rc = env.report_cap(prefix, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                                                     "no fields: its entries have a name and a description alone (" + prefix + ".game_texts)");
+                if (rc != KILN_OK) log(1, "registry: capability " + prefix + " could not be reported (rc " + std::to_string(rc) + ")");
+                continue;
+            }
             CapCoverage best = CapCoverage::WrongSide;
             size_t verified_fields = 0, here_fields = 0, not_read_fields = 0;
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
@@ -1761,16 +1878,19 @@ struct Runner::Impl {
                     "GameStart only; " + (available ? std::string("entry backend ready") : reason));
             }
         }
-        // 0.2.0-dev.33.3 F: one game entry's own name and description ("gameTexts" by exact id), per registry whose entries take texts
+        // 0.2.0-dev.33.3 F / 33.30 lore: one game entry's own name and description ("gameTexts" by exact id)
         if (env.game_text_support) for (const auto& [name, spec] : schema.registries) {
             if (spec.texts.empty() || declared::is_declared_name(name)) continue;
             std::string why;
             const uint32_t reason = game_text_reason(name, &why);
             const bool available = reason == KILN_CAP_REASON_NONE;
+            const bool is_lore = name == "lore";
+            const std::string prefix = is_lore ? "GameStart or live; " : "GameStart only; ";
+            const std::string ok_detail = is_lore
+                ? std::string("a lore note's title and body answer the game's own text lookup for that note")
+                : std::string("one game entry's own texts: its record gets a text tag of its own on this client, the entries sharing the game's tag keep theirs");
             env.report_cap("registry." + name + ".game_texts", available ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE, reason,
-                           "GameStart only; " + (available ? std::string("one game entry's own texts: its record gets a text tag of its own on this "
-                                                                         "client, the entries sharing the game's tag keep theirs")
-                                                           : why));
+                           prefix + (available ? ok_detail : why));
         }
     }
 };
@@ -2524,15 +2644,24 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         // review-j2: a front-end-only start's read is a few balance fields: no base cache (a first start of a build lists every
         // registry for the id table, and a cache of that read would have every later start touch all of it to check it)
         std::string identity;  // the plan cache's key part for this base
+        std::string base_how = "decoded";
+        std::string miss_reason;
+        const double t_base_start = d.ms();
         if (need.raw.empty() && !ids_missing && !fronts_only) {
             LiveData cached_base;
-            hit = read_base_cache(d.env, family, *src, &cached_base, &identity);
+            hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
             if (hit) {
                 base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
                 d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
             }
+        } else {
+            // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
+            base_early::global_early_reader().discard();
+            miss_reason = !need.raw.empty() ? "raw member edits active"
+                          : ids_missing     ? "first start on this game build"
+                                            : "front-end only start";
         }
-        d.times.base_how = hit ? "base cache" : "decoded";
+        d.times.base_how = base_how;
         if (!hit) {
             m->fill(need, &base);
             // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
@@ -2542,9 +2671,12 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             d.decoded = m->decoded();
             // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
             if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
-            if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, base, d.ids, d.nums, d.decoded);
+            if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
             identity = base_identity(family, src->digest(), inventory->lists());
             if (data_only) prune_partial_caches(d.env, d.rm, family);
+            d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
+                         " resources, " + ms_text(d.ms() - t_base_start) +
+                         (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
@@ -3270,7 +3402,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             const auto guid = d.ids.find(key);
             uint8_t bytes[16]{};
             if (num == d.nums.end() || !num->second) why = "no stable numeric identity on this build";
-            else if (ref.registry != "buffs" &&
+            else if (ref.registry != "buffs" && ref.registry != "lore" &&  // a buff type and a journal page have no GUID
                      (guid == d.ids.end() || !guid_parse(guid->second, bytes) ||
                       std::all_of(std::begin(bytes), std::end(bytes), [](uint8_t b) { return !b; })))
                 why = "no stable object identity on this build";
@@ -3360,13 +3492,27 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
         {
             Inventory inventory(*source);
             model::Model model(inventory, d.rm, d.schema);  // rm and schema do not change after the stage
+            const model::Need named = model::needs_of(d.schema, inputs);
             model::Need need; need.all = true;
             const auto family = cache_family(d.env, d.rm, need);
-            if (!read_base_cache(d.env, family, *source, &data)) {
+            std::string miss_reason;
+            const double t_base_start = d.ms();
+            bool hit = false;
+            if (named.raw.empty()) {
+                hit = read_base_cache(d.env, family, d.rm, d.schema, need, *source, inventory, &data, nullptr, nullptr, &miss_reason);
+            } else {
+                base_early::global_early_reader().discard();
+                miss_reason = "raw member edits active";
+            }
+            if (!hit) {
                 model.fill(need, &data.base);
                 model.id_table(&data.ids, &data.nums);
                 data.decoded = model.decoded();
-                write_base_cache(d.env, family, *source, inventory, data.base, data.ids, data.nums, data.decoded);
+                if (named.raw.empty())
+                    write_base_cache(d.env, family, *source, inventory, model, d.rm, need, data.base, data.ids, data.nums, data.decoded);
+                d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(source->keys_read().size()) +
+                             " resources, " + ms_text(d.ms() - t_base_start) +
+                             (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
             }
             // review of jace-b1 (EMBER #10): a template's component traits ("component:<kind>") are read only for the kinds
             // selectors name, and the whole base (its cache too) holds none: the kinds the inputs name are read here as the start
@@ -3374,7 +3520,6 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             // stage-raw-uaf: so are the raw members they name (a Gate document's raw edit, which the start resolved at the
             // stage), or its first use would refuse what the start applied. The whole base gets a raw resolver either way (a
             // cache-read base has none of its own), so a later raw edit is answered alike after a decode and after the cache.
-            const model::Need named = model::needs_of(d.schema, inputs);
             model::Need more;
             more.components = named.components;
             for (const auto& [reg, kinds] : named.components) more.traits.insert(reg), more.registries.insert(reg);
@@ -3833,8 +3978,10 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                             auto& edits = contributions[mod.id];
                             if (edits.is_null()) edits = json::array();
                             edits.push_back({"gameTexts", 1, ref.registry, ref.id, stage_name(stage), edit.texts});
-                            for (const auto& [slot, texts] : edit.texts)
+                            for (const auto& [slot, texts] : edit.texts) {
+                                if (texts.count("*")) shared[ref][slot].clear();
                                 for (const auto& [lang, text] : texts) shared[ref][slot][lang] = text;
+                            }
                         }
                     }
                 }
@@ -3968,11 +4115,13 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live.rollback = d.rollback;
         live.left_out = d.left_out;
         live.generations = &d.generations;
+        live.sides = &d.sides;
         live.partial_base = d.data_only && !d.full_live;
         std::string text_why;
         live.can_receive_item_texts = d.env.side == "client" && d.game_text_reason("items", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_perk_texts = d.env.side == "client" && d.game_text_reason("perks", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_buff_texts = d.env.side == "client" && d.game_text_reason("buffs", &text_why) == KILN_CAP_REASON_NONE;
+        live.can_receive_lore_texts = d.env.side == "client" && d.game_text_reason("lore", &text_why) == KILN_CAP_REASON_NONE;
         // Reconstruct the accepted layers in compose order, including personal overlays that the
         // boot comparison omits. Each turn belongs to this process. An owner never crosses the wire.
         if (!start_result->game_texts.empty()) {
@@ -4126,7 +4275,7 @@ void Runner::publish(std::optional<Result> incoming, bool application, bool worl
         // 2. All heavy work outside mu: game_texts, counts, plans/index.json, saves_json, ReportJob construction.
         std::shared_ptr<const Impl::GameTextsSnap> next_gt_snap;
         if (keep_gt) {
-            if (gt_snap) Impl::apply_game_texts(r, *gt_snap);
+            if (gt_snap) Impl::apply_game_texts(r, *gt_snap, /*keep_live_lore=*/true);
         } else {
             next_gt_snap = Impl::make_game_texts_snap(r);
         }

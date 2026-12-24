@@ -1,5 +1,9 @@
 # Registry (Kiln.Registry): part 3 of 3
 
+## Registry.RegistryAbilityReleaseCount `1.0.0` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max, picked anew each time; a max at or below min always...
+- `Max { get; set; } -> int` — The most things this release spawns, 0 to 255; at or below min the count is always min.
+- `Min { get; set; } -> int` — The fewest things this release spawns, 0 to 255.
+
 ## Registry.RegistryAbilityShake `1.0.0` — The ability's camera shakes in the game's order: index i in a field path (shakes[1].time) is the i-th camera shake, and shakes[0] is the first.
 - `Index { get; } -> int` — The element's index in its list.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
@@ -95,6 +99,7 @@ enum: Enemy, Wildlife, Animal, Villager
 - `static SetTexts(this Registry.RegistryEntries<Registry.BuffEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the buffs `pattern` selects, as `RegistryEntryOperations.SetTexts` does for items.
 - `static SetTexts(this Registry.RegistryEntries<Registry.ItemEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Sets the name or description of one item by exact ID during GameStart Alter or Final.
 - `static SetTexts(this Registry.RegistryEntries<Registry.ItemEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the items `pattern` selects (an id or a glob), in the alter or final pass: items...
+- `static SetTexts(this Registry.RegistryEntries<Registry.LoreEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Replaces the title (`RegistryTexts.Name`) and the text (`RegistryTexts.Description`) of one lore note, wherever the...
 - `static SetTexts(this Registry.RegistryEntries<Registry.PerkEntry> entries, Registry.RegistryId id, Registry.RegistryTexts texts) -> void` — Sets the name or description of one perk by exact ID during GameStart Alter or Final.
 - `static SetTexts(this Registry.RegistryEntries<Registry.PerkEntry> entries, string pattern, Registry.RegistryTexts texts) -> void` — Changes the name and description of the perks `pattern` selects, as `RegistryEntryOperations.SetTexts` does for items.
 
@@ -258,6 +263,7 @@ enum: Sint32, Uint32, Float, Time, Bool, Enum, Reference, Scaled, Other
 - `Limits { get; } -> Registry.LimitsEntry` — Limits the game's code holds as fixed numbers (the most Flame Altars, the gifting distance): Kiln answers the game's...
 - `Loot { get; } -> Registry.RegistryEntries<Registry.ItemLootEntry>` — Item loot rules, by Kiln id.
 - `LootRules { get; } -> Registry.LootRulesEntry` — The singleton world-wide loot rules (game:loot): the rarity weights of random rolls whose table sets none.
+- `Lore { get; } -> Registry.RegistryEntries<Registry.LoreEntry>` — The game's lore notes, by Kiln id: replace a note's title and text with SetTexts.
 - `MapMarkerLooks { get; } -> Registry.RegistryEntries<Registry.MapMarkerLookEntry>` — How the map treats each kind of map marker on this player's game, by Kiln id (game:marker_\<the kind's 32-bit id in...
 - `MapZoom { get; } -> Registry.MapZoomEntry` — The map's zoom levels on this player's game (game:map_zoom): each level's scale, written in place; client-authored.
 - `Materials { get; } -> Registry.RegistryEntries<Registry.BuildingMaterialEntry>` — The game's building materials, by Kiln id (game:building_\<cell id - 128 in hex>): what digging each one takes...
@@ -281,7 +287,7 @@ enum: Sint32, Uint32, Float, Time, Bool, Enum, Reference, Scaled, Other
 - `static implicit operator Registry.RegistryText(string text) -> Registry.RegistryText` — The text in every language.
 - `IsEmpty { get; } -> bool` — Whether no language has a text.
 - `Languages { get; } -> IReadOnlyDictionary<string, string>` — The texts by language key, lower case (`"*"`: every language).
-- `const MaxBytes = 4096 -> int` — The longest text, in UTF-8 bytes (kiln.content's longest name).
+- `const MaxBytes = 4096 -> int` — The longest name or description of an item, a perk or a buff, in UTF-8 bytes (kiln.content's longest name).
 - `this[string language] { get; set; } -> string?` — The text of a language key (null: none of its own).
 
 ## Registry.RegistryTexts `1.0.0` — Name and description for a registry addition or an exact stock entry that supports text edits.

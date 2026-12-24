@@ -62,21 +62,21 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `occlusion` | PNG, in R | none |
 | `params` | PNG in the game's layout: R metallic, G roughness, B occlusion. Instead of the two above | |
 | `roughness`, `metallic` | 0 to 1. The value without a map, a factor with one | by kind |
-| `reflectance` | 0 to 1, non-metal specular; or `"params"`, read from the alpha of `params` | 0.503 |
-| `emissive` | PNG, `#rrggbb`, or `{"map", "color", "strength", "exposure"}`. `exposure`, 0 to 1, is how much it follows the camera | none; 0.75 |
+| `reflectance` | Non-metal specular (warns above 1); or `"params"`, read from the alpha of `params` | 0.503 |
+| `emissive` | PNG, `#rrggbb`, or `{"map", "color", "strength", "exposure"}`. `exposure` (warns outside 0 to 1) is how much it follows the camera | none; 0.75 |
 | `alphaTest` | `true` or the alpha to cut under. The game's shaders cut at 0.5, so another value rescales the albedo's alpha | by kind |
 | `doubleSided` | Draw both faces, turning the normal on the back | by kind |
 | `shadows`, `contactShadows` | Default true | true |
 | `frost`, `snow`, `wetness` | Whether the weather shows on it | true |
 | `vertexColor` | Multiply the albedo by the model's vertex colour | false |
-| `translucent` | 0 to 1: light through from behind | by kind |
+| `translucent` | Light through from behind (warns above 1) | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
 | `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
 | `shader` | `transparent` only, and required there: the compiled surface hook, a `.spv` relative to your mod's folder. Any other kind refuses it | |
 | `shaderConstants` | `transparent` only: up to 16 numbers the hook reads, in order | none |
 | `was` | The old name after a rename: the id stays | |
 
-PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns, [limits](limits.md#known-to-work-and-above-it)). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, a new Kiln or game build, or a cache entry that is gone builds that material as before. Deleting the folder is always safe. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
+PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns because of memory and cook time, [limits](limits.md#known-to-work-and-above-it)). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, a new Kiln or game build, or a cache entry that is gone builds that material as before. Deleting the folder is always safe. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
 
 A mistake names the block and the field: `frost-fx: blocks/m.json: materials.steel.roughness: 2 is more than 1`. A wrong block registers nothing, and the file's other blocks still load. Schema: `schema/kiln-vfx.schema.json`.
 
@@ -208,7 +208,7 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 ## Limits
 | What | Room | Over it |
 |---|---|---|
-| Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, the game's own included |
+| Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
 | Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
 
 For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.

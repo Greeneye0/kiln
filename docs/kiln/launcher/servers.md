@@ -796,7 +796,9 @@ control connection reached (a PASV reply's address is ignored), binary, the data
 connection's TLS session (vsftpd's `require_ssl_reuse`, FileZilla Server's session resumption). Listings: MLSD where the
 server has it, else `LIST -a`/`LIST` in the Unix or DOS form, and the dot names the mod logic reads asked for by name
 on servers that hide them. An upload or download that breaks off goes on where the host's copy stopped (REST/APPE,
-SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole); a transfer or
+SFTP offsets) after a reconnect (a host that refuses to go on with a staged copy gets it again whole, and so does an
+SFTP server that no longer has exactly those bytes once the file is open: Pterodactyl's empties every file it opens to
+write, 0.2.0-dev.33.30); a transfer or
 listing is tried up to 6 times with pauses of 2, 5, 10, 20 and 40 s once a data connection of the session went through
 (SFTP: always), anything else 3 times with 1 and 3 s (6 once the host then limited the session, and every operation 6
 times from the start of a session whose server the host limited last time); FTP's 421, 425, 426, 450 and 451 answers
@@ -811,6 +813,20 @@ one data connection (FileZilla opens one per file too); FileZilla gets through s
 again after a pause and moving failed files to its "Failed transfers" list. A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
 a refused one asks for the password; over SFTP the server's methods are asked first, so the password is sent once
 (as a password, or as the answer to a prompt). The speed limit caps both directions.
+
+**Files an older launcher left damaged** (`rented::mend`, 0.2.0-dev.33.30). Up to 0.2.0-dev.33.29 a broken SFTP upload
+went on at the offset there too: the file has its size, zeros up to where the first try broke off, and the right bytes
+after that. Kiln's own files (over one write, 32 KB) whose receipt says they stay are looked at (their first 4 KB) at
+the first Kiln plan of a server and whenever the version that is there is installed again; those that begin with zeros
+are sent again, and `host.json`'s `whole` keeps that none was found. Mods: every plan except a backup put back compares
+the mirror's copies the launcher placed (its markers and the receipt) with the Library's; one that is the Library's
+with zeros at its beginning goes up again with that change, and the plan names it. Files placed or changed by hand are
+never among them, and a server that says it is OpenSSH (which keeps the bytes) is not asked about Kiln's files.
+
+**A game folder that isn't there** (0.2.0-dev.33.30): Pterodactyl's server answers a listing of a missing folder with
+the general failure, so such an answer is followed by one stat, and "no such file" there means the folder is missing.
+When the game folder itself is missing, the page says so, nothing is planned and the last copy of the players' settings
+stays; an interrupted change waits in its journal then, and while the game folder is empty.
 
 **The page's errors** say what was being done (0.2.0-dev.32.18): "Could not reach the server" only when the
 connection itself failed (`network`, `timeout`); otherwise "The server's files could not be read" (a status read),
@@ -842,7 +858,8 @@ journal, leftovers), `tests/rented.rs` (the whole flow on a folder host, Kiln fr
 against local SFTP (password, key), FTPS explicit and implicit and FTP servers (`tools/rented-test/run.sh`: Debian's
 openssh-server and vsftpd in a container on 127.0.0.1, removed after), `tests/rented_ftp.rs` (a small FTP server in
 the test on 127.0.0.1: one passive port, a name filter, refused data connections and a passive port that stops
-answering, each counted rather than timed; no Docker), `launcher/unit/rented.test.ts`,
+answering, each counted rather than timed; no Docker), `tests/rented_wings.rs` (a small SFTP server in the test that
+answers as Pterodactyl's does), `launcher/unit/rented.test.ts`,
 `launcher/tests/rented-server.spec.ts`.
 
 ## Remote Kiln servers (control port)

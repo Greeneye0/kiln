@@ -326,7 +326,7 @@ int cook(const Args& a) {
             *why = "no such file";
             return false;
         }
-        return kvb::decode_png(slurp(f), kvb::kMaxMaterialTextureSide, img, why);
+        return kvb::decode_png(slurp(f), kvb::kMaxTextureFormatSide, img, why);
     };
     opt.cache = dir_cache(a.one.count("cache") ? a.one.at("cache") : "");
     opt.game_material = resolve;
@@ -368,10 +368,10 @@ int check(const Args& a) {
         return 2;
     }
     const ojson j = kwt::parse_relaxed(a.rest[0]);
-    std::vector<std::string> errors;
+    std::vector<std::string> errors, warnings;
     if (j.is_discarded()) errors.push_back("not valid JSON");
-    else check_surface(j, a.one.count("label") ? a.one.at("label") : "block x", &errors, a.one.count("tweak") && a.one.at("tweak") == "1");
-    ojson r = {{"ok", errors.empty()}, {"errors", errors}};
+    else check_surface(j, a.one.count("label") ? a.one.at("label") : "block x", &errors, a.one.count("tweak") && a.one.at("tweak") == "1", &warnings);
+    ojson r = {{"ok", errors.empty()}, {"errors", errors}, {"warnings", warnings}};
     if (errors.empty()) r["normal"] = normal_surface(j, a.one.count("tweak") && a.one.at("tweak") == "1");
     std::cout << r.dump(1) << "\n";
     return errors.empty() ? 0 : 1;

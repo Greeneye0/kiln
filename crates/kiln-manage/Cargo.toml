@@ -20,7 +20,7 @@ jsonc = ["dep:jsonc-parser"]            # config, jsonc: value edits that keep c
 saves = ["dep:zstd"]                    # saves::editor: zstd (the save editor's format)
 server = ["dep:toml"]                   # server::instance: kilnctl instance files
 gameart = ["zip", "dep:zstd", "dep:bcdec_rs", "dep:image-webp", "dep:png", "dep:flate2"]  # gameart: read the game's KFC4 data, decode BCn, write WebP, read PNG, read packaged mods
-cooktools = []                          # cooktools: carries the cook tools (build.rs embeds tools/{animcook,impact,kfc,modelcook,soundcook})
+cooktools = ["dep:libm"]                # cooktools: carries the cook tools (build.rs embeds tools/{animcook,impact,kfc,modelcook,soundcook}) and the compiled clip cooker
 # rented: a rented server's folder over SFTP (russh, pure Rust with ring) or FTP/FTPS (Kiln's own client on rustls)
 rented = ["server", "zip", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:rustls", "dep:webpki-roots", "dep:base64"]
 # control: the control port's shared half (docs/kiln/launcher/control-port.md): wire types, op/role tables, the
@@ -80,6 +80,8 @@ image-webp = { version = "0.2", optional = true }
 # gameart: PNG icons of mods (MIT OR Apache-2.0), gzip of the admin map's base height (MIT OR Apache-2.0, zlib-rs backend)
 png = { version = "0.18", optional = true }
 flate2 = { version = "1", optional = true, default-features = false, features = ["zlib-rs"] }
+# cooktools: platform-independent acos/sin for the compiled clip cooker (MIT, pure Rust)
+libm = { version = "0.2", optional = true }
 # sfi-scan: the pure ShroudForge package facade and interpreter policy (MIT, crates/sfi; no Lua VM, no loader)
 # rented: SFTP client (Apache-2.0; ring, not aws-lc-rs, so the Windows cross build needs no CMake/NASM), its SFTP
 # subsystem (Apache-2.0), the async runtime both run on (MIT), and the CA roots an FTPS certificate is checked against
@@ -129,6 +131,11 @@ required-features = ["mod-updates"]
 name = "runtime_fetch"
 required-features = ["runtime-fetch"]
 
+# compiled clip cooker against the real Python tool, byte for byte
+[[test]]
+name = "cook_clips"
+required-features = ["cooktools"]
+
 # a rented server's flow over a fake host: plans through the Mods page's logic, backups, Kiln from a bundle
 [[test]]
 name = "rented"
@@ -142,6 +149,11 @@ required-features = ["rented"]
 # against a small FTP server inside the test (127.0.0.1): hosts that refuse names or limit data connections
 [[test]]
 name = "rented_ftp"
+required-features = ["rented"]
+
+# against a small SFTP server inside the test (127.0.0.1) that answers as Pterodactyl's wings does
+[[test]]
+name = "rented_wings"
 required-features = ["rented"]
 
 [[test]]

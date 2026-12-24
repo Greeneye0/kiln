@@ -64,6 +64,9 @@ internal static class AiRuntime
         }
     }
 
+    /// <summary>The longest kiln.npcai keeps what a SenseFilter answered about a pair, in seconds (pair_set).</summary>
+    internal const double LongestAnswer = 86400;
+
     // ---- registration ----
 
     /// <summary>A creature block compiled: what of its AI needs the runtime. Nothing when it has no relations, filter or flee of its own.</summary>
@@ -454,6 +457,7 @@ internal static class AiRuntime
             Limits.Release(mod);
             LifetimeWarnings.Remove(mod);
         }
+        FoeSight.Retire(mod);
         AiNative.Forget(mod);
     }
 
@@ -464,7 +468,7 @@ internal static class AiRuntime
         var t = AiNative.T;
         if (t == null || !World.TryGetPosition(tr.Entity, out var at)) return;
         var seen = new HashSet<uint>();
-        var hold = (float)Math.Max(tr.Creature.Every * 4, 2);
+        var hold = (float)Math.Clamp(tr.Creature.Every * 4, 2, LongestAnswer);
         void Ask(EntityId other)
         {
             if (tr.FilterFailed || seen.Count >= 256 || other == tr.Entity || !seen.Add(other.Value)) return;

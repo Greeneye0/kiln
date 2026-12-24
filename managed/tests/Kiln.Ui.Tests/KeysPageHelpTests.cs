@@ -1760,9 +1760,9 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         page.SearchForTests("air time");
         Assert.Equal([loop.Id, boost.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
 
-        // an action's description is still not searched
+        // an action's own name finds it, and only it
         page.SearchForTests("corkscrew");
-        Assert.Empty(page.ShownForTests);
+        Assert.Equal([loop.Id], Assert.Single(page.ShownForTests).Actions.Select(a => a.Id));
     }
 
     [Fact]

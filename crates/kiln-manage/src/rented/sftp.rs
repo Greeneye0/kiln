@@ -10,6 +10,7 @@ use crate::{Error, ErrorCode, Result};
 use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use std::future::Future;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -20,6 +21,8 @@ const CHUNK: usize = 256 * 1024;
 struct Check {
     pin: Option<String>,
     seen: Arc<Mutex<Option<TrustRequest>>>,
+    /// The server says it is OpenSSH (Windows' too).
+    openssh: Arc<AtomicBool>,
 }
 
 impl russh::client::Handler for Check {
@@ -36,6 +39,11 @@ impl russh::client::Handler for Check {
         *self.seen.lock().unwrap() = Some(TrustRequest { kind: PinKind::SshHostKey, fingerprint: fp, what: Some(what), reason: None, was: self.pin.clone() });
         Ok(false)
     }
+
+    async fn kex_done(&mut self, _secret: Option<&[u8]>, _names: &russh::Names, session: &mut russh::client::Session) -> std::result::Result<(), Self::Error> {
+        self.openssh.store(session.remote_sshid().starts_with(b"SSH-2.0-OpenSSH"), Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 pub struct Sftp {
@@ -44,6 +52,7 @@ pub struct Sftp {
     rt: tokio::runtime::Runtime,
     conn: Option<(russh::client::Handle<Check>, russh_sftp::client::SftpSession)>,
     base: String,
+    openssh: Arc<AtomicBool>,
 }
 
 fn sftp_error(what: &str, e: russh_sftp::client::error::Error) -> Error {
@@ -81,7 +90,7 @@ fn refused_login(spec: &RentedSpec) -> Error {
 impl Sftp {
     pub fn connect(spec: &RentedSpec, secret: &Secret) -> Result<Sftp> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Error::new(ErrorCode::Internal, format!("runtime: {e}")))?;
-        let mut s = Sftp { spec: spec.clone(), secret: secret.clone(), rt, conn: None, base: "/".into() };
+        let mut s = Sftp { spec: spec.clone(), secret: secret.clone(), rt, conn: None, base: "/".into(), openssh: Default::default() };
         s.open()?;
         Ok(s)
     }
@@ -105,7 +114,7 @@ impl Sftp {
         let spec = self.spec.clone();
         let secret = self.secret.clone();
         let seen = Arc::new(Mutex::new(None));
-        let check = Check { pin: spec.pin_for(PinKind::SshHostKey).map(|p| p.fingerprint.clone()), seen: seen.clone() };
+        let check = Check { pin: spec.pin_for(PinKind::SshHostKey).map(|p| p.fingerprint.clone()), seen: seen.clone(), openssh: self.openssh.clone() };
         let key = match &spec.auth {
             Auth::Key { path } => {
                 let pass = (!secret.is_empty()).then(|| secret.expose().to_string());
@@ -223,8 +232,17 @@ impl Transport for Sftp {
                 Entry { name: e.file_name(), kind: kind_of(&m), size: m.size.unwrap_or(0), mtime: m.mtime.map(i64::from) }
             }).collect())),
             Err(e) => {
-                let e = sftp_error(&format!("listing {dir}"), e);
-                if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) }
+                // wings (Pterodactyl) answers every listing it can't give with the general failure, also for a folder
+                // that isn't there; only a stat says which
+                let general = matches!(&e, russh_sftp::client::error::Error::Status(s) if s.status_code == russh_sftp::protocol::StatusCode::Failure);
+                let mut e = sftp_error(&format!("listing {dir}"), e);
+                if e.code == ErrorCode::NotFound || (general && matches!(self.stat(dir), Ok(None))) {
+                    return Ok(None);
+                }
+                if general {
+                    e.message.push_str(". The server gave no reason: check in your host's file manager that this folder opens.");
+                }
+                Err(e)
             }
         }
     }
@@ -263,6 +281,20 @@ impl Transport for Sftp {
         Ok(n)
     }
 
+    fn head(&mut self, p: &RPath, n: usize) -> Result<Option<Vec<u8>>> {
+        if self.openssh.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let abs = self.abs(p);
+        let sftp = self.sftp()?;
+        let what = format!("reading {p}");
+        let mut file = self.run(async { sftp.open(abs).await }).map_err(|e| sftp_error(&what, e))?;
+        let mut head = Vec::new();
+        self.run(async { (&mut file).take(n as u64).read_to_end(&mut head).await }).map_err(|e| super::transport::net_error(&what, e))?;
+        let _ = self.run(async { file.close().await });
+        Ok(Some(head))
+    }
+
     fn put(&mut self, p: &RPath, offset: u64, from: &mut dyn Read) -> Result<u64> {
         use russh_sftp::protocol::OpenFlags;
         let abs = self.abs(p);
@@ -275,6 +307,20 @@ impl Transport for Sftp {
             }
             Ok::<_, russh_sftp::client::error::Error>(f)
         }).map_err(|e| sftp_error(&format!("writing {p}"), e))?;
+        // wings empties a file it opens to write, whatever it was asked: going on would leave zeros before the offset, at
+        // the right size. Only a server that still has exactly those bytes is gone on with (more than that can be the
+        // broken connection's last writes, landed after the file was emptied).
+        if offset > 0 {
+            match self.run(async { file.metadata().await }) {
+                Ok(m) if m.size == Some(offset) => {}
+                // another size, or a server that doesn't say (a lost connection is no answer: it is tried again)
+                Ok(_) | Err(russh_sftp::client::error::Error::Status(_)) => {
+                    let _ = self.run(async { file.close().await });
+                    return Err(Error::new(ErrorCode::Unsupported, format!("writing {p}: the server did not keep what was sent before")));
+                }
+                Err(e) => return Err(sftp_error(&format!("writing {p}"), e)),
+            }
+        }
         let mut n = 0u64;
         let mut buf = vec![0u8; CHUNK];
         loop {

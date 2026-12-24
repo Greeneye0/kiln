@@ -230,10 +230,8 @@ internal static unsafe partial class WorldTable
 {
     private static WorldAbi.Table* _table;
 
-#pragma warning disable CA2255  // a test kit: the table must be published before any Kiln service asks for one
-    [ModuleInitializer]
-#pragma warning restore CA2255
-    internal static void ModuleInit()
+    /// <summary>Publishes the table and its rows (<see cref="KitBackend.ModuleInit"/> calls it, once).</summary>
+    internal static void Publish()
     {
         KitBackend.Instance.RegisterTable(WorldAbi.Service, Create());
         FakeTables.Features([EcsReadsFake.Row, EcsReadsFake.WriteRow]);  // the ECS reads and writes from task threads: a test may switch them off

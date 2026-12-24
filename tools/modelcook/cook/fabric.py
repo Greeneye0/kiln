@@ -50,7 +50,7 @@ def cook(positions, triangles, pin, mass_kg):
     n = len(positions)
     if not 1 <= n <= P.MAX_PARTICLES or any(len(v) != 3 or not all(math.isfinite(x) for x in v) for v in positions):
         raise FabricError(f"{n} particles, or a position that is not three finite numbers")
-    if len(pin) != n or not P.MASS_KG[0] <= mass_kg <= P.MASS_KG[1] or any(not 0 <= p <= 1 for p in pin):
+    if len(pin) != n or not (math.isfinite(mass_kg) and mass_kg > 0) or any(not 0 <= p <= 1 for p in pin):
         raise FabricError("pin or mass out of range")
     areas = [0.0] * n
     edges, pairs, seen = {}, {}, set()

@@ -1083,8 +1083,8 @@
   },
   "keyspage": {
     "title": "Tastenbelegung",
-    "search": "Mods und Bezeichnungen suchen",
-    "no_match": "Keine Mod passt zur Suche.",
+    "search": "Mods und Aktionen suchen",
+    "no_match": "Keine Mod oder Aktion passt zur Suche.",
     "caption": "Aktionsbelegungen",
     "kiln": "Kiln",
     "menu": "Kiln-Menü öffnen",
@@ -2385,6 +2385,22 @@
       "ask": "Gemerkte Fensterpositionen von {owner} löschen?",
       "keep": "Positionen behalten",
       "confirm": "Positionen löschen"
+    },
+    "items": {
+      "none": "Kein Gegenstand",
+      "count": {
+        "one": "{count} Gegenstand",
+        "other": "{count} Gegenstände"
+      },
+      "chosen": "Ausgewählt",
+      "chosen_count": "Ausgewählt ({count})",
+      "all": "Alle Gegenstände",
+      "add": "Hinzufügen",
+      "remove": "Entfernen",
+      "remove_all": "Alle entfernen",
+      "done": "Fertig",
+      "unknown": "Nicht in diesem Spiel",
+      "empty": "Noch nichts ausgewählt. Tippe, um alle Gegenstände zu durchsuchen, oder wähle eine Kategorie."
     },
     "locked": {
       "server": "Vom Server festgelegt",

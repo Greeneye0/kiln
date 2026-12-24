@@ -11,7 +11,7 @@
 // the host has no map art and makes none itself, the art (relief, tiles, marker icons, markers) is its hosted copy at
 // the server's game build (AdminHost.mapArtRoot, 0.2.0-dev.33.18, ./artSource.ts); its own copy always wins.
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type ImgHTMLAttributes, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "zustand";
 import { adminHost, callAdmin, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPos } from "../../api/admin";
@@ -33,6 +33,7 @@ import { boxFromRadius, boxText, okSize, type BoxSize, type Plan } from "./zoneb
 import { altarGroups, altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarGroup, type AltarShape, type AltarsResult, type MapBox } from "./altars";
 import { Height, KIND_COLOR, MapEngine, ZONE_COLOR, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import { SIZE_SCALE, loadReadability, saveReadability, type MapFont, type MapReadability, type MapSize } from "./readability";
+import { CHEST_LV_MAX, CHEST_LV_MIN, CHEST_LV_STEP, chestLvFromRatio, countMarkers, isChestLvNarrowed, normalizeChestLv, pickChestLvThumb, resetChestLv, setChestLvMax, setChestLvMin, type MarkerFilterCounts } from "./filters";
 import { hostSpotEntries } from "./hostSpot";
 import { findMapArt, sameArt, setMapArtShown, type MapArtSource } from "./artSource";
 import { FindError, NEUTRAL_PIN, deadIcon, finderIconUrls, forgetDeadIcons, iconUrls, isRemoteUrl, liveIconUrls, rootOf, type FindProblem, type FindSource } from "./finder";
@@ -110,11 +111,14 @@ const DEF: MapUi = {
   look: { spacing: 8, fog: true, flame: 5, animate: true }, chestLv: [5, 50], surfaceOnly: false, enemies: false, altars: true, route: null, follow: null, open: {},
   lang: null, foundKey: null,
 };
+// `chestLv` intentionally persists in localStorage across reloads and admin-page navigation so deliberate level bands
+// are preserved, paired with normalizeChestLv validation and an always-visible on-map filter pill + one-click Reset.
 const loadUi = (): MapUi => {
   try {
-    return { ...DEF, ...(JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<MapUi>) };
+    const raw = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Partial<MapUi>;
+    return { ...DEF, ...raw, chestLv: normalizeChestLv(raw.chestLv) };
   } catch {
-    return { ...DEF };
+    return { ...DEF, chestLv: resetChestLv() };
   }
 };
 
@@ -135,7 +139,15 @@ function fmatch(q: string, ...texts: (string | undefined | null)[]) {
   }
   return false;
 }
-const fmtN = (n: number) => Number(n).toLocaleString(formatLocale() ?? "en-US");
+// one formatter per language: Number#toLocaleString with a locale makes a new Intl.NumberFormat at each call, which was
+// the costliest part of re-rendering the counts while the chest level slider moves
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const fmtN = (n: number) => {
+  const loc = formatLocale() ?? "en-US";
+  let f = numberFormats.get(loc);
+  if (!f) numberFormats.set(loc, (f = new Intl.NumberFormat(loc)));
+  return f.format(Number(n));
+};
 const dist = (d: number) => (d >= 1000 ? tr("admin.map.km", { n: (d / 1000).toFixed(2) }) : tr("admin.map.metres", { n: Math.round(d) }));
 /** The compass direction from a to b (N, NE, ... NW). */
 function bearing(a: { x: number; z: number }, b: { x: number; z: number }): string {
@@ -214,10 +226,26 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const uiRef = useRef(ui);
   uiRef.current = ui;
   const setUi = useCallback((p: Partial<MapUi>) => setUiState((u) => ({ ...u, ...p })), []);
+  // the map's view changes at every zoom step and pan: kept here and saved with the rest, never as page state (each
+  // moveend re-rendered the whole page, its side panel and lists included)
+  const viewRef = useRef(ui.view);
+  const viewSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveUiNow = useCallback((value: MapUi) => {
+    try { localStorage.setItem(STORE, JSON.stringify({ ...value, view: viewRef.current })); } catch { /* full */ }
+  }, []);
   useEffect(() => {
-    const timer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(ui)); } catch { /* full */ } }, 200);
+    const timer = setTimeout(() => saveUiNow(ui), 200);
     return () => clearTimeout(timer);
-  }, [ui]);
+  }, [ui, saveUiNow]);
+  useEffect(() => {
+    const flush = () => saveUiNow(uiRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      clearTimeout(viewSave.current);
+      flush();
+    };
+  }, [saveUiNow]);
 
   const box = useRef<HTMLDivElement>(null);
   const eng = useRef<MapEngine | null>(null);
@@ -257,7 +285,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   const finderRoots = `${rootOf(finderHost.mapFinderRoot?.()) ?? ""}\n${rootOf(finderHost.mapFinderIconsRoot?.()) ?? ""}`;
   const [markerLang, setMarkerLang] = useState<string | null>(null);
   const [loading, setLoading] = useState("");
-  const [coords, setCoords] = useState<Spot | null>(null);
+  const coordsSink = useRef<((c: Spot | null) => void) | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [q, setQ] = useState("");
   const [findQ, setFindQ] = useState("");
@@ -338,12 +366,16 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
       closeMenu: () => { setMenu(null); useZoneDraftShape.getState().set(null); },
       draftRadius: setDraftRadius,
       draftBox: setDraftBox,
-      coords: setCoords,
+      coords: (c) => coordsSink.current?.(c),
       loading: setLoading,
-      view: (v) => setUi({ view: v }),
+      view: (v) => {
+        viewRef.current = v;
+        clearTimeout(viewSave.current);
+        viewSave.current = setTimeout(() => saveUiNow(uiRef.current), 200);
+      },
       stopFollow: () => { setUi({ follow: null }); },
       error: (m) => toastError({ message: m }),
-    }, { look: uiRef.current.look, view: uiRef.current.view, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
+    }, { look: uiRef.current.look, view: viewRef.current, relief: !!art, readability: readabilityRef.current, remote: !!art && art.remote, localRoot: mapRoot() });
     eng.current = e;
     const ro = new ResizeObserver(() => { e.map.invalidateSize(); e.game?.redraw(); });
     ro.observe(box.current);
@@ -396,7 +428,7 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
     }, (err) => toastError({ message: tr("admin.map.markerTexts", { message: (err as Error).message }) }));
   }, [setUi]);
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
-  useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
+  useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly, ui.chestLv); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
   useEffect(() => { eng.current?.setReadability(readability); }, [readability, art]);
   // the team colour on a player's dot is Kilnwarden's (catalog.ts "protect")
@@ -707,6 +739,10 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
   }, [q, F, findSrc, D, artRoot, players, hist.waypoints, zones.data, zoneKinds, altars, ui.altars, ui.finders, ui.vis, t]);
 
   // ---------------------------------------------------------------- render
+  const chestLv = useMemo(() => normalizeChestLv(ui.chestLv), [ui.chestLv]);
+  const chestNarrowed = isChestLvNarrowed(chestLv);
+  const counts = useMemo(() => countMarkers(D, ui.vis, ui.found, ui.hideFound, chestLv), [D, ui.vis, ui.found, ui.hideFound, chestLv]);
+  const resetChestLevel = useCallback(() => setUi({ chestLv: resetChestLv() }), [setUi]);
   const route = ui.route;
   const ra = route ? (route.from.kind === "player" ? (() => { const p = players.find((x) => x.entity === (route.from as { entity: number }).entity); return p?.pos ? { ...p.pos, name: playerName(p) } : null; })() : route.from) : null;
   return (
@@ -736,8 +772,8 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           {([["layers", t("admin.map.tabMarkers")], ["find", t("admin.map.tabFind")], ["live", t("admin.map.tabLive")]] as const).map(([k, l]) => <button key={k} role="tab" className={ui.tab === k ? "on" : ""} onClick={() => setUi({ tab: k })}>{l}</button>)}
         </div>
         <div className="ka-map-panel" onClick={() => setResultsOpen(false)}>
-          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
-          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
+          {ui.tab === "layers" ? <LayersPanel D={D} ui={ui} setUi={setUi} counts={counts} chestLv={chestLv} chestNarrowed={chestNarrowed} onResetChestLv={resetChestLevel} assets={assets} artRoot={artRoot} hosted={art ? art.remote : false} noArt={noArt?.markers ?? noArt?.title ?? undefined} canExtract={artStatus?.canExtract} lang={markerLang} onLang={changeLang} readability={readability} onReadability={changeReadability} /> : null}
+          {ui.tab === "find" ? <FindPanel F={F} src={findSrc} missing={findMissing} onRetry={retryFind} ui={ui} chestLv={chestLv} chestNarrowed={chestNarrowed} onResetChestLv={resetChestLevel} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel artRoot={artRoot} players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints}
               graves={graves} gravesOn={gravesOn} gravesCleared={hist.gravesClearedAt != null} onShowGraves={(on) => setGravesShown(id, on)} onClearGraves={() => void askClearGraves()} zones={zones.data ?? []} zoneKinds={zoneKinds} ui={ui} setUi={setUi}
@@ -777,6 +813,35 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           </div>
         ) : null}
         <button className="ka-map-sidetoggle" title={t("admin.map.toggleSide")} onClick={() => setUi({ side: !ui.side })}>☰</button>
+        {chestNarrowed || (ui.hideFound && counts.hiddenByFound > 0) ? (
+          <div className="ka-map-filters" role="region" aria-label={t("admin.map.activeFiltersLabel")}>
+            {chestNarrowed ? (
+              <div className="ka-map-filter" data-map-filter="chest-level">
+                <i className="ka-map-filter-dot" aria-hidden="true" />
+                <span>
+                  <b>
+                    {chestLv[0] === chestLv[1]
+                      ? t("admin.map.filterChestLevelSingle", { level: chestLv[0] })
+                      : t("admin.map.filterChestLevelRange", { min: chestLv[0], max: chestLv[1] })}
+                  </b>
+                  {counts.hiddenByLevel > 0 ? <small> · {t("admin.map.filterHiddenCount", { n: fmtN(counts.hiddenByLevel) })}</small> : null}
+                </span>
+                <button type="button" className="ka-map-filter-btn" title={t("admin.map.resetChestLevelTip")} onClick={resetChestLevel}>
+                  {t("common.reset")}
+                </button>
+              </div>
+            ) : null}
+            {ui.hideFound && counts.hiddenByFound > 0 ? (
+              <div className="ka-map-filter" data-map-filter="hide-found">
+                <i className="ka-map-filter-dot found" aria-hidden="true" />
+                <span>{t("admin.map.filterFoundHidden", { count: counts.hiddenByFound })}</span>
+                <button type="button" className="ka-map-filter-btn" title={t("admin.map.showFoundTip")} onClick={() => setUi({ hideFound: false })}>
+                  {t("common.show")}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {route ? (
           <div className="ka-map-route">
             {ra ? (
@@ -795,12 +860,23 @@ export function MapView({ height, pick }: { height: number; pick?: (pos: PickedS
           <button title={t("admin.map.zoomOut")} onClick={() => eng.current?.map.zoomOut()}>−</button>
           <button title={t("admin.map.wholeWorld")} onClick={() => eng.current?.fit()}>⤢</button>
         </div>
-        {coords ? <div className="ka-map-coords"><span>X <b>{Math.round(coords.x)}</b></span><span>Z <b>{Math.round(coords.z)}</b></span>{coords.y != null ? <span>{rich("admin.map.heightReadout", { h: <b>≈{Math.round(coords.y)}</b> })}</span> : null}</div> : null}
+        <MapCoords sink={coordsSink} />
         {loading ? <div className="ka-map-loading">{loading}</div> : null}
         {menu ? <MenuBox menu={menu} close={closeMenu} /> : null}
       </div>
     </div>
   );
+}
+
+/** The pointer's coordinates in the map's corner: state of its own, so a mouse move redraws this line and not the page. */
+function MapCoords({ sink }: { sink: MutableRefObject<((c: Spot | null) => void) | null> }) {
+  const [coords, setCoords] = useState<Spot | null>(null);
+  useEffect(() => {
+    sink.current = setCoords;
+    return () => { sink.current = null; };
+  }, [sink]);
+  if (!coords) return null;
+  return <div className="ka-map-coords"><span>X <b>{Math.round(coords.x)}</b></span><span>Z <b>{Math.round(coords.z)}</b></span>{coords.y != null ? <span>{rich("admin.map.heightReadout", { h: <b>≈{Math.round(coords.y)}</b> })}</span> : null}</div>;
 }
 
 function MenuBox({ menu, close }: { menu: MenuState; close: () => void }) {
@@ -963,21 +1039,228 @@ function ReadabilityControls({ value, onChange }: { value: MapReadability; onCha
   );
 }
 
-function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLang, readability, onReadability }: {
-  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void; assets: boolean | null; noArt?: ReactNode; lang: string | null; onLang: (code: string) => void;
+const CHEST_THUMB_R = 8;
+
+/** Dual-thumb sliding chest-level range filter (`5..50`, integer steps). Two real `<input type="range">` controls supply
+ *  keyboard navigation, screen-reader semantics, and focus rings; pointer events on the shared track slide either thumb
+ *  smoothly, jump the nearer thumb on track click, and separate overlapped `[v, v]` thumbs in either drag direction. */
+function ChestLevelSlider({
+  chestLv,
+  narrowed,
+  onChange,
+  onReset,
+}: {
+  chestLv: readonly [number, number];
+  narrowed: boolean;
+  onChange: (next: [number, number]) => void;
+  onReset: () => void;
+}) {
+  const t = useT();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const minRef = useRef<HTMLInputElement>(null);
+  const maxRef = useRef<HTMLInputElement>(null);
+  // while a thumb is dragged it follows the pointer from this component's own state; the map (filters, counts, the
+  // markers and the finder's chests) gets the range at most once per frame, as a transition, so the drag never waits
+  // for it
+  const [draft, setDraft] = useState<[number, number] | null>(null);
+  const shown = draft ?? chestLv;
+  const lvRef = useRef(shown);
+  lvRef.current = shown;
+  const sent = useRef<{ frame: number; next: [number, number] | null }>({ frame: 0, next: null });
+  const commit = useCallback((next: [number, number]) => {
+    const q = sent.current;
+    q.next = next;
+    if (q.frame) return;
+    q.frame = requestAnimationFrame(() => {
+      q.frame = 0;
+      const n = q.next;
+      q.next = null;
+      if (n) startTransition(() => onChange(n));
+    });
+  }, [onChange]);
+  const flush = useCallback(() => {
+    const q = sent.current;
+    if (q.frame) cancelAnimationFrame(q.frame);
+    q.frame = 0;
+    const n = q.next;
+    q.next = null;
+    if (n) onChange(n);
+  }, [onChange]);
+  useEffect(() => () => { if (sent.current.frame) cancelAnimationFrame(sent.current.frame); }, []);
+  const dragRef = useRef<{
+    id: number;
+    which: "min" | "max" | "either";
+    startX: number;
+    offsetPx: number;
+  } | null>(null);
+  const [dragging, setDragging] = useState<"min" | "max" | null>(null);
+
+  const span = CHEST_LV_MAX - CHEST_LV_MIN;
+  const a = (shown[0] - CHEST_LV_MIN) / span;
+  const b = (shown[1] - CHEST_LV_MIN) / span;
+  const readout = shown[0] === shown[1] ? String(shown[0]) : `${shown[0]}–${shown[1]}`;
+  const minOnTop = shown[0] > CHEST_LV_MAX - 4;
+
+  const lvAt = (clientX: number, offsetPx: number) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return CHEST_LV_MIN;
+    const usable = Math.max(1, rect.width - CHEST_THUMB_R * 2);
+    return chestLvFromRatio((clientX - offsetPx - rect.left - CHEST_THUMB_R) / usable);
+  };
+
+  const applyThumb = (which: "min" | "max", targetLv: number) => {
+    const cur = lvRef.current;
+    const next = which === "min" ? setChestLvMin(cur, targetLv) : setChestLvMax(cur, targetLv);
+    if (next[0] !== cur[0] || next[1] !== cur[1]) {
+      lvRef.current = next;
+      setDraft(next);
+      commit(next);
+    }
+  };
+
+  const focusThumb = (which: "min" | "max") => {
+    (which === "min" ? minRef : maxRef).current?.focus({ preventScroll: true });
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const [lo, hi] = lvRef.current;
+    const usable = Math.max(1, rect.width - CHEST_THUMB_R * 2);
+    const minX = rect.left + CHEST_THUMB_R + ((lo - CHEST_LV_MIN) / span) * usable;
+    const maxX = rect.left + CHEST_THUMB_R + ((hi - CHEST_LV_MIN) / span) * usable;
+    const dMin = Math.abs(e.clientX - minX);
+    const dMax = Math.abs(e.clientX - maxX);
+
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+
+    if (lo === hi && dMin <= 12) {
+      dragRef.current = { id: e.pointerId, which: "either", startX: e.clientX, offsetPx: e.clientX - minX };
+      return;
+    }
+
+    if (dMin <= 12 || dMax <= 12) {
+      const which: "min" | "max" = dMin < dMax ? "min" : dMax < dMin ? "max" : pickChestLvThumb([lo, hi], lvAt(e.clientX, 0));
+      const offsetPx = e.clientX - (which === "min" ? minX : maxX);
+      dragRef.current = { id: e.pointerId, which, startX: e.clientX, offsetPx };
+      setDragging(which);
+      focusThumb(which);
+      return;
+    }
+
+    const targetLv = lvAt(e.clientX, 0);
+    const which = pickChestLvThumb([lo, hi], targetLv);
+    dragRef.current = { id: e.pointerId, which, startX: e.clientX, offsetPx: 0 };
+    setDragging(which);
+    focusThumb(which);
+    applyThumb(which, targetLv);
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    if (drag.which === "either") {
+      if (Math.abs(e.clientX - drag.startX) < 2) return;
+      const [lo, hi] = lvRef.current;
+      const dir = e.clientX < drag.startX ? "min" : "max";
+      const which: "min" | "max" = dir === "min" && lo <= CHEST_LV_MIN ? "max" : dir === "max" && hi >= CHEST_LV_MAX ? "min" : dir;
+      drag.which = which;
+      setDragging(which);
+      focusThumb(which);
+    }
+    applyThumb(drag.which, lvAt(e.clientX, drag.offsetPx));
+  };
+
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    if (drag.which === "either") {
+      focusThumb(lvRef.current[0] >= CHEST_LV_MAX ? "min" : "max");
+    }
+    dragRef.current = null;
+    setDragging(null);
+    // the last position reaches the map now, and the thumbs go back to showing what the map has
+    flush();
+    setDraft(null);
+  };
+
+  const minPos = `calc(${CHEST_THUMB_R}px + ${a} * (100% - ${CHEST_THUMB_R * 2}px))`;
+  const maxPos = `calc(${CHEST_THUMB_R}px + ${b} * (100% - ${CHEST_THUMB_R * 2}px))`;
+  const maxRight = `calc(${CHEST_THUMB_R}px + ${1 - b} * (100% - ${CHEST_THUMB_R * 2}px))`;
+
+  return (
+    <div className={"ka-map-lv" + (narrowed ? " active" : "")} role="group" aria-label={t("admin.map.chestLevel")}>
+      <div className="ka-map-lv-head">
+        <span>{t("admin.map.chestLevel")}</span>
+        <b className="ka-map-lv-val" data-chest-lv-readout="">{readout}</b>
+        {narrowed ? (
+          <Button size="s" variant="ghost" onClick={onReset} title={t("admin.map.resetChestLevelTip")}>
+            {t("common.reset")}
+          </Button>
+        ) : null}
+      </div>
+      <div
+        ref={trackRef}
+        className="ka-map-lv-slider"
+        data-drag={dragging ?? undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+      >
+        <div className="ka-map-lv-rail" aria-hidden="true">
+          <div className="ka-map-lv-fill" style={{ left: minPos, right: maxRight }} />
+        </div>
+        <input
+          ref={minRef}
+          type="range"
+          className="ka-map-lv-input min"
+          aria-label={t("admin.map.chestLevelMin")}
+          min={CHEST_LV_MIN}
+          max={CHEST_LV_MAX}
+          step={CHEST_LV_STEP}
+          value={shown[0]}
+          onChange={(e) => onChange(setChestLvMin(lvRef.current, +e.target.value))}
+        />
+        <input
+          ref={maxRef}
+          type="range"
+          className="ka-map-lv-input max"
+          aria-label={t("admin.map.chestLevelMax")}
+          min={CHEST_LV_MIN}
+          max={CHEST_LV_MAX}
+          step={CHEST_LV_STEP}
+          value={shown[1]}
+          onChange={(e) => onChange(setChestLvMax(lvRef.current, +e.target.value))}
+        />
+        <i className={"ka-map-lv-thumb min" + (minOnTop ? " top" : "")} aria-hidden="true" style={{ left: minPos }} />
+        <i className="ka-map-lv-thumb max" aria-hidden="true" style={{ left: maxPos }} />
+      </div>
+    </div>
+  );
+}
+
+function LayersPanel({ D, ui, setUi, counts, chestLv, chestNarrowed, onResetChestLv, assets, artRoot, hosted, noArt, canExtract, lang, onLang, readability, onReadability }: {
+  D: MarkerData | null; ui: MapUi; setUi: (p: Partial<MapUi>) => void;
+  counts: MarkerFilterCounts; chestLv: readonly [number, number]; chestNarrowed: boolean; onResetChestLv: () => void;
+  assets: boolean | null; noArt?: ReactNode; canExtract?: boolean; lang: string | null; onLang: (code: string) => void;
   /** where the map art is read (its icons); `hosted`: it is the host's hosted copy (AdminHost.mapArtRoot) */
   artRoot: string; hosted: boolean;
   readability: MapReadability; onReadability: (value: MapReadability) => void;
 }) {
   const t = useT();
-  // without map art: the host's line (AdminHost.useMapNoArt), else the launcher's
-  if (assets === false) return <><p className="ka-map-muted">{noArt ?? t("admin.map.noMapData")}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
+  // without map art: the host's line (AdminHost.useMapNoArt), else the launcher's (matching the banner's client check)
+  if (assets === false) {
+    const line = noArt ?? (canExtract === false ? t("admin.map.noMapDataNeedsClient") : t("admin.map.noMapData"));
+    return <><p className="ka-map-muted">{line}</p><ReadabilityControls value={readability} onChange={onReadability} /></>;
+  }
   if (!D || !ui.vis) return <p className="ka-map-muted">{t("admin.map.loadingMarkers")}</p>;
   const vis = ui.vis;
-  const groups: { name: string; cats: MarkerData["cats"] }[] = [];
-  for (const c of D.cats) { let g = groups.find((x) => x.name === c.group); if (!g) groups.push((g = { name: c.group, cats: [] })); g.cats.push(c); }
-  const LV = [5, 10, 13, 15, 20, 27, 30, 35, 40, 45, 50];
-  const shown = D.points.filter((p) => vis[D.cats[p[0]].id]).length;
+  const groups: { name: string; cats: { cat: MarkerData["cats"][number]; idx: number }[] }[] = [];
+  D.cats.forEach((c, idx) => { let g = groups.find((x) => x.name === c.group); if (!g) groups.push((g = { name: c.group, cats: [] })); g.cats.push({ cat: c, idx }); });
   const look = (p: Partial<Look>) => setUi({ look: { ...ui.look, ...p } });
   return (
     <>
@@ -986,23 +1269,32 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
         <Button size="s" variant="secondary" onClick={() => setUi({ vis: Object.fromEntries(D.cats.map((c) => [c.id, false])) })}>{t("admin.map.hideAll")}</Button>
         <label><input type="checkbox" checked={ui.names} onChange={(e) => setUi({ names: e.target.checked })} /> {t("admin.map.placeNames")}</label>
         <label><input type="checkbox" checked={ui.hideFound} onChange={(e) => setUi({ hideFound: e.target.checked })} /> {t("admin.map.hideFound")}</label>
-        <label>{t("admin.map.chestLevel")} <select value={ui.chestLv[0]} onChange={(e) => { const v = +e.target.value; setUi({ chestLv: [v, Math.max(v, ui.chestLv[1])] }); }}>{LV.map((v) => <option key={v}>{v}</option>)}</select>
-          {t("admin.map.chestLevelTo")} <select value={ui.chestLv[1]} onChange={(e) => { const v = +e.target.value; setUi({ chestLv: [Math.min(ui.chestLv[0], v), v] }); }}>{LV.map((v) => <option key={v}>{v}</option>)}</select></label>
+        <ChestLevelSlider chestLv={chestLv} narrowed={chestNarrowed} onChange={(next) => setUi({ chestLv: next })} onReset={onResetChestLv} />
       </div>
       {groups.map((g) => {
         const isOpen = ui.open[g.name] ?? true;
-        const on = g.cats.filter((c) => vis[c.id]).length;
+        const on = g.cats.filter(({ cat }) => vis[cat.id]).length;
         return (
           <section key={g.name} className="ka-map-group">
-            <h3><span onClick={() => { const v = g.cats.some((c) => !vis[c.id]); setUi({ vis: { ...vis, ...Object.fromEntries(g.cats.map((c) => [c.id, v])) } }); }} title={t("admin.map.toggleGroup")}>{g.name}</span>
+            <h3><span onClick={() => { const v = g.cats.some(({ cat }) => !vis[cat.id]); setUi({ vis: { ...vis, ...Object.fromEntries(g.cats.map(({ cat }) => [cat.id, v])) } }); }} title={t("admin.map.toggleGroup")}>{g.name}</span>
               <small onClick={() => setUi({ open: { ...ui.open, [g.name]: !isOpen } })}>{on}/{g.cats.length} {isOpen ? "▾" : "▸"}</small></h3>
             {isOpen ? (
               <div className="ka-map-cats">
-                {g.cats.map((c) => (
-                  <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={c.label} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
-                    <MapIcon urls={artIcon(artRoot, c.icon)} /><span>{c.label}</span><small>{fmtN(c.count)}</small>
-                  </button>
-                ))}
+                {g.cats.map(({ cat: c, idx }) => {
+                  const cc = counts.byCat[idx];
+                  const filtered = !!cc?.filtered;
+                  const countText = cc && filtered
+                    ? t("admin.map.catCountFiltered", { shown: fmtN(cc.shown), total: fmtN(cc.total) })
+                    : fmtN(cc ? cc.total : c.count);
+                  const tipText = cc && filtered
+                    ? t("admin.map.catCountFilteredTip", { label: c.label, shown: fmtN(cc.shown), total: fmtN(cc.total) })
+                    : c.label;
+                  return (
+                    <button key={c.id} type="button" className={"ka-map-cat" + (vis[c.id] ? "" : " off")} title={tipText} onClick={() => setUi({ vis: { ...vis, [c.id]: !vis[c.id] } })}>
+                      <MapIcon urls={artIcon(artRoot, c.icon)} /><span>{c.label}</span><small className={filtered ? "filtered" : undefined}>{countText}</small>
+                    </button>
+                  );
+                })}
               </div>
             ) : null}
           </section>
@@ -1021,7 +1313,8 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
           <label title={t("admin.map.namesInTip")}>{t("admin.map.namesIn")} <select value={lang ?? D.lang ?? ""} onChange={(e) => onLang(e.target.value)}>{D.langs.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}</select></label>
         ) : null}
       </section>
-      <p className="ka-map-muted">{t("admin.map.markersOn", { shown: fmtN(shown), total: fmtN(D.points.length), found: fmtN(ui.found.length) })}</p>
+      <p className="ka-map-muted">{t("admin.map.markersOn", { shown: fmtN(counts.shown), total: fmtN(counts.total), found: fmtN(ui.found.length) })}</p>
+      {counts.hiddenTotal > 0 ? <p className="ka-map-muted ka-map-hidden-note" data-markers-hidden={counts.hiddenTotal}>{t("admin.map.markersHiddenNote", { count: counts.hiddenTotal })}</p> : null}
       <p className="ka-map-muted" data-marker-source={D.source ?? "copy"} data-art-source={hosted ? "api" : "local"}>{hosted && D.source === "game"
         ? t("admin.map.sourceApiBuild", { build: D.build ?? "?" })
         : D.source === "game" ? (D.build ? t("admin.map.sourceGameBuild", { build: D.build }) : t("admin.map.sourceGame")) : t("admin.map.sourceCopy")}</p>
@@ -1029,8 +1322,10 @@ function LayersPanel({ D, ui, setUi, assets, artRoot, hosted, noArt, lang, onLan
   );
 }
 
-function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
-  F: FindData | null; src: FindSource | null; missing?: FindProblem | null; onRetry: () => void; ui: MapUi; findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
+function FindPanel({ F, src, missing, onRetry, ui, chestLv, chestNarrowed, onResetChestLv, findQ, setFindQ, toggle, addAll, dropsBy, clear, setUi }: {
+  F: FindData | null; src: FindSource | null; missing?: FindProblem | null; onRetry: () => void; ui: MapUi;
+  chestLv: readonly [number, number]; chestNarrowed: boolean; onResetChestLv: () => void;
+  findQ: string; setFindQ: (s: string) => void; toggle: (k: FinderKind, s: string) => void; addAll: (l: [FinderKind, string][]) => void;
   dropsBy: Record<string, string[]>; clear: () => void; setUi: (p: Partial<MapUi>) => void;
 }) {
   const t = useT();
@@ -1075,6 +1370,12 @@ function FindPanel({ F, src, missing, onRetry, ui, findQ, setFindQ, toggle, addA
             <small>{kindCount(e.kind, e.c)}</small><button className="ka-map-x" title={t("common.remove")} onClick={() => toggle(e.kind, e.slug)}>✕</button>
           </div>
         )) : <p className="ka-map-muted">{t("admin.map.filterEmpty")}</p>}
+        {chestNarrowed && mine.some((e) => e.kind === "chests") ? (
+          <p className="ka-map-muted ka-map-lv-note">
+            <span>{t("admin.map.finderChestLevelNote", { range: chestLv[0] === chestLv[1] ? String(chestLv[0]) : `${chestLv[0]}–${chestLv[1]}` })}</span>
+            <Button size="s" variant="ghost" onClick={onResetChestLv} title={t("admin.map.resetChestLevelTip")}>{t("common.reset")}</Button>
+          </p>
+        ) : null}
       </section>
       <TextInput type="search" aria-label={t("admin.map.filterLabel")} placeholder={t("admin.map.filterPlaceholder")} value={findQ} onChange={(e) => setFindQ(e.target.value)} />
       {groups.map((g) => {

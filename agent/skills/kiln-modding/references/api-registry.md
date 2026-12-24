@@ -54,6 +54,7 @@ the game's entries, `<your mod id>:<name>` for yours (`game` and `kiln` are rese
 | `lootRules` (dev.32) | one, `game:loot` | `rarityWeights.common` to `.legendary`: the world-wide rarity weights | no |
 | `randomLoot` (dev.32) | every random loot table (`game:labels_<8 hex>`, `game:world_<8 hex>_<8 hex>`) | `level`, `levelOffset`, `levelOffsetRange`, `rarity.<rarity>.mode` and `.weight` | no |
 | `difficultyPresets`, `difficultyUi`, `fog`, `mapZoom`, `intro`, `mapMarkerLooks` (dev.32.2) | the four world-setting presets; the settings menu's slider steps; the fog's look; the map's zoom levels; the start-up timing; how the map treats each marker kind. The last five are client-authored: each player's own game (restart) | fields, lists | no |
+| `lore` (dev.33.30; stable in 1.0.0) | every journal lore page and world lore reading (`game:lore_<8 hex>`, `game:lore_<name>`) | `name` and `description` texts (`gameTexts: true`, GameStart and live `Registries.Change`) | no |
 | `assets` (dev.32) | the Gate's asset registry: references to the game's and mods' models, textures, sounds, ... with their layers | `override` through Kiln.Gate | no |
 | `<mod>:<name>`, `kiln:<name>` | a registry a mod declares (`registries/<name>.json`, `Registries.Declare`), and Kiln's own data (`kiln:rarityRolls`, `kiln:lootTables`, ...) | as its declaration says | no |
 
@@ -161,6 +162,12 @@ Entry points (`[RegistryEntryPoints]` is constant metadata Kiln reads without ru
   see added entries. `Texts.Of(tag, language)` reads what a client shows for a loca tag, on either side (Kiln's own texts first,
   then the tag a Kiln tag stands in for, then the game's). Docs:
   `docs/kiln/modding/registries/README.md#names-and-descriptions-of-added-entries`.
+- **Lore notes** (0.2.0-dev.33.30; stable in 1.0.0): `stage.Lore.SetTexts(RegistryId.Game("lore_1a2b3c4d"), new
+  RegistryTexts { Name = "..", Description = ".." })` rewrites one note's title and text, at GameStart or inside
+  `Registries.Change` (live, undone by `Revert`); data packs: an alter or final edit with `"registry":"lore"`, an exact
+  `select`, `"gameTexts": true` and `name` / `description`. `LoreNotes.All / Find / Get` (Kiln.Registry) list every note's id,
+  collection, the text shown now, the game's own and which mod changed it. No length limit of Kiln's own. Docs:
+  `docs/kiln/modding/registries/lore.md`.
 - **Explicit, live changes** on the tick thread of a loaded world: `var change = Registries.Change(stage => ...); if (!change.Result.Ok) ...;
   change.Revert()`. `Ok` only when applied with nothing refused or skipped. A change is not disposable: leaving a scope never
   undoes it. `Registries.Read(stage => ...)` reads live values in an expiring read-only frame. `Registries.Ready` (subscribe in

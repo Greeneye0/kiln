@@ -35,7 +35,7 @@
             "keen::DecoObjectRuleSet@size"
           ],
           "literals": [
-            "native/services/surfaces/cook/surface.cpp:586 expected reflection layout hashes of the 13 table types (the service turns off on a mismatch)",
+            "native/services/surfaces/cook/surface.cpp:591 expected reflection layout hashes of the 13 table types (the service turns off on a mismatch)",
             "native/services/surfaces/cook/tables.cpp:90 RenderDataBlock fields: name +0, signature +8, data +0x0c, patches +0x14, textures +0x1c, feedbacks +0x24",
             "native/services/surfaces/cook/tables.cpp:93 texture parameter: content +8, tail +0x28, ranges +0x48, name +0x50, category +0x58",
             "native/services/surfaces/cook/tables.cpp:74 streamed texture category +0x10, bundle +0x14, sort +0x18",
@@ -53,7 +53,7 @@
       ],
       "evidence": [
         "native/services/surfaces/surfaces.cpp:380-402",
-        "native/services/surfaces/cook/surface.cpp:583-604",
+        "native/services/surfaces/cook/surface.cpp:588-609",
         "native/services/surfaces/cook/tables.cpp:90-93",
         "native/services/surfaces/cook/tables.cpp:389-391",
         "native/services/surfaces/surfaces.cpp:188-320"

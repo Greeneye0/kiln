@@ -19,11 +19,18 @@ internal sealed class KitBackend : IKilnBackend, ICapabilityOverrides
 
     public static KitBackend Instance { get; } = new();
 
+    /// <summary>The kit's one module initializer: every table first, the backend last. Until it ends, another thread's call
+    /// into the kit waits for it. Were the backend in place before that, a test on another thread could be inside
+    /// <c>Capabilities</c>' bind, holding its lock and waiting here, while a table published here reports its rows and
+    /// waits for that lock (seen once on Windows: Kiln.Queries.Tests stood still until the check's limit).</summary>
 #pragma warning disable CA2255  // a test kit: the backend must be in place before any Kiln service asks for a table
     [ModuleInitializer]
 #pragma warning restore CA2255
     internal static void ModuleInit()
     {
+        FakeTables.Register();
+        TypesFake.Publish();
+        WorldTable.Publish();
         // Only over Kiln.Api's placeholder: a test fixture that put a fake backend of its own in place keeps it (the
         // kit's module initializer can run in the middle of such a test, at the first touch of a kit type).
         if (Backend.Current.GetType().DeclaringType == typeof(Backend)) Install();

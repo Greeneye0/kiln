@@ -288,7 +288,7 @@ export default function Mods() {
     const compBadge = comp ? (r.companionOptedOut ? t("companions.pairedBadgeOff") : t("companions.pairedBadge")) : "";
     const compIssue = comp ? companionIssueNote(r, comp)?.text ?? "" : "";
     const cookIds = r.found ? [] : [r, comp].flatMap((x) => (x?.kind === "kiln" && x.on ? [x.id] : []));
-    const cookingNow = !!cookingAhead && cookIds.includes(cookingAhead);
+    const cookingNow = cookIds.some((id) => cookingAhead.has(id));
     return [
       !newLook ? (r.found ? t("deck.mods.gameFolder") : r.kind ? KIND_WORD[r.kind] : "") : "",
       r.version,

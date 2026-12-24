@@ -17,7 +17,8 @@ MESH_CATEGORY = 2543730610
 TEXTURE_CATEGORY = 4010512636
 NO_PARENT = 0xffffffff
 MAX_RESOURCE_DATA = 65536
-MAX_PARTICLES = 4096
+MAX_ENTRIES = 64  # one more ends the game when the effect starts
+MAX_PARTICLES = 798914  # what the game's 64 MiB for the particles of all effects can hold (docs/re/vfx.md, Allocation)
 GUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # (array, words each patch writes): meshes, models, decals and sounds take one u32, images a u32 pair, curves five words
@@ -46,6 +47,8 @@ def check_vfx(v, strict=False):
         bad.append(f"gpuResourceData is {n} bytes, not a multiple of 4")
     if n >= MAX_RESOURCE_DATA:
         bad.append(f"gpuResourceData is {n} bytes: Range16 can't reach it")
+    if len(entries) > MAX_ENTRIES:
+        bad.append(f"{len(entries)} entries: the game ends at more than {MAX_ENTRIES}")
     if len(v["stateInfos"]) != len(entries):
         bad.append("stateInfos and particles differ in length")
     if sum(1 for p in entries if p["child"]) != v["emitterCount"]:
@@ -70,6 +73,8 @@ def check_vfx(v, strict=False):
                 bad.append(f"{where}: only roots have children")
         if p["maxCount"] < 1:
             bad.append(f"{where}: maxCount 0")
+        if p["maxCount"] > MAX_PARTICLES:
+            bad.append(f"{where}: maxCount {p['maxCount']} is over {MAX_PARTICLES}")
         ss = p["stateSizeInBytes"]
         if ss % 4 or ss < 20:
             bad.append(f"{where}: stateSizeInBytes {ss}")
@@ -122,8 +127,6 @@ def _check_kiln(v):
     ranges = []
     for i, p in enumerate(entries):
         where = f"particles[{i}]"
-        if p["maxCount"] > MAX_PARTICLES:
-            bad.append(f"{where}: maxCount {p['maxCount']} is over {MAX_PARTICLES}")
         if p["depth"] == 0 and p["maxCount"] != 1:
             bad.append(f"{where}: a root gets one state, whatever maxCount says")
         if p["code"]["hash"]["size"] or p["code"]["category"]["value"]:

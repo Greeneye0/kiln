@@ -1,12 +1,5 @@
 # Registry (Kiln.Registry): part 2 of 3
 
-## Registry.DropEntry `1.0.0` — The table's stacks in walk order (root group first, then its groups), then the stacks mods append, in the order they were appended.
-- `Chance { get; set; } -> double` — The chance the entry drops.
-- `Count { get; } -> Registry.DropEntryCount` — How many of the item the entry gives: a number from min to max.
-- `Index { get; } -> int` — The element's index in its list.
-- `Item { get; set; } -> Registry.RegistryId` — The item.
-- `Weight { get; set; } -> double` — The weight of the entry in a group that picks one.
-
 ## Registry.DropEntryCount `1.0.0` — How many of the item the entry gives: a number from min to max.
 - `Max { get; set; } -> int` — The most the entry gives.
 - `Min { get; set; } -> int` — The fewest the entry gives.
@@ -304,6 +297,35 @@ enum: ShroudRoot, ElixirWell
 - `Rare { get; set; } -> double` — The weight of rare drops.
 - `Uncommon { get; set; } -> double` — The weight of uncommon drops.
 
+## Registry.LoreEntry `1.0.0` — An entry of the lore registry.
+- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the title the note shows now (a mod's...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `LoreEntry.DisplayName` comes from.
+- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `Registry { get; } -> string` — The registry's name.
+
+## Registry.LoreNote `1.0.0` — One lore note of the game: what it shows now, what the game's own says, and which mod changed it.
+- `Collection { get; } -> string` — The title of the journal collection the page is in; empty for a note only an object in the world holds.
+- `DisplayName { get; } -> string` — The title without markup, for a list or a log line: what the note shows now, else a name made from its id.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `LoreNote.DisplayName` comes from.
+- `Id { get; } -> Registry.RegistryId` — The note's id, what `stage.Lore.SetTexts` takes: `game:lore_<8 hex digits>` for a journal page...
+- `InJournal { get; } -> bool` — Whether the journal has a page of this note (false: only an object in the world holds it).
+- `IsChanged { get; } -> bool` — Whether a mod's title or text shows.
+- `Language { get; } -> string` — The language the texts are in (`"en-us"`, `"de-de"`).
+- `OriginalText { get; } -> string` — The game's own text; empty as `LoreNote.OriginalTitle` is.
+- `OriginalTitle { get; } -> string` — The game's own title, whatever mods did.
+- `Text { get; } -> string` — The text the note shows now, with the game's markup; empty as `LoreNote.Title` is.
+- `TextChangedBy { get; } -> string?` — The mod whose text shows, or null for the game's own.
+- `Title { get; } -> string` — The title the note shows now, with the game's markup.
+- `TitleChangedBy { get; } -> string?` — The mod whose title shows, or null for the game's own.
+
+## Registry.LoreNotes `1.0.0` — The game's lore notes: every page of its journal, and the note of every readable object in the world that the journal holds no page for.
+- `static All(string? language = null) -> IReadOnlyList<Registry.LoreNote>` — Every lore note, the journal's pages first, in the journal's order; empty where they cannot be read...
+- `static Find(string text, string? language = null) -> IReadOnlyList<Registry.LoreNote>` — The notes whose id, title, text or collection holds `text`, shown or original, case aside.
+- `static Get(Registry.RegistryId id, string? language = null) -> Registry.LoreNote` — One note by its id.
+- `static LoadAsync(string? language = null, CancellationToken cancellationToken = default(CancellationToken)) -> Task` — Completes once the game's texts of a language are read, so that titles and texts are there; at once where there are...
+- `static TryGet(Registry.RegistryId id, out Registry.LoreNote note, string? language = null) -> bool` — One note by its id; false when the game has none of that id or the notes cannot be read.
+- `static UnavailableReason { get; } -> string?` — Why the notes cannot be read here, or null.
+
 ## Registry.MapMarkerLookEntry `1.0.0` — An entry of the mapMarkerLooks registry.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the marker kind's name in the...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapMarkerLookEntry.DisplayName` comes from.
@@ -549,7 +571,3 @@ enum: None, Stamina, Mana, Fuel, FuelCharges, SpecialAbility
 - `Index { get; } -> int` — The element's index in its list.
 - `Skill { get; set; } -> Registry.RegistryId?` — The skill node (skills registry) the character must have unlocked for this release to spawn; null: no such condition.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityReleaseCount `1.0.0` — How many things this release spawns when it spawns (its skills and chance passed): a whole number from min to max, picked anew each time; a max at or below min always...
-- `Max { get; set; } -> int` — The most things this release spawns, 0 to 255; at or below min the count is always min.
-- `Min { get; set; } -> int` — The fewest things this release spawns, 0 to 255.

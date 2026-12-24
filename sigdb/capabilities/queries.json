@@ -339,7 +339,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs:64",
-        "managed/services/Kiln.Queries/Paths.cs:62-73",
+        "managed/services/Kiln.Queries/Paths.cs:63-74",
         "native/services/queries/path.cpp:60-63"
       ],
       "confidence": "checked"

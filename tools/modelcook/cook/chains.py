@@ -169,10 +169,11 @@ def codes(word):
 class Plan:
     """A model's chains against its skeleton: per chain (the request, its joints root to tip, its anchor), and the simulated joints."""
 
-    def __init__(self, chains):
+    def __init__(self, chains, warnings=()):
         self.chains = chains  # [(physics.Chain, [joint], anchor)]
         self.simulated = [j for _, js, _ in chains for j in js]
         self.anchors = sorted({a for _, _, a in chains})
+        self.warnings = list(warnings)
 
 
 def plan(physics, target, where):
@@ -222,17 +223,19 @@ def plan(physics, target, where):
             raise ChainError(f"{c.where}: its anchor {target.names[anchor]!r} swings in {owner[anchor]}: a chain hangs from a joint that stays animated")
         if anchor >= 256:
             raise ChainError(f"{c.where}: its anchor {target.names[anchor]!r} is joint {anchor}: the game keeps an anchor in 8 bits, below 256")
+    warns = []
     for c, path, anchor in out:
         for k, jj in enumerate(path):
             below = [x for x in children.get(jj, []) if k + 1 >= len(path) or x != path[k + 1]]
             if below:
-                raise ChainError(f"{c.where}: joint {target.names[jj]!r} of the chain has {target.names[below[0]]!r} below it outside the chain: a chain does not "
-                                 "branch, and nothing hangs from its joints (it would follow the animation, not the swing)")
+                warns.append(f"{c.where}: joint {target.names[jj]!r} of the chain has {target.names[below[0]]!r} below it outside the chain: "
+                             "cooked as asked, but the game does not simulate children outside the chain (they follow the animated pose, not the swing)")
         for jj in [anchor] + path:
+            # inv_rigid is right for bones without scale or shear only; a chain with others is not written yet
             bad = rigid_problem(target.bind[jj])
             if bad:
                 raise ChainError(f"{c.where}: joint {target.names[jj]!r}'s bind pose is not rigid: {bad}. Apply scale to the armature (unit-scale bones in this version)")
-    return Plan(out)
+    return Plan(out, warns)
 
 
 def palette(lods, plan):
@@ -262,12 +265,12 @@ def chain_guid(mod, model, root, tip):
 
 
 def chain_data(plan, target, model_index, mod, model):
-    """keen::RenderModelChainData of a model's chains. -> (dict, report)."""
+    """keen::RenderModelChainData of a model's chains. -> (dict, report, warnings)."""
     if not mod:
         raise ChainError("a chain's GUID follows from the mod's id, which this cook was not given")
     out = {"chains": [], "chains2": [], "configs": [], "chainColliders": [dict(EMPTY_COLLIDER) for _ in plan.chains], "anchorHierarchyJoints": [], "anchorDefaultPose": [],
            "anchorRestPosition": [], "joints": [], "modelMatrices": [], "skinToJointMatrix": [], "restPosition": [], "constraintJoints": [], "constraints": []}
-    report = []
+    report, warns = [], []
     for c, path, anchor in plan.chains:
         a = f32m(target.bind[anchor])
         binds = [f32m(target.bind[j]) for j in path]
@@ -277,14 +280,19 @@ def chain_data(plan, target, model_index, mod, model):
             if not math.isfinite(ln) or ln <= 1e-6:
                 raise ChainError(f"{c.where}: joints {target.names[path[i]]!r} and {target.names[path[i + 1]]!r} are at one place: every link has a length")
         reach = sum(links)
-        if reach > MAX_REACH:
-            raise ChainError(f"{c.where}: the chain is {reach:.3f} m long: at most {MAX_REACH} m (its safety radius is kept in millimetres, 16 bits)")
         rest = canonical(a, local)
         extent_m = max(abs(x) for r in rest for x in r)
         extent = math.ceil(1000 * extent_m)
+        # ChainConfig2.extentRestPosition is a u16 in millimetres
         if not 1 <= extent <= 65535:
-            raise ChainError(f"{c.where}: the chain's rest shape spans {extent_m:.4f} m: its extent has to be 1 to 65535 mm")
-        max_dist = math.ceil(2000 * reach)
+            raise ChainError(f"{c.where}: the chain's rest shape spans {extent_m:.4f} m: its extent has to be 1 to 65535 mm (u16)")
+        raw_max_dist = math.ceil(2000 * reach)
+        if raw_max_dist > 65535:
+            max_dist = 65535
+            warns.append(f"{c.where}: the chain is {reach:.3f} m long (known to work up to {MAX_REACH} m): extentMaxAllowedDist is a u16 in millimetres, "
+                         "so it stops at 65.535 m and the game's post-solve radial clamp holds particles within 65.535 m of the anchor")
+        else:
+            max_dist = raw_max_dist
         radius = round_away(1000 * c.particle_radius)
         begin = len(out["joints"])
         cfg = dict(CONFIG, stiffness=float(c.stiffness), bendStiffness=float(c.bend_stiffness), inverseMass=1.0 / c.particle_mass_kg, damping=float(c.damping),
@@ -303,7 +311,7 @@ def chain_data(plan, target, model_index, mod, model):
                        "maxDistMm": max_dist, "guid": guid, "slots": [model_index[j] for j in path]})
         if c.colliders:
             report[-1]["colliders"] = len(c.colliders)
-    return out, report
+    return out, report, warns
 
 
 # ---- reading a cooked chain back (validate.py, tests) -------------------------------------------------------------

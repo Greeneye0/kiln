@@ -351,14 +351,14 @@ extra room, and a `SuppressSent` (or a player's map delete) frees one. `Unsend(p
 `ClearSent(player)` bring broadcast markers back, so they are refused when that player would pass a limit. Raising
 these needs a new version of the link, not a setting. A call over one is refused with `Full`; nothing is evicted.
 
-Other limits (Kiln's own, unchanged): 64 changes per mod (256 in all) between two client steps (the 65th is `Full`:
-spread big loads over steps), 4 MiB of marker text per process and 256 KiB of new text per mod (kept until the game
-exits; the same text again costs nothing), 64 mod ids per process. Following: 128 anchor leases per mod, 256 per world,
-512 in all, 1024 watched entities; 128 local markers of a client may follow an entity; 64 waiting `CaptureAnchorAsync`
-calls per mod (256 in all). Received markers may add at most 1 MiB of new text per link to a server (256 KiB per server
-mod); a label whose text keeps changing (a countdown) uses this up, after which that one marker keeps its last text until
-the player's next link (a rejoin, another server), while other markers and mods keep updating. A server keeps at most 64
-followed markers per player and talks to at most 32 marker peers.
+Other limits: distinct mod namespaces, pending marker changes between steps, and local followed markers no longer have
+Kiln-side caps (formerly 64 mod ids, 64 changes per mod / 256 in all, and 128 local followed markers). Still bounded:
+4 MiB of marker text per process and 256 KiB of new text per mod (kept until the game exits; the same text again costs
+nothing). Anchor watch tables: 128 anchor leases per mod, 256 per world, 512 in all, 1024 watched entities; 64 waiting
+`CaptureAnchorAsync` calls per mod (256 in all). Received markers may add at most 1 MiB of new text per link to a server
+(256 KiB per server mod); a label whose text keeps changing (a countdown) uses this up, after which that one marker
+keeps its last text until the player's next link (a rejoin, another server), while other markers and mods keep updating.
+A server keeps at most 64 followed markers per player and talks to at most 32 marker peers.
 
 ## Threads and errors
 `Set`, `Remove`, `Clear`, `Icons` and the events' add/remove work on any thread; events arrive at their world's step

@@ -1487,7 +1487,7 @@ fn extract_editor_task(app: &AppHandle) -> Result<super::TaskId, Error> {
     if need_art {
         refuse_steam_updating(game.as_ref().unwrap())?;
     }
-    Ok(spawn_task(app, "app_assets_import", "Prepare game art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Preparing game art".into(), move |p| {
         let r = (|| {
             if need_art {
                 let g = game.as_ref().unwrap();
@@ -1523,7 +1523,7 @@ fn extract_character_task(app: &AppHandle, game: kiln_manage::game::GameInstall)
         return Err(Error::new(ErrorCode::GameRunning, "The game is starting. Character art is made after the game."));
     }
     let dest = crate::state::dirs()?.root.join("character-assets");
-    Ok(spawn_task(app, "app_assets_import", "Prepare character art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Preparing character art".into(), move |p| {
         let pending = || super::launch::refuse_pending(&game.id, super::launch::now_ms()).is_err();
         // a scan error here is no news (the check above read the process list), not a start
         let running = || matches!(kiln_manage::proc::find_game(&game), Ok(Some(_)));
@@ -1617,7 +1617,7 @@ pub(crate) fn refuse_steam_updating(game: &kiln_manage::game::GameInstall) -> Re
 fn extract_map_task(app: &AppHandle, game: kiln_manage::game::GameInstall, extras: Option<std::path::PathBuf>) -> Result<super::TaskId, Error> {
     refuse_steam_updating(&game)?;
     let dest = crate::state::dirs()?.root.join("admin-assets");
-    Ok(spawn_task(app, "app_assets_import", "Extract map art".into(), move |p| {
+    Ok(spawn_task(app, "app_assets_import", "Extracting map art".into(), move |p| {
         if let Some(ew) = &extras {
             p.report(Some(0.0), "Copying marker data");
             let map = ew.join("web/ext/map");
@@ -1661,7 +1661,7 @@ fn copy_assets_task(app: &AppHandle, kind: &str, from: std::path::PathBuf) -> Re
         return Err(Error::not_found(format!("{} is not a folder", from.display())));
     }
     let kind = kind.to_string();
-    let title = if kind == "editor" { "Import editor art" } else { "Import map assets" };
+    let title = if kind == "editor" { "Importing editor art" } else { "Importing map assets" };
     Ok(spawn_task(app, "app_assets_import", title.into(), move |p| {
         let d = crate::state::dirs()?;
         let (dest, parts): (std::path::PathBuf, Vec<(std::path::PathBuf, std::path::PathBuf)>) = if kind == "editor" {

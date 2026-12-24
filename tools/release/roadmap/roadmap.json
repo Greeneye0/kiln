@@ -9177,8 +9177,138 @@
     {
       "version": "0.2.0-dev.33.30",
       "status": "next",
-      "title": "Bug fixes and faster start-up",
-      "summary": "Bug fixes from your reports, and mods and the game get ready faster.",
+      "title": "Items of a switched-off mod stay, and the game starts faster",
+      "summary": "A bug-fix patch: items of a mod you switched off stay in your chests, the game starts faster with mods, and Kiln warns mod authors where it used to refuse.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Items of a switched-off mod stay in your chests",
+          "text": "In worlds you host yourself they show as \"[Missing: ...]\" and come back when the mod is on again. Before, only bags, gear and dedicated servers were covered.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "The game's data is kept between starts",
+          "text": "Kiln does not read all of the game's data again at every start.",
+          "area": "core",
+          "kind": "improved"
+        },
+        {
+          "title": "ShroudForge mods are prepared at install",
+          "text": "The launcher prepares them in the background, not at the game's start.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Several mods get ready at the same time",
+          "text": "Small ones first. It stays quiet in the background and uses the whole PC when you press Play. Mods with animations get ready much faster.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Lua mods stay on",
+          "text": "A Lua mod is no longer switched off because the game had to wait for a slow disk, and an old separate copy of \"Lua Scripts\" no longer stops Lua mods.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Player storage stays on when a server shuts down",
+          "text": "A shutdown right after a player logged out no longer switches it off for everyone else.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln's windows with ReShade on Linux",
+          "text": "Kiln recognises ReShade that was set up with LeShade.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Status effects on servers with very many mods",
+          "text": "Kiln reserves the memory for them at the start, for an older Wine too.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Taming costs and pets",
+          "text": "The cost of a taming that ended while you were away comes back to you, and a pet waits for the ground around you to load.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Other models on living creatures",
+          "text": "Mods can change how a living creature looks in players' games. Kiln never switched this on there before.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Moving cameras set by a server",
+          "text": "Cameras that follow speed, look ahead or tilt reach the player. Kiln refused them since 33.28.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Lore notes",
+          "text": "Mods can change the title and text of the game's lore notes. Experimental.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Rented servers on Pterodactyl panels",
+          "text": "A missing folder no longer stops the server page, an upload that breaks off no longer leaves a damaged file, and damaged files from before are found and sent again.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "ShroudForge settings from a newer version",
+          "text": "Settings that Kiln's ShroudForge doesn't know are skipped and kept. Before, one of them stopped every ShroudForge and EML mod.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Files of mods in the launcher",
+          "text": "Missing files are put back, files you edited are kept and named, and a mod that stops the game's start is named.",
+          "area": "launcher",
+          "kind": "fix"
+        },
+        {
+          "title": "Map page",
+          "text": "A slider for chest levels, filters you reset in one click, and smoother moving and zooming.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "More French",
+          "text": "465 more texts in the launcher, by alizaza51p-spec (#419).",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "kilnctl in the Docker image",
+          "text": "It is the version Kiln updated itself to, not the older one of the image.",
+          "area": "servers",
+          "kind": "fix"
+        },
+        {
+          "title": "Kiln warns instead of refusing",
+          "text": "When a number is only larger than what we have tried, mod authors get a warning, and the docs say what is known to work.",
+          "area": "api",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.33.31",
+      "status": "planned",
+      "title": "Bug fixes",
+      "summary": "The next patch: fixes from players' reports as each is reviewed.",
       "patch": true,
       "features": [
         {
@@ -9186,12 +9316,6 @@
           "text": "Bugs players report are fixed and shipped as each fix is reviewed.",
           "area": "core",
           "kind": "fix"
-        },
-        {
-          "title": "Mods and the game get ready faster",
-          "text": "Work to get mods and the game ready faster.",
-          "area": "launcher",
-          "kind": "improved"
         }
       ]
     },

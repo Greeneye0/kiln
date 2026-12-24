@@ -272,7 +272,7 @@ public sealed class ZoneLineTableTests
         Assert.Equal(0, table.Count);
         // bad numbers, and one line more than the table holds
         Assert.False(table.Ask(3, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(count: 17), 2, 0));
-        Assert.False(table.Ask(3, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(reach: 0.2f), 2, 0));
+        Assert.False(table.Ask(3, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(reach: 0f), 2, 0));
         Assert.False(table.Ask(3, 100, new WorldPosition(double.NaN, 0, 0), Quaternion.Identity, Across(), 2, 0));
         Assert.False(table.Ask(3, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(), 0, 0));
         for (uint i = 0; i < ZoneLineTable.MaxLines; i++) Assert.True(table.Ask(10 + i, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(), 2, 0));
@@ -280,6 +280,49 @@ public sealed class ZoneLineTableTests
         Assert.True(table.Ask(10, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(), 2, 0));   // the same program again
         table.Clear();
         Assert.Equal(0, table.Count);
+    }
+
+    [Fact]
+    public void Reaches_below_half_metre_and_above_32_metres_work_safely()
+    {
+        var table = new ZoneLineTable();
+        var rays = new List<(WorldPosition From, double Down)>();
+        Assert.True(table.Ask(1, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(count: 2, length: 4, reach: 0.2f), 5, 0));
+        // x < 0: ground 0.1 m below; x > 0: ground 0.3 m above (inside Above=0.25 m, so no climbing ray is cast)
+        table.Cast(16, Ground((x, _) => x < 0 ? -0.1 : 0.3, rays), 0);
+        Assert.True(table.Ready(1, 100, 0));
+        Assert.All(rays, r => Assert.True(r.Down > 0, $"non-positive ray length {r.Down}"));
+        Assert.True(table.Offset(1, 100, 0, out var low));
+        Assert.Equal(-0.1f, low.Y, 4);
+        Assert.True(table.Offset(1, 100, 1, out var high));
+        Assert.Equal(0f, high.Y, 4);
+
+        rays.Clear();
+        Assert.True(table.Ask(2, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(count: 2, length: 4, reach: 40f), 5, 0));
+        table.Cast(32, Ground((x, _) => x < 0 ? 36 : 45, rays), 0);
+        Assert.True(table.Ready(2, 100, 0));
+        Assert.All(rays, r => Assert.True(r.Down > 0, $"non-positive ray length {r.Down}"));
+        Assert.True(table.Offset(2, 100, 0, out var up));
+        Assert.Equal(36f, up.Y, 4);
+        Assert.True(table.Offset(2, 100, 1, out var over));
+        Assert.Equal(0f, over.Y, 4);
+    }
+
+    [Theory]
+    [InlineData(300f)]
+    [InlineData(5000f)]
+    public void A_reach_longer_than_the_games_ray_still_finds_the_ground(float reach)
+    {
+        var table = new ZoneLineTable();
+        var ground = Ground((x, _) => x < 0 ? -200 : 150);
+        Assert.True(table.Ask(1, 100, new WorldPosition(0, 0, 0), Quaternion.Identity, Across(count: 2, length: 4, reach: reach), 5, 0));
+        // as Queries.GroundBelow: a ray over 256 m throws
+        table.Cast(32, (at, down) => down <= 256 ? ground(at, down) : throw new ArgumentException($"{down} m"), 0);
+        Assert.True(table.Ready(1, 100, 0));
+        Assert.True(table.Offset(1, 100, 0, out var low));
+        Assert.Equal(-200f, low.Y, 4);
+        Assert.True(table.Offset(1, 100, 1, out var high));
+        Assert.Equal(150f, high.Y, 4);
     }
 
     [Fact]

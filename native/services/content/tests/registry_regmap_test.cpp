@@ -876,7 +876,9 @@ int main(int argc, char** argv) {
             if (one.build.regmap_digest != one.common_digest)
                 std::printf("  regmap %s: the record's regmapDigest %s is not regmap/common's %s\n", side, one.build.regmap_digest.c_str(), one.common_digest.c_str());
             CHECK(one.build.regmap_digest == one.common_digest);
-            CHECK(one.registries.size() == std::size(gen::kRegistries));  // every schema registry has its regmap/common file
+            CHECK(one.registries.size() == std::size(gen::kRegistries));  // every schema registry has its regmap/common file (lore: regmap.cpp)
+            CHECK(one.registries.count("lore") && one.registries.at("lore").entries.kind == map::EntryKind::LoreNotes &&
+                  one.registries.at("lore").rows.empty());
             for (const auto& [name, reg] : one.registries) {
                 const auto r = map::check_routing(reg);
                 for (const std::string& e : r) std::printf("  routing: %s\n", e.c_str());

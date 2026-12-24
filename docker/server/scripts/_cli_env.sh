@@ -36,11 +36,15 @@ export PYTHONPATH="/opt/kiln/docker${PYTHONPATH:+:$PYTHONPATH}"
 
 exec_as_kiln() {
   if [[ $(id -u) -eq 0 ]]; then
-    if [[ $PUID =~ ^0+$ || $PGID =~ ^0+$ ]]; then
-      echo "Refusing to run as root (PUID=$PUID PGID=$PGID)" >&2
-      exit 1
-    fi
-    exec gosu "${PUID}:${PGID}" "$@"
+    local puid="${PUID:-}" pgid="${PGID:-}" id_var
+    for id_var in puid pgid; do
+      if ! [[ ${!id_var} =~ ^0*([0-9]{1,10})$ ]] || (( 10#${BASH_REMATCH[1]} < 1 || 10#${BASH_REMATCH[1]} > 2147483647 )); then
+        echo "Refusing to run as root or invalid ID (PUID=$PUID PGID=$PGID)" >&2
+        exit 1
+      fi
+      printf -v "$id_var" '%d' "$((10#${BASH_REMATCH[1]}))"
+    done
+    exec gosu "${puid}:${pgid}" "$@"
   fi
   exec "$@"
 }

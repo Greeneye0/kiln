@@ -65,6 +65,10 @@ internal sealed class ConfigNode
     /// <summary>Per option of <see cref="Options"/>: its [ItemIcon] item text (null: none or not valid); empty when no option
     /// has one.</summary>
     public string?[] OptionItems { get; init; } = [];
+    /// <summary>[ItemPicker] on an entry that can hold items: its categories (empty: every item); else null.</summary>
+    public string[]? ItemCategories { get; init; }
+    /// <summary>The entry (or its list) holds uint values: item ids as numbers.</summary>
+    public bool ItemIds => (Kind == ConfigValueKind.List ? ElementType : ClrType) == typeof(uint);
 #pragma warning disable KILNX033 // setting preview metadata (KILNX033)
     /// <summary>[PreviewImage] on this entry, when valid (<see cref="ConfigSchema.PreviewOf"/>); else null.</summary>
     public ConfigPreview? Preview { get; init; }
@@ -119,7 +123,7 @@ internal static class ConfigSchema
         Build(type, defaults, null, prefix, synced, depth);
 
     /// <summary><see cref="Build(Type, object, string, bool, int)"/>, with what is wrong with the entries' display tags
-    /// ([Swatch], [ItemIcon], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
+    /// ([Swatch], [ItemIcon], [ItemPicker], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
     public static List<ConfigNode> Build(Type type, object defaults, List<string>? tagWarnings, string prefix = "", bool synced = false, int depth = 0,
         string? personal = null, bool serverReads = false)
     {
@@ -155,6 +159,7 @@ internal static class ConfigSchema
             var isRead = mark?.ServerReads ?? serverReads;
             if (kind == ConfigValueKind.Section)
             {
+                _ = ItemCategoriesOf(m, memberType, false, path, tagWarnings);
                 comment ??= memberType.GetCustomAttribute<CommentAttribute>()?.Text;
                 isSynced |= memberType.GetCustomAttribute<SyncedAttribute>() is not null;
                 mark ??= memberType.GetCustomAttribute<PersonalAttribute>();
@@ -195,6 +200,7 @@ internal static class ConfigSchema
                 EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))],
                 Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal, ServerReads = isRead,
                 OptionColors = colors, OptionItems = items,
+                ItemCategories = ItemCategoriesOf(m, kind == ConfigValueKind.List ? elementType! : memberType, min is not null || max is not null, path, tagWarnings),
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
 #pragma warning restore KILNX033
@@ -329,6 +335,28 @@ internal static class ConfigSchema
         if (items is not null && noItem is { Count: > 0 })
             warnings?.Add($"entry '{path}': option{(noItem.Count > 1 ? "s" : "")} {string.Join(", ", noItem)} {(noItem.Count > 1 ? "have" : "has")} no [ItemIcon]; the setting shows a list instead of item slots");
         return (colors ?? [], items ?? []);
+    }
+
+    /// <summary>The categories of an entry's [ItemPicker] (trimmed, blank ones left out; empty: every item), or null when it has
+    /// none, or one that does not suit it (<paramref name="holds"/>, the entry's or its list's type, is neither string nor uint,
+    /// or it has a [Range]) or cannot be read; both add to <paramref name="warnings"/>, never thrown.</summary>
+    internal static string[]? ItemCategoriesOf(MemberInfo member, Type holds, bool ranged, string path, List<string>? warnings)
+    {
+        ItemPickerAttribute? tag;
+        try
+        {
+            tag = member.GetCustomAttribute<ItemPickerAttribute>();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warnings?.Add($"entry '{path}': [ItemPicker] could not be read ({e.GetType().Name}: {Short(e.Message)}); it is ignored");
+            return null;
+        }
+        if (tag is null) return null;
+        if (holds == typeof(string) || holds == typeof(uint) && !ranged)
+            return [.. tag.Categories.Select(c => c?.Trim() ?? "").Where(c => c.Length > 0)];
+        warnings?.Add($"entry '{path}': [ItemPicker] needs a string or uint entry without a [Range], or a list of them; it is ignored");
+        return null;
     }
 
     /// <summary>The longest <see cref="PreviewImageAttribute.Path"/> kept.</summary>

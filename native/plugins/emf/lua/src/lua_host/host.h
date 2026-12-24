@@ -1,8 +1,9 @@
 #pragma once
 // The Lua host: runs script mods (emf/mods/<id>/mod.json with "main": "main.lua") in one lua_State each, on the public
-// EMF API only. Every call into Lua is protected and limited to 250 ms; a failing script is paused until its files
-// change; changed files reload the script while the game runs. Lua runs only inside load_all and EMF callbacks (one
-// mutex per script).
+// EMF API only. Every call into Lua is protected, and one that runs longer than 1 s (an endless loop) is ended; the
+// time it spends waiting (a disk write, a slow game call) is not running: at most 50 ms of each such wait counts. A
+// failing script is paused until its files change; changed files reload the script while the game runs. Lua runs only
+// inside load_all and EMF callbacks (one mutex per script).
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -41,7 +42,7 @@ public:
     void set_memory_limit(size_t bytes);
     // How emf.on_key and emf.key_down read a key (default: held, with the game window in front; tests use a fake).
     void set_key_reader(std::function<bool(uint32_t vk)> down);
-    // The clock (ms) of the 250 ms time limit per call (default GetTickCount64; tests use a fake).
+    // The clock (ms) of the time limit per call (default GetTickCount64; tests use a fake).
     void set_clock(std::function<uint64_t()> now_ms);
     // The clock (ms) the scripts' world-data files tell by that the server world still steps (save_world_data works
     // only within 2 s of its last step; default GetTickCount64; tests that step a fake world pass its time).

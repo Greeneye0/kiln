@@ -33,7 +33,8 @@ public sealed class TkGameTextMod : Mod
 - **Languages.** The client tries the current language, its primary language, English and finally `*`. If none
   match, the original game translation remains. Omit a slot to keep the original name or description.
   `RegistryTexts.DisplayName` labels the supplied edit even when no game language table is loaded.
-- **Conflicts.** The last writer for a slot and language wins. The registry report lists contributors under
+- **Conflicts.** The last writer for a slot and language wins: an object changes only the languages it names, while a
+  plain string (`*`, every language) replaces what earlier mods gave in any language. The registry report lists contributors under
   `gameTexts`. Unloading the code owner withdraws its slot and language contributions on the next client
   step. Restart to change GameStart declarations, including file-based edits. The startup report and shared
   fingerprint describe the original declarations.
@@ -53,16 +54,21 @@ public sealed class TkGameTextMod : Mod
   carries that mod's translations to compatible clients when sending and accepting content are enabled. A
   client's installed edits win for the same slot and language. Leaving clears all translations received from
   the server. An older client or a vanilla player keeps its own texts.
-- **Limits.** A received state can include 2,048 slots and 1 MiB of text JSON across the three registries within the usual
-  content limit. Kiln refuses an invalid snapshot as a unit. Repeated joins reuse stable text views. The
-  client keeps up to 8,192 distinct tag translations and 8 MiB of language keys and text over its lifetime.
-  A further edit that needs a new view waits for a restart.
+- **Limits.** A received state can include 2,048 slots of items, perks and buffs and 4,096 slots of
+  [lore notes](registries/lore.md), within the usual content limit (`maxContentKiB`, 8 MiB unless the server raises it).
+  Lore texts that alone would take a server's state over it are not sent; the rest is. Kiln refuses an invalid snapshot as a
+  unit; a lore note the client's game does not have costs that note's text alone. Repeated joins reuse stable text views. The client keeps up to 65,536
+  distinct tag translations and 64 MiB of language keys and text over its lifetime (before 0.2.0-dev.33.30: 8,192 and
+  8 MiB). A further edit that needs a new view waits for a restart.
 - **Availability.** Check `registry.items.game_texts`, `registry.perks.game_texts` or `registry.buffs.game_texts`
   for client presentation. Kiln needs a verified build, matching record layouts, working text hooks and the
   client world lifecycle. It checks the name and description
   separately. If you request both and either fails, Kiln keeps the original texts. A single English or wildcard value works
   when the game language selector is unavailable. The registry report names edits refused at startup.
   For a later refusal, such as a number now belonging to a different object, see the client log.
+
+**Lore notes** (journal pages and the notes that are only objects in the world, since 0.2.0-dev.33.30) take a title and a
+text the same way, at GameStart or while the game runs, with no record layout to verify: see [lore](registries/lore.md).
 
 ## Fields no game code reads: `not-applicable`
 

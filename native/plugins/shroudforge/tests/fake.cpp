@@ -127,10 +127,51 @@ extern "C" __declspec(dllexport) int32_t shroudforge_restore_clean(const wchar_t
     wchar_t v[16] = L"";
     return GetEnvironmentVariableW(L"KILN_SF_RESTORE_CLEAN", v, 16) ? _wtoi(v) : 1;
 }
+using PassProgressCb = void(__cdecl*)(const char*, const char*, const char*, uint32_t, uint32_t, void*);
+static PassProgressCb g_progress_cb = nullptr;
+static void* g_progress_user = nullptr;
+extern "C" __declspec(dllexport) void shroudforge_set_pass_progress(PassProgressCb cb, void* user) {
+    g_progress_cb = cb;
+    g_progress_user = user;
+    mark(cb ? "set-pass-progress" : "clear-pass-progress");
+}
+using PassCancelCb = bool(__cdecl*)(void*);
+extern "C" __declspec(dllexport) int32_t shroudforge_prepare_ahead(const wchar_t* root, const char* target,
+                                                                   PassProgressCb progress, PassCancelCb cancel,
+                                                                   void* user, char* reason, size_t size) {
+    mark(root && *root && target && *target ? "prepare-ahead" : "bad-ahead");
+    if (progress) {
+        progress("mod", "alpha", "Alpha Stacker", 1, 2, user);
+    }
+    if (GetEnvironmentVariableW(L"KILN_SF_PREPASS_WAIT_CANCEL", nullptr, 0)) {
+        for (int i = 0; i < 400; ++i) {
+            if (cancel && cancel(user)) {
+                if (reason && size) std::snprintf(reason, size, "%s", "canceled cooperatively");
+                return 2;
+            }
+            Sleep(25);
+        }
+    }
+    if (progress) {
+        progress("mod", "beta", "Beta Tweaker", 2, 2, user);
+        progress("commit", "", "", 2, 2, user);
+        progress("done", "", "", 2, 2, user);
+    }
+    if (GetEnvironmentVariableW(L"KILN_SF_PREPASS_ALREADY", nullptr, 0)) return 0;
+    return 1;
+}
 #endif
 // KILN_SF_FAIL_PREPARE: the startup preparation fails (a startup asset mod that cannot be applied).
 extern "C" __declspec(dllexport) bool shroudforge_prepare_startup(const wchar_t* root) {
     mark(root && *root ? "prepare" : "bad-root");
+#if TEST_runtime
+    if (g_progress_cb && GetEnvironmentVariableW(L"KILN_SF_PROGRESS_EVENTS", nullptr, 0)) {
+        g_progress_cb("mod", "alpha", "Alpha Stacker", 1, 2, g_progress_user);
+        g_progress_cb("mod", "beta", "Beta Tweaker", 2, 2, g_progress_user);
+        g_progress_cb("commit", "", "", 2, 2, g_progress_user);
+        g_progress_cb("done", "", "", 2, 2, g_progress_user);
+    }
+#endif
     return root && *root && !GetEnvironmentVariableW(L"KILN_SF_FAIL_PREPARE", nullptr, 0);
 }
 static std::wstring g_root;  // create's game folder, for update's log line (KILN_SF_UPDATE_FALSE)
@@ -252,7 +293,9 @@ extern "C" __declspec(dllexport) void shroudforge_destroy(void*) {
 #elif TEST_eml
 static KilnResult reserve(KilnStr reason) {
     mark(reason.ptr && reason.len ? "reserve" : "bad-reason");
-    return GetEnvironmentVariableW(L"KILN_SF_DENY_RESERVATION", nullptr, 0) ? KILN_ERR_UNAVAILABLE : KILN_OK;
+    wchar_t v[32] = L"";
+    if (!GetEnvironmentVariableW(L"KILN_SF_DENY_RESERVATION", v, 32)) return KILN_OK;
+    return wcscmp(v, L"internal") == 0 ? KILN_ERR_INTERNAL : KILN_ERR_UNAVAILABLE;
 }
 // KILN_SF_EML_PHASE: what phase() answers (default 0, collecting: kiln-eml's run has not begun)
 static uint32_t phase() {
@@ -260,7 +303,17 @@ static uint32_t phase() {
     wchar_t v[16] = L"";
     return GetEnvironmentVariableW(L"KILN_SF_EML_PHASE", v, 16) ? static_cast<uint32_t>(_wtoi(v)) : KILN_EML_COLLECTING;
 }
-static KilnEmlApi table{{sizeof(KilnEmlApi), 2}, nullptr, phase, nullptr, reserve};
+// KILN_SF_EML_STATE: what state_json() answers (kiln/state/eml.json's text; default "{}"), sized as kiln-eml sizes it
+static KilnResult state_json(char* buffer, size_t capacity, size_t* out_len) {
+    char v[2048] = "{}";
+    GetEnvironmentVariableA("KILN_SF_EML_STATE", v, sizeof v);
+    const size_t n = std::strlen(v);
+    if (out_len) *out_len = n;
+    if (!buffer || capacity < n) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buffer, v, n);
+    return KILN_OK;
+}
+static KilnEmlApi table{{sizeof(KilnEmlApi), 2}, nullptr, phase, state_json, reserve};
 extern "C" __declspec(dllexport) const KilnEmlApi* kiln_eml_service(uint32_t version) {
     if (GetEnvironmentVariableW(L"KILN_SF_SHORT_EML_TABLE", nullptr, 0)) table.header.size = offsetof(KilnEmlApi, stand_aside);
     return version <= 2 ? &table : nullptr;

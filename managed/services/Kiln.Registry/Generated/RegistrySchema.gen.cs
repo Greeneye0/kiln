@@ -601,6 +601,7 @@ public static partial class RegistrySchema
         ["intro"] = "1.0.0",
         ["mapMarkerLooks"] = "1.0.0",
         ["knowledge"] = "1.0.0",
+        ["lore"] = "1.0.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -635,6 +636,7 @@ public static partial class RegistrySchema
         ["intro"] = 4096,
         ["mapMarkerLooks"] = 4096,
         ["knowledge"] = 4096,
+        ["lore"] = 4096,
     };
 
     // EMBER Q2: the other names of fields (the schemas' "aliases"): Find reads one as its field

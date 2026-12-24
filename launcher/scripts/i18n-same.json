@@ -40,6 +40,7 @@
   "admin.map.baseTeam": ["de"],
   "admin.map.boss": ["de", "fr", "it", "pl"],
   "admin.map.bossTag": ["fr", "it", "pl"],
+  "admin.map.catCountFiltered": ["de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN"],
   "admin.map.chestOf": ["de", "es", "fr", "it", "ko", "pl", "pt-BR", "ru"],
   "admin.map.creditMap": ["de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru"],
   "admin.map.dir.e": ["es", "fr", "it", "pl"],

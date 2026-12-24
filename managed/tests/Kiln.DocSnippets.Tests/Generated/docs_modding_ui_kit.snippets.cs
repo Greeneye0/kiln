@@ -200,7 +200,7 @@ namespace DocSnippets.docs_modding_ui_kit_7
         {
             long _target = 1;
             bool _dirty = false;
-#line 248 "docs/kiln/modding/ui-kit.md"
+#line 251 "docs/kiln/modding/ui-kit.md"
 if (k.Stepper("ledger.target", x, y, ref _target, 1, 1_000_000, new UiStepperOptions { Tip = "The stock to keep", Compact = true }))
     _dirty = true;
 var s = k.LastStepper;                                   // its rectangle, for what goes beside it
@@ -224,7 +224,7 @@ namespace DocSnippets.docs_modding_ui_kit_8
     {
         public async Task Run()
         {
-#line 266 "docs/kiln/modding/ui-kit.md"
+#line 269 "docs/kiln/modding/ui-kit.md"
 var (barW, _) = ui.MeasureHintBar(Foot);
 float right = foot.X + foot.Width, cy = foot.Y + foot.Height / 2, x = foot.X + k.U(10);
 var barX = Math.Max(foot.X, right - barW);

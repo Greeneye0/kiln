@@ -14,6 +14,7 @@
 #include "history.h"
 #include "action_trace.h"
 #include "ammo_trace_setting.h"
+#include "unload_step.h"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -192,8 +193,9 @@ bool install_impact(const KilnApi* a,KilnOwner owner) {
     const bool on=kiln_tools_impact_install(a,owner,&kiln_tools_check_build_area);
     impact_ready.store(on);return on;
 }
+void stop_impact() {kiln::tools::set_unload_step("impact");kiln_tools_impact_uninstall();}
 bool install_area(const KilnApi* a,KilnOwner) {return kiln_tools_build_area_init(a);}
-void stop_area() {kiln_tools_report_hook(KILN_TOOL_HOOK_EDGE_CHECK,0);}
+void stop_area() {kiln::tools::set_unload_step("area");kiln_tools_report_hook(KILN_TOOL_HOOK_EDGE_CHECK,0);}
 bool install_carve(const KilnApi* a,KilnOwner owner) {
     kiln_tools_carve_install(a,owner);
     return kiln_tools_hook_installed(KILN_TOOL_HOOK_KERNEL_FILTER) && kiln_tools_hook_installed(KILN_TOOL_HOOK_BUILDING_SUPPRESS);
@@ -237,7 +239,7 @@ void stop_presentation() {
 }
 // One explicit order. No install runs before every service DLL has loaded; history discovers the loaded rules bridge.
 const kt::ToolPackage packages[]={
-    {&install_impact,&kiln_tools_impact_uninstall},
+    {&install_impact,&stop_impact},
     {&install_area,&stop_area},
     {&install_carve,&kiln_tools_carve_uninstall},
     {&install_payment,&kiln_tools_payment_uninstall},
@@ -268,11 +270,18 @@ void KILN_CALL ready(void*) {
 }
 void KILN_CALL shutdown(void*) {
     // The game has returned and native world/undo jobs are quiesced. The DLL/continuations stay resident forever.
-    if(!kt::uninstall_packages(packages,&kiln_tools_impact_close))return;
+    kiln::tools::begin_unload();
+    kiln::tools::set_unload_step("impact_close");
+    if(!kt::uninstall_packages(packages,&kiln_tools_impact_close)) {
+        kiln::tools::set_unload_step("impact_close:timeout");
+        return;
+    }
+    kiln::tools::set_unload_step("unsubscribe");
     lifecycle.store(false);impact_ready.store(false);world.store(0);kiln_tools_impact_world(0);
     if(tick_subscription)api->unsubscribe(tick_subscription);
     if(world_subscription)api->unsubscribe(world_subscription);
     tick_subscription=world_subscription=0;
+    kiln::tools::set_unload_step("done");
 }
 KilnResult KILN_CALL status(KilnToolsStatus* out) {
     if(!out || out->size<sizeof(KilnToolsStatus))return KILN_ERR_INVALID_ARGUMENT;
@@ -293,6 +302,9 @@ KilnResult KILN_CALL unregister_action(KilnOwner,KilnHandle) {return KILN_ERR_NO
 const KilnToolsApi table={{sizeof(KilnToolsApi),KILN_TOOLS_VERSION},&status,&register_action,&unregister_action,
     &kiln_tools_define_family,&kiln_tools_remove_family,&kiln_tools_material_snapshot,&kiln_tools_presentation_status,
     &kiln_tools_hotbar_slot};
+}
+extern "C" KILN_EXPORT const char* KILN_CALL kiln_unload_step(void) {
+    return kiln::tools::unload_step();
 }
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* host,KilnOwner owner,KilnPluginInfo* info) {
     if(!host || host->abi_version!=KILN_ABI_VERSION || host->size<sizeof(KilnApi) || !info)return KILN_ERR_UNAVAILABLE;

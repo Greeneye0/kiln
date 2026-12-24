@@ -906,6 +906,7 @@ KilnResult KILN_CALL nc_export_game_texts_api(char* buf, size_t cap, size_t* len
 KilnResult KILN_CALL nc_replace_game_texts_api(uint32_t session, KilnStr snapshot);
 KilnResult KILN_CALL nc_item_definition_version_api(uint32_t item_id, uint64_t* out_version);  // since 1.0: any thread
 KilnResult KILN_CALL nc_item_definitions_api(uint32_t item_id, uint64_t since, char* buffer, size_t cap, size_t* out_len, uint64_t* out_version);  // since 1.0: any thread
+KilnResult KILN_CALL nc_lore_texts_api(KilnStr id, char* buf, size_t cap, size_t* len);
 KilnResult KILN_CALL nc_own_text_api(uint32_t loca_id, KilnStr language, char* buffer, size_t cap, size_t* out_len, uint32_t* stands_for);  // own_text() (32.37)
 // kiln.assets (any side; client for icons), looked up lazily: it may register after kiln.content. nullptr = none yet.
 const KilnAssetsApi* assets_api();
@@ -918,6 +919,7 @@ enum : uint8_t {
     kGameTextItems = 0,
     kGameTextPerks = 1,
     kGameTextBuffs = 2,
+    kGameTextLore = 3,
 };
 
 struct GameTextSlotLayout {

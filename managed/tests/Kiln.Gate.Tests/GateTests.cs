@@ -508,13 +508,14 @@ public sealed class GateTests : IDisposable
         Assert.Equal((GateHoldKind.Range, 10L, 90L), (hold.Kind, hold.Value.Integer, hold.Max.Integer));
     }
 
-    // what Kiln does at a mod's entry, so that the Task carries the mod
+    // what Kiln does at a mod's entry, so that the Task carries the mod. On a thread of its own: after the test's await its own
+    // thread is the pool's again and could run the Task itself, which then counts as the tick thread's work (OneTickThread)
     private static Task OnItsOwnTask(ModContext mod, Action what)
     {
         var previous = ModAttribution.Enter(mod);
         try
         {
-            return Task.Run(what);
+            return Task.Factory.StartNew(what, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         finally
         {

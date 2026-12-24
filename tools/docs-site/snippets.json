@@ -95,7 +95,8 @@
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
-      "4": { "wrap": "file" }
+      "4": { "wrap": "file" },
+      "5": { "wrap": "file" }
     } },
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
@@ -310,6 +311,11 @@
       "3": { "wrap": "method", "stubs": ["Kiln.Registry.RegistryStage stage"] },
       "4": { "wrap": "method", "stubs": ["Kiln.Registry.RegistryStage stage"] } } },
     "docs/kiln/modding/registries/limits.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/registries/lore.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Kiln.Registry.RegistryStage stage"] },
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" },
+      "4": { "wrap": "file" } } },
     "docs/kiln/modding/registries/movement.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/loot.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",

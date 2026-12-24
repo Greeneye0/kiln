@@ -297,12 +297,13 @@ class FixtureTests(Base):
         self.assertTrue(any("other bytes" in p for p in problems), problems)
 
 
-# the three .exe files of a real runtime zip (0.2.0-dev.31.31): core's private .NET host and crash-dump helper, eml's
-# Windows archive inspector (the launcher's, not the server's)
+# the four .exe files of a real runtime zip: core's private .NET host and crash-dump helper, eml's Windows archive
+# inspector, and shroudforge's pre-start pass helper (all launcher/kilnctl tools, not the server's)
 EXES = {
     "kiln/dotnet/dotnet.exe": ("core", b"MZ dotnet host"),
     "kiln/dotnet/shared/Microsoft.NETCore.App/10.0.14/createdump.exe": ("core", b"MZ createdump"),
     "kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe": ("eml", b"MZ inspector"),
+    "kiln/plugins/shroudforge/kiln-prepass.exe": ("shroudforge", b"MZ prepass"),
 }
 NOT_EXES = {
     "kiln/dotnet/host/fxr/10.0.14/hostfxr.dll": ("core", b"MZ hostfxr"),
@@ -322,6 +323,7 @@ class NoExeTests(Base):
             "core": {"sides": ["server", "client"], "default": True, "requires": []},
             "sigdb-server": {"sides": ["server"], "default": True, "requires": ["core"]},
             "eml": {"sides": ["server", "client"], "default": True, "requires": ["core"]},
+            "shroudforge": {"sides": ["server", "client"], "default": True, "requires": ["core"]},
             "client-tool": {"sides": ["client"], "default": True, "requires": ["core"]},
         }
         files = {"dinput8.dll": ("core", b"MZ proxy"), "kiln/kiln-core.dll": ("core", b"MZ core"),
@@ -403,7 +405,7 @@ class NoExeTests(Base):
         for text in (TEMPLATE, (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()):
             self.assertIn("no .exe files", text)
         guide = (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()
-        for left_out in ("dotnet.exe", "createdump.exe", "kiln-eml-inspect.exe"):
+        for left_out in ("dotnet.exe", "createdump.exe", "kiln-eml-inspect.exe", "kiln-prepass.exe"):
             self.assertIn(left_out, guide)
 
 

@@ -112,20 +112,16 @@ public sealed class ModelPhysicsTests : IDisposable
         { "cloth[0].pin", "2 values for 3 particles", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "particleIds": [0, 1, 2], "pin": [1, 0] } ] }""" },
         { "cloth[0].particleIds[1]", "-1 is outside", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "particleIds": [0, -1], "pin": [1, 0] } ] }""" },
         { "cloth[0].mesh", "-2 is outside", """{ "model": "m.gltf", "cloth": [ { "mesh": -2, "primitive": 0, "pin": [1] } ] }""" },
-        { "cloth[0].massKg", "0 is outside [0.001, 100]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "massKg": 0 } ] }""" },
-        { "cloth[0].gravity", "51 is outside [0, 50]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "gravity": 51 } ] }""" },
-        { "cloth[0].damping", "1 is outside [0, 0.99]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "damping": 1 } ] }""" },
-        { "cloth[0].stiffness", "0 is outside (0, 1]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "stiffness": 0 } ] }""" },
+        { "cloth[0].massKg", "0 must be above 0", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "massKg": 0 } ] }""" },
         { "cloth[1]", "already cloth in cloth[0]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1] }, { "mesh": 0, "primitive": 0, "pin": [1] } ] }""" },
-        { "cloth[0].colliders[0].radius", "9 is outside (0, 8]", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "colliders": [ { "type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 9 } ] } ] }""" },
+        { "cloth[0].colliders[0].radius", "0 must be above 0", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "colliders": [ { "type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0 } ] } ] }""" },
         { "cloth[0].colliders[0].b.joint", "both ends of a capsule follow one joint", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "colliders": [ { "type": "capsule", "a": { "x": 0, "y": 0, "z": 0, "radius": 1, "joint": "a" }, "b": { "x": 0, "y": 1, "z": 0, "radius": 1, "joint": "b" } } ] } ] }""" },
         { "cloth[0].colliders[0]", "at one point", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "colliders": [ { "type": "capsule", "a": { "x": 0, "y": 0, "z": 0, "radius": 1 }, "b": { "x": 0, "y": 0, "z": 0, "radius": 1 } } ] } ] }""" },
         { "chains[0].tipJoint", "is the root too", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "a" } ] }""" },
         { "chains[0].rootJoint", "a joint's name", """{ "model": "m.gltf", "chains": [ { "tipJoint": "a" } ] }""" },
-        { "chains[0].stiffness", "0.5 is outside [1, 1000000]", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "stiffness": 0.5 } ] }""" },
-        { "chains[0].particleRadius", "2 is outside [0, 1]", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "particleRadius": 2 } ] }""" },
+        { "chains[0].particleMassKg", "0 must be above 0", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "particleMassKg": 0 } ] }""" },
+        { "chains[0].particleRadius", "u16 millimetres", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "particleRadius": 70 } ] }""" },
         { "chains[1]", "already declared in chains[0]", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b" }, { "rootJoint": "a", "tipJoint": "b", "damping": 0.5 } ] }""" },
-        { "scale", "keeps scale 1", """{ "model": "m.gltf", "scale": 2, "chains": [ { "rootJoint": "a", "tipJoint": "b" } ] }""" },
         { "cloth", "a game body has its own", """{ "like": "vukah", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1] } ] }""" },
     };
 
@@ -136,6 +132,28 @@ public sealed class ModelPhysicsTests : IDisposable
         var e = Refused(BlockJson.Parse<BodyBlock>(json));
         Assert.Equal(field, e.Field);
         Assert.Contains(text, e.Problem, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string, string> OutOfRangeWarnings() => new()
+    {
+        { "cloth[0].massKg", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "massKg": 250 } ] }""" },
+        { "cloth[0].gravity", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "gravity": 51 } ] }""" },
+        { "cloth[0].damping", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "damping": 1 } ] }""" },
+        { "cloth[0].stiffness", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "stiffness": 0 } ] }""" },
+        { "cloth[0].colliders[0].radius", """{ "model": "m.gltf", "cloth": [ { "mesh": 0, "primitive": 0, "pin": [1], "colliders": [ { "type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 9 } ] } ] }""" },
+        { "chains[0].stiffness", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "stiffness": 0.5 } ] }""" },
+        { "chains[0].particleRadius", """{ "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "particleRadius": 2 } ] }""" },
+        { "scale", """{ "model": "m.gltf", "scale": 2, "chains": [ { "rootJoint": "a", "tipJoint": "b" } ] }""" },
+    };
+
+    [Theory]
+    [MemberData(nameof(OutOfRangeWarnings))]
+    public void Values_outside_known_ranges_warn_and_define(string field, string json)
+    {
+        NpcPhysics.IsHeld = _ => false;
+        var mod = Mod("phys-warn");
+        Compiler.Define(mod, "cape", BlockJson.Parse<BodyBlock>(json));
+        Assert.Contains(mod.Warnings, w => w.Contains(field, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -160,17 +178,18 @@ public sealed class ModelPhysicsTests : IDisposable
     }
 
     [Fact]
-    public void A_scaled_body_on_a_model_with_physics_from_physics_json_is_refused()
+    public void A_scaled_body_on_a_model_with_physics_from_physics_json_warns_not_refuses()
     {
         var ctx = new BlockContext(Mod("phys-scaled"), "creature golem");
         var side = new JsonObject { ["physics"] = new JsonObject { ["spec"] = FullHash, ["cloth"] = 1, ["chains"] = 0 } };
-        // the body names no cloth itself: its model's cloth comes from assets/physics.json, and the game would scale it by the body's scale
-        var e = Assert.Throws<BlockError>(() => NpcPhysics.CheckCooked(ctx, new BodyBlock { Model = "models/cape.gltf", Scale = 2 }, side, "models/cape", "body"));
-        Assert.Equal("body.scale", e.Field);
-        Assert.Contains("keeps scale 1", e.Problem, StringComparison.Ordinal);
-        // scale 1, or a model without physics, is fine
-        NpcPhysics.CheckCooked(ctx, new BodyBlock { Model = "models/cape.gltf", Scale = 1 }, side, "models/cape", "body");
-        NpcPhysics.CheckCooked(ctx, new BodyBlock { Model = "models/cape.gltf", Scale = 2 }, new JsonObject { ["guid"] = Guid.Empty.ToString() }, "models/cape", "body");
+        // the body names no cloth itself: its model's cloth comes from assets/physics.json; scale != 1 warns and loads
+        NpcPhysics.CheckCooked(ctx, new BodyBlock { Model = "models/cape.gltf", Scale = 2 }, side, "models/cape", "body");
+        Assert.Contains(ctx.Warnings, w => w.Field == "body.scale" && w.Note.Contains("scale 1", StringComparison.Ordinal));
+        // scale 1, or a model without physics, warns nothing
+        var clean = new BlockContext(Mod("phys-scaled-ok"), "creature golem");
+        NpcPhysics.CheckCooked(clean, new BodyBlock { Model = "models/cape.gltf", Scale = 1 }, side, "models/cape", "body");
+        NpcPhysics.CheckCooked(clean, new BodyBlock { Model = "models/cape.gltf", Scale = 2 }, new JsonObject { ["guid"] = Guid.Empty.ToString() }, "models/cape", "body");
+        Assert.Empty(clean.Warnings);
     }
 
     [Fact]

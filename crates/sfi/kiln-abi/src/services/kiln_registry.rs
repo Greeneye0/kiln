@@ -109,4 +109,5 @@ pub struct KilnRegistryApi {
     pub subscribe_ready: Option<unsafe extern "C" fn(KilnOwner, KilnRegistryReadyFn, *mut core::ffi::c_void, *mut KilnHandle) -> KilnResult>,
     pub unsubscribe: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub set_names: Option<unsafe extern "C" fn(KilnOwner, KilnRegistryNameFn, *mut core::ffi::c_void) -> KilnResult>,
+    pub lore_notes: Option<unsafe extern "C" fn(KilnStr, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
 }

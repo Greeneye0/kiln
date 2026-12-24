@@ -110,7 +110,8 @@ int main() {
     assert(!contains(top - 8, 8, top));
     assert(!contains(top - 8, 8, 1));
 
-    // Under Wine the resolvers are hooked only where they hand out another function of winevulkan than the export.
+    // Under Wine the resolvers are hooked where they hand out another function of winevulkan than the export (CrossOver),
+    // and where the exports aren't winevulkan's (a real Vulkan loader).
     constexpr uintptr_t winevulkan = 0x50000, exported = winevulkan + 0x100, body = winevulkan + 0x900;
     assert(!resolver_bypasses_export(exported, exported, winevulkan, winevulkan));  // Wine, Proton
     assert(resolver_bypasses_export(exported, body, winevulkan, winevulkan));       // CrossOver
@@ -119,6 +120,21 @@ int main() {
     assert(!resolver_bypasses_export(exported, 0x70000, 0, winevulkan));            // code outside any module
     assert(!resolver_bypasses_export(exported, body, 0, 0));                        // no winevulkan.dll (a Windows loader)
     assert(!resolver_bypasses_export(exported, 0, 0, winevulkan) && !resolver_bypasses_export(0, body, winevulkan, winevulkan));
+
+    // Ordinary Wine and Proton: vulkan-1.dll forwards to winevulkan, whose resolvers give the same functions.
+    assert(wine_vulkan(exported, exported, winevulkan, winevulkan, winevulkan) == WineVulkan::forwarder);
+    // ... also with a tool's wrapper around the resolver (OptiScaler)
+    assert(wine_vulkan(exported, 0x70000, 0x60000, winevulkan, winevulkan) == WineVulkan::forwarder);
+    // CrossOver: the resolver gives winevulkan's body, the export is that or a stub elsewhere.
+    assert(wine_vulkan(exported, body, winevulkan, winevulkan, winevulkan) == WineVulkan::crossover);
+    assert(wine_vulkan(0x9000, body, winevulkan, 0x8000, winevulkan) == WineVulkan::crossover);
+    // A real loader (KR-ZK2Q): its exports lie in vulkan-1.dll and its resolver hands the same one out for
+    // vkCreateInstance, so the CrossOver question says no. winevulkan is its driver: loaded, or not yet.
+    constexpr uintptr_t vulkan1 = 0x80000, own = vulkan1 + 0x40;
+    assert(wine_vulkan(own, own, vulkan1, vulkan1, winevulkan) == WineVulkan::loader);
+    assert(wine_vulkan(own, own, vulkan1, vulkan1, 0) == WineVulkan::loader);
+    assert(wine_vulkan(0x9000, 0x9000, 0, 0, winevulkan) == WineVulkan::loader);  // code outside any module
+    assert(wine_vulkan(0, 0, 0, 0, winevulkan) == WineVulkan::forwarder);         // nothing exported: nothing to say
 
     std::puts("Vulkan hook classification checks passed");
 }

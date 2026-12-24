@@ -232,6 +232,9 @@ private void DrawPick(UiDraw ui)
 }
 ```
 
+A setting that holds an item or a list of items needs no page of yours: `[ItemPicker]` on the config entry gives it one in
+Kiln's Settings form ([config.md](../config.md#settings-that-hold-items-itempicker), since 1.0.0).
+
 For a picker of your own, `GameItemCatalog.Search(text, category)` gives the matching items and `Ui.ItemImage(id)` their
 icons ([items.md](../services/items.md)).
 

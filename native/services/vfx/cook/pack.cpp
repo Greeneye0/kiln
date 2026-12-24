@@ -483,6 +483,12 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     bad = true;
                     break;
                 }
+                if (std::max(t.width, t.height) > kMaxTextureSide) {
+                    diag.warnings.push_back(b.def.where + ".particles[" + std::to_string(i) + "]." +
+                                            (p.draw_fallback ? "fallbackTexture: " : "texture: ") + p.texture + " is " +
+                                            std::to_string(t.width) + "x" + std::to_string(t.height) + " (above " +
+                                            std::to_string(kMaxTextureSide) + ": heavy on the effect texture pool; using it anyway)");
+                }
                 textures[key] = std::move(t);
             }
             if (bad) continue;

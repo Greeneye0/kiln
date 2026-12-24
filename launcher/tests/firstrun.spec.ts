@@ -116,7 +116,7 @@ test("first run: finds the game, Install Kiln on Play, drop a mod into My mods, 
   await confirm.getByRole("button", { name: "Install" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(mouth(page)).toHaveAccessibleName("Installing Kiln");
-  await expect(hero.getByRole("status", { name: /^Install Kiln 0\.2\.0-dev/ })).toBeVisible();
+  await expect(hero.getByRole("status", { name: /^Installing Kiln 0\.2\.0-dev/ })).toBeVisible();
   await shot(page, "4-installing");
 
   // 4. done: My mods is made and loaded, and Play is ready

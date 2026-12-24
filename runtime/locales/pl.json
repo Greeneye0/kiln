@@ -899,6 +899,24 @@
       "keep": "Zostaw położenie",
       "confirm": "Wyczyść położenie"
     },
+    "items": {
+      "none": "Brak przedmiotu",
+      "count": {
+        "one": "{count} przedmiot",
+        "few": "{count} przedmioty",
+        "many": "{count} przedmiotów",
+        "other": "{count} przedmiotu"
+      },
+      "chosen": "Wybrano",
+      "chosen_count": "Wybrane ({count})",
+      "all": "Wszystkie przedmioty",
+      "add": "Dodaj",
+      "remove": "Usuń",
+      "remove_all": "Usuń wszystkie",
+      "done": "Gotowe",
+      "unknown": "Nie ma w tej grze",
+      "empty": "Nic jeszcze nie wybrano. Zacznij pisać, aby przeszukać wszystkie przedmioty, albo wybierz kategorię."
+    },
     "locked": {
       "server": "Ustawione przez serwer",
       "server_config": "Ustawienie serwera na czas połączenia"
@@ -1164,8 +1182,8 @@
   },
   "keyspage": {
     "title": "Funkcje przycisków",
-    "search": "Szukaj modów i etykiet",
-    "no_match": "Żaden mod nie pasuje do wyszukiwania.",
+    "search": "Szukaj modów i akcji",
+    "no_match": "Żaden mod ani akcja nie pasuje do wyszukiwania.",
     "only_conflicts": "Tylko konflikty",
     "only_changed": "Tylko zmienione",
     "only_conflicts_short": "Konflikty",

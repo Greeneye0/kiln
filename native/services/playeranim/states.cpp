@@ -203,6 +203,10 @@ std::vector<std::pair<std::string, uint32_t>> State::numbers() const {
     return out;
 }
 
+void State::warn(const std::string& text) {
+    if (std::find(warnings.begin(), warnings.end(), text) == warnings.end()) warnings.push_back(text);
+}
+
 nlohmann::ordered_json State::entry() const {
     auto opt = [](const std::optional<std::string>& s) { return s ? nlohmann::ordered_json(*s) : nlohmann::ordered_json(nullptr); };
     nlohmann::ordered_json e;
@@ -221,6 +225,7 @@ nlohmann::ordered_json State::entry() const {
         e["numbers"] = std::move(list);
     }
     if (timed) e["start"] = hex8(start_id(id));
+    if (!warnings.empty()) e["warnings"] = warnings;
     return e;
 }
 
@@ -590,7 +595,7 @@ std::optional<double> blend_value(std::string_view text) {
 }
 
 // playerstates._check_blend: the blend, or null and the first thing wrong with it.
-std::shared_ptr<const Blend> check_blend(const State& st, const Json& value, const std::string& at, int depth, std::string* why) {
+std::shared_ptr<const Blend> check_blend(State& st, const Json& value, const std::string& at, int depth, std::string* why) {
     const auto wrong = [&](std::string text) {
         *why = std::move(text);
         return nullptr;
@@ -636,7 +641,10 @@ std::shared_ptr<const Blend> check_blend(const State& st, const Json& value, con
             item.ref = what.s;
             item.clip = clip_guid(st.mod, what.s);
         } else if (what.t == Json::Obj && what.keys.size() == 1 && what.keys[0] == "blend") {
-            if (depth >= kBlendDepth) return wrong(here + ": blends go " + std::to_string(kBlendDepth) + " deep at most");
+            if (depth >= kBlendDepthMost)
+                return wrong(here + ": blends go " + std::to_string(kBlendDepthMost) + " deep at most: each one more takes room in the game's fixed pose stack, and the game does not check its end");
+            if (depth >= kBlendDepth)
+                st.warn("blend: nested more than " + std::to_string(kBlendDepth) + " deep (the game's own graphs go 3 deep; deeper blends stack more poses against the 131,072-byte pose stack)");
             item.blend = check_blend(st, what.items[0], here, depth + 1, why);
             if (!item.blend) return nullptr;
         } else {
@@ -703,12 +711,12 @@ std::vector<std::string> check_state(State& st, const Json& value) {
         if (parts > 2 || empty_part) problems.push_back("like " + py_repr(std::string_view(like->s)) + ": State or Machine/State");
     }
     if (const Json* v = value.find("blendIn")) {
-        if (!is_number(*v) || !(v->f >= 0 && v->f <= kBlendMax)) {
-            problems.push_back("blendIn: seconds from 0 to 5");
+        float x = 0;
+        if (!is_number(*v) || v->f < 0 || v->big || !to_f32(v->f, &x) || !std::isfinite(x)) {
+            problems.push_back("blendIn: 0 seconds or more (a float32)");
         } else {
-            float x = 0;
-            to_f32(v->f, &x);  // 0..5: always fits
             st.blend_in = static_cast<double>(x);
+            if (x > kBlendMax) st.warn("blendIn: above 5 seconds (known to work from 0 to 5; longer blends are untested)");
         }
     }
     if (const Json* v = value.find("loop")) {

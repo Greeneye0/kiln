@@ -9,7 +9,11 @@ for (const deck of [false, true]) {
     });
     const says: Record<string, string[]> = {
       roster: ["Survivors roster", "The roster holds at most 128 NPCs.", "Switch one of these mods off"],
-      "boot-mod": ["A required boot mod could not prepare its content.", "Switch one of these mods off"],
+      "boot-mod": [
+        "A mod could not finish preparing the game, so no world was loaded",
+        "New Items: tiny must be a multiple of 8 between 8 and 128. Got 10.",
+        "Correct that setting or switch the mod off",
+      ],
       content: ["Kiln could not build the NPCs and quests of these mods", "kiln.assets refused the built GameKnowledgeResource",
         "Remove or update these mods"],
     };

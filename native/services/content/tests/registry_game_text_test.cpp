@@ -549,6 +549,8 @@ void kitbash(const Schema&, const std::string&, const nlohmann::ordered_json&, c
 void set_kitbash_mod(const std::string*) {}
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return false; }
 bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
     return false;
@@ -1409,11 +1411,27 @@ void joined() {
                                    {"buffs|game:chill", {num, ""}}};
     });
     auto replace = [](const char* s) { return kc::nc_replace_game_texts_api(1, {s, std::strlen(s)}); };
-    check(replace(R"([["game:ice","name",{"en":"Snow"}],["perks","game:frost","name",{"en":"Ice","de":"Eis"}],["buffs","game:chill","description",{"en":"Freeze"}]])") == KILN_OK, "mixed snapshot resolves locally on demand");
+    check(replace(R"([["game:ice","name",{"en":"Snow","de":"Schnee"}],["perks","game:frost","name",{"en":"Ice","de":"Eis"}],["buffs","game:chill","description",{"en":"Freeze","de":"Frieren"}]])") == KILN_OK, "mixed snapshot resolves locally on demand");
     std::map<std::string, std::string> failed;
     submit_and_step({rows().front()}, &failed);
     check(item_label(kLvl5) == "Snow" && item_label(num, 2) == "Perk" && item_label(num, 2, "de") == "Eis" &&
           item_label(num, 5) == "Freeze", "local edit overlays a single joined language");
+    // 1.0: a local plain string ("*") replaces every remote language for items, perks and buffs too
+    submit_and_step({{"items", "game:ice", kLvl5, "name", {{"*", "All Ice"}}, "local-all", kLvl5Guid, 16, false},
+                     {"perks", "game:frost", num, "name", {{"*", "All Perk"}}, "local-all", kLvl5Guid, 16, false},
+                     {"buffs", "game:chill", num, "description", {{"*", "All Buff"}}, "local-all", {}, 16, false}},
+                    &failed);
+    check(failed.empty() && item_label(kLvl5) == "All Ice" && item_label(kLvl5, 0, "de") == "All Ice" &&
+          item_label(num, 2) == "All Perk" && item_label(num, 2, "de") == "All Perk" &&
+          item_label(num, 5) == "All Buff" && item_label(num, 5, "de") == "All Buff",
+          "local plain string replaces remote languages for items, perks and buffs");
+    kc::nc_game_text_owner_gone(16);
+    step();
+    check(item_label(kLvl5) == "Snow" && item_label(kLvl5, 0, "de") == "Schnee" &&
+          item_label(num, 2) == "Ice" && item_label(num, 2, "de") == "Eis" &&
+          item_label(num, 5) == "Freeze" && item_label(num, 5, "de") == "Frieren",
+          "withdrawing the plain string restores every remote language");
+    submit_and_step({rows().front()}, &failed);
     for (auto bad : {R"([["items","game:ice","name",{"en":"Bad"}]])",
                      R"([["other","game:chill","name",{"en":"Bad"}]])", R"([["buffs","game:frost","name",{"en":"Bad"}]])",
                      R"([["buffs","game:chill","name",{"en":"A"}],["buffs","game:chill","name",{"en":"B"}]])"})
@@ -1557,6 +1575,255 @@ void case_no_field() {
           tag_at(g_lvl5, 0x48) == kNameTag, "a requested missing description refuses the pair");
 }
 
+// Lore notes (registry "lore"): the game's own tags, answered by the text lookup, so no record is written. Two pages give one
+// title tag, as the game's plaques do.
+constexpr uint32_t kTitleTag = 0x55aa1122u, kBodyTag = 0x55aa1133u, kBody2Tag = 0x55aa1144u;
+constexpr uint32_t kNoteNum = 0x1a2b3c4du, kNote2Num = 0x1a2b3c4eu;
+const char* const kNote = "game:lore_1a2b3c4d";
+const char* const kNote2 = "game:lore_1a2b3c4e";
+
+std::vector<kc::LoreNote> lore_notes() {
+    kc::LoreNote a;
+    a.id = kNote;
+    a.num = kNoteNum;
+    a.title_tag = kTitleTag;
+    a.text_tag = kBodyTag;
+    a.journal = true;
+    a.collection_id = 7;
+    a.category_id = 3;
+    a.collection_tag = 0x1234;
+    kc::LoreNote b = a;
+    b.id = kNote2;
+    b.num = kNote2Num;
+    b.text_tag = kBody2Tag;
+    b.page_index = 1;
+    return {a, b};
+}
+
+void lore_world(bool listed = true) {
+    client_world();
+    fake::tables[1][kTitleTag] = "Old Title";
+    fake::tables[1][kBodyTag] = "Old Body";
+    fake::tables[1][kBody2Tag] = "Second Body";
+    fake::tables[3][kTitleTag] = "Alter Titel";
+    fake::tables[3][kBodyTag] = "Alter Text";
+    fake::tables[3][kBody2Tag] = "Zweiter Text";
+    if (listed) kc::nc_lore_catalog(lore_notes());
+}
+
+std::string draws(uint32_t tag, uint32_t language) {
+    fake::set_language(language);
+    return fake::ui_draws(tag);
+}
+
+kc::json lore_read(const char* id = "") {
+    size_t len = 0;
+    kc::nc_lore_texts_api({id, std::strlen(id)}, nullptr, 0, &len);
+    std::vector<char> buf(len + 1);
+    if (kc::nc_lore_texts_api({id, std::strlen(id)}, buf.data(), buf.size(), &len) != KILN_OK) return {};
+    return kc::json::parse(buf.data(), buf.data() + len);
+}
+
+std::string exported_texts() {
+    size_t len = 0;
+    kc::nc_export_game_texts_api(nullptr, 0, &len);
+    std::vector<char> buf(len + 1);
+    return kc::nc_export_game_texts_api(buf.data(), buf.size(), &len) == KILN_OK ? std::string(buf.data(), len) : std::string();
+}
+
+void live_lore(const Rows& rows) {
+    std::lock_guard lock(kc::store_mutex());
+    if (kc::nc_live_lore_texts_hook) kc::nc_live_lore_texts_hook(rows);
+}
+
+void case_lore_texts() {
+    lore_world();
+    std::string why;
+    check(kc::nc_registry_game_text_reason("lore", &why) == KILN_CAP_REASON_NONE, "lore texts are there on a client with the lookup: " + why);
+    const std::string long_body(20000, 'L');
+    const Rows rows = {
+        {"lore", kNote, kNoteNum, "name", {{"en", "New Title"}, {"de", "Neuer Titel"}}, "lore-mod", "", 14, false},
+        {"lore", kNote, kNoteNum, "description", {{"en", long_body}}, "lore-mod", "", 14, false},
+        {"lore", kNote2, kNote2Num, "description", {{"de", "Nur Deutsch"}}, "lore-mod", "", 14, false},
+        {"lore", "game:lore_ffffffff", 0xffffffffu, "name", {{"en", "Nowhere"}}, "lore-mod", "", 14, false},
+    };
+    std::map<std::string, std::string> failed;
+    submit_and_step(rows, &failed);
+    check(failed.size() == 1 && failed.count("lore|game:lore_ffffffff") &&
+              failed.begin()->second.find("no such lore note") != std::string::npos,
+          "only the note the game does not have is refused: " + (failed.empty() ? std::string("(none)") : failed.begin()->second));
+    check(!fake::puts, "no game memory is written for a lore note");
+    check(draws(kTitleTag, 1) == "New Title" && draws(kBodyTag, 1) == long_body, "English: the mod's title and 20,000-character body");
+    check(draws(kBody2Tag, 1) == "Second Body", "a note the mod gives in German alone keeps the game's text in English");
+    check(draws(kTitleTag, 3) == "Neuer Titel" && draws(kBody2Tag, 3) == "Nur Deutsch", "German: the mod's German texts");
+    check(draws(kBodyTag, 3) == long_body, "a language the mod does not give shows its English, as with items");
+
+    const auto read = lore_read(kNote);
+    check(read.is_object() && read["available"] == true && read["notes"].size() == 1 && read["notes"][0]["title"]["de"] == "Neuer Titel" &&
+              read["notes"][0]["titleBy"]["en"] == "lore-mod" && read["notes"][0]["text"]["en"] == long_body &&
+              read["notes"][0]["journal"] == true && read["notes"][0]["titleTag"] == kTitleTag,
+          "kiln.content reads the note back: texts, who gave them, its place in the journal");
+    const auto all = lore_read();
+    check(all.is_object() && all["notes"].size() == 2 && all["notes"][1]["title"]["en"] == "New Title",
+          "the list has both notes; the one sharing the title tag shows the same title");
+    char small[4];
+    size_t len = 0;
+    check(kc::nc_lore_texts_api({"game:lore_00000000", 18}, small, sizeof small, &len) == KILN_ERR_NOT_FOUND, "an unknown id: not found");
+
+    // a live change goes over GameStart's, per language; taken back, GameStart's shows again
+    live_lore({{"lore", kNote, 0, "name", {{"en", "Live Title"}}, "live-mod", "", 0, false}});
+    check(draws(kTitleTag, 1) == "Live Title" && draws(kTitleTag, 3) == "Neuer Titel", "a live change shows over the GameStart edit");
+    check(lore_read(kNote)["notes"][0]["titleBy"]["en"] == "live-mod", "the read names the live change's mod");
+    live_lore({});
+    check(draws(kTitleTag, 1) == "New Title", "reverted: the GameStart edit again");
+    live_lore({{"lore", kNote2, 0, "description", {{"en", "Live Body"}}, "live-mod", "", 0, false}});
+    check(draws(kBody2Tag, 1) == "Live Body" && draws(kBody2Tag, 3) == "Nur Deutsch", "a live change to a second note");
+    live_lore({});
+    check(draws(kBody2Tag, 1) == "Second Body" && draws(kBody2Tag, 3) == "Nur Deutsch", "reverted: the game's English again");
+
+    // a live text without a language is every player's, also of the languages the start's edit names
+    live_lore({{"lore", kNote, 0, "name", {{"*", "For All"}}, "live-mod", "", 0, false}});
+    check(draws(kTitleTag, 1) == "For All" && draws(kTitleTag, 3) == "For All", "a live text for every language shows in every language: " +
+          draws(kTitleTag, 1) + ", " + draws(kTitleTag, 3));
+    live_lore({{"lore", kNote, 0, "name", {{"*", "For All"}}, "live-mod", "", 0, false}, {"lore", kNote, 0, "name", {{"de", "Danach"}}, "third", "", 0, false}});
+    check(draws(kTitleTag, 1) == "For All" && draws(kTitleTag, 3) == "Danach", "a later change's language goes over it");
+    live_lore({});
+    check(draws(kTitleTag, 1) == "New Title" && draws(kTitleTag, 3) == "Neuer Titel", "reverted: the start's languages again");
+
+    // the mod's host goes (switched off, removed, reloaded): the game's own texts
+    kc::nc_game_text_owner_gone(14);
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(draws(kTitleTag, 1) == "Old Title" && draws(kBodyTag, 1) == "Old Body" && draws(kTitleTag, 3) == "Alter Titel" &&
+              draws(kBody2Tag, 3) == "Zweiter Text",
+          "owner gone: every language shows the game's own again");
+    check(!lore_read(kNote)["notes"][0].contains("title"), "and the read says no mod changes it");
+}
+
+void case_lore_joined() {
+    lore_world();
+    const std::string long_body(20000, 'S');
+    const std::string snap = kc::json::array({{"lore", kNote2, "name", {{"en", "Server Title"}, {"de", "Servertitel"}}},
+                                              {"lore", kNote, "description", {{"en", long_body}}}})
+                                 .dump();
+    check(kc::nc_replace_game_texts_api(1, {snap.data(), snap.size()}) == KILN_OK, "a joining client takes the server's lore texts");
+    check(draws(kTitleTag, 1) == "Server Title" && draws(kBodyTag, 1) == long_body && !fake::puts,
+          "the server's texts show, with no record loaded for them and no memory written");
+    check(logged_reason("gives 2 lore notes"), "a title two notes share is said in the log");
+
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote, kNoteNum, "name", {{"en", "Mine"}}, "my-mod", "", 0, false}}, &failed);
+    check(failed.empty() && draws(kTitleTag, 1) == "Mine" && draws(kTitleTag, 3) == "Servertitel",
+          "a player's own mod goes over the server's, language by language");
+
+    // a server on another game build may know a note this game lacks: it costs that text alone, no item name and no other note
+    kc::nc_game_text_catalog({{"items|game:ice", {kLvl5, kLvl5Guid}}});
+    const std::string more = kc::json::array({{"game:ice", "name", {{"en", "Host Ice"}}},
+                                              {"lore", "game:lore_00000000", "name", {{"en", "x"}}},
+                                              {"lore", kNote, "description", {{"en", long_body}}}})
+                                 .dump();
+    check(kc::nc_replace_game_texts_api(1, {more.data(), more.size()}) == KILN_OK && draws(kBodyTag, 1) == long_body,
+          "a note this game does not have leaves the server's other notes");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Host Ice", "and its item texts");
+    check(logged_reason("no lore note game:lore_00000000"), "the log names the note");
+    const std::string twice = R"([["lore","game:lore_1a2b3c4d","name",{"en":"A"}],["lore","game:lore_1a2b3c4d","name",{"en":"B"}]])";
+    check(kc::nc_replace_game_texts_api(1, {twice.data(), twice.size()}) != KILN_OK && draws(kBodyTag, 1) == long_body,
+          "one title given twice is an invalid snapshot: the last one stays");
+    check(kc::nc_replace_game_texts_api(1, {snap.data(), snap.size()}) == KILN_OK, "the server's first texts again");
+
+    KilnWorldEvent stop{sizeof stop, KILN_WORLD_STOPPING, KILN_WORLD_CLIENT, 1, fake::kClientWorld};
+    kc::on_world(&stop, nullptr);
+    check(draws(kBodyTag, 1) == "Old Body" && draws(kBodyTag, 3) == "Alter Text", "leaving the server drops its texts");
+    check(draws(kTitleTag, 1) == "Mine" && draws(kTitleTag, 3) == "Mine",
+          "and keeps the player's own: its English now shows in German too, where the server's German did");
+}
+
+void case_lore_server() {
+    fake::client = false;
+    lore_world();
+    const std::string long_body(20000, 'B');
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote, kNoteNum, "description", {{"en", long_body}}, "server-mod", "", 14, true},
+                     {"lore", kNote2, kNote2Num, "description", {{"en", "Only here"}}, "local-mod", "", 0, false}},
+                    &failed);
+    check(failed.empty() && draws(kBodyTag, 1) == "Old Body" && !fake::puts, "a dedicated server keeps the game's lookup and memory");
+    const auto wire = exported_texts();
+    check(wire.find("\"server-mod\",\"lore\",\"game:lore_1a2b3c4d\",\"description\",{\"en\":\"" + long_body + "\"}") != std::string::npos &&
+              wire.find("Only here") == std::string::npos,
+          "it sends joining players the server mod's lore text in full, and no other");
+    check(lore_read(kNote)["notes"][0]["text"]["en"] == long_body, "the server reads the text back too");
+
+    live_lore({{"lore", kNote2, 0, "name", {{"en", "Live on the server"}}, "server-mod", "", 14, true}});
+    check(exported_texts().find("Live on the server") != std::string::npos, "a live change joins what is sent");
+    live_lore({});
+    check(exported_texts().find("Live on the server") == std::string::npos, "and leaves it on revert");
+
+    kc::nc_game_text_owner_gone(14);
+    check(exported_texts() == "[]" && !lore_read(kNote)["notes"][0].contains("text"), "the server mod's host gone: nothing sent, nothing read");
+}
+
+void case_lore_unlisted() {
+    lore_world(false);
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote, kNoteNum, "name", {{"en", "x"}}, "lore-mod", "", 0, false}}, &failed);
+    check(failed.count("lore|game:lore_1a2b3c4d") && failed.begin()->second.find("registry stage") != std::string::npos,
+          "without the notes a lore edit is refused with why: " + (failed.empty() ? std::string("(none)") : failed.begin()->second));
+    const auto read = lore_read();
+    check(read["available"] == false && read["notes"].empty(), "the read says they are not available");
+    kc::nc_game_text_catalog({{"items|game:ice", {kLvl5, kLvl5Guid}}});
+    const std::string snap = R"([["game:ice","name",{"en":"Host Ice"}],["lore","game:lore_1a2b3c4d","name",{"en":"x"}]])";
+    check(kc::nc_replace_game_texts_api(1, {snap.data(), snap.size()}) == KILN_OK, "a server's texts are taken");
+    kc::game_texts_sync(KILN_WORLD_CLIENT, kc::g_ws[KILN_WORLD_CLIENT]);
+    check(fake::ui_draws(tag_at(g_lvl5, 0x48)) == "Host Ice" && draws(kTitleTag, 1) == "Old Title" && logged_reason("lore notes cannot be listed"),
+          "its item texts show; the log says why its lore texts do not");
+}
+
+// A mod asked for the notes before the game's data was up (LoreNotes in OnLoad). The start's edits, handed over a moment later,
+// read the data themselves.
+void case_lore_asked_too_early() {
+    lore_world(false);
+    bool up = false;
+    int reads = 0;
+    kc::nc_lore_source([&](std::vector<kc::LoreNote>* out, std::string* why) {
+        ++reads;
+        if (!up) return *why = "the game's data is not up", false;
+        return *out = lore_notes(), true;
+    });
+    check(lore_read()["available"] == false && lore_read()["reason"] == "the game's data is not up" && reads == 1,
+          "too early: the read says why, and asking each frame does not read the data each frame");
+    up = true;
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote, kNoteNum, "name", {{"en", "New Title"}}, "lore-mod", "", 0, false}}, &failed);
+    check(failed.empty() && draws(kTitleTag, 1) == "New Title",
+          "the start's edit is taken: " + (failed.empty() ? std::string("ok") : failed.begin()->second));
+}
+
+// The game gives one note one tag for its title and its body: both show one text, and the log says so.
+void case_lore_one_text() {
+    lore_world(false);
+    auto notes = lore_notes();
+    notes[1].title_tag = notes[1].text_tag = kBody2Tag;
+    kc::nc_lore_catalog(notes);
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote2, kNote2Num, "name", {{"en", "Title"}}, "lore-mod", "", 0, false},
+                     {"lore", kNote2, kNote2Num, "description", {{"en", "Body"}}, "lore-mod", "", 0, false}},
+                    &failed);
+    check(failed.empty() && draws(kBody2Tag, 1) == "Body" && logged_reason("one text for its title and its body"),
+          "one tag: the last text shows for both, said in the log");
+}
+
+void case_lore_no_hook() {
+    lore_world();
+    kc::g_text_on = false;
+    kc::g_text_off = "needs content.loca: the game's text lookup did not resolve on this build";
+    std::string why;
+    check(kc::nc_registry_game_text_reason("lore", &why) == KILN_CAP_REASON_SYMBOL_MISSING && why.find("content.loca") != std::string::npos,
+          "without the lookup hook the row says why: " + why);
+    std::map<std::string, std::string> failed;
+    submit_and_step({{"lore", kNote, kNoteNum, "name", {{"en", "x"}}, "lore-mod", "", 0, false}}, &failed);
+    check(failed.count("lore|game:lore_1a2b3c4d") != 0, "and the edit is refused");
+}
+
 }  // namespace
 
 int main() {
@@ -1605,6 +1872,13 @@ int main() {
         {"a client without the text lookup", &case_no_hook},
         {"a build without the description field", &case_no_field},
         {"unverified identity layout", &case_bad_layout},
+        {"lore notes: languages, live changes, read back, owner gone", &case_lore_texts},
+        {"lore notes: a joining client", &case_lore_joined},
+        {"lore notes: a dedicated server", &case_lore_server},
+        {"lore notes: not listed", &case_lore_unlisted},
+        {"lore notes: asked for before the data is up", &case_lore_asked_too_early},
+        {"lore notes: one tag for title and body", &case_lore_one_text},
+        {"lore notes: no text lookup", &case_lore_no_hook},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

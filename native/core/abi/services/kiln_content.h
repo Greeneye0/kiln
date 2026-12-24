@@ -451,8 +451,8 @@ typedef struct KilnContentApi {
      * in decimal (0 for none). Older implementations reject codes above 1 with INVALID_ARGUMENT. */
     KilnResult(KILN_CALL* game_item_text)(uint32_t item_id, uint32_t description, KilnStr language, char* buffer, size_t cap, size_t* out_len);
     /* Content sync. Export server contributions as [mod,stable id,slot,translations] rows. Replace with filtered
-     * [stable id,slot,translations] rows for the given client session. Perks and buffs insert the registry name before
-     * the stable id in either direction. [] withdraws all three registries. Never accepts a tag or address. */
+     * [stable id,slot,translations] rows for the given client session. Perks, buffs and lore notes insert the registry
+     * name before the stable id in either direction. [] withdraws every registry. Never accepts a tag or address. */
     KilnResult(KILN_CALL* export_game_texts)(char* buffer, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* replace_game_texts)(uint32_t session, KilnStr snapshot);
 

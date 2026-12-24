@@ -426,6 +426,8 @@ size_t store_flush(std::string*) { return 0; }
 size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { return 0; }
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
 // registry_live.cpp: no registry stage here (the test's definitions have no registry id or fields)
+bool guard_on() { return true; }
+bool guard_set(bool, std::string*) { return true; }
 bool registry_live_prepare_entry_identities(const registry::json&, std::string*) { return true; }
 bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, const registry::json&, std::string*, const Schema*) {
     return true;

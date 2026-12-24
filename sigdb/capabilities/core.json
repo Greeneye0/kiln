@@ -1460,7 +1460,7 @@
       "evidence": [
         "native/core/abi/services/kiln_boot.h:1-12",
         "native/core/abi/services/kiln_boot.h:88",
-        "native/core/src/services/boot_service.cpp:1284"
+        "native/core/src/services/boot_service.cpp:1311"
       ],
       "confidence": "checked",
       "note": "Mod.OnBoot's definition phase: staged definitions and baked files published before the game's entry point (the game then loads them as its data)"
@@ -2643,11 +2643,11 @@
       "writes": [
         {
           "what": "a client's boot generation (see kiln.boot)",
-          "at": "native/core/src/services/boot_service.cpp:1293-1298"
+          "at": "native/core/src/services/boot_service.cpp:1320-1325"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1293-1301"
+        "native/core/src/services/boot_service.cpp:1320-1328"
       ],
       "confidence": "checked",
       "note": "boot mods on a game client (hosted world and client): the same publication as kiln.boot"
@@ -2661,7 +2661,7 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1257-1271"
+        "native/core/src/services/boot_service.cpp:1283-1297"
       ],
       "confidence": "checked",
       "note": "OnBoot reads the game's data: the .kfc and index files on disk, or the committed archive generation (reads only)"
@@ -2676,7 +2676,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/src/services/boot_service.cpp:379-385"
+        "native/core/src/services/boot_service.cpp:381-387"
       ],
       "confidence": "checked",
       "note": "whether a boot-author frame is open: Kiln's own phase state"
@@ -2697,11 +2697,11 @@
       "writes": [
         {
           "what": "VFX and material files staged into the boot generation (not built yet)",
-          "at": "native/core/src/services/boot_service.cpp:1295-1301"
+          "at": "native/core/src/services/boot_service.cpp:1322-1328"
         }
       ],
       "evidence": [
-        "native/core/src/services/boot_service.cpp:1295-1301",
+        "native/core/src/services/boot_service.cpp:1322-1328",
         "native/services/vfx/vfx.cpp:167"
       ],
       "confidence": "guess",

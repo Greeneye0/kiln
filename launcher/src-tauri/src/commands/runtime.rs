@@ -298,7 +298,7 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
     if let Some(parts) = options.components.as_deref() {
         install::select_components(&manifest, side_of(&g), Some(parts))?;
     }
-    let title = format!("Install Kiln {}", b.kiln);
+    let title = format!("Installing Kiln {}", b.kiln);
     let a = app.clone();
     Ok(spawn_task(&app, "runtime_install", title, move |p| {
         let d = dirs()?;
@@ -322,7 +322,7 @@ pub async fn runtime_install(app: AppHandle, game_id: String, version: String, o
 pub async fn runtime_uninstall(app: AppHandle, game_id: String) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let a = app.clone();
-    Ok(spawn_task(&app, "runtime_uninstall", "Uninstall Kiln".into(), move |p| {
+    Ok(spawn_task(&app, "runtime_uninstall", "Uninstalling Kiln".into(), move |p| {
         let d = dirs()?;
         refuse_game_busy(&d, &g, &|| p.canceled())?;
         let r = install::uninstall_report(&d, &g, p);
@@ -348,7 +348,7 @@ pub async fn runtime_uninstall(app: AppHandle, game_id: String) -> Result<TaskId
 pub async fn runtime_rollback(app: AppHandle, game_id: String, version: String) -> Result<TaskId, Error> {
     let g = blocking({ let id = game_id.clone(); move || crate::state::game(&id) }).await?;
     let a = app.clone();
-    Ok(spawn_task(&app, "runtime_rollback", format!("Roll back to {version}"), move |p| {
+    Ok(spawn_task(&app, "runtime_rollback", format!("Rolling back to {version}"), move |p| {
         let d = dirs()?;
         // install::rollback, with the launcher as the receipt's installer
         let b = ready_for(&d, &g, &version, p)?;

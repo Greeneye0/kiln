@@ -113,10 +113,6 @@ class Compiler:
             h = fnv_guid(derive(mod, "input", own) if colon else derive(self.mod, "input", name))
         if h not in self.floats:
             self.floats.append(h)
-        extra = len(set(self.floats) - ENGINE_FLOATS_IN_USE)
-        free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
-        if extra > free:
-            raise self.err(f"{where}: {extra} float inputs of its own. An entity holds {LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
         return h
 
     def state_identity(self, name, st):
@@ -223,12 +219,14 @@ class Compiler:
                            progression=since), c["duration"]
 
     def check_places(self):
-        """A timed state's start needs a place beside the graph's own inputs, and a second one begins while the first one's picture fades."""
+        """Warn once when own float inputs (plus timed state starts) exceed the slots left beside locomotion on a moving creature."""
         own, starts = len(set(self.floats) - ENGINE_FLOATS_IN_USE), min(len(self.starts), 2)
         free = LIMITS["floats"] - len(ENGINE_FLOATS_IN_USE)
-        if starts and own + starts > free:
-            raise self.err(f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades). An entity holds "
-                           f"{LIMITS['floats']} and the engine fills {len(ENGINE_FLOATS_IN_USE)} on a creature that moves: {free} are left")
+        if own + starts > free:
+            what = (f"{own} float inputs of its own and {starts} for its timed states (one that begins while another fades)"
+                    if starts else f"{own} float inputs of its own")
+            self.warnings.append(f"{what}: cooked as asked, but an entity holds {LIMITS['floats']} and the engine fills "
+                                 f"{len(ENGINE_FLOATS_IN_USE)} on a creature that moves, leaving {free} known to work (extra inputs may be dropped or read 0)")
 
     def leaf(self, name, st):
         """Writes one state's source, pose and condition. The state node itself follows when its machine is known."""

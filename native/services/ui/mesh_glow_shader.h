@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.ui: the held-weapon mesh glow's Vulkan hooks (mesh_glow_shader.cpp; kiln#325).
 // vk.cpp hands the game these functions alongside the fog shader patch for vkCreateShaderModule and
-// vkCreateGraphicsPipelines (proc-address wrappers on Windows, inline hooks on winevulkan exports on Wine),
+// vkCreateGraphicsPipelines (hooked where the fog shader patch's are: fog_shader.h),
 // and calls mesh_glow_shader_after_present once per present.
 #pragma once
 #include <atomic>
