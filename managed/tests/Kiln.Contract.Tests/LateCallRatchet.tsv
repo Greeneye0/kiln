@@ -258,6 +258,7 @@ Kiln.Time/Weather.cs	1	0	1
 Kiln.Ui/BuildCursor.cs	1	0	0
 Kiln.Ui/EmfCanvases.cs	1	0	0
 Kiln.Ui/EmfHudLines.cs	1	0	0
+Kiln.Ui/EmfWindows.cs	1	0	0
 Kiln.Ui/GameHud.cs	1	0	0
 Kiln.Ui/GameMenuEntries.cs	1	0	0
 Kiln.Ui/HudArrange.cs	2	0	0
