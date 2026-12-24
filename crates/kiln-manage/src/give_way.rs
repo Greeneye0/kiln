@@ -13,6 +13,7 @@ use std::cell::Cell;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long [`ask`] waits for a background cook to let go. A cook looks every tenth of a second, then only stops its
@@ -119,14 +120,19 @@ pub struct Background {
     _this_thread: PhantomData<*const ()>,
 }
 
+/// The looks of one process take turns, see [`is_wanted`].
+static LOOK: Mutex<()> = Mutex::new(());
+
 /// A look holds the file for a moment itself, and two background cooks (two games of one data folder, a second launcher)
-/// look at the same one: a file that is held is looked at again, a few milliseconds apart. Whoever asks holds it until
-/// the cook has let go.
+/// look at the same one. In one process they take turns: on a Windows PC two cooks met there four times in a row and one
+/// stopped although nobody asked (2026-12-23). For another process a file that is held is looked at again, a few
+/// milliseconds apart, no two waits alike. Whoever asks holds it until the cook has let go.
 fn is_wanted(want: &File) -> bool {
-    for look in 0..4 {
+    for look in 0..4u64 {
         if look > 0 {
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(4 + 3 * look + u64::from(std::process::id() / 4 % 5)));
         }
+        let _turn = LOOK.lock().unwrap_or_else(PoisonError::into_inner);
         match want.try_lock() {
             Ok(()) => {
                 let _ = want.unlock();
