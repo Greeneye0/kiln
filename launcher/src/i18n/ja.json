@@ -8764,6 +8764,10 @@
         "usedNewerProfile": "プロファイルに「{name}」({version}) があり、Kiln は同梱の Lua ホスト ({bundledVersion}) の代わりにこれを使用しています ({detail})。Kiln 同梱の Lua ホストに戻すには、プレイ画面でプロファイルから「{name}」を削除してください。",
         "usedNewerDropinTitle": "Kiln の Lua ホストの代わりに別の {name} {version} を使用しています。",
         "usedNewerDropin": "ゲームフォルダの {path} に「{name}」({version}) があり、Kiln は同梱の Lua ホスト ({bundledVersion}) の代わりにこれを使用しています ({detail})。Kiln 同梱の Lua ホストに戻すには、{path} を emf/mods の外に移動してください。",
+        "keptProfileTitle": "別個の {name} {version} が Kiln の Lua ホストと並んで使用されたままです。",
+        "keptProfile": "プロファイルに「{name}」（{version}）が含まれており、Kiln 同梱の Lua ホスト（{bundledVersion}）と並んで使用されたままです（{detail}）。Kiln 同梱の Lua ホストを使うには、プレイ画面のプロファイルから「{name}」を削除してください。",
+        "keptDropinTitle": "別個の {name} {version} が Kiln の Lua ホストと並んで使用されたままです。",
+        "keptDropin": "ゲームフォルダの {path} に「{name}」（{version}）があり、Kiln 同梱の Lua ホスト（{bundledVersion}）と並んで使用されたままです（{detail}）。Kiln 同梱の Lua ホストを使うには、{path} を emf/mods の外へ移動してください。",
         "usedForcedProfileTitle": "kiln.json により別の {name} {version} の使用が強制されています。",
         "usedForcedProfile": "プロファイルに「{name}」({version}) があり、kiln/kiln.json により Kiln 同梱の Lua ホスト ({bundledVersion}) の代わりに強制使用されています ({detail})。ゲームの更新後に Lua Mod が動作しなくなった場合は、プレイ画面でプロファイルから「{name}」を削除するか、kiln/kiln.json の emf.luaHost を auto に戻してください。",
         "usedForcedDropinTitle": "kiln.json により別の {name} {version} の使用が強制されています。",
@@ -8807,6 +8811,7 @@
       "emf-lua-host": {
         "skippedDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト ({bundledVersion}) を使うように、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。",
         "usedNewerDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト ({bundledVersion}) を使うように、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。",
+        "keptDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト（{bundledVersion}）が使われるよう、{path} を emf/mods の外へ移動します。\nKiln からゲームをもう一度起動します。",
         "usedForcedDropin": "ゲームを終了します。\nkiln/kiln.json を開いて emf.luaHost を auto に戻す（または設定を削除する）か、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。"
       }
     },

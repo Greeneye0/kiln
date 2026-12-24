@@ -10820,6 +10820,10 @@
         "usedNewerProfile": "Twój profil zawiera „{name}” ({version}), który Kiln uruchamia zamiast wbudowanego hosta Lua ({bundledVersion}) ({detail}). Usuń „{name}” z profilu na stronie Graj, aby wrócić do wbudowanego hosta Lua z Kiln.",
         "usedNewerDropinTitle": "Zamiast hosta Lua z Kiln używany jest osobny {name} {version}.",
         "usedNewerDropin": "Folder gry zawiera „{name}” ({version}) w {path}, który Kiln uruchamia zamiast wbudowanego hosta Lua ({bundledVersion}) ({detail}). Przenieś {path} poza emf/mods, aby wrócić do wbudowanego hosta Lua z Kiln.",
+        "keptProfileTitle": "Osobna kopia {name} {version} pozostaje używana obok hosta Lua Kilna.",
+        "keptProfile": "Twój profil zawiera „{name}” ({version}), który pozostaje używany obok wbudowanego hosta Lua Kilna ({bundledVersion}) ({detail}). Usuń „{name}” z profilu na stronie Graj, aby używać wbudowanego hosta Lua Kilna.",
+        "keptDropinTitle": "Osobna kopia {name} {version} pozostaje używana obok hosta Lua Kilna.",
+        "keptDropin": "Folder gry zawiera „{name}” ({version}) w {path}, który pozostaje używany obok wbudowanego hosta Lua Kilna ({bundledVersion}) ({detail}). Przenieś {path} poza emf/mods, aby używać wbudowanego hosta Lua Kilna.",
         "usedForcedProfileTitle": "Osobny {name} {version} jest wymuszany przez kiln.json.",
         "usedForcedProfile": "Twój profil zawiera „{name}” ({version}), a kiln/kiln.json wymusza go zamiast wbudowanego hosta Lua z Kiln ({bundledVersion}) ({detail}). Jeśli mody Lua przestaną działać po aktualizacji gry, usuń „{name}” z profilu na stronie Graj lub zmień emf.luaHost z powrotem na auto w kiln/kiln.json.",
         "usedForcedDropinTitle": "Osobny {name} {version} jest wymuszany przez kiln.json.",
@@ -10863,6 +10867,7 @@
       "emf-lua-host": {
         "skippedDropin": "Zamknij grę.\nPrzenieś {path} poza emf/mods, aby Kiln używał wbudowanego hosta Lua ({bundledVersion}).\nUruchom grę ponownie przez Kiln.",
         "usedNewerDropin": "Zamknij grę.\nPrzenieś {path} poza emf/mods, aby Kiln używał wbudowanego hosta Lua ({bundledVersion}).\nUruchom grę ponownie przez Kiln.",
+        "keptDropin": "Zamknij grę.\nPrzenieś {path} poza emf/mods, aby Kiln używał wbudowanego hosta Lua ({bundledVersion}).\nUruchom grę ponownie przez Kiln.",
         "usedForcedDropin": "Zamknij grę.\nOtwórz kiln/kiln.json i zmień emf.luaHost z powrotem na auto (lub usuń to ustawienie), albo przenieś {path} poza emf/mods.\nUruchom grę ponownie przez Kiln."
       }
     },

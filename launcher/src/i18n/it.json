@@ -10322,6 +10322,10 @@
         "usedNewerProfile": "Il profilo contiene \"{name}\" ({version}), che Kiln esegue al posto del proprio host Lua integrato ({bundledVersion}) ({detail}). Rimuovi \"{name}\" dal profilo in Gioca per tornare all'host Lua integrato di Kiln.",
         "usedNewerDropinTitle": "Viene usata la copia separata {name} {version} al posto dell'host Lua di Kiln.",
         "usedNewerDropin": "La cartella del gioco contiene \"{name}\" ({version}) in {path}, che Kiln esegue al posto del proprio host Lua integrato ({bundledVersion}) ({detail}). Sposta {path} fuori da emf/mods per tornare all'host Lua integrato di Kiln.",
+        "keptProfileTitle": "La copia separata {name} {version} resta in uso accanto all'host Lua di Kiln.",
+        "keptProfile": "Il tuo profilo contiene \"{name}\" ({version}), che resta in uso accanto all'host Lua integrato di Kiln ({bundledVersion}) ({detail}). Rimuovi \"{name}\" dal profilo in Gioca per usare l'host Lua integrato di Kiln.",
+        "keptDropinTitle": "La copia separata {name} {version} resta in uso accanto all'host Lua di Kiln.",
+        "keptDropin": "La cartella del gioco contiene \"{name}\" ({version}) in {path}, che resta in uso accanto all'host Lua integrato di Kiln ({bundledVersion}) ({detail}). Sposta {path} fuori da emf/mods per usare l'host Lua integrato di Kiln.",
         "usedForcedProfileTitle": "La copia separata {name} {version} è forzata da kiln.json.",
         "usedForcedProfile": "Il profilo contiene \"{name}\" ({version}) e kiln/kiln.json lo forza al posto dell'host Lua integrato di Kiln ({bundledVersion}) ({detail}). Se le mod Lua smettono di funzionare dopo un aggiornamento del gioco, rimuovi \"{name}\" dal profilo in Gioca o reimposta emf.luaHost su auto in kiln/kiln.json.",
         "usedForcedDropinTitle": "La copia separata {name} {version} è forzata da kiln.json.",
@@ -10365,6 +10369,7 @@
       "emf-lua-host": {
         "skippedDropin": "Chiudi il gioco.\nSposta {path} fuori da emf/mods così Kiln usa il proprio host Lua integrato ({bundledVersion}).\nAvvia di nuovo il gioco tramite Kiln.",
         "usedNewerDropin": "Chiudi il gioco.\nSposta {path} fuori da emf/mods così Kiln usa il proprio host Lua integrato ({bundledVersion}).\nAvvia di nuovo il gioco tramite Kiln.",
+        "keptDropin": "Chiudi il gioco.\nSposta {path} fuori da emf/mods affinché Kiln usi il proprio host Lua integrato ({bundledVersion}).\nAvvia di nuovo il gioco tramite Kiln.",
         "usedForcedDropin": "Chiudi il gioco.\nApri kiln/kiln.json e reimposta emf.luaHost su auto (oppure rimuovi l'impostazione), o sposta {path} fuori da emf/mods.\nAvvia di nuovo il gioco tramite Kiln."
       }
     },

@@ -9025,6 +9025,10 @@
         "usedNewerProfile": "프로필에 \"{name}\"({version})이(가) 있어 Kiln이 내장 Lua 호스트({bundledVersion}) 대신 이를 실행합니다({detail}). Kiln 내장 Lua 호스트로 돌아가려면 플레이 화면에서 프로필의 \"{name}\"을(를) 제거하세요.",
         "usedNewerDropinTitle": "Kiln의 Lua 호스트 대신 별도의 {name} {version}을(를) 사용합니다.",
         "usedNewerDropin": "게임 폴더의 {path}에 \"{name}\"({version})이(가) 있어 Kiln이 내장 Lua 호스트({bundledVersion}) 대신 이를 실행합니다({detail}). Kiln 내장 Lua 호스트로 돌아가려면 {path}을(를) emf/mods 밖으로 옮기세요.",
+        "keptProfileTitle": "별도의 {name} {version}이(가) Kiln의 Lua 호스트와 함께 계속 사용됩니다.",
+        "keptProfile": "프로필에 \"{name}\"({version})이(가) 있으며 Kiln 기본 포함 Lua 호스트({bundledVersion})와 함께 계속 사용됩니다({detail}). Kiln 기본 포함 Lua 호스트를 사용하려면 플레이 화면의 프로필에서 \"{name}\"을(를) 제거하세요.",
+        "keptDropinTitle": "별도의 {name} {version}이(가) Kiln의 Lua 호스트와 함께 계속 사용됩니다.",
+        "keptDropin": "게임 폴더의 {path}에 \"{name}\"({version})이(가) 있으며 Kiln 기본 포함 Lua 호스트({bundledVersion})와 함께 계속 사용됩니다({detail}). Kiln 기본 포함 Lua 호스트를 사용하려면 {path}을(를) emf/mods 밖으로 옮기세요.",
         "usedForcedProfileTitle": "kiln.json에 의해 별도의 {name} {version}이(가) 강제되었습니다.",
         "usedForcedProfile": "프로필에 \"{name}\"({version})이(가) 있으며 kiln/kiln.json이 Kiln 내장 Lua 호스트({bundledVersion}) 대신 이를 강제하고 있습니다({detail}). 게임 업데이트 후 Lua 모드가 작동하지 않으면 플레이 화면에서 프로필의 \"{name}\"을(를) 제거하거나 kiln/kiln.json의 emf.luaHost를 auto로 되돌리세요.",
         "usedForcedDropinTitle": "kiln.json에 의해 별도의 {name} {version}이(가) 강제되었습니다.",
@@ -9068,6 +9072,7 @@
       "emf-lua-host": {
         "skippedDropin": "게임을 종료하세요.\nKiln이 내장 Lua 호스트({bundledVersion})를 사용하도록 {path}을(를) emf/mods 밖으로 옮기세요.\nKiln을 통해 게임을 다시 시작하세요.",
         "usedNewerDropin": "게임을 종료하세요.\nKiln이 내장 Lua 호스트({bundledVersion})를 사용하도록 {path}을(를) emf/mods 밖으로 옮기세요.\nKiln을 통해 게임을 다시 시작하세요.",
+        "keptDropin": "게임을 종료하세요.\nKiln이 기본 포함 Lua 호스트({bundledVersion})를 사용하도록 {path}을(를) emf/mods 밖으로 옮기세요.\nKiln을 통해 게임을 다시 시작하세요.",
         "usedForcedDropin": "게임을 종료하세요.\nkiln/kiln.json을 열어 emf.luaHost를 auto로 되돌리거나(또는 설정을 제거) {path}을(를) emf/mods 밖으로 옮기세요.\nKiln을 통해 게임을 다시 시작하세요."
       }
     },

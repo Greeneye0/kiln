@@ -10614,6 +10614,10 @@
         "usedNewerProfile": "Your profile has \"{name}\" ({version}), which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Remove \"{name}\" from your profile on Play to switch back to Kiln's bundled Lua host.",
         "usedNewerDropinTitle": "Separate {name} {version} is used instead of Kiln's Lua host.",
         "usedNewerDropin": "The game folder has \"{name}\" ({version}) at {path}, which Kiln runs instead of its bundled Lua host ({bundledVersion}) ({detail}). Move {path} out of emf/mods to switch back to Kiln's bundled Lua host.",
+        "keptProfileTitle": "Separate {name} {version} stays in use alongside Kiln's Lua host.",
+        "keptProfile": "Your profile has \"{name}\" ({version}), which stays in use alongside Kiln's bundled Lua host ({bundledVersion}) ({detail}). Remove \"{name}\" from your profile on Play to use Kiln's bundled Lua host.",
+        "keptDropinTitle": "Separate {name} {version} stays in use alongside Kiln's Lua host.",
+        "keptDropin": "The game folder has \"{name}\" ({version}) at {path}, which stays in use alongside Kiln's bundled Lua host ({bundledVersion}) ({detail}). Move {path} out of emf/mods to use Kiln's bundled Lua host.",
         "usedForcedProfileTitle": "Separate {name} {version} is forced by kiln.json.",
         "usedForcedProfile": "Your profile has \"{name}\" ({version}), and kiln/kiln.json forces it instead of Kiln's bundled Lua host ({bundledVersion}) ({detail}). If Lua mods stop working after a game update, remove \"{name}\" from your profile on Play or change emf.luaHost back to auto in kiln/kiln.json.",
         "usedForcedDropinTitle": "Separate {name} {version} is forced by kiln.json.",
@@ -10657,6 +10661,7 @@
       "emf-lua-host": {
         "skippedDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
         "usedNewerDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
+        "keptDropin": "Close the game.\nMove {path} out of emf/mods so Kiln uses its bundled Lua host ({bundledVersion}).\nStart the game through Kiln again.",
         "usedForcedDropin": "Close the game.\nOpen kiln/kiln.json and change emf.luaHost back to auto (or remove the setting), or move {path} out of emf/mods.\nStart the game through Kiln again."
       }
     },

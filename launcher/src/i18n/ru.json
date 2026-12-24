@@ -9382,17 +9382,21 @@
       },
       "emf-lua-host": {
         "title": "Отдельная копия {name} {version} пропущена; Kiln использует собственный хост Lua.",
-        "text": "В вашем профиле есть «{name}» ({version}), которую Kiln пропускает ({detail}). Kiln включает собственный подходящий хост Lua ({bundledVersion}), чтобы Lua-моды соответствовали запущенной игре. Удалите «{name}» из профиля на вкладке «Играть» или укажите emf.luaHost: separate в kiln/kiln.json, если хотите оставить её.",
+        "text": "В вашем профиле есть «{name}» ({version}), которую Kiln пропускает ({detail}). Kiln включает собственный подходящий хост Lua ({bundledVersion}), чтобы Lua-моды соответствовали запущенной игре. Удалите «{name}» из профиля на странице «Игра» или укажите emf.luaHost: separate в kiln/kiln.json, если хотите оставить её.",
         "skippedProfileTitle": "Отдельная копия {name} {version} пропущена; Kiln использует собственный хост Lua.",
-        "skippedProfile": "В вашем профиле есть «{name}» ({version}), которую Kiln пропускает ({detail}). Kiln включает собственный подходящий хост Lua ({bundledVersion}), чтобы Lua-моды соответствовали запущенной игре. Удалите «{name}» из профиля на вкладке «Играть» или укажите emf.luaHost: separate в kiln/kiln.json, если хотите оставить её.",
+        "skippedProfile": "В вашем профиле есть «{name}» ({version}), которую Kiln пропускает ({detail}). Kiln включает собственный подходящий хост Lua ({bundledVersion}), чтобы Lua-моды соответствовали запущенной игре. Удалите «{name}» из профиля на странице «Игра» или укажите emf.luaHost: separate в kiln/kiln.json, если хотите оставить её.",
         "skippedDropinTitle": "Отдельная копия {name} {version} пропущена; Kiln использует собственный хост Lua.",
         "skippedDropin": "В папке игры по пути {path} есть «{name}» ({version}), которую Kiln пропускает ({detail}). Kiln включает собственный подходящий хост Lua ({bundledVersion}), чтобы Lua-моды соответствовали запущенной игре. Переместите {path} из emf/mods или укажите emf.luaHost: separate в kiln/kiln.json, если хотите оставить её.",
         "usedNewerProfileTitle": "Вместо хоста Lua из Kiln используется отдельная копия {name} {version}.",
-        "usedNewerProfile": "В вашем профиле есть «{name}» ({version}), которую Kiln запускает вместо встроенного хоста Lua ({bundledVersion}) ({detail}). Удалите «{name}» из профиля на вкладке «Играть», чтобы вернуться к встроенному хосту Lua из Kiln.",
+        "usedNewerProfile": "В вашем профиле есть «{name}» ({version}), которую Kiln запускает вместо встроенного хоста Lua ({bundledVersion}) ({detail}). Удалите «{name}» из профиля на странице «Игра», чтобы вернуться к встроенному хосту Lua из Kiln.",
         "usedNewerDropinTitle": "Вместо хоста Lua из Kiln используется отдельная копия {name} {version}.",
         "usedNewerDropin": "В папке игры по пути {path} есть «{name}» ({version}), которую Kiln запускает вместо встроенного хоста Lua ({bundledVersion}) ({detail}). Переместите {path} из emf/mods, чтобы вернуться к встроенному хосту Lua из Kiln.",
+        "keptProfileTitle": "Отдельная копия {name} {version} остаётся в работе рядом с хостом Lua из Kiln.",
+        "keptProfile": "В вашем профиле есть «{name}» ({version}), и она остаётся в работе рядом со встроенным хостом Lua из Kiln ({bundledVersion}) ({detail}). Удалите «{name}» из профиля на странице «Игра», чтобы использовать встроенный хост Lua из Kiln.",
+        "keptDropinTitle": "Отдельная копия {name} {version} остаётся в работе рядом с хостом Lua из Kiln.",
+        "keptDropin": "В папке игры по пути {path} есть «{name}» ({version}), и она остаётся в работе рядом со встроенным хостом Lua из Kiln ({bundledVersion}) ({detail}). Переместите {path} из emf/mods, чтобы использовать встроенный хост Lua из Kiln.",
         "usedForcedProfileTitle": "Отдельная копия {name} {version} принудительно выбрана в kiln.json.",
-        "usedForcedProfile": "В вашем профиле есть «{name}» ({version}), и kiln/kiln.json принудительно использует её вместо встроенного хоста Lua из Kiln ({bundledVersion}) ({detail}). Если Lua-моды перестанут работать после обновления игры, удалите «{name}» из профиля на вкладке «Играть» или верните emf.luaHost в значение auto в kiln/kiln.json.",
+        "usedForcedProfile": "В вашем профиле есть «{name}» ({version}), и kiln/kiln.json принудительно использует её вместо встроенного хоста Lua из Kiln ({bundledVersion}) ({detail}). Если Lua-моды перестанут работать после обновления игры, удалите «{name}» из профиля на странице «Игра» или верните emf.luaHost в значение auto в kiln/kiln.json.",
         "usedForcedDropinTitle": "Отдельная копия {name} {version} принудительно выбрана в kiln.json.",
         "usedForcedDropin": "В папке игры по пути {path} есть «{name}» ({version}), и kiln/kiln.json принудительно использует её вместо встроенного хоста Lua из Kiln ({bundledVersion}) ({detail}). Если Lua-моды перестанут работать после обновления игры, переместите {path} из emf/mods или верните emf.luaHost в значение auto в kiln/kiln.json."
       }
@@ -9434,6 +9438,7 @@
       "emf-lua-host": {
         "skippedDropin": "Закройте игру.\nПереместите {path} из emf/mods, чтобы Kiln использовал встроенный хост Lua ({bundledVersion}).\nСнова запустите игру через Kiln.",
         "usedNewerDropin": "Закройте игру.\nПереместите {path} из emf/mods, чтобы Kiln использовал встроенный хост Lua ({bundledVersion}).\nСнова запустите игру через Kiln.",
+        "keptDropin": "Закройте игру.\nПереместите {path} из emf/mods, чтобы Kiln использовал встроенный хост Lua ({bundledVersion}).\nСнова запустите игру через Kiln.",
         "usedForcedDropin": "Закройте игру.\nОткройте kiln/kiln.json и верните emf.luaHost в значение auto (или удалите этот параметр), либо переместите {path} из emf/mods.\nСнова запустите игру через Kiln."
       }
     },

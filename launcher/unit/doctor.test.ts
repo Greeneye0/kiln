@@ -185,7 +185,7 @@ describe("Kiln Doctor", () => {
         expect(text, name + " count=" + count).not.toContain("Backend text");
         expect(text, name + " count=" + count).not.toContain("{");
       }
-      for (const reason of ["skippedProfile", "skippedDropin", "usedNewerProfile", "usedNewerDropin", "usedForcedProfile", "usedForcedDropin"]) {
+      for (const reason of ["skippedProfile", "skippedDropin", "usedNewerProfile", "usedNewerDropin", "keptProfile", "keptDropin", "usedForcedProfile", "usedForcedDropin"]) {
         const dropin = reason.endsWith("Dropin");
         const finding = {
           id: "emf-lua-host",
@@ -210,10 +210,12 @@ describe("Kiln Doctor", () => {
         expect(lh.title, name + " lh " + reason).toContain("Lua Scripts");
         expect(lh.title, name + " lh " + reason).not.toContain("Backend title");
         expect(lh.title, name + " lh " + reason).not.toContain("{");
+        expect(lh.title, name + " lh " + reason).not.toContain("\u2014");
         expect(lh.text, name + " lh " + reason).toContain("PlayerState (96 vs 104)");
         expect(lh.text, name + " lh " + reason).toContain("1.43.0");
         expect(lh.text, name + " lh " + reason).not.toContain("Backend English");
         expect(lh.text, name + " lh " + reason).not.toContain("{");
+        expect(lh.text, name + " lh " + reason).not.toContain("\u2014");
         if (dropin) {
           expect(lh.text, name + " lh dropin path " + reason).toContain("emf/mods/lua");
           const steps = doctorSteps(tLocal, finding);
@@ -222,6 +224,7 @@ describe("Kiln Doctor", () => {
           for (const s of steps) {
             expect(s, name + " lh step " + reason).not.toContain("Backend English step");
             expect(s, name + " lh step " + reason).not.toContain("{");
+            expect(s, name + " lh step " + reason).not.toContain("\u2014");
           }
         }
       }
