@@ -2219,6 +2219,19 @@ void lore_model(const std::string& dir) {
     std::vector<kc::LoreNote> pinned;
     check(model::lore_notes(src, pins, &pinned, nullptr, nullptr, &why) && pinned[2].id == "game:lore_old_signpost", "a pinned id holds");
 
+    // a game update gives the journal a page for a note that was an object's alone: a pin keeps the object's id beside the page's
+    pins.pinned["lore|" + found[2].guid] = "game:lore_8kprop_signpost_tutorial";
+    JsonSource later = src;
+    later.res[0].root["collections"][0]["entries"].push_back(page(0x1a2b3c50, tag(t3), tag(t4)));
+    std::vector<kc::LoreNote> moved, kept;
+    const auto has = [](const std::vector<kc::LoreNote>& in, const std::string& id) {
+        return std::any_of(in.begin(), in.end(), [&](const kc::LoreNote& n) { return n.id == id; });
+    };
+    check(model::lore_notes(later, aliases, &moved, nullptr, nullptr, &why) && has(moved, "game:lore_1a2b3c50") &&
+              !has(moved, "game:lore_8kprop_signpost_tutorial"), "without a pin the note is the journal page alone");
+    check(model::lore_notes(later, pins, &kept, nullptr, nullptr, &why) && has(kept, "game:lore_1a2b3c50") &&
+              has(kept, "game:lore_8kprop_signpost_tutorial"), "with one the old id still names it");
+
     // the registry "lore" lists the same notes under the same ids
     map::RegMap rm;
     std::vector<std::string> errs;

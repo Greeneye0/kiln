@@ -845,8 +845,10 @@ bool lore_notes(Source& src, const map::Aliases& aliases, std::vector<LoreNote>*
         one.place = p;
         if (src.member(p, "LoreReading.entryName", &title, &w)) one.note.title_tag = reference_tag(title);
         if (src.member(p, "LoreReading.description", &body, &w)) one.note.text_tag = reference_tag(body);
-        if ((!one.note.title_tag && !one.note.text_tag) || pairs.count({one.note.title_tag, one.note.text_tag})) continue;
+        if (!one.note.title_tag && !one.note.text_tag) continue;
         one.note.guid = lc(guid_text(k.guid));
+        // an object of a journal page is that page's note; a build that pins the object's id keeps it (the journal got the page later)
+        if (pairs.count({one.note.title_tag, one.note.text_tag}) && !aliases.pinned.count("lore|" + one.note.guid)) continue;
         one.note.num = fnv1a(k.guid, 16);
         const std::string given = src.member(p, "name", &name, &w) && name.is_string() ? lc(name.get<std::string>()) : "";
         one.name = "lore_" + (given.empty() ? one.note.guid.substr(0, 8) : given);
