@@ -42,7 +42,7 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
                 _texts.Remove(key);
                 return;
             }
-            if (value.Length == 0) throw new ArgumentException("a shown text is not empty (leave it out to keep the like entry's)", nameof(value));
+            if (value.Length == 0) throw new ArgumentException("a shown text is not empty (leave it out to keep the text there is)", nameof(value));
             _texts[key] = value;
         }
     }
@@ -86,7 +86,8 @@ public sealed class RegistryText : IEnumerable<KeyValuePair<string, string>>
 
 /// <summary>Name and description for a registry addition or an exact stock entry that supports text edits.
 /// An omitted slot keeps the existing text. Since 0.2.0-dev.32.37.</summary>
-/// <remarks>Declare stock edits in a GameStart Alter or Final pass. Each client needs the corresponding
+/// <remarks>Declare stock edits in a GameStart Alter or Final pass (a lore note's also with <c>Registries.Change</c> while the
+/// game runs). Each client needs the corresponding
 /// <c>registry.&lt;registry&gt;.game_texts</c> capability to display them in its current language. Stock
 /// items, perks, buffs and lore notes support per-entry text edits. Clients without Kiln see the original stock text. An
 /// item's, perk's or buff's text is at most <see cref="RegistryText.MaxBytes"/> bytes; a lore note's has no limit.</remarks>

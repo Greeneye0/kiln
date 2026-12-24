@@ -2112,6 +2112,18 @@ def list_schema(element, max_items=None, min_items=None):
                                       "replace": replace}}]}
 
 
+def shown_text(one):
+    return {
+        "description": "A shown text: in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language); the game's language picks its own key, then its primary language, then en, then *.",
+        "anyOf": [
+            one,
+            {"type": "object", "minProperties": 1, "maxProperties": 64,
+             "propertyNames": {"pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$"},
+             "additionalProperties": one},
+        ],
+    }
+
+
 def render_section(model, lock):
     defs = {
         # the parser's two forms (ir.cpp selector_of, the IR's schema): a plain string is {"id": <it>}
@@ -2145,15 +2157,9 @@ def render_section(model, lock):
             ],
         },
         # 32.37 lane G (ir.cpp text_set_of): a shown text in every language, or per language key ("*": every language)
-        "text": {
-            "description": "A shown text: in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language); the game's language picks its own key, then its primary language, then en, then *.",
-            "anyOf": [
-                {"type": "string", "minLength": 1},
-                {"type": "object", "minProperties": 1, "maxProperties": 64,
-                 "propertyNames": {"pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$"},
-                 "additionalProperties": {"type": "string", "minLength": 1}},
-            ],
-        },
+        "text": shown_text({"type": "string", "minLength": 1, "maxLength": 4096}),
+        # 33.30: a lore note's title or text, of any length
+        "longText": shown_text({"type": "string", "minLength": 1}),
     }
     edits = []
     for reg in ordered(model, lock):
@@ -2221,7 +2227,7 @@ def render_section(model, lock):
             props["gameTexts"] = {"type": "boolean",
                                   "description": "Opt in to overriding one exact game entry's shown texts by its id."}
             for slot in e.get("texts") or ():
-                props[slot] = {"$ref": "#/$defs/text",
+                props[slot] = {"$ref": "#/$defs/text" if reg.rows else "#/$defs/longText",  # a registry of texts alone: notes
                                "description": f"The entry's shown {slot}: a text in every language, or per language. "
                                               + (f"On an add the new entry's (left out: its like entry's); with select and no field, "
                                                  f"the {slot} of entries a mod added or (with gameTexts: true) one exact game entry."

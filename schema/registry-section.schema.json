@@ -140,6 +140,29 @@
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^(\\*|[A-Za-z0-9][A-Za-z0-9_-]{1,11})$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      ]
+    },
+    "longText": {
+      "description": "A shown text: in every language, or {\"<language>\": \"text\"} (\"en\", \"de\", \"pt-BR\", \"*\" for every language); the game's language picks its own key, then its primary language, then en, then *.",
+      "anyOf": [
+        {
+          "type": "string",
           "minLength": 1
         },
         {
@@ -8013,11 +8036,11 @@
               "description": "Opt in to overriding one exact game entry's shown texts by its id."
             },
             "name": {
-              "$ref": "#/$defs/text",
+              "$ref": "#/$defs/longText",
               "description": "The entry's shown name: a text in every language, or per language. With select (one exact game id), gameTexts: true and no field, overrides the name of that game entry."
             },
             "description": {
-              "$ref": "#/$defs/text",
+              "$ref": "#/$defs/longText",
               "description": "The entry's shown description: a text in every language, or per language. With select (one exact game id), gameTexts: true and no field, overrides the description of that game entry."
             }
           }

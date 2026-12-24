@@ -40,8 +40,8 @@ public sealed record LoreNote
     /// <summary>The text the note shows now, with the game's markup; empty as <see cref="Title"/> is.</summary>
     public string Text { get; internal init; } = "";
 
-    /// <summary>The game's own title, whatever mods did. Empty while the game's texts are not read, and on a dedicated server
-    /// (the game ships its texts with the client only).</summary>
+    /// <summary>The game's own title, whatever mods did. Empty while the game's texts are not read, on a dedicated server (the game
+    /// ships its texts with the client only), and for the few notes the game has no title for (unused leftovers).</summary>
     public string OriginalTitle { get; internal init; } = "";
 
     /// <summary>The game's own text; empty as <see cref="OriginalTitle"/> is.</summary>

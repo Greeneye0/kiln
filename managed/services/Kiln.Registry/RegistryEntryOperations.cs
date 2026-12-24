@@ -215,6 +215,7 @@ public static class RegistryEntryOperations
     /// <summary>Replaces the title (<see cref="RegistryTexts.Name"/>) and the text (<see cref="RegistryTexts.Description"/>) of one
     /// lore note, wherever the game shows it: the note's window in the world and its page in the journal. Each language and each of
     /// the two apart; what is left out, and every language not given (without <c>"en"</c> or <c>"*"</c>), shows the game's own.
+    /// A plain string is every language's: it replaces what an earlier mod gave in any language.
     /// The game's markup works, and a text has no length limit of Kiln's own. In Alter or Final at the start, or while a world runs
     /// with <c>Registries.Change</c> (reverting it brings back what showed before). Saves are not touched: which pages a player
     /// found stays as it is. A server-only mod's texts reach the joining Kiln players. Since 0.2.0-dev.33.30.</summary>

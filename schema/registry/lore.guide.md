@@ -48,7 +48,8 @@ if (!back.Ok) Log.Warn($"lore: {back.Reason}");
 
 **Languages.** The game's language picks its own key (`de-de`), then its primary language (`de`), then `en`, then `*`. So a text
 given in English shows to every player you gave nothing else. A note given only in German (no `en`, no `*`) keeps the game's own
-text in every other language. A string without a language (`Name = "A new title"`) is every language's.
+text in every other language. A string without a language (`Name = "A new title"`) is every language's, and it replaces the texts an
+earlier mod gave in any language.
 
 ## Views
 
@@ -70,7 +71,18 @@ there the list has the ids, and a title made from the id until a mod gives one.
 
 ## Worked example
 
-A whole mod (it uses Kiln.Chat for its command): it rewrites a note at the start, and `/notes` writes every note to kiln.log.
+A whole mod: it rewrites a note at the start, and `/notes` in the game's chat writes every note's id and title to kiln.log. Start
+with `dotnet new kiln-mod -n MyLoreMod` ([mdk](../mdk.md)) and put this in the project file:
+
+```xml
+<PropertyGroup>
+  <KilnSide>both</KilnSide>  <!-- also in the player's own game (see In multiplayer) -->
+  <KilnServices>Registry;Chat</KilnServices>
+  <NoWarn>$(NoWarn);KILNX031</NoWarn>  <!-- the registries are experimental: names can still change -->
+</PropertyGroup>
+```
+
+Run it once, type `/notes`, look the note's id up in kiln.log and put it in place of `lore_1a2b3c4d`:
 
 ```csharp
 using Kiln;
@@ -100,19 +112,27 @@ public sealed class MyLoreMod : Mod
 
 ## In multiplayer
 
-A dedicated server with a server-side mod with `"clients": "kiln"` sends its note texts to joining Kiln players, live changes
-and their reverts too (the content channel). Players without Kiln see the game's own. A player's own mod goes over the server's,
-language by language.
+A mod with `<KilnSide>both</KilnSide>` changes the notes for the players who have it installed. To give the texts to every Kiln
+player who joins a dedicated server, make it a mod of the server instead: `<KilnSide>server</KilnSide>` with
+`<KilnClients>kiln</KilnClients>` (`"side": "server"`, `"clients": "kiln"` in kiln.mod.json). The server then sends its note texts to
+joining Kiln players, live changes and their reverts too (the content channel); a player's own mod goes over the server's, language
+by language. Such a server lets players without Kiln in only with `modSync: off` in network.json ([network](../../network.md)); they
+see the game's own texts.
 
 ## Known limits
 
 - When two mods change one note, the later one wins, language by language and for the title and the text on their own, as with
   item names. A live change goes over the start's. kiln.log and registry.json name the mods.
 - Kiln sets no length limit of its own on a note's title or text. A server's texts travel with content sync, so they count against
-  its size setting (`maxContentKiB`), and a game client keeps at most 64 MiB of replaced texts in one run.
+  its size setting (`maxContentKiB`, 8 MiB unless the server raises it): past it the lore texts are not sent, which the server's log
+  says with the sizes. A game client keeps at most 64 MiB of replaced texts in one run.
 - A note the game does not have is refused; the reason names ids like it.
+- A few notes are unused leftovers with no title or no text in the game: their `OriginalTitle` or `OriginalText` is empty after
+  `LoadAsync`. Pick one that has both.
+- A title or a text is never empty: leave it out to keep the game's.
+- A data pack's texts are read when the game starts; a changed file shows at the next start.
 - Some objects in the world share one title in the game's data (several plaques, for one). Changing it changes all of them; kiln.log
-  says so.
+  says so. One object (`lore_prop_ancient_obelisk`) has one text for its title and its body, so both change together.
 - Saves are not changed: which pages a player has found stays the game's. Switching the mod off or removing it brings the game's
   own texts back.
 - Voice lines and other sounds stay the game's.

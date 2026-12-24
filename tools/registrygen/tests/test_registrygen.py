@@ -370,6 +370,9 @@ class SchemaChecks(unittest.TestCase):
             self.assertEqual(edit_b["gameTexts"]["type"], "boolean")
             doc_b = rg.render_doc(mb, tb.lock(), mb.registries["things"])
             self.assertIn("- Shown texts: an alter or final edit with `select`", doc_b)
+            defs = json.loads(rg.render_section(mb, tb.lock()))["$defs"]
+            self.assertEqual(defs["text"]["anyOf"][0]["maxLength"], 4096)  # an item's name: said in the editor, not first at the start
+            self.assertNotIn("maxLength", defs["longText"]["anyOf"][0])
         finally:
             tb.close()
 

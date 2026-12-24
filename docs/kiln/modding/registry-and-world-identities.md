@@ -56,7 +56,8 @@ public sealed class TkGameTextMod : Mod
   the server. An older client or a vanilla player keeps its own texts.
 - **Limits.** A received state can include 2,048 slots of items, perks and buffs and 4,096 slots of
   [lore notes](registries/lore.md), within the usual content limit (`maxContentKiB`, 8 MiB unless the server raises it).
-  Kiln refuses an invalid snapshot as a unit. Repeated joins reuse stable text views. The client keeps up to 65,536
+  Lore texts that alone would take a server's state over it are not sent; the rest is. Kiln refuses an invalid snapshot as a
+  unit; a lore note the client's game does not have costs that note's text alone. Repeated joins reuse stable text views. The client keeps up to 65,536
   distinct tag translations and 64 MiB of language keys and text over its lifetime (before 0.2.0-dev.33.30: 8,192 and
   8 MiB). A further edit that needs a new view waits for a restart.
 - **Availability.** Check `registry.items.game_texts`, `registry.perks.game_texts` or `registry.buffs.game_texts`
