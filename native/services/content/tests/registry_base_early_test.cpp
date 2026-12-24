@@ -350,6 +350,11 @@ void test_early_file_replaced_and_guards(const fs::path& root) {
         base_early::EarlyReader er;
         er.start(dir, fam);
         wait_until_idle(er);
+        auto got = er.take(fam, fp33, std::chrono::milliseconds(500));
+        check(got.result == base_early::TakeResult::Failed && !got.data.has_value(),
+              "corrupt/truncated/empty cache file MUST return Failed");
+    }
+
     // 6. Concurrent start() / take() / discard() / cancel_and_wait() under TSan: zero std::terminate, zero races!
     {
         check(base_parts::write_file_atomic(kbc, bin_a), "restore bin_a for concurrent stress");
