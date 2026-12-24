@@ -7116,6 +7116,10 @@ KilnResult Gate::restore(const Record& r, std::string* why) {
             if (why) *why = "gate:session_only: " + f.name + " is session-only on this build";
             return KILN_ERR_UNAVAILABLE;
         }
+        if (!r.hold && (f.desc.flags & KILN_GATE_FIELD_SAVE_HOLDS_ONLY)) {
+            if (why) *why = "gate:session_only: " + f.name + " saves holds only; one-off writes are session-only on this build";
+            return KILN_ERR_UNAVAILABLE;
+        }
     }
     const uint32_t wk = std::min<uint32_t>(b.desc.world_kind, 2);
     Impl::Entry e;
