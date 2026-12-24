@@ -378,6 +378,13 @@ Player* joined(uint32_t slot, uint64_t join, bool live = true) {
         return nullptr;
     return &i->second;
 }
+// The game took this player's character out of the world: a logout, after the leave save captured it. What the character
+// owned went with it, the holders and their pages too. The entry stays until follow_players drops it (250 steps), so
+// whatever works on its holders meanwhile asks here first: there is nothing left to freeze, and that is no fault.
+bool character_gone(const Player& p) {
+    uint8_t setup[84]{};
+    return !component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup);
+}
 Entry entry_for(const std::string& key, uint32_t kind, uint32_t slots, uint32_t why = 0) {
     Entry e;
     e.row.size = sizeof e.row;
@@ -818,7 +825,7 @@ void guard_client_inputs(uintptr_t storage) {
                 // A page the game already removed (a leaving player's owned entities) has no items to add; its id and
                 // the holder's stay refused, and every other player stays guarded.
                 if (!component_copy(api->server_world(), kHashInventory, page, inv, 96)) {
-                    if (unreadable_pages.insert(page).second)
+                    if (!character_gone(p) && unreadable_pages.insert(page).second)
                         items_log(KILN_LOG_WARN, "player-storage: client guard cannot read storage page %u", page);
                     continue;
                 }
@@ -1422,7 +1429,7 @@ void return_post(const Access& a, std::unique_lock<std::recursive_mutex>& lock) 
     for (size_t n = 0; n < returns.size(); ++n) {
         auto& q = returns[n];
         Player* found = joined(q.slot, q.join);
-        if (!found) {
+        if (!found || character_gone(*found)) {
             q.holder = {};
             finish_return(q, nullptr, KILN_ITEMS_DROPPED, "the player left");
             continue;
@@ -1632,6 +1639,11 @@ bool park_holder(const Access& a, uint32_t slot, uint64_t join, const std::strin
     if (h == found->holders.end())
         return true;
     const Holder holder = h->second;
+    if (character_gone(*found)) {
+        garbage.push_back(holder); // as follow_players does with the whole entry: the next Post removes what is left
+        found->holders.erase(h);
+        return true;
+    }
     // a park never lowers a reason: live records that join a held bag become held with it
     why = parked_reason(*found, key, why);
     Entry e = entry_for(key, KIS_ENTRY_PARKED, holder.slots, why);
@@ -2347,8 +2359,7 @@ void follow_players() {
                 // player entity exists that capture can still come, late behind a world save that is still writing;
                 // tearing the holders down first would let it publish a character whose storage was never captured
                 // with it (an item moved since the last save lost, or duplicated). Only a gone entity is torn down.
-                uint8_t setup[84]{};
-                if (component_copy(api->server_world(), kHashInventorySetup, p.witness.player, setup, sizeof setup))
+                if (!character_gone(p))
                     continue;
                 drop_entry(slot, p);
             }
