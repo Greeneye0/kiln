@@ -36,6 +36,8 @@ void json_run(const wchar_t* name, const std::string& body) {
     Rig r(name);
     add_script(r.dir, "js", std::string(kJsonPrelude) + body + "\nemf.log('JSON_DONE')\n");
     Host host(&r.api, r.dir);
+    // this is about emf.json, not the time limit: the big tables alone take about 0.3 s under Wine
+    host.set_clock([] { return uint64_t{1000}; });
     host.load_all();
     CHECK(host.status("js") == "running");
     CHECK(logged("JSON_DONE"));
