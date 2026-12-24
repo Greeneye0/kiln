@@ -54,6 +54,10 @@ bool g_can_wait = false;
 uintptr_t g_model_changed = 0;
 std::atomic<bool> g_ready{false};
 std::atomic<bool> g_faulted{false};
+// A player's game: after on_ready the row still changes, with a fault and with world.ecs_read (creatures_update).
+std::mutex g_state_mu;
+bool g_set_up = false;    // creatures_ready found everything that cannot change later
+uint64_t g_decision = 0;  // + 1 for every decision, so a report that was overtaken is made again
 
 Table& g_table = *new Table();  // never destroyed: the program's threads may outlive the plugin's statics
 
@@ -184,8 +188,12 @@ Game g_game;
 void on_draw(Tap::ModifyEvent& event) { g_table.apply(event, g_game); }
 
 void disabled(KilnHandle) {
-    g_faulted.store(true, std::memory_order_release);
-    g_ready.store(false, std::memory_order_release);
+    {
+        std::lock_guard lock(g_state_mu);
+        g_faulted.store(true, std::memory_order_release);
+        g_ready.store(false, std::memory_order_release);
+        ++g_decision;
+    }
     g_table.clear();
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the creature model hook could not run");
 }
@@ -282,17 +290,52 @@ void creatures_ready(const KilnCapsApi* caps) {
                "this game build's creature drawing program isn't verified for a model change");
         return;
     }
-    if (!world_reads() || !(g_world->capabilities() & KILN_WORLD_CAP_ECS_READ)) {
+    if (!world_reads()) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "need world.ecs_read (exact client ECS profile)");
         return;
     }
     if (!gf::visuals::acquireModel::is_resolved() || !gf::visuals::releaseModel::is_resolved()) g_can_wait = false;
+    std::lock_guard lock(g_state_mu);
     g_faulted.store(false);
-    g_ready.store(true, std::memory_order_release);
-    report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
-           g_can_wait ? "a creature's model changes once the new one is loaded"
-                      : "the loading fields aren't known on this build: a new model is swapped in at once, so the creature "
-                        "can be missing for a moment");
+    g_set_up = true;
+}
+
+// Whether kiln.world reads entities is not known yet in on_ready: it turns world.ecs_read on in its own, which runs
+// later (services are made ready in file-name order). Any thread; the row is reported outside the lock.
+void creatures_update() {
+    for (;;) {
+        uint32_t state = KILN_CAP_AVAILABLE, reason = KILN_CAP_REASON_NONE;
+        const char* text = nullptr;
+        bool lost = false;
+        uint64_t mine = 0;
+        {
+            std::lock_guard lock(g_state_mu);
+            if (!g_set_up) return;
+            if (g_faulted.load(std::memory_order_acquire)) {
+                state = KILN_CAP_UNAVAILABLE;
+                reason = KILN_CAP_REASON_FAULTED;
+                text = "the creature model hook could not run";
+            } else if (!(g_world->capabilities() & KILN_WORLD_CAP_ECS_READ)) {
+                state = KILN_CAP_UNAVAILABLE;
+                reason = KILN_CAP_REASON_SERVICE_MISSING;
+                text = "need world.ecs_read (exact client ECS profile)";
+            } else {
+                text = g_can_wait ? "a creature's model changes once the new one is loaded"
+                                  : "the loading fields aren't known on this build: a new model is swapped in at once, so "
+                                    "the creature can be missing for a moment";
+            }
+            const bool available = state == KILN_CAP_AVAILABLE;
+            lost = g_ready.exchange(available, std::memory_order_acq_rel) && !available;
+            // As with a lost hook: every row goes, so no change is left half done. A body that already wears a chosen
+            // model keeps it until the game makes that body again.
+            if (lost) g_table.clear();
+            mine = ++g_decision;
+        }
+        if (lost) (void)sync_hook();  // the hook stays only while it has model references to give back
+        report(state, reason, text);
+        std::lock_guard lock(g_state_mu);
+        if (mine == g_decision) return;  // nothing was decided meanwhile: the row is the newest
+    }
 }
 
 void creatures_retire(KilnOwner owner) {
@@ -301,7 +344,11 @@ void creatures_retire(KilnOwner owner) {
 }
 
 void creatures_unload() {
-    g_ready.store(false, std::memory_order_release);
+    {
+        std::lock_guard lock(g_state_mu);
+        g_set_up = false;
+        g_ready.store(false, std::memory_order_release);
+    }
     {
         std::lock_guard lock(g_hook_mu);
         g_hook.reset();
@@ -345,6 +392,12 @@ KilnResult KILN_CALL creature_models(KilnOwner owner, const KilnVisualsCreatureM
         in.push_back(row);
     }
     if (const KilnResult rc = g_table.set(owner, in.data(), count, flags); rc != KILN_OK) return rc;
+    // world.ecs_read or the hook can go on another thread meanwhile, its clear done before these rows were stored
+    if (!g_ready.load(std::memory_order_acquire)) {
+        g_table.clear();
+        (void)sync_hook();
+        return KILN_ERR_UNAVAILABLE;
+    }
     if (!sync_hook()) {
         disabled(0);
         return KILN_ERR_UNAVAILABLE;
