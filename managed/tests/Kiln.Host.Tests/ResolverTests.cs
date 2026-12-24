@@ -156,14 +156,22 @@ public sealed class ResolverTests
     }
 
     [Theory]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.28"}}""", false)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.29"}}""", true)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0.0-beta.1"}}""", true)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0"}}""", true)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"^1.0"}}""", true)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2.74","entryAssembly":"M.dll"}""", false)]
-    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"1.0","entryAssembly":"M.dll"}""", true)]
-    public void An_older_kiln_refuses_every_package_whose_meshes_stay_shared(string manifestJson, bool needsNewerThan3328)
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.28"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"0.2.0-dev.33.28"}}""", false, false)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"[0.2.0-dev.33.28,)"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"0.2.0-dev.33.28 - 1.0"}}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=0.2.0-dev.33.29"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0.0-beta.1"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":">=1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll","dependencies":{"kiln":"^1.0"}}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2.74","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":">0.2.73","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"[0.2.74,)","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"0.2.74 - 1.0","entryAssembly":"M.dll"}""", false, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"1.0","entryAssembly":"M.dll"}""", true, true)]
+    [InlineData("""{"id":"shared","version":"1.0.0","apiVersion":"1.0.0","entryAssembly":"M.dll"}""", true, true)]
+    public void An_older_kiln_refuses_every_package_whose_meshes_stay_shared(string manifestJson, bool needsNewerThan3328, bool accepts10)
     {
         var dir = Directory.CreateTempSubdirectory("kiln-shared-refusal-");
         try
@@ -198,10 +206,13 @@ public sealed class ResolverTests
                 Assert.Empty(ok3328.Rejected);
             }
 
-            var env10 = new ResolveEnvironment(SemVersion.Parse("1.0.0"), SemVersion.Parse("1.0.0"), ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded);
-            var ok10 = Resolver.Resolve([candidate], env10);
-            Assert.Equal(["shared"], Order(ok10));
-            Assert.Empty(ok10.Rejected);
+            if (accepts10)
+            {
+                var env10 = new ResolveEnvironment(SemVersion.Parse("1.0.0"), SemVersion.Parse("1.0.0"), ManifestSide.Server, _ => true, ResolveEnvironment.NoneLoaded);
+                var ok10 = Resolver.Resolve([candidate], env10);
+                Assert.Equal(["shared"], Order(ok10));
+                Assert.Empty(ok10.Rejected);
+            }
         }
         finally
         {

@@ -42,7 +42,7 @@ public sealed class KilnCookMeshes : Microsoft.Build.Utilities.Task
         if (!File.Exists(manifestFile)) return false;
         Manifest manifest;
         try { manifest = Manifest.Parse(File.ReadAllText(manifestFile)); }
-        catch (Exception e) when (e is InvalidDataException or JsonException or ArgumentException) { return false; }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or JsonException or ArgumentException or IOException) { return false; }
         if (manifest.ApiRange.StartsAbove(LastApiWithoutSharedMeshes)) return true;
         return manifest.Dependencies.Any(d => d is { Id: Manifest.KilnId, Optional: false } && !d.Range.AdmitsKilnBefore(FirstKilnWithSharedMeshes));
     }
