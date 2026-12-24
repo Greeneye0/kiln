@@ -144,6 +144,9 @@ public sealed class ChatRetiredAndOwnThreadTests : KilnTest
         Assert.Equal("firstown", Owner("ownshared"));
         UnderFlowOf(second, () => Commands.Register(Commands.Literal("ownshared").Executes(c => c.Reply("2"))));
         Assert.Equal("secondown", Owner("ownshared"));
+        var twoModWarn = Assert.Single(Backend.Lines, l => l.Contains("Warn:") && l.Contains("command '/ownshared' registered twice") &&
+            l.Contains("secondown (") && l.Contains("replaces firstown ("));
+        Assert.Contains(nameof(ChatRetiredAndOwnThreadTests), twoModWarn);
         first.Retire();  // the one it replaced is gone already: its unload leaves the other mod's
         Assert.Equal("secondown", Owner("ownshared"));
 

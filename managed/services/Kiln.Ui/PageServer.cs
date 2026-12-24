@@ -24,7 +24,7 @@ internal sealed class PageServer : IKilnPage
     private readonly SystemDraw _d = new();
     private ServerView _view = new();
     private long _readAt = long.MinValue;
-    private string? _choice;          // the offered window the inspector shows (its key)
+    private volatile string? _choice; // the offered window the inspector shows (its key)
     private bool _reveal;             // bring the chosen row into view once (the page opened, Open asked, its window went)
     private bool _focusChoice;        // Open asked for a window, or the focused row's window went: the chosen row takes the focus
     private string? _focusedRow;      // the offered window whose row had the keyboard and controller focus last frame
@@ -62,6 +62,15 @@ internal sealed class PageServer : IKilnPage
 
     /// <summary>The preview: the key of the window the Open button opens.</summary>
     internal string? ChoiceForTests => _choice;
+
+    /// <summary>The key of the offered window currently chosen on this page (any thread).</summary>
+    internal string? Choice => _choice;
+
+    /// <summary>Clears in-memory Server page selection state on profile change or restart.</summary>
+    internal void ResetSession() => _choice = null;
+
+    /// <summary>Tests: clear the chosen window key between test cases.</summary>
+    internal void ResetChoiceForTests() => ResetSession();
 
     // ---- the facts ----
 

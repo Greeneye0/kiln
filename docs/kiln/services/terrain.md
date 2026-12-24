@@ -37,12 +37,22 @@ Call it from mod code on the tick thread, on the server side (a dedicated server
 ## The biome of a place (since 0.2.0-dev.31.33)
 `Biomes.At(position)` says which of the game's biomes a place is in (`Biome`: `Default`, `Grassland`, `Desert`,
 `Wetland`, `Steppes`, `Deepforest`, `ColdHeights`, `TallTrees`, `AncientLand`, the game's own `keen::Biome` names), or
-null off the map. It reads the game's biome map (`keen::BiomeMapResource` `509feadb…`, 1280 x 1280 cells of 8 m, the
-same bytes on the server and the client: docs/re/build.md) once per game session through kiln.assets, and only looks a
-cell up after that (any thread; height does not matter). `Biomes.Extent` is the map's corner, cells and cell size.
+null off the map. It works on a dedicated server, in a hosted world and on a joined client alike: the biome map
+(`keen::BiomeMapResource` `509feadb…`, 1280 x 1280 cells of 8 m, [docs/re/build.md](../../re/build.md)) is the same game
+data everywhere. `Biomes.Extent` returns the map's corner, cells and cell size (`null` when unavailable), and every
+member on `Biomes` may be called from any thread (height does not matter).
 Since 0.2.0-dev.32.16, each raw cell is translated through the running game's `keen::Biome` names with a cached mapping, keeping the public `Biome` numbers stable. An unnameable or ambiguous cell throws `KilnUnavailableException` with the reason for that answer only: other named cells, the map and its extent remain available.
-Capability `terrain.biome_map` (pending until the first call; off with the reason when kiln.assets cannot read the map
-or it has another shape). A read only: changing biomes (`terrain.biomes`) is not built. The game's region names (the
+
+**Capability `terrain.biome_map`.** The 1.6 MB biome map is read once per game session through kiln.assets on demand,
+only when a mod first calls `Biomes.At`, `Biomes.Available` or `Biomes.Extent`, so sessions that never ask for biomes
+do not pay the read. Until that first call, `terrain.biome_map` stays `pending` (`session`: "the game's biome map is
+read at the first Biomes call"), and `Capabilities.Is("terrain.biome_map")` is false. Calling `Biomes.Available`,
+`Biomes.Extent` or `Biomes.At` triggers the read and flips the row to `available` for the rest of the session, or to
+`unavailable` (`service-missing` with the cause — missing kiln.assets, resource not loaded, or an unrecognized layout;
+a failed read retries at most once every 10 seconds). Check `Biomes.Available` rather than gating the first read on
+`Capabilities.Is("terrain.biome_map")`.
+
+A read only: changing biomes (`terrain.biomes`) is not built. The game's region names (the
 map's labels, a dungeon's name) are not biomes: `Places.At(position)` answers those (since 0.2.0-dev.31.35, Kiln.Blocks:
 [places.md](places.md)).
 ```csharp
@@ -403,6 +413,7 @@ so each of its blocks raises the two events once more. Terraforming is not part 
 |---|---|
 | `kiln.terrain` | the library is loaded |
 | `terrain.overlays` | kiln.build reads, writes and keeps; kiln.saves actually observes loads and writes (so sidecars belong to the current world); core `world.lifecycle` actually observes stops, Build subscribed successfully, and the shared native budget extension is present. Missing lifecycle makes the row unavailable with that reason. On since dev.29; `19f-overlay-client` remains unconfirmed |
+| `terrain.biome_map` | `pending` (`session`) until the first `Biomes.At`, `Available` or `Extent` call reads `keen::BiomeMapResource` through kiln.assets; then `available` for the session, or `unavailable` (`service-missing`) with the cause (retrying after 10 s). Read only ([The biome of a place](#the-biome-of-a-place-since-020-dev3133)) |
 | `terrain.baked` | off (baked regions are not built) |
 | `terrain.biomes` | off |
 

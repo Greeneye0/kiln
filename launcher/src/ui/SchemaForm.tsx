@@ -163,15 +163,16 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
   const shownError = error ?? (changed ? local : null);
   const id = `sf-${e.path.replace(/[^a-z0-9]/gi, "-")}`;
   const set = (nv: Json) => { if (!same(nv, v)) onChange(e.path, nv); };
-  // the control is described by the entry's comment (a screen reader reads it with the control); the controls are of
-  // many kinds, so the attribute goes on the element itself
+  // the control is described by the entry's comment and ServerReads note (a screen reader reads them with the control);
+  // the controls are of many kinds, so the attribute goes on the element itself
   const row = useRef<HTMLDivElement>(null);
-  const help = e.comment ? `${id}-help` : null;
+  const described = [e.comment ? `${id}-help` : "", e.serverReads ? `${id}-reads` : ""].filter(Boolean).join(" ") || null;
   useEffect(() => {
     const el = row.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
     if (!el) return;
-    if (help) el.setAttribute("aria-describedby", help);
-    else if (el.getAttribute("aria-describedby")?.endsWith("-help")) el.removeAttribute("aria-describedby");
+    if (described) el.setAttribute("aria-describedby", described);
+    else if (el.getAttribute("aria-describedby")?.split(/\s+/).every((x) => x.endsWith("-help") || x.endsWith("-reads")))
+      el.removeAttribute("aria-describedby");
   });
   return (
     <div className={"k-sform-row" + (changed ? " changed" : "") + (shownError ? " invalid" : "")} ref={row}>
@@ -183,6 +184,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
           {pending && <span className="k-word-sm k-tone-ember" title={t("ui.schemaForm.pendingTitle")}>{t("ui.schemaForm.pending")}</span>}
         </div>
         {e.comment && <Comment id={`${id}-help`} text={e.comment} clamp={clamp} label={name} />}
+        {e.serverReads && <span id={`${id}-reads`} className="k-hint">{t("ui.schemaForm.serverReads")}</span>}
         <span className="k-sform-key">{e.path}</span>
       </div>
       <div className="k-sform-control">

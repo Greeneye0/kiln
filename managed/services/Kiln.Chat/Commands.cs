@@ -639,6 +639,10 @@ public static class Commands
         /// <summary>A live mod registered it with no mod on the thread (its own thread, a timer, the rest of an await), which
         /// 33.x filed as Kiln's: another such call, or Kiln's own, replaces it, as there (<see cref="MayReplace"/>).</summary>
         public bool FiledAsKilns { get; init; }
+
+        /// <summary>Where the command was registered (a type/method from <c>[Command]</c> or the caller of
+        /// <see cref="Register(string, CommandHandler, CommandPermission, string?, string?, string[])"/>), for the duplicate-root warning.</summary>
+        public string? Place { get; init; }
     }
 
     private sealed class SharedHold(Entry entry, ModContext? mod)
@@ -651,6 +655,7 @@ public static class Commands
     private static long _version;
     private static readonly Dictionary<string, Entry> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Entry> All = new();
+    private static readonly HashSet<(string Name, string Now, string Old)> WarnedDuplicates = [];
     private static (Func<CommandSource, bool> Check, ModContext? Owner)? _adminCheck;
     private const string DoublePrefixCapability = "chat.double_prefix";
     private const long PassThroughLogCooldownMs = 5_000;
@@ -687,7 +692,7 @@ public static class Commands
             .Executes(HelpList)
             .Then(Argument("command", Arg.Word()).Executes(HelpOne)
                 .Then(Argument("sub", Arg.Greedy()).Executes(HelpOne)));
-        AddTyped(help, CommandPermission.Everyone, null, null);
+        AddTyped(help, CommandPermission.Everyone, null, null, "Kiln built-in");
         EnsureSummarySubscription();
     }
 
@@ -747,12 +752,15 @@ public static class Commands
         {
             UsageLines = [(primary + " " + (usage ?? "")).TrimEnd()],
         };
-        return late ? Unregistered(info) : RegisterFor(owner, info, handler, names);
+        return late ? Unregistered(info) : RegisterForPlace(owner, info, handler, names, HandlerPlace(handler.Method));
     }
 
     private static CommandRegistration RegisterFor(ModContext? owner, CommandInfo info, CommandHandler handler, string[] names) =>
+        RegisterForPlace(owner, info, handler, names, HandlerPlace(handler.Method));
+
+    private static CommandRegistration RegisterForPlace(ModContext? owner, CommandInfo info, CommandHandler handler, string[] names, string? place) =>
         owner is { Alive: false } ? Refused("Commands.Register", owner, info, names)
-            : Add(new Entry(info, handler, owner) { FiledAsKilns = ModContext.FiledAsKilns(owner) }, names);
+            : Add(new Entry(info, handler, owner) { FiledAsKilns = ModContext.FiledAsKilns(owner), Place = place }, names);
 
     // A gone mod registers nothing. The retired instance on the thread gets 0.2.0-dev.33.23's checks first. A mod that went since
     // its own thread's call was read is a late call by now: nobody there catches an exception, it would end the process.
@@ -784,20 +792,21 @@ public static class Commands
         ArgumentNullException.ThrowIfNull(root);
         // a live mod's call from its own thread, a timer or an await is its own (its calling code, else its flow; R6,
         // decision 3)
-        if (!ModCalls.TryCallerOrRetired("Commands.Register", out var owner, System.Reflection.Assembly.GetCallingAssembly()))
+        var calling = System.Reflection.Assembly.GetCallingAssembly();
+        if (!ModCalls.TryCallerOrRetired("Commands.Register", out var owner, calling))
             return Unregistered(new CommandInfo(root.Name, [.. root.Aliases, .. aliases ?? []], "", description ?? root.Description ?? "",
                 permission, ModCalls.OwnerName(owner)));
         if (aliases is { Length: > 0 }) root.Alias(aliases);
-        return RegisterTyped(root, permission, description, owner, "Commands.Register");
+        return RegisterTyped(root, permission, description, owner, "Commands.Register", TreePlace(root, calling));
     }
 
     /// <summary>Registers a typed command for <paramref name="owner"/> as the calling mod resolved it. The retired instance
     /// (Kiln running its code as it unloads) gets 0.2.0-dev.33.23's checks (the tree, the doubled prefix, a name another
     /// owner holds) and then nothing is registered, no permission node either, logged once as <paramref name="api"/> (R6,
     /// For R6 C1/C2, rule (b)).</summary>
-    internal static CommandRegistration RegisterTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner, string api)
+    internal static CommandRegistration RegisterTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner, string api, string? place = null)
     {
-        if (owner is not { Alive: false }) return AddTyped(root, permission, description, owner);
+        if (owner is not { Alive: false }) return AddTyped(root, permission, description, owner, place);
         return Refused(api, owner, TypedInfo(root, permission, description, ModCalls.OwnerName(owner), nodes: false), [root.Name, .. root.Aliases]);
     }
 
@@ -849,6 +858,7 @@ public static class Commands
             {
                 Holds = [],
                 Removed = removed,
+                Place = "Kiln shared",
             };
             CommandRegistration registration;
             lock (Lock)
@@ -917,10 +927,11 @@ public static class Commands
         }
     }
 
-    private static CommandRegistration AddTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner) =>
+    private static CommandRegistration AddTyped(LiteralNode root, CommandPermission permission, string? description, ModContext? owner, string? place = null) =>
         Add(new Entry(TypedInfo(root, permission, description, ModCalls.OwnerName(owner), filedAsKilns: ModContext.FiledAsKilns(owner) ? owner : null), null, owner)
         {
             FiledAsKilns = ModContext.FiledAsKilns(owner),
+            Place = place,
         }, [root.Name, .. root.Aliases]);
 
     // A typed command's info; registers the permission nodes of its subcommand requirements (unless !nodes: the retired
@@ -994,14 +1005,22 @@ public static class Commands
         if (names.Any(n => n.StartsWith('/')) && !DoubledPrefixAvailable)
             throw ServiceCaps.Unavailable(DoublePrefixCapability);
         var owner = entry.Owner;
+        List<(string Name, string Now, string Old)>? warnings = null;
         // the owner's unload removes the command; a mod that went gone during the call leaves none behind
         if (!ModCalls.Register(owner, () =>
             {
                 lock (Lock)
                 {
                     CheckNamesLocked(names, owner, entry.FiledAsKilns);
+                    var now = DescribePlace(entry);
                     foreach (var n in names)
-                        if (ByName.TryGetValue(n, out var mine)) RemoveLocked(mine);
+                        if (ByName.TryGetValue(n, out var mine))
+                        {
+                            RemoveLocked(mine);
+                            var hit = n.ToLowerInvariant();
+                            var old = DescribePlace(mine);
+                            if (WarnedDuplicates.Add((hit, now, old))) (warnings ??= []).Add((hit, now, old));
+                        }
                     AddLocked(entry);
                 }
             }, () =>
@@ -1010,11 +1029,92 @@ public static class Commands
                     if (All.Contains(entry)) RemoveLocked(entry);
             }))
             return Unregistered(entry.Info);
+        if (warnings is not null)
+        {
+            foreach (var (hit, now, old) in warnings)
+                Backend.Current.Log(owner?.Owner ?? 0, LogLevel.Warn,
+                    $"kiln.chat: command '{Prefix}{hit}' registered twice: {now} replaces {old}; the later registration wins");
+        }
         RegisterNode(entry.Info.PermissionNode, entry.Info.Permission, $"{Prefix}{entry.Info.Name}",
             entry.FiledAsKilns ? owner : null, entry.Info.PermissionNodeBefore);
         EnsureSummarySubscription();
         if (owner is not null) Chat.EnsureSubscribed();
         return new CommandRegistration(entry.Info);
+    }
+
+    private static string DescribePlace(Entry entry) =>
+        entry.Place is { Length: > 0 } place ? $"{entry.Info.Owner} ({place})" : entry.Info.Owner;
+
+    private static string? HandlerPlace(System.Reflection.MethodInfo? handler) =>
+        handler is null ? null : FormatMethod(handler);
+
+    private static string? TreePlace(LiteralNode root, System.Reflection.Assembly? calling)
+    {
+        var seen = new HashSet<CommandNode>();
+        string? firstPlace = null;
+        Type? sharedType = null;
+        var samePlace = true;
+        var sameType = true;
+
+        void Walk(CommandNode node)
+        {
+            if (!seen.Add(node)) return;
+            if (node.Handler?.Method is { } m)
+            {
+                var place = FormatMethod(m);
+                var type = UnwrapDeclaringType(m.DeclaringType);
+                if (firstPlace is null)
+                {
+                    firstPlace = place;
+                    sharedType = type;
+                }
+                else
+                {
+                    if (!string.Equals(firstPlace, place, StringComparison.Ordinal)) samePlace = false;
+                    if (sharedType is null || type != sharedType) sameType = false;
+                }
+            }
+            foreach (var child in node.Children) Walk(child);
+        }
+
+        Walk(root);
+        if (firstPlace is not null)
+            return samePlace ? firstPlace : (sameType && sharedType is not null ? FormatType(sharedType) : firstPlace);
+        return calling is not null && calling != typeof(Commands).Assembly ? calling.GetName().Name : null;
+    }
+
+    private static Type? UnwrapDeclaringType(Type? type)
+    {
+        while (type is not null && type.Name.StartsWith('<')) type = type.DeclaringType;
+        return type;
+    }
+
+    internal static string FormatType(Type type)
+    {
+        var name = type.Name;
+        var tick = name.IndexOf('`');
+        if (tick > 0) name = name[..tick];
+        return type.DeclaringType is { } parent ? $"{FormatType(parent)}.{name}" : name;
+    }
+
+    internal static string FormatMethod(System.Reflection.MethodBase method)
+    {
+        var t = method.DeclaringType;
+        var name = method.Name;
+        while (t is not null && t.Name.StartsWith('<'))
+        {
+            if (UnwrapGeneratedName(t.Name) is { } outer) name = outer;
+            t = t.DeclaringType;
+        }
+        if (UnwrapGeneratedName(name) is { } unwrapped) name = unwrapped;
+        return t is not null ? $"{FormatType(t)}.{name}" : name;
+    }
+
+    private static string? UnwrapGeneratedName(string name)
+    {
+        if (name.Length < 3 || name[0] != '<') return null;
+        var close = name.IndexOf('>', 1);
+        return close > 1 ? name[1..close] : null;
     }
 
     /// <summary>Registers a node with Kiln.Permissions (as the calling mod); without Kiln.Permissions nothing happens. With
@@ -1470,6 +1570,7 @@ public static class Commands
         lock (Lock)
         {
             foreach (var e in All.Where(e => e.Info.Owner != "kiln" || e.Owner is not null || e.Holds is not null).ToList()) RemoveLocked(e);
+            WarnedDuplicates.Clear();
             _adminCheck = null;
         }
         NativeCommands.ResetForTests();

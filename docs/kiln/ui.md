@@ -2443,7 +2443,11 @@ new UiMenuSection { Title, Draw, ... })` (a handle; a refused section says why i
 ([modding/game-look-ui.md](modding/game-look-ui.md#your-own-menu-section-since-020-dev323)). **Since 0.2.0-dev.33.11**
 `Ui.OpenSettings(modId)` opens the menu on the **Settings** section: the directory of owners
 with no mod named, that mod's settings form with one (its row focused, as the Mods page's Settings button does); false
-when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens.
+when the mod has nothing in Settings or Kiln's overlay is unavailable, and nothing opens. **Since 1.0**
+`Ui.OpenServerWindow(modId, windowId)` opens the menu on the **Server** section with that already-offered server window
+chosen (the player still presses Open, and the player's server-window switches still apply; false and nothing opens when
+not offered, blocked or unavailable), and `Ui.SelectedServerWindow` reads the `(ModId, WindowId)` currently chosen there
+(or null).
 
 The rest of this section describes the pages of 0.2.0-dev.32.1, which Kiln still shows where the new ones cannot be drawn
 (a kiln-ui.dll older than its Kiln.Ui, which only a hand-mixed install has), and what both read.

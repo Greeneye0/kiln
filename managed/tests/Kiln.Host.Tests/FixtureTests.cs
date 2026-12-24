@@ -250,6 +250,16 @@ public sealed class FixtureTests
                     c["admits"] = Compare(c["admits"], ApiRequirement.Admits(m, SemVersion.Parse(current), lastZero), file,
                         $"{api} on {current} (last 0.x {c["lastZero"]?.GetValue<string>() ?? "none"})");
                 }
+                foreach (var c in doc["advice"]!.AsArray().Select(n => n!.AsObject()))
+                {
+                    var api = c["api"]!.GetValue<string>();
+                    var current = c["current"]!.GetValue<string>();
+                    var lastZero = c["lastZero"]?.GetValue<string>() is { } z ? SemVersion.Parse(z) : (SemVersion?)null;
+                    var own = c["own"]?.GetValue<string>() is { } o ? SemVersion.Parse(o) : (SemVersion?)null;
+                    var m = Manifest.Parse(new JsonObject { ["id"] = "probe", ["version"] = "1.0.0", ["apiVersion"] = api }.ToJsonString());
+                    c["advice"] = Compare(c["advice"], ApiRequirement.Advice(m, SemVersion.Parse(current), lastZero, own), file,
+                        $"advice {api} on {current} (last 0.x {c["lastZero"]?.GetValue<string>() ?? "none"}, own {c["own"]?.GetValue<string>() ?? "none"})");
+                }
                 break;
             default:
                 Assert.Fail($"semver/{file}: no runner for this file");

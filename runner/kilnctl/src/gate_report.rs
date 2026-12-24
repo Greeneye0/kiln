@@ -186,7 +186,8 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
                 .iter()
                 .map(|w| {
                     let cadence = if s(w, "cadence").is_empty() { String::new() } else { format!(", {}", s(w, "cadence")) };
-                    format!("{} {} ({}{cadence}, {} key(s), {} on removal)", s(w, "who"), s(w, "kind"), generation_word(w), n(w, "keys"), s(w, "removal"))
+                    let gone = if w.get("removed") == Some(&Value::Bool(true)) { ", mod removed, no longer in effect" } else { "" };
+                    format!("{} {} ({}{cadence}, {} key(s), {} on removal{gone})", s(w, "who"), s(w, "kind"), generation_word(w), n(w, "keys"), s(w, "removal"))
                 })
                 .collect();
             out.push(format!("  {}.{}: {} key(s), {} game change(s): {}", s(r, "registry"), s(r, "field"), n(r, "keys"), n(r, "gameChanges"), ws.join("; ")));
@@ -321,7 +322,10 @@ pub fn holds_lines(doc: &Value, only: Option<&str>) -> Result<Vec<String>> {
     for r in rows(doc, "instance") {
         for w in rows(r, "writers") {
             let who = s(w, "who");
-            if !s(w, "kind").starts_with("hold:") || only.as_deref().is_some_and(|m| who.to_lowercase() != m) {
+            if w.get("removed") == Some(&Value::Bool(true))
+                || !s(w, "kind").starts_with("hold:")
+                || only.as_deref().is_some_and(|m| who.to_lowercase() != m)
+            {
                 continue;
             }
             mods.insert(who.to_string());
@@ -380,7 +384,8 @@ pub fn show_offline_lines(doc: &Value, reference: &str) -> Result<Vec<String>> {
             let sample: Vec<&str> = rows(r, "sample").iter().filter_map(Value::as_str).collect();
             out.push(format!("{registry}.{field}: {} key(s) ({}), {} game change(s)", n(r, "keys"), sample.join(", "), n(r, "gameChanges")));
             for w in rows(r, "writers") {
-                out.push(format!("  {} {} ({}, {} key(s), on removal: {})", s(w, "kind"), s(w, "who"), generation_word(w), n(w, "keys"), s(w, "removal")));
+                let gone = if w.get("removed") == Some(&Value::Bool(true)) { ", mod removed, no longer in effect" } else { "" };
+                out.push(format!("  {} {} ({}, {} key(s), on removal: {}{gone})", s(w, "kind"), s(w, "who"), generation_word(w), n(w, "keys"), s(w, "removal")));
             }
         }
     }
@@ -548,5 +553,20 @@ mod tests {
         assert!(p.contains("with the server running") && p.contains("not read"), "a key's journal: the server, not this file: {p}");
         let d = show_offline_lines(&doc(), "items.maxStack").unwrap().join("\n");
         assert!(!d.contains("with the server running"), "no key, no journal to point at: {d}");
+    }
+
+    #[test]
+    fn removed_instance_writers_are_shown_in_plain_words_and_left_out_of_active_holds() {
+        let mut d = doc();
+        d["instance"][0]["writers"].as_array_mut().unwrap().push(json!({
+            "who": "oldpin", "kind": "hold:pin", "generation": 1, "keys": 1, "removal": "revert", "cadence": "step", "removed": true
+        }));
+        let c = conflicts_lines(&d, Sections { instance: true, ..Default::default() }).unwrap().join("\n");
+        assert!(c.contains("oldpin hold:pin (new SDK, step, 1 key(s), revert on removal, mod removed, no longer in effect)"), "{c}");
+        assert!(!c.contains("staminapin hold:min (new SDK, step, 2 key(s), keep on removal, mod removed"), "{c}");
+        let h = holds_lines(&d, None).unwrap().join("\n");
+        assert!(h.contains("staminapin") && !h.contains("oldpin"), "removed mod holds nothing: {h}");
+        let sh = show_offline_lines(&d, "creatureState.attributes.stamina").unwrap().join("\n");
+        assert!(sh.contains("oldpin (new SDK, 1 key(s), on removal: revert, mod removed, no longer in effect)"), "{sh}");
     }
 }

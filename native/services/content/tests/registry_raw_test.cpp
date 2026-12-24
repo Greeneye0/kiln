@@ -109,6 +109,17 @@ static BaseModel base() {
             m.value = Value::text("None");
             return m;
         }
+        if (key == "openenum") {  // decoded tree without reflection enum table: enum_values stays empty until write time
+            m.spec = spec("openEnum", FieldType::Enum);
+            m.spec.open_enum = true;
+            m.value = Value::text("Default");
+            return m;
+        }
+        if (key == "closedenum") {  // empty enum_values without open_enum (e.g. a non-raw schema enum): never accepts strings
+            m.spec = spec("closedEnum", FieldType::Enum);
+            m.value = Value::text("Default");
+            return m;
+        }
         if (key == "damagesetup.power") {  // the member behind Kiln's power (converted through gear's formula)
             m.spec = spec("damageSetup.power", FieldType::Float);
             m.value = Value::number(3.0);
@@ -387,6 +398,15 @@ int main(int argc, char** argv) {
         CHECK(result(types, "items", kSword, raw_field("rarityoverride")).t == "Legendary", "an enum member takes a name in any case, kept in the game's spelling");
         CHECK(result(types, "items", kSword, raw_field("tier")).kind == Value::None, "an edit with one path that does not resolve writes none of its paths");
         CHECK(types.refused.size() == 6, "six of the seven raw edits refused");
+        const Result open_enum = compose(s, b, {}, {mod("a", {batch(s, "a", "alter", R"([
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": "Hard"}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": ""}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": 2}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"openEnum": {"mul": 2}}},
+            {"registry": "items", "select": {"id": "game:weapon_t1_sword"}, "raw": {"closedEnum": "Hard"}}
+        ])")})});
+        CHECK(result(open_enum, "items", kSword, raw_field("openenum")).t == "Hard" && open_enum.refused.size() == 4,
+              "an unreflected raw enum accepts another non-empty name (checked on write) while refusing empty, numeric, relative, or non-open empty-enum ops");
     }
 
     // ---- a raw path that is a Kiln field's member: one place, one chain ----

@@ -904,6 +904,11 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
                 outcomes->push_back(std::move(o));
                 continue;
             }
+            if (f.row->conv == "enum" && (leaf.enum_kind != KILN_CONTENT_ENUM || !leaf.en || leaf.en->values.empty())) {
+                o.why = "\"" + f.row->paths[0] + "\" is not an enum member of the resource";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
         }
         std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> bytes;
         for (const auto& [path, value] : writes) {
@@ -919,9 +924,38 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
                 why = "\"" + path + "\" is not a scalar member of the resource";
                 break;
             }
+            json canonical;
+            const json* write_val = &value;
+            if (is_raw_field(f.field.field) && f.row->conv == "enum") {
+                if (leaf.enum_kind != KILN_CONTENT_ENUM || !leaf.en || leaf.en->values.empty()) {
+                    why = "\"" + path + "\" is not an enum member of the resource";
+                    break;
+                }
+                if (!value.is_string()) {
+                    why = "\"" + path + "\": one of the enum names is expected";
+                    break;
+                }
+                const std::string want = value.get<std::string>();
+                const std::string want_lc = folded(want);
+                const std::string* matched = nullptr;
+                for (const auto& [ename, _] : leaf.en->values)
+                    if (folded(ename) == want_lc) {
+                        matched = &ename;
+                        break;
+                    }
+                if (!matched) {
+                    std::string names;
+                    for (const auto& [ename, _] : leaf.en->values) names += (names.empty() ? "" : ", ") + ename;
+                    why = "\"" + path + "\": \"" + want + "\" is not one of " + names;
+                    break;
+                }
+                canonical = *matched;
+                write_val = &canonical;
+                if (v.kind == Value::Text) v = Value::text(*matched);
+            }
             uint8_t b[16] = {};
             bool reset = false;
-            if (!gd::parse_leaf(leaf, gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), b, &reset, &err)) {
+            if (!gd::parse_leaf(leaf, gjson::parse(write_val->dump()), reinterpret_cast<const uint8_t*>(r.node.addr), b, &reset, &err)) {
                 why = "\"" + path + "\": " + err;
                 break;
             }

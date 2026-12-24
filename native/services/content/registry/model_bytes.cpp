@@ -865,4 +865,21 @@ bool span(const Node& at, const std::string& path, size_t* offset, size_t* size,
     return true;
 }
 
+bool enum_names(const Node& at, const std::string& path, std::vector<std::string>* out) {
+    out->clear();
+    if (path.empty()) return false;
+    SpanScope scope(at);
+    std::vector<gd::Resolved> rs;
+    std::string err;
+    if (!gd::resolve(at.tmpl ? gd::Root::Template : gd::Root::Plain, node_of(at), path, &rs, &err) || rs.size() != 1 || !rs[0].node.t)
+        return false;
+    Field leaf;
+    if (!gd::leaf_of(rs[0].node.t, &leaf) || leaf.enum_kind != KILN_CONTENT_ENUM || !leaf.en || leaf.en->values.empty())
+        return false;
+    out->reserve(leaf.en->values.size());
+    for (const auto& [name, _] : leaf.en->values)
+        if (!name.empty()) out->push_back(name);
+    return !out->empty();
+}
+
 }  // namespace kc::rbytes

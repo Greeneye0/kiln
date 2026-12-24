@@ -399,7 +399,8 @@ function gateSection(r: ObjectRow): RegistryGate {
       writers: array(row.writers).slice(0, REPORT_LIMITS.writers).map(y => {
         const w = object(y);
         return { who: text(w.who), text: t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
-          removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) }) };
+          removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) })
+          + (w.removed === true ? ` · ${t("registry.gate.writerRemoved")}` : "") };
       }) };
   });
   const outcomes = ["reverted", "kept", "drifted", "parked", "dropped", "released", "pending", "uncertain", "restored", "unpatched", "other"];

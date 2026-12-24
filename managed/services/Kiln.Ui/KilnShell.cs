@@ -206,6 +206,7 @@ internal static partial class KilnShell
     // a mod's section (Ui.OpenMenuSection) is named by its mod and id, found on the render thread when the request is taken
     private sealed record Want(ShellSection Section, string? Target, string? ModId = null, string? SectionId = null);
     private static Want? _request;          // any thread -> render thread
+    private static Want? _applyingRequest;  // the request TakeRequests is applying right now (read by ServerWindowChoice)
     private static int _steps;              // Q / E from the window thread
     private static int _letters;            // A-Z pressed (bit per letter) for the pages, from the window thread
     private static volatile bool _holdKeys; // the page held the keys last frame (a text field, a capture)
@@ -275,6 +276,23 @@ internal static partial class KilnShell
         SyncMenuSections();
         return MenuSections.Find(w.ModId, w.SectionId) is { } s && Nav.IsListed(s) ? s : null;
     }
+
+    /// <summary>The server window key currently chosen on the Server page, or pending in an unapplied Server page request.
+    /// Any thread.</summary>
+    internal static string? ServerWindowChoice()
+    {
+        if (ServerWindowTarget(Volatile.Read(ref _request)) is { } queued) return queued;
+        if (ServerWindowTarget(Volatile.Read(ref _applyingRequest)) is { } applying) return applying;
+        if (Volatile.Read(ref _pages) is { } pages && pages[(int)ShellSection.Server] is PageServer server)
+            return server.Choice;
+        return null;
+    }
+
+    private static string? ServerWindowTarget(Want? w) =>
+        w is { Section: ShellSection.Server, ModId: null, Target: { } target }
+        && target.StartsWith("window:", StringComparison.Ordinal)
+            ? target["window:".Length..]
+            : null;
 
     /// <summary>The page lanes' pages, made once; null for a section none implements yet. Any thread (ShroudForge's key asks
     /// PageMods.Shows from its own): the first caller makes them under a lock, every later read is the published array. A
@@ -407,6 +425,7 @@ internal static partial class KilnShell
     {
         Nav.ResetSession();
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static void CheckProfile()
@@ -416,6 +435,7 @@ internal static partial class KilnShell
         catch (Exception) { return; }
         if (!Nav.CheckProfile(dir)) return;
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetSession();
     }
 
     private static bool IsLocationValid(ShellLocation loc)
@@ -443,6 +463,7 @@ internal static partial class KilnShell
         if (Provided(ShellSection.Settings) is PageSettings settings) settings.ResetSession();
         // Until a frame actually draws the widget page, F9 belongs to the legacy page.
         if (Provided(ShellSection.Mods) is PageMods mods) mods.DrewForTests(false);
+        if (Provided(ShellSection.Server) is PageServer server) server.ResetChoiceForTests();
         _disabled = _leaving = _gameDialog = _backMuted = false;
         _unclaimedBackHandled = false;
         _shown = null;
@@ -452,6 +473,7 @@ internal static partial class KilnShell
         Nav.SetListed(ShellSection.Hud, false);
         SetForTests(open: false);
         Volatile.Write(ref _request, null);
+        Volatile.Write(ref _applyingRequest, null);
         Nav.ForgetRoutesForTests();
         Motion.Stop();
     }
@@ -765,10 +787,23 @@ internal static partial class KilnShell
     // A request from code (Request) or the old Mods request (ShroudForge's F9: ModManagerHost.Page.Request).
     private static void TakeRequests(double now)
     {
-        if (Interlocked.Exchange(ref _request, null) is { } w)
+        while (Volatile.Read(ref _request) is { } w)
         {
-            if (Resolve(w) is { } section) Navigate(section, w.Target, now);
-            else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
+            Volatile.Write(ref _applyingRequest, w);
+            if (Interlocked.CompareExchange(ref _request, null, w) != w)
+            {
+                Volatile.Write(ref _applyingRequest, null);
+                continue;
+            }
+            try
+            {
+                if (Resolve(w) is { } section) Navigate(section, w.Target, now);
+                else UiEngine.Log(LogLevel.Debug, $"the Kiln menu section '{w.SectionId ?? "(first)"}' of {w.ModId} asked to open is gone");
+            }
+            finally
+            {
+                Volatile.Write(ref _applyingRequest, null);
+            }
             return;
         }
         if (ModManagerHost.Page.PendingRequest is null) return;

@@ -366,6 +366,12 @@ class LiveSource final : public Source {
         if (!place_node(p, &root, why)) return false;
         return rbytes::list_size(root, path, n, why);
     }
+    EnumLookup enum_names(const Place& p, const std::string& path, std::vector<std::string>* out) override {
+        rbytes::Node root;
+        std::string why;
+        if (!place_node(p, &root, &why)) return EnumLookup::NotEnum;
+        return rbytes::enum_names(root, path, out) ? EnumLookup::Enum : EnumLookup::NotEnum;
+    }
     std::string digest() override { return released_ ? digest_ : view_.digest(); }
     void release() override {
         if (released_) return;
@@ -680,6 +686,7 @@ std::optional<std::string> kiln_enum(const map::Row& row, const json& j) {
     const std::string g = lc(j.get<std::string>());
     for (const auto& [k, v] : row.values)
         if (!v.empty() && lc(v) == g) return k;
+    if (row.values.empty() && is_raw_field(row.field)) return j.get<std::string>();
     return std::nullopt;
 }
 
@@ -1164,9 +1171,11 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
 
 bool encode_leaf(const FieldSpec& spec, const map::Row& r, const Value& x, json* out, std::string* why) {
     if (r.conv == "enum") {
-        const auto it = x.kind == Value::Text ? r.values.find(x.t) : r.values.end();
-        if (it == r.values.end()) return *why = "no game value for " + x.text_of(), false;
-        return *out = it->second, true;
+        if (x.kind == Value::Text) {
+            if (const auto it = r.values.find(x.t); it != r.values.end()) return *out = it->second, true;
+            if (r.values.empty() && is_raw_field(r.field)) return *out = x.t, true;
+        }
+        return *why = "no game value for " + x.text_of(), false;
     }
     if (r.conv == "position") {
         if (!x.numeric() || !std::isfinite(x.as_double())) return *why = "not a number: " + x.text_of(), false;
@@ -1789,9 +1798,21 @@ std::optional<RawMember> Model::raw(const std::string& registry, size_t i, const
     if (j.is_boolean()) m.spec.type = FieldType::Bool, m.value = Value::boolean(j.get<bool>());
     else if (j.is_number_integer() || j.is_number_unsigned()) m.spec.type = FieldType::Int, m.value = Value::integer(j.get<int64_t>());
     else if (j.is_number()) m.spec.type = FieldType::Float, m.value = Value::number(j.get<double>());
-    else if (j.is_string() && !is_none_ref(j) && j.get<std::string>().find('-') == std::string::npos) {
-        m.spec.type = FieldType::Enum, m.value = Value::text(j.get<std::string>());
-        m.spec.enum_values = {j.get<std::string>()};  // the member's own names are the game's; a write is checked when it is written
+    else if (j.is_string()) {
+        std::vector<std::string> names;
+        const Source::EnumLookup el = src_.enum_names((*es)[i].place, key, &names);
+        const std::string s = j.get<std::string>();
+        if (el == Source::EnumLookup::Enum) {
+            m.spec.type = FieldType::Enum, m.value = Value::text(s);
+            m.spec.enum_values = std::move(names);
+            if (std::find(m.spec.enum_values.begin(), m.spec.enum_values.end(), s) == m.spec.enum_values.end())
+                m.spec.enum_values.push_back(s);
+        } else if (el == Source::EnumLookup::Unknown && !is_none_ref(j) && s.find('-') == std::string::npos) {
+            // Decoded tree without reflection enum tables: allow any name here and check against reflection on write.
+            m.spec.type = FieldType::Enum, m.spec.open_enum = true, m.value = Value::text(s);
+        } else {
+            return done(std::nullopt, (*why = key + " is not a number, a bool or an enum on this build"));
+        }
     } else {
         return done(std::nullopt, (*why = key + " is not a number, a bool or an enum on this build"));
     }

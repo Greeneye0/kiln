@@ -297,6 +297,62 @@ public static unsafe partial class Ui
         KilnShell.Request(ShellSection.Settings, "owner:" + ownerId);  // the owner is checked again on the render thread: the mod may unload before
         return true;
     }
+
+    /// <summary>
+    /// Opens the Kiln menu on its Server section with the offered server window identified by <paramref name="modId"/> and
+    /// <paramref name="windowId"/> chosen (selected in the offered list; the player still presses Open to open it, and the
+    /// player's server-window switches still govern what may show). Returns <see langword="false"/> without opening the
+    /// menu when Kiln's overlay is unavailable (such as on a dedicated server or with overlay drawing off), server windows
+    /// are blocked by the player's switches or connection state, or the server is not currently offering that window.
+    /// Any thread. Since 1.0.
+    /// </summary>
+    /// <param name="modId">The id of the server mod that registered the window.</param>
+    /// <param name="windowId">The window's id within that mod.</param>
+    /// <exception cref="ArgumentException"><paramref name="modId"/> or <paramref name="windowId"/> is null or blank.</exception>
+    /// <example><c>Ui.OpenServerWindow("my-mod", "setup")</c></example>
+    [ClientOnly, AnyThread]
+    public static bool OpenServerWindow(string modId, string windowId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(windowId);
+        if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
+            return false;
+        if (modId.Contains('/') || windowId.Contains('/')) return false;
+        if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return false;
+        var key = modId + "/" + windowId;
+        var offered = false;
+        foreach (var w in state.Windows)
+            if (string.Equals(w.Key, key, StringComparison.Ordinal)) { offered = true; break; }
+        if (!offered) return false;
+        UiEngine.EnsureStarted();
+        KilnShell.Request(ShellSection.Server, "window:" + key);
+        return true;
+    }
+
+    /// <summary>
+    /// The server window currently chosen on the Kiln menu's Server page as <c>(ModId, WindowId)</c> (what
+    /// <see cref="OpenServerWindow"/> chose, or what the Server page has selected), or <see langword="null"/> when no
+    /// offered window is chosen, Kiln's overlay is unavailable, or server windows are blocked or no longer offer it.
+    /// Any thread. Since 1.0.
+    /// </summary>
+    [ClientOnly, AnyThread]
+    public static (string ModId, string WindowId)? SelectedServerWindow
+    {
+        get
+        {
+            if (!UiNative.Available || UiNative.DrawingOffReason is not null || ModsBackend.Current?.Side == ModSide.Server || KilnShell.Disabled)
+                return null;
+            if (KilnShell.ServerWindowChoice() is not { Length: > 0 } key) return null;
+            if (ServerSection.State?.Invoke() is not { Blocked: null } state || state.Windows is null) return null;
+            var offered = false;
+            foreach (var w in state.Windows)
+                if (string.Equals(w.Key, key, StringComparison.Ordinal)) { offered = true; break; }
+            if (!offered) return null;
+            var slash = key.IndexOf('/');
+            if (slash <= 0 || slash >= key.Length - 1 || key.IndexOf('/', slash + 1) >= 0) return null;
+            return (key[..slash], key[(slash + 1)..]);
+        }
+    }
 }
 
 /// <summary>The sections mods added (Ui.AddMenuSection). Any thread, but for the calls into the mods (the render thread).</summary>

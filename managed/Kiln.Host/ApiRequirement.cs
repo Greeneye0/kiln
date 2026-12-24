@@ -15,11 +15,14 @@ internal static class ApiRequirement
 {
     /// <summary>The final 0.x mod API, recorded in the change that bumps Kiln's mod API to 1.0.0 (and never again). Null while
     /// the API is 0.x: the cutoff is then the API this Kiln was built with, so each patch train's bump-api moves it.</summary>
-    public const string? FinalZeroApi = "0.2.75";
+    public const string? FinalZeroApi = "0.2.76";
 
     /// <summary>The last 0.x mod API whose bare floor a stable 1.x API admits (<see cref="Cutoff"/> of
     /// <see cref="FinalZeroApi"/> and <see cref="Kiln.Mods.RuntimeApiVersion"/>). Null: no 0.x floor is carried.</summary>
     public static SemVersion? LastZeroApi { get; } = Cutoff(FinalZeroApi, Kiln.Mods.RuntimeApiVersion);
+
+    /// <summary>This build's own mod API (what an update of Kiln brings).</summary>
+    public static SemVersion? OwnApi { get; } = SemVersion.TryParse(Kiln.Mods.RuntimeApiVersion, out var own) ? own : null;
 
     /// <summary>The cutoff from the recorded final 0.x API and the API stamp: the recorded one when it is a 0.x release,
     /// else the stamp while it is 0.x. Null when neither: a 1.x stamp with nothing recorded (ApiRequirementTests fails
@@ -39,13 +42,31 @@ internal static class ApiRequirement
     public static bool Admits(Manifest m, SemVersion runtime, SemVersion? lastZero) =>
         m.ApiRange.Satisfies(runtime) || (SemVersion.TryParse(m.ApiVersion, out var floor) && CarriesZeroFloor(floor, runtime, lastZero));
 
-    /// <summary>What to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y"; empty when there is
-    /// no one thing to say (a gap in the range, or a range past 0.x that this Kiln is past). The line the mod's author is
-    /// asked to write is offered only where it loads: not on Kiln 2.x, nor on a pre-release 1.x API.</summary>
-    public static string Advice(Manifest m, SemVersion runtime, SemVersion? lastZero)
+    /// <summary>Whether updating Kiln from <paramref name="runtime"/> to <paramref name="own"/> (or later) would load
+    /// <paramref name="m"/> (parity with kiln-manage's <c>semver::update_helps</c>): a bounded 0.x range on an old 0.x
+    /// game gets "Update Kiln" only when <paramref name="own"/> (or a later Kiln) would actually load it.</summary>
+    public static bool UpdateHelps(Manifest m, SemVersion runtime, SemVersion? lastZero, SemVersion? own)
     {
+        if (Admits(m, runtime, lastZero)) return false;
+        if (own is { } o && o > runtime)
+            return Admits(m, o, lastZero) || !m.ApiRange.EndsBelow(o);
+        return !m.ApiRange.EndsBelow(runtime);
+    }
+
+    /// <summary>What to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y", using this build's
+    /// <see cref="OwnApi"/>.</summary>
+    public static string Advice(Manifest m, SemVersion runtime, SemVersion? lastZero) =>
+        Advice(m, runtime, lastZero, OwnApi);
+
+    /// <summary>What to do about a refusal, to put after "needs Kiln API X; this Kiln provides API Y"; empty when there is
+    /// no one thing to say (a gap in the range, a range past 0.x that this Kiln is past, or a bounded 0.x range that an
+    /// update to <paramref name="own"/> would jump past). The line the mod's author is asked to write is offered only where
+    /// it loads: not on Kiln 2.x, nor on a pre-release 1.x API.</summary>
+    public static string Advice(Manifest m, SemVersion runtime, SemVersion? lastZero, SemVersion? own)
+    {
+        if (Admits(m, runtime, lastZero)) return "";
         bool below = m.ApiRange.EndsBelow(runtime), above = m.ApiRange.StartsAbove(runtime);
-        if (above && !below) return ". Update Kiln";
+        if (above && !below) return UpdateHelps(m, runtime, lastZero, own) ? ". Update Kiln" : "";
         var written = new SemVersion(0, 2, 0);  // "apiVersion": "0.2"
         return below && !above && m.ApiRange.EndsBelow(new SemVersion(1, 0, 0))
             && (VersionRange.AtLeastSameMajor(written).Satisfies(runtime) || CarriesZeroFloor(written, runtime, lastZero))

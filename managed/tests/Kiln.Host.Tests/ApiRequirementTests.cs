@@ -78,10 +78,12 @@ public sealed class ApiRequirementTests
         Assert.Equal($"needs Kiln API >={z} <1; this Kiln provides API 1.0.0{Newer}", Why(r, "before-one"));
         Assert.Equal("needs Kiln ^0.2; this is Kiln 1.0.0", Why(r, "core-old"));
 
-        // the same mods on this build's own API: the same-major reading, as before
-        var here = On(z, Mod("built-last", z.ToString()), Mod("future-floor", next.ToString()), Mod("caret", "^" + z));
+        // the same mods on the last 0.x API: the same-major reading, and no "Update Kiln" for a 0.x floor past lastZero once 1.x ships
+        var here = On(z, Mod("built-last", z.ToString()), Mod("future-floor", next.ToString()), Mod("future-range", ">=" + next), Mod("caret", "^" + z));
         Assert.Equal(["built-last", "caret"], here.Order.Select(c => c.Id));
-        Assert.Equal($"needs Kiln API {next}; this Kiln provides API {z}{Update}", Why(here, "future-floor"));
+        var futureFloorAdvice = ApiRequirement.OwnApi is { } own && own > z ? "" : Update;
+        Assert.Equal($"needs Kiln API {next}; this Kiln provides API {z}{futureFloorAdvice}", Why(here, "future-floor"));
+        Assert.Equal($"needs Kiln API >={next}; this Kiln provides API {z}{Update}", Why(here, "future-range"));
 
         // never on 2.x, and not on a 1.x pre-release
         Assert.Empty(On(SemVersion.Parse("2.0.0"), Mod("built-last", z.ToString())).Order);
@@ -118,10 +120,24 @@ public sealed class ApiRequirementTests
     [Fact]
     public void A_refusal_on_a_0_x_host_says_what_to_do()
     {
+        var z = ApiRequirement.LastZeroApi!.Value;
+        var next = new SemVersion(z.Major, z.Minor, z.Patch + 1);
         SaysWhatToDo(SemVersion.Parse("0.2.72"),
             ("~0.1", Newer), ("=0.2.69", Newer), (">=0.1 <0.2", Newer),
             ("0.2.73", Update), (">=0.2.73", Update), ("^1.0", Update),
+            // bounded 0.2.x ranges and a 0.x floor past lastZero: updating to 1.0 won't load them, so never say "Update Kiln"
+            ("~0.2.73", ""), ("^0.2.73", ""), ("=0.2.73", ""), (">=0.2.73 <1", ""), (next.ToString(), ""),
             ("~0.1 || ^1", ""));
+
+        // When updating Kiln brings a newer 0.2 (0.2.75), ranges that 0.2.75 loads get "Update Kiln"; a pin it jumps past does not.
+        string OnZeroOwn(string api) => ApiRequirement.Advice(Mod("m", api).Manifest!, SemVersion.Parse("0.2.60"), z, z);
+        Assert.Equal(Update, OnZeroOwn("~0.2.70"));
+        Assert.Equal(Update, OnZeroOwn("^0.2.70"));
+        Assert.Equal(Update, OnZeroOwn(">=0.2.70 <1"));
+        Assert.Equal(Update, OnZeroOwn("0.2.70"));
+        Assert.Equal("", OnZeroOwn("=0.2.70"));
+        Assert.Equal(Newer, OnZeroOwn("~0.1"));
+        Assert.Equal(Newer, OnZeroOwn("=0.2.50"));
     }
 
     [Fact]
