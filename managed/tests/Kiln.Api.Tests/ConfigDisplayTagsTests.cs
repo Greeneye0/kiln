@@ -49,8 +49,75 @@ public sealed class BadTagsConfig
     [Range(1, 60, Unit = "s")] public TimeSpan Wait { get; set; } = TimeSpan.FromSeconds(5);
 }
 
+public sealed class ItemsConfig
+{
+    [Comment("Never picked up."), ItemPicker] public List<string> Skip { get; set; } = ["Material_T1_Resin"];
+    [ItemPicker("Materials", " consumables ", " ")] public uint Bait { get; set; }
+    [ItemPicker] public string Offering { get; set; } = "";
+    [ItemPicker] public uint[] Ids { get; set; } = [1, 2];
+    [ItemPicker] public bool Flag { get; set; }
+    [ItemPicker] public List<int> Numbers { get; set; } = [];
+    [ItemPicker, Range(0, 10)] public uint Ranged { get; set; }
+}
+
+// the same entries without a tag
+public sealed class PlainItemsConfig
+{
+    [Comment("Never picked up.")] public List<string> Skip { get; set; } = ["Material_T1_Resin"];
+    public uint Bait { get; set; }
+    public string Offering { get; set; } = "";
+    public uint[] Ids { get; set; } = [1, 2];
+    public bool Flag { get; set; }
+    public List<int> Numbers { get; set; } = [];
+    [Range(0, 10)] public uint Ranged { get; set; }
+}
+
 public sealed class ConfigDisplayTagsTests : KilnTest
 {
+    [Fact]
+    public void An_item_picker_reaches_the_entries_that_can_hold_items()
+    {
+        var cfg = As(NewMod("items"), () => Config.Register<ItemsConfig>());
+        var e = cfg.Entries.ToDictionary(x => x.Path);
+        Assert.Equal([], e["skip"].ItemCategories!);  // every item
+        Assert.False(e["skip"].ItemIds);
+        Assert.Equal(["Materials", "consumables"], e["bait"].ItemCategories);  // as written, trimmed; Kiln.Ui knows the names
+        Assert.True(e["bait"].ItemIds);
+        Assert.NotNull(e["offering"].ItemCategories);
+        Assert.NotNull(e["ids"].ItemCategories);
+        Assert.True(e["ids"].ItemIds);
+        // on anything else it is dropped with one warning each, never thrown
+        foreach (var path in new[] { "flag", "numbers", "ranged" })
+        {
+            Assert.Null(e[path].ItemCategories);
+            Assert.Single(cfg.TagWarnings, w => w.Contains($"'{path}'", StringComparison.Ordinal) && w.Contains("[ItemPicker]", StringComparison.Ordinal));
+        }
+        Assert.Equal(3, cfg.TagWarnings.Count);
+        // Kiln's own (its settings form), as the option tags
+        Assert.Null(typeof(ConfigEntry).GetProperty("ItemCategories"));
+        Assert.DoesNotContain("ItemCategories", e["skip"].ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_item_picker_changes_nothing_in_the_file_or_the_snapshot()
+    {
+        var tagged = As(NewMod("sameitems"), () => Config.Register<ItemsConfig>());
+        Assert.True(tagged.TrySet("skip", "[\"Material_T1_Resin\", \"0x5b9329b8\"]", out var error), error);
+        tagged.Save();
+        var text = File.ReadAllText(tagged.FilePath);
+        var snapshot = tagged.SchemaSnapshot();
+        snapshot.Remove("kiln");
+        Config.Reset();
+        File.Delete(tagged.FilePath);
+        var plain = As(NewMod("sameitems"), () => Config.Register<PlainItemsConfig>());
+        Assert.True(plain.TrySet("skip", "[\"Material_T1_Resin\", \"0x5b9329b8\"]", out error), error);
+        plain.Save();
+        var plainSnapshot = plain.SchemaSnapshot();
+        plainSnapshot.Remove("kiln");
+        Assert.Equal(File.ReadAllText(plain.FilePath), text);
+        Assert.Equal(plainSnapshot.ToJsonString(), snapshot.ToJsonString());
+    }
+
     [Fact]
     public void The_tags_are_additive_and_normal_API()
     {

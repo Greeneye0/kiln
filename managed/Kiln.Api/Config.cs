@@ -129,6 +129,13 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// as item slots only when none is null and every item is known.</summary>
     internal IReadOnlyList<string?> OptionItems { get; init; } = [];
 
+    /// <summary>The entry has <see cref="ItemPickerAttribute"/> and is of a type that can hold items: the categories it offers
+    /// (trimmed, as the mod wrote them; empty: every item). Null: no item picker.</summary>
+    internal IReadOnlyList<string>? ItemCategories { get; init; }
+
+    /// <summary>With <see cref="ItemCategories"/>: the entry holds item ids as numbers, not texts.</summary>
+    internal bool ItemIds { get; init; }
+
     /// <summary>The setting's optional local PNG or sprite-sheet preview (<see cref="PreviewImageAttribute"/>); null when
     /// none is declared or the attribute is invalid. Display only; never written to the config file or schema snapshot.</summary>
     public ConfigPreview? Preview { get; init; }
@@ -628,7 +635,7 @@ public abstract partial class ConfigFile
 #pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
 #pragma warning restore KILNX033
-            OptionColors = node.OptionColors, OptionItems = node.OptionItems,
+            OptionColors = node.OptionColors, OptionItems = node.OptionItems, ItemCategories = node.ItemCategories, ItemIds = node.ItemIds,
         };
     }
 
@@ -1258,7 +1265,7 @@ public abstract partial class ConfigFile
     /// <summary>A reading that only compares values (Kiln.Host's restart check of a boot mod's config): logs nothing.</summary>
     internal bool Quiet;
 
-    // what is wrong with the entries' display tags ([Swatch], [ItemIcon], a [Range] unit): logged once, when the config joins
+    // what is wrong with the entries' display tags ([Swatch], [ItemIcon], [ItemPicker], a [Range] unit): logged once, when the config joins
     // the registry (Register, RegisterWorld), not for the throwaway reads of Kiln.Host and OnBoot
     private readonly List<string> _tagWarnings = [];
     private bool _tagsReported;

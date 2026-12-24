@@ -2355,6 +2355,21 @@
       "keep": "保留位置",
       "confirm": "清除位置"
     },
+    "items": {
+      "none": "无物品",
+      "count": {
+        "other": "{count} 件物品"
+      },
+      "chosen": "已选",
+      "chosen_count": "已选（{count}）",
+      "all": "全部物品",
+      "add": "添加",
+      "remove": "移除",
+      "remove_all": "全部移除",
+      "done": "完成",
+      "unknown": "此游戏中没有",
+      "empty": "尚未选择任何物品。输入文字可搜索全部物品，也可以选择一个分类。"
+    },
     "locked": {
       "server": "由服务器设定",
       "server_config": "连接期间使用服务器的设置"

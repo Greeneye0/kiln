@@ -873,6 +873,22 @@
       "keep": "Keep placement",
       "confirm": "Clear placement"
     },
+    "items": {
+      "none": "No item",
+      "count": {
+        "one": "{count} item",
+        "other": "{count} items"
+      },
+      "chosen": "Chosen",
+      "chosen_count": "Chosen ({count})",
+      "all": "All items",
+      "add": "Add",
+      "remove": "Remove",
+      "remove_all": "Remove all",
+      "done": "Done",
+      "unknown": "Not in this game",
+      "empty": "Nothing chosen yet. Type to search every item, or pick a category."
+    },
     "locked": {
       "server": "Set by the server",
       "server_config": "The server's setting while you are connected"
