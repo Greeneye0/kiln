@@ -1361,3 +1361,20 @@ TEST_CASE("lua host: calls inside a call share its time limit: an endless loop t
     CHECK(host.status("nest").find("paused") == 0);
     CHECK(logged("longer than 1000 ms"));
 }
+
+TEST_CASE("lua host: the time between two calls is not running: a coroutine resumed 30 times, 10 s apart, goes on") {
+    Rig r(L"sleeper");
+    add_script(r.dir, "sleeper",
+               "local co = coroutine.wrap(function() while true do for i = 1, 5000 do end coroutine.yield() end end)\n"
+               "emf.command('go', '', function() co() emf.reply('woke') end)\n");
+    uint64_t now = 1000;
+    Host host(&r.api, r.dir);
+    host.set_clock([&now] { return now; });
+    host.load_all();
+    for (int i = 0; i < 30; ++i) {
+        now += 10000;
+        r.run_command("sleeper.go");
+    }
+    CHECK(host.status("sleeper") == "running");
+    CHECK(std::count(r.fake.replies.begin(), r.fake.replies.end(), "woke") == 30);
+}
