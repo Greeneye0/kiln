@@ -1066,6 +1066,7 @@ pub(crate) fn activate(
             .chain(game_files.notes)
             .chain(order_notes)
             .chain(xhl_twins(dirs, &profile, &install.path))
+            .chain(shroudforge_twins(&profile, &install.path))
             .chain(recovered.iter().cloned())
             .chain(save_notes)
             .collect(),
@@ -1274,6 +1275,7 @@ pub(crate) fn refresh(
                     .chain(placed.own_notes)
                     .chain(order_notes)
                     .chain(xhl_twins(dirs, &profile, game))
+                    .chain(shroudforge_twins(&profile, game))
                     .chain(save_notes)
                     .collect()
             };

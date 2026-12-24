@@ -2386,6 +2386,44 @@ fn a_kiln_build_beside_its_xhl_core_plugin_is_named_when_both_run() {
     assert!(!a.warnings.iter().any(|w| w.contains(TWICE)), "{:?}", a.warnings);
 }
 
+/// A player added five mods in one go and got the Kiln and the ShroudForge build of each, all switched on. Where
+/// ShroudForge runs, each works twice: the activation names them, and switches nothing off.
+#[test]
+fn a_kiln_mod_beside_the_shroudforge_mod_of_the_same_id_is_named_when_both_run() {
+    const TWICE: &str = "so the mod runs twice";
+    let (t, dirs, g) = fresh("sf-twin");
+    let sf = t.0.join("sf").join("flameborn-stats");
+    put(&sf, "mod.json", br#"{"id":"flameborn-stats","name":"Flameborn Stats","version":"0.1.1","capabilities":["runtime"]}"#);
+    put(&sf, "extended.mod.json", br#"{"schemaVersion":1,"launcher":"SF","enabled":false,"targets":["client"]}"#);
+    put(&sf, "src/mod.lua", b"return {}");
+    add(&dirs, &g, &sf);
+    let build = t.0.join("kiln-build").join("flameborn-stats");
+    put(&build, "kiln.mod.json", br#"{ "id": "flameborn-stats", "name": "Flameborn Stats", "version": "0.1.4", "apiVersion": "0.2.7",
+        "side": "both", "entryAssembly": "FlamebornStats.dll" }"#);
+    put(&build, "FlamebornStats.dll", b"managed");
+    add(&dirs, &g, &build);
+    let p = my_mods_of(&dirs);
+    assert!(p.mods.kiln.iter().all(|m| m.enabled) && p.mods.shroudforge.iter().all(|m| m.enabled), "{:?}", p.mods);
+    assert_eq!((p.mods.kiln.len(), p.mods.shroudforge.len()), (1, 1), "{:?}", p.mods);
+    let twice = |p: &profile::Profile| -> Vec<String> {
+        profile::save(&dirs, p).unwrap();
+        profile::activate(&dirs, &p.id, &g).unwrap().warnings.into_iter().filter(|w| w.contains(TWICE)).collect()
+    };
+    // no ShroudForge in the game: Kiln's mod runs alone
+    assert_eq!(twice(&my_mods_of(&dirs)), Vec::<String>::new());
+    // Kiln's ShroudForge plugin and runtime in the game folder: both run
+    put(&g.path, "kiln/plugins/kiln-shroudforge.dll", b"x");
+    put(&g.path, "kiln/plugins/shroudforge/shroudforge-runtime.dll", b"x");
+    let named = twice(&my_mods_of(&dirs));
+    assert_eq!(named, ["kiln:flameborn-stats and shroudforge:flameborn-stats are both on in this profile: Kiln runs the Kiln \
+        mod and ShroudForge runs the ShroudForge mod, so the mod runs twice. Switch the ShroudForge one off in the profile."]);
+    assert!(my_mods_of(&dirs).mods.shroudforge[0].enabled, "nothing is switched off by itself");
+    // one of them off: nothing to say
+    let mut p = my_mods_of(&dirs);
+    p.mods.shroudforge[0].enabled = false;
+    assert_eq!(twice(&p), Vec::<String>::new());
+}
+
 /// The Live settings file (0.2.0-dev.32.3) of a game-folder EML mod: Kiln's copy in `mods/<folder>/` is the live file,
 /// and the DLL's own value there is listed against the package's default.
 #[test]

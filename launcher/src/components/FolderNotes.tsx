@@ -7,7 +7,7 @@ import { useState } from "react";
 import type { GameId } from "../api/commands";
 import { useActiveProfile } from "../api/hooks";
 import { useT } from "../i18n";
-import { folderNotesCount, folderNotesOf, retainedLine, useFolderNotes, type FolderNotes } from "../shell/notices";
+import { folderNotesCount, folderNotesOf, noteText, retainedLine, useFolderNotes, type FolderNotes } from "../shell/notices";
 import { Button, Modal } from "../ui";
 import { OwnFoldersSection, useOwnFolders } from "./OwnFolders";
 
@@ -34,7 +34,7 @@ export function FolderNotesList({ notes }: { notes: FolderNotes }) {
     <div className="k-folder-notes" data-folder-notes="">
       {section(t("folderNotes.retained"), notes.retained.map(retainedLine))}
       {section(t("folderNotes.keptFiles"), notes.keptFiles)}
-      {section(t("folderNotes.warnings"), notes.warnings)}
+      {section(t("folderNotes.warnings"), notes.warnings.map(noteText))}
     </div>
   );
 }

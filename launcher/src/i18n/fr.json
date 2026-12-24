@@ -5642,7 +5642,8 @@
       "emfLoaderNotNeeded": "Kiln ignore le chargeur EMF car il lance lui-même les mods EMF.",
       "emfBackedUp": "Kiln a sauvegardé le chargeur EMF. Vos mods EMF et leurs réglages restent en place.",
       "emfListDisabled": "Kiln a désactivé le chargeur EMF dans {file} sans supprimer ses fichiers. Pour rétablir cette entrée pour un autre chargeur, retirez le commentaire ajouté en début de ligne.",
-      "emfListFull": "Kiln a laissé {file} intact pour que vos autres mods puissent se charger. Il ignore le chargeur EMF au démarrage du jeu."
+      "emfListFull": "Kiln a laissé {file} intact pour que vos autres mods puissent se charger. Il ignore le chargeur EMF au démarrage du jeu.",
+      "shroudforgeTwice": "{id} est activé deux fois dans ce profil, en mod Kiln et en mod ShroudForge : il agit donc deux fois. Désactivez son entrée ShroudForge."
     },
     "dataFolderText": {
       "listAnd": "{list} et {last}",
