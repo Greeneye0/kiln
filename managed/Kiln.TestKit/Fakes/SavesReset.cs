@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Collections;
 using System.Reflection;
-using System.Runtime.Loader;
 
 namespace Kiln.TestKit;
 
@@ -48,9 +47,7 @@ internal static class SavesReset
     /// <summary>At the start of a harness: when Kiln.Saves ran in this process, its world session starts over.</summary>
     public static void BetweenHarnesses()
     {
-        // the kit's own load context's: a test that loads Kiln.* afresh in a collectible context of its own (Kiln.Rules'
-        // SkillCostLifecycleTests) leaves the last one's Kiln.Saves in the process's list until a collection ends its unload
-        var saves = AssemblyLoadContext.GetLoadContext(typeof(SavesReset).Assembly)?.Assemblies.FirstOrDefault(a => a.GetName().Name == "Kiln.Saves");
+        var saves = KitAssemblies.Loaded("Kiln.Saves");
         if (saves is null) return;  // never used here: nothing to reset
         var m = Resolve(saves);
         // Kiln.Saves asks for its table once, in its module initializer, and remembers a "no" for good (_state 2). The
