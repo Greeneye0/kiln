@@ -38,6 +38,18 @@ Service: `native/services/ui` (`kiln.ui`), managed `Kiln.Ui`; usage `docs/kiln/u
   11-16 and Proton Experimental (12-22) all 252 to 254 entries of winevulkan's resolver tables are the exported addresses,
   and both loader functions jump to or call the exported `LoadLibraryExW`. Why CrossOver differs is not known for certain;
   an ARM64EC build of Wine's libraries has exactly such 16-byte export stubs **[hyp]**.
+- **A real Vulkan loader in the prefix** (a player's report, KR-ZK2Q: Proton Experimental 11.0-20261221, ReShade): a
+  native `vulkan-1.dll` in `system32` that the prefix loads in place of Wine's (the override `vulkan-1=n`; a Windows
+  Vulkan layer such as ReShade's works only with one). Its exports are its own trampolines,
+  `vkGetInstanceProcAddr(NULL, "vkCreateInstance")` hands out its own export (so the CrossOver test says no), and
+  `vkGetDeviceProcAddr` hands out the driver's or a layer's functions, not the exports. Hooks on the exports alone saw
+  that game's instance, device and surface, never its swapchain or a present, and nothing of Kiln's drew. Kiln tells it
+  by where the export of `vkCreateInstance` lies (not in `winevulkan.dll`; `vk_hooks.h` `WineVulkan`) and takes the
+  Windows way below. Checked with the Khronos loader 1.4.341.0, Wine 9.0 and a software driver
+  (`test-load-hook-wine.sh`, `KILN_TEST_VULKAN_LOADER`): the device's `vkCreateSwapchainKHR` and `vkQueuePresentKHR`
+  differ from the exports there, and are the exports with Wine's own `vulkan-1.dll`. Not checked in a running game.
+  Valve's Proton brings no such loader: the `vulkan-1.dll` of Experimental 11.0-20261221 is Wine's forwarder, and since
+  2026-04-09 Valve's Wine prefers it over a native one unless an override asks otherwise.
 - **Windows (Khronos loader 1.4.309, checked on a real PC 2026-11-06):** the same probe-then-reload happens at the same
   base. The loader's exports are `jmp` thunks into its own image, so "the first byte is a jump" can't tell a fresh
   image from a hooked one (0.2.0-dev.10 kept dead hooks and never saw the real device). kiln.ui hooks the loader's

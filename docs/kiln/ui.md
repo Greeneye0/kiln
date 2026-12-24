@@ -2586,6 +2586,11 @@ token of an ended scope or of another frame does nothing; a scope never ended is
   there, its gamepad hook. The game's own load runs first and under no lock of Kiln's, so loads on several threads
   never wait for each other because of Kiln, and a load that fails keeps its error (`native/services/ui/load_hook.h`;
   `native/services/ui/tests/test-load-hook-wine.sh` runs the hook in a Windows process under Wine, no game).
+- Under Wine and Proton, which Vulkan functions kiln.ui hooks goes by what the prefix's `vulkan-1.dll` is, and
+  `kiln.log` says which on one line (`ui: Vulkan under Wine: ...`): Wine's own, the usual case (hooks on its exports);
+  Wine's own with other functions behind the resolvers, as under CrossOver (the resolvers too); or a real Vulkan loader
+  that the player's setup put there, for example for ReShade (the resolvers too, as on Windows). Why each needs what it
+  gets: [client-render.md](../re/client-render.md#under-proton).
 - `KILN_UI_DISABLE=1` turns the whole UI service off (the service is then unavailable). It also turns off the progress window of the
   early step (`kiln.progress`, [eml.md](eml.md#what-you-see-while-it-runs)).
 - The game-UI hooks cost one check per UI frame and per menu-entry call (a return-address compare); entries draw only

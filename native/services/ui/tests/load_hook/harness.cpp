@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // ui-load-hook-test.exe: kiln.ui's hook on LoadLibraryExW (load_hook.h, the lines ui.cpp runs) in a Windows process,
 // as a rule under Wine: no game, no display. Run by native/services/ui/tests/test-load-hook-wine.sh; the libraries it loads are
-// fixture.cpp's, beside this exe. Checks:
+// fixture.cpp's, beside this exe. With the argument "vulkan-loader" (the script's second run, a real Vulkan loader as the
+// prefix's vulkan-1.dll) only the two Vulkan checks on it run. Checks:
 //   - the hook goes in and the original is known (that it is published before the hook is enabled is the order of
 //     the lines in load_hook::install; nothing here runs a load in between);
 //   - a load gives its module and its "loaded" call runs on the loading thread;
@@ -18,7 +19,11 @@
 //     load through each of the two;
 //   - vk_resolvers.h: this Wine's vkGetInstanceProcAddr hands out what vulkan-1.dll exports, and a library that does not
 //     (this exe plays one) is recognised, also when the library with the code is loaded only by the lookup itself, as
-//     vulkan-1.dll loads winevulkan.dll (GitHub PR 413).
+//     vulkan-1.dll loads winevulkan.dll (GitHub PR 413);
+//   - a real Vulkan loader (a stand-in here; the Khronos loader in the second run) is told from Wine's own vulkan-1.dll
+//     although its resolver hands out its export for vkCreateInstance;
+//   - with a Vulkan driver (lavapipe will do): a device's swapchain functions are the exports under Wine's own
+//     vulkan-1.dll and not under a real loader, which is why the hooks on the exports are not enough there.
 // Lines: "PASS ...", "FAIL ...". Exit code 0 = no FAIL.
 #include <windows.h>
 
@@ -29,6 +34,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
 
 #include "load_hook.h"
 #include "vk_resolvers.h"
@@ -155,11 +163,86 @@ void load_and_fail(const std::wstring& plain, Load load) {
     check(t_loaded_calls == before, "no loaded call after a load that failed");
 }
 
+// A device's two swapchain functions by vkGetDeviceProcAddr, as the game takes them, against vulkan-1.dll's exports,
+// where Kiln's hooks are: the same under Wine's own vulkan-1.dll, others under a real loader. Says so and checks nothing
+// without a Vulkan driver or without the swapchain extension.
+void device_functions(HMODULE vulkan, bool exported_ones) {
+    const auto exported = [&](const char* name) { return reinterpret_cast<void*>(GetProcAddress(vulkan, name)); };
+    const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(exported("vkGetInstanceProcAddr"));
+    const auto create_instance = reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance"));
+    const char* const surface = VK_KHR_SURFACE_EXTENSION_NAME;
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    ici.pApplicationInfo = &app;
+    ici.enabledExtensionCount = 1;
+    ici.ppEnabledExtensionNames = &surface;
+    VkInstance instance = VK_NULL_HANDLE;
+    const VkResult made = create_instance(&ici, nullptr, &instance);
+    if (made != VK_SUCCESS) {
+        std::printf("INFO no Vulkan driver here (vkCreateInstance: %d): a device's functions are not checked\n", made);
+        return;
+    }
+#define INSTANCE_FN(n) const auto n = reinterpret_cast<PFN_##n>(gipa(instance, #n))
+    INSTANCE_FN(vkDestroyInstance);
+    INSTANCE_FN(vkEnumeratePhysicalDevices);
+    INSTANCE_FN(vkCreateDevice);
+    INSTANCE_FN(vkGetDeviceProcAddr);
+#undef INSTANCE_FN
+    uint32_t count = 1;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    vkEnumeratePhysicalDevices(instance, &count, &physical);
+    const float priority = 1.0f;
+    VkDeviceQueueCreateInfo queue{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    const char* const swapchain = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    dci.queueCreateInfoCount = 1;
+    dci.pQueueCreateInfos = &queue;
+    dci.enabledExtensionCount = 1;
+    dci.ppEnabledExtensionNames = &swapchain;
+    VkDevice device = VK_NULL_HANDLE;
+    const VkResult got = physical ? vkCreateDevice(physical, &dci, nullptr, &device) : VK_ERROR_INITIALIZATION_FAILED;
+    if (got != VK_SUCCESS) {
+        std::printf("INFO no Vulkan device with a swapchain here (%d): its functions are not checked\n", got);
+        vkDestroyInstance(instance, nullptr);
+        return;
+    }
+    for (const char* name : {"vkCreateSwapchainKHR", "vkQueuePresentKHR"}) {
+        void* const handed = reinterpret_cast<void*>(vkGetDeviceProcAddr(device, name));
+        std::printf("INFO %s: the device's %p, exported %p\n", name, handed, exported(name));
+        check(handed && (handed == exported(name)) == exported_ones,
+              exported_ones ? "the device's function is the export: a hook on the export sees the game's calls"
+                            : "the device's function is not the export: a hook on the export misses the game's calls");
+    }
+    reinterpret_cast<PFN_vkDestroyDevice>(vkGetDeviceProcAddr(device, "vkDestroyDevice"))(device, nullptr);
+    vkDestroyInstance(instance, nullptr);
+}
+
+// The second run: vulkan-1.dll is a real Vulkan loader, loaded as the game loads it.
+int real_loader() {
+    using namespace kui;
+    const HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll");
+    check(vulkan != nullptr, "the real loader loads");
+    if (vulkan) {
+        const vk_hooks::HandedOut h = vk_hooks::look_up(vulkan, L"winevulkan.dll");
+        std::printf("INFO real loader at %p: vkCreateInstance exported at %p, resolved to %p\n",
+                    static_cast<void*>(vulkan), h.exported, h.resolved);
+        check(h.exported && h.exported == h.resolved, "its resolver hands out its export for vkCreateInstance");
+        check(h.way == vk_hooks::WineVulkan::loader, "a real Vulkan loader is recognised: the resolvers are hooked");
+        device_functions(vulkan, false);
+    }
+    std::printf("%s: %d failed\n", g_failed ? "FAILED" : "ok", g_failed);
+    return g_failed ? 1 : 0;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     using namespace kui;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1 && std::strcmp(argv[1], "vulkan-loader") == 0) return real_loader();
     const std::wstring plain = beside(L"ui-load-hook-plain.dll");
     const std::wstring blocker = beside(L"ui-load-hook-blocker.dll");
     const std::wstring nested = beside(L"ui-load-hook-nested.dll");
@@ -262,19 +345,29 @@ int main() {
     check(bad == 0, "1600 loads from eight threads: every one gave the module");
     check(g_loaded_calls >= kThreads * kRounds, "a loaded call for each of them");
 
-    // ---- what vkGetInstanceProcAddr hands out ----
+    // ---- what vulkan-1.dll is ----
+    using vk_hooks::WineVulkan;
     const HMODULE self = GetModuleHandleW(nullptr);
     vk_hooks::HandedOut h = vk_hooks::look_up(self, L"ui-load-hook-test.exe");
-    check(h.exported && h.resolved && h.exported != h.resolved && h.bypass, "a resolver that bypasses its library's export is recognised");
-    check(!vk_hooks::look_up(self, L"kernel32.dll").bypass, "a function of some other module is not taken for one");
+    check(h.exported && h.resolved && h.exported != h.resolved && h.way == WineVulkan::crossover,
+          "a resolver that bypasses its library's export is recognised (CrossOver's way)");
+    check(vk_hooks::look_up(self, L"kernel32.dll").way == WineVulkan::loader,
+          "a function of some other module is not taken for CrossOver's");
     const HMODULE forwarder = LoadLibraryExW(beside(L"ui-load-hook-forwarder.dll").c_str(), nullptr, 0);
     check(forwarder && !GetModuleHandleW(L"ui-load-hook-code.dll"), "a library that only forwards is loaded without the one with the code");
     h = forwarder ? vk_hooks::look_up(forwarder, L"ui-load-hook-code.dll") : vk_hooks::HandedOut{};
-    check(h.exported && h.resolved && h.exported != h.resolved && h.bypass, "... and the bypass is recognised at the first lookup, which loads it");
+    check(h.exported && h.resolved && h.exported != h.resolved && h.way == WineVulkan::crossover,
+          "... and the bypass is recognised at the first lookup, which loads it");
+    const HMODULE loader = LoadLibraryExW(beside(L"ui-load-hook-loader.dll").c_str(), nullptr, 0);
+    h = loader ? vk_hooks::look_up(loader, L"winevulkan.dll") : vk_hooks::HandedOut{};
+    check(h.exported && h.exported == h.resolved, "a stand-in for a real Vulkan loader hands out its own export");
+    check(h.way == WineVulkan::loader, "... and is told from Wine's own vulkan-1.dll: the resolvers are hooked");
     if (HMODULE vulkan = LoadLibraryW(L"vulkan-1.dll")) {  // the game's own call
         h = vk_hooks::look_up(vulkan, L"winevulkan.dll");
         std::printf("INFO vkCreateInstance: exported at %p, resolved to %p\n", h.exported, h.resolved);
-        check(h.exported && h.exported == h.resolved && !h.bypass, "this system's resolver hands out the exported function");
+        check(h.exported && h.exported == h.resolved && h.way == WineVulkan::forwarder,
+              "this system's vulkan-1.dll is Wine's own: the exports are hooked");
+        device_functions(vulkan, true);
         FreeLibrary(vulkan);
     } else {
         std::printf("INFO no vulkan-1.dll here (error %lu): its resolver is not checked\n", GetLastError());
