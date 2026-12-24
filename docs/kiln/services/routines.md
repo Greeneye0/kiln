@@ -109,10 +109,13 @@ Since 1.0 a `goTo` takes `place`, `radius` and `height` (metres), a `job` takes 
   and the fallback runs until the next decision. A plan cannot make a villager sleep by day.
 - **Beds.** `SleepTask` uses the villager's bed through the game's own FindBed (its assigned bed, or a free one in
   range). Routines never assign beds: assign a bed with `Survivors.AssignBed` (package 18).
-- **Keep-awake.** While the plan's task is Idle, Roam, Sit or Inspect, the game's own "go to bed" check answers no for
-  that villager: it stays up until its next decision, at night too. Vanilla and Sleep tasks leave the game's check
-  alone. The game's sleep check runs at most once per decision (a refused Sleep followed by a vanilla fallback does not
-  ask twice).
+- **Keep-awake.** While the plan's task is Idle, Roam, Sit, Inspect, GoTo or Job, the game's own "go to bed" check
+  answers no for that villager: it stays up until its next decision, at night too. Before the first decision after an
+  assignment, replacement, resume or restart restore, when the current window wants one of those awake tasks, Kiln
+  already keeps the villager awake and wakes a pre-existing Sleep through `FinishTask` (or ends a trip to bed in
+  `FindBed` / `GoToTarget`), so the routine starts promptly instead of waiting for the villager's game wake-up hour.
+  Vanilla and Sleep tasks (and undecided windows wanting them) leave the game's check alone. The game's sleep check
+  runs at most once per decision (a refused Sleep followed by a vanilla fallback does not ask twice).
 
 ## Travel and jobs (since 1.0)
 
@@ -284,7 +287,7 @@ the start of the next step and the task completes on that step's Post. What the 
 `VersionMismatch`, `Removed`), `WindowIndex` (-1: the fallback or no task), `Invocation` (the task's serial),
 `Task`, `TaskState` (`RoutineTaskState`: `None`, `Chosen`, `Started`, `Completed`, `Refused`, `Suspended`; since 1.0
 `Working`),
-`NativeState` (the game's `VillagerState`), `LastReason`.
+`NativeState` (the game's live `VillagerState`, updated on every worker step including before the first decision and while suspended), `LastReason`.
 
 ## Rules
 
