@@ -2161,7 +2161,11 @@ def cases(client, server):
             self.assertEqual(len(flags), 1)
             self.assertEqual((inner[0x75].mnemonic, inner[0x75].op_str), ("mov", "rdx, qword ptr [rbx + 0x1c]"))
             self.assertEqual((inner[0x93].mnemonic, inner[0x93].op_str), ("test", "dword ptr [rbx + 0xc], 0x100"))
-            self.assertEqual(inner[0x105].mnemonic, "call")  # the resize, reached only past that test
+            # The resize is the first call past the test and the flag's branch jumps over it (+0x105; +0x103 on 26430625).
+            resize = min(off for off, ins in inner.items() if off > 0x93 and ins.mnemonic == "call")
+            self.assertEqual(inner[0x9A].mnemonic, "je")
+            self.assertGreater(int(inner[0x9A].op_str, 16), inner[resize].address)
+            self.assertLess(resize, 0x110)
             scene = [off for off, ins in render.items() if off < 0x73C and
                      (ins.mnemonic, ins.op_str) == ("mov", "rdx, qword ptr [rsi + 0x20]")]
             self.assertEqual(len(scene), 1)
