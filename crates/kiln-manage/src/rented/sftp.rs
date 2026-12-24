@@ -223,8 +223,17 @@ impl Transport for Sftp {
                 Entry { name: e.file_name(), kind: kind_of(&m), size: m.size.unwrap_or(0), mtime: m.mtime.map(i64::from) }
             }).collect())),
             Err(e) => {
-                let e = sftp_error(&format!("listing {dir}"), e);
-                if e.code == ErrorCode::NotFound { Ok(None) } else { Err(e) }
+                // wings (Pterodactyl) answers every listing it can't give with the general failure, also for a folder
+                // that isn't there; only a stat says which
+                let general = matches!(&e, russh_sftp::client::error::Error::Status(s) if s.status_code == russh_sftp::protocol::StatusCode::Failure);
+                let mut e = sftp_error(&format!("listing {dir}"), e);
+                if e.code == ErrorCode::NotFound || (general && matches!(self.stat(dir), Ok(None))) {
+                    return Ok(None);
+                }
+                if general {
+                    e.message.push_str(". The server gave no reason: check in your host's file manager that this folder opens.");
+                }
+                Err(e)
             }
         }
     }
@@ -275,6 +284,19 @@ impl Transport for Sftp {
             }
             Ok::<_, russh_sftp::client::error::Error>(f)
         }).map_err(|e| sftp_error(&format!("writing {p}"), e))?;
+        // wings empties a file it opens to write, whatever it was asked: going on would leave zeros before the offset, at
+        // the right size. Only a server that still has those bytes is gone on with.
+        if offset > 0 {
+            match self.run(async { file.metadata().await }) {
+                Ok(m) if m.size == Some(offset) => {}
+                // another size, or a server that doesn't say (a lost connection is no answer: it is tried again)
+                Ok(_) | Err(russh_sftp::client::error::Error::Status(_)) => {
+                    let _ = self.run(async { file.close().await });
+                    return Err(Error::new(ErrorCode::Unsupported, format!("writing {p}: the server did not keep what was sent before")));
+                }
+                Err(e) => return Err(sftp_error(&format!("writing {p}"), e)),
+            }
+        }
         let mut n = 0u64;
         let mut buf = vec![0u8; CHUNK];
         loop {

@@ -230,6 +230,11 @@ pub fn list_remote(s: &mut Session) -> Result<Listing> {
         out.dirs.extend(l.dirs);
         out.skipped.extend(l.skipped);
     }
+    // Nothing at all of what the mirror tracks: a server without Kiln and mods, or a game folder that isn't there,
+    // which must not read like one (an install would make the folders where the server never looks).
+    if out.files.is_empty() && out.dirs.is_empty() && matches!(s.stat(&RPath::root()), Ok(None)) {
+        return Err(Error::not_found(format!("Game folder was not found on the server ({}). Check the folder in your host's file manager.", s.describe())));
+    }
     Ok(out)
 }
 
