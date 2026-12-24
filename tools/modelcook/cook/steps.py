@@ -382,10 +382,10 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
-    physics: the model's physics.ModelPhysics (cloth: one LOD, unit globalScale, no morph target on a cloth primitive; chains: a skeleton of the
+    physics: the model's physics.ModelPhysics (cloth: one LOD, no morph target on a cloth primitive; chains: a skeleton of the
     mod's own); features: the cook features the recipe turns on (cook/features.py), which have to include the ones the physics needs. mod: the
-    mod's id (a chain's GUID follows from it); animated: {joint name: [clip, ...]} of the clips cooked for this skeleton, which no swinging
-    joint may be in. bounds: {"min", "max"} in the file's axes that the model's stored box, spheres and radius are widened to (rendermodel.build);
+    mod's id (a chain's GUID follows from it); animated: {joint name: [clip, ...]} of the clips cooked for this skeleton: a swinging
+    joint in one is warned about. bounds: {"min", "max"} in the file's axes that the model's stored box, spheres and radius are widened to (rendermodel.build);
     the side file keeps the exact box, which creature blocks size and aim by. shared: the cook's reuse.Shared; mesh: this step's mesh_id(), so the
     looks of one mesh read, bind, build and check it once. Without them every call starts from the files.
     Returns (files {relative name: bytes}, entries, report)."""

@@ -253,10 +253,17 @@ def _int(v, where, lo=0, hi=MAX_ID):
     return v
 
 
-def _num(v, where, rng, open_low=False):
+def _float(v, where):
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise PhysicsError(f"{where}: {v!r} is not a number")
-    v = float(v)
+    try:
+        return float(v)
+    except OverflowError:  # a whole number no double holds
+        return math.inf if v > 0 else -math.inf
+
+
+def _num(v, where, rng, open_low=False):
+    v = _float(v, where)
     lo, hi = rng
     if not math.isfinite(v) or (v <= lo if open_low else v < lo) or v > hi:
         raise PhysicsError(f"{where}: {v!r} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]")
@@ -265,9 +272,7 @@ def _num(v, where, rng, open_low=False):
 
 def _f32(v, where, positive=False, nonneg=False, max_val=None, max_why=None, reciprocal=False):
     """A finite float32 value; refuses only what the format cannot hold or what divides by zero."""
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise PhysicsError(f"{where}: {v!r} is not a number")
-    v = float(v)
+    v = _float(v, where)
     if not math.isfinite(v) or abs(v) > FLT_MAX:
         raise PhysicsError(f"{where}: {v!r} does not fit a 32-bit float")
     if positive and v <= 0:
@@ -281,12 +286,6 @@ def _f32(v, where, positive=False, nonneg=False, max_val=None, max_why=None, rec
         if not math.isfinite(inv) or abs(inv) > FLT_MAX:
             raise PhysicsError(f"{where}: 1 / {v!r} does not fit a 32-bit float")
     return v
-
-
-def _coord(v, where):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)) or abs(float(v)) > FLT_MAX:
-        raise PhysicsError(f"{where}: {v!r} is not a finite number")
-    return float(v)
 
 
 def _name(v, where, optional=False):
@@ -314,7 +313,7 @@ def parse_sphere(v, where, typed=True):
     """A sphere collider ({"type": "sphere", ...}), or an end of a capsule (typed=False: no "type", as Kiln.Blocks' ClothCapsuleBlock.A and B)."""
     allowed = ("type", "x", "y", "z", "radius", "joint") if typed else ("x", "y", "z", "radius", "joint")
     _keys(v, where, allowed, ("x", "y", "z", "radius"))
-    return Sphere(_coord(v["x"], _at(where, "x")), _coord(v["y"], _at(where, "y")), _coord(v["z"], _at(where, "z")),
+    return Sphere(_f32(v["x"], _at(where, "x")), _f32(v["y"], _at(where, "y")), _f32(v["z"], _at(where, "z")),
                   _f32(v["radius"], _at(where, "radius"), positive=True), _name(v.get("joint"), _at(where, "joint"), optional=True))
 
 

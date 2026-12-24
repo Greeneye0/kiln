@@ -231,7 +231,7 @@ def plan(physics, target, where):
                 warns.append(f"{c.where}: joint {target.names[jj]!r} of the chain has {target.names[below[0]]!r} below it outside the chain: "
                              "cooked as asked, but the game does not simulate children outside the chain (they follow the animated pose, not the swing)")
         for jj in [anchor] + path:
-            # Class 5: inv_rigid requires orthonormal unit-scale bones; non-rigid chain bind poses are not written in this version.
+            # inv_rigid is right for bones without scale or shear only; a chain with others is not written yet
             bad = rigid_problem(target.bind[jj])
             if bad:
                 raise ChainError(f"{c.where}: joint {target.names[jj]!r}'s bind pose is not rigid: {bad}. Apply scale to the armature (unit-scale bones in this version)")
@@ -283,7 +283,7 @@ def chain_data(plan, target, model_index, mod, model):
         rest = canonical(a, local)
         extent_m = max(abs(x) for r in rest for x in r)
         extent = math.ceil(1000 * extent_m)
-        # Class 1: ChainConfig2.extentRestPosition is a u16 in millimetres (max 65535 mm).
+        # ChainConfig2.extentRestPosition is a u16 in millimetres
         if not 1 <= extent <= 65535:
             raise ChainError(f"{c.where}: the chain's rest shape spans {extent_m:.4f} m: its extent has to be 1 to 65535 mm (u16)")
         raw_max_dist = math.ceil(2000 * reach)

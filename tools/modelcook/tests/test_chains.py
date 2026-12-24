@@ -449,7 +449,7 @@ class Refusals(Game, unittest.TestCase):
         self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
         self.assertEqual(d["chain"]["chains2"][0]["config"]["extentMaxAllowedDist"], 65535)
         self.assertTrue(any("known to work up to 32.7675 m" in w and "65.535 m" in w for w in r["warnings"]), r["warnings"])
-        # >65.535 m rest span cannot fit u16 extentRestPosition (Class 1 format width)
+        # >65.535 m rest span cannot fit u16 extentRestPosition
         rig(path, links=3, link=lambda i: [0, -70, 0] if i == 1 else None)
         self.refused(r"extent has to be 1 to 65535 mm", path, physics("z.gltf", ("p0", "p2")))
 

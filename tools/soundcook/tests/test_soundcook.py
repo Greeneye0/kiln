@@ -471,6 +471,15 @@ class RecipeTests(unittest.TestCase):
         with self.assertRaises(recipe.RecipeError):
             recipe.run(p_ov, None, NATIVE, log=lambda m: None)
 
+    def test_a_number_the_cue_cannot_hold_is_named(self):
+        chime = {"op": "sound", "name": "chime", "src": "../audio/chime.wav"}
+        for field, bad in (("volume", 1e39), ("volume", 10 ** 400), ("pitch", -1e39), ("sleep", 1e10), ("positional", {"min": 1, "max": 1e39}), ("maxCount", 2 ** 32)):
+            with self.subTest(field=field, value=repr(bad)[:20]):
+                p = _mod(self.root, [chime, {"op": "cue", "name": "c", "sounds": ["chime"], field: bad}], sources=False)
+                with self.assertRaises(recipe.RecipeError) as e:
+                    recipe.run(p, None, NATIVE, log=lambda m: None)
+                self.assertIn(field, str(e.exception))
+
     def test_mixed_recipe_runs_only_sound_steps(self):
         steps = [{"tool": "modelcook", "op": "model", "gltf": "src/x.gltf", "base": "bronze"}] + \
                 [dict(s, tool="soundcook") for s in BASIC_STEPS[:2]]

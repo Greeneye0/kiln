@@ -13,7 +13,6 @@ a mod with no recipe of its own (UUIDv5 of the blocks namespace and "<mod>:sound
 A block written in code is not visible here: Kiln.Blocks names the steps such a block needs (managed/services/Kiln.Blocks/SoundBlocks.cs).
 """
 import json
-import math
 import os
 import re
 import uuid
@@ -22,6 +21,7 @@ from pathlib import Path
 from kfc import modjson as J
 
 from . import cookpaths as CP
+from .recipe import FLT_MAX, is_number
 
 BLOCK_NS = uuid.UUID("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77")  # Kiln.Blocks' BlockIds
 CUE_COPY = ("volume", "loop", "scene", "pitch", "pitchRandomness", "volumeRandomness", "maxCount", "priority")
@@ -72,18 +72,16 @@ def steps_of(name, b, mod_dir, base_dir):
         raise BlocksError(f"sounds.{name}.clips: one or more audio files in the mod's folder")
     root = Path(mod_dir).resolve()
     rng = b.get("range")
-    def number(v):
-        return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
-    if rng is not None and (not isinstance(rng, list) or len(rng) != 2 or not all(number(v) for v in rng) or not 0 <= rng[0] < rng[1]):
+    if rng is not None and (not isinstance(rng, list) or len(rng) != 2 or not all(is_number(v) for v in rng) or not 0 <= rng[0] < rng[1]):
         raise BlocksError(f"sounds.{name}.range: [min, max] in metres, max more than min")
     positional = rng is not None
     for k in ("volume", "pitchRandomness", "volumeRandomness"):
-        if k in b and (not number(b[k]) or b[k] < 0 or b[k] > 3.4028234663852886e+38):
+        if k in b and (not is_number(b[k]) or not 0 <= b[k] <= FLT_MAX):
             raise BlocksError(f"sounds.{name}.{k}: a finite float32 >= 0")
     if "scene" in b and b["scene"] not in ("Sfx", "Music", "Ui", "Voice"):
         raise BlocksError(f"sounds.{name}.scene: Sfx, Music, Ui or Voice")
     for k in ("normalize", "gain"):
-        if k in b and not number(b[k]):
+        if k in b and not is_number(b[k]):
             raise BlocksError(f"sounds.{name}.{k}: a finite number in dBFS")
     if "normalize" in b and "gain" in b:
         raise BlocksError(f"sounds.{name}: gain and normalize exclude each other")

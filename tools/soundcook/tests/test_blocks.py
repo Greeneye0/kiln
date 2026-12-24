@@ -203,6 +203,9 @@ class Blocks(unittest.TestCase):
     def test_invalid_ranges_and_missing_files_are_reported_before_writing(self):
         for b in ({"clips": ["audio/missing.wav"]}, {"clips": ["audio/a.wav"], "range": [4, 2]},
                   {"clips": ["audio/a.wav"], "volume": float("nan")},
+                  {"clips": ["audio/a.wav"], "volume": 1e39},
+                  {"clips": ["audio/a.wav"], "volume": 10 ** 400},
+                  {"clips": ["audio/a.wav"], "range": [1, 10 ** 400]},
                   {"clips": ["audio/a.wav"], "volume": -0.1},
                   {"clips": ["audio/a.wav"], "pitchRandomness": -0.5}):
             with tempfile.TemporaryDirectory() as t:

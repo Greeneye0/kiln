@@ -186,7 +186,7 @@ def _bind_matrix(doc, prim, where):
     worst = max(slots, key=lambda s: _diff(ms[s], first))
     d = _diff(ms[worst], first)
     if d > BIND_TOLERANCE:
-        # Class 1/2: keen::RenderModel has no per-joint inverse bind matrix, so conflicting world[j] * ibm[j] does not say which single mesh transform to bake.
+        # keen::RenderModel has no inverse bind matrix per joint, so conflicting world[j] * ibm[j] does not say which single mesh transform to bake.
         raise SkinError(f"{where}: joints {doc['node_names'][skin['joints'][slots[0]]]!r} and {doc['node_names'][skin['joints'][worst]]!r} don't agree on the bind pose, by {d:.3f}: "
                         "the armature isn't at its rest pose in this file. Apply the pose as rest pose, or export at rest")
     return first

@@ -217,9 +217,20 @@ class Game:
 
 
 # ------------------------------------------------------------------------------------------------ helpers
+FLT_MAX = 3.4028234663852886e+38
+
+
+def is_number(v):
+    """A finite number. A whole number too large for a double is none."""
+    try:
+        return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+    except OverflowError:
+        return False
+
+
 def _num(v, what, lo=None, hi=None):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        raise RecipeError(f"{what}: expected a finite number, got {v!r}")
+    if not is_number(v):
+        raise RecipeError(f"{what}: expected a finite number, got {v!r:.40}")
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         raise RecipeError(f"{what}: {v} out of range")
     return v
@@ -242,13 +253,13 @@ def _apply_cue_fields(desc, fields, what):
                 raise RecipeError(f"{w}: expected true/false")
             desc[k] = v
         elif kind == "float":
-            desc[k] = float(_num(v, w))
+            desc[k] = float(_num(v, w, -FLT_MAX, FLT_MAX))
         elif kind == "uint":
             desc[k] = int(_num(v, w, 0, 2 ** 32 - 1))
         elif kind == "u16":
             desc[k] = int(_num(v, w, 0, 65535))
         elif kind == "seconds":
-            desc[k] = {"value": int(round(_num(v, w, 0) * 1e9))}
+            desc[k] = {"value": int(round(_num(v, w, 0, 9.2e9) * 1e9))}  # nanoseconds in 64 bits
     if "positional" in fields:
         pos = fields["positional"]
         if pos in (None, False):
@@ -256,9 +267,9 @@ def _apply_cue_fields(desc, fields, what):
         elif isinstance(pos, dict) and set(pos) <= {"min", "max"}:
             desc["hasPosition"] = True
             if "min" in pos:
-                desc["minDistance"] = float(_num(pos["min"], f"{what}: positional.min", 0))
+                desc["minDistance"] = float(_num(pos["min"], f"{what}: positional.min", 0, FLT_MAX))
             if "max" in pos:
-                desc["maxDistance"] = float(_num(pos["max"], f"{what}: positional.max", 0))
+                desc["maxDistance"] = float(_num(pos["max"], f"{what}: positional.max", 0, FLT_MAX))
         else:
             raise RecipeError(f"{what}: positional: {{\"min\": m, \"max\": m}} or false")
     if "playScene" in fields and fields["playScene"] not in R.PLAY_SCENES:
@@ -384,7 +395,7 @@ def _source_opts(spec, defaults, what):
             # IEEE-754 double headroom: measure() sums (x * 10^(db/20))^2 over 2400*8 samples, which overflows double past ~3000 dB.
             v = _num(o[k], f"{what}: {k}", -6000, 3000)
             if v < -96 or v > 48:
-                o["warnings"].append(f"{k} {v:g} dB is outside -96..48 dB (known-to-work range)")
+                o["warnings"].append(f"{k} {v:g} dB is outside -96..48 dB (known to work): cooked as asked; what gets too loud is cut off, what gets too quiet is lost")
     _num(o["start"], f"{what}: start", 0)
     _num(o["end"], f"{what}: end", 0)
     return o
