@@ -469,8 +469,8 @@ struct Fixture {
     Creatures cr;  // creatureState (G7's lane): the target of the creature aliases
     KilnOwner svc = 0, combat = 0;
     uint64_t step = 0;
-    // lab_mapped false: the fields and actions keep the schema's own state (unproven: the Gate refuses their writes and calls)
-    explicit Fixture(bool creatures = true, bool lab_mapped = true) {
+    // The fields and actions keep the schema's own state; map_rules proves rules.buildCost, which the schema still ships unproven
+    explicit Fixture(bool creatures = true, bool map_rules = true) {
         core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
         g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
         core.gate = g.get();
@@ -514,10 +514,8 @@ struct Fixture {
         std::string why;
         const bool started = gp::start(&table, &kActions, svc, game.backend(), &why);
         check(started, "the binder registers playerState (" + why + ")");
-        // the schema ships the fields unproven until the lab: the test proves the binder's mapping
-        for (const char* n : {"level", "experience", "nodes", "knowledge", "rules.flight", "rules.buildCost", "addExperience", "unlock",
-                              "grantKnowledge", "respec", "giveSkillPoints", "lock", "revokeKnowledge"})
-            if (lab_mapped) g->set_mapping(gp::field(n), KILN_REGISTRY_MAPPED, ks(""));
+        // every other member these tests use is proven in the schema itself (a server lab ran it)
+        if (map_rules) g->set_mapping(gp::field("rules.buildCost"), KILN_REGISTRY_MAPPED, ks(""));
     }
     // A ticket's result as the tests see it. The Gate keeps a final result for two public reads (Gate::result), and these
     // checks read it more often (once in the condition, again for the message, in the compiler's own order), so a final answer

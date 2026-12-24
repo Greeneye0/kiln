@@ -69,8 +69,7 @@
       "ops": "list",
       "replicates": "game",
       "doc": "The unlocked skill nodes (SkillNodeId; a node with levels is listed once, whatever its level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions, of one level for a node with levels (a node that is listed is not raised by it: the unlock action does that). A mod removed takes back what its list changed and leaves what the character bought or another mod's list holds; a change the game will not put back (a node another one hangs on) stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "save": "session",
       "joinedClient": "now"
     },
@@ -84,8 +83,7 @@
       "ops": "list",
       "replicates": "game",
       "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes back what its list changed and leaves what the character earned or another mod's list holds; on a build where the game's own grants cannot be seen the list stays, and the Gate's report says why (kept). The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "save": "session",
       "joinedClient": "now"
     },
@@ -497,8 +495,7 @@
         "given": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "respec": {
       "doc": "Every skill node back, free, as the game's own reset at login. The receipt has only the values read after the change: none of them when the character left first.",
@@ -507,8 +504,7 @@
         "nodes": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "unlock": {
       "doc": "Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The receipt has only the values read after the change: none of them when the character left first.",
@@ -531,8 +527,7 @@
         "skillPoints": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "lock": {
       "doc": "Locks a skill node (or one level of it). The receipt has only the values read after the change: none of them when the character left first.",
@@ -555,8 +550,7 @@
         "skillPoints": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "grantKnowledge": {
       "doc": "Grants a knowledge entry through the game's knowledge path. The receipt's status is one of three words. done: the entry changed. unchanged: the character had it so already. unconfirmed: the game took the grant, but the entry did not read as set when Kiln looked.",
@@ -580,8 +574,7 @@
         "status": "string"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "revokeKnowledge": {
       "doc": "Takes a knowledge entry back. The receipt's status is one of two words. done: the entry is gone. unchanged: the character did not have it.",
@@ -598,8 +591,7 @@
         "status": "string"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     }
   }
 }

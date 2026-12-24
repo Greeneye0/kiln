@@ -843,8 +843,8 @@ labbot-test's `standin`), out/pets-2.
 ## Requests through the Gate (petState, since 1.0)
 
 petState's five actions (`PetState.Summon`, `Dismiss`, `Command`, `Revive`, `Release` in Kiln.Gate; `petState[pet:<key>]`)
-are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. They stay
-unproven until a lab proves them: the Gate refuses them `gate:unproven` before anything below runs.
+are the same requests as `Pets.Summon` ... `Pets.Release`, asked through the Gate instead of called. All five ran on a real
+dedicated server with a bot player, also right after the player joined and after a restart.
 
 - **At the turn** kiln.pets (native) checks the call and answers it PENDING: the key names one pet (the full id
   Kiln.Pets published under it; a key two ids fold to, a tame attempt's key or a key nobody published is `gate:no_key`;

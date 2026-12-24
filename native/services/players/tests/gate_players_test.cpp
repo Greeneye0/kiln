@@ -424,7 +424,7 @@ void test_hold_over_cap() {
     f.g->release(m, hh, 0);
 }
 
-// ---- v1-gate-players: the six unproven actions and the two list fields, through the Gate and the binder ----
+// ---- v1-gate-players: the six actions and the two list fields, through the Gate and the binder ----
 
 // the action store's count row of (playerState.<action>, who) as it is now
 bool count_row(const std::string& recs, const char* action, const char* who, int calls, int noted, int refused, int pending) {
@@ -707,31 +707,18 @@ void test_stale_and_teardown() {
     }
 }
 
-// The schema's own state (unproven until a lab proves it): the Gate refuses the six actions and both list writes with the
-// schema's reason before the binder, so nothing reaches the game, while reads still answer. The old APIs stay independent:
-// each is one noted record under its mod (GiveSkillPoints' receipt the points the game gave), the binder's own never
+// A member the schema still ships unproven (rules.buildCost): the Gate refuses its write with the schema's reason before the
+// binder, so nothing reaches the game, while a read still answers. The old APIs stay independent of the Gate's requests: each
+// is one noted record under its mod (GiveSkillPoints' receipt the points the game gave), the binder's own never
 void test_unproven_and_old_apis() {
     Fixture f(true, false);
     const KilnOwner m = f.mod("m"), old = f.mod("old");
-    f.game.players[1].nodes = {5};
-    f.game.players[1].knowledge = {700};
-    const std::pair<const char*, const char*> calls[] = {{"giveSkillPoints", R"({"points":1})"}, {"respec", "{}"},
-                                                         {"unlock", R"({"node":21})"},          {"lock", R"({"node":5})"},
-                                                         {"grantKnowledge", R"({"id":701})"},   {"revokeKnowledge", R"({"id":700})"}};
-    for (const auto& [a, args] : calls) {
-        const uint64_t t = f.act(m, ref(a), args);
-        f.turn();
-        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:unproven: no lab proof of this action"),
-              std::string(a) + " while unproven: refused with the schema's reason (" + why_of(f, t) + ")");
-    }
-    for (const char* field : {"nodes", "knowledge"}) {
-        const uint64_t t = f.put(m, ref(field), KilnContentValue{}, R"({"add":[702]})");
-        f.turn();
-        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:unproven: no lab proof of this field"),
-              std::string(field) + " write while unproven: refused (" + why_of(f, t) + ")");
-    }
-    check(f.game.submits == 0 && f.game.kreqs.empty(), "nothing reached the game");
-    check(f.json_of(ref("nodes")) == "[5]" && f.json_of(ref("knowledge")) == "[700]", "reads answer while unproven");
+    const uint64_t rule = f.put(m, ref("rules.buildCost"), vf(0));
+    f.turn();
+    check(f.out(rule).outcome == KILN_GATE_REFUSED && has(why_of(f, rule), "gate:unproven: no lab proof of this field"),
+          "rules.buildCost while unproven: refused with the schema's reason (" + why_of(f, rule) + ")");
+    check(f.game.players[1].rules.build_cost == 1 && f.game.submits == 0 && f.game.kreqs.empty(), "nothing reached the game");
+    check(f.json_of(ref("rules.buildCost")) == "1", "a read answers while unproven (" + f.json_of(ref("rules.buildCost")) + ")");
 
     KilnProgressionRequest rq{};
     rq.size = sizeof rq, rq.op = KILN_PROG_OP_GIVE_POINTS, rq.entity = 1, rq.value = 5;
