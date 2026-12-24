@@ -475,7 +475,7 @@ bool game_finish_state(void* ctx, uint8_t condition) {
     if (condition == 1) ++v.failures();
     if (v.state() == native::DecideTask && !v.finish_from_decide) return false;
     const bool decide = condition == 0 ? v.finish_to_decide : v.fail_to_decide;
-    const uint8_t to = decide && v.state() != native::DecideTask ? native::DecideTask : target_of(v.state(), condition, v.decision());
+    const uint8_t to = decide && v.state() != native::DecideTask ? uint8_t{native::DecideTask} : target_of(v.state(), condition, v.decision());
     g_engine->game.set_state(ctx, to);
     return true;
 }
