@@ -153,7 +153,7 @@ set_target_properties(emf-text-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE
 
 # Headless actual plugin/Lua boot fixture: a fake core and no game engine.
 add_executable(emf-bundled-lua-test tests/bundled_lua_wine.cpp)
-target_include_directories(emf-bundled-lua-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi")
+target_include_directories(emf-bundled-lua-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set_target_properties(emf-bundled-lua-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
 
 # v34/v35 native map adapter with fake services; host runner also uses ASan/UBSan.

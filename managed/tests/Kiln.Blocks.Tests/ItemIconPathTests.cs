@@ -217,7 +217,7 @@ public sealed unsafe class ItemIconPathTests : IDisposable
     }
 
     [Fact]
-    public void Mod_code_uses_relative_icon_names_even_for_files_inside_its_folder()
+    public void Mod_code_names_an_icon_with_a_relative_or_a_full_path_into_its_folder()
     {
         var context = HostAccess.CreateContext(new ModInfo(Id, Id, "1.0.0", _dir), 7, _dir);
         try
@@ -225,6 +225,9 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             HostAccess.Current = context;
             Compiler.Define(NewMod(), "relative", new ItemBlock { Name = "Relative", Visual = new VisualBlock { Icon = "icons/gem.png" } });
             Compiler.Define(NewMod(), "full", new ItemBlock { Name = "Full", Visual = new VisualBlock { Icon = Path.Combine(_dir, "icons", "gem.png") } });
+            var outside = NewMod();
+            Compiler.Define(outside, "outside", new ItemBlock { Name = "Outside", Visual = new VisualBlock { Icon = Path.Combine(_other, "icons", "cape.png") } });
+            Assert.Contains("visual.icon:", Assert.Single(outside.Errors));
         }
         finally
         {
@@ -232,7 +235,8 @@ public sealed unsafe class ItemIconPathTests : IDisposable
             context.Retire();
         }
         Assert.Equal(Full("icons/gem.png"), IconSent($"{Id}.relative"));
-        Assert.Null(IconSent($"{Id}.full"));
+        Assert.Equal(Full("icons/gem.png"), IconSent($"{Id}.full"));
+        Assert.Null(IconSent($"{Id}.outside"));
     }
 
     [Fact]

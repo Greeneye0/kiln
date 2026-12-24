@@ -60,6 +60,50 @@ test("a lua that only Kiln has (1.44 or newer): update Kiln, no word of EMF's zi
     hint: "Kiln brings this version itself: update Kiln, and remove EMF's own lua mod if you added it." });
   expect(old.why).toBe("it needs Lua Scripts >=1.44 and you have 1.43.0");
   expect(emfDepNote({ ...missingLua, range: ">=1.44", withEmf: false, url: null }).note.hint).toContain("Kiln brings this version itself");
+  // When Kiln brings the lua version itself, an off or non-loading separate lua copy must NOT send the player to switch it on.
+  const offKiln = emfDepNote({ ...missingLua, depName: "Lua Scripts", range: ">=1.44", state: "off", found: "1.43.0", withEmf: false, url: null, reason: "needs lua, which is switched off" });
+  expect(offKiln.note.hint).toBe("Kiln brings this version itself: update Kiln, and remove EMF's own lua mod if you added it.");
+  expect(offKiln.note.hint).not.toContain("Switch it on");
+  const notLoadingKiln = emfDepNote({ ...missingLua, depName: "Lua Scripts", range: ">=1.44", state: "notLoading", found: "1.43.0", withEmf: false, url: null, reason: "needs lua, which is not loading" });
+  expect(notLoadingKiln.note.hint).toBe("Kiln brings this version itself: update Kiln, and remove EMF's own lua mod if you added it.");
+});
+
+test("report profile: old Lua Scripts off, on, then removed never tells the player to turn the old copy on", () => {
+  const reportLib = [lib("emf", "lua", "Lua Scripts", "1.43.0"), lib("emf", "beastmaster", "Beastmaster", "1.25.0")];
+  // 1. Old Lua Scripts switched OFF: backend preview returns no problem (Kiln's bundled host satisfies Beastmaster)
+  const offRows = buildRows(inputs({
+    library: reportLib,
+    profile: profile({ emf: [pm("lua", false, "1.43.0"), pm("beastmaster", true, "1.25.0")] }),
+    preview: preview([]),
+  }));
+  expect(offRows.find((r) => r.id === "beastmaster")!.note).toBeNull();
+  expect(countLine(offRows).text).toBe("1 mod on, 1 off.");
+
+  // 2. Old Lua Scripts switched ON: Beastmaster has no dependency problem in Play (Doctor/report flag the separate copy)
+  const onRows = buildRows(inputs({
+    library: reportLib,
+    profile: profile({ emf: [pm("lua", true, "1.43.0"), pm("beastmaster", true, "1.25.0")] }),
+    preview: preview([]),
+  }));
+  expect(onRows.find((r) => r.id === "beastmaster")!.note).toBeNull();
+  expect(countLine(onRows).text).toBe("2 mods on.");
+
+  // 3. Old Lua Scripts REMOVED from profile (still in Library, then removed from Library): Beastmaster runs cleanly
+  const removedProfileRows = buildRows(inputs({
+    library: reportLib,
+    profile: profile({ emf: [pm("beastmaster", true, "1.25.0")] }),
+    preview: preview([]),
+  }));
+  expect(removedProfileRows.find((r) => r.id === "beastmaster")!.note).toBeNull();
+  expect(countLine(removedProfileRows).text).toBe("1 mod on, 1 off.");
+
+  const removedLibraryRows = buildRows(inputs({
+    library: [reportLib[1]],
+    profile: profile({ emf: [pm("beastmaster", true, "1.25.0")] }),
+    preview: preview([]),
+  }));
+  expect(removedLibraryRows.find((r) => r.id === "beastmaster")!.note).toBeNull();
+  expect(countLine(removedLibraryRows).text).toBe("1 mod on.");
 });
 
 test("off, not loading, too old and too new say so, and only what is missing or too old gets a link", () => {

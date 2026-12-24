@@ -1,0 +1,28 @@
+# Shared EMF Lua host decision table: read by both native/plugins/emf/tests/bundled_lua_test.cpp (C++)
+# and crates/kiln-manage/src/lua_host.rs (Rust) so launcher and game never drift apart.
+#
+# Columns (pipe-separated):
+# name | policy | sep_usable | sep_ver | sep_libs | bun_ver | bun_libs | same_bytes | fit | decision | use_bundled | issue | bundled_fits
+report-old-143-mismatch | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | bundled-fits-sep-broken | bundled-skipped-separate | 1 | 1 | 1
+report-old-143-forced-separate | separate | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | bundled-fits-sep-broken | separate-forced | 0 | 1 | 1
+older-version-133 | auto | 1 | 1.33.0 | 0 | 1.43.0 | 1 | 0 | unknown | bundled-skipped-separate | 1 | 1 | 1
+older-version-133-sep-fits | auto | 1 | 1.33.0 | 0 | 1.43.0 | 1 | 0 | sep-fits-bundled-broken | separate-used | 0 | 0 | 0
+newer-version-144-fits | auto | 1 | 1.44.0 | 0 | 1.43.0 | 1 | 0 | both-fit | separate-used | 0 | 0 | 1
+newer-version-144-unknown-fit | auto | 1 | 1.44.0 | 0 | 1.43.0 | 1 | 0 | unknown | separate-used | 0 | 0 | 1
+newer-version-144-forced-bundled | bundled | 1 | 1.44.0 | 0 | 1.43.0 | 1 | 0 | both-fit | bundled-forced | 1 | 0 | 1
+newer-version-144-broken-reflection | auto | 1 | 1.44.0 | 0 | 1.43.0 | 1 | 0 | bundled-fits-sep-broken | bundled-skipped-separate | 1 | 1 | 1
+bundled-broken-sep-fits | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | sep-fits-bundled-broken | separate-used | 0 | 0 | 0
+same-bytes-duplicate | auto | 1 | 1.43.0 | 1 | 1.43.0 | 1 | 1 | unknown | bundled-skipped-separate | 1 | 0 | 1
+same-version-both-fit-no-bridge | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | both-fit | bundled-skipped-separate | 1 | 1 | 1
+same-version-both-fit-custom-with-bridge | auto | 1 | 1.43.0 | 1 | 1.43.0 | 1 | 0 | both-fit | separate-kept | 0 | 0 | 1
+unknown-dev-dll-same-version-no-bridge | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | unknown | separate-kept | 0 | 1 | 1
+unknown-dev-dll-same-version-with-bridge | auto | 1 | 1.43.0 | 1 | 1.43.0 | 1 | 0 | unknown | separate-kept | 0 | 0 | 1
+loose-dll-no-version-unknown-fit | auto | 1 | - | 0 | 1.43.0 | 1 | 0 | unknown | separate-kept | 0 | 0 | 1
+loose-dll-no-version-broken-reflection | auto | 1 | - | 0 | 1.43.0 | 1 | 0 | bundled-fits-sep-broken | bundled-skipped-separate | 1 | 1 | 1
+both-broken-bundled-closer | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | both-broken-bundled-closer | bundled-skipped-separate | 1 | 1 | 0
+both-broken-sep-closer | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | both-broken-sep-closer | separate-used | 0 | 1 | 0
+both-broken-tied-same-version | auto | 1 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | both-broken-tied | separate-kept | 0 | 1 | 0
+both-broken-tied-older-version | auto | 1 | 1.33.0 | 0 | 1.43.0 | 1 | 0 | both-broken-tied | bundled-skipped-separate | 1 | 1 | 0
+both-broken-tied-newer-version | auto | 1 | 1.44.0 | 0 | 1.43.0 | 1 | 0 | both-broken-tied | separate-used | 0 | 1 | 0
+unusable-broken-dll | auto | 0 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | unknown | bundled-skipped-separate | 1 | 1 | 1
+unusable-broken-dll-forced-separate | separate | 0 | 1.43.0 | 0 | 1.43.0 | 1 | 0 | unknown | separate-forced | 0 | 1 | 1

@@ -91,16 +91,29 @@ pub async fn cook_run(app: AppHandle, game_id: String, mod_id: Option<String>) -
             }
         };
         let canceled = || p.borrow().canceled();
-        // Play joins the background cook: it waits for the rest of it, then cooks what that left
-        // (kiln_manage::cook_ahead). No background round starts until this task ends.
+        // Play joins the background cook (and any pre-start ShroudForge pass running after the last cook): it waits
+        // for the rest of it, then cooks what that left (kiln_manage::cook_ahead). No background round starts until
+        // this task ends.
         let ahead = play.then(|| super::cook_ahead::ahead_of(&g.id));
         let joined = ahead.as_ref().map(|a| {
-            a.join(&mut |i, n, job, line| {
-                let (running, done, total, failed) = a.progress_detail();
-                let active = running.len().max(1);
-                let total = total.max(n).max(done).max(i + 1);
-                report(active, done, total, failed, job, line, false);
-            }, &canceled)
+            a.join_with_prepass(
+                &mut |i, n, job, line| {
+                    let (running, done, total, failed) = a.progress_detail();
+                    let active = running.len().max(1);
+                    let total = total.max(n).max(done).max(i + 1);
+                    report(active, done, total, failed, job, line, false);
+                },
+                &mut |ev| {
+                    let frac = (ev.total > 0).then(|| ev.current as f32 / ev.total as f32);
+                    let text = if ev.stage == "mod" && ev.total > 0 {
+                        format!("Preparing ShroudForge mods: {} ({} of {})", ev.mod_name, ev.current, ev.total)
+                    } else {
+                        "Preparing ShroudForge mods".to_string()
+                    };
+                    p.borrow_mut().report(frac, &text);
+                },
+                &canceled,
+            )
         });
         let before = joined.as_ref().map_or(&[][..], |j| &j.cooked);
         let waited = before.len();

@@ -33,15 +33,16 @@ also holds the parts that run EMF, EML, ShroudForge and Enshwick mods (default p
 than those dev.17 numbers.
 
 **There are no .exe files in the pack**, so it uploads to rented hosts that block them (GTXGaming, G-Portal and
-others do). Three files of the full runtime are left out, and a server runs none of them:
+others do). Four files of the full runtime are left out, and a server runs none of them:
 
 | Left out | Why the server doesn't need it |
 |---|---|
 | `kiln/dotnet/dotnet.exe` | Kiln's core starts .NET itself, through `hostfxr.dll`; nothing starts `dotnet.exe` |
 | `kiln/dotnet/shared/Microsoft.NETCore.App/<version>/createdump.exe` | .NET's crash-dump helper. It only runs when you set `DOTNET_DbgEnableMiniDump`, which Kiln never does. If you do want .NET crash dumps on your own server, install the full runtime with `kilnctl` instead |
 | `kiln/tools/eml-inspect/windows-x86_64/kiln-eml-inspect.exe` | the Kiln Launcher's and `kilnctl`'s archive check; the server never runs it |
+| `kiln/plugins/shroudforge/kiln-prepass.exe` | the Kiln Launcher's pre-start ShroudForge asset pass helper; the server never runs it |
 
-The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all three.
+The full runtime zip (`kiln-runtime-<version>.zip`) and the launcher still have all four.
 
 Before you start, every route:
 - Stop the server.

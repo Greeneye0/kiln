@@ -90,6 +90,11 @@ public:
         return gate::key_alive(field, KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b}) == 1;
     }
 
+    bool restore_field(const std::string& registry, uint32_t lock_id) override {
+        const uint32_t field = lock_id ? gate::field_by_lock_id(registry, lock_id) : 0;
+        return field != 0 && (gate::field_flags(field) & KILN_GATE_F_RESTORE) != 0;
+    }
+
     Applied adopt(const std::string& registry, const Record& r, const Key& live, std::string& reason) override {
         gate::Record g;
         if (!build(registry, r, live, g, reason)) return Applied::Refused;

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <set>
 
@@ -775,6 +776,10 @@ void load_thunk(void* p) {
 
 namespace {
 
+Mod* g_bundled_lua = nullptr;
+bool g_bundled_replaced_separate = false;
+std::string g_lua_host_json;
+
 void prepare_mod(Mod* m) {
     if (m->status == EMF_MOD_PENDING || m->status == EMF_MOD_DISABLED) {
         settings_load_mod(m);  // reads the switch: enabled=0 in the ini disables it
@@ -788,15 +793,52 @@ void prepare_mod(Mod* m) {
     m->owner = package_owner(g_api, g_owner, m->id, switched_off(m->status, m->enabled));
 }
 
-Mod* add_bundled_lua() {
-    bundled_lua::Demand demand;
-    for (const auto& m : g_mods)
-        demand.consider(m->id, m->profile_id, m->main, m->enabled && m->status == EMF_MOD_PENDING,
-                        m->emf_min, kEmfApiVersion, g_side == KILN_SIDE_SERVER, m->side);
-    if (!demand.needed() || !P.kiln.is_absolute()) return nullptr;
+bool read_bounded_file(const std::filesystem::path& p, size_t max_bytes, std::string* out) {
+    out->clear();
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(p, ec)) return false;
+    const auto sz = std::filesystem::file_size(p, ec);
+    if (ec || sz == 0 || sz > max_bytes) return false;
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    out->resize(static_cast<size_t>(sz) + 1);
+    f.read(out->data(), static_cast<std::streamsize>(out->size()));
+    const auto got = f.gcount();
+    if (got <= 0 || static_cast<size_t>(got) > max_bytes) {
+        out->clear();
+        return false;
+    }
+    out->resize(static_cast<size_t>(got));
+    return true;
+}
 
-    // Not in emf/mods, not a profile entry, and never scanned as a Kiln plugin. Real EMF's loader remains in charge
-    // when on_ready steps aside. In No Mods or invalid profile mode discovery supplied no requests.
+bundled_lua::Policy read_lua_host_policy() {
+    auto policy = bundled_lua::Policy::Auto;
+    if (P.kiln.is_absolute()) {
+        std::string raw;
+        if (read_bounded_file(P.kiln / L"kiln.json", 1024 * 1024, &raw)) {
+            const json j = json::parse(raw, nullptr, false, true);
+            if (!j.is_discarded() && j.is_object() && j.contains("emf") && j["emf"].is_object() &&
+                j["emf"].contains("luaHost") && j["emf"]["luaHost"].is_string()) {
+                const std::string val = j["emf"]["luaHost"].get<std::string>();
+                if (auto p = bundled_lua::parse_policy(val)) policy = *p;
+                else logf(KILN_LOG_WARN, "kiln.json emf.luaHost=%s is not recognized (expected auto, bundled, or separate); using auto", val.c_str());
+            }
+        }
+    }
+    char env[64]{};
+    const DWORD n = GetEnvironmentVariableA("KILN_EMF_LUA_HOST", env, static_cast<DWORD>(sizeof env));
+    if (n > 0 && n < sizeof env) {
+        const std::string_view val(env, n);
+        if (auto p = bundled_lua::parse_policy(val)) policy = *p;
+        else logf(KILN_LOG_WARN, "KILN_EMF_LUA_HOST=%.*s is not recognized (expected auto, bundled, or separate); ignoring", static_cast<int>(val.size()), val.data());
+    }
+    return policy;
+}
+
+std::unique_ptr<Mod> load_bundled_candidate() {
+    if (!P.kiln.is_absolute()) return nullptr;
+    // Not in emf/mods, not a profile entry, and never scanned as a Kiln plugin.
     const auto folder = P.kiln / L"plugins" / bundled_lua::folder;
     std::error_code ec;
     if (!std::filesystem::is_directory(folder, ec)) return nullptr;  // older/minimal install has no payload
@@ -809,19 +851,205 @@ Mod* add_bundled_lua() {
         logf(KILN_LOG_WARN, "bundled EMF lua: missing or invalid mod.json or lua.dll; leaving it off");
         return nullptr;
     }
-    prepare_mod(m.get());
-    auto* added = m.get();
-    g_mods.push_back(std::move(m));  // demand already excluded an explicit lua entry
-    return added;
+    return m;
+}
+
+struct SepMeta {
+    std::string id, name, version, origin, source, folder, dll, profile_id;
+    bool has_version = false;
+};
+
+json dll_facts_json(const bundled_lua::DllFacts& d, const std::string& ver, uint32_t checked, uint32_t mismatches,
+                    const std::string& first_mismatch) {
+    json j = {
+        {"version", ver},
+        {"fileSize", d.file_size},
+        {"fnv64", d.fnv64},
+        {"validPe", d.valid_pe},
+        {"kilnLibraries", d.has_kiln_libraries},
+        {"reflectionChecked", checked},
+        {"reflectionMismatches", mismatches},
+    };
+    if (!first_mismatch.empty()) j["firstMismatch"] = first_mismatch;
+    return j;
+}
+
+void record_lua_host_decision(const SepMeta& sep, const std::string& bun_version, const bundled_lua::DllFacts& sep_dll,
+                              const bundled_lua::DllFacts& bun_dll, const bundled_lua::ReflectionSummary& ref,
+                              bundled_lua::Policy policy, const bundled_lua::Decision& dec) {
+    const std::string sep_ver_disp = sep.has_version ? sep.version : "";
+    json sep_j = dll_facts_json(sep_dll, sep_ver_disp, ref.sep_checked, ref.sep_mismatches, ref.sep_first_mismatch);
+    sep_j["id"] = sep.id;
+    sep_j["name"] = sep.name.empty() ? sep.id : sep.name;
+    sep_j["origin"] = sep.origin;
+    sep_j["source"] = sep.source;
+    sep_j["folder"] = sep.folder;
+    if (!sep.dll.empty()) sep_j["dll"] = sep.dll;
+    if (!sep.profile_id.empty()) sep_j["profileId"] = sep.profile_id;
+    json doc = {
+        {"policy", bundled_lua::policy_name(policy)},
+        {"decision", dec.code()},
+        {"used", dec.use_bundled() ? "bundled" : "separate"},
+        {"why", dec.why},
+        {"separateHasIssue", dec.separate_has_issue},
+        {"bundledFitsGame", dec.bundled_fits_game},
+        {"separate", sep_j},
+        {"bundled", dll_facts_json(bun_dll, bun_version, ref.bun_checked, ref.bun_mismatches, ref.bun_first_mismatch)},
+    };
+    g_lua_host_json = doc.dump();
+
+    const std::string display = sep.name.empty() ? sep.id : sep.name;
+    const std::string ver_tag = sep.has_version && !sep.version.empty() ? (" " + sep.version) : "";
+    const bool from_profile = sep.origin == "profile";
+    const char* where = from_profile ? "your profile" : "emf/mods";
+    const std::string remove_hint = from_profile
+                                        ? ("Remove \"" + display + "\" from your profile on Play")
+                                        : ("Move it out of emf/mods");
+    if (dec.use_bundled()) {
+        const char* fit_tail = dec.bundled_fits_game ? " so Lua mods fit the running game" : "";
+        logf(KILN_LOG_WARN,
+             "EMF Lua host: skipped separate \"%s\"%s from %s (%s); using Kiln's bundled Lua host %s%s. %s, or set "
+             "\"emf\": {\"luaHost\": \"separate\"} in kiln/kiln.json to keep it.",
+             display.c_str(), ver_tag.c_str(), where, dec.why.c_str(), bun_version.c_str(), fit_tail, remove_hint.c_str());
+    } else if (dec.kind == bundled_lua::DecisionKind::SeparateForced) {
+        logf(KILN_LOG_WARN,
+             "EMF Lua host: using separate \"%s\"%s from %s instead of Kiln's bundled %s (%s). If Lua mods stop "
+             "working after a game update, %s or change \"emf.luaHost\" back to \"auto\" in kiln/kiln.json.",
+             display.c_str(), ver_tag.c_str(), where, bun_version.c_str(), dec.why.c_str(), remove_hint.c_str());
+    } else if (dec.kind == bundled_lua::DecisionKind::SeparateKept) {
+        logf(dec.separate_has_issue ? KILN_LOG_WARN : KILN_LOG_INFO,
+             "EMF Lua host: keeping separate \"%s\"%s from %s alongside Kiln's bundled %s (%s). %s to use Kiln's "
+             "bundled Lua host.",
+             display.c_str(), ver_tag.c_str(), where, bun_version.c_str(), dec.why.c_str(), remove_hint.c_str());
+    } else {
+        logf(dec.separate_has_issue ? KILN_LOG_WARN : KILN_LOG_INFO,
+             "EMF Lua host: using separate \"%s\"%s from %s over Kiln's bundled %s (%s). %s to switch back to Kiln's "
+             "bundled Lua host.",
+             display.c_str(), ver_tag.c_str(), where, bun_version.c_str(), dec.why.c_str(), remove_hint.c_str());
+    }
 }
 
 }  // namespace
 
+std::string lua_host_status_json() {
+    std::lock_guard lock(g_mods_mutex);
+    return g_lua_host_json;
+}
+
 // Review of G5b: each discovered package's switch and owner, before settings_bounds_on_ready (which leaves the switched-off
-// packages' widened bounds out) and load_mods
+// packages' widened bounds out) and load_mods. Also resolves Kiln's bundled EMF Lua host against any separate `lua` mod.
 void prepare_mods() {
     std::lock_guard lock(g_mods_mutex);
-    for (const auto& up : g_mods) prepare_mod(up.get());
+    g_bundled_lua = nullptr;
+    g_bundled_replaced_separate = false;
+    g_lua_host_json.clear();
+
+    const auto policy = read_lua_host_policy();
+    // Locate the single `lua` host entry if present: prefer a mod whose manifest/loose id is actually "lua", and only
+    // fall back to a rejected profile row named "lua" so we never overwrite another valid mod or load two lua hosts.
+    auto sep_it = std::find_if(g_mods.begin(), g_mods.end(), [](const auto& m) { return iequals(m->id, bundled_lua::id); });
+    if (sep_it == g_mods.end()) {
+        sep_it = std::find_if(g_mods.begin(), g_mods.end(), [](const auto& m) {
+            return m->status == EMF_MOD_REJECTED && iequals(m->profile_id, bundled_lua::id);
+        });
+    }
+    const bool has_profile_lua_alias = std::any_of(g_mods.begin(), g_mods.end(), [](const auto& m) {
+        return iequals(m->profile_id, bundled_lua::id);
+    });
+
+    // Prepare every non-lua mod first so we know which Lua script mods are actually enabled after their .ini switches.
+    for (auto it = g_mods.begin(); it != g_mods.end(); ++it) {
+        if (it != sep_it) prepare_mod(it->get());
+    }
+
+    bundled_lua::Demand script_demand;
+    for (auto it = g_mods.begin(); it != g_mods.end(); ++it) {
+        if (it == sep_it) continue;
+        const auto& m = *it;
+        script_demand.consider(m->id, m->profile_id, m->main, m->enabled && m->status == EMF_MOD_PENDING,
+                               m->emf_min, kEmfApiVersion, g_side == KILN_SIDE_SERVER, m->side, false);
+    }
+
+    if (sep_it == g_mods.end()) {
+        const bool blocked = policy == bundled_lua::Policy::Separate && has_profile_lua_alias;
+        if (!blocked && script_demand.needed()) {
+            if (auto bun = load_bundled_candidate()) {
+                prepare_mod(bun.get());
+                g_bundled_lua = bun.get();
+                g_mods.push_back(std::move(bun));
+            }
+        }
+        return;
+    }
+
+    Mod* sep = sep_it->get();
+    const bool sep_disabled = sep->status == EMF_MOD_DISABLED || !sep->enabled || !sep->enabled_default;
+    if (sep_disabled) {
+        // A switched-off separate copy must not block Kiln's bundled Lua host unless the player forced separate.
+        if (policy != bundled_lua::Policy::Separate && script_demand.needed()) {
+            if (auto bun = load_bundled_candidate()) {
+                *sep_it = std::move(bun);
+                prepare_mod(sep_it->get());
+                g_bundled_lua = sep_it->get();
+                return;
+            }
+        }
+        prepare_mod(sep);
+        return;
+    }
+
+    auto bun = load_bundled_candidate();
+    if (!bun) {
+        prepare_mod(sep);
+        return;
+    }
+
+    // Inspect both DLLs on disk (bounded read, no code execution) before loading settings or calling LoadLibraryExW.
+    std::string sep_raw, bun_raw;
+    const bool sep_read = !sep->dll.empty() && read_bounded_file(sep->dll, bundled_lua::kMaxDllBytes, &sep_raw);
+    const bool bun_read = read_bounded_file(bun->dll, bundled_lua::kMaxDllBytes, &bun_raw);
+    const bundled_lua::DllFacts sep_dll = sep_read ? bundled_lua::inspect_dll_bytes(sep_raw) : bundled_lua::DllFacts{};
+    const bundled_lua::DllFacts bun_dll = bun_read ? bundled_lua::inspect_dll_bytes(bun_raw) : bundled_lua::DllFacts{};
+
+    bundled_lua::HostInput in;
+    in.policy = policy;
+    in.sep_usable = sep->status != EMF_MOD_REJECTED && sep_dll.valid_pe && sep_dll.has_emf_mod_load;
+    if (!in.sep_usable) {
+        in.sep_problem = !sep->reason.empty()
+                             ? sep->reason
+                             : (!sep_dll.valid_pe ? "lua.dll is missing, too large, or not a valid 64-bit DLL"
+                                                  : "lua.dll does not export emf_mod_load");
+    }
+    Version sv{}, bv{};
+    const bool sep_has_ver = !sep->loose && parse_version(sep->version, &sv);
+    if (sep_has_ver) {
+        in.sep_version = sv.v;
+        in.sep_version_text = sep->version;
+    }
+    if (parse_version(bun->version, &bv)) {
+        in.bun_version = bv.v;
+        in.bun_version_text = bun->version;
+    }
+    in.sep_kiln_libs = sep_dll.has_kiln_libraries;
+    in.bun_kiln_libs = bun_dll.has_kiln_libraries;
+    in.same_bytes = sep_read && bun_read && sep_raw == bun_raw;
+    if (in.sep_usable && bun_dll.valid_pe) {
+        in.reflection = bundled_lua::compare_reflection(sep_dll.types, bun_dll.types, &reflected_type_size);
+    }
+
+    const bundled_lua::Decision dec = bundled_lua::choose_host(in);
+    const SepMeta sep_meta{sep->id, sep->name, sep->version, sep->origin, sep->source, path_utf8(sep->folder),
+                           sep->dll.empty() ? "" : path_utf8(sep->dll), sep->profile_id, sep_has_ver};
+    const std::string bun_version = bun->version;
+
+    if (dec.use_bundled()) {
+        *sep_it = std::move(bun);
+        g_bundled_lua = sep_it->get();
+        g_bundled_replaced_separate = true;
+    }
+    prepare_mod(sep_it->get());
+    if (!(*sep_it)->enabled) return;  // lua.ini explicitly set enabled=0
+    record_lua_host_decision(sep_meta, bun_version, sep_dll, bun_dll, in.reflection, policy, dec);
 }
 
 void load_mods(const EmfApi* table) {
@@ -830,9 +1058,9 @@ void load_mods(const EmfApi* table) {
     Mod* bundled = nullptr;
     {
         std::lock_guard lock(g_mods_mutex);
-        bundled = add_bundled_lua();  // prepare_mods prepared the discovered ones
+        bundled = g_bundled_lua;
         order = resolve_order();
-        if (bundled && bundled->status == EMF_MOD_PENDING &&
+        if (bundled && !g_bundled_replaced_separate && bundled->status == EMF_MOD_PENDING &&
             std::ranges::none_of(g_mods, [](const auto& m) {
                 return m->status == EMF_MOD_SCRIPT && bundled_lua::is_lua_main(m->main);
             })) {
