@@ -138,10 +138,11 @@ private:
         uintptr_t bucket = 0, need = 0, window = 0;
         uint64_t at_us = 0;
         Scan scan;
+        bool reported = false;
     };
     uintptr_t take(Chunk& c, size_t n);
     uintptr_t large_reserve_of(uintptr_t arena_size) const;
-    bool from_arena(uintptr_t target, size_t n, uintptr_t window, uintptr_t* at, uintptr_t* size, bool* commit_failed);
+    bool from_arena(uintptr_t target, size_t n, uintptr_t window, bool allow_reserved, uintptr_t* at, uintptr_t* size, bool* commit_failed);
     bool new_arena(uintptr_t target, uintptr_t need, uintptr_t window, bool optional);
     uintptr_t first_gap(uintptr_t from, uintptr_t size);
     bool find(uintptr_t target, uintptr_t need, uintptr_t want, uintptr_t window, uint32_t budget, Scan* scan, uintptr_t* at, uintptr_t* len);
@@ -158,7 +159,7 @@ private:
     std::vector<Chunk> chunks_;
     std::vector<Refusal> refusals_;
     Scan scan_;
-    bool scan_cached_ = false;  // scan_ is an earlier scan of the neighbourhood, not a new one
+    bool scan_reported_ = false;  // the failure for this cached scan's neighbourhood was already logged
     uint64_t refused_total_ = 0, scans_ = 0;
 };
 
