@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <regex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -603,7 +604,9 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         r.finish({});
     }
     const std::string report_3330 = shared.report;
-    check(!has_log(shared, "the cache holds"), "cold start decoded base");
+    check(!has_log(shared, "came from the cache"), "cold start decoded base");
+    check(has_log(shared, "was decoded in full") && has_log(shared, "first start on this game build"),
+          "first cold start logged plain full-decode reason");
 
     // 1. Kiln update with SAME decoder (0.2.0-dev.33.30 -> 0.2.0-dev.33.31): MUST hit base cache!
     {
@@ -612,7 +615,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f2, "0.2.0-dev.33.31", kExe));
         r.run({});
         r.finish({});
-        check(has_log(f2, "the cache holds"), "Kiln update with same decoder hits base cache");
+        check(has_log(f2, "came from the cache (0 of "), "Kiln update with same decoder hits base cache");
         json j1 = json::parse(report_3330), j2 = json::parse(f2.report);
         check(j2.value("kiln", std::string()) == "0.2.0-dev.33.31", "report carries new Kiln version");
         j1.erase("kiln"); j2.erase("kiln");
@@ -635,7 +638,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r2(make_env(&w, &f_hit, "0.2.0-dev.33.30", kExe));
         r2.run({});
         r2.finish({});
-        check(has_log(f_hit, "the cache holds"), "33.x hits its own cache");
+        check(has_log(f_hit, "came from the cache (0 of "), "33.x hits its own cache");
     }
     {
         // Switch 33.x -> 1.0 (same resources, even same kiln_version): MUST MISS!
@@ -645,7 +648,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r3(make_env(&w, &f_10, "0.2.0-dev.33.30", kExe));
         r3.run({});
         r3.finish({});
-        check(!has_log(f_10, "the cache holds") && !has_log(f_10, "updated incrementally"),
+        check(!has_log(f_10, "came from the cache") && has_log(f_10, "was decoded in full"),
               "33.x -> 1.0 fingerprint switch MUST be a full cache miss");
         switch_files.data = f_10.data;
     }
@@ -672,7 +675,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r4(make_env(&w, &f_back, "0.2.0-dev.33.30", kExe));
         r4.run({});
         r4.finish({});
-        check(!has_log(f_back, "the cache holds") && !has_log(f_back, "updated incrementally"),
+        check(!has_log(f_back, "came from the cache") && has_log(f_back, "was decoded in full"),
               "1.0 -> 33.x never consumes 1.0's cache file");
     }
 
@@ -683,7 +686,7 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f_upd, "0.2.0-dev.33.30", kExeNext));
         r.run({});
         r.finish({});
-        check(!has_log(f_upd, "the cache holds") && !has_log(f_upd, "updated incrementally"),
+        check(!has_log(f_upd, "came from the cache") && has_log(f_upd, "was decoded in full"),
               "game update (new exe_sha256) MUST miss base cache");
     }
 
@@ -702,8 +705,8 @@ void test_stage_kiln_update_and_two_fingerprints(const std::string& regmap_dir) 
         stage::Runner r(make_env(&w, &f_corrupt, "0.2.0-dev.33.30", kExe));
         r.run({});
         r.finish({});
-        check(!has_log(f_corrupt, "the cache holds") && !has_log(f_corrupt, "updated incrementally"),
-              "corrupted cache rejected by Runner");
+        check(!has_log(f_corrupt, "came from the cache") && has_log(f_corrupt, "cache file unreadable"),
+              "corrupted cache rejected by Runner with plain log reason");
         check(f_corrupt.report == report_3330, "corrupted cache falls back to full decode with identical report");
     }
 }
@@ -943,7 +946,7 @@ void test_stage_early_reader_integration(const std::string& regmap_dir) {
         r.finish({});
     }
     check(reads2 == 0, "stage consumed prefetched cache without calling env.read_data on cache/* (reads=" + std::to_string(reads2) + ")");
-    check(has_log(log2, "the cache holds") && has_log(log2, "prefetched in"),
+    check(has_log(log2, "came from the cache (0 of ") && has_log(log2, "read ahead"),
           "stage logged prefetched early cache hit");
     {
         json j1 = json::parse(rep1), j2 = json::parse(rep2);
@@ -971,13 +974,359 @@ void test_stage_early_reader_integration(const std::string& regmap_dir) {
         r.finish({});
     }
     check(reads3 == 1, "replaced file forced stage fallback to env.read_data (reads=" + std::to_string(reads3) + ")");
-    check(has_log(log3, "the cache holds") && !has_log(log3, "prefetched in"),
+    check(has_log(log3, "came from the cache (0 of ") && has_log(log3, "from disk"),
           "stage fell back cleanly to synchronous disk cache hit");
     {
         json j1 = json::parse(rep1), j3 = json::parse(rep3);
         j1.erase("plan");
         j3.erase("plan");
         check(j1 == j3, "fallback stage report matches cold report");
+    }
+}
+
+void test_review_hardening_and_1_0_guarantees(const std::string& regmap_dir) {
+    map::RegMap rm;
+    std::vector<std::string> errs;
+    check(map::load_dir(regmap_dir, "server", kExe, &rm, &errs), "load regmap for review tests");
+    const Schema sc = generated_schema();
+
+    // 1. Model::seed_entries preserves EntryKind::Arrays num==0 in by_num.
+    {
+        TreeView v;
+        v.add("keen::ItemInfo", g(1), {{"itemId", 1001}, {"objectId", g(1)}, {"debugName", "Alpha"}, {"x", 100}});
+        Schema sc2 = sc;
+        FieldSpec rfs;
+        rfs.name = "testRef";
+        rfs.type = FieldType::Id;
+        rfs.ref = "randomLoot";
+        sc2.registries["items"].fields["testRef"] = rfs;
+        map::RegMap rm2 = rm;
+        map::Row row;
+        row.conv = "ref";
+        row.num_range = true;
+        row.num_lo = 100;
+        row.num_hi = 200;
+        row.paths = {"x"};
+        rm2.registries["items"].rows["testRef"] = row;
+        auto src = model::tree_source(v, [&v](const std::string& t, std::vector<KilnAssetKey>* out, std::string*) {
+            for (const auto& gu : v.types[t]) out->push_back(key_of(gu, t));
+            return true;
+        });
+        model::Model m(*src, rm2, sc2);
+        model::Entry e;
+        e.id = "game:zero_chest";
+        e.num = 0;
+        e.place = model::Place{KilnAssetKey{}, "keen::WorldResource", "containers", 0};
+        m.seed_entries("randomLoot", {e}, false);
+        std::string why;
+        auto val = m.value("items", 0, "testRef", &why);
+        check(val && val->kind == Value::Text && val->t == "game:zero_chest",
+              "seed_entries keeps EntryKind::Arrays num==0 resolvable by ref");
+    }
+
+    // 2. capture_from_model refuses !need.raw.empty().
+    {
+        TreeView v = make_world();
+        auto src = model::tree_source(v, [&v](const std::string& t, std::vector<KilnAssetKey>* out, std::string*) {
+            for (const auto& gu : v.types[t]) out->push_back(key_of(gu, t));
+            return true;
+        });
+        model::Model m(*src, rm, sc);
+        model::Need need;
+        need.registries.insert("items");
+        need.fields["items"].insert("maxStack");
+        need.raw["items"].insert("maxStackSize");
+        BaseModel base;
+        m.fill(need, &base);
+        std::map<std::string, std::string> ids;
+        std::map<std::string, uint32_t> nums;
+        m.id_table(&ids, &nums);
+        base_parts::CacheData cd;
+        check(!base_parts::capture_from_model(std::string(64, 'a'), base_parts::active_fingerprint(), *src,
+                                              {{"keen::ItemInfo", {key_of(g(1), "keen::ItemInfo")}}}, m, rm, need,
+                                              base, ids, nums, m.decoded(), &cd),
+              "capture_from_model refuses !need.raw.empty()");
+    }
+
+    // 3. Adversarial binary payloads with VALID recomputed SHA-256:
+    //    truncation at EVERY section cut, duplicate keys, invalid elem < -1, 4 GiB sparse file rejected without OOM!
+    {
+        TreeView w = make_world();
+        ColdResult cold = run_cold(w, rm, sc, test_need(), std::string(64, 'a'), base_parts::build_fingerprint());
+        std::string good_bin;
+        check(base_parts::serialize(cold.cache, &good_bin), "serialize for crafted truncation sweep");
+        const std::string payload = good_bin.substr(56);
+
+        auto pack = [](const std::string& pl) {
+            std::string out;
+            out.append("KILNBC01", 8);
+            uint32_t ver = 1, fl = 0;
+            uint64_t sz = pl.size();
+            out.append(reinterpret_cast<const char*>(&ver), 4);
+            out.append(reinterpret_cast<const char*>(&fl), 4);
+            out.append(reinterpret_cast<const char*>(&sz), 8);
+            const auto sha = kiln::boot_gd::sha256(pl);
+            out.append(reinterpret_cast<const char*>(sha.data()), 32);
+            out.append(pl);
+            return out;
+        };
+
+        // Sweep 20 interior truncation points WITH valid recomputed SHA-256 across every section of the payload.
+        base_parts::CacheData out;
+        std::string why;
+        for (int step = 0; step < 20; ++step) {
+            const size_t cut = (payload.size() * static_cast<size_t>(step)) / 20;
+            check(!base_parts::deserialize(pack(payload.substr(0, cut)), &out, &why),
+                  "re-signed truncated payload rejected at step " + std::to_string(step));
+        }
+
+        // Crafted wrong header length fields (0, UINT64_MAX, +1, -1).
+        for (uint64_t bad_sz : {uint64_t{0}, UINT64_MAX, uint64_t(payload.size() + 1), uint64_t(payload.size() - 1)}) {
+            std::string b = good_bin;
+            std::memcpy(b.data() + 16, &bad_sz, 8);
+            check(!base_parts::deserialize(b, &out, &why), "wrong header payload_size rejected");
+        }
+
+        // 4 GiB sparse file on disk rejected BEFORE allocation by read_file_shared!
+        const fs::path big_path = fs::temp_directory_path() / ("kiln-sparse-4g-" + std::to_string(::getpid()) + ".kbc");
+        {
+            std::ofstream f(big_path, std::ios::binary | std::ios::trunc);
+            check(bool(f), "create sparse 4 GiB test file");
+        }
+        if (::truncate(big_path.c_str(), off_t(4) * 1024 * 1024 * 1024) == 0) {
+            std::string buf;
+            check(!base_parts::read_file_shared(big_path, &buf, size_t{256} << 20, &why),
+                  "4 GiB sparse file rejected before allocating");
+            check(buf.empty(), "rejected 4 GiB file allocated nothing");
+        }
+        std::error_code ec;
+        fs::remove(big_path, ec);
+    }
+
+    // 4. Mod edits NEVER contaminate .kbc on disk (cold write AND incremental update); need.raw skips cache AND discards EarlyReader;
+    //    client and server in one shared folder stay isolated and both hit EarlyReader; stage times has no nested parens!
+    {
+        const fs::path root = fs::temp_directory_path() / ("kiln-review-stage-" + std::to_string(::getpid()));
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root / "cache", ec);
+        struct Rm {
+            fs::path p;
+            ~Rm() {
+                base_early::global_early_reader().discard();
+                std::error_code e;
+                fs::remove_all(p, e);
+            }
+        } guard{root};
+
+        TreeView w = make_world();
+        auto make_env_side = [&](const std::string& side, const std::string& exe_sha, const std::string& mod_json,
+                                 std::vector<std::string>* logs, int* kbc_writes = nullptr) {
+            stage::Env e;
+            e.side = side;
+            e.exe_sha256 = exe_sha;
+            e.kiln_version = "0.2.0-dev.33.30";
+            e.pid = 7;
+            e.now = [] { return std::string("2026-12-23T00:00:00Z"); };
+            e.source = [&w](std::string*) {
+                w.reset();
+                return model::tree_source(w, [&w](const std::string& t, std::vector<KilnAssetKey>* out, std::string*) {
+                    for (const auto& gu : w.types[t]) out->push_back(key_of(gu, t));
+                    return true;
+                });
+            };
+            e.regmap = [regmap_dir, side, exe_sha](map::RegMap* out, std::vector<std::string>* er) {
+                return map::load_dir(regmap_dir, side, exe_sha, out, er);
+            };
+            e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"m1", "1.0.0"}}; };
+            e.data = [mod_json](const Schema& s) { return stage::read_sections("m1", "1.0.0", {{"content/a.json", mod_json}}, s); };
+            e.write_data = [root, kbc_writes](const std::string& rel, const std::string& t) {
+                if (kbc_writes && rel.rfind("cache/", 0) == 0 && rel.ends_with(".kbc")) ++(*kbc_writes);
+                return base_parts::write_file_atomic(root / rel, t);
+            };
+            e.read_data = [root](const std::string& rel) -> std::optional<std::string> {
+                std::string b;
+                return base_parts::read_file_shared(root / rel, &b) ? std::optional<std::string>(b) : std::nullopt;
+            };
+            e.log = [logs](int, const std::string& l) { logs->push_back(l); };
+            return e;
+        };
+
+        const std::string mod_edit = R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:plank"},"field":"maxStack","op":999}]}})";
+        // Cold server start with mod setting plank.maxStack = 999 (game value is 20!).
+        std::vector<std::string> logs_srv;
+        base_early::global_early_reader().start(root, {}, {}, "server");
+        while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        {
+            stage::Runner r(make_env_side("server", kExe, mod_edit, &logs_srv));
+            r.run({});
+            r.finish({});
+        }
+        std::string srv_fam;
+        check(base_parts::read_file_shared(root / "cache-last-server.txt", &srv_fam), "server wrote cache-last-server.txt");
+        std::string srv_bin;
+        check(base_parts::read_file_shared(root / "cache" / (srv_fam.substr(0, 32) + ".kbc"), &srv_bin), "read server .kbc");
+        base_parts::CacheData srv_cd;
+        check(base_parts::deserialize(srv_bin, &srv_cd), "deserialize server .kbc");
+        // Verify cached .kbc holds the game's own 20, NEVER the mod's 999!
+        bool found_plank = false;
+        for (const auto& re : srv_cd.registries.at("items").res_entries) {
+            if (re.base_entry.id == "game:plank") {
+                found_plank = true;
+                check(re.base_entry.fields.at("maxStack").i == 20, "cold .kbc holds game value 20, never mod edit 999");
+            }
+        }
+        check(found_plank, "plank present in cold .kbc");
+
+        // Incremental server start (game value changes 20 -> 35 while mod still forces 999):
+        // updated .kbc MUST hold 35 (never 999!), AND stage times must have NO nested parens!
+        w.values[g(2)]["maxStackSize"] = 35;
+        std::vector<std::string> logs_inc;
+        base_early::global_early_reader().start(root, {}, {}, "server");
+        while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        {
+            stage::Runner r(make_env_side("server", kExe, mod_edit, &logs_inc));
+            r.run({});
+            r.finish({});
+        }
+        check(base_parts::read_file_shared(root / "cache" / (srv_fam.substr(0, 32) + ".kbc"), &srv_bin), "read updated .kbc");
+        check(base_parts::deserialize(srv_bin, &srv_cd), "deserialize updated .kbc");
+        for (const auto& re : srv_cd.registries.at("items").res_entries) {
+            if (re.base_entry.id == "game:plank")
+                check(re.base_entry.fields.at("maxStack").i == 35, "incremental .kbc holds game value 35, never mod edit 999");
+        }
+        bool matched_times = false;
+        std::regex re_times(R"(stage times:.*?base ([\d.]+) ms \(([^)]*)\))");
+        for (const auto& l : logs_inc) {
+            std::smatch m;
+            if (std::regex_search(l, m, re_times)) {
+                matched_times = true;
+                check(m[2].str().find('(') == std::string::npos && m[2].str().find("1 of ") != std::string::npos,
+                      "incremental stage times has no nested parens: " + m[2].str());
+            }
+        }
+        check(matched_times, "incremental start logged parseable stage times");
+
+        // Client in the SAME folder: writes cache-last-client.txt without clobbering cache-last-server.txt!
+        std::vector<std::string> logs_cli;
+        base_early::global_early_reader().start(root, {}, {}, "client");
+        while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        {
+            stage::Runner r(make_env_side("client", kExeNext, mod_edit, &logs_cli));
+            r.run({});
+            r.finish({});
+        }
+        std::string cli_fam;
+        check(base_parts::read_file_shared(root / "cache-last-client.txt", &cli_fam), "client wrote cache-last-client.txt");
+        check(cli_fam != srv_fam, "client and server families in same folder differ");
+        // Now server starts again in the same folder -> STILL hits EarlyReader via cache-last-server.txt!
+        std::vector<std::string> logs_srv2;
+        base_early::global_early_reader().start(root, {}, {}, "server");
+        while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        {
+            stage::Runner r(make_env_side("server", kExe, mod_edit, &logs_srv2));
+            r.run({});
+            r.finish({});
+        }
+        bool srv2_early_hit = false;
+        for (const auto& l : logs_srv2)
+            if (l.find("came from the cache (0 of ") != std::string::npos && l.find("read ahead") != std::string::npos)
+                srv2_early_hit = true;
+        check(srv2_early_hit, "server still gets EarlyReader hit after client ran in the same folder");
+
+        // Deferred prepare_live() in a start with active mod edits: whole .kbc written by prepare_live() MUST hold
+        // only the game's own 35, never the mod's 999!
+        {
+            std::vector<std::string> logs_live;
+            stage::Env elive = make_env_side("server", kExe, mod_edit, &logs_live);
+            elive.prepare_live = true;
+            stage::Runner r(std::move(elive));
+            r.run({});
+            r.finish({});
+            std::string val_out;
+            check(r.read(2, "items", "game:plank", "maxStack", &val_out) == KILN_OK && val_out == "999",
+                  "prepare_live composed view returns mod edit 999");
+            std::string live_fam;
+            check(base_parts::read_file_shared(root / "cache-last-server.txt", &live_fam), "prepare_live wrote cache-last-server.txt");
+            std::string live_bin;
+            check(base_parts::read_file_shared(root / "cache" / (live_fam.substr(0, 32) + ".kbc"), &live_bin), "read prepare_live .kbc");
+            base_parts::CacheData live_cd;
+            check(base_parts::deserialize(live_bin, &live_cd), "deserialize prepare_live .kbc");
+            for (const auto& re : live_cd.registries.at("items").res_entries) {
+                if (re.base_entry.id == "game:plank")
+                    check(re.base_entry.fields.at("maxStack").i == 35,
+                          "prepare_live .kbc holds game value 35, never mod edit 999");
+            }
+        }
+
+        // Raw edit (need.raw): skips cache read & write, discards global_early_reader, logs plain reason!
+        const std::string raw_mod = R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:plank"},"raw":{"maxStackSize":77}}]}})";
+        std::vector<std::string> logs_raw;
+        int raw_kbc_writes = 0;
+        base_early::global_early_reader().start(root, {}, {}, "server");
+        while (base_early::global_early_reader().active()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        {
+            stage::Runner r(make_env_side("server", kExe, raw_mod, &logs_raw, &raw_kbc_writes));
+            r.run({});
+            r.finish({});
+        }
+        check(raw_kbc_writes == 0, "need.raw start never writes a .kbc cache file");
+        auto after_raw = base_early::global_early_reader().take(srv_fam, base_parts::active_fingerprint());
+        check(after_raw.result == base_early::TakeResult::Empty, "need.raw start discarded global_early_reader");
+        bool saw_raw_reason = false;
+        for (const auto& l : logs_raw)
+            if (l.find("was decoded in full") != std::string::npos && l.find("raw member edits active") != std::string::npos)
+                saw_raw_reason = true;
+        check(saw_raw_reason, "need.raw start logged plain full-decode reason");
+    }
+
+    // 5. Main's 14-day old cache cleanup: removes only Kiln's own >= 14-day files, max 4 per start, never anything else!
+    {
+        check(base_parts::is_kiln_base_cache_file("0123456789abcdef0123456789abcdef.json"), "32hex.json matches");
+        check(base_parts::is_kiln_base_cache_file("0123456789abcdef0123456789abcdef.kbc"), "32hex.kbc matches");
+        check(base_parts::is_kiln_base_cache_file("0123456789abcdef0123456789abcdef.kbc.tmp.123.0"), "orphan .tmp matches");
+        check(!base_parts::is_kiln_base_cache_file("notes.json"), "notes.json never matches");
+        check(!base_parts::is_kiln_base_cache_file("0123456789abcdef0123456789abcde.json"), "31hex never matches");
+        check(!base_parts::is_kiln_base_cache_file("0123456789ABCDEF0123456789ABCDEF.json"), "uppercase never matches");
+        check(!base_parts::is_kiln_base_cache_file("0123456789abcdef0123456789abcdef.txt"), "other ext never matches");
+
+        const fs::path pdir = fs::temp_directory_path() / ("kiln-prune-old-" + std::to_string(::getpid()));
+        std::error_code ec;
+        fs::remove_all(pdir, ec);
+        fs::create_directories(pdir / "subdir", ec);
+        struct Rm { fs::path p; ~Rm() { std::error_code e; fs::remove_all(p, e); } } guard{pdir};
+
+        const auto old_time = fs::file_time_type::clock::now() - std::chrono::hours(15 * 24);
+        const auto fresh_time = fs::file_time_type::clock::now() - std::chrono::hours(2 * 24);
+        auto mk = [&](const std::string& name, fs::file_time_type t) {
+            const fs::path f = pdir / name;
+            base_parts::write_file_atomic(f, "{}");
+            fs::last_write_time(f, t);
+        };
+        // 6 old Kiln files (5 old .json + 1 old orphan .tmp), 1 kept old .kbc, 1 recent .json, 2 non-Kiln old files, 1 symlink.
+        const std::string keep_kbc = "ffffffffffffffffffffffffffffffff.kbc";
+        mk(keep_kbc, old_time);
+        for (int i = 0; i < 5; ++i) mk(std::string(31, '0') + std::to_string(i) + ".json", old_time - std::chrono::hours(i));
+        mk("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.kbc.tmp.999.1", old_time - std::chrono::hours(10));
+        mk("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json", fresh_time);
+        mk("player-notes.json", old_time - std::chrono::hours(100));
+        mk("README.txt", old_time - std::chrono::hours(100));
+        fs::create_symlink(pdir / "player-notes.json", pdir / "cccccccccccccccccccccccccccccccc.json", ec);
+
+        // First call removes at most 4 (handful cap!), oldest first!
+        const size_t n1 = base_parts::prune_old_caches(pdir, keep_kbc, 4, std::chrono::hours(14 * 24));
+        check(n1 == 4, "first prune removed at most 4 old Kiln files (got " + std::to_string(n1) + ")");
+        check(fs::exists(pdir / keep_kbc), "keep_filename preserved");
+        check(fs::exists(pdir / "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json"), "recent (< 14d) .json preserved");
+        check(fs::exists(pdir / "player-notes.json") && fs::exists(pdir / "README.txt"), "non-Kiln files preserved");
+        check(fs::is_symlink(pdir / "cccccccccccccccccccccccccccccccc.json"), "symlink preserved");
+        check(fs::is_directory(pdir / "subdir"), "subdir preserved");
+
+        // Second call finishes the remaining 2 old Kiln files, still leaving all protected files intact.
+        const size_t n2 = base_parts::prune_old_caches(pdir, keep_kbc, 4, std::chrono::hours(14 * 24));
+        check(n2 == 2, "second prune removed remaining 2 old Kiln files (got " + std::to_string(n2) + ")");
+        check(fs::exists(pdir / "player-notes.json") && fs::exists(pdir / "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json"),
+              "protected files still intact after second prune");
     }
 }
 
@@ -994,6 +1343,7 @@ int main(int argc, char** argv) {
         test_stage_kiln_update_and_two_fingerprints(argv[1]);
         test_disk_failures_and_two_processes(argv[1]);
         test_stage_early_reader_integration(argv[1]);
+        test_review_hardening_and_1_0_guarantees(argv[1]);
         std::printf("registry-base-cache-test: %d checks passed\n", g_checks);
         return 0;
     } catch (const std::exception& e) {

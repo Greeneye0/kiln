@@ -366,10 +366,27 @@ double env_ms(const Env& env) {
 std::string base_identity(const std::string& family, const std::string& digest, const json& lists) {
     return sha_hex("kiln-base-identity 1\n" + family + "\n" + digest + "\n" + lists.dump());
 }
+std::atomic<bool> g_pruned_old_caches{false};
+void maybe_prune_old_caches(const Env& env, const std::string& written_family) {
+    if (!env.list_data || !env.remove_data) return;
+    if (g_pruned_old_caches.exchange(true, std::memory_order_acq_rel)) return;
+    const std::string keep = cache_path(written_family).substr(6);
+    std::vector<std::pair<std::string, int64_t>> entries;
+    for (const Env::DataEntry& f : env.list_data("cache")) entries.emplace_back(f.name, f.time);
+    base_parts::prune_old_caches_via(
+        entries,
+        [&](const std::string& name) { return env.remove_data("cache/" + name); },
+        keep, base_parts::file_time_cutoff_ticks(std::chrono::hours(14 * 24)), 4);
+}
 bool read_base_cache(const Env& env, const std::string& family, const map::RegMap& rm, const Schema& schema,
                      const model::Need& need, model::Source& source, Inventory& inventory, LiveData* out,
-                     std::string* identity = nullptr, std::string* base_how = nullptr) {
-    if (!env.read_data) return false;
+                     std::string* identity = nullptr, std::string* base_how = nullptr,
+                     std::string* miss_reason = nullptr) {
+    (void)inventory;
+    if (!env.read_data) {
+        if (miss_reason) *miss_reason = "cache storage unavailable";
+        return false;
+    }
     const double t0 = env_ms(env);
     base_parts::CacheData parsed;
     size_t cache_bytes = 0;
@@ -378,8 +395,8 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
     double early_wait_ms = 0.0;
     double t_read = t0;
     double t_parsed = t0;
-    if (auto early = base_early::global_early_reader().take(family, base_parts::active_fingerprint());
-        early.result == base_early::TakeResult::Hit && early.data) {
+    auto early = base_early::global_early_reader().take(family, base_parts::active_fingerprint());
+    if (early.result == base_early::TakeResult::Hit && early.data) {
         parsed = std::move(*early.data);
         cache_bytes = early.file_bytes;
         early_read_parse_ms = early.read_parse_ms;
@@ -388,22 +405,32 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
         t_read = t_parsed = env_ms(env);
     } else {
         const auto text = env.read_data(cache_path(family));
-        if (!text) return false;
+        if (!text) {
+            if (miss_reason) *miss_reason = early.fingerprint_mismatch ? "Kiln's decoder changed" : "no cache file yet";
+            return false;
+        }
         t_read = env_ms(env);
         cache_bytes = text->size();
         std::string why;
-        if (!base_parts::deserialize(*text, &parsed, &why)) return false;
+        if (!base_parts::deserialize(*text, &parsed, &why)) {
+            if (miss_reason) *miss_reason = why.empty() ? "cache file unreadable" : ("cache file unreadable: " + why);
+            return false;
+        }
         t_parsed = env_ms(env);
     }
 
-    model::Model inc_model(inventory, rm, schema);
-    auto list_fn = [&inventory](const std::string& type, std::vector<KilnAssetKey>* keys, std::string* w) {
-        return inventory.list(type, keys, w);
+    // Use a local Inventory so a cache Miss never pollutes the caller's Inventory before cold Model::fill().
+    Inventory tmp_inv(source);
+    model::Model inc_model(tmp_inv, rm, schema);
+    auto list_fn = [&tmp_inv](const std::string& type, std::vector<KilnAssetKey>* keys, std::string* w) {
+        return tmp_inv.list(type, keys, w);
     };
     base_parts::LoadOutput loaded =
         base_parts::try_load_or_update(parsed, family, base_parts::active_fingerprint(), rm, schema, need, source, list_fn, inc_model);
-    if (loaded.status == base_parts::LoadStatus::Miss) return false;
-    const double t_done = env_ms(env);
+    if (loaded.status == base_parts::LoadStatus::Miss) {
+        if (miss_reason) *miss_reason = "cache did not match current game resources";
+        return false;
+    }
 
     LiveData data;
     data.base = std::move(loaded.base);
@@ -417,39 +444,49 @@ bool read_base_cache(const Env& env, const std::string& family, const map::RegMa
     if (identity) *identity = base_identity(family, loaded.digest, lists_json);
 
     if (loaded.status == base_parts::LoadStatus::Hit) {
+        const double t_done = env_ms(env);
         if (base_how) *base_how = "base cache";
         if (env.log) {
             if (from_early)
-                env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(loaded.resources_total) +
-                    " resource(s), digest " + loaded.digest.substr(0, 16) + "; " + std::to_string(cache_bytes / 1024) +
-                    " KiB prefetched in " + ms_text(early_read_parse_ms) + ", waited " + ms_text(early_wait_ms) +
-                    ", checked in " + ms_text(t_done - t_parsed) + "): not decoded again");
+                env.log(0, "registry: the base of this start came from the cache (0 of " + std::to_string(loaded.resources_total) +
+                    " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB read ahead in " +
+                    ms_text(early_read_parse_ms) + ", waited " + ms_text(early_wait_ms) + ", checked in " +
+                    ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " on stage)");
             else
-                env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(loaded.resources_total) +
-                    " resource(s), digest " + loaded.digest.substr(0, 16) + "; " + std::to_string(cache_bytes / 1024) +
-                    " KiB read in " + ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " +
-                    ms_text(t_done - t_parsed) + "): not decoded again");
+                env.log(0, "registry: the base of this start came from the cache (0 of " + std::to_string(loaded.resources_total) +
+                    " resources decoded again, " + std::to_string(cache_bytes / 1024) + " KiB from disk in " +
+                    ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", checked in " +
+                    ms_text(t_done - t_parsed) + "; " + ms_text(t_done - t0) + " total)");
         }
         return true;
     }
 
-    // Incremental B2 update: persist updated per-resource cache.
+    // Incremental B2 update: persist updated per-resource cache and include write time in the logged total.
+    const double t_write0 = env_ms(env);
+    bool wrote = false;
     if (loaded.updated_cache && env.write_data) {
         std::string bin;
-        if (base_parts::serialize(*loaded.updated_cache, &bin) && env.write_data(cache_path(family), bin))
+        if (base_parts::serialize(*loaded.updated_cache, &bin) && env.write_data(cache_path(family), bin)) {
+            wrote = true;
             base_early::global_early_reader().note_written(family);
+            maybe_prune_old_caches(env, family);
+        }
     }
-    if (base_how) *base_how = "base cache (" + std::to_string(loaded.resources_kept) + " of " + std::to_string(loaded.resources_total) + " kept)";
-    if (env.log) env.log(0, "registry: base cache updated incrementally (" + std::to_string(loaded.resources_kept) + " of " +
-        std::to_string(loaded.resources_total) + " resource(s) kept, " + std::to_string(loaded.resources_decoded) +
-        " decoded, digest " + loaded.digest.substr(0, 16) + "; " + ms_text(t_done - t0) + ")");
+    const double t_done = env_ms(env);
+    if (base_how)
+        *base_how = "base cache, " + std::to_string(loaded.resources_decoded) + " of " + std::to_string(loaded.resources_total) + " decoded";
+    if (env.log)
+        env.log(0, "registry: the base of this start came from the cache (" + std::to_string(loaded.resources_decoded) +
+            " of " + std::to_string(loaded.resources_total) + " resources decoded again, " +
+            (from_early ? "read ahead" : "from disk") + ", " + ms_text(t_done - t0) +
+            (wrote ? ("; cache updated in " + ms_text(t_done - t_write0)) : "; cache not updated") + ")");
     return true;
 }
 void write_base_cache(const Env& env, const std::string& family, model::Source& source, const Inventory& inventory,
                       const model::Model& model, const map::RegMap& rm, const model::Need& need,
                       const BaseModel& base, const std::map<std::string, std::string>& ids,
                       const std::map<std::string, uint32_t>& nums, const std::set<std::string>& decoded) {
-    if (!env.write_data) return;
+    if (!env.write_data || !need.raw.empty()) return;
     std::map<std::string, std::vector<KilnAssetKey>> raw_lists;
     for (const auto& [type, _] : inventory.lists()) {
         std::vector<KilnAssetKey> keys;
@@ -462,8 +499,10 @@ void write_base_cache(const Env& env, const std::string& family, model::Source& 
                                         base, ids, nums, decoded, &data))
         return;
     std::string bin;
-    if (base_parts::serialize(data, &bin) && env.write_data(cache_path(family), bin))
+    if (base_parts::serialize(data, &bin) && env.write_data(cache_path(family), bin)) {
         base_early::global_early_reader().note_written(family);
+        maybe_prune_old_caches(env, family);
+    }
 }
 
 // ---- inputs ----
@@ -2517,13 +2556,21 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         // registry for the id table, and a cache of that read would have every later start touch all of it to check it)
         std::string identity;  // the plan cache's key part for this base
         std::string base_how = "decoded";
+        std::string miss_reason;
+        const double t_base_start = d.ms();
         if (need.raw.empty() && !ids_missing && !fronts_only) {
             LiveData cached_base;
-            hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how);
+            hit = read_base_cache(d.env, family, d.rm, d.schema, need, *src, *inventory, &cached_base, &identity, &base_how, &miss_reason);
             if (hit) {
                 base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
                 d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
             }
+        } else {
+            // Discard any prefetched cache so it does not linger in memory or get consumed later when skipped (e.g. need.raw).
+            base_early::global_early_reader().discard();
+            miss_reason = !need.raw.empty() ? "raw member edits active"
+                          : ids_missing     ? "first start on this game build"
+                                            : "front-end only start";
         }
         d.times.base_how = base_how;
         if (!hit) {
@@ -2538,6 +2585,9 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, *m, d.rm, need, base, d.ids, d.nums, d.decoded);
             identity = base_identity(family, src->digest(), inventory->lists());
             if (data_only) prune_partial_caches(d.env, d.rm, family);
+            d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(src->keys_read().size()) +
+                         " resources, " + ms_text(d.ms() - t_base_start) +
+                         (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
@@ -3313,11 +3363,16 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
             model::Model model(inventory, d.rm, d.schema);  // rm and schema do not change after the stage
             model::Need need; need.all = true;
             const auto family = cache_family(d.env, d.rm, need);
-            if (!read_base_cache(d.env, family, d.rm, d.schema, need, *source, inventory, &data)) {
+            std::string miss_reason;
+            const double t_base_start = d.ms();
+            if (!read_base_cache(d.env, family, d.rm, d.schema, need, *source, inventory, &data, nullptr, nullptr, &miss_reason)) {
                 model.fill(need, &data.base);
                 model.id_table(&data.ids, &data.nums);
                 data.decoded = model.decoded();
                 write_base_cache(d.env, family, *source, inventory, model, d.rm, need, data.base, data.ids, data.nums, data.decoded);
+                d.log(0, "registry: the base of this start was decoded in full (" + std::to_string(source->keys_read().size()) +
+                             " resources, " + ms_text(d.ms() - t_base_start) +
+                             (miss_reason.empty() ? ")" : ("; " + miss_reason + ")")));
             }
             // review of jace-b1 (EMBER #10): a template's component traits ("component:<kind>") are read only for the kinds
             // selectors name, and the whole base (its cache too) holds none: the kinds the inputs name are read here as the start

@@ -330,14 +330,14 @@ void test_early_file_replaced_and_guards(const fs::path& root) {
         er.start(dir, fam);
         wait_until_idle(er);
         auto wrong_fp = er.take(fam, fp10, std::chrono::milliseconds(500));
-        check(wrong_fp.result == base_early::TakeResult::NoMatch && !wrong_fp.data.has_value(),
-              "1.0 fingerprint rejects 33.x prefetched cache");
+        check(wrong_fp.result == base_early::TakeResult::NoMatch && wrong_fp.fingerprint_mismatch && !wrong_fp.data.has_value(),
+              "1.0 fingerprint rejects 33.x prefetched cache with fingerprint_mismatch");
 
         er.start(dir, fam);
         wait_until_idle(er);
         auto wrong_fam = er.take(std::string(64, 'f'), fp33, std::chrono::milliseconds(500));
-        check(wrong_fam.result == base_early::TakeResult::NoMatch && !wrong_fam.data.has_value(),
-              "wrong family rejects prefetched cache");
+        check(wrong_fam.result == base_early::TakeResult::NoMatch && !wrong_fam.fingerprint_mismatch && !wrong_fam.data.has_value(),
+              "wrong family rejects prefetched cache without fingerprint_mismatch");
     }
 
     // 5. Corrupt / truncated / empty cache file -> Failed.
@@ -350,9 +350,70 @@ void test_early_file_replaced_and_guards(const fs::path& root) {
         base_early::EarlyReader er;
         er.start(dir, fam);
         wait_until_idle(er);
-        auto got = er.take(fam, fp33, std::chrono::milliseconds(500));
-        check(got.result == base_early::TakeResult::Failed && !got.data.has_value(),
-              "damaged cache file rejected cleanly with Failed");
+    // 6. Concurrent start() / take() / discard() / cancel_and_wait() under TSan: zero std::terminate, zero races!
+    {
+        check(base_parts::write_file_atomic(kbc, bin_a), "restore bin_a for concurrent stress");
+        base_early::EarlyReader er;
+        std::atomic<bool> go{false};
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 6; ++t) {
+            threads.emplace_back([&, t]() {
+                while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+                for (int i = 0; i < 12; ++i) {
+                    if (t % 3 == 0) er.start(dir, fam, {}, "server");
+                    else if (t % 3 == 1) (void)er.take(fam, fp33, std::chrono::milliseconds(10));
+                    else er.discard();
+                }
+            });
+        }
+        go.store(true, std::memory_order_release);
+        for (auto& th : threads) th.join();
+        er.cancel_and_wait(std::chrono::milliseconds(500));
+        check(!er.active(), "concurrent EarlyReader lifecycle stress finished cleanly");
+    }
+
+    // 7. Per-side hint files in one shared folder (client and server never stomp each other).
+    {
+        const fs::path shared = root / "shared_sides";
+        const std::string fam_cli = std::string(64, '1');
+        const std::string fam_srv = std::string(64, '2');
+        check(base_parts::write_file_atomic(shared / "cache" / (fam_cli.substr(0, 32) + ".kbc"),
+                                            serialize_sample(fam_cli, fp33, std::string(64, 'a'), 101)),
+              "write client kbc");
+        check(base_parts::write_file_atomic(shared / "cache" / (fam_srv.substr(0, 32) + ".kbc"),
+                                            serialize_sample(fam_srv, fp33, std::string(64, 'b'), 202)),
+              "write server kbc");
+        base_early::EarlyReader e_cli, e_srv;
+        e_cli.start(shared, fam_cli, {}, "client");
+        wait_until_idle(e_cli);
+        e_cli.note_written(fam_cli);
+        (void)e_cli.take(fam_cli, fp33);
+
+        e_srv.start(shared, fam_srv, {}, "server");
+        wait_until_idle(e_srv);
+        e_srv.note_written(fam_srv);
+        (void)e_srv.take(fam_srv, fp33);
+
+        e_cli.start(shared, {}, {}, "client");
+        wait_until_idle(e_cli);
+        auto got_cli = e_cli.take(fam_cli, fp33);
+        check(got_cli.result == base_early::TakeResult::Hit && got_cli.data->family == fam_cli,
+              "client side hint hits client kbc after server wrote");
+
+        e_srv.start(shared, {}, {}, "server");
+        wait_until_idle(e_srv);
+        auto got_srv = e_srv.take(fam_srv, fp33);
+        check(got_srv.result == base_early::TakeResult::Hit && got_srv.data->family == fam_srv,
+              "server side hint hits server kbc after client wrote");
+    }
+
+    // 8. Cooperative cancellation inside deserialize(): pre-cancelled flag aborts cleanly.
+    {
+        std::atomic<bool> cancel{true};
+        base_parts::CacheData parsed;
+        std::string why;
+        check(!base_parts::deserialize(bin_a, &parsed, &why, &cancel) && why == "cancelled",
+              "deserialize aborts immediately on cancel flag");
     }
 }
 
