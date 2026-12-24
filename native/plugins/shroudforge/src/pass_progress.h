@@ -39,6 +39,15 @@ inline std::string clean_label(std::string_view raw) {
                 i += 3;
                 continue;
             }
+            // Replace Unicode Line/Paragraph Separator U+2028..U+2029 (E2 80 A8..A9) with space.
+            if (b1 == 0x80 && (b2 == 0xA8 || b2 == 0xA9)) {
+                if (!last_space) {
+                    out.push_back(' ');
+                    last_space = true;
+                }
+                i += 3;
+                continue;
+            }
         }
         // Strip C1 control characters U+0080..U+009F (C2 80..9F).
         if (c == 0xC2 && i + 1 < raw.size()) {
@@ -158,16 +167,102 @@ inline std::string format_line(const Snapshot& s) {
     return "Preparing the game's files";
 }
 
+namespace detail {
+
+inline bool decode_cp(std::string_view s, size_t& i, uint32_t& cp) {
+    const unsigned char b = static_cast<unsigned char>(s[i]);
+    if (b < 0x80) {
+        cp = b;
+        ++i;
+        return true;
+    }
+    size_t n = 0;
+    if ((b & 0xE0) == 0xC0) { cp = b & 0x1F; n = 2; }
+    else if ((b & 0xF0) == 0xE0) { cp = b & 0x0F; n = 3; }
+    else if ((b & 0xF8) == 0xF0) { cp = b & 0x07; n = 4; }
+    else { ++i; cp = 0xFFFD; return false; }
+    if (i + n > s.size()) { i = s.size(); cp = 0xFFFD; return false; }
+    for (size_t k = 1; k < n; ++k) {
+        const unsigned char c = static_cast<unsigned char>(s[i + k]);
+        if ((c & 0xC0) != 0x80) { ++i; cp = 0xFFFD; return false; }
+        cp = (cp << 6) | (c & 0x3F);
+    }
+    i += n;
+    return true;
+}
+
+inline int cp_cols(uint32_t cp) {
+    const bool wide = (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF) ||
+                      (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) ||
+                      (cp >= 0xFE10 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60) ||
+                      (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x20000 && cp <= 0x3FFFD);
+    return wide ? 2 : 1;
+}
+
+inline int display_cols(std::string_view s) {
+    int cols = 0;
+    for (size_t i = 0; i < s.size();) {
+        uint32_t cp = 0;
+        decode_cp(s, i, cp);
+        cols += cp_cols(cp);
+    }
+    return cols;
+}
+
+inline bool contains_rtl(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        uint32_t cp = 0;
+        decode_cp(s, i, cp);
+        if ((cp >= 0x0590 && cp <= 0x08FF) || (cp >= 0xFB1D && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF))
+            return true;
+    }
+    return false;
+}
+
+// Clip a label to max_cols display columns on a UTF-8 boundary, appending "..." when shortened so a long mod name
+// never pushes ", 3 of 14" past the Win32 progress window's DT_END_ELLIPSIS edge.
+inline std::string clip_cols(std::string_view s, int max_cols) {
+    if (display_cols(s) <= max_cols) return std::string(s);
+    if (max_cols <= 3) return {};
+    const int keep = max_cols - 3;
+    int cols = 0;
+    size_t end = 0;
+    for (size_t i = 0; i < s.size();) {
+        const size_t prev = i;
+        uint32_t cp = 0;
+        decode_cp(s, i, cp);
+        const int w = cp_cols(cp);
+        if (cols + w > keep) break;
+        cols += w;
+        end = i;
+        (void)prev;
+    }
+    std::string out(s.substr(0, end));
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    out += "...";
+    return out;
+}
+
+}  // namespace detail
+
 // Localized single-line status for Kiln's Win32 startup progress window (kiln.progress) in all 11 launcher languages
-// by Windows LANGID (low 10 bits = primary language). Fits within kiln.progress's 255-byte limit.
+// by Windows LANGID (low 10 bits = primary language). Fits within kiln.progress's 255-byte limit and 60-col panel.
 inline std::string format_window_line(uint16_t langid, const Snapshot& s) {
+    constexpr int kMaxWindowCols = 60;
     const std::string label = s.mod_name.empty() ? s.mod_id : s.mod_name;
     const std::string cur = std::to_string(s.current);
     const std::string tot = std::to_string(s.total);
     const uint16_t primary = langid & 0x3ffu;
     if (s.stage == "mod" && s.total > 0) {
         auto fmt = [&](const char* head, const char* sep, const char* count) {
-            return label.empty() ? (std::string(head) + count) : (std::string(head) + label + sep + count);
+            if (label.empty()) return std::string(head) + count;
+            const int fixed_cols = detail::display_cols(head) + detail::display_cols(sep) + detail::display_cols(count);
+            const int budget = kMaxWindowCols - fixed_cols;
+            std::string shown = budget > 3 ? detail::clip_cols(label, budget) : std::string{};
+            if (shown.empty()) return std::string(head) + count;
+            // Append LRM (U+200E) after an RTL mod name so Win32 GDI bidi ordering keeps ", 3 of 14" on the right.
+            const char* lrm = detail::contains_rtl(shown) ? "\xe2\x80\x8e" : "";
+            return std::string(head) + shown + lrm + sep + count;
         };
         switch (primary) {
             case 0x07: return fmt("Spieldateien werden vorbereitet: ", ", ", (cur + " von " + tot).c_str());

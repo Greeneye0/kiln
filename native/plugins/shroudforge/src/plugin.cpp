@@ -1703,7 +1703,7 @@ void KILN_CALL on_ready(void*) {
             uint32_t last_logged_cur;
             uint32_t last_logged_total;
             std::string last_logged_id;
-        } bridge{ok ? progress : nullptr, task, langid, has_v2, false, 0, 0, {}};
+        } bridge{(ok || has_v2) ? progress : nullptr, task, langid, has_v2, false, 0, 0, {}};
         struct ProgressGuard {
             SetPassProgress fn;
             ~ProgressGuard() {
