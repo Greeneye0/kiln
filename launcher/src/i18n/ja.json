@@ -8752,6 +8752,26 @@
         "allUsersAdmin": "管理者権限なしで起動したゲームは、このように設定されたプログラムを起動できません（Windows エラー 740）。この設定はすべてのユーザー向けなので、変更できるのは管理者だけです。",
         "allUsersCompatTitle": "{programs} に Windows の互換性設定が有効になっています（すべてのユーザー）",
         "allUsersCompat": "すべてのユーザー向けに {programs} に {flags} が設定されています。こうした設定があると、ShroudForge のウィンドウが開かなくなったり（Windows エラー 740）、Kiln が読み込まれなくなったりします。すべてのユーザー向けの設定なので、変更できるのは管理者だけです。"
+      },
+      "emf-lua-host": {
+        "title": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
+        "text": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。プレイ画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "skippedProfileTitle": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
+        "skippedProfile": "プロファイルに「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。プレイ画面でプロファイルから「{name}」を削除するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "skippedDropinTitle": "別の {name} {version} はスキップされ、Kiln 独自の Lua ホストを使用します。",
+        "skippedDropin": "ゲームフォルダの {path} に「{name}」({version}) がありますが、Kiln はこれをスキップします ({detail})。Kiln には実行中のゲームに適合する独自の Lua ホスト ({bundledVersion}) が同梱されています。{path} を emf/mods の外に移動するか、維持したい場合は kiln/kiln.json で emf.luaHost を separate に設定してください。",
+        "usedNewerProfileTitle": "Kiln の Lua ホストの代わりに別の {name} {version} を使用しています。",
+        "usedNewerProfile": "プロファイルに「{name}」({version}) があり、Kiln は同梱の Lua ホスト ({bundledVersion}) の代わりにこれを使用しています ({detail})。Kiln 同梱の Lua ホストに戻すには、プレイ画面でプロファイルから「{name}」を削除してください。",
+        "usedNewerDropinTitle": "Kiln の Lua ホストの代わりに別の {name} {version} を使用しています。",
+        "usedNewerDropin": "ゲームフォルダの {path} に「{name}」({version}) があり、Kiln は同梱の Lua ホスト ({bundledVersion}) の代わりにこれを使用しています ({detail})。Kiln 同梱の Lua ホストに戻すには、{path} を emf/mods の外に移動してください。",
+        "keptProfileTitle": "別個の {name} {version} が Kiln の Lua ホストと並んで使用されたままです。",
+        "keptProfile": "プロファイルに「{name}」（{version}）が含まれており、Kiln 同梱の Lua ホスト（{bundledVersion}）と並んで使用されたままです（{detail}）。Kiln 同梱の Lua ホストを使うには、プレイ画面のプロファイルから「{name}」を削除してください。",
+        "keptDropinTitle": "別個の {name} {version} が Kiln の Lua ホストと並んで使用されたままです。",
+        "keptDropin": "ゲームフォルダの {path} に「{name}」（{version}）があり、Kiln 同梱の Lua ホスト（{bundledVersion}）と並んで使用されたままです（{detail}）。Kiln 同梱の Lua ホストを使うには、{path} を emf/mods の外へ移動してください。",
+        "usedForcedProfileTitle": "kiln.json により別の {name} {version} の使用が強制されています。",
+        "usedForcedProfile": "プロファイルに「{name}」({version}) があり、kiln/kiln.json により Kiln 同梱の Lua ホスト ({bundledVersion}) の代わりに強制使用されています ({detail})。ゲームの更新後に Lua Mod が動作しなくなった場合は、プレイ画面でプロファイルから「{name}」を削除するか、kiln/kiln.json の emf.luaHost を auto に戻してください。",
+        "usedForcedDropinTitle": "kiln.json により別の {name} {version} の使用が強制されています。",
+        "usedForcedDropin": "ゲームフォルダの {path} に「{name}」({version}) があり、kiln/kiln.json により Kiln 同梱の Lua ホスト ({bundledVersion}) の代わりに強制使用されています ({detail})。ゲームの更新後に Lua Mod が動作しなくなった場合は、{path} を emf/mods の外に移動するか、kiln/kiln.json の emf.luaHost を auto に戻してください。"
       }
     },
     "steps": {
@@ -8787,7 +8807,13 @@
         "unknown": "遊び続ける前に、セーブフォルダーを安全な場所にコピーしてください。その中の「backup」フォルダーには、ゲーム自身の古いセーブがあります。\n足りない Mod をもう一度インストールしてください。インストール済みでエラーが出ていた場合は、更新または修復してください。\nなくなっている場合は、それより前のセーブに戻してから、もう一度 Kiln から起動してください。"
       },
       "voxel-store": "大きなワールドを読み込む前に、ブラウザや他のゲームなどメモリを多く使うアプリを閉じて空き RAM を確保してください。\n手動上限を設定している場合は {config} を開き、{setting} を増やすか 0 に設定してシステム RAM に合わせて自動拡張させてください。",
-      "compat-layers": "下の「Windows の設定」で「修復」をクリックします。Windows が一度だけ管理者の承認を求めます。元に戻すで復元できます。\n手動で変更する場合（{programs}）：プログラムを右クリックし、プロパティ > 互換性 > 「すべてのユーザーの設定を変更」を開いて、「管理者としてこのプログラムを実行する」と互換モードのチェックを外してください。"
+      "compat-layers": "下の「Windows の設定」で「修復」をクリックします。Windows が一度だけ管理者の承認を求めます。元に戻すで復元できます。\n手動で変更する場合（{programs}）：プログラムを右クリックし、プロパティ > 互換性 > 「すべてのユーザーの設定を変更」を開いて、「管理者としてこのプログラムを実行する」と互換モードのチェックを外してください。",
+      "emf-lua-host": {
+        "skippedDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト ({bundledVersion}) を使うように、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。",
+        "usedNewerDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト ({bundledVersion}) を使うように、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。",
+        "keptDropin": "ゲームを終了します。\nKiln 同梱の Lua ホスト（{bundledVersion}）が使われるよう、{path} を emf/mods の外へ移動します。\nKiln からゲームをもう一度起動します。",
+        "usedForcedDropin": "ゲームを終了します。\nkiln/kiln.json を開いて emf.luaHost を auto に戻す（または設定を削除する）か、{path} を emf/mods の外に移動します。\nKiln からゲームをもう一度起動します。"
+      }
     },
     "change": {
       "move": "{file} を Kiln Doctor のバックアップに移します。",

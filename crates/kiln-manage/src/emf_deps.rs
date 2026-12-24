@@ -363,7 +363,7 @@ pub fn dropins(dir: &Path) -> Vec<EmfMod> {
     dropin_candidates(dir).into_iter().map(|(m, _)| m).collect()
 }
 
-fn dropin_candidates(dir: &Path) -> Vec<(EmfMod, PathBuf)> {
+pub(crate) fn dropin_candidates(dir: &Path) -> Vec<(EmfMod, PathBuf)> {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().take(4096).map(|e| e.path()).collect();
     entries.sort();
     let mut out = Vec::new();
@@ -521,7 +521,7 @@ pub fn own_loader(game: &Path) -> bool {
 
 /// The runtime's private Lua host, not a Library/profile mod. Read the installed manifest rather than assuming a
 /// launcher version installed it. Only the fixed DLL at this path can be the bundled host (kiln-emf's fallback rule).
-fn bundled_lua(game: &Path) -> Option<EmfMod> {
+pub(crate) fn bundled_lua(game: &Path) -> Option<(EmfMod, PathBuf)> {
     let folder = game.join("kiln/plugins/emf-lua");
     if !folder.join("lua.dll").is_file() { return None; }
     let m = read_folder(&folder, None, true)?;
@@ -534,7 +534,7 @@ fn bundled_lua(game: &Path) -> Option<EmfMod> {
     {
         return None;
     }
-    Some(m)
+    Some((m, folder))
 }
 
 /// kiln-emf's demand rule is the main file's suffix, even if that file is missing (the host then reports that error).
@@ -546,6 +546,13 @@ fn lua_script(folder: &Path) -> bool {
 
 /// The dependency candidates in runtime order, including its on-demand private Lua host. This is a read-only preview:
 /// it never adds a profile/Library entry or asks activation to place the host in emf/mods.
+///
+/// Mirrors `kiln-emf` (`native/plugins/emf/src/mods.cpp`):
+/// - When Kiln's bundled Lua host (`kiln/plugins/emf-lua`) is installed and `kiln.json` does not set
+///   `"emf": {"luaHost": "separate"}`, a switched-off separate `lua` copy (profile or drop-in `mod.json`) does not
+///   block the bundled host, and an enabled separate `lua` copy is resolved via `crate::lua_host::preview_uses_bundled`
+///   (adopting any fresh `kiln/state/emf.json` verdict or the shared `choose_host` rule).
+/// - Under `"emf": {"luaHost": "separate"}` (or when no valid bundle is installed), the separate copy keeps precedence.
 pub(crate) fn preview_mods(dirs: &DataDirs, profile: &Profile, game: Option<&Path>) -> Vec<EmfMod> {
     let mut mods = Vec::new();
     for m in &profile.mods.emf {
@@ -561,15 +568,75 @@ pub(crate) fn preview_mods(dirs: &DataDirs, profile: &Profile, game: Option<&Pat
     if let Some(game) = game.filter(|_| profile.dropin_kinds().contains(&ModKind::Emf)) {
         mods.extend(dropin_candidates(&game.join(crate::paths::game::DROPIN_EMF)));
     }
-    // A disabled or rejected explicit lua still wins, as does a profile row named lua with a mismatched manifest.
-    let explicit = profile.mods.emf.iter().any(|m| m.id.eq_ignore_ascii_case("lua")) || mods.iter().any(|(m, _)| m.id == "lua");
-    let wants_lua = !explicit && mods.iter().enumerate().any(|(i, (m, folder))| m.enabled && m.broken.is_none()
-        && !mods[..i].iter().any(|(prior, _)| prior.id == m.id) && lua_script(folder));
-    let mut out: Vec<EmfMod> = mods.into_iter().map(|(m, _)| m).collect();
-    if let Some(host) = game.filter(|g| wants_lua && !own_loader(g)).and_then(bundled_lua) {
-        out.push(host);
+
+    let policy = game.map(crate::lua_host::read_policy).unwrap_or(crate::lua_host::Policy::Auto);
+    let bundle = game.filter(|g| !own_loader(g)).and_then(bundled_lua);
+    // Match kiln-emf's selection: prefer an entry whose manifest/loose id is actually "lua", and only fall back to
+    // a broken profile row named "lua" so another valid mod is never overwritten and two lua hosts never coexist.
+    let sep_idx = mods
+        .iter()
+        .position(|(m, _)| m.id == "lua")
+        .or_else(|| {
+            mods.iter().position(|(m, _)| {
+                m.broken.is_some() && m.entry.as_deref().is_some_and(|e| e.eq_ignore_ascii_case("lua"))
+            })
+        });
+    let explicit_profile_lua = profile.mods.emf.iter().any(|m| m.id.eq_ignore_ascii_case("lua"));
+    let has_enabled_script = mods.iter().enumerate().any(|(i, (m, folder))| {
+        Some(i) != sep_idx
+            && m.enabled
+            && m.broken.is_none()
+            && !mods[..i].iter().any(|(prior, _)| prior.id == m.id)
+            && lua_script(folder)
+    });
+
+    if let (Some(game_dir), Some((bun, bun_folder))) = (game, bundle) {
+        match sep_idx {
+            None => {
+                // No separate lua folder resolved: in Separate policy an unresolved profile row still blocks fallback.
+                let blocked = policy == crate::lua_host::Policy::Separate && explicit_profile_lua;
+                if !blocked && has_enabled_script {
+                    mods.push((bun, bun_folder));
+                }
+            }
+            Some(idx) => {
+                let sep_disabled = !mods[idx].0.enabled
+                    || (mods[idx].0.entry.is_none() && !crate::lua_host::dropin_enabled(&mods[idx].1));
+                if policy != crate::lua_host::Policy::Separate {
+                    if sep_disabled {
+                        // A switched-off separate copy must not block Kiln's bundled host when a script needs it.
+                        if has_enabled_script {
+                            mods[idx] = (bun, bun_folder);
+                        }
+                    } else {
+                        let (ref sep, ref sep_folder) = mods[idx];
+                        let origin = if sep.entry.is_some() {
+                            crate::lua_host::SeparateOrigin::Profile
+                        } else {
+                            crate::lua_host::SeparateOrigin::Dropin
+                        };
+                        if crate::lua_host::preview_uses_bundled(
+                            game_dir,
+                            origin,
+                            sep_folder,
+                            &sep.version,
+                            sep_folder.is_file(),
+                            sep.broken.clone(),
+                            &bun_folder,
+                            &bun.version,
+                            policy,
+                        ) {
+                            mods[idx] = (bun, bun_folder);
+                        }
+                    }
+                } else if sep_disabled {
+                    mods[idx].0.enabled = false;
+                }
+            }
+        }
     }
-    out
+
+    mods.into_iter().map(|(m, _)| m).collect()
 }
 
 /// [`check`] over a profile's EMF entries, enabled drop-ins and the installed bundle when an enabled Lua script needs
