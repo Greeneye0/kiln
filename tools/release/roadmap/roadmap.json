@@ -9240,6 +9240,20 @@
           "gamePending": true
         },
         {
+          "title": "Other models on living creatures",
+          "text": "Mods can change how a living creature looks in players' games. Kiln never switched this on there before.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Moving cameras set by a server",
+          "text": "Cameras that follow speed, look ahead or tilt reach the player. Kiln refused them since 33.28.",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "Lore notes",
           "text": "Mods can change the title and text of the game's lore notes. Experimental.",
           "area": "api",
