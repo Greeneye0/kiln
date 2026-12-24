@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using TkLifeBase;
 using Xunit;
 
@@ -25,7 +27,8 @@ public sealed class HarnessTests
             kiln.Step();
             Assert.Equal(Path.Combine(kiln.DataDirectory, "tk-base"), mod.Context.DataDirectory);
             Assert.Equal(Path.Combine(kiln.LogsDirectory, "kiln.log"), kiln.LogFile);
-            Assert.Contains("life: OnLoad", kiln.ReadLogFile());  // File.ReadAllText fails on Windows while the harness writes it            Assert.Contains("tk-base", File.ReadAllText(Path.Combine(kiln.StateDirectory, "mods.json")));
+            Assert.Contains("life: OnLoad", kiln.ReadLogFile());  // File.ReadAllText fails on Windows while the harness writes it
+            Assert.Contains("tk-base", File.ReadAllText(Path.Combine(kiln.StateDirectory, "mods.json")));
         }
         Assert.False(Directory.Exists(server));
     }
@@ -54,6 +57,17 @@ public sealed class HarnessTests
     }
 
     private sealed class Probe : KilnEvent;
+
+    // With several initializers the backend was in place while later ones still published tables: two tests on two threads could
+    // wait for each other for ever (KitBackend.ModuleInit says how).
+    [Fact]
+    public void TheKitStartsInOnePlaceWithTheBackendLast()
+    {
+        const BindingFlags all = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var starts = typeof(KilnHarness).Assembly.GetTypes().SelectMany(t => t.GetMethods(all))
+            .Where(m => m.IsDefined(typeof(ModuleInitializerAttribute), false)).Select(m => m.DeclaringType!.Name + "." + m.Name);
+        Assert.Equal(["KitBackend.ModuleInit"], starts);
+    }
 
     [Fact]
     public async Task ASecondHarnessWaitsForTheFirst()

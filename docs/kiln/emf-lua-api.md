@@ -297,7 +297,9 @@ end)
   action sends the same `input` event, B goes back to the window and sends nothing. A card longer than its pane
   scrolls with the mouse wheel, its rail and a controller's right stick. While the player types, Esc leaves the box
   first instead of closing the window, and the window's `close_key` does not close it. A controller's focus stays on a
-  button with a `button` key when an update moves it or changes its `text`, so "Sell", then "Really?" works.
+  button with a `button` key when an update moves it or changes its `text`, so "Sell", then "Really?" works. Right on a
+  list row goes to the card's first control in view that can be pressed (not to a text box), and Left from the first one on
+  its line back to that row. Down on the last row goes to the first button under the list, and Up from there back to the last row.
 - `actions` is a list of buttons (`{button = key, text = ...}`, with `disabled`, `selected` and `tooltip`, at most
   16) pinned to the bottom of the card, the first of them as the main action. Everything in `detail` stays where
   the script put it. Without `detail` the actions stand under the list. A button in `rows` stands under the list

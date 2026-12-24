@@ -138,6 +138,7 @@ internal static unsafe class NavigationCheck
             Press(PadButtons.Up, tabs);
         }
         ServerWindows(r, Focused, b => Press(b), Require, input);
+        LuaWindow(r, Focused, b => Press(b), Require, input);
     }
 
     // The Server page's offered windows (kiln#409): a list longer than its room, walked from the switches to the Open button and
@@ -257,5 +258,123 @@ internal static unsafe class NavigationCheck
         picked = null;
         Frames(3);
         Console.WriteLine($"server windows ({input}): switches, {count} rows, Open, wheel and click passed");
+    }
+
+    // A Lua mod's window (kiln#417): from a list row to the card and to the buttons under the list, and back.
+    private static void LuaWindow(PlateRun r, Func<string, bool> focused, Action<PadButtons> move, Action<bool, string> require, string input)
+    {
+        static EmfWindowRow Row(uint type, string key, string text, uint flags = 0) =>
+            new(type, flags, key, text, "", "", "", "", "", 0, 0, 0, 0, 0, 0, 0);
+        const string row = "##kemf.row", foot = "###kemf.key.foot", second = "###kemf.key.second", sell = "###kemf.key.sell", other = "###kemf.key.other", pin = "###kemf.key.pin";
+        var text = Row(EmfWindowRow.Text_, "", "A line");
+        EmfWindowRow[] Rows(int n) =>
+        [
+            .. Enumerable.Range(0, n).Select(i => Row(EmfWindowRow.Row, "r" + i, "Row " + i)),
+            Row(EmfWindowRow.Button, "off", "Off", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "foot", "Foot"),
+            Row(EmfWindowRow.Button, "second", "Second"),
+        ];
+        EmfWindowModel Window(uint serial, int rows) => new(serial, "test.window", "Test", "", Rows(rows),
+            [Row(EmfWindowRow.Heading, "", "Card"), text, text, text, text, text, text, text,
+             Row(EmfWindowRow.Button, "grey", "Grey", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "sell", "Sell", EmfWindowRow.SameLineFlag),
+             Row(EmfWindowRow.Button, "other", "Other", EmfWindowRow.SameLineFlag)],
+            [Row(EmfWindowRow.Button, "first", "First", EmfWindowRow.DisabledFlag), Row(EmfWindowRow.Button, "pin", "Pinned")]);
+        var window = Window(1, 3);
+        var view = new EmfWindowView();
+        var service = new NoEvents();
+        r.Menu = false;
+        KilnShell.SetForTests(false);
+        for (var i = 0; i < 4; i++) r.Frame();
+        using var screen = Ui.Screen("Test###kiln.emf.window", ui => view.Draw(ui, window, service), new UiScreenOptions { Width = 1560, Height = 940 });
+        screen.Open();
+        for (var i = 0; i < 6; i++) r.Frame();
+        string Where() => new[] { foot, second, sell, other, pin }.Concat(Enumerable.Range(0, 40).Select(i => row + i)).FirstOrDefault(focused) ?? "something else";
+        void press(PadButtons button, string expect)
+        {
+            var from = Where();
+            move(button);
+            require(focused(expect), $"Lua window: {button} from {from} went to {Where()}, not to {expect}");
+        }
+        void Start(int rows)
+        {
+            window = Window(window.Serial + 1, rows);
+            StartHere(rows);
+        }
+        void StartHere(int rows)
+        {
+            for (var i = 0; i < 6; i++) r.Frame();
+            for (var i = 0; i < rows + 4 && !focused(row + "0"); i++) move(i == 0 ? PadButtons.Down : PadButtons.Up);
+            require(focused(row + "0"), $"Lua window: the first row has no focus, but {Where()}");
+        }
+        foreach (var rows in new[] { 3, 40 })  // a list that fits, and one that scrolls
+        {
+            Start(rows);
+            press(PadButtons.Right, sell);
+            press(PadButtons.Right, other);
+            press(PadButtons.Left, sell);
+            press(PadButtons.Left, row + "0");
+            press(PadButtons.Down, row + "1");
+            press(PadButtons.Right, sell);
+            if (rows == 3) press(PadButtons.Down, pin);  // beside a long list Dear ImGui goes down to one of its rows
+            press(PadButtons.Left, row + "1");
+            Start(rows);
+            for (var i = 1; i < rows; i++) press(PadButtons.Down, row + i);  // the press that arrives at the last row stays there
+            press(PadButtons.Down, foot);
+            press(PadButtons.Right, second);
+            press(PadButtons.Up, row + (rows - 1));
+            press(PadButtons.Up, row + (rows - 2));
+        }
+
+        // a last row that is only a line of text: the list's arrows stop on it, the way back goes to the row before it
+        window = window with { Serial = window.Serial + 1, Rows = [.. Rows(3).Take(3), Row(EmfWindowRow.Text_, "", "Total: 3"), .. Rows(3).Skip(3)] };
+        StartHere(3);
+        for (var i = 1; i < 4; i++) press(PadButtons.Down, row + i);
+        press(PadButtons.Right, sell);
+        press(PadButtons.Left, row + "2");
+        press(PadButtons.Down, row + "3");
+        press(PadButtons.Down, foot);
+        press(PadButtons.Up, row + "2");
+
+        // a card scrolled past its only button: Right brings the button back into view
+        window = Window(window.Serial + 1, 3) with
+        {
+            Detail = [Row(EmfWindowRow.Heading, "", "Card"), Row(EmfWindowRow.Button, "sell", "Sell"), .. Enumerable.Range(0, 60).Select(i => Row(EmfWindowRow.Text_, "", "Line " + i))],
+            Actions = [],
+        };
+        StartHere(3);
+        var region = (delegate* unmanaged[Cdecl]<byte*, float*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_region");
+        var wheel = (delegate* unmanaged[Cdecl]<float, void>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_wheel");
+        float[] Card()
+        {
+            var v = new float[8];
+            fixed (byte* p = "kemf.detail\0"u8)
+            fixed (float* o = v) require(region(p, o) != 0, "Lua window: the card has no region");
+            return v;
+        }
+        var card = Card();
+        Plates.Mouse((card[0] + card[2]) / 2, (card[1] + card[3]) / 2, 0);
+        for (var i = 0; i < 4; i++) r.Frame();
+        for (var i = 0; i < 10; i++)
+        {
+            wheel(-1);
+            for (var j = 0; j < 4; j++) r.Frame();
+        }
+        for (var i = 0; i < 20; i++) r.Frame();
+        require(Card()[4] > 200, $"Lua window: the wheel left the card at {Card()[4]} of {Card()[5]}");
+        press(PadButtons.Right, sell);
+        for (var i = 0; i < 20; i++) r.Frame();
+        card = Card();
+        require(card[6] >= card[1] - 1 && card[7] <= card[3] + 1, $"Lua window: the card's button ({card[6]}..{card[7]}) is not in view ({card[1]}..{card[3]})");
+        press(PadButtons.Left, row + "0");
+        screen.Close();
+        Console.WriteLine($"Lua window ({input}): card, buttons under the list and back passed");
+    }
+
+    private sealed class NoEvents : IEmfWindowService
+    {
+        public uint Generation => 1;
+        public bool TryRead(out uint generation, out EmfWindowModel? window) { (generation, window) = (1, null); return true; }
+        public void Claim(bool on) { }
+        public bool Event(uint serial, uint kind, string key, string text) => true;
+        public UiImage? Image(uint icon, uint frame) => null;
     }
 }
