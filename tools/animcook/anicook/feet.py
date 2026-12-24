@@ -87,11 +87,8 @@ def read(spec):
                 raise FeetError(f"feet.legs[{i}]: {j!r} is in feet.legs[{i if seen is None else seen}] already: below its top a joint belongs to one leg")
             (below if k else top)[j] = i
     if len(legs) > 255:
+        # Class 1: numGenericFeetIKCount is u8.
         raise FeetError(f"feet.legs: {len(legs)} legs, the game counts them in a byte")
-    total = sum(map(len, legs))
-    if total > MOST_JOINTS:
-        raise FeetError(f"feet.legs: the legs have {total} joints together, a joint at the top of several counted for each: the game has room for "
-                        f"{MOST_JOINTS} and stops with more")
     in_leg = dict(top, **below)
     along = spec.get("along", {})
     if not isinstance(along, dict):
@@ -176,6 +173,7 @@ def legs_of(feet, sk):
                                 "the root that order is the order of the root's children in the file. Order the bones so in the model")
         for p in dict.fromkeys(want.values()):
             if max(abs(x - 1) for x in sk.rest[p][2]) > 1e-4:
+                # Class 5: _seen_from assumes unit-scale parent bones when re-parenting a flat-root skeleton.
                 raise FeetError(f"feet: {sk.names[p]!r} has a scale of its own ({tuple(round(x, 4) for x in sk.rest[p][2])}): a joint that others "
                                 "hang on has none. Apply the scale in the model")
         # every joint but the root is read from the one it hangs on; those that stay on the root keep their places
@@ -184,8 +182,6 @@ def legs_of(feet, sk):
         from .skeleton import Skeleton
 
         hung = Skeleton(sk.names, parents, rest, sk.nodes, sk.guid, sk.source)
-    if sk.source != "game":  # a game creature's bones are the game's
-        check_bones(feet, hung or sk)
     return hung
 
 
@@ -219,9 +215,11 @@ def left_behind(feet, sk):
 
 
 def check_bones(feet, sk):
-    """The solver turns a leg's joints by building them anew, x axis along the bone, as far from each other as they are. A scale it does not know."""
+    """The solver turns a leg's joints by building them anew, x axis along the bone, as far from each other as they are.
+    Returns warnings for scaled leg/ancestor bones or bones not lying along +x (cooked as asked, never refused)."""
     from .skeleton import ROOT_PARENT
 
+    warns = []
     for i, leg in enumerate(feet["legs"]):
         line = [sk.index[j] for j in leg]
         while sk.parents[line[0]] != ROOT_PARENT:
@@ -229,18 +227,19 @@ def check_bones(feet, sk):
         for j in line:  # from the skeleton's root down to the foot
             scale = sk.rest[j][2]
             if max(abs(x - 1) for x in scale) > 1e-4:
-                raise FeetError(f"feet.legs[{i}]: {sk.names[j]!r}, {'of' if sk.names[j] in leg else 'above'} this leg, has a scale of its own "
-                                f"({tuple(round(x, 4) for x in scale)}). The foot solver does not know of it and puts the foot where no ground is. "
-                                "Apply the scale in the model")
+                warns.append(f"feet.legs[{i}]: {sk.names[j]!r}, {'of' if sk.names[j] in leg else 'above'} this leg, has a scale of its own "
+                             f"({tuple(round(x, 4) for x in scale)}): cooked as asked, but the foot solver does not know of scale and puts the foot "
+                             "where no ground is (known to work at scale 1). Apply the scale in the model")
         for above, under_ in zip(leg, leg[1:]):
             x, y, z = sk.rest[sk.index[under_]][0]
             if not (x > 0 and math.hypot(y, z) < ALONG_X):
-                raise FeetError(f"feet: the bone {above} -> {under_} does not lie along {above!r}'s x axis ({under_!r} is at ({x:.3f}, {y:.3f}, {z:.3f}) "
-                                f"as seen from it). The foot solver aims a leg by that axis. Turn {above!r} in the model so that its -x axis, as the "
-                                f"glTF file has it, points at {under_!r} (the game mirrors x), keep the mesh where it is (the joint's inverse bind "
-                                f"matrix changes with it), and cook again. In Blender, in the armature's Edit Mode: the bone {above!r} stands across "
-                                f"the leg, its head where it is, not connected, and turned until its -X points at the head of {under_!r} (\"Foot "
-                                "solvers\" in Kiln's animations.md)")
+                warns.append(f"feet: the bone {above} -> {under_} does not lie along {above!r}'s x axis ({under_!r} is at ({x:.3f}, {y:.3f}, {z:.3f}) "
+                             f"as seen from it): cooked as asked, but the foot solver aims a leg by that axis (known to work within {ALONG_X:g} m). "
+                             f"Turn {above!r} in the model so that its -x axis, as the glTF file has it, points at {under_!r} (the game mirrors x), "
+                             "keep the mesh where it is (the joint's inverse bind matrix changes with it), and cook again. In Blender, in the armature's "
+                             f"Edit Mode: the bone {above!r} stands across the leg, its head where it is, not connected, and turned until its -X points at "
+                             f"the head of {under_!r} (\"Foot solvers\" in Kiln's animations.md)")
+    return warns
 
 
 def skeleton_value(sk, hung, guid):
@@ -279,6 +278,14 @@ def add(comp, value, feet, strength):
     """The solver behind the finished graph. `value`: the graph without it; `strength`: the id of the number that sets it, or None.
     -> the sidecar's {solver, count}."""
     n, skeleton = comp.n, comp.skeleton
+    total = sum(map(len, feet["legs"]))
+    if total > MOST_JOINTS:
+        comp.warnings.append(f"graph {comp.name}: feet.legs: the legs have {total} joints together, a joint at the top of several counted for each: "
+                             f"cooked as asked, but known to work up to {MOST_JOINTS} (the game copies them into a {MOST_JOINTS}-slot list and stops itself on more)")
+    if skeleton.source != "game":  # a game creature's bones are the game's
+        bone_sk = (legs_of(feet, skeleton) or skeleton) if comp.make_legs else skeleton
+        for w in check_bones(feet, bone_sk):
+            comp.warnings.append(f"graph {comp.name}: {w}")
     for i, leg in enumerate(feet["legs"]):
         if len(leg) == 2:
             comp.warnings.append(f"graph {comp.name}: feet.legs[{i}]: a leg of two joints has no knee to bend: the solver leaves {leg[1]!r} where the clip "

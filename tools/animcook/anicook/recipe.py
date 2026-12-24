@@ -348,8 +348,11 @@ class Run:
                 self.neutral_siblings(name, guid, mode, rm is not None, bool(seq_values), info)
             e = info["errors"]
             limit = {"rotationDeg": 2.0, "position": 0.01, "scale": 0.01}
-            good = all(e[k] <= limit[k] for k in limit)
-            ok = ok and good
+            over = [f"{k} {e[k]:.4g} > {limit[k]:g}" for k in limit if e[k] > limit[k]]
+            if over:
+                info.setdefault("warnings", []).append(
+                    f"clip {name}: compression error above known-to-work bounds ({', '.join(over)}): cooked as asked, "
+                    "but joints may visibly drift (lower \"tolerance\" if unintentional)")
             rot = bool(rm_cfg and rm_cfg.get("rotation")) or (rm is not None and "from" in c and
                                                                  any(abs(q["y"]) > 1e-4 for q in rm["orientations"]))
             self.clips[name] = {"guid": guid, "duration": info["duration"], "loop": info["loop"], "rootMotion": rm is not None,
@@ -358,7 +361,7 @@ class Run:
             if any("ground" in e for e in events):
                 self.clips[name]["groundSlots"] = sorted({str(e.get("slot", "Root")) for e in events if "ground" in e})
             sources[name] = functools.partial(made_source, name, raw, sk, rm, seq_values)  # decoded if a later "from" names it
-            results.append(dict(info, name=name, guid=guid, mode=mode, ok=good))
+            results.append(dict(info, name=name, guid=guid, mode=mode, ok=True))
         out = {"op": "clips", "gltf": st.get("gltf"), "skeleton": sk.guid, "clips": results, "ok": ok}
         if rt is not None:
             out["retarget"] = rt.report()

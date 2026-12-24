@@ -706,13 +706,13 @@ class Graphs(Base):
                     self.nested({"0": "c", "1": bad})
                 for word in words:
                     self.assertIn(word, str(e.exception))
-        # five numbers of its own, each on a blend inside the one before
+        # five numbers of its own, each on a blend inside the one before: compiles and warns (4 known to work beside locomotion)
         deep = "b"
         for n in ("n4", "n3", "n2", "n1"):
             deep = {"blend": {"input": n, "clips": {"0": "a", "1": deep}}}
-        with self.assertRaises(G.GraphError) as e:
-            self.nested({"0": deep, "1": "c"})
-        self.assertIn("4 are left", str(e.exception))
+        v, info, _ = self.nested({"0": deep, "1": "c"})
+        self.assertEqual(len(self.node(v, "BlendSpace_1D")), 5)
+        self.assertTrue(any("5 float inputs of its own" in w and "leaving 4" in w for w in info["warnings"]), info["warnings"])
 
     def test_nested_blend_twenty_deep(self):
         """No depth of Kiln's own; the same number and the same clips at every level."""
@@ -780,12 +780,13 @@ class Graphs(Base):
 
     def test_a_timed_state_has_its_place(self):
         own = {f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(3)}
-        self.compile(dict(own, t={"clip": "a", "timed": True}))
-        with self.assertRaises(G.GraphError) as e:
-            self.compile(dict(own, t={"clip": "a", "timed": True}, u={"clip": "b", "timed": True}))
-        self.assertIn("3 float inputs of its own and 2 for its timed states", str(e.exception))
+        _, info_ok, _ = self.compile(dict(own, t={"clip": "a", "timed": True}))
+        self.assertEqual([w for w in info_ok["warnings"] if "float inputs" in w], [])
+        _, info_over, _ = self.compile(dict(own, t={"clip": "a", "timed": True}, u={"clip": "b", "timed": True}))
+        self.assertTrue(any("3 float inputs of its own and 2 for its timed states" in w for w in info_over["warnings"]), info_over["warnings"])
         own.pop("s0")
-        self.compile(dict(own, **{f"t{i}": {"clip": "a", "timed": True} for i in range(6)}))
+        _, info_six, _ = self.compile(dict(own, **{f"t{i}": {"clip": "a", "timed": True} for i in range(6)}))
+        self.assertEqual([w for w in info_six["warnings"] if "float inputs" in w], [])
 
     def test_layer_with_overlay_and_mask(self):
         v, info, c = self.compile({"i": {"clip": "a"}}, {"layers": [{"name": "f", "overlay": "hit", "clip": "b", "reference": "c", "weight": 0.5, "bones": ["arm_r"]}]})
@@ -815,10 +816,11 @@ class Graphs(Base):
                     self.compile(states, extra)
                 self.assertIn(word, str(e.exception))
         many = {f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(5)}
-        with self.assertRaises(G.GraphError) as e:
-            self.compile(many)
-        self.assertIn("4 are left", str(e.exception))
-        self.compile({f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(4)})
+        v_many, info_many, _ = self.compile(many)
+        self.assertEqual(len(self.node(v_many, "BlendSpace_1D")), 5)
+        self.assertTrue(any("5 float inputs of its own" in w and "leaving 4" in w for w in info_many["warnings"]), info_many["warnings"])
+        _, info_four, _ = self.compile({f"s{i}": {"blend": {"input": f"in{i}", "clips": {"0": "a", "1": "b"}}} for i in range(4)})
+        self.assertEqual([w for w in info_four["warnings"] if "float inputs" in w], [])
         self.compile({"s": {"blend": {"input": "moveDirection", "clips": {"0": "a", "1": "b"}}}})
 
 
@@ -1182,6 +1184,17 @@ class RecipeRun(Base):
         with open(self.mod / "golem.glb", "ab") as f:
             f.write(b"\0" * 4)
         self.assertTrue(R.needs_cook(self.r))
+
+    def test_clip_compression_error_warns_and_keeps_ok(self):
+        rec = json.loads(json.dumps(self.RECIPE))
+        rec["steps"][1]["tolerance"] = {"rotation": 1.0}
+        self.r.write_text(json.dumps(rec))
+        rep = R.Run(self.r, TYPES).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        clips_rep = next(s for s in rep["steps"] if s["op"] == "clips")
+        self.assertTrue(clips_rep["ok"])
+        warned = [c for c in clips_rep["clips"] if any("compression error above known-to-work bounds" in w for w in c.get("warnings", []))]
+        self.assertTrue(warned, clips_rep)
 
     def test_clips_must_fit_the_skeleton(self):
         doc, blob = make_golem.build()

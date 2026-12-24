@@ -475,8 +475,15 @@ public sealed unsafe class PoseInputTests
         Refused(Sway with { Blend = new PlayerAnimBlend { Input = "side" } }, "sway-mod/sway: blend: a blend mixes two clips or more");
         Assert.Equal("declare player poses inside this mod's OnBoot",
             kiln.As(mod, () => PlayerAnimStates.DefinePlayerPose(Frame(), new PlayerAnimPose("seat") { Clip = "sit" })).Reason);
-        Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = 6 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, Sway with { BlendIn = -1 }));
         Assert.Throws<ArgumentException>(() => Declare(kiln, mod, Sway with { Name = "a/b" }));
+        // blendIn above 5 and blends nested more than 4 deep are forwarded (native merge warns)
+        _defineRc = 0; _report = "";
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, Sway with { BlendIn = 6 }).Status);
+        var deep = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
+        for (int i = 0; i < 4; i++)
+            deep = new PlayerAnimBlend { Input = "side", Clips = { ["1"] = "right" }, Nested = { ["0"] = deep } };
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, new PlayerAnimPose("deep-sway") { Blend = deep }).Status);
     });
 
     [Fact]
@@ -501,7 +508,7 @@ public sealed unsafe class PoseInputTests
         var blend = new PlayerAnimBlend { Input = "side", Clips = { ["-1"] = "left", ["1"] = "right" } };
         blend.Nested["0"] = blend;
         var answer = Declare(kiln, mod, new PlayerAnimPose("sway") { Blend = blend });
-        Assert.Equal((PlayerAnimStateStatus.Refused, "blend 0 0 0 0: blends go 4 deep at most"), (answer.Status, answer.Reason));
+        Assert.Equal((PlayerAnimStateStatus.Refused, "blend 0: a blend cannot contain itself"), (answer.Status, answer.Reason));
         Assert.Equal("", _json);
     });
 

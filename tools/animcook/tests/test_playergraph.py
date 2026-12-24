@@ -357,21 +357,23 @@ class Definitions(unittest.TestCase):
 
     def test_wrong_states_are_refused_and_named(self):
         good = {"clip": "x", "like": "Block_FullBody"}
-        bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-low": dict(good, blendIn=-0.1),
+        bad = {"unknown-key": dict(good, colour=1), "blend-huge": dict(good, blendIn=1e300), "blend-low": dict(good, blendIn=-0.1),
                "blend-text": dict(good, blendIn="0.1"), "blend-bool": dict(good, blendIn=True), "loop-text": dict(good, loop="yes"),
                "speed-zero": dict(good, speed=0), "speed-low": dict(good, speed=-1), "speed-huge": dict(good, speed=1e300), "speed-tiny": dict(good, speed=1e-60),
                "no-clip": {"like": "Block_FullBody"}, "empty-clip": dict(good, clip=""), "no-like": {"clip": "x"}, "like-3": dict(good, like="a/b/c"),
                "like-empty-part": dict(good, like="/Block_FullBody"), "not-an-object": [1], "a/b": good, "n" * 65: good}
-        states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False)})
+        states = dict(bad, ok=good, **{"n" * 64: good, "edge": dict(good, blendIn=5, speed=3.4e38, loop=False), "blend-high": dict(good, blendIn=5.01)})
         m = mod(states)
         by = {s.name: s for s in m.states}
         for name in bad:
             with self.subTest(name=name):
                 self.assertEqual(by[name].status, "refused")
                 self.assertIn(f"mod m, state {name}: ", by[name].reason)
-        for name in ("ok", "n" * 64, "edge"):
+        for name in ("ok", "n" * 64, "edge", "blend-high"):
             self.assertIsNone(by[name].status, by[name].reason)
-        self.assertIn("blendIn", by["blend-high"].reason)
+        self.assertIn("blendIn", by["blend-huge"].reason)
+        self.assertTrue(any("above 5 seconds" in w for w in by["blend-high"].warnings), by["blend-high"].warnings)
+        self.assertEqual(by["edge"].warnings, [])
         self.assertIn("colour", by["unknown-key"].reason)
 
     def test_a_state_twice(self):
@@ -859,14 +861,18 @@ class BlendedPoses(Base):
                "one": (b(clips={"0": "x"}), "two clips or more"), "word": (b(clips={"left": "x", "1": "z"}), "blend: 'left' is not a number"),
                "far": (b(clips={"1e60": "x", "1": "z"}), "blend: '1e60' is not a number"), "same": (b(clips={"1": "x", "+1.0": "z"}), "blend: '+1.0': two clips"),
                "item": (b(clips={"0": 3, "1": "z"}), "blend 0: a clip's name or GUID"), "inner": (b(clips={"0": {"blend": {"input": "q"}}, "1": "z"}), "blend 0: clips: "),
-               "deep": (dict(self.SWAY, blend=deep), "blends go 4 deep at most"), "three": (dict(self.SWAY, blend=three), "3 numbers of its own (a, b, c)"),
+               "three": (dict(self.SWAY, blend=three), "3 numbers of its own (a, b, c)"),
                "no-pose": ({"like": "Parry_FullBody", "blend": {"input": "side", "clips": two}}, "blend: only a pose"),
                "gone": (b(clips={"0": "nowhere", "1": "x"}), "clip 'nowhere'"), "moves": (b(clips={"0": "y", "1": "x"}), "cannot have root motion")}
-        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=self.SWAY))
+        v, rep = self.merged(dict({k: x[0] for k, x in bad.items()}, ok=self.SWAY, deep=dict(self.SWAY, blend=deep)))
         for name, (_, word) in bad.items():
             with self.subTest(name=name):
                 self.refused(rep, name, word)
         self.assertEqual(self.status(rep, "ok")["status"], "live")
+        # 5-deep blend now merges and warns (known to work up to 4 deep)
+        deep_st = self.status(rep, "deep")
+        self.assertEqual(deep_st["status"], "live")
+        self.assertTrue(any("nested more than 4 deep" in w for w in deep_st.get("warnings", [])), deep_st)
 
     def test_a_field_the_game_renamed_refuses_the_blends_only(self):
         dump = json.loads(json.dumps(TYPES.dump))

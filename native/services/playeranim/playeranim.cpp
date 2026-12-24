@@ -797,6 +797,8 @@ void merge_locked() {
     g_report = std::move(res.report);
     g_states = std::move(res.states);
     g_spare = std::move(res.spare_floats);
+    for (const State& st : g_states)
+        for (const std::string& w : st.warnings) PA_W("playeranim: mod %s, state %s: %s", st.mod.c_str(), st.name.c_str(), w.c_str());
     if (res.graph && std::any_of(g_states.begin(), g_states.end(), [](const State& st) { return st.timed && st.status == "live"; }) && !numbers::can_count(&why)) {
         res.graph = without_clock(*res.graph, *g_db, g_states);
         PA_W("playeranim: poses on the server's clock play by themselves here, from the moment they come: %s", why.c_str());

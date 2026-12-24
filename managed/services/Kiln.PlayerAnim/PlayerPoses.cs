@@ -19,7 +19,7 @@ public sealed record PlayerAnimPose(string Name)
     /// <summary>The clips it mixes, instead of one <see cref="Clip"/>.</summary>
     public PlayerAnimBlend? Blend { get; init; }
 
-    /// <summary>Seconds it blends in over, 0 to 5.</summary>
+    /// <summary>Seconds it blends in over, 0 or more (known to work up to 5).</summary>
     public float BlendIn { get; init; } = 0.15f;
 
     /// <summary>Repeats the clip, as every pose did before. False: it plays once and stays at its last frame until the mod
@@ -51,7 +51,7 @@ public sealed record PlayerAnimBlend
     /// <summary>Value of the input -> the clip that plays there: a clip of this mod's cook by name, or a GUID.</summary>
     public IDictionary<string, string> Clips { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own. Four deep at most.</summary>
+    /// <summary>Value of the input -> the blend that plays there, mixed by an input of its own (known to work up to 4 deep).</summary>
     public IDictionary<string, PlayerAnimBlend> Nested { get; init; } = new Dictionary<string, PlayerAnimBlend>();
 
     /// <summary>The input wraps around, as a direction does (−180 is 180).</summary>
@@ -137,7 +137,7 @@ public static unsafe partial class PlayerAnimStates
     /// <param name="pose">The pose.</param>
     /// <exception cref="ArgumentNullException">An argument or one of its texts is null.</exception>
     /// <exception cref="ArgumentException">The name is empty, longer than 64 characters or has a <c>/</c>, or
-    /// <see cref="PlayerAnimPose.BlendIn"/> is outside 0 to 5.</exception>
+    /// <see cref="PlayerAnimPose.BlendIn"/> is negative or not finite.</exception>
     [BootThreadOnly]
     public static PlayerAnimDefineResult DefinePlayerPose(BootContext boot, PlayerAnimPose pose)
     {
@@ -153,7 +153,7 @@ public static unsafe partial class PlayerAnimStates
             return Result(PlayerAnimStateStatus.Refused, "the player animation runtime is unavailable");
         if (pose.Blend is not null && pose.Clip is not null) return Result(PlayerAnimStateStatus.Refused, "a pose has a clip or a blend, not both");
         if (pose.Blend is null && string.IsNullOrEmpty(pose.Clip)) return Result(PlayerAnimStateStatus.Refused, "a pose needs a clip or a blend");
-        if (pose.Blend is not null && Wrong(pose.Blend, "blend", 1) is { } wrong) return Result(PlayerAnimStateStatus.Refused, wrong);
+        if (pose.Blend is not null && Wrong(pose.Blend, "blend", new HashSet<PlayerAnimBlend>(ReferenceEqualityComparer.Instance)) is { } wrong) return Result(PlayerAnimStateStatus.Refused, wrong);
         var (rc, report) = CallDefine(table, PoseJson(boot.ModId, boot.Generation, pose));
         if (rc == PlayerAnimNative.Ok) return Result(PlayerAnimStateStatus.Pending, StagedForMerge);
         var (_, reason) = ReportEntry(report, pose.Name);
@@ -162,18 +162,23 @@ public static unsafe partial class PlayerAnimStates
 
     private const string PoseLike = "SM_Main/Parry_FullBody";
 
-    private const int BlendDepth = 4; // playerstates.BLEND_DEPTH
-
-    // What the JSON for the native side cannot carry; the native side checks the rest. The depth also ends a blend that holds itself.
-    private static string? Wrong(PlayerAnimBlend? blend, string at, int depth)
+    // What the JSON for the native side cannot carry; the native side checks the rest. Cycle detection stops a blend that holds itself.
+    private static string? Wrong(PlayerAnimBlend? blend, string at, HashSet<PlayerAnimBlend> visiting)
     {
-        if (depth > BlendDepth) return $"{at}: blends go {BlendDepth} deep at most";
         if (blend is not { Clips: { } clips, Nested: { } nested }) return $"{at}: a blend, its Clips or its Nested is null";
-        if (blend.Smoothing is { } smoothing && !double.IsFinite(smoothing)) return $"{at}: smoothing: -1 (none) or more, and finite at game precision";
-        foreach (var (value, inner) in nested)
-            if (clips.ContainsKey(value)) return $"{at}: \"{value}\" has a clip and a blend";
-            else if (Wrong(inner, $"{at} {value}", depth + 1) is { } deeper) return deeper;
-        return null;
+        if (!visiting.Add(blend)) return $"{at}: a blend cannot contain itself";
+        try
+        {
+            if (blend.Smoothing is { } smoothing && !double.IsFinite(smoothing)) return $"{at}: smoothing: -1 (none) or more, and finite at game precision";
+            foreach (var (value, inner) in nested)
+                if (clips.ContainsKey(value)) return $"{at}: \"{value}\" has a clip and a blend";
+                else if (Wrong(inner, $"{at} {value}", visiting) is { } deeper) return deeper;
+            return null;
+        }
+        finally
+        {
+            visiting.Remove(blend);
+        }
     }
 
     /// <summary>The table's define_json input for a pose: {"mod", "generation", "name", "pose": {...}}, as player-states.json writes it.</summary>

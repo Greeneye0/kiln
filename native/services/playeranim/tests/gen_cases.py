@@ -544,7 +544,7 @@ def definitions(out):
                                                                       "c": {"clip": "6dd6a543-1111-2222-3333-444455556666\n", "like": "X"},
                                                                       "d": {"clip": "{6dd6a543-1111-2222-3333-444455556666}", "like": "X"}}}))
     good = {"clip": "x", "like": "Block_FullBody"}
-    bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-low": dict(good, blendIn=-0.1),
+    bad = {"unknown-key": dict(good, colour=1), "blend-high": dict(good, blendIn=5.01), "blend-huge": dict(good, blendIn=1e300), "blend-low": dict(good, blendIn=-0.1),
            "blend-text": dict(good, blendIn="0.1"), "blend-bool": dict(good, blendIn=True), "loop-text": dict(good, loop="yes"),
            "speed-zero": dict(good, speed=0), "speed-low": dict(good, speed=-1), "speed-huge": dict(good, speed=1e300), "speed-tiny": dict(good, speed=1e-60),
            "no-clip": {"like": "Block_FullBody"}, "empty-clip": dict(good, clip=""), "no-like": {"clip": "x"}, "like-3": dict(good, like="a/b/c"),

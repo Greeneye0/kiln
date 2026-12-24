@@ -298,7 +298,7 @@
               "minLength": 1
             }
           },
-          "description": "Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. At most 256 joints in all legs together."
+          "description": "Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256)."
         },
         "along": {
           "type": "object",
