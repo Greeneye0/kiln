@@ -3512,6 +3512,140 @@ void test_restored_hold_base() {
     }
 }
 
+void test_float32_holds_and_reverts() {
+    // 1. Two holds over a float32 field + clamped ONCE write: releasing the inner hold triggers check_cell where the outer
+    // hold does not clamp the ONCE value. That must settle c.unheld and the ONCE row's after to float32 (no spurious
+    // re-writes, and if the outer hold later releases with KEEP, unloading the ONCE mod still reverts to the base).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner a = f.mod("once_a"), b = f.mod("hold_b"), c = f.mod("hold_c");
+        const KilnHandle hb = f.hold(b, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.2));
+        const KilnHandle hc = f.hold(c, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.5));
+        f.turn();
+        f.put(a, 1, 1, vf(0.3));
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.2f), "f32 two-holds: clamped ONCE 0.3 stays at 0.2f under hold_b");
+        f.g->release(b, hb, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.3f), "f32 two-holds: releasing hold_b exposes ONCE 0.3f under hold_c");
+        const uint64_t writes0 = f.g->stats(0).hold_writes;
+        const uint64_t changes0 = f.g->stats(0).game_changes;
+        for (int i = 0; i < 70; ++i) f.turn();  // past kKeptRetrySteps (64)
+        check(f.g->stats(0).hold_writes == writes0 && f.g->stats(0).game_changes == changes0,
+              "f32 two-holds: no spurious hold re-writes or game_changes after outer hold no longer clamps");
+        f.g->release(c, hc, KILN_GATE_REMOVAL_KEEP);
+        f.turn();
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 two-holds: unloading once_a after hold_c KEEP reverts 0.3f back to 1.0 (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 2. Stacked ONCE writes with float32 rounding under a hold: hold_h (max 0.2), once_a writes 0.3 (clamped), once_b writes
+    // 0.1 (below hold_h), hold_h releases, once_b unloads (puts back 0.3 -> stored as 0.3f), then once_a unloads -> must
+    // revert all the way back to 1.0 (not drift on 0.3f vs double 0.3).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner h = f.mod("hold_h"), a = f.mod("once_a"), b = f.mod("once_b");
+        const KilnHandle hh = f.hold(h, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.2));
+        f.turn();
+        f.put(a, 1, 1, vf(0.3));
+        f.turn();
+        f.put(b, 1, 1, vf(0.1));
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.1f), "f32 stacked: once_b 0.1 applied below hold_h");
+        f.g->release(h, hh, KILN_GATE_REMOVAL_REVERT);
+        f.turn();
+        f.core.revoke(b);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.3f), "f32 stacked: unloading once_b restores once_a's 0.3f");
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 stacked: unloading once_a reverts 0.3f back to 1.0 (got " + std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 3. ONCE write reverted while a float32 hold remains active: revert_row records kept float32 so next check_cell does no
+    // extra hold_write.
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner h = f.mod("hold_h"), a = f.mod("once_a");
+        f.hold(h, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.4));
+        f.turn();
+        f.put(a, 1, 1, vf(0.2));
+        f.turn();
+        f.core.revoke(a);
+        for (int i = 0; i < 2; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.4f), "f32 revert-under-hold: reverting once_a lands at hold 0.4f");
+        const uint64_t writes0 = f.g->stats(0).hold_writes;
+        f.turn();
+        check(f.g->stats(0).hold_writes == writes0,
+              "f32 revert-under-hold: next check_cell does no redundant hold write (" +
+                  std::to_string(f.g->stats(0).hold_writes - writes0) + ")");
+    }
+    // 4. Persistent float32 hold across restart (restore + remove_absent), game change while held, and away key unload.
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = 1.0;
+        const KilnOwner a = f.mod("hold_a");
+        f.hold(a, 1, 1, KILN_GATE_MAX, KilnContentValue{}, vf(0.4));
+        f.turn();
+        kiln::gate::Record saved;
+        f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+        check(saved.hold && saved.last.f == static_cast<double>(0.4f) && saved.base.f == 1.0,
+              "f32 persist: saved hold records float32 last and base 1.0");
+        // Restart with mod absent -> remove_absent reverts 0.4f to 1.0
+        f.g->world_stopping(0);
+        f.g->world_started(0, 2);
+        f.cr.ents[1].stamina = static_cast<double>(0.4f);
+        f.g->remove_absent(saved);
+        f.turn();
+        check(f.cr.get(1).stamina == 1.0, "f32 persist: remove_absent reverts 0.4f back to 1.0");
+        // Restart with mod present -> restore -> game changes value to 0.7 -> hold re-clamps -> revoke reverts to 0.7f
+        f.g->world_stopping(0);
+        f.g->world_started(0, 3);
+        f.cr.ents[1].stamina = static_cast<double>(0.4f);
+        std::string why;
+        f.g->restore(saved, &why);
+        f.turn();
+        f.cr.ents[1].stamina = static_cast<double>(0.7f);
+        f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.4f), "f32 persist: restored hold re-clamps game change 0.7f -> 0.4f");
+        // Key goes away, mod is revoked while away, key returns -> reverts to 0.7f
+        f.cr.away.insert(1);
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        f.cr.away.erase(1);
+        for (int i = 0; i < 35; ++i) f.turn();
+        check(f.cr.get(1).stamina == static_cast<double>(0.7f),
+              "f32 persist: away revoke returns to game's 0.7f when key is back (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+    // 5. Stacked absent ONCE records with float32 rounding unwind cleanly on restart (r2 base 0.3 == r1 last 0.3).
+    {
+        Fixture f;
+        f.cr.stamina_f32 = true;
+        f.cr.ents[1].stamina = static_cast<double>(0.1f);
+        kiln::gate::Record r1{}, r2{};
+        r1.field = f.cr.field(1), r1.key = Creatures::key(1), r1.mod = "mod_a", r1.removal = KILN_GATE_REMOVAL_REVERT;
+        r1.base = vf(1.0), r1.last = vf(0.3);
+        r2.field = f.cr.field(1), r2.key = Creatures::key(1), r2.mod = "mod_b", r2.removal = KILN_GATE_REMOVAL_REVERT;
+        r2.base = vf(0.3), r2.last = vf(static_cast<double>(0.1f));
+        f.g->remove_absent(r1);
+        f.g->remove_absent(r2);
+        f.turn();
+        check(f.cr.get(1).stamina == 1.0,
+              "f32 absent chain: stacked absent ONCE records unwind through float32 0.3f back to 1.0 (got " +
+                  std::to_string(f.cr.get(1).stamina) + ")");
+    }
+}
+
 // G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
 // effort for native-code loaders), and a loader installed beside Kiln (note_loader) as an outside, best-effort row
 void test_g5b_loaders() {
@@ -4718,6 +4852,7 @@ int main() {
     test_list_revert_later();
     test_review_saved_hold_base();
     test_restored_hold_base();
+    test_float32_holds_and_reverts();
     test_order_generations();
     test_refusals();
     test_binder_owner_revoked();

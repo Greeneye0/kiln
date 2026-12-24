@@ -698,9 +698,8 @@ void test_relations_and_read_only() {
     const KilnOwner m = f.mod("m");
     const uint64_t t = f.put(m, "relations.player", 2, vi(KILN_REL_HOSTILE));
     f.turn();
-    // relations are unproven in this release: refused, with the schema's reason
-    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven"),
-          "relations.* are unproven: REFUSED gate:unproven with the reason");
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.game.ents[2].rel[7] == KILN_REL_HOSTILE,
+          "relations.* are proven: APPLIED to the creature's npcai row");
     const uint64_t t2 = f.put(m, "dead", 2, vb(true));
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "dead is read only");
 }
@@ -940,6 +939,75 @@ void perf() {
     perf_load(2000, 2000, "the extreme");
 }
 
+void test_enum_by_name() {
+    Fixture f;
+    f.game.ents[9];
+    const KilnOwner m = f.mod("m");
+    auto rj = [&](const std::string& ref) {
+        char buf[128] = {};
+        size_t len = 0;
+        const KilnResult rc = f.g->read_json(m, ks(ref), buf, sizeof buf, &len);
+        return rc == KILN_OK ? std::string(buf, len) : "<rc:" + std::to_string(rc) + ">";
+    };
+    auto put_json = [&](KilnOwner o, const char* field, uint32_t e, const char* json) {
+        KilnGateWrite w = wr(f.field(field), Fixture::key(e), KilnContentValue{});
+        w.json = ks(json);
+        uint64_t t = 0;
+        f.g->write(o, &w, &t);
+        return t;
+    };
+    // Initial reads through read_json return the enum name in JSON quotes (orig faction = 5 = wildlife, orig relation = 0 = game)
+    check(rj("creatureState[e:9].faction") == "\"wildlife\"",
+          "faction initial read_json is quoted name (got " + rj("creatureState[e:9].faction") + ")");
+    check(rj("creatureState[e:9].relations.vukah") == "\"game\"",
+          "relations.vukah initial read_json is quoted name (got " + rj("creatureState[e:9].relations.vukah") + ")");
+
+    // Quoted JSON name ("\"vukah\"") and bare name ("scavenger") both resolve to their schema indices
+    const uint64_t t1 = put_json(m, "faction", 9, "\"vukah\"");
+    const uint64_t t2 = put_json(m, "relations.vukah", 9, "\"hostile\"");
+    f.turn();
+    const KilnGateResult r1 = res(*f.g, t1), r2 = res(*f.g, t2);
+    check(r1.outcome == KILN_GATE_APPLIED && f.read("faction", 9).i == 3 && rj("creatureState[e:9].faction") == "\"vukah\"",
+          "faction written by quoted name \"vukah\" -> 3 (outcome " + std::to_string(r1.outcome) + " " + r1.reason + ", read " +
+              rj("creatureState[e:9].faction") + ")");
+    check(r2.outcome == KILN_GATE_APPLIED && f.game.ents[9].rel[3] == KILN_REL_HOSTILE &&
+              rj("creatureState[e:9].relations.vukah") == "\"hostile\"",
+          "relations.vukah written by quoted name \"hostile\" -> 1 (outcome " + std::to_string(r2.outcome) + " " + r2.reason + ", read " +
+              rj("creatureState[e:9].relations.vukah") + ")");
+
+    const uint64_t t3 = put_json(m, "faction", 9, "scavenger");
+    const uint64_t t4 = put_json(m, "relations.vukah", 9, "friendly");
+    f.turn();
+    check(res(*f.g, t3).outcome == KILN_GATE_APPLIED && f.read("faction", 9).i == 4 && rj("creatureState[e:9].faction") == "\"scavenger\"",
+          "faction written by unquoted name scavenger -> 4");
+    check(res(*f.g, t4).outcome == KILN_GATE_APPLIED && f.game.ents[9].rel[3] == KILN_REL_FRIENDLY &&
+              rj("creatureState[e:9].relations.vukah") == "\"friendly\"",
+          "relations.vukah written by unquoted name friendly -> 2");
+
+    // Numeric writes keep working as before
+    const uint64_t tn = f.put(m, "relations.vukah", 9, vi(KILN_REL_NEUTRAL));
+    f.turn();
+    check(res(*f.g, tn).outcome == KILN_GATE_APPLIED && f.game.ents[9].rel[3] == KILN_REL_NEUTRAL &&
+              rj("creatureState[e:9].relations.vukah") == "\"neutral\"",
+          "relations.vukah numeric write 3 still works and reads back \"neutral\"");
+
+    // Unknown name is refused with the valid names in the reason
+    const uint64_t tb1 = put_json(m, "relations.vukah", 9, "\"bogus\"");
+    const uint64_t tb2 = put_json(m, "relations.vukah", 9, "bogus");
+    f.turn();
+    const KilnGateResult rb1 = res(*f.g, tb1), rb2 = res(*f.g, tb2);
+    check(rb1.outcome == KILN_GATE_REFUSED && has(rb1.reason, "hostile") && has(rb1.reason, "neutral"),
+          std::string("unknown quoted enum name refused with valid names (") + rb1.reason + ")");
+    check(rb2.outcome == KILN_GATE_REFUSED && has(rb2.reason, "hostile") && has(rb2.reason, "neutral"),
+          std::string("unknown bare enum name refused with valid names (") + rb2.reason + ")");
+
+    // A numeric value with no schema name stays a number in read_json
+    f.game.ents[9].below[Game::ck(KILN_CF_FACTION, 0)] = 99;
+    f.game.ents[9].gate_layer.erase(Game::ck(KILN_CF_FACTION, 0));
+    check(rj("creatureState[e:9].faction") == "99",
+          "enum value without a schema name stays numeric in read_json (got " + rj("creatureState[e:9].faction") + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -957,6 +1025,7 @@ int main() {
     test_invulnerable_inline();
     test_creatures_layer();
     test_relations_and_read_only();
+    test_enum_by_name();
     test_shroud_time_only_reads();
     test_clamps_and_refusals();
     test_old_api_notes();
