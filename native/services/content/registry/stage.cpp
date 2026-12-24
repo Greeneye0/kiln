@@ -898,15 +898,45 @@ struct Runner::Impl {
     std::vector<saves::SaveNote> stage_notes;
     std::set<std::string> notes_logged;
     json compute_saves_json(const Result& r, std::vector<std::pair<int, std::string>>* out_logs = nullptr) {
+        auto emit = [&](int lvl, const std::string& line) {
+            if (out_logs) out_logs->emplace_back(lvl, line);
+            else log(lvl, line);
+        };
         std::vector<saves::SaveNote> all = stage_notes;
         for (saves::SaveNote& n : saves::notes(r)) all.push_back(std::move(n));
         for (const saves::SaveNote& n : all) {
+            if (n.cls == "rawStart") continue;  // logged once per (mod, registry) below
             const std::string line = "registry: saves: " + n.field.text() + " " + n.text + " [" + n.decision + "]";
-            if (notes_logged.insert(line).second) {
-                const int lvl = n.decision == "report" ? 0 : 1;
-                if (out_logs) out_logs->emplace_back(lvl, line);
-                else log(lvl, line);
+            if (notes_logged.insert(line).second) emit(n.decision == "report" ? 0 : 1, line);
+        }
+        auto clip_path = [](const std::string& s) {
+            if (s.size() <= 64) return s;
+            size_t cut = 64;
+            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+            return s.substr(0, cut) + "...";
+        };
+        std::map<std::pair<std::string, std::string>, std::vector<std::string>> raw_by_mod_reg;
+        for (const auto& [ref, fo] : r.fields) {
+            if (!is_raw_field(ref.field) || !saves::raw_save_registry(ref.registry)) continue;
+            if (fo.raw_spec && fo.raw_spec->applies != Applies::Restart) continue;
+            if (fo.result == saves::before_registry(fo)) continue;
+            const std::string fallback = !fo.raw.empty() ? fo.raw : ref.field.substr(4);
+            for (const ChainRow& c : fo.chain) {
+                if (c.kind != WriterKind::Registry || c.mod.empty()) continue;
+                const std::string path = clip_path(!c.raw.empty() ? c.raw : fallback);
+                auto& list = raw_by_mod_reg[{c.mod, ref.registry}];
+                if (std::find(list.begin(), list.end(), path) == list.end()) list.push_back(path);
             }
+        }
+        for (const auto& [mr, paths] : raw_by_mod_reg) {
+            if (!notes_logged.insert("rawStart|" + mr.first + "|" + mr.second).second) continue;
+            std::string list;
+            const size_t shown = std::min<size_t>(paths.size(), 4);
+            for (size_t i = 0; i < shown; ++i) list += (i ? ", " : "") + ("\"" + paths[i] + "\"");
+            if (paths.size() > shown) list += " and " + std::to_string(paths.size() - shown) + " more";
+            emit(1, "registry: saves: mod " + mr.first + " wrote raw path" + (paths.size() == 1 ? " " : "s ") + "in " +
+                        mr.second + " (" + list +
+                        "): worlds or characters saved with it can keep what it allowed after the mod is removed; back up saves first [warn]");
         }
         return all.empty() ? json(nullptr) : saves::notes_json(all);
     }

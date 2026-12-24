@@ -1147,6 +1147,110 @@ void raw_paths_at_start(const std::string& dir) {
     check(a["bootSync"] == c["bootSync"], "the player's own registry's raw value changes nothing of the join");
 }
 
+// Written unmapped start-time raw edits in balance, difficulty, movement, and world produce saves notes in registry.json
+// and ONE startup warning line per mod and registry (bounded paths), while mapped/failed raw edits and the other six
+// start-time registries (fog, mapMarkerLooks, mapZoom, intro, difficultyUi, difficultyPresets) produce neither.
+void raw_start_save_notes_and_log(const std::string& dir) {
+    TreeView view = world();
+    view.values[kBalance]["rawA"] = 1;
+    view.values[kBalance]["rawB"] = 1;
+    view.values[kBalance]["rawC"] = 1;
+    view.values[kBalance]["rawD"] = 1;
+    view.values[kBalance]["rawE"] = 1;
+    view.values[kBalance]["rawFail"] = 1;
+    view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+             {{"customBound", 1.0}, {"presets", json::array({{{"presetId", "Default"}, {"presetRaw", 1.0}}})},
+              {"customUi", 1}, {"customIntro", 1}, {"customZoom", 1}});
+    view.types["keen::FbUiBundle"].push_back("46e14df6-fb8f-4f66-9463-e23b9e19e48e");
+    view.add("keen::ecs::TemplateResource", g(701),
+             {{"name", "1_Player"}, {"customMove", 1.0}, {"components", json::array({{{"$type", "PlayerLocomotion"}}})}});
+    view.add("keen::SceneResource", "509feadb-4c60-425f-9c7c-deeefd9b6920", {{"customWorld", 10}});
+    view.add("keen::VolumetricFog3Resource", "55ea8659-a6c6-400f-9734-2b392524400c", {{"customFog", 1.0}});
+    view.add("keen::MapMarkerRegistryResource", "d165e819-f603-42a3-8f7d-827e9e8cb97a",
+             {{"mapMarkers", {{"keys", json::array()}, {"values", json::array({{{"markerId", 0xa17072beu}, {"iconDisplaySize", 50.0}}})}}}});
+
+    Files files;
+    files.data["ids-client-" + kClientExe + ".json"] = "{}";
+    auto e = env_of(&view, &files, dir, nullptr);
+    e.side = "client", e.exe_sha256 = kClientExe;
+    e.schema = generated_schema();
+    auto load = e.regmap;
+    e.regmap = [=](map::RegMap* rm, std::vector<std::string>* errors) {
+        const bool ok = load(rm, errors);
+        rm->side = "client";
+        return ok;
+    };
+    e.data = [](const Schema& schema) {
+        const json mod_a = json::array({
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawA", 2}, {"rawB", 2}, {"rawC", 2}, {"rawD", 2}, {"rawE", 2}}}},
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawFail", 9}}}},
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"playerLevelCap", 60}}}},
+            {{"registry", "difficulty"}, {"select", "game:difficulty"}, {"raw", {{"customBound", 2.0}}}},
+            {{"registry", "movement"}, {"select", "game:1_player"}, {"raw", {{"customMove", 2.0}}}},
+            {{"registry", "world"}, {"select", "game:world"}, {"raw", {{"customWorld", 20}}}},
+            {{"registry", "fog"}, {"select", "game:fog"}, {"raw", {{"customFog", 2.0}}}},
+            {{"registry", "mapMarkerLooks"}, {"select", "game:marker_a17072be"}, {"raw", {{"iconDisplaySize", 28.0}}}},
+            {{"registry", "difficultyPresets"}, {"select", "game:default"}, {"raw", {{"presetRaw", 2.0}}}},
+            {{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"raw", {{"customUi", 2}}}},
+            {{"registry", "intro"}, {"select", "game:intro"}, {"raw", {{"customIntro", 2}}}},
+            {{"registry", "mapZoom"}, {"select", "game:map_zoom"}, {"raw", {{"customZoom", 2}}}},
+        });
+        const json mod_b = json::array({
+            {{"registry", "balance"}, {"select", "game:balance"}, {"raw", {{"rawA", 3}}}},
+        });
+        auto a = stage::read_sections("mod-a", "1", {{"content/a.json", json{{"registry", {{"alter", mod_a}}}}.dump()}}, schema);
+        auto b = stage::read_sections("mod-b", "1", {{"content/b.json", json{{"registry", {{"alter", mod_b}}}}.dump()}}, schema);
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    stage::Runner runner(std::move(e));
+    runner.set_order(R"([{"mod":"mod-a","version":"1","side":"both","registry":true},{"mod":"mod-b","version":"1","side":"both","registry":true}])");
+    const auto boot = runner.run({});
+    std::vector<stage::BootOutcome> outcomes;
+    for (const auto& r : boot)
+        for (const auto& f : r.fields) {
+            if (f.field.field == "raw:rawfail") outcomes.push_back({f.field, false, {}, "simulated raw boot failure"});
+            else outcomes.push_back({f.field, true, f.rows.back().after, ""});
+        }
+    runner.finish(outcomes);
+    const json rep = json::parse(files.report);
+    std::set<std::string> save_fields;
+    std::string errs;
+    for (const auto& n : rep.value("saves", json::array())) {
+        if (n.value("class", "") != "rawStart") continue;
+        save_fields.insert(n.value("field", ""));
+        if (n.value("decision", "") != "warn") errs += "non-warn decision on " + n.dump() + "; ";
+    }
+    const std::set<std::string> want_fields = {
+        "balance[game:balance].rawA", "balance[game:balance].rawB", "balance[game:balance].rawC",
+        "balance[game:balance].rawD", "balance[game:balance].rawE", "difficulty[game:difficulty].customBound",
+        "movement[game:1_player].customMove", "world[game:world].customWorld",
+    };
+    if (save_fields != want_fields) errs += "rawStart saves fields mismatch: " + rep.value("saves", json::array()).dump() + "; ";
+    int raw_log_lines = 0;
+    bool has_a_bal = false, has_b_bal = false, has_a_diff = false, has_a_move = false, has_a_world = false;
+    for (const std::string& l : files.log) {
+        if (l.find("registry: saves: mod ") == std::string::npos) continue;
+        ++raw_log_lines;
+        if (l.rfind("1 registry: saves: mod ", 0) != 0) errs += "raw save log line not warn level: " + l + "; ";
+        if (l.find("back up") == std::string::npos) errs += "raw save log line missing backup guidance: " + l + "; ";
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in balance (") != std::string::npos &&
+            l.find("and 1 more") != std::string::npos) has_a_bal = true;
+        if (l.find("mod mod-b wrote raw path") != std::string::npos && l.find("in balance (") != std::string::npos) has_b_bal = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in difficulty (") != std::string::npos) has_a_diff = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in movement (") != std::string::npos) has_a_move = true;
+        if (l.find("mod mod-a wrote raw path") != std::string::npos && l.find("in world (") != std::string::npos) has_a_world = true;
+    }
+    if (raw_log_lines != 5) errs += "expected exactly 5 mod+registry raw save log lines, got " + std::to_string(raw_log_lines) + "; ";
+    if (!has_a_bal || !has_b_bal || !has_a_diff || !has_a_move || !has_a_world)
+        errs += "missing expected per-(mod,registry) bounded raw save log line; ";
+    // Verify no per-field rawStart log line leaked into kiln.log.
+    for (const std::string& l : files.log)
+        if (l.find("registry: saves: balance[game:balance].raw") != std::string::npos)
+            errs += "unexpected per-field raw save log line: " + l + "; ";
+    check(errs.empty(), errs);
+}
+
 // A typed restart field whose boot write failed (or whose written value differs from composed):
 // preparing a deferred full base must not revive the failed write or overwrite the boot-written value.
 void failed_typed_restart_in_deferred_base(const std::string& dir) {
@@ -5764,6 +5868,7 @@ int main(int argc, char** argv) {
         {"effect_replay", [&] { effect_replay(dir); }},
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
         {"raw_paths_at_start", [&] { raw_paths_at_start(dir); }},
+        {"raw_start_save_notes_and_log", [&] { raw_start_save_notes_and_log(dir); }},
         {"failed_typed_restart_in_deferred_base", [&] { failed_typed_restart_in_deferred_base(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},

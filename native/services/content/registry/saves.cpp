@@ -169,10 +169,23 @@ std::optional<Verdict> judge(const std::string& registry, const std::string& fie
     return std::nullopt;
 }
 
+bool raw_save_registry(const std::string& registry) {
+    return registry == "balance" || registry == "difficulty" || registry == "movement" || registry == "world";
+}
+
 std::vector<SaveNote> notes(const Result& r) {
     std::vector<SaveNote> out;
     for (const auto& [ref, fo] : r.fields) {
-        if (is_raw_field(ref.field) || std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == WriterKind::Registry; })) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == WriterKind::Registry; })) continue;
+        if (is_raw_field(ref.field)) {
+            if (!raw_save_registry(ref.registry)) continue;
+            if (fo.raw_spec && fo.raw_spec->applies != Applies::Restart) continue;
+            if (fo.result == before_registry(fo)) continue;
+            const std::string path = !fo.raw.empty() ? fo.raw : ref.field.substr(4);
+            out.push_back({{ref.registry, ref.id, path}, "rawStart", decision_name(Decision::Warn),
+                           "raw path written at game start without a mapped Kiln field: worlds or characters saved with it can keep what it allowed after the mod is removed; back up saves first"});
+            continue;
+        }
         const auto v = judge(ref.registry, ref.field, before_registry(fo), fo.result);
         if (v && v->decision != Decision::Refuse) out.push_back({ref, v->cls, decision_name(v->decision), v->text});
     }

@@ -350,7 +350,10 @@
               "experienceCurve",
               "baseLimits",
               "listShape",
-              "creatureLevel"
+              "creatureLevel",
+              "skillTree",
+              "settingsRange",
+              "rawStart"
             ]
           },
           "decision": {
