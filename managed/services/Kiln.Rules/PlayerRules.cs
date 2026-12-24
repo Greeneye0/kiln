@@ -847,7 +847,7 @@ public sealed record EffectiveRules
         (FlightArmed && CharacterFlightTakeoff == CharacterFlightTakeoff.FlightKey && FlightOn ? RulesNative.FlightOn : 0) | (NoClip ? RulesNative.NoClip : 0) | (NoGlider ? RulesNative.NoGlider : 0) |
         (FlightArmed || NoClip ? PoseBits(FlightPose) : 0) |
         (MineAnyMaterial ? RulesNative.MineAny : 0),
-        (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
+        Single(BuildCost), Single(BuildRefund), Single(DigDamage), (float)MinShroudTime, Single(GlideSink),
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
         (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
         (float)SkillCost, PlayerCompassDistance: PlayerCompassDistance, PlayerNameplateDistance: PlayerNameplateDistance,

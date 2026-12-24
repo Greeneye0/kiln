@@ -246,8 +246,8 @@ internal static unsafe class RulesRuntime
         {
             Size = (uint)sizeof(RulesInternalNative.Policy),
             AllowFlags = allow,
-            MinBuildCost = (float)(double.IsFinite(l.MinBuildCost) ? Math.Max(l.MinBuildCost, 0) : 0),
-            MaxDigDamage = (float)(double.IsFinite(l.MaxDigDamage) ? Math.Max(l.MaxDigDamage, 0) : 1000),
+            MinBuildCost = EffectiveRules.Single(double.IsFinite(l.MinBuildCost) ? Math.Max(l.MinBuildCost, 0) : 0),
+            MaxDigDamage = EffectiveRules.Single(double.IsFinite(l.MaxDigDamage) ? Math.Max(l.MaxDigDamage, 0) : 1000),
             MaxGlideSpeed = (float)(double.IsFinite(l.MaxGlideSpeed) ? Math.Clamp(l.MaxGlideSpeed, 0, GlideBoostRule.SpeedLimit) : RulesLimits.DefaultMaxGlideSpeed),
             MaxGlideSteer = (float)(double.IsFinite(l.MaxGlideSteerAngle) ? Math.Clamp(l.MaxGlideSteerAngle, 0, GlideSteerRule.AngleLimit) : 0),
             MaxToolRadius = (float)(double.IsNaN(l.MaxToolRadius) ? 1 : Math.Clamp(l.MaxToolRadius, 1, PlayerRules.ToolRadiusLimit)),

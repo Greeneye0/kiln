@@ -1118,12 +1118,21 @@ bool scale(uint8_t* cost, int64_t* list, uint8_t take, uintptr_t ret, Entry* cop
     const uint64_t n = static_cast<uint64_t>(list[1]);
     if (!src || n > kMaxEntries) return false;
     uint64_t k = 0;
+    bool any_clamped = false;
     for (uint64_t i = 0; i < n; ++i) {
-        const double v = std::floor(static_cast<double>(src[i].count) * m + 0.5);
-        if (v < 1.0) continue;
+        bool entry_clamped = false;
+        const uint32_t scaled_count = kiln::rules::scale_material_count(src[i].count, m, &entry_clamped);
+        any_clamped |= entry_clamped;
+        if (scaled_count == 0) continue;
         copy[k] = src[i];
-        copy[k].count = v > 4.0e9 ? 4000000000u : static_cast<uint32_t>(v);
+        copy[k].count = scaled_count;
         ++k;
+    }
+    if (any_clamped) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true, std::memory_order_relaxed))
+            LOGW("costs: extreme %s multiplier (%g) clamped a material entry to %u so counts stay positive",
+                 take ? "buildCost" : "buildRefund", static_cast<double>(m), kiln::rules::kMaxMaterialCount);
     }
     out_list[0] = reinterpret_cast<int64_t>(copy);
     out_list[1] = static_cast<int64_t>(k);
@@ -1380,7 +1389,16 @@ void hk_damage_after(gf::rules::terrainDamage::AfterEvent& ev) {
     const float m = s.dig_damage;
     // only a computed, non-zero damage changes (zero damage and "unbreakable" stay so)
     if (m != 1.0f && kiln_tool_tuning::dealt(r, &d) && d > 0.0f) {
-        d *= m;
+        bool clamped = false;
+        d = kiln::rules::scale_terrain_damage(d, m, &clamped);
+#ifndef KILN_RULES_HOST_TEST
+        if (clamped) {
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true, std::memory_order_relaxed))
+                LOGW("mining: extreme digDamage multiplier (%g) clamped terrain damage to %g to avoid float overflow",
+                     static_cast<double>(m), static_cast<double>(d));
+        }
+#endif
         std::memcpy(r + 8, &d, 4);
         S.digs.fetch_add(1, std::memory_order_relaxed);
     }

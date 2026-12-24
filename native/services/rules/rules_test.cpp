@@ -721,6 +721,27 @@ int main() {
         st.clear_entity_session(2, KILN_RULES_CLEAR_ALL, kAllHooks);
         check(!st.try_get_effective(2, kAllHooks, &eff9), "store: empty try_get_effective returns false without map hit");
     }
+    {  // Review-2 item 6: extreme buildCost/buildRefund counts stay signed-positive and digDamage never overflows to +Inf.
+        bool clamped = false;
+        const uint32_t c_max = kiln::rules::scale_material_count(64u, std::numeric_limits<float>::max(), &clamped);
+        check(clamped && c_max == kiln::rules::kMaxMaterialCount && static_cast<int32_t>(c_max) > 0,
+              "scale_material_count clamps FLT_MAX multiplier to signed-positive cap");
+        const uint32_t c_bil = kiln::rules::scale_material_count(4u, 1.0e9f, &clamped);
+        check(clamped && c_bil == kiln::rules::kMaxMaterialCount && static_cast<int32_t>(c_bil) > 0,
+              "scale_material_count clamps 4e9 below INT32_MAX so signed conversion never turns negative");
+        check(kiln::rules::scale_material_count(64u, 0.5f, &clamped) == 32u && !clamped,
+              "scale_material_count preserves normal buildCost scaling");
+        check(kiln::rules::scale_material_count(64u, 0.0f, &clamped) == 0u && !clamped &&
+                  kiln::rules::scale_material_count(64u, std::numeric_limits<float>::quiet_NaN(), &clamped) == 0u,
+              "scale_material_count turns zero or NaN multiplier into 0");
+
+        const float d_max = kiln::rules::scale_terrain_damage(60.0f, std::numeric_limits<float>::max(), &clamped);
+        check(clamped && std::isfinite(d_max) && d_max == kiln::rules::kMaxTerrainDamage,
+              "scale_terrain_damage clamps 60 * FLT_MAX to finite cap instead of +Inf");
+        check(kiln::rules::scale_terrain_damage(60.0f, 1000.0f, &clamped) == 60000.0f && !clamped &&
+                  kiln::rules::scale_terrain_damage(60.0f, 0.0f, &clamped) == 0.0f && !clamped,
+              "scale_terrain_damage preserves normal and zero multipliers");
+    }
 
     std::printf("rules guards: %d failure(s)\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
