@@ -77,8 +77,8 @@ struct Auth {
     // since 1.0: the update's own command list while ProcessCommands walks one with a kept command instead
     const uint8_t* own_list = nullptr;
     bool swapped = false;
-    // since 1.0: the game's FinishState is failing a travel task's walk right now (a decision inside it is after that walk)
-    bool walk_failed = false;
+    // since 1.0: invocation serial of a travel walk whose FinishState(1) is running right now (0 = none; a decision inside it is after that walk)
+    uint64_t walk_failed = 0;
 };
 thread_local Auth t_auth;
 // Inside the game's ProcessCommands on this thread: a SetState now is a command the worker took (Reset or GoTo).
@@ -451,15 +451,18 @@ void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
         }
     }
 
-    // Since 1.0: a travel task whose walk just failed. The game goes from a failed Roam on to the next decision in the same
-    // worker call, also inside its FinishState, so Pre never gets to judge that walk: refused here, with what Pre worked out
-    // from where he stands, and the fallback runs once. A place that moved since the walk was aimed is walked to again.
-    const bool failed = t_auth.walk_failed || rt.walk == static_cast<uint8_t>(Walk::Failed);
-    t_auth.walk_failed = false;
+    // Since 1.0: a travel task whose walk just failed or dropped its point. The game goes from a failed Roam (or an Idle
+    // after a dropped target) on to the next decision in the same worker call, also inside its FinishState, so Pre never gets
+    // to judge that walk: refused here, with Unreachable for a dropped point or what Pre worked out from where he stands, and
+    // the fallback runs once. A place that moved since the walk was aimed is walked to again.
+    const bool walk_failed = t_auth.walk_failed != 0 && t_auth.walk_failed == rt.invocation;
+    t_auth.walk_failed = 0;
+    const bool dropped = rt.walk == static_cast<uint8_t>(Walk::Dropped);
+    const bool failed = walk_failed || rt.walk == static_cast<uint8_t>(Walk::Failed) || dropped;
     if (failed && travels(rt.task) && rt.state == TaskState::Started) {
         const Place* p = slot.place(rt.window);
         if (p && p->set && p->serial == rt.aim_serial) {
-            rt.push(TaskState::Refused, p->failed);
+            rt.push(TaskState::Refused, dropped ? Reason::Unreachable : p->failed);
             rt.skip_window = rt.window;
             rt.walk = static_cast<uint8_t>(Walk::None);
             rt.walking = false;
@@ -481,6 +484,8 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
     Runtime& rt = *slot.runtime;
     rt.invocation = invocations_.fetch_add(1, std::memory_order_relaxed) + 1;
     rt.stop_walk = false;
+    rt.walk = static_cast<uint8_t>(Walk::None);
+    rt.walking = false;
     rt.window = window;
     rt.task = kind;
     rt.state = TaskState::None;
@@ -514,8 +519,6 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
             // Since 1.0: the window's place as Pre resolved it for him. None: refused with why (the fallback runs once).
             // There already: he stands (Pre makes it the arrival, or the job's work). Else the game's own walk there.
             const Place* p = slot.place(window);
-            rt.walk = static_cast<uint8_t>(Walk::None);
-            rt.walking = false;
             if (!p || !p->set) {
                 started = false, refused = p ? p->refusal : Reason::PlaceMissing;
                 break;
@@ -634,17 +637,21 @@ void Engine::on_set_state(void* ctx, uint8_t state) {
 Engine::FinishFrame Engine::on_finish_state_before(void* ctx, uint8_t condition) {
     const Auth a = t_auth;
     const bool watch = deciding(a, ctx) && !a.choosing;
-    const FinishFrame frame{a.slot, a.ctx, watch, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
+    FinishFrame frame{a.slot, a.ctx, watch, false, watch ? state_of(ctx) : uint8_t{0}, watch ? a.slot->runtime->invocation : 0ull};
     if (watch) {
         const Runtime& rt = *a.slot->runtime;
-        t_auth.walk_failed = condition == 1 && frame.before == native::Roam && travels(rt.task) && rt.state == TaskState::Started && rt.walking;
+        if (condition == 1 && frame.before == native::Roam && travels(rt.task) && rt.state == TaskState::Started && rt.walking &&
+            t_auth.walk_failed != frame.invocation) {
+            t_auth.walk_failed = frame.invocation;
+            frame.set_walk_failed = true;
+        }
     }
     return frame;
 }
 
 void Engine::on_finish_state_after(void* ctx, uint8_t condition, const FinishFrame& frame, bool ran) {
     if (!frame.watch) return;
-    t_auth.walk_failed = false;  // what follows in this call goes by Runtime::walk
+    if (frame.set_walk_failed && t_auth.walk_failed == frame.invocation) t_auth.walk_failed = 0;  // what follows in this call goes by Runtime::walk
     if (!ran) return;
     Runtime& rt = *frame.slot->runtime;
     // The game's FinishState can enter DecideTask at once (its SetState runs the new state's enter): the plan then chose

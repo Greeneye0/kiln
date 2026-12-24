@@ -3908,6 +3908,145 @@ void test_travel_a_failed_walk_is_refused_before_the_next_decision() {
     });
     kept.s.post();
     CHECK_STR(kept.since(), "Started>Suspended:Interrupted None>Chosen:null Chosen>Started:null");
+
+    // a nested FinishState inside a failed Roam's FinishState must not clear the outer walk's failure
+    {
+        // (a) inner FinishState enters DecideTask while outer FinishState(1) on Roam is still on the stack
+        Traveller nested(go_to("market", 3000, 1500));
+        nested.s.fixes[7] = fix_at(101, 23.0f, 100);
+        nested.s.pre();
+        nested.v.state() = native::Roam;
+        nested.s.world.run(nested.v, [](Villager& x) {
+            const auto outer = g_engine->on_finish_state_before(x.ctx, 1);
+            x.state() = native::FinishTask;
+            g_engine->game.finish_state(x.ctx, 0);
+            g_engine->on_finish_state_after(x.ctx, 1, outer);
+        });
+        nested.s.post();
+        CHECK_STR(nested.since(), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        CHECK(nested.v.state() == native::Idle && has(nested.s.events.back(), "\"task\":\"idle\""));
+        nested.s.tick();
+        CHECK(nested.since().empty());
+
+        // (b) inner FinishState returns without deciding, then outer enters DecideTask
+        Traveller after_inner(go_to("market", 3000, 1500));
+        after_inner.s.fixes[7] = fix_at(101, 23.0f, 100);
+        after_inner.s.pre();
+        after_inner.v.state() = native::Roam;
+        after_inner.s.world.run(after_inner.v, [](Villager& x) {
+            const auto outer = g_engine->on_finish_state_before(x.ctx, 1);
+            x.state() = native::Idle;
+            const auto inner = g_engine->on_finish_state_before(x.ctx, 0);
+            g_engine->on_finish_state_after(x.ctx, 0, inner);
+            x.state() = native::DecideTask;
+            dispatch(x, native::PhaseEnter);
+            g_engine->on_finish_state_after(x.ctx, 1, outer);
+        });
+        after_inner.s.post();
+        CHECK_STR(after_inner.since(), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        CHECK(after_inner.v.state() == native::Idle);
+
+        // (c) re-entrant canceled inner FinishState(1) on Roam leaves outer's failure intact
+        Traveller reentrant(go_to("market", 3000, 1500));
+        reentrant.s.fixes[7] = fix_at(101, 23.0f, 100);
+        reentrant.s.pre();
+        reentrant.v.state() = native::Roam;
+        reentrant.s.world.run(reentrant.v, [](Villager& x) {
+            const auto outer = g_engine->on_finish_state_before(x.ctx, 1);
+            const auto inner = g_engine->on_finish_state_before(x.ctx, 1);
+            g_engine->on_finish_state_after(x.ctx, 1, inner, false);
+            x.state() = native::DecideTask;
+            dispatch(x, native::PhaseEnter);
+            g_engine->on_finish_state_after(x.ctx, 1, outer);
+        });
+        reentrant.s.post();
+        CHECK_STR(reentrant.since(), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        CHECK(reentrant.v.state() == native::Idle);
+    }
+
+    // a walk whose point was dropped by the walker, followed by DecideTask in the same worker call before Pre:
+    // refused Unreachable (even far from the place, matching Book::judge) and fallback runs once
+    {
+        Traveller dropped(go_to("market"));
+        dropped.s.fixes[7] = fix_at(40, 20, 40);
+        dropped.s.pre();
+        dropped.v.state() = native::Roam;
+        dropped.s.world.run(dropped.v, [](Villager& x) {
+            x.target(0, 0, 0);
+            interrupt_pass(x);
+            x.state() = native::DecideTask;
+            dispatch(x, native::PhaseEnter);
+        });
+        dropped.s.post();
+        CHECK_STR(dropped.since(), "Started>Refused:Unreachable None>Chosen:null Chosen>Started:null");
+        CHECK(dropped.v.state() == native::Idle && has(dropped.s.events.back(), "\"task\":\"idle\""));
+        dropped.s.tick();
+        CHECK(dropped.since().empty());
+    }
+
+    // a job walk failing straight to DecideTask is refused the same way; a window change enters the new window directly,
+    // and entering a non-travel task clears rt.walking so release_travel does not stop a later Roam
+    {
+        Traveller job(job_at("mill", 30, 3000, 1500));
+        job.v.fail_to_decide = true;
+        job.s.fixes[7] = fix_at(101, 23.0f, 100);
+        job.s.pre();
+        job.v.state() = native::Roam;
+        job.s.world.run(job.v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 1); });
+        job.s.post();
+        CHECK_STR(job.since(), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        CHECK(job.v.state() == native::Idle);
+        job.s.tick();
+        CHECK(job.since().empty());
+
+        Service s;
+        s.assign(1, 7, wire("m:shift", Kind::Idle, {go_to("market", 3000, 1500, 0, 720), Window{720, 0, false, 0, Kind::Roam}}));
+        const KilnRoutinePlace p = place_at(100, 20, 100);
+        CHECK_EQ(s.book.set_place(1, 7, "market", &p), KILN_OK);
+        Villager v{7};
+        v.trackers(true);
+        v.now(6, 0);
+        s.where[7] = v.dynamic();
+        s.fixes[7] = fix_at(101, 23.0f, 100);
+        s.pre();
+        s.world.update(v);
+        s.post();
+        CHECK(v.state() == native::Roam && target_is(v, 100, 20, 100));
+        const size_t mark = s.events.size();
+        v.now(13, 0);
+        v.fail_to_decide = true;
+        s.pre();
+        v.state() = native::Roam;
+        s.world.run(v, [](Villager& x) { g_engine->game.finish_state(x.ctx, 1); });
+        s.post();
+        CHECK_STR(task_events(s, mark), "Started>Refused:OtherFloor None>Chosen:null Chosen>Started:null");
+        CHECK(v.state() == native::Roam && has(s.events.back(), "\"task\":\"roam\""));
+
+        // non-failing switch from a walking travel task to a non-travel Roam clears rt.walking
+        Service s2;
+        s2.assign(1, 7, wire("m:shift2", Kind::Idle, {go_to("market", 3000, 1500, 0, 720), Window{720, 0, false, 0, Kind::Roam}}));
+        CHECK_EQ(s2.book.set_place(1, 7, "market", &p), KILN_OK);
+        Villager v2{7};
+        v2.trackers(true);
+        v2.now(6, 0);
+        s2.where[7] = v2.dynamic();
+        s2.fixes[7] = fix_at(40, 20, 40);
+        s2.pre();
+        s2.world.update(v2);
+        s2.post();
+        CHECK(v2.state() == native::Roam && target_is(v2, 100, 20, 100));
+        v2.now(13, 0);
+        s2.pre();
+        v2.state() = native::DecideTask;
+        s2.world.update(v2);
+        s2.post();
+        CHECK(v2.state() == native::Roam && has(s2.events.back(), "\"task\":\"roam\""));
+        s2.book.revoke_owner(1);
+        s2.pre();
+        s2.world.run(v2, &interrupt_pass);
+        s2.post();
+        CHECK(v2.state() == native::Roam);
+    }
 }
 
 void test_travel_teleports_unloads_and_moving_places() {

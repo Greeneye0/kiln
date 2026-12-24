@@ -352,6 +352,7 @@ public:
         const Bind* slot = nullptr;
         void* ctx = nullptr;
         bool watch = false;
+        bool set_walk_failed = false;
         uint8_t before = 0;
         uint64_t invocation = 0;
     };
