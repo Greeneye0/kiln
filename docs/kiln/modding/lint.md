@@ -448,6 +448,7 @@ English for it, so a gap is a warning. Three findings share the code:
 
 A regional file (`pt-BR.json`) beside its main language's (`pt.json`) only has to hold what differs, so keys of `pt.json` count as its own. Files in
 `en-*` are not compared. Nested objects count as dotted keys (`{ "shop": { "buy": "" } }` is `shop.buy`).
+Keys under `config.` ([settings in the player's language](../config.md#settings-in-the-players-language)) do not trigger the stray-key hint when omitted from `en.json`, and a `locales/` folder holding only `config.` keys does not warn about a missing `en.json`; `config.` keys listed in `en.json` are still checked for missing translations.
 ```text
 locales/de.json:1:1: warning KL212: de.json has no text for 5 key(s) that en.json has: shop.sell, shop.close, count, tip, extra; a player in this language reads English for them
 locales/de.json:5:3: hint KL212: "shop.sel": en.json has no such key (a typo, or the English text is missing); did you mean "shop.sell"?

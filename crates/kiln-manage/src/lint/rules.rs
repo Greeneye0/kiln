@@ -835,6 +835,10 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
     }
     let english = locs.iter().find(|l| l.tag == "en").or_else(|| locs.iter().find(|l| l.tag == "en-us"));
     let Some(english) = english else {
+        // A mod whose locales/ only translates settings (config.*) falls back to its code's words and [Comment]s, so it needs no en.json.
+        if locs.iter().any(|l| !l.keys.is_empty()) && locs.iter().all(|l| l.keys.iter().all(|(k, _)| k.starts_with("config."))) {
+            return;
+        }
         let first = &locs[0];
         out.push(Diagnostic::new(&first.display, codes::LOCALE_KEY, first.root, "this mod's locales/ has no en.json: a language without a text of its own falls back to English, so without it a player sees the key itself"));
         return;
@@ -860,7 +864,7 @@ fn locale_keys(out: &mut Out, texts: &mut HashMap<String, Vec<u8>>, m: &LMod) {
                 &format!("{}.json has no text for {} key(s) that en.json has: {}{more}; a player in this language reads English for {}", l.tag, missing.len(), shown.join(", "), if missing.len() == 1 { "it" } else { "them" }),
             ));
         }
-        for (key, span) in l.keys.iter().filter(|(k, _)| !eng.contains(k.as_str())) {
+        for (key, span) in l.keys.iter().filter(|(k, _)| !eng.contains(k.as_str()) && !k.starts_with("config.")) {
             let mut d = Diagnostic::new(&l.display, codes::LOCALE_KEY, *span, &format!("\"{key}\": en.json has no such key (a typo, or the English text is missing)")).severity(Severity::Hint);
             if let Some(sug) = suggest::best(key, &eng_list) {
                 d.message.push_str(&format!("; did you mean \"{sug}\"?"));
