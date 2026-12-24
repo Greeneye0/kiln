@@ -6,10 +6,13 @@ namespace Kiln.TestKit.Tests;
 
 public sealed class PetsFakeTests
 {
+    // The request is nobody's mod's, so its task ends on the thread pool: in real time, while a step takes microseconds.
+    private static readonly TimeSpan Pace = TimeSpan.FromMilliseconds(5);
+
     private static T Settle<T>(KilnHarness kiln, Func<Task<T>> request)
     {
         var t = kiln.Run(request);
-        kiln.StepUntil(() => t.IsCompleted, maxSteps: 50);
+        kiln.StepUntil(() => t.IsCompleted, maxSteps: 2000, pace: Pace);
         return t.Result;
     }
 
@@ -171,7 +174,7 @@ public sealed class PetsFakeTests
         Assert.True(tamed.Ok, tamed.Reason);
         Assert.Equal(b, tamed.Pet!.Owner);
         // SummonPet: the pet comes out for its owner, the tamer (never the character the kit gave the same entity)
-        kiln.StepUntil(() => kiln.Pets.Of(b).Single().Presence == PetPresence.Live, maxSteps: 100);
+        kiln.StepUntil(() => kiln.Pets.Of(b).Single().Presence == PetPresence.Live, maxSteps: 2000, pace: Pace);
         Assert.Empty(kiln.Pets.Of(a));
     }
 
