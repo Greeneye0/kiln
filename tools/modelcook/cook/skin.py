@@ -26,8 +26,9 @@ MAX_MATERIALS = 12  # the same; the loader keeps a growing array
 # Since 0.2.0-dev.33.28 a skinned model takes more: the number was this cook's own. The next walls are far off (4,096 materials
 # in the whole game); no game model has more than 12 and nobody has seen more drawn.
 MAX_SKINNED_MATERIALS = 32
-# All the meshes of all LODs of a model without a skin. The game's path for things that don't move keeps them in a list of 64
-# and ends the game on the 65th (client 27410447, 0xe0460); skinned models do not go that way (nine of the game's have more).
+# All the meshes of all LODs of a model without a skin. The game's path for fixed scenery keeps them in a list of 64 and ends
+# the game on the 65th (client 27410447, 0xe0460). Skinned models do not go that way (nine of the game's have more), and not
+# every model without a skin does: Flamebound Ledger, a placed block, has 122 and works. So this is said, never refused.
 MAX_STATIC_MESHES = 64
 BIND_TOLERANCE = 2e-3  # of a matrix element: metres for a position, about that many radians for a rotation
 DROPPED_WEIGHT_ERROR = 0.10  # a vertex that loses more than this to the 4-influence limit would visibly change shape
@@ -322,7 +323,7 @@ def _check_rest(doc, target, rest):
 
 
 def check_limits(lods, pixel_sizes, materials, skinned=False):
-    """Model-level limits, for a clear error here instead of a model that fails to load or draws wrong."""
+    """Model-level limits, for a clear error here instead of a model that fails to load or draws wrong. Returns the warnings."""
     if len(lods) > MAX_LODS:
         raise SkinError(f"{len(lods)} LODs: no game model has more than {MAX_LODS}")
     if pixel_sizes:
@@ -340,5 +341,6 @@ def check_limits(lods, pixel_sizes, materials, skinned=False):
         raise SkinError(f"{len(materials)} materials: a model {kind} a skin takes {most}. Merge them, or split the model")
     meshes = sum(len(lod) for lod in lods)
     if not skinned and meshes > MAX_STATIC_MESHES:
-        raise SkinError(f"{meshes} meshes in {len(lods)} LODs: a model without a skin takes {MAX_STATIC_MESHES} in all its LODs "
-                        "together, the game ends on more. Merge primitives that share a material, use fewer LODs, or split the model")
+        return [f"{meshes} meshes in {len(lods)} LODs: fine for a placed block, but as fixed scenery the game takes "
+                f"{MAX_STATIC_MESHES} in all LODs together and ends on more. Merging primitives that share a material also draws faster"]
+    return []

@@ -422,7 +422,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         docs, lods, joint, target, warnings = made.docs, made.lods, made.joint, made.target, list(made.warnings)
         for key in made.slot_keys:
             slot_of(key)
-    SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None)
+    warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
     name = name or Path(gltf_files[0]).stem
     if made is None:
         morphs = []
