@@ -869,7 +869,7 @@
       "activeFiltersLabel": "Filtros ativos do mapa",
       "filterChestLevelRange": "Nível do baú {min}–{max}",
       "filterChestLevelSingle": "Nível do baú {level}",
-      "filterHiddenCount": "{n} ocultos",
+      "filterHiddenCount": "ocultos: {n}",
       "filterFoundHidden": {
         "one": "{count:N0} achado oculto",
         "other": "{count:N0} achados ocultos"
@@ -5347,8 +5347,8 @@
       "taskPausedRunning": "Pausado enquanto o jogo está aberto",
       "taskPausedStarting": "Pausado enquanto o jogo está iniciando",
       "taskPausedSteam": "Pausado enquanto o Steam atualiza o jogo",
-      "taskDone": "{count} processados",
-      "taskDoneFailed": "{done} processados, {failed} com erro ({names})"
+      "taskDone": "Processados: {count}",
+      "taskDoneFailed": "Processados: {done}, com erro: {failed} ({names})"
     },
     "catalogInstall": {
       "findGameFirst": "Encontre o Enshrouded em Jogar primeiro.",
@@ -5958,9 +5958,9 @@
       "extractingMapArt": "Extraindo a arte do mapa",
       "importingEditorArt": "Importando a arte do editor",
       "importingMapAssets": "Importando recursos do mapa",
-      "cookingMods": "Compilando mods",
-      "cookingModsBackground": "Compilando mods em segundo plano",
-      "cookingMod": "Compilando {name}",
+      "cookingMods": "Processando mods",
+      "cookingModsBackground": "Processando mods em segundo plano",
+      "cookingMod": "Processando {name}",
       "bootSnapshot": "Preparando dados do jogo para mods OnBoot",
       "updatingLauncher": "Atualizando o launcher",
       "switchingToBeta": "Mudando para a beta",
