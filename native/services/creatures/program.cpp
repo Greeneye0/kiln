@@ -403,8 +403,8 @@ bool program_take_off_active() {
         TypeInfo ti;
         std::string err;
         uint32_t off = 0, size = 0;
-        if (type_info("keen::ecs::StartFlyingEvent", &ti, &err) && field_layout(ti, "targetId", &off, &size) && size == 4 &&
-            off >= 8 && off + 4 <= ti.size && ti.size <= 256) {
+        if (type_info("keen::ecs::StartFlyingEvent", &ti, &err) && field_layout(ti, "targetId", &off, &size) &&
+            size == sizeof(KilnEntity) && off >= sizeof(int64_t) && off + size <= ti.size && ti.size <= 256) {
             std::lock_guard lock(g_mu);
             g_take_off_size = ti.size;
             g_take_off_target = off;

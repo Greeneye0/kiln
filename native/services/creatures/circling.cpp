@@ -61,7 +61,7 @@ constexpr const char* kStateName[kStateNames] = {
     "Idle", "Investigate", "ReturnHome", "FleeHome", "WaitAtHome", "ReactToNoise", "Patrol", "TurnAfterPatrol",
     "WaitAfterPatrol", "Roaming", "Guard"};  // not Flee: Circling lets it flee again at once, so it is let go first
 constexpr uint32_t kFlyingHash = ecs_hash("Flying"), kDynamicFlyingHash = ecs_hash("DynamicFlying");
-constexpr uint8_t kNoAttack = 0xff;         // kiln-game-value: CombatData.selectedAttackIndex, what leaving Combat writes
+constexpr uint8_t kNoAttack = 0xff;  // kiln-game-value: kept: no attack in CombatData.selectedAttackIndex, as leaving Combat writes it
 constexpr uint64_t kTakeOffSteps = 50;      // a take-off is asked for again after this many steps (about 2 s)
 constexpr float kOwnRadiusTried = 70.0f;  // kiln-game-value: not a game value: the widest circle of the game's own dragon fight
 constexpr float kOwnHeightTried = 75.0f;  // kiln-game-value: not a game value: the highest circle of the game's own dragon fight
