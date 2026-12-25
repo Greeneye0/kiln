@@ -1835,7 +1835,8 @@ int l_emits(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     const uint8_t kind = kind_arg(L, 2, "server");
     std::lock_guard<std::mutex> l(s->host->m);
-    const lua_Integer n = luaL_len(L, 1);
+    // raw: luaL_len would run a __len metamethod, the mod's own code, while the host's mutex is held
+    const auto n = static_cast<lua_Integer>(lua_rawlen(L, 1));
     for (lua_Integer i = 1; i <= n; ++i) {
         lua_rawgeti(L, 1, i);
         const std::string given = luaL_checkstring(L, -1);
@@ -2259,7 +2260,8 @@ void lua_window(lua_State* L, Script& s, const char* id, int t, LuaWindow* out) 
             lua_getfield(L, row, "value");  // a bar's fill, 0..1
             if (!lua_isnil(L, -1)) {
                 const double v = luaL_checknumber(L, -1);
-                w.value = static_cast<uint32_t>((v < 0 ? 0 : v > 1 ? 1 : v) * 1000.0 + 0.5);
+                const double fill = v >= 0 ? (v > 1 ? 1 : v) : 0;  // NaN fails both tests: an empty bar, never a cast of NaN
+                w.value = static_cast<uint32_t>(fill * 1000.0 + 0.5);
             }
             lua_pop(L, 1);
             lua_getfield(L, row, "color");
@@ -3143,6 +3145,11 @@ int l_net_channel(lua_State* L) {
         slot = fresh.release();  // the core keeps calling it for the life of the game
         std::lock_guard<std::mutex> g(h.m);
         h.net_slots[full] = slot;
+    }
+    if (slot->load == s->loads) {  // defined again by the same load: its earlier callbacks go (a new load's state is new)
+        luaL_unref(L, LUA_REGISTRYINDEX, slot->ref_server);
+        luaL_unref(L, LUA_REGISTRYINDEX, slot->ref_player);
+        slot->ref_server = slot->ref_player = LUA_NOREF;
     }
     lua_getfield(L, 2, "on_server");
     slot->ref_server = lua_isfunction(L, -1) ? luaL_ref(L, LUA_REGISTRYINDEX) : (lua_pop(L, 1), LUA_NOREF);

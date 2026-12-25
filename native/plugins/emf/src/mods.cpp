@@ -470,7 +470,8 @@ std::filesystem::path from_windows(std::string_view p) { return std::filesystem:
 }  // namespace
 
 bool valid_mod_id(std::string_view id) {
-    if (id.empty() || id.size() > 48) return false;
+    // a last dot is no name of its own on Windows: "abc." is the folder abc, "." and ".." are no mod's folder at all
+    if (id.empty() || id.size() > 48 || id.back() == '.') return false;
     for (char c : id)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) return false;
     return true;
