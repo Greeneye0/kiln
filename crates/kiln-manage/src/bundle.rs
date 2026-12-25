@@ -219,6 +219,12 @@ pub fn validate(m: &RuntimeManifest) -> Result<()> {
         return Err(Error::new(ErrorCode::Unsupported, format!("kiln-runtime.json format {} (this Kiln reads format 1)", m.format)));
     }
     let mut problems = Vec::new();
+    // the version becomes a file name (file_name: kiln-runtime-<version>.zip, where an import copies the zip): letters,
+    // digits and . + - only, no ".." and at most 128 characters, so it never names a folder or another file
+    let v = &m.version;
+    if v.is_empty() || v.len() > 128 || v.contains("..") || !v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-')) {
+        problems.push(format!("version {:?} is not a plain version name (letters, digits and . + - only)", v.chars().take(64).collect::<String>()));
+    }
     for (i, f) in m.files.iter().enumerate() {
         if let Err(e) = safe_rel_path(&f.path) {
             problems.push(e.message);

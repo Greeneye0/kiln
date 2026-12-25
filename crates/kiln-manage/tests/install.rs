@@ -391,6 +391,28 @@ fn paths_one_name_on_windows_are_refused() {
     assert!(bundle::validate(&m(&["kiln/a.dll", "kiln/a.dll.bak", "kiln/a/b.dll", "kiln/ab.dll"])).is_ok());
 }
 
+/// A bundle's version becomes a file name (`kiln-runtime-<version>.zip`, in `<data>/runtime/` on an import): a version
+/// that is not a plain version name (a folder, `..`, a character Windows refuses in a name) is refused with the manifest,
+/// so an imported zip can never be copied out of the runtime folder or over another file.
+#[test]
+fn a_bundle_version_that_is_no_plain_name_is_refused() {
+    let m = |version: &str| -> kiln_manage::bundle::RuntimeManifest {
+        serde_json::from_value(serde_json::json!({
+            "format": 1, "version": version, "kiln": "0.2.0-dev", "abi": 2,
+            "components": { "core": { "sides": ["client"] } },
+            "files": [{ "path": "kiln/ok.dll", "size": 1, "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb", "component": "core" }]
+        })).unwrap()
+    };
+    for ok in ["0.2.0-dev+20261104.0f1ffa6", "1.0.0", "0.2.0-dev.33.34+20261225.069f5e5", "1.0.0-rc.1"] {
+        assert!(bundle::validate(&m(ok)).is_ok(), "{ok:?}");
+    }
+    for bad in ["", "x/../../../evil", "..\\..\\evil", "1.0.0/x", "1.0.0\\x", "..", "1.0.0:x", "1.0.0 x", "1.0.0*", "1.0.0\u{0}", &"9".repeat(200)] {
+        let e = bundle::validate(&m(bad)).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Schema, "{bad:?}");
+        assert!(e.message.contains("version"), "{bad:?}: {}", e.message);
+    }
+}
+
 #[test]
 fn repair_comments_emf_chain_entries_and_keeps_the_players_files() {
     let t = tmp("emf-repair");
