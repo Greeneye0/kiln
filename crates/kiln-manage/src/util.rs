@@ -216,10 +216,17 @@ pub fn is_executable(p: &Path) -> bool {
     p.is_file()
 }
 
-/// Looks a command up on `$PATH`.
+/// The folders of a `PATH` value that a program may be taken from: the absolute ones. A relative entry (`.`, an empty
+/// one, `bin`) names a folder under the current one, which is often a downloaded mod's or archive's folder: a program
+/// there must never run in place of the system's.
+pub fn path_dirs(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_ {
+    std::env::split_paths(path).filter(|d| d.is_absolute())
+}
+
+/// Looks a command up on `$PATH` (its absolute folders: [`path_dirs`]).
 pub fn which(cmd: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(cmd)).find(|p| is_executable(p))
+    path_dirs(&path).map(|d| d.join(cmd)).find(|p| is_executable(p))
 }
 
 /// sha256 of a file (hash::sha256_file without the size).
@@ -866,6 +873,13 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_dirs_are_the_absolute_ones_only() {
+        let abs = std::env::temp_dir();
+        let joined = std::env::join_paths([PathBuf::from("."), PathBuf::from(""), PathBuf::from("bin"), abs.clone(), PathBuf::from("..")]).unwrap();
+        assert_eq!(path_dirs(&joined).collect::<Vec<_>>(), [abs]);
+    }
 
     #[test]
     fn windows_rename_paths_support_long_drive_and_unc_names() {
