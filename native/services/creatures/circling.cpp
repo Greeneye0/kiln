@@ -520,7 +520,7 @@ KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCre
     if (!g_warned_far && (((want.flags & KILN_CIRCLE_RADIUS) && want.radius > kOwnRadiusTried) ||
                           ((want.flags & KILN_CIRCLE_HEIGHT) && std::abs(want.height) > kOwnHeightTried))) {
         g_warned_far = true;
-        KC_W("circle: radius %.0f m, height %.0f m is beyond the game's own circles (up to %.0f m wide, %.0f m high); not tried",
+        KC_W("circle: radius %.0f m, height %.0f m is beyond the game's own circles (radius up to %.0f m, %.0f m high); not tried",
              (want.flags & KILN_CIRCLE_RADIUS) ? want.radius : 0.0f, (want.flags & KILN_CIRCLE_HEIGHT) ? want.height : 0.0f,
              kOwnRadiusTried, kOwnHeightTried);
     }
