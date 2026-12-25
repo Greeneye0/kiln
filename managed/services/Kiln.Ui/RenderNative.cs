@@ -466,7 +466,7 @@ internal static unsafe class RenderNative
     }
 
     /// <summary>1.0: the pixel-upload tail appended at offset 456, after the scene surfaces (312..352), the
-    /// held-weapon mesh glow (352..384), the whole-character overlays (384..424) and the model colours (424..456) —
+    /// held-weapon mesh glow (352..384), the whole-character overlays (384..424) and the model colours (424..456):
     /// functions this assembly never calls (kiln.visuals bridges the glow and overlay ones), so they sit here as one
     /// reserved block.</summary>
     [StructLayout(LayoutKind.Sequential)]

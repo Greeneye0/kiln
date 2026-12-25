@@ -259,17 +259,16 @@ internal static unsafe class UiCaps
         Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
-    // ui.render_texture_upload (1.0, kiln#440): kiln.render's pixel-upload tail with Kiln's overlay. kiln-ui reports
-    // the row natively too (pending until its overlay draws with Vulkan on the game's device; an upload never reads
-    // the game's picture, so the swapchain's state does not enter it); the worst report is shown. Here: the row
-    // without the tables, and service_older without the upload tail.
+    // ui.render_texture_upload (1.0, kiln#440): kiln.render's functions for a mod's own picture. kiln-ui reports the row
+    // too (pending until its overlay draws with Vulkan on the game's device; the game's own picture is not needed for it),
+    // and the worst report is shown. Here: the row without kiln.render, and with one older than 1.0.
     internal static (bool Ok, CapabilityReason Reason, string Why) RenderTextureUploadsState()
     {
-        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
-        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
+        if (!RenderNative.Available)
+            return Off(UiNative.T == null ? ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here")
+                : ServiceCaps.MissingService(Render, "kiln.render is not here"));
         if (!RenderNative.HasTextureUpload)
-            return (false, CapabilityReason.ServiceOlder,
-                "kiln.render has no pixel upload (RenderTexture.SetPixels needs the 1.0 tail)");
+            return (false, CapabilityReason.ServiceOlder, "kiln.render takes no pictures from mods (older than 1.0)");
         return (true, CapabilityReason.None, "");
     }
 

@@ -30,6 +30,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
     private static byte[] _setData = Array.Empty<byte>();
     private static uint _readsContent, _readsMips;
     private static ulong _readsMemory;
+    private static Action? _during;  // runs inside the native set and the native read: other threads call meanwhile
 
     public RenderTextureTests()
     {
@@ -60,6 +61,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         (_setHandle, _setSize, _setFlags, _setRc, _readsContent, _readsMips, _readsMemory) = (0, 0, 0, 0, 0, 0, 0);
         _setPng = false;
         _setData = Array.Empty<byte>();
+        _during = null;
         _info = new() { Size = (uint)sizeof(RenderNative.TextureInfo), State = (uint)RenderTextureState.Waiting, Width = 64, Height = 32 };
         UiNative.ResetForTests(); RenderNative.ResetForTests();
     }
@@ -99,6 +101,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Read(ulong h, byte* rgba, nuint capacity, nuint* bytes)
     {
+        _during?.Invoke();
         if ((_info.Flags & RenderNative.TexturePixels) == 0) return 3;
         for (nuint n = 0; n < capacity; n++) rgba[n] = 9;
         *bytes = capacity;
@@ -118,6 +121,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         (_setHandle, _setSize, _setFlags, _setPng) = (h, size, flags, false);
         _setData = new byte[size];
         for (nuint i = 0; i < size; i++) _setData[i] = rgba[i];
+        _during?.Invoke();
         return _setRc;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -126,6 +130,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
         (_setHandle, _setSize, _setFlags, _setPng) = (h, size, flags, true);
         _setData = new byte[size];
         for (nuint i = 0; i < size; i++) _setData[i] = png[i];
+        _during?.Invoke();
         return _setRc;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -363,6 +368,15 @@ public sealed unsafe class RenderTextureTests : IDisposable
         var ex = Assert.Throws<ArgumentException>(() => t.SetPng(PngHeader(32, 64)));
         Assert.Contains("32x64", ex.Message);
         Assert.Contains("64x32", ex.Message);
+        // a picture whose header is fine and whose rest the native side cannot read: its words, under SetPng's own name
+        _setRc = 1;
+        _info.Detail[0] = (byte)'c';
+        _info.Detail[1] = (byte)'u';
+        _info.Detail[2] = (byte)'t';
+        ex = Assert.Throws<ArgumentException>(() => t.SetPng(png));
+        Assert.Equal("png", ex.ParamName);
+        Assert.Contains("cut", ex.Message);
+        (_setRc, _info.Detail[0]) = (0, 0);
         // a file that is not a readable PNG throws too
         Assert.Throws<ArgumentException>(() => t.SetPng(new byte[64]));
         Assert.Throws<ArgumentException>(() => t.SetPng(Array.Empty<byte>()));
@@ -403,7 +417,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
     }
 
     [Fact]
-    public void WithoutTheUploadTailTheReadsAnswerEmptyAndTheRowSaysServiceOlder()
+    public void WithoutTheUploadTailASetIsRefusedAndTheRowSaysServiceOlder()
     {
         var h = &_table->Base.Base.Base.Base.Header;
         (h->Size, h->Version) = (352, 6);  // a v6 table with the scene surfaces' tail, none of the upload's
@@ -417,9 +431,78 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(RenderTextureReason.NoBackend, t.SetPixels(new byte[64 * 32 * 4]));
         Assert.Equal(RenderTextureReason.NoBackend, t.SetPng(PngHeader(64, 32)));
         Assert.Equal(0ul, _setSize);
+        Assert.Equal(RenderTextureReason.NoBackend, t.LastRefusal);
+        Assert.Contains("older than 1.0", t.Detail);
+        Assert.Equal(RenderTextureState.Waiting, t.State);  // captures work on
+        // what it shows is said all the same: a capture's picture, or the world's
+        _info.State = (uint)RenderTextureState.Ready;
+        Assert.Equal((RenderTextureContent.Picture, 1), (t.Content, t.MipLevels));
+        _info.Flags = RenderNative.TextureWorldCapture;
+        Assert.Equal((RenderTextureContent.World, 1), (t.Content, t.MipLevels));
+        Assert.Equal(RenderTextureReason.None, t.Capture());
+        Assert.Equal((RenderTextureReason.None, ""), (t.LastRefusal, t.Detail));
         var (ok, reason, _) = UiCaps.RenderTextureUploadsState();
         Assert.False(ok);
         Assert.Equal(CapabilityReason.ServiceOlder, reason);
+    }
+
+    /// <summary>A call made on another thread while this one is inside kiln.render; it must not wait for it.</summary>
+    private static T Meanwhile<T>(Func<T> call)
+    {
+        var other = Task.Factory.StartNew(call, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        return other.Wait(TimeSpan.FromSeconds(5)) ? other.Result : throw new TimeoutException("it waited for the picture");
+    }
+
+    [Fact]
+    public void ABigPictureOnAWorkerDoesNotStopTheDraws()
+    {
+        // decoding and mipmaps take a part of a second on the mod's worker; the frame asks for the state and the handle meanwhile
+        using var t = Render.CreateTexture(64, 32);
+        Exception? failure = null;
+        var asked = 0;
+        _during = () =>
+        {
+            try
+            {
+                Assert.Equal(RenderTextureState.Waiting, Meanwhile(() => t.State));
+                Assert.Equal(41ul, Meanwhile(() => t.NativeHandle));
+                Assert.Equal("", Meanwhile(() => t.Detail));
+                Assert.Equal(RenderTextureContent.Empty, Meanwhile(() => t.Content));
+                asked++;
+            }
+            catch (Exception e) { failure ??= e; }
+        };
+        Assert.Equal(RenderTextureReason.None, t.SetPixels(new byte[64 * 32 * 4]));
+        Assert.Equal(RenderTextureReason.None, t.SetPng(PngHeader(64, 32)));
+        _info.Flags = RenderNative.TexturePixels;
+        Assert.NotNull(t.ReadPixels());
+        _during = null;
+        Assert.Null(failure);
+        Assert.Equal(3, asked);
+    }
+
+    [Fact]
+    public void ATextureDisposedDuringASetAnswersReleasedAndThrowsNothing()
+    {
+        foreach (var rc in new[] { 0, 1, 3 })
+        {
+            _info.State = (uint)RenderTextureState.Waiting;
+            _info.Reason = 0;
+            _setRc = rc;
+            var t = Render.CreateTexture(64, 32);
+            Exception? failure = null;
+            _during = () =>
+            {
+                try { Meanwhile(() => { t.Dispose(); return 0; }); }
+                catch (Exception e) { failure ??= e; }
+            };
+            var answer = t.SetPixels(new byte[64 * 32 * 4]);
+            _during = null;
+            Assert.Null(failure);
+            Assert.Equal(RenderTextureReason.Released, answer);
+            Assert.Equal((RenderTextureState.Ended, RenderTextureReason.Released), (t.State, t.LastRefusal));
+            Assert.Throws<ObjectDisposedException>(() => t.SetPixels(new byte[64 * 32 * 4]));  // from then on, as a capture
+        }
     }
 
     /// <summary>A PNG's first bytes: the signature, then an IHDR chunk naming w x h (the rest of a real file is not
