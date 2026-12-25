@@ -1246,6 +1246,37 @@ fn a_cancel_whose_undo_fails_is_a_half_installed_kiln_and_not_a_cancel() {
     }
 }
 
+/// An upgrade that is undone whole leaves no staging folder behind: the folders it made under `previous/` to move the
+/// old files aside are empty again, and an empty folder is no original to keep (it kept the new runtime's copy for good).
+#[test]
+fn an_upgrade_undone_whole_leaves_no_staging_folder() {
+    use kiln_manage::task::Progress;
+    struct Cancel { now: bool }
+    impl Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, message: &str) {
+            if message == "installed kiln/kiln-core.dll" {
+                self.now = true;
+            }
+        }
+        fn canceled(&self) -> bool {
+            self.now
+        }
+    }
+    let t = tmp("upgrade-undone");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_793_700, "bbbbbbb")).unwrap();
+    let g = t.0.join("game");
+    put(&g, "enshrouded.exe", b"MZ");
+    install::install(&dirs, &client(&g), &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+    let e = install::install(&dirs, &client(&g), &b, &InstallOptions::default(), &mut Cancel { now: false }).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e}");
+    assert_eq!(std::fs::read(g.join("kiln/kiln-core.dll")).unwrap(), b"core a", "the old file is back");
+    let left: Vec<String> = std::fs::read_dir(g.join("kiln")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".staging-")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 /// Stops an install at its new kiln/kiln-core.dll: `Cancel` cancels there and, with `block`, holds that file the way an
 /// antivirus does so the undo cannot take it away; `Kill` is the launcher closed or crashed right there (no undo at all).
 mod stopped {

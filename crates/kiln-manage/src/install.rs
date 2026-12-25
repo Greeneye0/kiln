@@ -1038,11 +1038,23 @@ fn rand_suffix() -> Result<String> {
     Ok(crate::hash::hex(&crate::util::random_bytes::<6>()?))
 }
 
+/// Whether `staging/previous` holds an original: a file (or link) anywhere below it. The folders the placement made to
+/// move old files aside stay when an undo put every file back, and empty folders are no original to keep (they kept the
+/// whole staging folder, the new runtime's copy included, for good). A folder that cannot be read counts as holding one.
 fn has_previous(staging: &Path) -> bool {
-    match std::fs::read_dir(staging.join("previous")) {
-        Ok(mut entries) => entries.next().is_some(),
-        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    fn holds_file(dir: &Path) -> bool {
+        match std::fs::read_dir(dir) {
+            Ok(entries) => entries.into_iter().any(|e| match e {
+                Ok(e) => match e.file_type() {
+                    Ok(t) if t.is_dir() => holds_file(&e.path()),
+                    _ => true,
+                },
+                Err(_) => true,
+            }),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
     }
+    holds_file(&staging.join("previous"))
 }
 
 /// Removes abandoned extraction folders, but never the originals held by an interrupted install.
