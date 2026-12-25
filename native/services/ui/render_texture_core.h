@@ -43,6 +43,83 @@ inline constexpr uint32_t kKnownCaptureFlags =
 inline constexpr uint32_t kWorldFormat = VK_FORMAT_R8G8B8A8_UNORM;
 inline constexpr uint32_t kWorldColorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 inline constexpr uint64_t kWorldWaitMs = 2000;  // kiln-game-value: not a game value: Kiln's wait for a world picture before it refuses
+// Pixel upload (1.0, #440): a mod's own pixels (SetPixels/SetPng). The same 8-bit sRGB RGBA a world capture uses
+// (sRGB-encoded values in UNORM, drawn like any SDR kiln.ui image), so an upload and a world capture share a
+// texture's format rules; an SDR/HDR switch keeps them, as it keeps a world capture's picture.
+inline constexpr uint32_t kPixelFormat = VK_FORMAT_R8G8B8A8_UNORM;
+inline constexpr uint32_t kPixelColorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+// Which tested numbers an owner is past when a texture, a capture or an upload is asked for. Since 1.0 they warn
+// (the glue logs one line a mod, naming them) and never refuse; the image table (960), a side over kMaxSide and the
+// graphics card's memory still do.
+inline constexpr uint32_t kOverOwnerCount = 1, kOverTotalCount = 2, kOverOwnerBytes = 4, kOverTotalBytes = 8;
+
+// ---- pixel upload (1.0, #440): the mip chain, made on the caller's thread. Before the Core class: set_pixels
+// builds the chain there. ----
+// sRGB-encoded byte to linear light (the chain averages in linear light: averaging the encoded values directly makes
+// far pictures too dark).
+inline float decode_srgb(uint8_t v) {
+    const float c = v / 255.0f;
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+// Linear light to an sRGB-encoded byte.
+inline uint8_t encode_srgb(float linear) {
+    const float v = std::clamp(linear, 0.0f, 1.0f);
+    const float e = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    return static_cast<uint8_t>(std::lround(std::clamp(e, 0.0f, 1.0f) * 255.0f));
+}
+// The mip chain's level count: 1 for a 1x1, else floor(log2(max(w, h))) + 1 (each level halves, minimum 1 a side).
+inline uint32_t mip_levels_of(uint32_t w, uint32_t h) {
+    uint32_t n = 1, m = std::max(w, h);
+    while (m > 1) {
+        m >>= 1;
+        ++n;
+    }
+    return n;
+}
+// Level `level` of a w x h chain's bytes: max(1, w >> level) x max(1, h >> level) x 4.
+inline size_t mip_level_size(uint32_t w, uint32_t h, uint32_t level) {
+    const uint32_t lw = std::max(1u, w >> level), lh = std::max(1u, h >> level);
+    return size_t(lw) * lh * 4;
+}
+// The whole chain's bytes: level 0 is w * h * 4, each next level halts at 1x1.
+inline size_t mip_chain_bytes(uint32_t w, uint32_t h) {
+    size_t n = 0;
+    for (uint32_t l = 0;; ++l) {
+        const uint32_t lw = std::max(1u, w >> l), lh = std::max(1u, h >> l);
+        n += size_t(lw) * lh * 4;
+        if (lw == 1 && lh == 1) break;
+    }
+    return n;
+}
+// The next mip level (dw x dh) of an sw x sh RGBA8 sRGB picture: a 2x2 box in linear light, weighted by alpha —
+// premultiplied, so a cut-out's transparent edge keeps its colour instead of darkening the picture; alpha averages
+// linearly (the pixels' own coverage). The box clamps at the edge: a 1-pixel side repeats, an odd side drops its last
+// row and column. dst holds dw * dh * 4 bytes.
+inline void mip_half(const uint8_t* src, uint32_t sw, uint32_t sh, uint32_t dw, uint32_t dh, uint8_t* dst) {
+    for (uint32_t y = 0; y < dh; ++y) {
+        for (uint32_t x = 0; x < dw; ++x) {
+            float pr = 0, pg = 0, pb = 0, pa = 0;
+            for (uint32_t dy = 0; dy < 2; ++dy)
+                for (uint32_t dx = 0; dx < 2; ++dx) {
+                    const uint8_t* p = src + (size_t(std::min(sh - 1, y * 2 + dy)) * sw + std::min(sw - 1, x * 2 + dx)) * 4;
+                    const float a = p[3] / 255.0f;
+                    pr += decode_srgb(p[0]) * a;
+                    pg += decode_srgb(p[1]) * a;
+                    pb += decode_srgb(p[2]) * a;
+                    pa += a;
+                }
+            uint8_t* q = dst + (size_t(y) * dw + x) * 4;
+            if (pa > 0) {  // the weighted average of the premultiplied colours: fully transparent texels pull nothing
+                q[0] = encode_srgb(pr / pa);
+                q[1] = encode_srgb(pg / pa);
+                q[2] = encode_srgb(pb / pa);
+            } else {
+                q[0] = q[1] = q[2] = 0;
+            }
+            q[3] = static_cast<uint8_t>(std::lround(std::clamp(pa / 4.0f, 0.0f, 1.0f) * 255.0f));
+        }
+    }
+}
 
 // Copies text into out, cut at cap - 1 bytes (always NUL-terminated).
 inline void copy_text(char* out, size_t cap, const char* text) {
@@ -80,6 +157,23 @@ inline uint32_t world_refusal(const Backend& b, char (&why)[128]) {
     if (!b.world) {
         std::snprintf(why, sizeof why, "no picture of the world before the HUD: %.86s", b.world_why);
         return KILN_RENDER_TEXTURE_NO_WORLD_SOURCE;
+    }
+    why[0] = 0;
+    return KILN_RENDER_TEXTURE_OK;
+}
+
+// Why a pixel upload cannot be asked for here now (1.0): an upload needs the overlay only — the game's picture is
+// never copied for it, so an unreadable or unblittable swapchain (UNREADABLE, FORMAT) does not stop it, as it stops
+// a capture of the presented picture. OK: it can.
+inline uint32_t upload_refusal(const Backend& b, char (&why)[128]) {
+    if (!b.client) {
+        say(why, "render textures exist only in a game client");
+        return KILN_RENDER_TEXTURE_NO_BACKEND;
+    }
+    if (b.overlay == 2) {
+        std::snprintf(why, sizeof why, "Kiln's overlay does not draw in this session: %.78s",
+                      *b.overlay_why ? b.overlay_why : "its drawing is off");
+        return KILN_RENDER_TEXTURE_OVERLAY_OFF;
     }
     why[0] = 0;
     return KILN_RENDER_TEXTURE_OK;
@@ -134,6 +228,29 @@ inline CapRow capability_row(const Backend& b) {
     std::snprintf(r.text, sizeof r.text, "%s", why);
     return r;
 }
+// ui.render_texture_upload (1.0): side and the overlay's drawing only — an upload never reads the game's picture, so
+// the swapchain's usage and format do not enter this row (upload_refusal). Reported beside ui.render_texture.
+inline CapRow upload_capability_row(const Backend& b) {
+    CapRow r;
+    char why[128];
+    switch (upload_refusal(b, why)) {
+        case KILN_RENDER_TEXTURE_OK:
+            if (b.overlay != 1) {
+                r.state = KILN_CAP_PENDING;
+                r.reason = KILN_CAP_REASON_SESSION;
+                std::snprintf(r.text, sizeof r.text, "waiting for Kiln's overlay to start drawing with Vulkan on the game's device");
+            } else {
+                r.state = KILN_CAP_AVAILABLE;
+                r.reason = KILN_CAP_REASON_NONE;
+            }
+            return r;
+        case KILN_RENDER_TEXTURE_NO_BACKEND: r.reason = KILN_CAP_REASON_WRONG_SIDE; break;
+        default: r.reason = KILN_CAP_REASON_FAULTED; break;
+    }
+    r.state = KILN_CAP_UNAVAILABLE;
+    std::snprintf(r.text, sizeof r.text, "%s", why);
+    return r;
+}
 
 struct Texture {
     KilnHandle handle = 0, image = 0;  // image: its kiln.ui image record (the draws' handle)
@@ -164,19 +281,31 @@ struct Texture {
     bool world_pending = false;
     uint64_t world_presents = 0;
     bool world_pixels = false;
+    // ---- pixel upload (1.0, #440): what a mod set with SetPixels/SetPng ----
+    bool has_pixels = false;           // the picture shown comes from a set (published); a capture replaces it when it completes
+    bool set_pending = false;          // an upload waits for an overlay frame (queued in the capture budget's order)
+    uint64_t set_recorded = 0;         // the overlay frame that recorded the upload into its command buffer (0: not recorded)
+    uint64_t set_gen = 0;              // moves on with every set: a record of an older generation is stale (set_publish skips it)
+    uint64_t set_recorded_gen = 0;     // the generation `set_recorded` recorded
+    bool set_readback = false;         // keep the pixels for texture_read (SET_READBACK asked): the copy is the head of `upload`
+    uint32_t mip_levels = 0;           // 0: holds nothing; 1: without mipmaps
+    uint64_t counted_upload = 0;       // bytes of the upload counted against the budgets (a newer set replaces them)
+    std::vector<uint8_t> upload;       // the mip chain, level 0 first: what the overlay copies to the GPU; ReadPixels returns its head
     void* gpu = nullptr;               // the glue's GPU record: null until the first capture made it
     uint64_t ended = 0;                // order of ending (0: live)
     char detail[128] = "";
     bool live() const { return state == KILN_RENDER_TEXTURE_WAITING || state == KILN_RENDER_TEXTURE_READY; }
 };
 
-// One capture to record this frame.
+// One capture or pixel upload to record this frame (an upload: the mod's own pixels, job.upload; the glue copies
+// Texture::upload to the GPU instead of blitting the game's picture).
 struct Job {
     KilnHandle handle = 0;
     uint32_t width = 0, height = 0;
     float x0 = 0, y0 = 0, x1 = 1, y1 = 1;
     bool pixels = false;
     bool world = false;
+    bool upload = false;
 };
 // A world capture published (frame_end): the glue shows the image the copy wrote from now on.
 struct Published {
@@ -248,6 +377,16 @@ class Core {
             if (t.live() && (all || t.owner == o)) ++n;
         return n;
     }
+    // Drops what a mod set (the pixels, their mip chain and their counted bytes): a capture's completion or the end.
+    void clear_set_locked(Texture& t) {
+        t.counted -= t.counted_upload;
+        t.counted_upload = 0;
+        t.upload.clear();
+        t.upload.shrink_to_fit();
+        t.has_pixels = t.set_pending = t.set_readback = false;
+        t.set_recorded = 0;
+        t.mip_levels = 0;
+    }
     // Ends a live texture (terminal state, reason, words); its GPU record and image go to `out`.
     void end_locked(Texture& t, uint32_t state, uint32_t reason, const char* why, std::vector<Retired>& out) {
         if (!t.live() && t.state != KILN_RENDER_TEXTURE_UNAVAILABLE) return;
@@ -256,6 +395,7 @@ class Core {
         say(t.detail, why);
         t.pending = t.repeat = t.want_pixels = false;
         t.world_pending = false;
+        clear_set_locked(t);
         t.counted = 0;
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
@@ -285,9 +425,13 @@ class Core {
 public:
     // A texture for `owner` (0: Kiln's own). Refusals still make a record (FAILED or UNAVAILABLE with its reason and words), so the caller
     // always gets a handle it can ask. make_image(width, height) makes its kiln.ui image record (0: none, kiln.ui is full).
+    // Since 1.0 the four count and memory limits are tested numbers, not refusals: `over` (optional) gets the kOver*
+    // bits this texture puts the owner past and the texture is made anyway (the glue logs one line a mod naming them).
+    // What still fails: kiln.ui's image table (960) and, at the size check above, a side over kMaxSide.
     template <typename MakeImage>
     KilnResult create(KilnHandle handle, KilnOwner owner, uint32_t w, uint32_t h, uint32_t session, const Backend& b,
-                      MakeImage&& make_image) {
+                      MakeImage&& make_image, uint32_t* over = nullptr) {
+        if (over) *over = 0;
         if (!handle || w < 1 || h < 1 || w > kMaxSide || h > kMaxSide) return KILN_ERR_INVALID_ARGUMENT;
         Texture t;
         t.handle = handle;
@@ -307,26 +451,31 @@ public:
             t.state = KILN_RENDER_TEXTURE_UNAVAILABLE;
             t.reason = refusal;
             t.ended = ++ended_seq_;
-        } else if (live_count(owner, false) >= kOwnerTextures) {
-            fail(KILN_RENDER_TEXTURE_OWNER_LIMIT, "the mod holds 16 live render textures already: release one first");
-        } else if (live_count(owner, true) >= kTotalTextures) {
-            fail(KILN_RENDER_TEXTURE_TOTAL_LIMIT, "64 live render textures exist (all mods): release one first");
-        } else if (owner_bytes(owner) + bytes > kOwnerBytes || total_bytes() + bytes > kTotalBytes) {
-            fail(KILN_RENDER_TEXTURE_MEMORY_LIMIT, "over the render textures' memory budget (128 MiB a mod, 512 MiB in all)");
-        } else if (!(t.image = make_image(w, h))) {
-            fail(KILN_RENDER_TEXTURE_IMAGE_LIMIT, "kiln.ui holds 960 overlay images already: free some first");
         } else {
-            t.counted = bytes;
-            t.detail[0] = 0;
-            by_image_[t.image] = handle;
+            if (over) {
+                if (live_count(owner, false) + 1 > kOwnerTextures) *over |= kOverOwnerCount;
+                if (live_count(owner, true) + 1 > kTotalTextures) *over |= kOverTotalCount;
+                if (owner_bytes(owner) + bytes > kOwnerBytes) *over |= kOverOwnerBytes;
+                if (total_bytes() + bytes > kTotalBytes) *over |= kOverTotalBytes;
+            }
+            if (!(t.image = make_image(w, h))) {
+                fail(KILN_RENDER_TEXTURE_IMAGE_LIMIT, "kiln.ui holds 960 overlay images already: free some first");
+            } else {
+                t.counted = bytes;
+                t.detail[0] = 0;
+                by_image_[t.image] = handle;
+            }
         }
         t_[handle] = t;
         if (t.ended) trim_ended(owner);
         return KILN_OK;
     }
 
-    // texture_capture: validates, then queues (replacing a waiting or repeating request) or refuses with a reason.
-    KilnResult capture(KilnHandle handle, const KilnRenderCapture* r, uint64_t now, const Backend& b) {
+    // texture_capture: validates, then queues (replacing a waiting or repeating request, and a queued pixel upload:
+    // a later capture replaces the pixels) or refuses with a reason. `over` (optional) gets the kOver* bytes bits the
+    // read-back asks would put the owner past — since 1.0 a warn, never a refusal: the read-back is kept anyway.
+    KilnResult capture(KilnHandle handle, const KilnRenderCapture* r, uint64_t now, const Backend& b, uint32_t* over = nullptr) {
+        if (over) *over = 0;
         if (!r || r->size < sizeof(KilnRenderCapture) || (r->flags & ~kKnownCaptureFlags) || r->reserved) return KILN_ERR_INVALID_ARGUMENT;
         auto it = t_.find(handle);
         if (it == t_.end()) return KILN_ERR_NOT_FOUND;
@@ -350,13 +499,12 @@ public:
                                      : backend_refusal(b, why);
         if (refusal == KILN_RENDER_TEXTURE_OK && (r->flags & KILN_RENDER_CAPTURE_READBACK) && !t.readback) {
             const uint64_t more = uint64_t{t.width} * t.height * kBytesPerPixel;
-            if (owner_bytes(t.owner) + more > kOwnerBytes || total_bytes() + more > kTotalBytes) {
-                refusal = KILN_RENDER_TEXTURE_MEMORY_LIMIT;
-                say(why, "reading the pixels back would go over the render textures' memory budget");
-            } else {
-                t.readback = true;
-                t.counted += more;
+            if (over) {
+                if (owner_bytes(t.owner) + more > kOwnerBytes) *over |= kOverOwnerBytes;
+                if (total_bytes() + more > kTotalBytes) *over |= kOverTotalBytes;
             }
+            t.readback = true;  // since 1.0 the budget warns (the glue logs it); the read-back is kept
+            t.counted += more;
         }
         t.refusal = refusal;
         if (refusal != KILN_RENDER_TEXTURE_OK) {
@@ -364,6 +512,7 @@ public:
             return KILN_ERR_UNAVAILABLE;
         }
         t.pending = true;
+        t.set_pending = false;  // a capture replaces a queued pixel upload (one already recorded publishes, then the capture replaces it)
         t.repeat = repeat;
         t.world = world;
         t.want_pixels = (r->flags & KILN_RENDER_CAPTURE_READBACK) != 0;
@@ -374,22 +523,146 @@ public:
         return KILN_OK;
     }
 
-    // The captures to record in this overlay frame: due ones, oldest first, within kFrameCaptures and kFramePixels (the
-    // oldest always goes, if the second's budget has room) and kSecondPixels. The second's budget is first come, first
-    // served: while the oldest waiting capture does not fit it, no younger one goes (else a stream of small repeating
-    // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
+    // texture_set_pixels / texture_set_png (1.0, #440): the texture's own pixels. Validates, makes the mip chain on
+    // the caller's thread when asked (linear light, weighted by alpha — see mip_half), counts the bytes against the
+    // budgets (a warn, never a refusal) and queues the upload in the capture budget's order. The old picture stays
+    // until the upload publishes; a waiting or repeating capture is replaced (one already recorded publishes, then
+    // this shows). `over` (optional): the kOver* bytes bits the owner is past. KILN_ERR_INVALID_ARGUMENT: no pixels,
+    // a size not exactly width * height * 4 or an unknown flag; KILN_ERR_UNAVAILABLE: not live or no upload here (the
+    // reason and detail say why); KILN_ERR_NOT_FOUND: an unknown handle.
+    KilnResult set_pixels(KilnHandle handle, const uint8_t* rgba, size_t size, uint32_t flags, uint64_t now, const Backend& b,
+                          uint32_t* over = nullptr) {
+        if (over) *over = 0;
+        if (!rgba || (flags & ~(KILN_RENDER_TEXTURE_SET_MIPMAPS | KILN_RENDER_TEXTURE_SET_READBACK)))
+            return KILN_ERR_INVALID_ARGUMENT;
+        auto it = t_.find(handle);
+        if (it == t_.end()) return KILN_ERR_NOT_FOUND;
+        Texture& t = it->second;
+        if (!t.live()) {
+            t.refusal = t.reason ? t.reason : static_cast<uint32_t>(KILN_RENDER_TEXTURE_RELEASED);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        char why[128];
+        const uint32_t refusal = upload_refusal(b, why);
+        t.refusal = refusal;
+        if (refusal != KILN_RENDER_TEXTURE_OK) {
+            say(t.detail, why);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        const uint64_t base = uint64_t{t.width} * t.height * 4;
+        if (size != base) return KILN_ERR_INVALID_ARGUMENT;
+        // The mip chain on the caller's thread (Kiln: decoding and the mipmaps happen there; a worker for big pictures).
+        const bool mips = (flags & KILN_RENDER_TEXTURE_SET_MIPMAPS) != 0;
+        std::vector<uint8_t> chain;
+        if (mips) {
+            const uint32_t levels = mip_levels_of(t.width, t.height);
+            chain.resize(mip_chain_bytes(t.width, t.height));
+            std::memcpy(chain.data(), rgba, base);
+            size_t off = base;  // the next level's bytes
+            uint32_t lw = t.width, lh = t.height;
+            for (uint32_t l = 1; l < levels; ++l) {
+                const uint32_t dw = std::max(1u, lw >> 1), dh = std::max(1u, lh >> 1);
+                mip_half(chain.data() + off - size_t(lw) * lh * 4, lw, lh, dw, dh, chain.data() + off);
+                off += size_t(dw) * dh * 4;
+                lw = dw, lh = dh;
+            }
+        } else {
+            chain.assign(rgba, rgba + base);
+        }
+        // The image's bytes counted (the chain is what the GPU holds) and the kept CPU copy when read-back was asked.
+        const uint64_t more = chain.size() + ((flags & KILN_RENDER_TEXTURE_SET_READBACK) ? base : 0);
+        t.counted -= t.counted_upload;  // a newer set replaces the older one's counted bytes
+        if (over) {
+            if (owner_bytes(t.owner) + more > kOwnerBytes) *over |= kOverOwnerBytes;
+            if (total_bytes() + more > kTotalBytes) *over |= kOverTotalBytes;
+        }
+        t.counted_upload = more;
+        t.counted += more;
+        t.upload = std::move(chain);
+        t.mip_levels = mips ? mip_levels_of(t.width, t.height) : 1;
+        t.set_readback = (flags & KILN_RENDER_TEXTURE_SET_READBACK) != 0;
+        t.set_pending = true;
+        ++t.set_gen;  // a record of an older generation is stale: set_publish skips it, this set waits for the next frame
+        t.pending = t.repeat = t.want_pixels = false;  // a set replaces a waiting or repeating capture...
+        t.world_pending = false;  // ...including a waiting world capture: its record is orphaned (the glue retires it, its
+        // in-flight copy guarded) and never publishes over this set
+        t.due_ms = t.queued_ms = now;
+        t.refusal = KILN_RENDER_TEXTURE_OK;
+        if (t.reason != KILN_RENDER_TEXTURE_PICTURE_CHANGED) t.detail[0] = 0;
+        return KILN_OK;
+    }
+    // The glue recorded an upload into overlay frame `serial` (its command buffer; frame_end publishes it).
+    void set_recorded(KilnHandle handle, uint64_t serial) {
+        auto it = t_.find(handle);
+        if (it == t_.end() || !it->second.live()) return;
+        it->second.set_recorded = serial;
+        it->second.set_recorded_gen = it->second.set_gen;
+    }
+    // An upload recorded in overlay frame `serial`: submitted, it publishes — the texture shows the mod's pixels from
+    // this frame on (the glue swaps its GPU slots for the handles returned); not submitted, it waits for the next one.
+    std::vector<KilnHandle> set_publish(uint64_t serial, uint64_t presents, bool submitted, uint64_t now) {
+        std::vector<KilnHandle> out;
+        for (auto& [h, t] : t_) {
+            if (!t.live() || !t.set_recorded || t.set_recorded != serial) continue;
+            t.set_recorded = 0;
+            // a newer set arrived after this record (set_gen moved on): the recorded copy is stale — leave the set
+            // queued so the next frame records it (the old picture stays until then; nothing is lost)
+            if (t.set_recorded_gen != t.set_gen) continue;
+            if (!submitted) {
+                t.due_ms = t.queued_ms = now;
+                continue;
+            }
+            t.set_pending = false;
+            t.has_pixels = true;
+            t.state = KILN_RENDER_TEXTURE_READY;
+            t.reason = KILN_RENDER_TEXTURE_OK;
+            t.detail[0] = 0;
+            t.format = kPixelFormat;
+            t.colorspace = kPixelColorspace;
+            t.covered = false;
+            t.last_world = false;
+            t.frame = presents;
+            out.push_back(h);
+        }
+        return out;
+    }
+    // What the texture shows now (texture_reads' content, 1.0): Empty when it is not live or holds no picture yet,
+    // else Pixels (a mod's set), World (a world capture) or Picture (a capture of the presented picture).
+    uint32_t content_of(KilnHandle handle) const {
+        auto it = t_.find(handle);
+        if (it == t_.end()) return KILN_RENDER_TEXTURE_CONTENT_EMPTY;
+        const Texture& t = it->second;
+        if (!t.live() || t.state != KILN_RENDER_TEXTURE_READY) return KILN_RENDER_TEXTURE_CONTENT_EMPTY;
+        if (t.has_pixels) return KILN_RENDER_TEXTURE_CONTENT_PIXELS;
+        return t.last_world ? KILN_RENDER_TEXTURE_CONTENT_WORLD : KILN_RENDER_TEXTURE_CONTENT_PICTURE;
+    }
+    // Words for texture_info's detail (1.0): the glue names both sizes on a PNG mismatch.
+    void detail(KilnHandle handle, const char* text) {
+        auto it = t_.find(handle);
+        if (it != t_.end() && it->second.live()) say(it->second.detail, text);
+    }
+
+    // The captures and pixel uploads to record in this overlay frame: due ones, oldest first, within kFrameCaptures
+    // and kFramePixels (the oldest always goes, if the second's budget has room) and kSecondPixels — uploads wait
+    // their turn in the same budget (1.0). The second's budget is first come, first served: while the oldest waiting
+    // one does not fit it, no younger one goes (else a stream of small repeating captures could keep a larger one
+    // waiting for ever); it fits within a second. `now` in ms.
     std::vector<Job> plan(uint64_t now) { return plan_kind(now, false); }
     // The world captures to record in the game's frame now (the scene tap's executor link): the same budget, shared
-    // with the overlay's captures (the second's window), and the per-call limits. A texture whose last world copy is not
-    // published yet waits (one copy per texture between two presents: a second upscaler pass in the same game frame
-    // copies nothing).
+    // with the overlay's captures and uploads (the second's window), and the per-call limits. A texture whose last
+    // world copy is not published yet waits (one copy per texture between two presents: a second upscaler pass in the
+    // same game frame copies nothing). An upload is never a world job.
     std::vector<Job> plan_world(uint64_t now) { return plan_kind(now, true); }
 
 private:
     std::vector<Job> plan_kind(uint64_t now, bool world) {
         std::vector<Texture*> due;
-        for (auto& [h, t] : t_)
-            if (t.live() && t.pending && t.world == world && !t.recorded && !t.world_pending && t.due_ms <= now) due.push_back(&t);
+        for (auto& [h, t] : t_) {
+            if (!t.live() || t.due_ms > now) continue;
+            const bool capture = t.pending && t.world == world && !t.recorded && !t.world_pending;
+            const bool upload = !world && t.set_pending && !t.set_recorded;
+            if (capture || upload) due.push_back(&t);
+        }
         std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
             return a->queued_ms != b->queued_ms ? a->queued_ms < b->queued_ms : a->handle < b->handle;
         });
@@ -401,7 +674,8 @@ private:
             if (!jobs.empty() && frame + px > kFramePixels) continue;  // first in the next frame
             frame += px;
             second += px;
-            jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels, world});
+            jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels && !t->set_pending, world,
+                            t->set_pending});
         }
         if (jobs.size() < due.size()) ++deferred_;
         return jobs;
@@ -445,6 +719,7 @@ public:
             t.state = KILN_RENDER_TEXTURE_READY;
             t.reason = KILN_RENDER_TEXTURE_OK;
             t.detail[0] = 0;
+            clear_set_locked(t);  // a world capture replaces the pixels a mod set
             out.push_back({h, t.gpu});
         }
         return out;
@@ -527,6 +802,7 @@ public:
             return;
         }
         t.pending = t.repeat = false;
+        t.set_pending = false;  // a queued upload the job belonged to is dropped with it
         t.refusal = reason;
         say(t.detail, why);
     }
@@ -552,12 +828,15 @@ public:
             t.state = KILN_RENDER_TEXTURE_READY;
             t.reason = KILN_RENDER_TEXTURE_OK;
             t.detail[0] = 0;
+            clear_set_locked(t);  // a later capture replaces the pixels a mod set
         }
     }
-    // The swapchain's picture is now of this format: READY textures captured in another one stop drawing until captured again.
+    // The swapchain's picture is now of this format: READY textures captured in another one stop drawing until captured
+    // again. A world capture's picture and a mod's own pixels (1.0) are format-independent and survive the switch.
     void picture(uint32_t format, uint32_t colorspace) {
         for (auto& [h, t] : t_)
-            if (t.state == KILN_RENDER_TEXTURE_READY && !t.last_world && (t.format != format || t.colorspace != colorspace)) {
+            if (t.state == KILN_RENDER_TEXTURE_READY && !t.last_world && !t.has_pixels &&
+                (t.format != format || t.colorspace != colorspace)) {
                 t.state = KILN_RENDER_TEXTURE_WAITING;
                 t.reason = KILN_RENDER_TEXTURE_PICTURE_CHANGED;
                 t.pixels_serial = 0;
@@ -625,9 +904,11 @@ public:
         out->format = t.format;
         out->refusal = t.refusal;
         const auto flag = [](bool on, uint32_t bit) { return on ? bit : 0u; };
-        out->flags = flag(t.pending, KILN_RENDER_TEXTURE_PENDING) | flag(t.repeat, KILN_RENDER_TEXTURE_REPEATING) |
+        out->flags = flag(t.pending || t.set_pending, KILN_RENDER_TEXTURE_PENDING) | flag(t.repeat, KILN_RENDER_TEXTURE_REPEATING) |
                      flag(t.covered && t.captures, KILN_RENDER_TEXTURE_COVERED) |
-                     flag(t.live() && t.pixels_serial && pixels(t), KILN_RENDER_TEXTURE_PIXELS) |
+                     // a capture's read-back once its frame completed; a mod's own pixels once it showed (the copy is kept)
+                     flag((t.live() && t.pixels_serial && pixels(t)) || (t.live() && t.has_pixels && t.set_readback),
+                          KILN_RENDER_TEXTURE_PIXELS) |
                      flag(t.captures && t.last_world, KILN_RENDER_TEXTURE_WORLD_CAPTURE);  // the picture held, not the request
         out->captures = t.captures;
         out->frame = t.frame;
@@ -652,10 +933,11 @@ public:
         copy_text(out->detail, sizeof out->detail, row.text);
         return KILN_OK;
     }
-    // A capture is due now (not recorded yet).
+    // A capture or a pixel upload is due now (not recorded yet).
     bool any_due(uint64_t now) const {
         for (const auto& [h, t] : t_)
-            if (t.live() && ((t.pending && !t.world && !t.recorded && !t.world_pending && t.due_ms <= now) || t.world_pending))
+            if (t.live() && ((t.pending && !t.world && !t.recorded && !t.world_pending && t.due_ms <= now) ||
+                             (t.set_pending && !t.set_recorded && t.due_ms <= now) || t.world_pending))
                 return true;
         return false;
     }
@@ -673,7 +955,7 @@ public:
             if (!t.live()) continue;
             if (t.world_pending) due = 0;
             else if (t.pending && t.world) due = std::min(due, t.due_ms + kWorldWaitMs);
-            else if (t.pending && !t.recorded) due = std::min(due, t.due_ms);
+            else if ((t.pending && !t.recorded) || (t.set_pending && !t.set_recorded)) due = std::min(due, t.due_ms);
         }
         return due;
     }
@@ -693,11 +975,7 @@ inline uint32_t bytes_per_pixel(uint32_t format) {
             return 0;
     }
 }
-inline uint8_t encode_srgb(float linear) {
-    const float v = std::clamp(linear, 0.0f, 1.0f);
-    const float e = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
-    return static_cast<uint8_t>(std::lround(std::clamp(e, 0.0f, 1.0f) * 255.0f));
-}
+// (encode_srgb sits above with the pixel upload helpers: the read-back conversions and mip_half encode with it.)
 // SMPTE ST 2084 (PQ) code value 0..1 to cd/m².
 inline float pq_to_nits(float e) {
     constexpr float m1 = 2610.0f / 16384.0f, m2 = 2523.0f / 4096.0f * 128.0f, c1 = 3424.0f / 4096.0f,

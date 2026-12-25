@@ -266,10 +266,13 @@ typedef struct KilnRenderShapeStatus {
  * all of its; every texture also ends when the client world it was made in stops or another starts. An ended texture's
  * GPU image is destroyed once no overlay frame in flight uses it. Ended handles answer texture_info (state ENDED) until
  * the owner's next texture_clear.
- * Budget: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all; per overlay frame at most 4 captures
- * and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting capture always goes), and at most
- * 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not fit waits, in the
- * order asked (no younger capture takes the second's room an older one waits for).
+ * Budget: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all are tested numbers Kiln warns about
+ * (one log line a mod names them, since 1.0) and never a refusal — a wall of pictures keeps working; what still
+ * refuses is a side over 4096, the graphics card out of memory, and kiln.ui's 960 overlay images. Per overlay frame at
+ * most 4 captures and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting capture always goes),
+ * and at most 62,208,000 destination pixels a second in all; a repeating capture at most every 16 ms. What does not
+ * fit waits, in the order asked (no younger capture takes the second's room an older one waits for). Pixel uploads
+ * (1.0) wait their turn in the same budget.
  * Threads: every texture function on any thread.
  * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.3; no new table member, the row render.capture_world says
  * whether they work; an older kiln.render refuses the flag with KILN_ERR_INVALID_ARGUMENT): the picture comes from the
@@ -304,9 +307,9 @@ enum {
     KILN_RENDER_TEXTURE_WORLD = 7,           /* ENDED: the client world it was made in stopped, or another started */
     KILN_RENDER_TEXTURE_DEVICE = 8,          /* ENDED: the game's Vulkan device went away or changed */
     KILN_RENDER_TEXTURE_GPU_MEMORY = 9,      /* FAILED: the GPU image or its memory could not be made */
-    KILN_RENDER_TEXTURE_OWNER_LIMIT = 10,    /* FAILED: the owner holds 16 live textures already */
-    KILN_RENDER_TEXTURE_TOTAL_LIMIT = 11,    /* FAILED: 64 live textures exist */
-    KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* FAILED: over 128 MiB for the owner or 512 MiB in all */
+    KILN_RENDER_TEXTURE_OWNER_LIMIT = 10,    /* legacy (1.0): the owner holds 16 live textures already — a warn now, never a refusal */
+    KILN_RENDER_TEXTURE_TOTAL_LIMIT = 11,    /* legacy (1.0): 64 live textures exist — a warn now, never a refusal */
+    KILN_RENDER_TEXTURE_MEMORY_LIMIT = 12,   /* legacy (1.0): over 128 MiB for the owner or 512 MiB in all — a warn now, never a refusal */
     KILN_RENDER_TEXTURE_PICTURE_CHANGED = 13,/* WAITING: the swapchain's format or colour space changed since the capture */
     KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
     KILN_RENDER_TEXTURE_NO_WORLD_SOURCE = 15,/* refusal (WORLD): no picture of the world before the HUD here: the sigdb feature
@@ -364,6 +367,41 @@ typedef struct KilnRenderTextureStatus {
     uint64_t deferred;    /* frames in which a waiting capture was put off by the budget */
     char detail[128];
 } KilnRenderTextureStatus; /* 168 bytes */
+
+/* ---- pixel upload (1.0, issue #440) ----
+ * A texture's own pixels, not only captures of the game's picture (texture_set_pixels, texture_set_png at the end of
+ * the table; the row ui.render_texture_upload says whether they work). The picture a mod sets shows from the next
+ * overlay frame; until then the old picture stays. A set replaces a waiting or repeating capture; a later capture
+ * replaces the pixels. Mipmaps are made on the caller's thread when asked (linear light, weighted by alpha: averaging
+ * the sRGB values directly makes far pictures too dark, ignoring alpha gives cut-out pictures a dark edge), and a
+ * scene surface's sampler reads them (0.2.0-dev.33.3). ReadPixels/TryReadPixels return set pixels too when readBack
+ * was asked: the copy is kept, no GPU round trip. The four count and memory limits (16 live textures a mod, 64 in
+ * all, 128 MiB a mod, 512 MiB in all) are tested numbers Kiln warns about — one log line a mod, naming them — and
+ * never a refusal: a wall of pictures keeps working, for captures and uploads alike. What still refuses: a side over
+ * 4096, the graphics card out of memory, and kiln.ui's 960 overlay images (a fixed table). Uploads wait their turn
+ * in the same per-frame budget as captures. A device change ends the texture as today (the mod makes it again and
+ * sets the pixels anew); an SDR/HDR switch keeps them, as a world capture's picture does. Threads: any — decoding and
+ * the mipmaps run on the calling thread, so call from a worker for big pictures. */
+/* KilnRenderTextureSet.flags (texture_set_pixels and texture_set_png share them) */
+enum {
+    KILN_RENDER_TEXTURE_SET_MIPMAPS = 1u,  /* make the mip chain (linear light, weighted by alpha) */
+    KILN_RENDER_TEXTURE_SET_READBACK = 2u, /* keep the pixels for texture_read (RenderTexture.ReadPixels) */
+};
+/* KilnRenderTextureReads.content: what the texture shows now */
+enum {
+    KILN_RENDER_TEXTURE_CONTENT_EMPTY = 0,  /* no picture yet (or it ended) */
+    KILN_RENDER_TEXTURE_CONTENT_PICTURE = 1, /* a capture of the presented picture */
+    KILN_RENDER_TEXTURE_CONTENT_WORLD = 2,   /* a world capture (KILN_RENDER_CAPTURE_WORLD) */
+    KILN_RENDER_TEXTURE_CONTENT_PIXELS = 3,  /* pixels a mod set (texture_set_pixels / texture_set_png) */
+};
+
+typedef struct KilnRenderTextureReads {
+    uint32_t size;         /* set to sizeof(KilnRenderTextureReads) before calling */
+    uint32_t content;      /* KILN_RENDER_TEXTURE_CONTENT_* */
+    uint32_t mip_levels;   /* 0 while it holds nothing, 1 without mipmaps */
+    uint32_t reserved;     /* 0 */
+    uint64_t memory_bytes; /* what this texture holds on the GPU and for read-back */
+} KilnRenderTextureReads; /* 24 bytes */
 
 /* ---- world faces (v7, since 0.2.0-dev.32.16) ----
  * A face batch is a set of flat four-sided faces in the world (voxel sides, building previews, area marks), each a
@@ -850,6 +888,23 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* model_colors_clear)(KilnOwner owner, KilnEntity entity, uint32_t fade_ms);
     KilnResult(KILN_CALL* model_colors_clear_owner)(KilnOwner owner);
     KilnResult(KILN_CALL* model_colors_status)(KilnRenderModelColorsStatus* out);
+    /* ---- pixel upload (1.0, issue #440, appended at 456 without a version bump: check
+     * header.size >= offsetof(KilnRenderApi, texture_reads) + sizeof(void*) and the members non-NULL; the row
+     * ui.render_texture_upload says whether they work here) ----
+     * texture_set_pixels: the texture's own pixels — 8-bit sRGB RGBA, straight alpha, rows top down, exactly
+     *   width * height * 4 bytes (the texture's size, fixed at texture_create). KILN_OK: queued; it shows from the
+     *   next overlay frame and the old picture stays until then (texture_info: Ready with the pixels once shown).
+     *   KILN_ERR_INVALID_ARGUMENT: size not exactly the texture's, or an unknown flag. KILN_ERR_UNAVAILABLE: no
+     *   upload here (texture_info's reason and detail say why). KILN_ERR_NOT_FOUND: an unknown handle.
+     *   KILN_ERR_REVOKED: the owner is retiring. mipmaps and read-back: KILN_RENDER_TEXTURE_SET_*.
+     * texture_set_png: a PNG's bytes (up to 64 MiB, 1..4096 a side): decoded here, on the caller's thread.
+     *   KILN_ERR_INVALID_ARGUMENT: not a readable PNG, or its size is not the texture's (texture_info's detail names
+     *   both). Otherwise exactly as texture_set_pixels (the decoded pixels are what a set holds).
+     * texture_reads: what the texture holds now (KilnRenderTextureReads: its content, its mip levels, its memory).
+     *   KILN_ERR_NOT_FOUND for an unknown handle; KILN_ERR_INVALID_ARGUMENT for a short record. */
+    KilnResult(KILN_CALL* texture_set_pixels)(KilnHandle texture, const void* rgba, size_t size, uint32_t flags);
+    KilnResult(KILN_CALL* texture_set_png)(KilnHandle texture, const void* png, size_t size, uint32_t flags);
+    KilnResult(KILN_CALL* texture_reads)(KilnHandle texture, KilnRenderTextureReads* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -873,9 +928,14 @@ static_assert(offsetof(KilnRenderApi, gpu_frames) == 304, "kiln.render v8's GPU 
 static_assert(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344,
               "scene surfaces (0.2.0-dev.33.3) are appended at 312");
 static_assert(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376,
-              "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352 (384 bytes)");
-static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 &&
-              sizeof(KilnRenderApi) == 456, "model colours (0.2.0-dev.33.28) are appended at 424 (456 bytes)");
+              "held-weapon mesh glow (0.2.0-dev.33.10) is appended at 352");
+static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448,
+              "model colours (0.2.0-dev.33.28) are appended at 424");
+static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_set_png) == 464 &&
+              offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480,
+              "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
+static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
+              "KilnRenderTextureReads is 24 bytes");
 static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&
               offsetof(KilnRenderModelColors, pulse_ms) == 44, "KilnRenderModelColors is 56 bytes");
 static_assert(sizeof(KilnRenderModelColorsStatus) == 192 && offsetof(KilnRenderModelColorsStatus, uploads) == 16 &&

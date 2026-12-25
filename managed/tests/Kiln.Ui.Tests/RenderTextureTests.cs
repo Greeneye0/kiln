@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v6 in C# (0.2.0-dev.32.14): RenderTexture over a fake kiln.render table, the ABI's layouts, the owner's
-// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells; world captures (0.2.0-dev.33.3).
+// unload, an older kiln.render, RenderDraw.ImageQuad and WorldDraw.Image's cells; world captures (0.2.0-dev.33.3);
+// the pixel upload (1.0, kiln#440): SetPixels/SetPng/CreateTextureFromPng and the reads over a fake upload tail.
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,14 +21,24 @@ public sealed unsafe class RenderTextureTests : IDisposable
     private static uint _refusal, _captureFlags, _captureInterval;
     private static RenderNative.TextureInfo _info;
     private static float _quadX2;
+    // the pixel upload (1.0, kiln#440): what the fakes were asked and what they answer
+    private static ulong _setHandle;
+    private static nuint _setSize;
+    private static uint _setFlags;
+    private static int _setRc;
+    private static bool _setPng;
+    private static byte[] _setData = Array.Empty<byte>();
+    private static uint _readsContent, _readsMips;
+    private static ulong _readsMemory;
 
     public RenderTextureTests()
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
-        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableV6));
+        // the table carries the 1.0 upload tail (480 bytes): the upload tests below and the degrade-without-it test
+        _table = (RenderNative.TableV6*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableUploads));
         var t = &_table->Base.Base.Base.Base;
-        t->Header = new() { Size = (uint)sizeof(RenderNative.TableV6), Version = 6 };
+        t->Header = new() { Size = (uint)sizeof(RenderNative.TableUploads), Version = 6 };
         t->GetStatus = &Status;
         _table->Base.Base.TextStyled = &TextStyled;
         _table->Base.Base.Base.GetOutlineStatus = &OutlineStatus;
@@ -40,8 +51,15 @@ public sealed unsafe class RenderTextureTests : IDisposable
         _table->TextureRelease = &Release;
         _table->TextureClear = &Clear;
         _table->GetTextureStatus = &TextureStatus;
+        var tu = (RenderNative.TableUploads*)_table;
+        tu->TextureSetPixels = &SetPixelsStub;
+        tu->TextureSetPng = &SetPngStub;
+        tu->TextureReadsOf = &ReadsOfStub;
         FakeUi.FakeUiTable.Other[RenderNative.Service] = (nint)_table;
         (_created, _released, _quads, _owner, _quadImage, _refusal, _captureFlags, _captureInterval, _quadX2) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+        (_setHandle, _setSize, _setFlags, _setRc, _readsContent, _readsMips, _readsMemory) = (0, 0, 0, 0, 0, 0, 0);
+        _setPng = false;
+        _setData = Array.Empty<byte>();
         _info = new() { Size = (uint)sizeof(RenderNative.TextureInfo), State = (uint)RenderTextureState.Waiting, Width = 64, Height = 32 };
         UiNative.ResetForTests(); RenderNative.ResetForTests();
     }
@@ -93,6 +111,32 @@ public sealed unsafe class RenderTextureTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int TextureStatus(RenderNative.TextureStatus* s) { s->Available = 1; s->Live = 2; s->Deferred = 3; return 0; }
 
+    // the pixel upload (1.0, kiln#440): the fakes record what they were asked and answer with _setRc / the reads
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPixelsStub(ulong h, byte* rgba, nuint size, uint flags)
+    {
+        (_setHandle, _setSize, _setFlags, _setPng) = (h, size, flags, false);
+        _setData = new byte[size];
+        for (nuint i = 0; i < size; i++) _setData[i] = rgba[i];
+        return _setRc;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPngStub(ulong h, byte* png, nuint size, uint flags)
+    {
+        (_setHandle, _setSize, _setFlags, _setPng) = (h, size, flags, true);
+        _setData = new byte[size];
+        for (nuint i = 0; i < size; i++) _setData[i] = png[i];
+        return _setRc;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ReadsOfStub(ulong h, RenderNative.TextureReads* r)
+    {
+        r->Content = _readsContent;
+        r->MipLevels = _readsMips;
+        r->MemoryBytes = _readsMemory;
+        return 0;
+    }
+
     [Fact]
     public void AbiLayoutsMatchTheNativeContract()
     {
@@ -103,6 +147,12 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(248, sizeof(RenderNative.TableV6));
         Assert.Equal(176, Marshal.OffsetOf<RenderNative.TableV6>(nameof(RenderNative.TableV6.ImageQuad)).ToInt32());
         Assert.Equal(240, Marshal.OffsetOf<RenderNative.TableV6>(nameof(RenderNative.TableV6.GetTextureStatus)).ToInt32());
+        // the pixel upload tail (1.0, #440): appended at 456, the table 480 bytes, the reads 24
+        Assert.Equal(480, sizeof(RenderNative.TableUploads));
+        Assert.Equal(24, sizeof(RenderNative.TextureReads));
+        Assert.Equal(456, Marshal.OffsetOf<RenderNative.TableUploads>(nameof(RenderNative.TableUploads.TextureSetPixels)).ToInt32());
+        Assert.Equal(464, Marshal.OffsetOf<RenderNative.TableUploads>(nameof(RenderNative.TableUploads.TextureSetPng)).ToInt32());
+        Assert.Equal(472, Marshal.OffsetOf<RenderNative.TableUploads>(nameof(RenderNative.TableUploads.TextureReadsOf)).ToInt32());
     }
 
     [Fact]
@@ -266,5 +316,137 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(1, a.Y1);
         Assert.Equal(1080f / 1920, a.X1 - a.X0, 1e-4f);
         Assert.Equal(RenderCaptureArea.Whole, RenderCaptureArea.Centered(0, 1080, 1, 1));
+    }
+
+    // ---- the pixel upload (1.0, kiln#440) ----
+
+    [Fact]
+    public void SetPixelsPutsTheModPixelsOnAndNamesBothSizes()
+    {
+        using var t = Render.CreateTexture(64, 32);
+        var px = new byte[64 * 32 * 4];
+        px[0] = 1;
+        px[1] = 2;
+        Assert.Equal(RenderTextureReason.None, t.SetPixels(px, mipmaps: true, readBack: true));
+        Assert.Equal(41ul, _setHandle);
+        Assert.Equal((nuint)(64 * 32 * 4), _setSize);
+        Assert.Equal((uint)(RenderNative.TextureSetMipmaps | RenderNative.TextureSetReadBack), _setFlags);
+        Assert.False(_setPng);
+        Assert.Equal((1, 2), (_setData[0], _setData[1]));  // the span's bytes go as they are
+        Assert.Equal(RenderTextureReason.None, t.SetPixels(px, mipmaps: false));
+        Assert.Equal(0u, _setFlags);  // neither asked: no flags
+        // a span that is not exactly the texture's size throws, naming both
+        var ex = Assert.Throws<ArgumentException>(() => t.SetPixels(new byte[64 * 32 * 4 - 1]));
+        Assert.Contains("8191", ex.Message);  // 64*32*4 - 1
+        Assert.Contains("8192", ex.Message);
+        Assert.Throws<ArgumentException>(() => t.SetPixels(new byte[64 * 32 * 4 + 4]));
+        // the refusal maps like a capture's
+        _info.Refusal = (uint)RenderTextureReason.OverlayOff;
+        _setRc = 3;
+        Assert.Equal(RenderTextureReason.OverlayOff, t.SetPixels(px));
+        Assert.Equal(RenderTextureReason.OverlayOff, t.LastRefusal);
+        _setRc = 0;
+        _info.Refusal = 0;
+        Assert.Throws<ObjectDisposedException>(() => { t.Dispose(); t.SetPixels(px); });
+    }
+
+    [Fact]
+    public void SetPngChecksTheHeaderAndTheTexturesSize()
+    {
+        using var t = Render.CreateTexture(64, 32);
+        var png = PngHeader(64, 32);
+        Assert.Equal(RenderTextureReason.None, t.SetPng(png));
+        Assert.True(_setPng);
+        Assert.Equal((nuint)png.Length, _setSize);
+        Assert.Equal(png[^1], _setData[^1]);
+        // a PNG of another size throws, naming both
+        var ex = Assert.Throws<ArgumentException>(() => t.SetPng(PngHeader(32, 64)));
+        Assert.Contains("32x64", ex.Message);
+        Assert.Contains("64x32", ex.Message);
+        // a file that is not a readable PNG throws too
+        Assert.Throws<ArgumentException>(() => t.SetPng(new byte[64]));
+        Assert.Throws<ArgumentException>(() => t.SetPng(Array.Empty<byte>()));
+        Assert.Throws<ArgumentException>(() => t.SetPng(PngHeader(0, 32)));
+    }
+
+    [Fact]
+    public void CreateTextureFromPngTakesItsSizeFromThePicture()
+    {
+        var png = PngHeader(128, 64);
+        using var t = Render.CreateTextureFromPng(png, "poster");
+        Assert.Equal("poster", t.DisplayName);
+        Assert.Equal((128, 64), (t.Width, t.Height));
+        Assert.True(_setPng);
+        Assert.Equal((nuint)png.Length, _setSize);
+        Assert.Equal((uint)RenderNative.TextureSetMipmaps, _setFlags);  // mipmaps on by default, read-back off (as SetPng's)
+        Assert.Throws<ArgumentException>(() => Render.CreateTextureFromPng(new byte[33]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Render.CreateTextureFromPng(PngHeader(5000, 10)));
+    }
+
+    [Fact]
+    public void ContentMipLevelsAndMemoryComeFromTheNativeReads()
+    {
+        using var t = Render.CreateTexture(64, 32);
+        Assert.Equal(RenderTextureContent.Empty, t.Content);  // the stub answers Empty, no mips, no bytes
+        Assert.Equal(0, t.MipLevels);
+        Assert.Equal(0L, t.MemoryBytes);
+        _readsContent = (uint)RenderTextureContent.Pixels;
+        _readsMips = 3;
+        _readsMemory = 12345;
+        Assert.Equal(RenderTextureContent.Pixels, t.Content);
+        Assert.Equal(3, t.MipLevels);
+        Assert.Equal(12345L, t.MemoryBytes);
+        t.Dispose();
+        Assert.Equal(RenderTextureContent.Empty, t.Content);  // disposed: no reads at all
+        Assert.Equal(0, t.MipLevels);
+        Assert.Equal(0L, t.MemoryBytes);
+    }
+
+    [Fact]
+    public void WithoutTheUploadTailTheReadsAnswerEmptyAndTheRowSaysServiceOlder()
+    {
+        var h = &_table->Base.Base.Base.Base.Header;
+        (h->Size, h->Version) = (352, 6);  // a v6 table with the scene surfaces' tail, none of the upload's
+        RenderNative.ResetForTests();
+        Assert.Null(RenderNative.TU);
+        using var t = Render.CreateTexture(64, 32);
+        Assert.Equal(RenderTextureContent.Empty, t.Content);
+        Assert.Equal(0, t.MipLevels);
+        Assert.Equal(0L, t.MemoryBytes);
+        // without the tail nothing is queued: the refusal says so (never a false None)
+        Assert.Equal(RenderTextureReason.NoBackend, t.SetPixels(new byte[64 * 32 * 4]));
+        Assert.Equal(RenderTextureReason.NoBackend, t.SetPng(PngHeader(64, 32)));
+        Assert.Equal(0ul, _setSize);
+        var (ok, reason, _) = UiCaps.RenderTextureUploadsState();
+        Assert.False(ok);
+        Assert.Equal(CapabilityReason.ServiceOlder, reason);
+    }
+
+    /// <summary>A PNG's first bytes: the signature, then an IHDR chunk naming w x h (the rest of a real file is not
+    /// needed: the header check reads no further).</summary>
+    private static byte[] PngHeader(uint w, uint h)
+    {
+        var b = new byte[33];
+        b[0] = 0x89;
+        b[1] = (byte)'P';
+        b[2] = (byte)'N';
+        b[3] = (byte)'G';
+        b[4] = 0x0D;
+        b[5] = 0x0A;
+        b[6] = 0x1A;
+        b[7] = 0x0A;
+        b[12] = (byte)'I';
+        b[13] = (byte)'H';
+        b[14] = (byte)'D';
+        b[15] = (byte)'R';
+        b[16] = (byte)(w >> 24);
+        b[17] = (byte)(w >> 16);
+        b[18] = (byte)(w >> 8);
+        b[19] = (byte)w;
+        b[20] = (byte)(h >> 24);
+        b[21] = (byte)(h >> 16);
+        b[22] = (byte)(h >> 8);
+        b[23] = (byte)h;
+        return b;
     }
 }

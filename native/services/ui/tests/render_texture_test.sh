@@ -49,5 +49,16 @@ for sig in ('bool surface_source(KilnHandle texture, SurfaceSource* out) {', 'Ki
 # nothing reads, and surface_source does not gate on one
 source = body('bool surface_source(KilnHandle texture, SurfaceSource* out) {')
 check('&g->view' not in src and 'g->view' not in source, 'a presented texture still makes a sampled view nothing reads')
+# the pixel upload (1.0, #440): uploads ride the capture schedule, are recorded into the overlay frame and published
+check('if (job.upload)' in rec, 'record() does not dispatch pixel uploads')
+check('g->world || g->pixels ||' in rec, 'a capture does not retire a pixel record before blitting into it')
+check('set_publish(' in end_ and 'pix_writing' in end_, 'frame_end() does not publish pixel uploads')
+up = body('bool record_upload(const Frame& f, const krtex::Job& job, krtex::Texture* t, Fns* fn, std::vector<krtex::Retired>& ended) {')
+check('upload_refusal(g_backend, why)' in up and 'vkCmdCopyBufferToImage(' in up, 'record_upload() does not refuse or copy')
+check('use_done(g->pix_record_serial)' in up, 'record_upload does not wait for the in-flight staging copy')
+check('g->mip_levels);' in up, 'the upload barriers do not cover the whole mip chain')
+check('vkFlushMappedMemoryRanges' in up, 'the staging flush (host write, device read) is missing')
+check('X(vkCmdCopyBufferToImage)' in src, 'the upload copy function is not loaded on the device')
+check('image_decode_png(png, size' in src and 'g_core.set_pixels(' in src, 'set_png() does not decode and queue')
 print(f'render texture glue: {n} checks passed')
 PY

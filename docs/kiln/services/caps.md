@@ -85,8 +85,8 @@ A service says which sides it serves in Kiln's own code, and the core reports it
 - Kiln's managed rows composed from such a service follow it: `ServiceCaps.Cause` and `Static` carry the reason of the
   first row they need that is off ("needs kiln.vfx: ..."), so `vfx.budget` and `blocks.vfx_registration` read
   `wrong-side`; `camera.local` is `wrong-side` when every `camera.local_*` row is; `pets.hud.client`, `ui.text_styles`,
-  `ui.world_outline.through_walls`, `ui.render_texture`, `ui.world_image`, `ui.world_faces` and `ui.character_preview`
-  are `wrong-side` ("needs kiln.render: ...") where the service they need is.
+  `ui.world_outline.through_walls`, `ui.render_texture`, `ui.render_texture_upload`, `ui.world_image`, `ui.world_faces`
+  and `ui.character_preview` are `wrong-side` ("needs kiln.render: ...") where the service they need is.
 - Real gaps stay as they were: a service missing for another reason, a symbol that did not resolve, a policy, a fault.
   In safe idle the rows say `policy`. Reporting only: nothing starts or stops because of the side data.
 
@@ -1170,6 +1170,12 @@ sides and its inputs.
 |---|---|---|---|---|
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
+
+## Rows added in 0.2.0-dev.33.42
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `ui.render_texture_upload` | service row, client (unavailable `wrong-side` on a dedicated server) | kiln-ui.dll (pending `session` until Kiln's overlay draws with Vulkan on the game's device — an upload never reads the game's picture, so the swapchain's state does not enter this row; unavailable when the overlay is off) and Kiln.Ui (`service-missing` without kiln.ui or kiln.render, `service-older` without kiln.render's 1.0 upload tail); the worst report shows | host tests and the cross-build only, not run in a game | `RenderTexture.SetPixels` / `SetPng`, `Render.CreateTextureFromPng`, `Render.TexturesUploadAvailable`, kiln.render 1.0 `texture_set_pixels` / `texture_set_png` / `texture_reads` ([render-textures.md](render-textures.md)). A mod's own pixels on a texture (issue #440): mipmaps made on the caller's thread (linear light, weighted by alpha) that a scene surface's sampler reads with a real `maxLod`, the pixels' own alpha kept, the kept copy read back without a GPU round trip. The four count and memory limits are tested numbers Kiln warns about (one log line a mod names them), never a refusal; a side over 4096, the graphics card out of memory and kiln.ui's 960 images still refuse |
 
 ## Rows added in 0.2.0-dev.33.40
 

@@ -453,6 +453,58 @@ internal static unsafe class RenderNative
         return t->GetSurfaceStatus(&s) == 0 ? s : null;
     }
 
+    // ---- pixel upload (1.0, issue #440): a texture's own pixels ----
+    public const uint TextureSetMipmaps = 1, TextureSetReadBack = 2;  // KILN_RENDER_TEXTURE_SET_*
+    public const uint TextureContentEmpty = 0, TextureContentPicture = 1, TextureContentWorld = 2, TextureContentPixels = 3;
+
+    /// <summary>KilnRenderTextureReads (24 bytes): what the texture holds now.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TextureReads
+    {
+        public uint Size, Content, MipLevels, Reserved;
+        public ulong MemoryBytes;
+    }
+
+    /// <summary>1.0: the pixel-upload tail appended at offset 456, after the scene surfaces (312..352), the
+    /// held-weapon mesh glow (352..384), the whole-character overlays (384..424) and the model colours (424..456) —
+    /// functions this assembly never calls (kiln.visuals bridges the glow and overlay ones), so they sit here as one
+    /// reserved block.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableUploads
+    {
+        public TableSurfaces Base;
+        public fixed byte PostSurfaces[104];  // the glow (4), overlay (5) and model-colour (4) pointers: unused here
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, uint, int> TextureSetPixels;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, nuint, uint, int> TextureSetPng;
+        public delegate* unmanaged[Cdecl]<ulong, TextureReads*, int> TextureReadsOf;
+    }
+
+    /// <summary>The pixel-upload table (1.0, #440), or null without its complete, non-null tail. Probed apart from
+    /// <see cref="TS"/>: each tail degrades on its own.</summary>
+    public static TableUploads* TU
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableUploads)) return null;
+            var tu = (TableUploads*)t;
+            return tu->TextureSetPixels != null && tu->TextureSetPng != null && tu->TextureReadsOf != null ? tu : null;
+        }
+    }
+
+    /// <summary>kiln.render has the pixel-upload tail (1.0, #440: <see cref="RenderTexture.SetPixels"/> and friends).</summary>
+    public static bool HasTextureUpload => TU != null;
+
+    /// <summary>texture_reads, or null without the upload table or when it fails.</summary>
+    public static TextureReads? ReadTextureReads(ulong texture)
+    {
+        var t = TU;
+        if (t == null) return null;
+        TextureReads r = default;
+        r.Size = (uint)sizeof(TextureReads);
+        return t->TextureReadsOf(texture, &r) == 0 ? r : null;
+    }
+
     /// <summary>gpu_frames, or null without the v8 table or when it fails.</summary>
     public static GpuFrames? ReadGpuFrames()
     {

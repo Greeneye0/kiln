@@ -65,8 +65,8 @@ T instance_fn(PFN_vkGetInstanceProcAddr gipa, VkInstance instance, const char* n
 #define KRT_FNS(X)                                                                                                        \
     X(vkCreateImage) X(vkDestroyImage) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory)               \
     X(vkBindImageMemory) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory)     \
-    X(vkMapMemory) X(vkUnmapMemory) X(vkInvalidateMappedMemoryRanges) X(vkCmdPipelineBarrier) X(vkCmdBlitImage)         \
-    X(vkCmdCopyImageToBuffer) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
+    X(vkMapMemory) X(vkUnmapMemory) X(vkInvalidateMappedMemoryRanges) X(vkFlushMappedMemoryRanges) X(vkCmdPipelineBarrier) X(vkCmdBlitImage) \
+    X(vkCmdCopyImageToBuffer) X(vkCmdCopyBufferToImage) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateShaderModule) X(vkDestroyShaderModule) \
     X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) X(vkCreatePipelineLayout) X(vkDestroyPipelineLayout)  \
     X(vkCreateComputePipelines) X(vkDestroyPipeline) X(vkCreateDescriptorPool) X(vkDestroyDescriptorPool)                \
     X(vkAllocateDescriptorSets) X(vkFreeDescriptorSets) X(vkUpdateDescriptorSets) X(vkCreateSampler) X(vkDestroySampler) \
@@ -137,6 +137,29 @@ struct Gpu {
     // the presented-picture record a world record replaced: its picture shows (and reads back) until the first world copy
     // is published, and comes back as the texture's record when the world capture is refused or stopped before one
     Gpu* held = nullptr;
+    // ---- a pixel texture's upload (1.0, #440): its RGBA8 image(s) with the mod's own pixels. Two slots take turns
+    // like a world texture's, so an upload never writes the image an overlay frame in flight samples; the second image
+    // is made at the first swap only (a 2048x1024 picture is about 11 MB, or 21 MB once it has been swapped). ----
+    bool pixels = false;            // it holds a mod's pixels (SetPixels/SetPng): alpha kept, mip chain
+    uint32_t mip_levels = 0;        // the images' mip levels (0: no pixel image made yet)
+    struct PixSlot {
+        VkImage image = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        uint64_t ext = 0;           // its overlay external texture (registered once written: alpha kept, the level count)
+        uint64_t guard = 0;         // the overlay frame that last wrote it (done: no frame samples it now)
+        bool written = false;       // an upload into it was published at least once
+    } pix[2];
+    int pix_shown = -1;             // the slot the overlay samples (published)
+    int pix_writing = -1;           // the slot an upload went into, not published yet
+    uint64_t pix_record_serial = 0; // the overlay frame that recorded the in-flight upload (the staging's in-flight check)
+    uint64_t pix_copy_guard = 0;    // a retired record's in-flight upload: the frame that recorded it (world's copy_guard's
+                                    // role — the slots' own guards may hold older, completed serials from a reused slot)
+    // the host-visible staging buffer the upload's bytes (the mip chain) go through; resized to the newest chain
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+    void* staging_mapped = nullptr;
+    bool staging_coherent = true;
+    VkDeviceSize staging_bytes = 0;
 };
 
 // The device's world copy objects (made on the present thread when a world capture is first asked for).
@@ -172,7 +195,8 @@ using kui::g_api;
 using kui::g_owner;
 const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
-constexpr char kRow[] = "ui.render_texture", kWorldRow[] = "render.capture_world";
+constexpr char kRow[] = "ui.render_texture", kWorldRow[] = "render.capture_world",
+              kUploadRow[] = "ui.render_texture_upload";
 std::unordered_map<VkDevice, WorldDev*> g_world_devs;
 std::atomic<uint64_t> g_world_due{UINT64_MAX};  // when the next world capture is due (ms): the scene tap runs from then (lock-free)
 uint64_t g_frame_presents = 0;            // kiln.ui's present count at this overlay frame's frame_begin (present thread)
@@ -230,6 +254,13 @@ void destroy(Gpu* g) {
             if (sl.image) g->fn->vkDestroyImage(g->device, sl.image, nullptr);
             if (sl.memory) g->fn->vkFreeMemory(g->device, sl.memory, nullptr);
         }
+        for (auto& sl : g->pix) {
+            if (sl.image) g->fn->vkDestroyImage(g->device, sl.image, nullptr);
+            if (sl.memory) g->fn->vkFreeMemory(g->device, sl.memory, nullptr);
+        }
+        if (g->staging_mapped) g->fn->vkUnmapMemory(g->device, g->staging_memory);
+        if (g->staging) g->fn->vkDestroyBuffer(g->device, g->staging, nullptr);
+        if (g->staging_memory) g->fn->vkFreeMemory(g->device, g->staging_memory, nullptr);
         if (g->mapped) g->fn->vkUnmapMemory(g->device, g->buffer_memory);
         if (g->buffer) g->fn->vkDestroyBuffer(g->device, g->buffer, nullptr);
         if (g->buffer_memory) g->fn->vkFreeMemory(g->device, g->buffer_memory, nullptr);
@@ -246,12 +277,20 @@ void retire_locked(Gpu* g) {
     if (g->ext) kui::vk::release_external(g->ext);
     for (auto& sl : g->slots)
         if (sl.ext) kui::vk::release_external(sl.ext);
+    for (auto& sl : g->pix)
+        if (sl.ext) kui::vk::release_external(sl.ext);
+    // An upload recorded but not published when the record retires: its copy runs in the frame that recorded it; the
+    // images go once that frame is done. A dedicated guard: the writing slot's own guard may hold an older, completed
+    // serial from a reused slot (the 3rd upload to a texture), which must not hide the in-flight one.
+    if (g->pixels && g->pix_writing >= 0) g->pix_copy_guard = g->pix_record_serial;
     g_retired.push_back(g);
 }
 // Every external texture of it is released and gone (none registered counts as gone).
 bool externals_gone(const Gpu* g) {
     if (g->ext && !kui::vk::external_gone(g->ext)) return false;
     for (const auto& sl : g->slots)
+        if (sl.ext && !kui::vk::external_gone(sl.ext)) return false;
+    for (const auto& sl : g->pix)
         if (sl.ext && !kui::vk::external_gone(sl.ext)) return false;
     return true;
 }
@@ -264,6 +303,14 @@ bool world_copies_done(const Gpu* g) {
     if (g->writing >= 0) return g->copy_guard && kui::vk::use_done(g->copy_guard);
     return true;
 }
+// A pixel record's uploads have finished on the GPU: every published one (its guard frame done), one still in flight
+// (the frame that recorded it, done — retire_locked guards it) and a retired record's in-flight upload (pix_copy_guard).
+bool pixel_copies_done(const Gpu* g) {
+    if (!g->pixels) return true;
+    for (const auto& sl : g->pix)
+        if (sl.guard && !kui::vk::use_done(sl.guard)) return false;
+    return !g->pix_copy_guard || kui::vk::use_done(g->pix_copy_guard);
+}
 void retired_locked(const std::vector<krtex::Retired>& ended) {
     for (const auto& r : ended) {
         retire_locked(static_cast<Gpu*>(r.gpu));
@@ -272,7 +319,8 @@ void retired_locked(const std::vector<krtex::Retired>& ended) {
 }
 void collect_locked() {
     std::erase_if(g_retired, [](Gpu* g) {
-        if (g->readers || !kui::vk::use_done(g->last) || !externals_gone(g) || !world_copies_done(g)) return false;
+        if (g->readers || !kui::vk::use_done(g->last) || !externals_gone(g) || !world_copies_done(g) || !pixel_copies_done(g))
+            return false;
         destroy(g);
         return true;
     });
@@ -335,6 +383,136 @@ Gpu* make_gpu(Fns* fn, VkDevice device, uint32_t w, uint32_t h, VkFormat format,
     g->bytes = req.size;
     g_bytes.fetch_add(g->bytes, std::memory_order_relaxed);
     return g;
+}
+
+// ---- pixel uploads (1.0, #440): a texture's own RGBA8 image(s) with the mod's pixels (present thread, g_rt_mu) ----
+
+// One slot's image: RGBA8 with the whole mip chain (TRANSFER_DST + SAMPLED; the read-back is the CPU copy the core
+// keeps, so no TRANSFER_SRC). The second slot's image is made at the first swap only (make_pixel_slot from record).
+bool make_pixel_slot(Gpu* g, int slot) {
+    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.format = static_cast<VkFormat>(krtex::kPixelFormat);
+    ci.extent = {g->width, g->height, 1};
+    ci.mipLevels = g->mip_levels;
+    ci.arrayLayers = 1;
+    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    auto& sl = g->pix[slot];
+    if (g->fn->vkCreateImage(g->device, &ci, nullptr, &sl.image) != VK_SUCCESS) {
+        sl.image = VK_NULL_HANDLE;
+        return false;
+    }
+    VkMemoryRequirements req{};
+    g->fn->vkGetImageMemoryRequirements(g->device, sl.image, &req);
+    uint32_t type = g->fn->memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type == UINT32_MAX) type = g->fn->memory_type(req.memoryTypeBits, 0);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = type;
+    if (type == UINT32_MAX || g->fn->vkAllocateMemory(g->device, &ai, nullptr, &sl.memory) != VK_SUCCESS ||
+        g->fn->vkBindImageMemory(g->device, sl.image, sl.memory, 0) != VK_SUCCESS) {
+        if (sl.image) g->fn->vkDestroyImage(g->device, sl.image, nullptr);
+        if (sl.memory) g->fn->vkFreeMemory(g->device, sl.memory, nullptr);
+        sl.image = VK_NULL_HANDLE;
+        sl.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    g->bytes += req.size;
+    g_bytes.fetch_add(req.size, std::memory_order_relaxed);
+    return true;
+}
+
+// The host-visible staging buffer the upload's bytes (the mip chain) go through; resized to the newest chain.
+bool ensure_staging(Gpu* g, VkDeviceSize bytes) {
+    if (g->staging_mapped && g->staging_bytes >= bytes) return true;
+    Fns* fn = g->fn;
+    if (g->staging_mapped) {
+        fn->vkUnmapMemory(g->device, g->staging_memory);
+        fn->vkDestroyBuffer(g->device, g->staging, nullptr);
+        fn->vkFreeMemory(g->device, g->staging_memory, nullptr);
+        g->staging = VK_NULL_HANDLE;
+        g->staging_memory = VK_NULL_HANDLE;
+        g->staging_mapped = nullptr;
+        g->bytes -= g->staging_bytes;
+        g_bytes.fetch_sub(g->staging_bytes, std::memory_order_relaxed);
+        g->staging_bytes = 0;
+    }
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = bytes;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (!bytes || fn->vkCreateBuffer(g->device, &bi, nullptr, &g->staging) != VK_SUCCESS) {
+        g->staging = VK_NULL_HANDLE;
+        return false;
+    }
+    VkMemoryRequirements req{};
+    fn->vkGetBufferMemoryRequirements(g->device, g->staging, &req);
+    constexpr VkMemoryPropertyFlags visible = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, coherent = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                    cached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    uint32_t type = fn->memory_type(req.memoryTypeBits, visible | coherent | cached);
+    if (type == UINT32_MAX) type = fn->memory_type(req.memoryTypeBits, visible | coherent);
+    if (type == UINT32_MAX) type = fn->memory_type(req.memoryTypeBits, visible);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = type;
+    if (type == UINT32_MAX || fn->vkAllocateMemory(g->device, &ai, nullptr, &g->staging_memory) != VK_SUCCESS ||
+        fn->vkBindBufferMemory(g->device, g->staging, g->staging_memory, 0) != VK_SUCCESS ||
+        fn->vkMapMemory(g->device, g->staging_memory, 0, VK_WHOLE_SIZE, 0, &g->staging_mapped) != VK_SUCCESS) {
+        if (g->staging_mapped) fn->vkUnmapMemory(g->device, g->staging_memory);
+        if (g->staging) fn->vkDestroyBuffer(g->device, g->staging, nullptr);
+        if (g->staging_memory) fn->vkFreeMemory(g->device, g->staging_memory, nullptr);
+        g->staging = VK_NULL_HANDLE;
+        g->staging_memory = VK_NULL_HANDLE;
+        g->staging_mapped = nullptr;
+        return false;
+    }
+    g->staging_coherent = (fn->memory.memoryTypes[type].propertyFlags & coherent) != 0;
+    g->staging_bytes = req.size;  // what was added below: the implementation's size, not the requested one (no drift on resize)
+    g->bytes += req.size;
+    g_bytes.fetch_add(req.size, std::memory_order_relaxed);
+    return true;
+}
+
+// A pixel texture's GPU record: its first image with the mip chain (the record's format and colourspace are the
+// upload's own, whatever the swapchain: an SDR/HDR switch keeps them, as it keeps a world capture's picture).
+Gpu* make_pixel_gpu(Fns* fn, VkDevice device, uint32_t w, uint32_t h, uint32_t mip_levels) {
+    constexpr VkFormatFeatureFlags need = VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if ((fn->features_of(static_cast<VkFormat>(krtex::kPixelFormat)) & need) != need) return nullptr;
+    auto* g = new Gpu;
+    g->device = device;
+    g->fn = fn;
+    g->pixels = true;
+    g->width = w;
+    g->height = h;
+    g->mip_levels = mip_levels;
+    g->format = static_cast<VkFormat>(krtex::kPixelFormat);
+    g->colorspace = static_cast<VkColorSpaceKHR>(krtex::kPixelColorspace);
+    g->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;  // as the first upload leaves it
+    if (!make_pixel_slot(g, 0)) {
+        destroy(g);
+        return nullptr;
+    }
+    return g;
+}
+
+// A pixel texture's external registration: the view keeps the pixels' own alpha (a mod's picture may be a cut-out; a
+// swapchain's alpha is whatever the game left there, which is why register_image_locked forces it to 1) and covers
+// the whole mip chain — the surface's sampler reads the levels, and the image view needs the level count too.
+uint64_t register_pixel_locked(const Gpu* g, int slot) {
+    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = g->pix[slot].image;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = static_cast<VkFormat>(krtex::kPixelFormat);
+    vi.components = {VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY,
+                     VK_COMPONENT_SWIZZLE_IDENTITY};
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, g->mip_levels, 0, 1};
+    return kui::vk::register_external_image(g->pix[slot].image, vi, static_cast<VkFormat>(krtex::kPixelFormat),
+                                            VkExtent2D{g->width, g->height}, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, g->device,
+                                            false);
 }
 
 // ---- world captures: the device's copy pipeline and a texture's two images (present thread, g_rt_mu) ----
@@ -514,8 +692,10 @@ uint64_t register_image_locked(const Gpu* g, VkImage image) {
 }
 uint64_t register_locked(Gpu* g) { return register_image_locked(g, g->image); }
 
+// `levels`: the image's mip levels the barrier covers (1 for the captures' single-level images; a pixel texture's
+// whole chain, 1.0 — every level the copy writes and the sampler reads must be transitioned)
 void image_barrier(Fns* fn, VkCommandBuffer cb, VkImage image, VkImageLayout from, VkImageLayout to, VkPipelineStageFlags src_stage,
-                   VkAccessFlags src_access, VkPipelineStageFlags dst_stage, VkAccessFlags dst_access) {
+                   VkAccessFlags src_access, VkPipelineStageFlags dst_stage, VkAccessFlags dst_access, uint32_t levels = 1) {
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.srcAccessMask = src_access;
     b.dstAccessMask = dst_access;
@@ -523,7 +703,7 @@ void image_barrier(Fns* fn, VkCommandBuffer cb, VkImage image, VkImageLayout fro
     b.newLayout = to;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = image;
-    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1};
     fn->vkCmdPipelineBarrier(cb, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1, &b);
 }
 
@@ -538,6 +718,9 @@ void report_capability() {
     }
     const krtex::CapRow row = krtex::capability_row(b);
     g_caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, row.state, row.reason, KilnStr{row.text, std::strlen(row.text)});
+    // ui.render_texture_upload (1.0): an upload needs the overlay only — reported beside ui.render_texture
+    const krtex::CapRow up = krtex::upload_capability_row(b);
+    g_caps->report(g_owner, KilnStr{kUploadRow, sizeof kUploadRow - 1}, up.state, up.reason, KilnStr{up.text, std::strlen(up.text)});
 }
 // render.capture_world: the core reports sigdb's feature; this reports it off only where the service turned it off while
 // the feature resolved (the tap's layout check, a link, a fault, the compute pipeline), once, as world faces' depth row.
@@ -651,6 +834,19 @@ void frame_begin(const Frame& f) {
             }
         }
         if (!g) return;
+        if (g->pixels) {
+            // a pixel texture's images register again when the overlay dropped them (a new swapchain, a device change)
+            for (int i = 0; i < 2; ++i) {
+                auto& sl = g->pix[i];
+                if (!sl.written) continue;
+                const auto st = sl.ext ? kui::vk::external_state(sl.ext) : kui::vkext::State::unknown;
+                if (st == kui::vkext::State::dropped || st == kui::vkext::State::unknown) {
+                    if (sl.ext) kui::vk::release_external(sl.ext);
+                    sl.ext = register_pixel_locked(g, i);
+                }
+            }
+            return;
+        }
         if (g->world) {
             // a world capture refused or stopped before its first copy: the presented picture it replaced is the record again
             if (g->held && g->shown < 0 && !t.pending && !t.world_pending) {
@@ -681,6 +877,83 @@ void frame_begin(const Frame& f) {
     sync_demand_locked();
 }
 
+// Records one pixel upload (1.0, #440): the mip chain goes through the staging buffer into the slot not shown; the
+// frame publishes it (frame_end swaps the slots). False: it waits for a later frame (its slot's last use is not done
+// yet) or the job failed (its refusal is on the texture).
+bool record_upload(const Frame& f, const krtex::Job& job, krtex::Texture* t, Fns* fn, std::vector<krtex::Retired>& ended) {
+    char why[128];
+    const uint32_t refusal = krtex::upload_refusal(g_backend, why);
+    if (refusal != KILN_RENDER_TEXTURE_OK || !fn) {
+        g_core.job_failed(job.handle, refusal ? refusal : KILN_RENDER_TEXTURE_FORMAT,
+                          refusal ? why : "the Vulkan functions the uploads need are missing on the game's device", ended);
+        return false;
+    }
+    auto* g = static_cast<Gpu*>(t->gpu);
+    // a pixel texture's record: made at the first upload; a capture's record (the swapchain's format) is replaced
+    if (g && (!g->pixels || g->width != job.width || g->height != job.height || g->mip_levels != t->mip_levels)) {
+        retire_locked(g);
+        t->gpu = g = nullptr;
+    }
+    if (!g) {
+        g = make_pixel_gpu(fn, f.device, job.width, job.height, t->mip_levels);
+        if (!g) {
+            g_core.job_failed(job.handle, KILN_RENDER_TEXTURE_GPU_MEMORY,
+                              "the texture's pixel image or its memory could not be made", ended);
+            return false;
+        }
+        t->gpu = g;
+    }
+    // the slot not shown: its last upload finished and no overlay frame samples it now; the second image is made at
+    // the first swap only (a 2048x1024 picture is about 11 MB, or 21 MB once it has been swapped)
+    const int w = g->pix_shown == 0 ? 1 : 0;
+    auto& sl = g->pix[w];
+    if (g->pix_shown >= 0 && !sl.image && !make_pixel_slot(g, w)) {
+        g_core.job_failed(job.handle, KILN_RENDER_TEXTURE_GPU_MEMORY,
+                          "the texture's second pixel image or its memory could not be made", ended);
+        return false;
+    }
+    if ((sl.guard && !kui::vk::use_done(sl.guard)) || (sl.ext && !kui::vk::external_idle(sl.ext))) return false;
+    // the last upload's copy may still reference the staging buffer (a frame in flight: the fence wait covers the
+    // current swapchain image only): wait for it before resizing or overwriting the buffer
+    if (g->pix_record_serial && !kui::vk::use_done(g->pix_record_serial)) return false;
+    if (!ensure_staging(g, t->upload.size())) {
+        g_core.job_failed(job.handle, KILN_RENDER_TEXTURE_GPU_MEMORY,
+                          "the texture's upload staging buffer could not be made", ended);
+        return false;
+    }
+    std::memcpy(g->staging_mapped, t->upload.data(), t->upload.size());
+    if (!g->staging_coherent) {
+        // the host wrote it and the device reads it: flush (invalidate is the read-back's direction)
+        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        range.memory = g->staging_memory;
+        range.size = VK_WHOLE_SIZE;
+        fn->vkFlushMappedMemoryRanges(g->device, 1, &range);
+    }
+    VkCommandBuffer cb = f.commands;
+    // earlier readers of this image (overlay draws, scene surfaces: earlier on the queue, all done — checked above)
+    // -> this copy writes it (old contents discarded); the whole chain is transitioned: every level is copied and sampled
+    image_barrier(fn, cb, sl.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_ACCESS_TRANSFER_WRITE_BIT, g->mip_levels);
+    size_t off = 0;
+    for (uint32_t l = 0; l < g->mip_levels; ++l) {
+        const uint32_t lw = std::max(1u, g->width >> l), lh = std::max(1u, g->height >> l);
+        VkBufferImageCopy c{};
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};  // aspect, this level, layer 0 of 1
+        c.imageExtent = {lw, lh, 1};
+        c.bufferOffset = static_cast<VkDeviceSize>(off);
+        fn->vkCmdCopyBufferToImage(cb, g->staging, sl.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+        off += krtex::mip_level_size(g->width, g->height, l);
+    }
+    image_barrier(fn, cb, sl.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_SHADER_READ_BIT, g->mip_levels);
+    g->pix_writing = w;
+    g->pix_record_serial = f.serial;
+    g_core.set_recorded(job.handle, f.serial);
+    return true;
+}
+
 bool record(const Frame& f) {
     std::lock_guard lk(g_rt_mu);
     const uint64_t now = now_ms();
@@ -693,6 +966,10 @@ bool record(const Frame& f) {
     for (const krtex::Job& job : jobs) {
         krtex::Texture* t = g_core.find(job.handle);
         if (!t) continue;
+        if (job.upload) {
+            if (record_upload(f, job, t, fn, ended)) any = true;
+            continue;
+        }
         char why[128];
         const uint32_t refusal = krtex::backend_refusal(g_backend, why);
         if (refusal != KILN_RENDER_TEXTURE_OK || !fn) {
@@ -706,7 +983,9 @@ bool record(const Frame& f) {
             continue;
         }
         auto* g = static_cast<Gpu*>(t->gpu);
-        if (g && (g->world || g->format != f.format || g->colorspace != f.colorspace)) {  // a new picture format (or a world record): a new image
+        // a new picture format (or a world or pixel record): a new image — a capture never blits into a pixel
+        // texture's images (they hold no swapchain-format picture; blitting one would write a null image)
+        if (g && (g->world || g->pixels || g->format != f.format || g->colorspace != f.colorspace)) {
             if (g->world) t->world_pending = false;  // its unpublished world copy is abandoned: no frame shows that record
             retire_locked(g);
             t->gpu = g = nullptr;
@@ -818,6 +1097,25 @@ void frame_end(uint64_t serial, bool submitted) {
         if (submitted) g->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         else if (g->buffer_write == serial) g->buffer_write = g->buffer_before;  // the copy never ran: the older pixels stay
     });
+    // pixel uploads recorded in this overlay frame (1.0): published — the slots swap and the texture shows the mod's
+    // pixels from this frame on; not submitted, the core re-queues the upload and the slot goes back to being free
+    for (const KilnHandle h : g_core.set_publish(serial, g_frame_presents, submitted, now_ms())) {
+        const krtex::Texture* t = g_core.find(h);
+        auto* g = t ? static_cast<Gpu*>(t->gpu) : nullptr;
+        if (!g || !g->pixels || g->pix_writing < 0) continue;
+        const int w = g->pix_writing;
+        auto& sl = g->pix[w];
+        sl.guard = serial;
+        sl.written = true;
+        if (!sl.ext) sl.ext = register_pixel_locked(g, w);
+        g->pix_shown = w;
+        g->pix_writing = -1;
+        g->last = serial;
+    }
+    if (!submitted)
+        g_core.each_live([&](krtex::Texture& t) {
+            if (auto* g = static_cast<Gpu*>(t.gpu); g && g->pixels) g->pix_writing = -1;
+        });
     g_core.frame_end(serial, submitted, now_ms());
     sync_demand_locked();
 }
@@ -864,7 +1162,9 @@ bool texture_sample(KilnHandle image, uint64_t* tex_id) {
     if (!t || t->state != KILN_RENDER_TEXTURE_READY || !t->gpu) return false;
     auto* g = static_cast<Gpu*>(t->gpu);
     if (g->world && g->shown < 0 && g->held) g = g->held;  // no world copy published yet: the presented picture it holds
-    const uint64_t ext = g->world ? (g->shown >= 0 ? g->slots[g->shown].ext : 0) : g->ext;
+    const uint64_t ext = g->world   ? (g->shown >= 0 ? g->slots[g->shown].ext : 0)
+                         : g->pixels ? (g->pix_shown >= 0 ? g->pix[g->pix_shown].ext : 0)
+                                     : g->ext;
     if (!ext || !kui::vk::external_sample(ext, tex_id)) return false;
     if (tex_id) ImGui_ImplVulkan_KilnSetTextureOutputMode(reinterpret_cast<VkDescriptorSet>(*tex_id),
                                                       kui::color::output_mode(g->format, g->colorspace));
@@ -895,6 +1195,26 @@ void ready(const KilnApi* api, KilnOwner owner) {
     report_capability();
 }
 
+// The four count and memory limits are tested numbers since 1.0 (issue #440): one log line a mod names them, and the
+// texture, capture or upload is made anyway. A mod is warned once.
+std::unordered_set<KilnOwner> g_budget_warned;
+void warn_budget_locked(KilnOwner owner, uint32_t over) {
+    if (!over || !g_budget_warned.insert(owner).second) return;
+    char what[224] = "";
+    size_t at = 0;
+    const auto add = [&](const char* s) {
+        const int n = std::snprintf(what + at, sizeof what - at, "%s%s", at ? "; " : "", s);
+        if (n > 0 && at + static_cast<size_t>(n) < sizeof what) at += static_cast<size_t>(n);
+    };
+    if (over & krtex::kOverOwnerCount) add("more than 16 live textures for one mod");
+    if (over & krtex::kOverTotalCount) add("more than 64 live textures in all");
+    if (over & krtex::kOverOwnerBytes) add("more than 128 MiB for one mod");
+    if (over & krtex::kOverTotalBytes) add("more than 512 MiB in all");
+    kui::logf(KILN_LOG_WARN, "render textures: a mod is past the tested budget (%s): textures, captures and uploads keep "
+                             "working; release some to stay inside it",
+              what);
+}
+
 KilnResult KILN_CALL create(KilnOwner owner, uint32_t width, uint32_t height, KilnHandle* out) {
     if (out) *out = 0;
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
@@ -904,8 +1224,10 @@ KilnResult KILN_CALL create(KilnOwner owner, uint32_t width, uint32_t height, Ki
     if (g_gone_owners.count(owner)) return KILN_ERR_REVOKED;
     refresh_overlay_locked();
     const KilnHandle handle = kui::next_handle();
+    uint32_t over = 0;
     const KilnResult rc = g_core.create(handle, owner, width, height, session, g_backend,
-                                        [&](uint32_t w, uint32_t h) { return kui::image_create_texture(owner, w, h); });
+                                        [&](uint32_t w, uint32_t h) { return kui::image_create_texture(owner, w, h); }, &over);
+    warn_budget_locked(owner, over);
     if (rc == KILN_OK) *out = handle;
     sync_demand_locked();
     return rc;
@@ -915,7 +1237,11 @@ KilnResult KILN_CALL capture(KilnHandle texture, const KilnRenderCapture* reques
     {
         std::lock_guard lk(g_rt_mu);
         refresh_overlay_locked();
-        rc = g_core.capture(texture, request, now_ms(), g_backend);
+        uint32_t over = 0;
+        rc = g_core.capture(texture, request, now_ms(), g_backend, &over);
+        if (over) {
+            if (const krtex::Texture* t = g_core.find(texture)) warn_budget_locked(t->owner, over);
+        }
         sync_demand_locked();
     }
     // a world capture: the scene tap's links go in once (outside g_rt_mu: the tap may report back into world_source)
@@ -947,6 +1273,14 @@ KilnResult KILN_CALL read(KilnHandle texture, uint8_t* rgba, size_t capacity, si
     if (!t) return KILN_ERR_NOT_FOUND;
     auto* g = static_cast<Gpu*>(t->gpu);
     if (g && g->world && g->shown < 0 && g->held) g = g->held;  // the presented picture it holds (and its pixels)
+    // A mod's own pixels (1.0): the copy the core keeps — no GPU round trip, the alpha included
+    if (t->live() && t->has_pixels && t->set_readback) {
+        const size_t need = size_t{t->width} * t->height * 4;
+        if (bytes) *bytes = need;
+        if (!rgba || capacity < need) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(rgba, t->upload.data(), need);
+        return KILN_OK;
+    }
     if (!t->live() || !t->pixels_serial || !g || !g->mapped || g->buffer_write != t->pixels_serial ||
         !kui::vk::use_done(t->pixels_serial) || g->format != t->format)
         return KILN_ERR_UNAVAILABLE;
@@ -991,6 +1325,64 @@ KilnResult KILN_CALL status(KilnRenderTextureStatus* out) {
     std::lock_guard lk(g_rt_mu);
     refresh_overlay_locked();
     return g_core.status(out, g_backend, g_bytes.load(std::memory_order_relaxed));
+}
+
+// ---- pixel upload (1.0, #440): the texture's own pixels ----
+
+KilnResult KILN_CALL set_pixels(KilnHandle texture, const void* rgba, size_t size, uint32_t flags) {
+    if (!rgba) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_rt_mu);
+    refresh_overlay_locked();
+    uint32_t over = 0;
+    const KilnResult rc =
+        g_core.set_pixels(texture, static_cast<const uint8_t*>(rgba), size, flags, now_ms(), g_backend, &over);
+    if (over) {
+        if (const krtex::Texture* t = g_core.find(texture)) warn_budget_locked(t->owner, over);
+    }
+    sync_demand_locked();
+    return rc;
+}
+
+KilnResult KILN_CALL set_png(KilnHandle texture, const void* png, size_t size, uint32_t flags) {
+    if (!png) return KILN_ERR_INVALID_ARGUMENT;
+    // Decoded here, on the caller's thread (Kiln: decoding and the mipmaps happen there). Managed's IHDR check throws
+    // the friendly ArgumentException naming both sizes first; this is the native defence.
+    std::vector<uint8_t> rgba;
+    uint32_t w = 0, h = 0;
+    if (!kui::image_decode_png(png, size, &rgba, &w, &h)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_rt_mu);
+    refresh_overlay_locked();
+    if (const krtex::Texture* t = g_core.find(texture); t && t->live() && (w != t->width || h != t->height)) {
+        // a PNG of another size than the texture's: texture_info's detail names both (the ABI doc promises it)
+        char why[128];
+        std::snprintf(why, sizeof why, "the PNG is %ux%u, the texture is %ux%u", w, h, t->width, t->height);
+        g_core.detail(texture, why);
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    uint32_t over = 0;
+    const KilnResult rc = g_core.set_pixels(texture, rgba.data(), rgba.size(), flags, now_ms(), g_backend, &over);
+    if (over) {
+        if (const krtex::Texture* t = g_core.find(texture)) warn_budget_locked(t->owner, over);
+    }
+    sync_demand_locked();
+    return rc;
+}
+
+KilnResult KILN_CALL reads(KilnHandle texture, KilnRenderTextureReads* out) {
+    if (!out || out->size < sizeof(KilnRenderTextureReads)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_rt_mu);
+    const krtex::Texture* t = g_core.find(texture);
+    if (!t) return KILN_ERR_NOT_FOUND;
+    const uint32_t size = out->size;
+    std::memset(out, 0, sizeof *out);
+    out->size = size;
+    out->content = g_core.content_of(texture);
+    // 0 while it holds nothing, 1 without mipmaps (a capture's picture has none); the chain's count once pixels are in
+    out->mip_levels = t->live() && t->state == KILN_RENDER_TEXTURE_READY ? (t->has_pixels ? t->mip_levels : 1) : 0;
+    const auto* g = static_cast<const Gpu*>(t->gpu);
+    // what it holds on the GPU (image(s), staging, read-back buffer) and the CPU copy a set's read-back keeps
+    out->memory_bytes = (g ? g->bytes : 0) + (t->has_pixels && t->set_readback ? uint64_t{t->width} * t->height * 4 : 0);
+    return KILN_OK;
 }
 
 // ---- world captures: the scene tap ----
@@ -1125,6 +1517,9 @@ bool surface_source(KilnHandle texture, SurfaceSource* out) {
     if (g->world) {
         if (g->shown < 0) return false;
         ext = g->slots[g->shown].ext;
+    } else if (g->pixels) {
+        if (g->pix_shown < 0) return false;  // no upload published yet
+        ext = g->pix[g->pix_shown].ext;
     } else {
         if (g->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return false;
         ext = g->ext;
@@ -1136,6 +1531,7 @@ bool surface_source(KilnHandle texture, SurfaceSource* out) {
     out->colorspace = g->colorspace;
     out->width = g->width;
     out->height = g->height;
+    out->mip_levels = g->pixels ? g->mip_levels : 1;  // the surface's sampler reads the chain (1.0)
     return true;
 }
 

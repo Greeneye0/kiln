@@ -148,6 +148,7 @@ internal static unsafe class UiCaps
         ReportMeshSilhouettes();
         ReportCharacterPreview();
         ReportRenderTextures();
+        ReportTextureUploads();
         ReportWorldFaces();
     }
 
@@ -256,6 +257,26 @@ internal static unsafe class UiCaps
         if (ok && UiNative.T->Status != null && UiNative.DrawingOffReason is { } drawingOff)
             (ok, reason, why) = (false, CapabilityReason.Faulted, drawingOff);
         Capabilities.Report(Kiln.Render.WorldImageCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
+    }
+
+    // ui.render_texture_upload (1.0, kiln#440): kiln.render's pixel-upload tail with Kiln's overlay. kiln-ui reports
+    // the row natively too (pending until its overlay draws with Vulkan on the game's device; an upload never reads
+    // the game's picture, so the swapchain's state does not enter it); the worst report is shown. Here: the row
+    // without the tables, and service_older without the upload tail.
+    internal static (bool Ok, CapabilityReason Reason, string Why) RenderTextureUploadsState()
+    {
+        if (UiNative.T == null) return Off(ServiceCaps.MissingService(Service, "kiln.ui (Kiln's overlay) is not here"));
+        if (!RenderNative.Available) return Off(ServiceCaps.MissingService(Render, "kiln.render is not here"));
+        if (!RenderNative.HasTextureUpload)
+            return (false, CapabilityReason.ServiceOlder,
+                "kiln.render has no pixel upload (RenderTexture.SetPixels needs the 1.0 tail)");
+        return (true, CapabilityReason.None, "");
+    }
+
+    private static void ReportTextureUploads()
+    {
+        var (ok, reason, why) = RenderTextureUploadsState();
+        Capabilities.Report(Kiln.Render.TextureUploadCapability, ok ? CapabilityState.Available : CapabilityState.Unavailable, reason, why);
     }
 
     // ui.world_faces and ui.world_faces.depth (0.2.0-dev.32.16): kiln.render v7's tail with Kiln's overlay. kiln-ui reports
