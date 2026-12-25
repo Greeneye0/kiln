@@ -199,10 +199,62 @@ the 41 pairs are turned 180 degrees against each other's mirror image), and mirr
 On the player's skeleton (102 joints) the pairing finds 41 pairs and 17 centre joints and is not ambiguous; `j66`, `j67` and
 `j96` (children of `j44`, `j43` and `j70` with no joint at their mirror image) are unplaced and follow their parent.
 
-**Limits.** No retargeting of a `from` clip: the source must be a clip of the step's skeleton (a `with` of another skeleton is
-an error, by the clips' hierarchy hash). A mirror of a skeleton that is not symmetric about a plane through its origin finds few
+**Limits.** The source must be a clip of the step's skeleton, or of the one `fromSkeleton` names (a `with` of another skeleton
+is an error, by the clips' hierarchy hash). A mirror of a skeleton that is not symmetric about a plane through its origin finds few
 pairs: see the report. Scale tracks are swapped between a pair, not reflected. A reworked clip is sampled at 60 frames a second
 and encoded again, so it carries the encoder's error once more (below).
+
+#### A clip of another skeleton: `fromSkeleton` (since 1.0)
+
+`from` also takes a clip that was made for another skeleton, a game creature's walk for a creature that has none. Name that
+skeleton, and the cook moves the clip onto the step's skeleton as [retargeting](#retargeting) does with a glTF file.
+
+| Key | Meaning |
+|---|---|
+| `fromSkeleton` | the skeleton `from` was made for: `"@input"` (`keen::ModelHierarchyResource`) or an earlier skeleton step. The other operations run on it, then the clip moves over |
+| `retarget` | `true` or `{ "map", "byName", "translate", "scale" }`, as for a file. Without it, the defaults |
+
+Between two game skeletons the joints pair by the names the game stored for them, which no export shows (`j<index>` names
+say nothing across two skeletons); `map` entries come first, and `"byName": false` leaves only the `map`. Root motion is
+scaled with the rigs, events follow, and `offset` and `mirror` name joints of the source skeleton. The report's `retarget`
+section says how many joints paired and which of the target's kept their rest pose. Read the warnings and look at the
+result: two bodies of another shape share a walk only roughly.
+
+**Example: a walk for the Wyspwyvern.** The Wyspwyvern (`Enemy_Boss_GiantLizard`) and its skeleton twin
+(`Enemy_Boss_SkeletonGiantLizard`) have no walk: their graphs hold an idle, turns and attacks. The heavy drake
+(`Enemy_LizardpeopleDrak05_Heavy`) walks on two legs that the wyvern's skeleton knows. This recipe ships no game data:
+the player's machine makes the clips from its own game.
+
+```json
+{ "format": 1, "tool": "animcook",
+  "inputs": {
+    "wyvern":     { "type": "keen::ModelHierarchyResource", "guid": "5b1b513b-aa4f-4be7-ad3b-c7eb2a92edb0" },
+    "twin":       { "type": "keen::ModelHierarchyResource", "guid": "1308ebc6-a4d9-4115-b6b3-0f974bfc5306" },
+    "drake":      { "type": "keen::ModelHierarchyResource", "guid": "e1e7d316-e730-44e3-9ba0-7dc5fe3928f7" },
+    "drake_walk": { "type": "keen::JointAnimation", "guid": "3849adfb-470d-4362-a05c-b7465dbe037d" } },
+  "steps": [
+    { "op": "clips", "skeleton": "@wyvern", "clips": { "wyvern_walk": { "from": "@drake_walk", "fromSkeleton": "@drake", "loop": true } } },
+    { "op": "clips", "skeleton": "@twin",   "clips": { "twin_walk":   { "from": "@drake_walk", "fromSkeleton": "@drake", "loop": true } } } ] }
+```
+
+Cooked from server 27410843's data: 74 of the wyvern's 138 joints pair (the legs, the body and part of the upper body),
+the walk is 1.7 times the drake's and 1.67 s long, the body stays at its height, both legs stride about 4.4 m, and the
+drake's two foot plants come along. At their lowest the toes go up to 0.7 m into level ground (the wyvern is 11.5 m tall),
+and the other 64 joints keep their rest pose: the tail does not sway. Nobody has seen it in the game yet. The Young Dragon
+shares more joints with the wyvern, but its "walk" is a flight: its feet never touch the ground.
+
+The clip alone does not make the creature walk:
+
+- **Its graph needs a Walk state** (and a Run state, the same clip faster, if it should run), in each of the two graphs
+  (`db95b006-5da5-4b67-9828-c1780ff09a14`, `f7167426-cc59-4d55-adbc-2a8409249aad`). Adding states to a game graph is not
+  something a mod can do yet: neither graph has a layer an overlay could use either. A graph of the mod's own can stand in
+  if it declares every state of the game's under its number (`"id": "0x..."`, the ids are in the [catalog](catalogs.md)),
+  which is 25 states for the wyvern, and be given to the creature with a [resource patch](resource-patches.md) that sets
+  `AnimationGraphResourceComponent2.animationGraph` on its template (`68896cf6-c23c-4cf0-ba8f-886c60fbf9ae`, twin
+  `67a47b1c-d594-427d-80c7-7369d2dbbf3b`). Server and players need the same graph. Not tried.
+- **It must move.** Its template lacks the `Move` feature, so its AI never walks it: enable it
+  (`Creatures.Of(e).Features.Enable(EnemyFeatures.Move)`) or drive the body with
+  [`CreatureControl`](controlled-creatures.md). Without a walk state it slides in its idle pose.
 
 **Proven offline** (`tools/animcook/tests/test_clipops.py`, no game): on the sample golem and on an asymmetric rig of the test
 (right arm's rest frames turned 90 degrees about the bone, a finger only on the left, a prop only on the right), through the
@@ -212,7 +264,9 @@ length and match the source at 2t and t/2; trim keeps the span; a blend by mask 
 0, 0.25, 0.5 and 1 it is the source, a quarter, half and all the way to the other clip in model space; an offset turns its joint by
 the angle given and leaves every other joint's values alone; root motion and events through each operation as in the table; the
 refusals (unknown `from`, `from` with `animation`, a `with` of another skeleton, a trim outside the clip, speed 0, an unknown joint,
-an ambiguous mirror). Each test was checked to fail with its operation broken.
+an ambiguous mirror). Each test was checked to fail with its operation broken. `fromSkeleton` is checked on two skeletons
+that know the same joints by name hash in another order, one twice the size and with a joint more: every paired joint follows
+the source within 1 degree and 1 cm, the extra one rests, and root motion doubles.
 
 **Proven on the game's clips** (`tools/animcook/tests/game_clipops_check.py`, reads the installed game, writes only its report):
 41 of the 1,216 clips of the player's skeleton, among them the block idle `263941ec-3361-42b0-96e2-35a29f22224b`, 16 with root
