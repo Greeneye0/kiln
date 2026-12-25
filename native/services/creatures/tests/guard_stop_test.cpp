@@ -73,6 +73,8 @@ void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
 void hit_shapes_release_owner(KilnOwner) {}
 void circling_release_owner(KilnOwner) {}
+uint32_t circling_mask_own(KilnEntity, bool, uint32_t mask) { return mask; }
+uint32_t circling_mask_put(KilnEntity, bool, uint32_t mask) { return mask; }
 std::string component_qname(std::string_view c) { return std::string(c); }
 bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     if (qname != "keen::ecs::DynamicEnemy01BehaviorState") return false;

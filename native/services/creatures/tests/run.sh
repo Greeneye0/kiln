@@ -114,6 +114,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
     -o "$KILN_OUT/creatures-tests/guard-stop-test"
 "$KILN_OUT/creatures-tests/guard-stop-test"
 
+# The take-off of circle orders (since 0.2.0-dev.33.42): one StartFlyingEvent per creature, by the build's reflection
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/take_off_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/take-off-test"
+"$KILN_OUT/creatures-tests/take-off-test"
+
 # The commands' queues across server worlds (since 0.2.0-dev.33.24): a command queued as a world stops is not sent in the next.
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -fsanitize=address,undefined -fno-sanitize-recover=all -include cstdarg \

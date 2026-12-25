@@ -32,11 +32,12 @@ namespace {
 
 constexpr uint32_t kDynSize = 0x4e8, kActorSize = 0x10, kTplSize = 0x900;
 constexpr uint32_t kState = 0, kCombat = 0xc4, kCState = 0x1f0, kCenter = 0x1f8, kRadius = 0x210, kDirection = 0x214,
-                   kHeight = 0x220, kEnabled = 0x498, kFeatOn = 0x4bc, kFeatOff = 0x4c0, kOuter = 0x808;
+                   kHeight = 0x220, kEnabled = 0x498, kFeatOn = 0x4bc, kFeatOff = 0x4c0, kOuter = 0x808, kChanged = 8,
+                   kAttackIndex = 0x40, kReachable = 0x150, kTargetCounter = 0x2f8, kExecuted = 0x428;
 constexpr uint32_t kCombatBit = 1u << 12, kOtherBit = 1u << 23;
 
 struct Creature {
-    std::vector<uint8_t> dyn, actor, tpl;
+    std::vector<uint8_t> dyn, actor, tpl, flight = std::vector<uint8_t>(32, 0);
     int64_t pos[3] = {};
     uintptr_t record = 0x1000;
     bool ai = true, steering = true, flies = true;
@@ -51,8 +52,12 @@ std::map<std::string, int64_t> g_names = {
     {"FleeHome", 8},        {"WaitAtHome", 9},     {"ReactToNoise", 10},   {"Patrol", 11},
     {"TurnAfterPatrol", 12}, {"WaitAfterPatrol", 13}, {"Roaming", 15},     {"Flee", 16},
     {"WaitAfterFlee", 17},  {"Guard", 20},         {"Circling", 26},       {"Attack", 2},
-    {"AttackExecution", 3}, {"MoveContinuously", 2}};
+    {"AttackExecution", 3}, {"Block", 4},          {"None", 0},            {"MoveContinuously", 2}};
 int64_t g_combat_feature = 12;
+std::string g_missing;  // a field or enum name this build does not have
+bool g_take_off_on = true;
+std::vector<KilnEntity> g_take_offs;
+int64_t g_now = 5'000'000'000;
 
 int failures = 0, checks = 0;
 #define CHECK(c)                                                     \
@@ -144,6 +149,7 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     static uint8_t steering[4];
     if (hash == H::Dyn && c.ai) v = &c.dyn;
     else if (hash == H::Actor) v = &c.actor;
+    else if (hash == ecs_hash("DynamicFlying") && c.flies) v = &c.flight;
     else if (hash == ecs_hash("SteeringAgent") && c.steering) return steering;
     if (!v) return nullptr;
     if (size) *size = static_cast<uint32_t>(v->size());
@@ -170,16 +176,31 @@ bool seh_record_template(uintptr_t, uint32_t e, uintptr_t* out) {
     return true;
 }
 int64_t rules_ai_switch_offset() { return kEnabled; }
+int64_t world_now_ns() { return g_now; }
+bool program_take_off_active() { return g_take_off_on; }
+void program_take_off(KilnEntity e) { g_take_offs.push_back(e); }
 bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     out->qname = std::string(qname);
-    return true;
+    return qname != g_missing;
 }
-// enum_type 1: the states (and their nested ones), 2: the feature bits
+// enum_type 1: the states (and their nested ones), 2: the feature bits, 3: the flight's states, 4: the actor's flags
 bool resolve_path(const TypeInfo& t, std::string_view path, FieldRef* out, std::string*) {
-    out->enum_type = t.qname == "keen::ecs::EnemySettings" && path == "enabledFeatures" ? 2 : 1;
+    out->enum_type = t.qname == "keen::ecs::EnemySettings" && path == "enabledFeatures" ? 2
+                     : t.qname == "keen::ecs::DynamicFlying"                             ? 3
+                     : t.qname == "keen::ecs::Actor" && path == "currentState"           ? 4
+                                                                                         : 1;
     return true;
 }
 bool enum_value(uintptr_t enum_type, std::string_view name, int64_t* out) {
+    if (name == g_missing) return false;
+    if (enum_type == 3) {
+        *out = name == "NotFlying";
+        return name == "None" || name == "NotFlying";
+    }
+    if (enum_type == 4) {
+        *out = 39;
+        return name == "Flying";
+    }
     if (enum_type == 2) {
         *out = g_combat_feature;
         return name == "Combat" && g_combat_feature >= 0;
@@ -195,6 +216,11 @@ bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, ui
         uint32_t off, size;
     };
     static const Row dyn[] = {{"state", kState, 1},
+                              {"stateChangeTime", kChanged, 8},
+                              {"targetCounter", kTargetCounter, 2},
+                              {"executedStates", kExecuted, 4},
+                              {"combatData.selectedAttackIndex", kAttackIndex, 1},
+                              {"combatData.isTargetReachable", kReachable, 1},
                               {"combatData.state", kCombat, 1},
                               {"circlingData.state", kCState, 1},
                               {"circlingData.centerPosition", kCenter, 24},
@@ -206,6 +232,7 @@ bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, ui
         *size = 1;
         return name == "circlingSetup.useOuterCircleAsCombatPosition";
     }
+    if (name == g_missing) return false;
     for (const Row& r : dyn)
         if (name == r.name) {
             *offset = r.off;
@@ -252,6 +279,27 @@ int main() {
         g_names["Circling"] = circling;
         reset_world();
         g_tried = false;
+    }
+    // a build without any one of the names it needs: off in words, nothing written, no half
+    for (const char* name : {"stateChangeTime", "targetCounter", "executedStates", "combatData.selectedAttackIndex",
+                             "combatData.isTargetReachable", "Block", "None", "NotFlying", "Flying", "keen::ecs::EnemySettings",
+                             "keen::ecs::Actor", "keen::ecs::DynamicFlying", "switches"}) {
+        Creature& c = make(5);
+        const auto before = c.dyn;
+        const auto o = order(100, 0, 0, KILN_CIRCLE_HOLD_FIRE);
+        g_missing = name;
+        if (g_missing == "switches") L.dyn_disabled = -1;
+        g_tried = false;
+        g_f = Fields{};
+        g_logs.clear();
+        const bool off = circle_set_api(7, 5, &o, &why) == KILN_ERR_UNAVAILABLE && says(why, "cannot be read");
+        if (!off || c.dyn != before || g_logs.size() != 1) std::printf("without %s:\n", name);
+        CHECK(off && c.dyn == before && g_logs.size() == 1);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_ERR_UNAVAILABLE && g_logs.size() == 1);  // said once
+        L.dyn_disabled = kFeatOff;
+        g_missing.clear();
+        g_tried = false;
+        reset_world();
     }
     // why a creature cannot take an order
     {
@@ -355,14 +403,126 @@ int main() {
         CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
         CHECK(get<uint8_t>(c.dyn, kState) == 6 && read(5).phase == KILN_CIRCLE_PHASE_WAITING);
         CHECK(get<uint32_t>(c.dyn, kFeatOn) == kOtherBit && get<uint32_t>(c.dyn, kFeatOff) == (4 | kCombatBit));
+        put<uint8_t>(c.dyn, kCombat, 4);  // Block: leaving it stops its clip, which only the game does
+        circling_pre();
+        CHECK(get<uint8_t>(c.dyn, kState) == 6 && read(5).phase == KILN_CIRCLE_PHASE_WAITING);
         put<uint8_t>(c.dyn, kCombat, 1);  // Move
+        put<uint8_t>(c.dyn, kAttackIndex, 3);
         circling_pre();
         CHECK(get<uint8_t>(c.dyn, kState) == 26 && read(5).phase == KILN_CIRCLE_PHASE_CIRCLING);
+        // what the game's own way out of a fight leaves
+        CHECK(get<uint8_t>(c.dyn, kCombat) == 0 && get<uint8_t>(c.dyn, kAttackIndex) == 0xff && get<uint8_t>(c.dyn, kReachable) == 1);
         // the game's attack rules switch a feature of their own meanwhile
         put<uint32_t>(c.dyn, kFeatOff, get<uint32_t>(c.dyn, kFeatOff) | 32);
         circle_stop_api(7, 5);
         CHECK(get<uint32_t>(c.dyn, kFeatOn) == (kCombatBit | kOtherBit));
         CHECK(get<uint32_t>(c.dyn, kFeatOff) == (4 | 32));
+        reset_world();
+    }
+    // a state the order writes leaves what the game's own state change leaves: the time, the states it was in, and a target
+    // that counts as new
+    {
+        Creature& c = make(5);
+        put<uint16_t>(c.dyn, kTargetCounter, 9);
+        put<uint32_t>(c.dyn, kExecuted, 1u << 1);
+        const auto o = order(100, 0, 0);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        CHECK(get<uint16_t>(c.dyn, kTargetCounter) == 0 && get<int64_t>(c.dyn, kChanged) == g_now);
+        CHECK(get<uint32_t>(c.dyn, kExecuted) == (1u << 1 | 1u << 26));
+        put<uint16_t>(c.dyn, kTargetCounter, 9);  // the game told it of its target meanwhile
+        circle_stop_api(7, 5);
+        CHECK(get<uint8_t>(c.dyn, kState) == 2 && get<uint16_t>(c.dyn, kTargetCounter) == 0);
+        CHECK(get<uint32_t>(c.dyn, kExecuted) == (1u << 1 | 1u << 26 | 1u << 2));
+        reset_world();
+    }
+    // hold fire ends (by a new order, and by the end of the order): a creature that circles by itself fights the target it has
+    for (const bool stop : {false, true}) {
+        Creature& c = make(5);
+        put<uint8_t>(c.dyn, kState, 26);
+        const auto held = order(100, 0, 0, KILN_CIRCLE_HOLD_FIRE), open = order(100, 0, 0);
+        CHECK(circle_set_api(7, 5, &held, &why) == KILN_OK);
+        put<uint16_t>(c.dyn, kTargetCounter, 9);  // TargetSelected came, and was refused
+        circling_pre();
+        CHECK(get<uint16_t>(c.dyn, kTargetCounter) == 9);
+        if (stop) CHECK(circle_stop_api(7, 5) == KILN_OK);
+        else CHECK(circle_set_api(7, 5, &open, &why) == KILN_OK);
+        CHECK(get<uint32_t>(c.dyn, kFeatOff) == 0 && get<uint16_t>(c.dyn, kTargetCounter) == 0);
+        CHECK(get<uint8_t>(c.dyn, kState) == 26);
+        reset_world();
+    }
+    // the service's other writer of the switches, while an order holds fire: it reads the creature's own bit, and what it
+    // writes is what the creature has afterwards
+    {
+        Creature& c = make(5);
+        put<uint32_t>(c.dyn, kFeatOn, kCombatBit | kOtherBit);
+        const auto o = order(100, 0, 0, KILN_CIRCLE_HOLD_FIRE);
+        CHECK(circling_mask_own(5, true, kCombatBit) == kCombatBit && circling_mask_put(5, true, 0) == 0);  // no order
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        CHECK(circling_mask_own(5, true, get<uint32_t>(c.dyn, kFeatOn)) == (kCombatBit | kOtherBit));
+        CHECK(circling_mask_own(5, false, get<uint32_t>(c.dyn, kFeatOff)) == 0);
+        put<uint32_t>(c.dyn, kFeatOn, circling_mask_put(5, true, kOtherBit));     // Enable(Combat) is taken back
+        put<uint32_t>(c.dyn, kFeatOff, circling_mask_put(5, false, kCombatBit));  // Disable(Combat)
+        circling_pre();
+        CHECK(get<uint32_t>(c.dyn, kFeatOn) == kOtherBit && get<uint32_t>(c.dyn, kFeatOff) == kCombatBit);
+        circle_stop_api(7, 5);
+        CHECK(get<uint32_t>(c.dyn, kFeatOn) == kOtherBit && get<uint32_t>(c.dyn, kFeatOff) == kCombatBit);
+        CHECK(circling_mask_own(5, false, kCombatBit) == kCombatBit);
+        reset_world();
+    }
+    // the order ends with the creature's death: its values come back, its state is the game's
+    {
+        Creature& c = make(5);
+        const auto o = order(100, 0, 0, KILN_CIRCLE_HOLD_FIRE);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK && get<uint8_t>(c.dyn, kState) == 26);
+        put<uint64_t>(c.actor, 0, uint64_t{1} << 39 | uint64_t{1} << 7);
+        circling_pre();
+        CHECK(read(5).phase == KILN_CIRCLE_PHASE_NONE && centre_x(c) == 1 && get<uint32_t>(c.dyn, kFeatOff) == 0);
+        CHECK(get<uint8_t>(c.dyn, kState) == 26);
+        CHECK(circle_stop_api(7, 5) == KILN_ERR_NOT_FOUND);
+        reset_world();
+    }
+    // a creature that flees is left alone until it is done: Circling would let it flee again at once
+    {
+        Creature& c = make(5);
+        put<uint8_t>(c.dyn, kState, 16);
+        const auto o = order(100, 0, 0);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        CHECK(get<uint8_t>(c.dyn, kState) == 16 && read(5).phase == KILN_CIRCLE_PHASE_WAITING);
+        reset_world();
+    }
+    // a flyer on the ground takes off, as when the game itself lets it circle: asked once, and again if it stays there
+    {
+        Creature& c = make(5);
+        put<uint64_t>(c.actor, 0, 1);
+        put<uint8_t>(c.flight, 0, 1);  // NotFlying
+        g_take_offs.clear();
+        g_step = 100;
+        const auto o = order(100, 0, 0);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK && get<uint8_t>(c.dyn, kState) == 26);
+        CHECK(g_take_offs == std::vector<KilnEntity>{5});
+        CHECK(std::string(read(5).detail).find("takes off") != std::string::npos);
+        for (g_step = 101; g_step < 150; ++g_step) circling_pre();
+        CHECK(g_take_offs.size() == 1);
+        circling_pre();
+        CHECK(g_take_offs.size() == 2);
+        put<uint8_t>(c.flight, 0, 7);  // it falls: the game's to finish
+        g_step = 300;
+        circling_pre();
+        CHECK(g_take_offs.size() == 2 && read(5).phase == KILN_CIRCLE_PHASE_WAITING);
+        put<uint64_t>(c.actor, 0, uint64_t{1} << 39);
+        circling_pre();
+        CHECK(g_take_offs.size() == 2 && read(5).phase == KILN_CIRCLE_PHASE_CIRCLING);
+        reset_world();
+        // a build where Kiln cannot ask for it: its AI keeps its state, else it would sit in Circling on the ground for good
+        Creature& b = make(5);
+        put<uint64_t>(b.actor, 0, 1);
+        g_take_off_on = false;
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK && get<uint8_t>(b.dyn, kState) == 2 && g_take_offs.size() == 2);
+        CHECK(std::string(read(5).detail).find("ground") != std::string::npos);
+        put<uint64_t>(b.actor, 0, uint64_t{1} << 39);
+        circling_pre();
+        CHECK(get<uint8_t>(b.dyn, kState) == 26 && read(5).phase == KILN_CIRCLE_PHASE_CIRCLING);
+        g_take_off_on = true;
         reset_world();
     }
     // busy, appearing and grounded creatures wait, with the reason
@@ -401,6 +561,16 @@ int main() {
         circling_pre();
         const auto s = read(5);
         CHECK(centre_x(g_world_entities[5]) == 20 && (s.flags & KILN_CIRCLE_I_TARGET_LOST) && s.phase == KILN_CIRCLE_PHASE_CIRCLING);
+        make(6).pos[0] = m_to_fixed(500);  // somebody else has the id now
+        circling_pre();
+        CHECK(centre_x(g_world_entities[5]) == 20 && (read(5).flags & KILN_CIRCLE_I_TARGET_LOST));
+        // the same within one step: another creature has the id before the order looked
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK && centre_x(g_world_entities[5]) == 500);
+        CHECK(!(read(5).flags & KILN_CIRCLE_I_TARGET_LOST));
+        g_world_entities[6].record = 0x2000;
+        g_world_entities[6].pos[0] = m_to_fixed(900);
+        circling_pre();
+        CHECK(centre_x(g_world_entities[5]) == 500 && (read(5).flags & KILN_CIRCLE_I_TARGET_LOST));
         reset_world();
     }
     // the newest order wins, and gives back the game's values, not the older order's
@@ -418,10 +588,11 @@ int main() {
     {
         Creature& c = make(5);
         put<uint8_t>(c.dyn, kState, 26);
+        put<uint8_t>(c.dyn, kCState, 1);  // on the way to its place on the circle
         const auto o = order(100, 0, 0);
-        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK && get<uint8_t>(c.dyn, kCState) == 2);
         circle_stop_api(7, 5);
-        CHECK(get<uint8_t>(c.dyn, kState) == 26 && centre_x(c) == 1);
+        CHECK(get<uint8_t>(c.dyn, kState) == 26 && centre_x(c) == 1 && get<uint8_t>(c.dyn, kCState) == 1);
         reset_world();
     }
     // a reused entity id and a stopped world: nothing is written to what is there now

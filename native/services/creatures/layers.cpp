@@ -453,9 +453,10 @@ bool write_field(KilnEntity e, uint32_t field, uint32_t index, const KilnCreatur
             if (off < 0 || !rdc(c, n, static_cast<uint32_t>(off), &cur)) return false;
             const uint32_t want = static_cast<uint32_t>(static_cast<int64_t>(v.number));
             // keep what the game set since, minus the bits only Kiln had added, plus the wanted union
-            const uint32_t base = cur & ~(fs ? fs->mask_added : 0);
+            const bool on = field == KILN_CF_FEATURES_ON;
+            const uint32_t base = circling_mask_own(e, on, cur) & ~(fs ? fs->mask_added : 0);
             const uint32_t added = want & ~base;
-            if (!wrc(c, n, static_cast<uint32_t>(off), base | want)) return false;
+            if (!wrc(c, n, static_cast<uint32_t>(off), circling_mask_put(e, on, base | want))) return false;
             if (fs) fs->mask_added = added;
             mark_request(e, MK_AI);
             return true;

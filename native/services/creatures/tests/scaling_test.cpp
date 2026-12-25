@@ -62,6 +62,17 @@ void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
 void hit_shapes_release_owner(KilnOwner) {}
 void circling_release_owner(KilnOwner) {}
+// an order that holds fire has the Combat bit of one creature: what layers.cpp writes is kept for the order's end
+KilnEntity g_held_entity = 0;
+uint32_t g_held_bit = 0, g_held_on = 0, g_held_off = 0;  // the bits the creature has without the order
+uint32_t circling_mask_own(KilnEntity e, bool enabled, uint32_t mask) {
+    return e != g_held_entity ? mask : (mask & ~g_held_bit) | (enabled ? g_held_on : g_held_off);
+}
+uint32_t circling_mask_put(KilnEntity e, bool enabled, uint32_t mask) {
+    if (e != g_held_entity) return mask;
+    (enabled ? g_held_on : g_held_off) = mask & g_held_bit;
+    return (mask & ~g_held_bit) | (enabled ? 0 : g_held_bit);
+}
 int64_t rules_ai_switch_offset() { return -1; }
 
 namespace test {
@@ -127,6 +138,8 @@ struct Entity {
     // Per-entity template slots
     void* scaling_slot = nullptr;
     void* behavior_slot = nullptr;
+    // enemy01's own state: empty = absent
+    std::vector<uint8_t> dyn_comp;
 
     uint32_t level() const {
         uint32_t v = 0;
@@ -151,8 +164,15 @@ struct Entity {
     }
 };
 
+// keen::ecs::DynamicEnemy01BehaviorState as the tests lay it out (not the game's offsets: layers.cpp reads them from the
+// reflection)
+struct BrainOffsets {
+    uint32_t state = 4, enabled = 32, disabled = 36, dyn_size = 48;
+};
+
 struct World {
     std::map<KilnEntity, Entity> ents;
+    BrainOffsets brain;
     std::unordered_map<uint32_t, uintptr_t> types;
     std::deque<std::string> names;
     std::deque<std::vector<uint8_t>> records;
@@ -250,6 +270,27 @@ struct World {
         e.scaling_comp.assign(offsets.total_size, 0);
         e.scaling_slot = &shared_scaling;
         e.behavior_slot = &shared_behavior;
+        return e;
+    }
+
+    template <class T>
+    static T rd(const std::vector<uint8_t>& c, uint32_t off) {
+        T v{};
+        std::memcpy(&v, c.data() + off, sizeof v);
+        return v;
+    }
+    template <class T>
+    static void wr(std::vector<uint8_t>& c, uint32_t off, T v) {
+        std::memcpy(c.data() + off, &v, sizeof v);
+    }
+
+    // A creature with enemy01, its brain in `state`
+    Entity& add_brain(KilnEntity id, uint8_t state) {
+        Entity& e = add_entity(id);
+        L.dyn_enabled = brain.enabled;
+        L.dyn_disabled = brain.disabled;
+        e.dyn_comp.assign(brain.dyn_size, 0);
+        wr<uint8_t>(e.dyn_comp, brain.state, state);
         return e;
     }
 
@@ -391,6 +432,10 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (hash == H::Scaling) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
         return it->second.scaling_comp.data();
+    }
+    if (hash == H::Dyn && !it->second.dyn_comp.empty()) {
+        if (size) *size = static_cast<uint32_t>(it->second.dyn_comp.size());
+        return it->second.dyn_comp.data();
     }
     if (hash == H::Actor) {
         if (size) *size = sizeof it->second.actor_comp;
@@ -1078,6 +1123,39 @@ void test_a_top_speed_ends_with_the_creature() {
     kcr::L.actor_state = -1;
 }
 
+// ---- a circle order beside the feature layers
+
+constexpr uint32_t kCombat = 1u << 12, kPatrol = 1u << 7, kRun = 1u << 16;  // keen::ecs::EnemyFeature bits
+uint32_t mask_of(const kcr::test::Entity& e) { return kcr::test::World::rd<uint32_t>(e.dyn_comp, kcr::test::g_w.brain.enabled); }
+
+// A circle order holds fire (circling.cpp has the creature's Combat bit off): Features.Disable(Combat) set meanwhile is
+// there when the order ends, and an Enable(Combat) taken back meanwhile is not.
+void test_feature_layers_under_hold_fire() {
+    kcr::test::reset_state();
+    auto& ent = kcr::test::g_w.add_brain(66, 2);
+    const auto& b = kcr::test::g_w.brain;
+    auto disabled_of = [&] { return kcr::test::World::rd<uint32_t>(ent.dyn_comp, b.disabled); };
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_ON, kCombat) == KILN_OK && mask_of(ent) == (kPatrol | kCombat));
+    // the order comes: the bit is held off in both masks
+    kcr::g_held_entity = 66;
+    kcr::g_held_bit = kCombat;
+    kcr::g_held_on = kCombat;
+    kcr::g_held_off = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kCombat);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_ON, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && kcr::g_held_on == 0);
+    CHECK(set_number(kModOwner, 66, KILN_CF_FEATURES_OFF, kCombat | kRun) == KILN_OK);
+    CHECK(disabled_of() == (kCombat | kRun) && kcr::g_held_off == kCombat);
+    // the order ends: its bits come back
+    kcr::g_held_entity = 0;
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.enabled, kPatrol | kcr::g_held_on);
+    kcr::test::World::wr<uint32_t>(ent.dyn_comp, b.disabled, kRun | kcr::g_held_off);
+    CHECK(kcr::layer_reset(kModOwner, 66, KILN_CF_FEATURES_OFF, 0, nullptr) == KILN_OK);
+    CHECK(mask_of(ent) == kPatrol && disabled_of() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -1096,6 +1174,7 @@ int main() {
     test_the_field_before_the_top_speed_is_not_there();
     test_the_run_speed_from_before_a_top_speed();
     test_a_top_speed_ends_with_the_creature();
+    test_feature_layers_under_hold_fire();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
