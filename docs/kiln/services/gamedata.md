@@ -543,7 +543,7 @@ Content.OnReady(_ =>
 - **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
   data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
   collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
-  sub-sequence already has gets a new one, and so does everything copied from the same sequence that carries the old one.
+  sub-sequence already has gets one of its own, so the same event can be copied as often as you like.
 - **Counting events.** The clone's own `fields` (`events[SpawnImpact#1]…`) count the base's events, as if nothing had been
   added; an added event takes its values from its own `fields`. Everything else (rules, reads, a clone of this clone)
   counts all events in time order.

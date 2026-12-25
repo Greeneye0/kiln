@@ -1261,9 +1261,8 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
     std::map<GuidKey, std::vector<uint8_t>> sources;
     struct List { std::vector<EventAt> events; size_t sub_at = 0; bool read = false; };
     std::map<uint32_t, List> lists;  // the clone's sub-sequences that get events
-    struct Added { uint32_t spec, into, type; size_t at; uint32_t size; GuidKey src; uint32_t src_sub; };
+    struct Added { uint32_t spec, into, type; size_t at; };
     std::vector<Added> added;
-    std::map<std::pair<GuidKey, GuidKey>, GuidKey> renamed;  // {source sequence, eventGuid} -> the copy's new one
     std::vector<std::string> notes;
 
     for (uint32_t i = 0; i < specs.size(); ++i) {
@@ -1358,22 +1357,17 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
         if (!cp.place(pick->payload, pick->size, &at, vr->brief) || !cp.fix(vr, pick->payload, at, at + pick->size, 0)) return fail(why);
         std::memcpy(bytes->data() + at + time_at, &time, 8);
 
-        // An event's own GUID ("eventGuid") is how a follow-up and a collider name it: a second one of the same identity in
-        // the sub-sequence gets a new GUID, and so do the copies from the same sequence that name it.
+        // An event's own GUID ("eventGuid") is how the game finds it again from what it started: a hit's collider, the values
+        // of its impact, an open follow-up. No event names another one by it. When an event of its type here has the copy's
+        // GUID already, the copy gets one of its own, the same on every machine; a second copy of one event another one again.
         uint32_t guid_at = 0;
-        const GuidKey src_key = guid_key(src->guid);
         if (event_member(pick->type, "eventGuid", pick->size, 16, &guid_at)) {
-            GuidKey mine;
-            std::memcpy(mine.data(), bytes->data() + at + guid_at, 16);
-            const bool zero = std::all_of(mine.begin(), mine.end(), [](uint8_t c) { return c == 0; });
-            bool twice = false;
-            for (const EventAt& e : to.events)
-                if (e.type == pick->type && !zero && std::memcmp(bytes->data() + e.payload + guid_at, mine.data(), 16) == 0) twice = true;
-            if (twice && !renamed.count({src_key, mine})) {
-                GuidKey fresh;
-                derive_guid(d.guid, ("event:" + std::to_string(i)).c_str(), fresh.data());
-                renamed[{src_key, mine}] = fresh;
-            }
+            uint8_t* const mine = bytes->data() + at + guid_at;
+            const bool zero = std::all_of(mine, mine + 16, [](uint8_t c) { return c == 0; });
+            const bool taken = !zero && std::any_of(to.events.begin(), to.events.end(), [&](const EventAt& e) {
+                return e.type == pick->type && e.size >= guid_at + 16 && std::memcmp(bytes->data() + e.payload + guid_at, mine, 16) == 0;
+            });
+            if (taken) derive_guid(d.guid, ("event:" + std::to_string(i)).c_str(), mine);
         }
 
         // into the list at its time: behind the events of the same time, before the first later one
@@ -1381,15 +1375,7 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
         auto where = to.events.begin();
         while (where != to.events.end() && event_time(bytes->data(), *where) <= time) ++where;
         to.events.insert(where, placed);
-        added.push_back({i, spec.into, pick->type, at, pick->size, src_key, src_sub});
-    }
-
-    for (const Added& a : added) {
-        uint32_t guid_at = 0;
-        if (!event_member(a.type, "eventGuid", a.size, 16, &guid_at)) continue;
-        GuidKey mine;
-        std::memcpy(mine.data(), bytes->data() + a.at + guid_at, 16);
-        if (const auto r = renamed.find({a.src, mine}); r != renamed.end()) std::memcpy(bytes->data() + a.at + guid_at, r->second.data(), 16);
+        added.push_back({i, spec.into, pick->type, at});
     }
 
     // each changed list behind everything else, and its header pointed at it

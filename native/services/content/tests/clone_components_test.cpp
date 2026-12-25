@@ -13,7 +13,7 @@
 //     unrelated type, unknown type, type on non-variant list, non-zero-init-safe struct, bad counts/keys).
 //  4. A placeholder perk taken over by its mod: written again in place, its spare room left alone.
 //  5. "addEvents" on a sequence clone: events copied whole (strings too) from the base and from another sequence, in time order, with
-//     their own "fields"; the clone's "fields" paths still count the base's events; a second event of one "eventGuid" gets a new one;
+//     their own "fields"; the clone's "fields" paths still count the base's events; every copy of an event with an "eventGuid" has its own;
 //     "extend" grows the length; what is refused and what each refusal says.
 #include <windows.h>
 
@@ -2365,6 +2365,23 @@ void test_added_events() {
     const GEntry* longer = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
     check(longer && length_of(longer->addr) == 2'100'000'000 && events_of(longer->addr).size() == 3 && events_of(longer->addr)[2].time == 2'000'000'000,
           "the sub-sequence grew past the added event's start, so the game gets to it");
+
+    // the same event twice from the base and twice from another sequence, all with one eventGuid: the game finds a hit's values by it, so
+    // each copy has its own, and the base's hit keeps the game's
+    check(one(R"([{"event": "SpawnImpact", "time": 0.6}, {"event": "SpawnImpact", "time": 0.7}, {"from": "Donor_Burst", "event": "SpawnImpact"},
+                  {"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.3}])", &error) == KILN_OK, "one event copied more than once: " + error);
+    const GEntry* many = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    std::set<std::array<uint8_t, 16>> own;
+    bool kept = false;
+    size_t hits = 0;
+    for (const SeenEvent& s : many ? events_of(many->addr) : std::vector<SeenEvent>{}) {
+        if (s.type != fake::t_hit_event.hash) continue;
+        ++hits;
+        own.insert(s.guid);
+        if (s.time == 500'000'000) kept = std::memcmp(s.guid.data(), g, 16) == 0;
+    }
+    check(hits == 5 && own.size() == 5, "five hits, five eventGuids: " + std::to_string(own.size()));
+    check(kept, "the base's hit has the game's eventGuid");
 
     // a clone of the clone has its events, their values, and one more. Its own "SpawnImpact#0" counts the events its base
     // (the first clone) has: that clone's added hit. The first clone's "SpawnImpact#0" still reaches the game's own hit.
