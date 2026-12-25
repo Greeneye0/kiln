@@ -544,9 +544,9 @@ Content.OnReady(_ =>
   data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
   collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
   sub-sequence already has gets one of its own, so the same event can be copied as often as you like.
-- **Counting events.** The clone's own `fields` (`events[SpawnImpact#1]…`) count the base's events, as if nothing had been
-  added; an added event takes its values from its own `fields`. Everything else (rules, reads, a clone of this clone)
-  counts all events in time order.
+- **Counting events.** The clone's own `fields` (`events[SpawnImpact#1]…`, `events[*]…`) count and reach the base's
+  events, as if nothing had been added; an added event takes its values from its own `fields`. Everything else (rules,
+  reads, a clone of this clone) counts all events in time order.
 - **Length.** The sub-sequence's `length` stays unless you ask: `extend`, or `"length"` in `fields`. An event past the
   end is refused. One exactly at the end is taken with a warning: the game stops at the end and may never run it.
 - **How many.** As many as you like, in one clone. The list holds what the format holds; Kiln reads a sequence of up to

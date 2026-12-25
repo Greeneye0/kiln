@@ -512,7 +512,7 @@ bool parse_add_events(const gjson& list, std::vector<EventSpec>* out, std::strin
                 if (!v.is_object()) return fail(i, "\"fields\": an object of paths inside the event");
                 for (auto& [path, value] : v.items()) {
                     if (path.empty() || path[0] == '@') return fail(i, "\"fields\": an object of paths inside the event");
-                    if (path == "time") return fail(i, "give the time as the entry's own \"time\", not in \"fields\"");
+                    if (lower(path.substr(0, path.find('.'))) == "time") return fail(i, "give the time as the entry's own \"time\", not in \"fields\"");
                 }
                 e.fields = v;
             } else {
@@ -544,18 +544,23 @@ std::string kind_brief(uint32_t type) {
 }
 bool is_kind(uint32_t type, const std::string& kind) {
     const TType* t = type_hash(type);
-    return t && (lower(t->brief) == lower(kind) || lower(t->name) == lower(kind));
+    return t && lower(kind.find("::") != std::string::npos ? t->name : t->brief) == lower(kind);  // as a path's [Type#k]
 }
 // ---- the added events in a world: their fields, and the clone's own paths ----------------------------------------
-// The events of a sub-sequence as they are in the running game: {type, where the data is}.
-std::vector<std::pair<uint32_t, uintptr_t>> live_events(const TType* sub, uintptr_t at) {
+// The events of a sub-sequence: {type, where the data is}. In the order the game has them now or, `built`, in the one its bytes were
+// made with, before a rule moved any in time.
+std::vector<std::pair<uint32_t, uintptr_t>> live_events(const TType* sub, uintptr_t at, bool built = false) {
     std::vector<std::pair<uint32_t, uintptr_t>> out;
     const TField* ev = sub ? sub->field("events") : nullptr;
-    uintptr_t data = 0;
+    uint8_t h[8] = {};
+    if (!ev || !rd(at + ev->offset, h, 8)) return out;
+    if (built) store_originals(at + ev->offset, 8, h);
+    int32_t list = 0;
     uint32_t n = 0;
-    if (!ev || !blob_array(at + ev->offset, &data, &n) || n > 100000) return out;
+    std::memcpy(&list, h, 4), std::memcpy(&n, h + 4, 4);
+    if (!list || n > 100000) return out;
     for (uint32_t i = 0; i < n; ++i) {
-        const uintptr_t el = data + uintptr_t{i} * 12;
+        const uintptr_t el = at + ev->offset + static_cast<intptr_t>(list) + uintptr_t{i} * 12;
         uint32_t type = 0;
         int32_t rel = 0;
         if (!rd(el, &type, 4) || !rd(el + 4, &rel, 4)) return {};
@@ -563,45 +568,78 @@ std::vector<std::pair<uint32_t, uintptr_t>> live_events(const TType* sub, uintpt
     }
     return out;
 }
+// Whether rules moved events of the sub-sequence at `at`: its list is a sorted copy then.
+bool events_moved(const TType* sub, uintptr_t at) {
+    const TField* ev = sub ? sub->field("events") : nullptr;
+    uint8_t now[8] = {}, built[8] = {};
+    if (!ev || !rd(at + ev->offset, now, 8)) return false;
+    std::memcpy(built, now, 8);
+    store_originals(at + ev->offset, 8, built);
+    return std::memcmp(now, built, 8) != 0;
+}
 
-// A path of `part`'s own "fields" ("events[SpawnImpact#1].x", "events[3].x") counts the events its base has: the ones the
-// clone and the clones it is made from added are reached through their entries' "fields". `d` is the clone the path is applied
-// to (part itself, or a clone of it). The path as it names that same event in d.
-std::string own_event_path(const Def& d, const Def& part, const std::string& path) {
-    if (path.rfind("events[", 0) != 0) return path;
-    bool any = false;
-    const Def* x = &d;
-    for (int i = 0; x && i < 16; ++i, x = clone_base(*x)) any = any || !x->added.empty();
-    if (!any) return path;
+// A "fields" path into the events list: "events[<which>]<rest>", <which> one of "<n>", "<Type>", "<Type>#<n>", "*", "<Type>#*".
+struct EventPath {
+    std::string kind;  // empty: of any type
+    bool all = false;
+    uint32_t nth = 0;
+    std::string rest;  // ".scale.x"
+};
+bool parse_event_path(const std::string& path, EventPath* out) {
     const size_t close = path.find(']');
-    if (close == std::string::npos) return path;
-    const std::string sel = path.substr(7, close - 7);
-    const size_t hash = sel.rfind('#');
-    const std::string kind = hash == std::string::npos ? std::string() : sel.substr(0, hash);
-    const std::string num = hash == std::string::npos ? sel : sel.substr(hash + 1);
-    if (num.empty() || num.size() > 6 || !std::all_of(num.begin(), num.end(), [](char c) { return c >= '0' && c <= '9'; })) return path;
-    const size_t want = std::stoul(num);
+    if (close == std::string::npos || lower(path.substr(0, 7)) != "events[") return false;
+    const auto digits = [](const std::string& s) {
+        return !s.empty() && s.size() <= 6 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+    };
+    const std::string which = path.substr(7, close - 7);
+    const size_t hash = which.rfind('#');
+    std::string nth;
+    if (hash != std::string::npos) out->kind = which.substr(0, hash), nth = which.substr(hash + 1);
+    else if (which == "*" || digits(which)) nth = which;
+    else if (std::isalpha(static_cast<unsigned char>(which.c_str()[0])) && which.find('-') == std::string::npos) out->kind = which, nth = "0";
+    if ((hash != std::string::npos && out->kind.empty()) || (nth != "*" && !digits(nth))) return false;  // the resolver says what is wrong
+    out->all = nth == "*";
+    if (!out->all) out->nth = static_cast<uint32_t>(std::stoul(nth));
+    out->rest = path.substr(close + 1);
+    return true;
+}
+
+// A path of `part`'s own "fields" into the events counts the ones part's base has, in the order they were built: an event part adds
+// takes its values from its entry's "fields", and one a rule moved in time keeps its number. The paths that name the same events in
+// `d`, the clone they are applied to (part itself, or a clone of it): one, or as many as "*" stands for.
+std::vector<std::string> own_event_paths(const Def& d, const Def& part, const std::string& path, std::vector<std::string>* errs) {
+    EventPath p;
+    if (!parse_event_path(path, &p)) return {path};
     const GRegistry& S = greg(KILN_GD_SEQUENCES);
     const GEntry* theirs = S.get(sub_id_of(part.guid, 0));
     const GEntry* mine = S.get(sub_id_of(d.guid, 0));
-    if (!theirs || !mine || !part.data || !d.data) return path;
-    std::set<size_t> skip;
-    for (const AddedEvent& a : part.added)
-        if (a.into == 0) skip.insert(a.payload);
-    size_t n = 0;
-    for (const auto& [type, at] : live_events(S.type, theirs->addr)) {
+    if (!theirs || !mine || !part.data || !d.data) return {path};
+    std::set<size_t> added, named;  // by where the data is in the bytes: a clone of part has it at the same place
+    if (part.own == part.data)
+        for (const AddedEvent& a : part.added)
+            if (a.into == 0) added.insert(a.payload);
+    uint32_t n = 0;
+    for (const auto& [type, at] : live_events(S.type, theirs->addr, true)) {
         const size_t off = static_cast<size_t>(at - part.data);
-        if (skip.count(off) || (!kind.empty() && !is_kind(type, kind))) continue;
-        if (n++ != want) continue;
-        size_t k = 0;
-        for (const auto& [t2, at2] : live_events(S.type, mine->addr)) {
-            if (static_cast<size_t>(at2 - d.data) == off) return "events[" + (kind.empty() ? "" : kind + "#") + std::to_string(k) + path.substr(close);
-            if (kind.empty() || is_kind(t2, kind)) ++k;
-        }
-        return path;
+        if (added.count(off) || (!p.kind.empty() && !is_kind(type, p.kind))) continue;
+        if (p.all || n == p.nth) named.insert(off);
+        ++n;
     }
-    // past the base's own: it stays past the end, not on an added one
-    return "events[" + (kind.empty() ? "" : kind + "#") + "999999" + path.substr(close);
+    if (named.empty()) {
+        if (!p.all)
+            errs->push_back("sequences " + part.name + "." + path + ": its base has " + std::to_string(n) + " " + (p.kind.empty() ? "event" : p.kind) +
+                            (n == 1 ? "" : "s") + ", counted from 0 (an added event takes its values from its own \"fields\")");
+        return {};
+    }
+    std::vector<std::string> out;
+    uint32_t i = 0;
+    for (const auto& [type, at] : live_events(S.type, mine->addr)) {
+        if (!p.kind.empty() && !is_kind(type, p.kind)) continue;
+        if (named.count(static_cast<size_t>(at - d.data)))
+            out.push_back("events[" + (p.kind.empty() ? "" : p.kind + "#") + std::to_string(i) + "]" + p.rest);
+        ++i;
+    }
+    return out.empty() ? std::vector<std::string>{path} : out;  // empty: another mod's bytes are served for d
 }
 
 // The "fields" of the events `part` added, on those events where they are in the clone `d` now. A redefinition's fields
@@ -638,9 +676,11 @@ void apply_added_fields(Def& d, const Def& part, std::vector<std::string>* errs)
             continue;
         }
         const std::string at = "events[" + vt->brief + "#" + std::to_string(k) + "].";
+        const size_t said = errs->size();
         for (auto& [path, v] : fields.items())
             if (apply_value(g_defs_owner, 1, d.section, *sub, at + path, v, "definition " + d.name, errs))
                 g_defs_layered.insert((uint64_t(d.section) << 32) | id), d.layered_subs.insert(a.into);
+        for (size_t i = said; i < errs->size(); ++i) (*errs)[i] += " (\"addEvents\"[" + std::to_string(a.spec) + "])";
     }
 }
 
@@ -699,12 +739,34 @@ void apply_fields(Def& d, const GEntry& e) {
     std::vector<std::string> errs;
     const LayerModScope as_mod(d.mod);  // the definitions' owner is shared: these layers are d's mod's
     const DefiningMod defining(d.mod);
+    // a sequence whose list is not the one its base had: its "fields" count the base's events (own_event_paths)
+    bool recount = false;
+    if (d.section == KILN_GD_SEQUENCES) {
+        recount = events_moved(greg(d.section).type, e.addr);
+        for (const Def* part : chain) recount = recount || !part->added.empty();
+    }
+    const auto put_field = [&](const Def& part, const std::string& path, const gjson& v) {
+        const auto one = [&](const std::string& at) {
+            if (apply_value(g_defs_owner, 1, d.section, e, at, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
+        };
+        if (!recount) return one(path);
+        for (const std::string& at : own_event_paths(d, part, path, &errs)) {
+            const size_t said = errs.size();
+            one(at);
+            if (at != path)
+                for (size_t i = said; i < errs.size(); ++i) errs[i] += " (\"" + path + "\" in the definition)";
+        }
+    };
     for (auto c = chain.rbegin(); c != chain.rend(); ++c) {
         forget_named_ids(g_defs_owner);  // an id a definition before this one names gives way to this one's reference
         for (auto& [path, v] : (*c)->fields.items()) {
             if (path.empty() || path[0] == '@') continue;
-            const std::string at = d.section == KILN_GD_SEQUENCES ? own_event_path(d, **c, path) : path;
-            if (apply_value(g_defs_owner, 1, d.section, e, at, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
+            if (recount && lower(path) == "events" && v.is_object() && !v.contains("mul") && !v.contains("set") && !v.contains("reset")) {
+                for (auto& [k, x] : v.items())  // {"events": {"[SpawnImpact#1]": {...}}}, as apply_value takes it
+                    if (!k.empty() && k[0] != '@') put_field(**c, path + (k[0] == '[' ? "" : ".") + k, x);
+                continue;
+            }
+            put_field(**c, path, v);
         }
         if (d.section == KILN_GD_SEQUENCES) apply_added_fields(d, **c, &errs);
     }

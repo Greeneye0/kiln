@@ -2383,6 +2383,34 @@ void test_added_events() {
     check(hits == 5 && own.size() == 5, "five hits, five eventGuids: " + std::to_string(own.size()));
     check(kept, "the base's hit has the game's eventGuid");
 
+    // however a path of the clone's own "fields" names an event, it is one the base has; the added hit (99) keeps its value
+    const auto counted = [&](const char* fields, float base_hit, const std::string& says) {
+        char guid[40];
+        std::snprintf(guid, sizeof guid, "60000000-0000-4000-8000-0000000000%02x", next);
+        const std::string name = "Hits_" + std::to_string(next++);
+        const kc::gjson j = {{"guid", guid}, {"name", name}, {"base", "Base_Hits"}, {"fields", kc::gjson::parse(fields)},
+                             {"addEvents", kc::gjson::parse(R"([{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.25}])")}};
+        std::string err;
+        check(define_any(KILN_GD_SEQUENCES, j, &err) == KILN_OK, std::string(fields) + ": " + err);
+        const GEntry* c = greg(KILN_GD_SEQUENCES).lookup(name);
+        const auto seen = c ? events_of(c->addr) : std::vector<SeenEvent>{};
+        check(seen.size() == 3 && seen[1].power == 99.f && seen[2].power == base_hit,
+              std::string(fields) + ": the added hit " + (seen.size() == 3 ? std::to_string(seen[1].power) + ", the base's " + std::to_string(seen[2].power) : "?"));
+        const auto def_at = find_def(res_key(guid, fake::t_sequence).first.data());
+        std::string told;
+        for (const std::string& w : def_at != g_defs.end() ? def_at->warnings : std::vector<std::string>{}) told += w + "\n";
+        check(says.empty() ? told.empty() : told.find(says) != std::string::npos, std::string(fields) + " says \"" + says + "\": " + told);
+    };
+    counted(R"({"events[SpawnImpact].power": 21})", 21.f, "");
+    counted(R"({"events[keen::actor::SpawnImpact#0].power": 22})", 22.f, "");
+    counted(R"({"events[1].power": 23})", 23.f, "");
+    counted(R"({"events[SpawnImpact#*].power": 24})", 24.f, "");
+    counted(R"({"events": {"[SpawnImpact#0]": {"power": 25}}})", 25.f, "");
+    counted(R"({"events[SpawnImpact#1].power": 26})", 10.f, "its base has 1 SpawnImpact, counted from 0");
+    counted(R"({"events[1].nothing": 27})", 10.f, "(\"events[1].nothing\" in the definition)");
+    refused(R"([{"event": "SpawnImpact", "fields": {"Time": 0.2}}])", "give the time as the entry's own");
+    refused(R"([{"event": "SpawnImpact", "fields": {"time.value": 0.2}}])", "give the time as the entry's own");
+
     // a clone of the clone has its events, their values, and one more. Its own "SpawnImpact#0" counts the events its base
     // (the first clone) has: that clone's added hit. The first clone's "SpawnImpact#0" still reaches the game's own hit.
     check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000032", "name": "Hits_Plus_More",
@@ -2396,6 +2424,49 @@ void test_added_events() {
         check(theirs[2].time == 250'000'000 && theirs[2].power == 13.f, "the second clone's value on the first clone's added event");
         check(theirs[3].time == 500'000'000 && theirs[3].power == 12.f, "the first clone's value still on the game's own hit");
     }
+}
+
+// A rule that moves an event in time gives the sequence a sorted list. A clone defined again after that still means the events its base has,
+// in the base's order.
+void test_event_numbers_after_a_move() {
+    std::printf("-- test_event_numbers_after_a_move\n");
+    const char* base = "10000000-0000-4000-8000-000000000033";
+    fake::game_res[res_key(base, fake::t_sequence)] = fake::make_event_sequence(base, "Base_Two", 1'000'000'000, {
+        {&fake::t_hit_event, 200'000'000, 0, nullptr, 1.f, "first", 0}, {&fake::t_hit_event, 400'000'000, 0, nullptr, 2.f, "second", 0}});
+    next_world_listed(), register_all();
+    std::string error;
+    kc::gjson def = kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000033", "name": "Two_Moved", "base": "Base_Two",
+        "fields": {"events[SpawnImpact#0].power": 5}})");
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "a clone of two hits: " + error);
+    const GEntry* e = greg(KILN_GD_SEQUENCES).lookup("Two_Moved");
+    check(e != nullptr, "the clone is listed");
+    if (!e) return;
+    // what gamedata_packs.cpp does after a rule set the first hit's time to 0.6: a sorted copy of the list, here in the clone's spare room
+    const uintptr_t header = e->addr + 24, list = fake::last_near_room_addr;
+    uintptr_t was = 0;
+    uint32_t n = 0;
+    check(blob_array(header, &was, &n) && n == 2, "two events");
+    for (uint32_t i = 0; i < 2 && n == 2; ++i) {
+        uint32_t type = 0, size = 0;
+        uintptr_t data = 0;
+        check(blob_variant(was + (1 - i) * 12, &type, &data, &size), "an event");
+        const uintptr_t el = list + i * 12;
+        const int32_t rel = static_cast<int32_t>(static_cast<int64_t>(data) - static_cast<int64_t>(el + 4));
+        std::memcpy(reinterpret_cast<void*>(el), &type, 4);
+        std::memcpy(reinterpret_cast<void*>(el + 4), &rel, 4);
+        std::memcpy(reinterpret_cast<void*>(el + 8), &size, 4);
+    }
+    const int32_t to = static_cast<int32_t>(static_cast<int64_t>(list) - static_cast<int64_t>(header));
+    uint8_t sorted[8];
+    std::memcpy(sorted, &to, 4), std::memcpy(sorted + 4, &n, 4);
+    kc::store_put(99, 1, GD_KIND_BASE + KILN_GD_SEQUENCES, e->id, 0, 0, header, 8, sorted, "order");
+    kc::store_flush(nullptr);
+    check(events_of(e->addr).size() == 2 && events_of(e->addr)[0].label == "second", "the moved hit is the second now");
+    def["fields"]["events[SpawnImpact#0].power"] = 6;
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "defined again: " + error);
+    const auto seen = events_of(e->addr);
+    check(seen.size() == 2 && seen[0].label == "second" && seen[0].power == 2.f && seen[1].label == "first" && seen[1].power == 6.f,
+          "the first hit's value is still on the first hit");
 }
 
 }  // namespace
@@ -2413,6 +2484,7 @@ int main() {
     test_span_arena_runtime_clone_refusal();
     test_strip_combat_colliders();
     test_added_events();
+    test_event_numbers_after_a_move();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
