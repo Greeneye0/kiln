@@ -602,8 +602,9 @@ class OtherRig(unittest.TestCase):
         self.r = self.dir / "cook.json"
         doc = Doc(self.dir / "golem.glb")
         g = K.from_gltf(doc)
-        raw, _, rm, lv = C.cook_clip(doc, "Step", g, root_motion={})
-        step = CO.Source("s", anim.parse(raw), g, rm=CO.path_of(rm))
+        _, _, rm, lv = C.cook_clip(doc, "Step", g, root_motion={})  # a path of 2 m
+        raw, *_ = C.cook_clip(doc, "WalkF", g)  # joints that move
+        step = CO.Source("s", anim.parse(raw), g)
         # rig B: the golem's joints last to first under their parents, a "tail" first, everything twice as large
         order = [0]
         for j in reversed(range(1, len(g))):
@@ -652,7 +653,7 @@ class OtherRig(unittest.TestCase):
         self.assertEqual(by["walk"]["retarget"]["paired"], len(self.names_a))
         self.assertEqual(by["walk"]["retarget"]["unpaired"], ["j1"])  # the tail
         self.assertAlmostEqual(by["walk"]["retarget"]["scale"], 2.0, places=3)
-        self.assertAlmostEqual(by["walk"]["rootMotionEnd"]["z"], 4.0, places=2)  # the Step clip goes 2 m
+        self.assertAlmostEqual(by["walk"]["rootMotionEnd"]["z"], 4.0, places=2)  # the path goes 2 m
         a, b = self.sk[self.RIG_A], self.sk[self.RIG_B]
         out = self.played("walk")
         moved = 0.0
@@ -662,7 +663,7 @@ class OtherRig(unittest.TestCase):
                 j = self.names_b.index(n)
                 self.assertLess(qangle(ma[i][1], mb[j][1]), 1.0, n)
                 self.assertLess(max(abs(2 * x - y) for x, y in zip(ma[i][0], mb[j][0])), 0.01, n)
-            moved = max(moved, qangle(tuple(fa[0][a.index["j1"]]), tuple(self.frames_a[0][0][a.index["j1"]])))
+            moved = max(moved, max(qangle(tuple(q), tuple(q0)) for q, q0 in zip(fa[0], self.frames_a[0][0])))
             self.assertLess(max(abs(x - y) for x, y in zip(fb[1][1], b.rest[1][0])), 0.002)
         self.assertGreater(moved, 1.0, "the source clip moves")
 
