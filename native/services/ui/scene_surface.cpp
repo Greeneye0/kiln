@@ -176,7 +176,7 @@ struct Gpu {
     Fns fn;
     // set 0: as faces.cpp's draw_dsl (R32 float combined image sampler, FRAGMENT): faces' depth copy sets bind to it; set 1: as
     // ImGui's texture layout (SAMPLED_IMAGE, FRAGMENT): the overlay's external sets bind to it; set 2: Kiln's sampler
-    // (a SAMPLER, FRAGMENT — mutable since 1.0 so the mip chains' samplers bind to the same layout), the device's one
+    // (a SAMPLER, FRAGMENT; mutable since 1.0 so the mip chains' samplers bind to the same layout), the device's one
     // set for every draw unless the picture carries a mip chain (1.0: a mod's own pixels)
     VkDescriptorSetLayout depth_dsl = VK_NULL_HANDLE, tex_dsl = VK_NULL_HANDLE, smp_dsl = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;

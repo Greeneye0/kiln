@@ -65,7 +65,7 @@ struct SurfaceSource {
     VkColorSpaceKHR colorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     uint32_t width = 0, height = 0;
     uint32_t mip_levels = 1;  // the picture's mip levels (1: a capture or a set without mipmaps; a mod's own pixels
-                              // carry their chain, 1.0 — the sampler reads it with a real maxLod)
+                              // carry their chain, 1.0: the sampler reads it with a real maxLod)
 };
 // A READY render texture's picture by its handle (texture_create's), its use marked in this overlay frame (its images stay
 // until that frame completed). False: nothing to draw (not a render texture, not ready, no picture yet).

@@ -4,8 +4,11 @@
 // world captures (0.2.0-dev.33.x): refusals without a pre-HUD source, the executor's plan, publication after a later
 // present, one copy per texture between presents, the no-upscaler drop, SDR/HDR independence, release in flight.
 // Linux host only: no game, GPU or Wine.
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 #include "../render_texture_core.h"
 
@@ -43,12 +46,33 @@ KilnHandle make(krtex::Core& core, KilnOwner owner, uint32_t w, uint32_t h, cons
     CHECK(core.create(handle, owner, w, h, session, b, make_image, over) == KILN_OK);
     return handle;
 }
-// records the planned jobs into frame `serial` and confirms it (an upload: the glue marks it recorded; the frame
+// A picture of one byte value, set as the glue does it: asked, made without the lock, then the newest one.
+KilnResult put(krtex::Core& core, KilnHandle t, uint8_t value, uint32_t flags, uint64_t now, const krtex::Backend& b,
+               uint32_t* over = nullptr) {
+    uint32_t w = 0, h = 0;
+    if (const KilnResult rc = core.can_set(t, flags, b, &w, &h); rc != KILN_OK) return rc;
+    return core.set_pixels(t, krtex::make_pixel_set(std::vector<uint8_t>(size_t{w} * h * 4, value), w, h, flags), now, b, over);
+}
+// The glue copied the waiting pictures it may into staging buffers. How many.
+size_t stage(krtex::Core& core) {
+    size_t n = 0;
+    for (KilnHandle h : core.to_stage())
+        if (core.take(h)) core.set_staged(h), ++n;
+    return n;
+}
+// The byte value of the picture that shows, as read-back keeps it (-1: none).
+int kept(krtex::Core& core, KilnHandle h) {
+    const krtex::Texture* t = core.find(h);
+    return t && t->shown.readback && t->shown.base ? (*t->shown.base)[0] : -1;
+}
+constexpr uint32_t kMips = KILN_RENDER_TEXTURE_SET_MIPMAPS, kKeep = KILN_RENDER_TEXTURE_SET_READBACK;
+// stages, records the planned jobs into frame `serial` and confirms it (an upload: the glue marks it recorded; the frame
 // publishes it like a capture's)
 void run_frame(krtex::Core& core, uint64_t serial, uint64_t now, bool submitted = true) {
+    stage(core);
     for (const krtex::Job& j : core.plan(now)) {
         if (j.upload)
-            core.set_recorded(j.handle, serial);
+            core.set_recorded(j.handle, serial, now);
         else
             core.recorded(j.handle, serial, serial, now, VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, false,
                            j.pixels);
@@ -148,7 +172,7 @@ static void capture_requests() {
     // the picture's format changes (HDR on): it waits for a new capture
     core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
     CHECK(info_of(core, t).state == KILN_RENDER_TEXTURE_WAITING && info_of(core, t).reason == KILN_RENDER_TEXTURE_PICTURE_CHANGED);
-    // read-back counts against the memory budget — since 1.0 a warn, not a refusal: the copy is kept and the caller
+    // read-back counts against the memory budget. Since 1.0 that is a warning, not a refusal: the copy is kept and the caller
     // is told which numbers the mod is past (issue #440)
     const KilnHandle big = make(core, 8, 4096, 4096, b);
     c = once(KILN_RENDER_CAPTURE_READBACK);
@@ -519,15 +543,22 @@ static void world_budget_and_window() {
     CHECK(krtex::to_rgba8(krtex::kWorldFormat, krtex::kWorldColorspace, px, 4, 1, 1, out) && out[0] == 10 && out[2] == 30 && out[3] == 255);
 }
 
-static void uploads() {
-    krtex::Core core;
-    krtex::Backend b = drawing();
+static void mip_chain() {
     // the mip chain helpers: level counts, chain bytes, per-level bytes
     CHECK(krtex::mip_levels_of(1, 1) == 1 && krtex::mip_levels_of(4, 4) == 3 && krtex::mip_levels_of(3, 2) == 2);
-    CHECK(krtex::mip_levels_of(4096, 4096) == 13);
+    CHECK(krtex::mip_levels_of(4096, 4096) == 13 && krtex::mip_levels_of(4096, 1) == 13);
     CHECK(krtex::mip_chain_bytes(4, 4) == 64 + 16 + 4 && krtex::mip_level_size(4, 4, 1) == 16 && krtex::mip_level_size(4, 4, 2) == 4);
-    // the downsample is weighted by alpha: a transparent neighbour does not darken an opaque texel (the premultiplied
-    // average keeps its colour), and the coverage averages linearly (2 of 4 opaque: alpha 128)
+    CHECK(krtex::mip_chain_bytes(4, 4, 1) == 64 && krtex::mip_level_size(5, 1, 1) == 8 && krtex::mip_level_size(5, 1, 2) == 4);
+    // the tables say what the formulas do
+    int off = 0;
+    for (int v = 0; v < 256; ++v) off += krtex::srgb().byte(krtex::decode_srgb(static_cast<uint8_t>(v))) != v;
+    CHECK(off == 0);
+    for (int i = -100; i <= 100100; ++i) {
+        const float x = static_cast<float>(i) / 100000.0f;
+        off += std::abs(krtex::srgb().byte(x) - krtex::encode_srgb(x)) > (std::abs(krtex::encode_srgb(x + 2e-6f) - krtex::encode_srgb(x - 2e-6f)));
+    }
+    CHECK(off == 0);
+    // weighted by alpha: a transparent neighbour does not darken an opaque texel, and the coverage averages (2 of 4: 128)
     {
         const uint8_t src[16] = {255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0};
         uint8_t dst[4] = {};
@@ -535,116 +566,208 @@ static void uploads() {
         CHECK(dst[0] >= 250 && dst[1] <= 5 && dst[2] <= 5);
         CHECK(dst[3] >= 120 && dst[3] <= 135);
     }
-    // an odd side drops its last row and column (the box clamps): a 3x2 picture's 1x1 level averages its top-left
-    // 2x2 box — red, green, blue and white in linear light (gray ~188), not the black column darkening it (~156)
+    // all transparent: the colour stays (black there would come back as a dark edge once a level is filtered)
+    {
+        std::vector<uint8_t> src(16);
+        for (int i = 0; i < 4; ++i) src[i * 4] = 200, src[i * 4 + 1] = 100;
+        uint8_t dst[4] = {};
+        krtex::mip_half(src.data(), 2, 2, 1, 1, dst);
+        CHECK(dst[0] == 200 && dst[1] == 100 && dst[2] == 0 && dst[3] == 0);
+    }
+    // an odd side loses no row or column: every one of the 3x2 picture's texels counts the same (red, green, blue, white
+    // and two black: 2 of 6 full in each colour, 156 as sRGB)
     {
         const uint8_t src[24] = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255,  // row 0: red, green, black
                                  0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255};  // row 1: blue, white, black
         uint8_t dst[4] = {};
         krtex::mip_half(src, 3, 2, 1, 1, dst);
-        CHECK(dst[0] >= 170 && dst[0] <= 195 && dst[1] == dst[0] && dst[2] == dst[0] && dst[3] == 255);
+        CHECK(dst[0] >= 154 && dst[0] <= 158 && dst[1] == dst[0] && dst[2] == dst[0] && dst[3] == 255);
     }
+    // and nothing shifts: a picture that is the same from left and right stays so, at every level and odd size
+    for (uint32_t w : {5u, 7u, 9u, 13u, 31u}) {
+        std::vector<uint8_t> src(size_t{w} * 4);
+        for (uint32_t x = 0; x < w; ++x)
+            for (uint32_t c = 0; c < 4; ++c) src[x * 4 + c] = c == 3 ? 255 : static_cast<uint8_t>(20 * std::min(x, w - 1 - x));
+        const krtex::PixelSet set = krtex::make_pixel_set(std::vector<uint8_t>(src), w, 1, kMips);
+        const uint8_t* level = set.rest->data();
+        bool same = set.levels == krtex::mip_levels_of(w, 1);
+        for (uint32_t l = 1; l < set.levels; ++l) {
+            const uint32_t n = std::max(1u, w >> l);
+            for (uint32_t x = 0; x < n; ++x) same = same && std::abs(level[x * 4] - level[(n - 1 - x) * 4]) <= 1 && level[x * 4 + 3] == 255;
+            level += size_t{n} * 4;
+        }
+        CHECK(same && level == set.rest->data() + set.rest->size());
+    }
+    // one colour stays that colour down to the last level, whatever the size
+    for (const auto& [w, h] : {std::pair{4u, 4u}, {3u, 2u}, {17u, 5u}, {1u, 9u}, {64u, 63u}}) {
+        std::vector<uint8_t> px(size_t{w} * h * 4);
+        for (size_t i = 0; i < px.size(); ++i) px[i] = "\x64\xc8\x21\xff"[i % 4];
+        const krtex::PixelSet set = krtex::make_pixel_set(std::move(px), w, h, kMips | kKeep);
+        CHECK(set.bytes() == krtex::mip_chain_bytes(w, h) && set.counted == set.bytes() + size_t{w} * h * 4);
+        CHECK(std::memcmp(set.rest->data() + set.rest->size() - 4, "\x64\xc8\x21\xff", 4) == 0);
+    }
+    const krtex::PixelSet one = krtex::make_pixel_set(std::vector<uint8_t>(4), 1, 1, kMips);
+    CHECK(one.levels == 1 && !one.rest && one.bytes() == 4 && !one.readback);
+    // a PNG's size, from its header alone
+    uint32_t w = 0, h = 0;
+    const uint8_t png[24] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0x3e, 0x80, 0, 0, 1, 2};
+    CHECK(krtex::png_size(png, sizeof png, &w, &h) && w == 16000 && h == 258);
+    CHECK(!krtex::png_size(png, 23, &w, &h) && !krtex::png_size(nullptr, 24, &w, &h));
+    uint8_t other[24];
+    std::memcpy(other, png, sizeof other);
+    other[13] = 'X';
+    CHECK(!krtex::png_size(other, sizeof other, &w, &h));
+}
+
+static void uploads() {
+    krtex::Core core;
+    krtex::Backend b = drawing();
     // validation
     const KilnHandle t = make(core, 7, 4, 4, b);
-    std::vector<uint8_t> px(64, 200);
-    CHECK(core.set_pixels(t, nullptr, 64, 0, 0, b) == KILN_ERR_INVALID_ARGUMENT);
-    CHECK(core.set_pixels(t, px.data(), 63, 0, 0, b) == KILN_ERR_INVALID_ARGUMENT);      // not exactly 4*4*4
-    CHECK(core.set_pixels(t, px.data(), 64, 0x8000, 0, b) == KILN_ERR_INVALID_ARGUMENT);  // an unknown flag
-    CHECK(core.set_pixels(999, px.data(), 64, 0, 0, b) == KILN_ERR_NOT_FOUND);
+    CHECK(core.set_pixels(t, {}, 0, b) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(core.set_pixels(t, krtex::make_pixel_set(std::vector<uint8_t>(16), 2, 2, 0), 0, b) == KILN_ERR_INVALID_ARGUMENT);  // another size
+    CHECK(put(core, t, 200, 0x8000, 0, b) == KILN_ERR_INVALID_ARGUMENT);  // an unknown flag
+    CHECK(put(core, 999, 200, 0, 0, b) == KILN_ERR_NOT_FOUND);
     krtex::Backend server = b;
     server.client = false;
-    CHECK(core.set_pixels(t, px.data(), 64, 0, 0, server) == KILN_ERR_UNAVAILABLE);  // an upload needs the client
+    CHECK(put(core, t, 200, 0, 0, server) == KILN_ERR_UNAVAILABLE);  // an upload needs the client
     krtex::Backend off = b;
     off.overlay = 2;
-    CHECK(core.set_pixels(t, px.data(), 64, 0, 0, off) == KILN_ERR_UNAVAILABLE);     // nor a drawing overlay
+    CHECK(put(core, t, 200, 0, 0, off) == KILN_ERR_UNAVAILABLE && info_of(core, t).refusal == KILN_RENDER_TEXTURE_OVERLAY_OFF);
     // an unreadable swapchain does not stop an upload: it never reads the game's picture (it queues)
     b.readable = false;
-    CHECK(core.set_pixels(t, px.data(), 64, 0, 0, b) == KILN_OK);
+    CHECK(put(core, t, 200, 0, 0, b) == KILN_OK);
     b.readable = true;
     // queued in the capture budget's order; a submitted frame publishes it
-    CHECK(core.set_pixels(t, px.data(), 64, KILN_RENDER_TEXTURE_SET_MIPMAPS | KILN_RENDER_TEXTURE_SET_READBACK, 100, b) ==
-          KILN_OK);
+    CHECK(put(core, t, 200, kMips | kKeep, 100, b) == KILN_OK);
     CHECK(core.any_due(100) && core.next_due() == 100);
     CHECK(info_of(core, t).flags & KILN_RENDER_TEXTURE_PENDING);
-    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_EMPTY);  // nothing shown yet
+    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_EMPTY && kept(core, t) == -1);  // nothing shown yet
+    CHECK(core.plan(100).empty());  // not in a staging buffer yet
     run_frame(core, 1, 100);
-    CHECK(info_of(core, t).state == KILN_RENDER_TEXTURE_READY);
+    CHECK(info_of(core, t).state == KILN_RENDER_TEXTURE_READY && !(info_of(core, t).flags & KILN_RENDER_TEXTURE_PENDING));
     CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
-    CHECK(core.find(t)->mip_levels == 3 && core.find(t)->has_pixels && core.find(t)->set_readback);
     CHECK(info_of(core, t).flags & KILN_RENDER_TEXTURE_PIXELS);  // the read-back is ready at once (the copy is kept)
-    CHECK(core.find(t)->upload.size() == 64 + 16 + 4);
-    CHECK(std::memcmp(core.find(t)->upload.data(), px.data(), 64) == 0);  // the read-back is the chain's head
+    const krtex::PixelSet& shown = core.find(t)->shown;
+    CHECK(shown.levels == 3 && kept(core, t) == 200 && shown.base->size() == 64 && !shown.rest);  // the chain is on the GPU only
+    CHECK(!core.any_due(1000) && core.next_due() == UINT64_MAX);
+    // without the flag nothing stays in the computer's memory
+    CHECK(put(core, t, 90, 0, 150, b) == KILN_OK && kept(core, t) == 200);
+    run_frame(core, 2, 150);
+    CHECK(core.find(t)->shown.levels == 1 && !core.find(t)->shown.base && !(info_of(core, t).flags & KILN_RENDER_TEXTURE_PIXELS));
     // a set replaces a waiting capture; a later capture replaces the pixels
     KilnRenderCapture c = once();
     CHECK(core.capture(t, &c, 200, b) == KILN_OK && core.find(t)->pending);
-    CHECK(core.set_pixels(t, px.data(), 64, 0, 210, b) == KILN_OK && !core.find(t)->pending);
-    run_frame(core, 2, 210);
+    CHECK(put(core, t, 200, 0, 210, b) == KILN_OK && !core.find(t)->pending);
+    run_frame(core, 3, 210);
     CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
-    CHECK(core.capture(t, &c, 300, b) == KILN_OK);
-    run_frame(core, 3, 300);
-    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PICTURE && !core.find(t)->has_pixels);
+    CHECK(core.capture(t, &c, 300, b) == KILN_OK && core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    run_frame(core, 4, 300);
+    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PICTURE && !core.find(t)->shown);
     // an SDR/HDR switch keeps a mod's own pixels (format-independent, as a world capture's picture is)
-    CHECK(core.set_pixels(t, px.data(), 64, 0, 400, b) == KILN_OK);
-    run_frame(core, 4, 400);
+    CHECK(put(core, t, 200, 0, 400, b) == KILN_OK);
+    run_frame(core, 5, 400);
     core.picture(VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT);
     CHECK(info_of(core, t).state == KILN_RENDER_TEXTURE_READY && core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
-    // uploads share the per-frame capture budget: at most kFrameCaptures, the oldest first
+    // uploads share the per-frame capture budget: at most kFrameCaptures, the oldest first, and no more staged than that
     krtex::Core core2;
     std::vector<KilnHandle> many;
     for (int i = 0; i < 6; ++i) {
         many.push_back(make(core2, 7, 16, 16, b));
-        std::vector<uint8_t> p(16 * 16 * 4, 7);
-        CHECK(core2.set_pixels(many.back(), p.data(), p.size(), 0, 10 + i, b) == KILN_OK);
+        CHECK(put(core2, many.back(), 7, 0, 10 + i, b) == KILN_OK);
     }
+    CHECK(stage(core2) == krtex::kFrameCaptures && stage(core2) == 0);
     const std::vector<krtex::Job> jobs = core2.plan(20);
     CHECK(jobs.size() == krtex::kFrameCaptures && jobs[0].handle == many[0] && jobs[0].upload);
+    // the memory of the newest picture counts against the tested numbers, and the caller is told
+    krtex::Core core3;
+    const KilnHandle big = make(core3, 7, 4096, 2048, b);  // 64 MiB counted for its image
+    uint32_t over = 0;
+    CHECK(put(core3, big, 1, 0, 0, b, &over) == KILN_OK && !over);
+    CHECK(put(core3, big, 1, kMips | kKeep, 0, b, &over) == KILN_OK && (over & krtex::kOverOwnerBytes));  // 64 + 43 + 32
+    CHECK(put(core3, big, 1, 0, 0, b, &over) == KILN_OK && !over);  // the newest takes the others' place
+    // a texture made while the game's picture cannot be copied says so and takes pictures all the same
+    b.readable = false;
+    const KilnHandle blind = make(core3, 7, 4, 4, b);
+    CHECK(info_of(core3, blind).state == KILN_RENDER_TEXTURE_WAITING && info_of(core3, blind).reason == KILN_RENDER_TEXTURE_UNREADABLE &&
+          info_of(core3, blind).detail[0]);
+    core3.picture_works(b);
+    CHECK(info_of(core3, blind).reason == KILN_RENDER_TEXTURE_UNREADABLE);
+    b.readable = true;
+    core3.picture_works(b);
+    CHECK(info_of(core3, blind).reason == KILN_RENDER_TEXTURE_OK && !info_of(core3, blind).detail[0]);
 }
 
 static void upload_interleavings() {
     krtex::Core core;
     krtex::Backend b = drawing();
-    std::vector<uint8_t> a(64, 10), c(64, 20);
-    // a set that arrives after its upload was recorded is not lost: the stale record does not publish, the new set
-    // waits for the next frame (the old picture stays until it shows; nothing diverges silently)
+    // a set that arrives after an earlier one was recorded: the recorded one shows, then the newer one (a mod that sets a
+    // picture every frame gets pictures on the screen), and what is read is always what shows
     const KilnHandle t = make(core, 7, 4, 4, b);
-    CHECK(core.set_pixels(t, a.data(), 64, 0, 100, b) == KILN_OK);
-    CHECK(core.plan(100).size() == 1);
-    core.set_recorded(t, 1);  // the overlay frame recorded it (the glue marks it)
-    CHECK(core.set_pixels(t, c.data(), 64, 0, 101, b) == KILN_OK);  // a newer set lands before frame_end
-    CHECK(core.set_publish(1, 1, true, 101).empty());  // the stale record does not publish
-    CHECK(core.find(t)->set_pending && !core.find(t)->has_pixels);
-    CHECK(core.any_due(101));  // the new set waits for the next frame
+    CHECK(put(core, t, 10, kKeep, 100, b) == KILN_OK && stage(core) == 1 && core.plan(100).size() == 1);
+    core.set_recorded(t, 1, 100);  // the overlay frame recorded it (the glue marks it)
+    CHECK(core.plan(100).empty() && !core.any_due(100));
+    CHECK(put(core, t, 20, kKeep, 101, b) == KILN_OK && kept(core, t) == -1);  // a newer set lands before frame_end
+    CHECK(core.set_publish(1, 1, true, 101) == std::vector<KilnHandle>{t} && kept(core, t) == 10);
+    CHECK(core.any_due(101) && (info_of(core, t).flags & KILN_RENDER_TEXTURE_PENDING));  // the newer one waits for the next frame
     run_frame(core, 2, 102);
-    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
-    CHECK(core.find(t)->has_pixels && std::memcmp(core.find(t)->upload.data(), c.data(), 64) == 0);  // the new pixels show
-    // a world capture's content is World once published, and a set replaces a world capture whose copy is in flight:
-    // it never publishes over the set (the record is orphaned, its in-flight copy guarded by the glue)
+    CHECK(kept(core, t) == 20 && core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    // a frame that never ran: recorded again; and not when a capture was asked for since (the later request)
+    CHECK(put(core, t, 30, kKeep, 110, b) == KILN_OK);
+    run_frame(core, 3, 110, false);
+    CHECK(kept(core, t) == 20 && core.any_due(110));
+    KilnRenderCapture c = once();
+    CHECK(stage(core) == 0 && core.plan(111).size() == 1);
+    core.set_recorded(t, 4, 111);
+    CHECK(core.capture(t, &c, 112, b) == KILN_OK);
+    CHECK(core.set_publish(4, 4, false, 113).empty() && !core.find(t)->set_waits() && kept(core, t) == 20);
+    run_frame(core, 5, 114);
+    CHECK(core.content_of(t) == KILN_RENDER_TEXTURE_CONTENT_PICTURE);
+    // a capture whose frame never ran is not asked again when a set came since
+    CHECK(core.capture(t, &c, 120, b) == KILN_OK && core.plan(120).size() == 1);
+    core.recorded(t, 6, 6, 120, VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, false, false);
+    CHECK(put(core, t, 40, kKeep, 121, b) == KILN_OK);
+    core.frame_end(6, false, 122);
+    CHECK(!core.find(t)->pending);
+    run_frame(core, 7, 123);
+    CHECK(kept(core, t) == 40);
+    // refused on its way to the graphics card: what shows stays, the reason is said, and the next set is taken
+    CHECK(put(core, t, 50, kKeep, 130, b) == KILN_OK && core.take(t));
+    core.set_failed(t, KILN_RENDER_TEXTURE_GPU_MEMORY, "no memory");
+    CHECK(kept(core, t) == 40 && info_of(core, t).state == KILN_RENDER_TEXTURE_READY && info_of(core, t).refusal == KILN_RENDER_TEXTURE_GPU_MEMORY &&
+          !std::strcmp(info_of(core, t).detail, "no memory") && !(info_of(core, t).flags & KILN_RENDER_TEXTURE_PENDING));
+    CHECK(put(core, t, 60, kKeep, 131, b) == KILN_OK && info_of(core, t).refusal == KILN_RENDER_TEXTURE_OK && !info_of(core, t).detail[0]);
+    run_frame(core, 8, 131);
+    CHECK(kept(core, t) == 60);
+    // a newer set takes the place of one waiting where that one stood
+    const KilnHandle u = make(core, 7, 4, 4, b), v = make(core, 7, 4, 4, b);
+    CHECK(put(core, u, 1, 0, 200, b) == KILN_OK && put(core, v, 1, 0, 201, b) == KILN_OK && put(core, u, 2, 0, 202, b) == KILN_OK);
+    CHECK(core.to_stage() == (std::vector<KilnHandle>{u, v}));
+    std::vector<krtex::Retired> ended;
+    core.end_owner(7, KILN_RENDER_TEXTURE_OWNER, true, ended);
+    CHECK(core.to_stage().empty() && !core.any_due(300));
+    // a set on a texture whose world copy is on its way: that copy shows first, then the set
     const krtex::Backend wb = world_ok();
-    const KilnHandle w = make(core, 7, 4, 4, wb);
+    const KilnHandle w = make(core, 8, 4, 4, wb);
     KilnRenderCapture wc = once(KILN_RENDER_CAPTURE_WORLD);
-    CHECK(core.capture(w, &wc, 0, wb) == KILN_OK);
-    CHECK(core.plan_world(0).size() == 1);
-    core.world_recorded(w, 3, 0, false);
+    CHECK(core.capture(w, &wc, 0, wb) == KILN_OK && core.plan_world(300).size() == 1);
+    core.world_recorded(w, 3, 300, false);
     CHECK(core.content_of(w) == KILN_RENDER_TEXTURE_CONTENT_EMPTY);  // not published yet
-    CHECK(!core.world_publish(4, 4, true).empty());
-    CHECK(core.content_of(w) == KILN_RENDER_TEXTURE_CONTENT_WORLD);
-    const KilnHandle v = make(core, 7, 4, 4, wb);
-    std::vector<uint8_t> px(64, 30);
-    CHECK(core.capture(v, &wc, 0, wb) == KILN_OK);
-    CHECK(core.plan_world(1).size() == 1);
-    core.world_recorded(v, 4, 0, false);
-    CHECK(core.set_pixels(v, px.data(), 64, 0, 5, wb) == KILN_OK);
-    CHECK(!core.find(v)->world_pending);  // the waiting world capture is replaced
-    CHECK(core.world_publish(5, 5, true).empty());  // nothing publishes for it
-    CHECK(core.plan(5).size() == 1);  // the set is queued
-    core.set_recorded(v, 6);
-    CHECK(!core.set_publish(6, 6, true, 6).empty());
-    CHECK(core.content_of(v) == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    CHECK(put(core, w, 30, kKeep, 301, wb) == KILN_OK && stage(core) == 1 && core.plan(301).empty());
+    CHECK(!core.world_publish(9, 4, true).empty() && core.content_of(w) == KILN_RENDER_TEXTURE_CONTENT_WORLD);
+    run_frame(core, 10, 302);
+    CHECK(core.content_of(w) == KILN_RENDER_TEXTURE_CONTENT_PIXELS && kept(core, w) == 30);
+    // a set replaces a world capture the game's frame has not copied yet
+    CHECK(core.capture(w, &wc, 310, wb) == KILN_OK && put(core, w, 31, kKeep, 311, wb) == KILN_OK);
+    CHECK(core.plan_world(311).empty() && !core.world_wanted());
+    run_frame(core, 11, 311);
+    CHECK(kept(core, w) == 31);
 }
 
 int main() {
     limits_and_refusals();
     capture_requests();
+    mip_chain();
     uploads();
     upload_interleavings();
     budget();

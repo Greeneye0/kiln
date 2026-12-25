@@ -44,7 +44,8 @@ def part(s, start, end):
 def save(name, text):
     (out / (name + '_under_test.inc')).write_text(text)
 save('faces_pipeline', part(faces, 'constexpr uint32_t kRingPipe', '// A batch'))
-save('texture_sample', part((src / 'render_texture.cpp').read_text(), 'bool texture_sample(', '\nvoid ready('))
+texture = (src / 'render_texture.cpp').read_text()
+save('texture_sample', part(texture, 'bool shows(const Gpu* g) {', 'void destroy_staging(') + part(texture, 'bool texture_sample(', '\nvoid ready('))
 save('vsync_types', part(vk, 'struct DeviceFns {', '\nstd::mutex g_mu;'))
 save('vsync_resources', part(vk, 'void destroy_swap_resources(', '\nbool ensure_imgui_vulkan('))
 save('vsync_backend', part(vk, 'bool ensure_imgui_vulkan(', '// Kiln\'s own lookup'))
