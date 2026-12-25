@@ -416,6 +416,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
   sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
   replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
+  Since 1.0.0 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
@@ -479,6 +480,90 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   `"ModelResource.model": "item:Prop_Production_T1_Drying_Rack.iconModel"`. A dedicated server has no models or
   sounds, so it carries a model's or a sound's GUID for its clients unchecked.
 - Perks and buffs: see "Perk and buff clones" below.
+
+### Events added to a sequence clone
+
+Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
+event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
+
+```json
+"sequences": {
+  "add": [{
+    "guid": "3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47",
+    "name": "MyMod_Axe_Heavy",
+    "base": "Attack_Player_Melee_Heavy_2H_Axe_01",
+    "addEvents": [
+      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent", "time": 0.2 }
+    ]
+  }]
+}
+```
+
+The same from code, with what the clone holds afterwards:
+
+```csharp
+using Kiln;
+
+Content.OnReady(_ =>
+{
+    if (!Content.GameDataAvailable || !Capabilities.Is("gamedata.template_clones")) return;
+    var made = Content.Sequences.Define(new GameDataClone
+    {
+        Guid = Guid.Parse("3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47"),
+        Name = "MyMod_Axe_Heavy",
+        Base = "Attack_Player_Melee_Heavy_2H_Axe_01",
+        AddEvents =
+        {
+            new GameDataEventCopy
+            {
+                Event = "RootMotionScaleModifierEvent",
+                From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                Time = TimeSpan.FromSeconds(0.2),
+            },
+        },
+    });
+    if (Content.Sequences.Get(made.Name) is not { } clone) { Log.Warn($"not built yet: {made.Error}"); return; }
+    foreach (var e in clone.GetJson("events")!["value"]!.AsArray())
+        Log.Info($"{(string?)e!["$type"]} at {e["time"]}");
+});
+```
+
+| Key | What it says |
+|---|---|
+| `event` (required) | The event's type and, after `#`, which of that type in the source, counted from 0: `"SpawnImpact#1"`. No `#`: the first. |
+| `from` | Where it is copied from: a sub-sequence's name, a sequence's GUID, `"<guid>#k"`, `"item:<name>"` or another clone. Left out: the clone's `base`, the same sub-sequence as the one added to. |
+| `time` | Seconds from the sub-sequence's start. Left out: the time it has where it is copied from. |
+| `subSequence` | Which of the clone's sub-sequences gets it, counted from 0 (the default). |
+| `extend` | `true`: when the event would end after the sub-sequence does, the sub-sequence gets longer: to the event's end, and at least 0.1 s past its start. |
+| `fields` | Values inside the copied event, written like a rule's, with paths inside the event. The time goes in `time`. |
+
+- **The source.** Events are copied from the game's original sequence, not from what rules changed on it. An event
+  cannot be made from nothing: some sequence has to have it. To see what a sequence has, read
+  `Content.Sequences.Get(name)!.GetJson("events")`.
+- **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
+  data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
+  collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
+  sub-sequence already has gets a new one, and so does everything copied from the same sequence that carries the old one.
+- **Counting events.** The clone's own `fields` (`events[SpawnImpact#1]…`) count the base's events, as if nothing had been
+  added; an added event takes its values from its own `fields`. Everything else (rules, reads, a clone of this clone)
+  counts all events in time order.
+- **Length.** The sub-sequence's `length` stays unless you ask: `extend`, or `"length"` in `fields`. An event past the
+  end is refused. One exactly at the end is taken with a warning: the game stops at the end and may never run it.
+- **How many.** As many as you like, in one clone. The list holds what the format holds; Kiln reads a sequence of up to
+  16 MB.
+- **More than one mod.** A clone has one definition. A mod that wants more events on another mod's clone makes a clone
+  of that clone: it has the added events and their values, and can add its own. `from` can name another mod's clone too;
+  Kiln waits until it is there.
+- **Item blocks.** A [move](../modding/item-blocks.md) without follow-ups whose `like` names such a clone clones it, so
+  the move has the added events.
+- **Changing it later.** New `fields` of an added event apply at once. A different list (`event`, `from`, `time`,
+  `subSequence`, `extend`) is in the game from the next start, and the definition says so in its warnings.
+- **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
+  has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
+- **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs
+  Kiln 1.0.0 or newer: an older Kiln builds the clone without the added events, so their game does not match the
+  server's. Set your mod's minimum Kiln version to 1.0.0. Without Kiln there are no clones at all (see **Clients**
+  above).
 
 ## Perk and buff clones
 ```json

@@ -653,6 +653,24 @@
         "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the game's types the clone has and its base hasn't, zeroed; its fields fill them in." },
         "removeComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Templates: components of the base the clone does without, such as a creature's gear (SubEntities) on another body. A valid component the base lacks is skipped; unknown names, CurrentTransform, and an actor's own are refused." },
         "startsOnGround": { "type": "boolean", "description": "Experimental (since 0.2.0-dev.33.28). Templates: a new creature of a clone that has Flying starts on the ground, however high it appears, instead of choosing by the ground under it." },
+        "addEvents": {
+          "type": "array",
+          "description": "Sequences (since 1.0.0): events the clone gets on top of the base's, each a whole copy of an event of this or another sequence, placed by its time. See docs/kiln/services/gamedata.md#events-added-to-a-sequence-clone.",
+          "items": {
+            "type": "object",
+            "required": ["event"],
+            "properties": {
+              "comment": {},
+              "event": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_:]*(#[0-9]+)?$", "description": "The event's type and which of that type, counted from 0: \"SpawnImpact#1\"." },
+              "from": { "type": "string", "minLength": 1, "description": "The sub-sequence to copy it from: a name, a sequence's GUID, \"<guid>#k\" or \"item:<name>\". Left out: the clone's base." },
+              "time": { "type": "number", "minimum": 0, "description": "Seconds from the sub-sequence's start. Left out: when the copied event happens." },
+              "subSequence": { "type": "integer", "minimum": 0, "maximum": 63, "description": "The clone's sub-sequence it goes into, counted from 0." },
+              "extend": { "type": "boolean", "description": "Make the sub-sequence longer when the event would end after it." },
+              "fields": { "type": "object", "additionalProperties": { "$ref": "#/$defs/value" }, "description": "Values inside the copied event, by path." }
+            },
+            "additionalProperties": false
+          }
+        },
         "copyComponents": {
           "type": "object",
           "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },

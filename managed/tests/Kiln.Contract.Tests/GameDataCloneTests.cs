@@ -26,6 +26,40 @@ public sealed class GameDataCloneTests
     }
 
     [Fact]
+    public void ToJson_writes_the_added_events_with_the_keys_kiln_gamedata_reads()
+    {
+        var bare = new GameDataClone { Guid = SampleGuid, Name = "Bare_Cast", Base = "Attack_Player_Melee_Heavy_2H_Axe_01" };
+        Assert.False(bare.ToJson().ContainsKey("addEvents"));
+
+        var json = new GameDataClone
+        {
+            Guid = SampleGuid,
+            Name = "Axe_Heavy_Plus",
+            Base = "Attack_Player_Melee_Heavy_2H_Axe_01",
+            AddEvents =
+            {
+                new GameDataEventCopy { Event = "SpawnImpact" },
+                new GameDataEventCopy
+                {
+                    Event = "RootMotionScaleModifierEvent#1",
+                    From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
+                    Time = TimeSpan.FromMilliseconds(250),
+                    SubSequence = 1,
+                    Extend = true,
+                    Fields = { ["duration"] = JsonValue.Create(0.5) },
+                },
+            },
+        }.ToJson();
+
+        var events = json["addEvents"]!.AsArray();
+        Assert.Equal(2, events.Count);
+        Assert.Equal("{\"event\":\"SpawnImpact\"}", events[0]!.ToJsonString());
+        Assert.Equal(
+            "{\"event\":\"RootMotionScaleModifierEvent#1\",\"from\":\"Attack_Player_Melee_Heavy_Sword_Diagonal\",\"time\":0.25,\"subSequence\":1,\"extend\":true,\"fields\":{\"duration\":0.5}}",
+            events[1]!.ToJsonString());
+    }
+
+    [Fact]
     public void ToJson_says_that_a_flyer_starts_on_the_ground()
     {
         var json = new GameDataClone

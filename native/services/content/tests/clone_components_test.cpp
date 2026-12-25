@@ -12,6 +12,9 @@
 //     elements and appends zeroed typed elements; count==0 with non-zero rel; refusals for empty variant without type,
 //     unrelated type, unknown type, type on non-variant list, non-zero-init-safe struct, bad counts/keys).
 //  4. A placeholder perk taken over by its mod: written again in place, its spare room left alone.
+//  5. "addEvents" on a sequence clone: events copied whole (strings too) from the base and from another sequence, in time order, with
+//     their own "fields"; the clone's "fields" paths still count the base's events; a second event of one "eventGuid" gets a new one;
+//     "extend" grows the length; what is refused and what each refusal says.
 #include <windows.h>
 
 #include <algorithm>
@@ -163,7 +166,8 @@ TType t_collider_mask, t_collider_flag_wrap;
 TType t_collider_var, t_collider_arr_raw, t_collider_arr_td;
 TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_collider_comp;
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
-TType t_perk;
+TType t_perk, t_sub_sequence, t_sub_sequence_arr, t_sequence;
+TType t_time, t_event, t_event_var, t_event_arr, t_hit_event, t_sfx_event;
 
 void reg_type(TType& t) { all_types.push_back(&t); }
 
@@ -292,6 +296,27 @@ void init_types() {
 
     t_perk.name = "keen::Perk", t_perk.brief = "Perk", t_perk.kind = K_STRUCT, t_perk.size = 16, t_perk.hash = kc::fnv1a(t_perk.name);
     t_perk.fields = {{"debugName", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"isSet", rec(t_bool), 12}};
+    t_sub_sequence.name = "keen::actor::ActorSubSequenceResource", t_sub_sequence.brief = "ActorSubSequenceResource", t_sub_sequence.kind = K_STRUCT,
+    t_sub_sequence.size = 32, t_sub_sequence.hash = kc::fnv1a(t_sub_sequence.name);
+    t_time.name = "keen::Time", t_time.brief = "Time", t_time.kind = K_STRUCT, t_time.size = 8, t_time.hash = kc::fnv1a(t_time.name);
+    t_event.name = "keen::actor::SequenceEvent", t_event.brief = "SequenceEvent", t_event.kind = K_STRUCT, t_event.size = 16, t_event.hash = kc::fnv1a(t_event.name);
+    t_event_var.name = "keen::BlobVariant<keen::actor::SequenceEvent>", t_event_var.brief = "BlobVariant<SequenceEvent>", t_event_var.kind = K_BLOBVAR, t_event_var.size = 12,
+    t_event_var.inner_rec = rec(t_event);
+    t_event_arr.name = "keen::BlobArray<keen::BlobVariant<keen::actor::SequenceEvent>>", t_event_arr.brief = "BlobArray<BlobVariant<SequenceEvent>>",
+    t_event_arr.kind = K_BLOBARRAY, t_event_arr.size = 8, t_event_arr.inner_rec = rec(t_event_var);
+    t_hit_event.name = "keen::actor::SpawnImpact", t_hit_event.brief = "SpawnImpact", t_hit_event.kind = K_STRUCT, t_hit_event.size = 44,
+    t_hit_event.hash = kc::fnv1a(t_hit_event.name), t_hit_event.inner_rec = rec(t_event);
+    t_hit_event.fields = {{"time", rec(t_time), 0}, {"duration", rec(t_time), 8}, {"eventGuid", rec(t_guid), 16}, {"power", rec(t_f32), 32},
+                          {"label", rec(t_blob_str), 36}};
+    t_sfx_event.name = "keen::actor::SfxNotifierEvent", t_sfx_event.brief = "SfxNotifierEvent", t_sfx_event.kind = K_STRUCT, t_sfx_event.size = 24,
+    t_sfx_event.hash = kc::fnv1a(t_sfx_event.name), t_sfx_event.inner_rec = rec(t_event);
+    t_sfx_event.fields = {{"time", rec(t_time), 0}, {"duration", rec(t_time), 8}, {"id", rec(t_u32), 16}};
+    t_sub_sequence.fields = {{"name", rec(t_blob_str), 0}, {"power", rec(t_u32), 8}, {"length", rec(t_time), 16}, {"events", rec(t_event_arr), 24}};
+    t_sub_sequence_arr.name = "keen::BlobArray<keen::actor::ActorSubSequenceResource>", t_sub_sequence_arr.kind = K_BLOBARRAY, t_sub_sequence_arr.size = 8,
+    t_sub_sequence_arr.inner_rec = rec(t_sub_sequence);
+    t_sequence.name = "keen::actor::ActorSequenceResource", t_sequence.brief = "ActorSequenceResource", t_sequence.kind = K_STRUCT, t_sequence.size = 24,
+    t_sequence.hash = kc::fnv1a(t_sequence.name);
+    t_sequence.fields = {{"resourceId", rec(t_guid), 0}, {"subSequences", rec(t_sub_sequence_arr), 16}};
 
     for (TType* t : {&t_u8, &t_u32, &t_f32, &t_bool, &t_guid, &t_blob_str, &t_hash32, &t_vec3, &t_quat,
                      &t_u8_arr, &t_u32_arr, &t_comp_base, &t_comp_var, &t_comp_arr, &t_template, &t_template_ref,
@@ -301,7 +326,9 @@ void init_types() {
                      &t_box_shape, &t_collider_mask, &t_collider_flag_wrap, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
                      &t_collider_var, &t_collider_arr_raw, &t_collider_arr_td, &t_jolt_setup, &t_jolt_arr,
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
-                     &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp, &t_perk})
+                     &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp,
+                     &t_perk, &t_sub_sequence, &t_sub_sequence_arr, &t_sequence,
+                     &t_time, &t_event, &t_event_var, &t_event_arr, &t_hit_event, &t_sfx_event})
         reg_type(*t);
 }
 
@@ -360,6 +387,65 @@ std::vector<uint8_t> make_perk(const std::string& name, uint32_t power) {
     put_name(b, 0, 16, name);
     std::memcpy(b.data() + 8, &power, 4);
     b[12] = 1;  // isSet: a placeholder clears it
+    return b;
+}
+
+// A sequence with one sub-sequence, at +32.
+std::vector<uint8_t> make_sequence(const char* guid, const std::string& name, uint32_t power) {
+    std::vector<uint8_t> b(align16(64 + name.size() + 1), 0);  // the sub-sequence is 32 bytes: no events, length 0
+    kc::guid_parse(guid, b.data());
+    const int32_t rel = 32 - 16;
+    const uint32_t count = 1;
+    std::memcpy(b.data() + 16, &rel, 4);
+    std::memcpy(b.data() + 20, &count, 4);
+    put_name(b, 32, 64, name);
+    std::memcpy(b.data() + 40, &power, 4);
+    return b;
+}
+
+// One event of make_event_sequence: a SpawnImpact (guid, power, label) or a SfxNotifierEvent (id).
+struct Ev {
+    const TType* type;
+    int64_t time, duration;  // nanoseconds
+    const char* guid;        // eventGuid; nullptr: zero
+    float power;
+    const char* label;
+    uint32_t id;
+};
+// A sequence with one sub-sequence (at +32: name, power, length, events) holding `events` in the order given.
+std::vector<uint8_t> make_event_sequence(const char* guid, const std::string& name, int64_t length, const std::vector<Ev>& events) {
+    std::vector<uint8_t> b = make_sequence(guid, name, 0);
+    std::memcpy(b.data() + 48, &length, 8);
+    const size_t list_at = align16(b.size());
+    b.resize(align16(list_at + events.size() * 12), 0);
+    const int32_t list_rel = static_cast<int32_t>(list_at - 56);
+    const uint32_t count = static_cast<uint32_t>(events.size());
+    std::memcpy(b.data() + 56, &list_rel, 4);
+    std::memcpy(b.data() + 60, &count, 4);
+    for (size_t i = 0; i < events.size(); ++i) {
+        const Ev& e = events[i];
+        const size_t at = align16(b.size());
+        b.resize(align16(at + e.type->size), 0);
+        const size_t el = list_at + i * 12;
+        const uint32_t h = e.type->hash, sz = e.type->size;
+        const int32_t rel = static_cast<int32_t>(at - (el + 4));
+        std::memcpy(b.data() + el, &h, 4);
+        std::memcpy(b.data() + el + 4, &rel, 4);
+        std::memcpy(b.data() + el + 8, &sz, 4);
+        std::memcpy(b.data() + at, &e.time, 8);
+        std::memcpy(b.data() + at + 8, &e.duration, 8);
+        if (e.type == &t_hit_event) {
+            if (e.guid) kc::guid_parse(e.guid, b.data() + at + 16);
+            std::memcpy(b.data() + at + 32, &e.power, 4);
+            if (e.label) {
+                const size_t text = align16(b.size());
+                b.resize(align16(text + std::strlen(e.label) + 1), 0);
+                put_name(b, at + 36, text, e.label);
+            }
+        } else {
+            std::memcpy(b.data() + at + 16, &e.id, 4);
+        }
+    }
     return b;
 }
 
@@ -2174,6 +2260,127 @@ void test_strip_combat_colliders() {
     kc::g_fake_api.service = prev_svc;
 }
 
+
+// ---- "addEvents" on a sequence clone ----------------------------------------------------------------------------------------------------
+struct SeenEvent {
+    uint32_t type = 0;
+    int64_t time = 0;
+    float power = 0;
+    uint32_t id = 0;
+    std::string label;
+    std::array<uint8_t, 16> guid{};
+};
+std::vector<SeenEvent> events_of(uintptr_t sub) {
+    std::vector<SeenEvent> out;
+    for (const auto& [type, at] : live_events(&fake::t_sub_sequence, sub)) {
+        SeenEvent e;
+        e.type = type;
+        kc::rd(at, &e.time, 8);
+        if (type == fake::t_hit_event.hash) {
+            kc::rd(at + 16, e.guid.data(), 16);
+            kc::rd(at + 32, &e.power, 4);
+            e.label = blob_string(at + 36);
+        } else {
+            kc::rd(at + 16, &e.id, 4);
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+int64_t length_of(uintptr_t sub) {
+    int64_t v = 0;
+    kc::rd(sub + 16, &v, 8);
+    return v;
+}
+
+void test_added_events() {
+    std::printf("-- test_added_events\n");
+    const char* base = "10000000-0000-4000-8000-000000000031";
+    const char* donor = "10000000-0000-4000-8000-000000000032";
+    const char* clone = "60000000-0000-4000-8000-000000000031";
+    const char* shared = "70000000-0000-4000-8000-000000000001";  // the eventGuid both SpawnImpacts carry
+    fake::game_res[res_key(base, fake::t_sequence)] = fake::make_event_sequence(base, "Base_Hits", 1'000'000'000, {
+        {&fake::t_sfx_event, 100'000'000, 0, nullptr, 0, nullptr, 5},
+        {&fake::t_hit_event, 500'000'000, 0, shared, 10.f, "swing", 0}});
+    fake::game_res[res_key(donor, fake::t_sequence)] = fake::make_event_sequence(donor, "Donor_Burst", 1'000'000'000, {
+        {&fake::t_hit_event, 200'000'000, 100'000'000, shared, 99.f, "burst", 0}});
+    next_world_listed(), register_all();
+
+    std::string error;
+    const kc::gjson def = kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000031", "name": "Hits_Plus", "base": "Base_Hits",
+        "addEvents": [{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.25, "fields": {"power": 33}},
+                      {"event": "SfxNotifierEvent", "time": 0.9}],
+        "fields": {"events[SpawnImpact#0].power": 12}})");
+    check(define_any(KILN_GD_SEQUENCES, def, &error) == KILN_OK, "a clone with added events: " + error);
+    const GEntry* e = greg(KILN_GD_SEQUENCES).lookup("Hits_Plus");
+    check(e != nullptr, "the clone is listed");
+    if (!e) return;
+    const auto got = events_of(e->addr);
+    check(got.size() == 4, "two events and two added: " + std::to_string(got.size()));
+    if (got.size() != 4) return;
+    check(got[0].type == fake::t_sfx_event.hash && got[0].time == 100'000'000 && got[0].id == 5, "first: the base's sound");
+    check(got[1].type == fake::t_hit_event.hash && got[1].time == 250'000'000, "then the added hit, by its time");
+    check(got[1].power == 33.f && got[1].label == "burst", "the added hit has its own fields and its string: " + got[1].label);
+    check(got[2].time == 500'000'000 && got[2].power == 12.f && got[2].label == "swing", "the clone's \"SpawnImpact#0\" is still the base's hit");
+    check(got[3].type == fake::t_sfx_event.hash && got[3].time == 900'000'000 && got[3].id == 5, "last: the base's sound again");
+    check(got[1].guid != got[2].guid, "a second event of one eventGuid has a new one");
+    uint8_t g[16];
+    kc::guid_parse(shared, g);
+    check(std::memcmp(got[2].guid.data(), g, 16) == 0, "and the base's keeps it");
+    check(length_of(e->addr) == 1'000'000'000, "the length is the base's");
+    const uintptr_t was = res_data(res_key(base, fake::t_sequence).first.data(), fake::t_sequence.hash);
+    uintptr_t base_sub = 0;
+    uint32_t n = 0;
+    check(blob_array(was + 16, &base_sub, &n) && events_of(base_sub).size() == 2 && events_of(base_sub)[1].power == 10.f, "the base is as it was");
+    const auto d = find_def(res_key(clone, fake::t_sequence).first.data());
+    check(d != g_defs.end() && d->warnings.empty(), "no warnings");
+
+    // defined again with another value for the added event: the same bytes, the new value
+    kc::gjson again = def;
+    again["addEvents"][0]["fields"]["power"] = 44;
+    check(define_any(KILN_GD_SEQUENCES, again, &error) == KILN_OK, "redefined: " + error);
+    check(events_of(e->addr).size() == 4 && events_of(e->addr)[1].power == 44.f && events_of(e->addr)[2].power == 12.f, "the added event's new value");
+
+    int next = 0x40;
+    const auto one = [&](const char* add, std::string* err) {
+        char guid[40];
+        std::snprintf(guid, sizeof guid, "60000000-0000-4000-8000-0000000000%02x", next);
+        const kc::gjson j = {{"guid", guid}, {"name", "Hits_" + std::to_string(next++)}, {"base", "Base_Hits"},
+                             {"addEvents", kc::gjson::parse(add)}};
+        return define_any(KILN_GD_SEQUENCES, j, err);
+    };
+    const auto refused = [&](const char* add, const std::string& says) {
+        std::string err;
+        const KilnResult rc = one(add, &err);
+        check(rc != KILN_OK && err.find(says) != std::string::npos, std::string(add) + " says \"" + says + "\": " + err);
+    };
+    refused(R"([{"event": "SpawnImpact#3"}])", "has no SpawnImpact#3 (it has 1 of that kind, counted from 0)");
+    refused(R"([{"event": "Nothing"}])", "has no Nothing#0 (it has: SfxNotifierEvent, SpawnImpact)");
+    refused(R"([{"event": "SpawnImpact", "time": 2}])", "its time 2 s is past the end of sub-sequence 0 (1 s)");
+    refused(R"([{"event": "SpawnImpact", "from": "No_Such_Sequence"}])", "there is no sequence No_Such_Sequence");
+    refused(R"([{"event": "SpawnImpact", "subSequence": 2}])", "it has 1 sub-sequence(s), counted from 0: there is no 2");
+    refused(R"([{"event": "SpawnImpact", "later": true}])", "unknown key \"later\"");
+
+    check(one(R"([{"event": "SpawnImpact", "time": 2, "extend": true}])", &error) == KILN_OK, "extend: " + error);
+    const GEntry* longer = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    check(longer && length_of(longer->addr) == 2'100'000'000 && events_of(longer->addr).size() == 3 && events_of(longer->addr)[2].time == 2'000'000'000,
+          "the sub-sequence grew past the added event's start, so the game gets to it");
+
+    // a clone of the clone has its events, their values, and one more. Its own "SpawnImpact#0" counts the events its base
+    // (the first clone) has: that clone's added hit. The first clone's "SpawnImpact#0" still reaches the game's own hit.
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000032", "name": "Hits_Plus_More",
+        "base": "Hits_Plus", "addEvents": [{"from": "Donor_Burst", "event": "SpawnImpact", "time": 0.05}],
+        "fields": {"events[SpawnImpact#0].power": 13}})"), &error) == KILN_OK,
+          "a clone of the clone: " + error);
+    const GEntry* more = greg(KILN_GD_SEQUENCES).lookup("Hits_Plus_More");
+    const auto theirs = more ? events_of(more->addr) : std::vector<SeenEvent>{};
+    check(theirs.size() == 5 && theirs[0].time == 50'000'000 && theirs[0].power == 99.f, "its own added event, first");
+    if (theirs.size() == 5) {
+        check(theirs[2].time == 250'000'000 && theirs[2].power == 13.f, "the second clone's value on the first clone's added event");
+        check(theirs[3].time == 500'000'000 && theirs[3].power == 12.f, "the first clone's value still on the game's own hit");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -2188,6 +2395,7 @@ int main() {
     test_perk_id_of_another();
     test_span_arena_runtime_clone_refusal();
     test_strip_combat_colliders();
+    test_added_events();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }
