@@ -41,9 +41,9 @@ constexpr uint32_t kSteeringHash = ecs_hash("SteeringAgent");
 // renumbers enums. These are the names of keen::enemy01::State it needs; from Idle on they are the calm states, which an
 // order takes a creature out of.
 enum StateName : uint32_t {
-    kInvalid, kStart, kDead, kSpawning, kCombat, kCircling,
-    kIdle, kInvestigate, kReturnHome, kFleeHome, kWaitAtHome, kReactToNoise, kPatrol, kTurnAfterPatrol, kWaitAfterPatrol,
-    kRoaming, kFlee, kWaitAfterFlee, kGuard,
+    kStateInvalid, kStateStart, kStateDead, kStateSpawning, kStateCombat, kStateCircling,
+    kStateIdle, kStateInvestigate, kStateReturnHome, kStateFleeHome, kStateWaitAtHome, kStateReactToNoise, kStatePatrol, kStateTurnAfterPatrol, kStateWaitAfterPatrol,
+    kStateRoaming, kStateFlee, kStateWaitAfterFlee, kStateGuard,
     kStateNames
 };
 constexpr const char* kStateName[kStateNames] = {
@@ -241,12 +241,12 @@ void restore(Order& o) {
     let_go_bit(o.feature_on, d, n, L.dyn_enabled, g_f.combat_feature);
     let_go_bit(o.feature_off, d, n, L.dyn_disabled, g_f.combat_feature);
     uint8_t st = 0;
-    if (o.forced && rd(d, n, g_f.state, &st) && st == g_f.st[kCircling]) wr(d, n, g_f.state, g_f.st[kIdle]);
+    if (o.forced && rd(d, n, g_f.state, &st) && st == g_f.st[kStateCircling]) wr(d, n, g_f.state, g_f.st[kStateIdle]);
     o.forced = false;
 }
 
 bool calm(uint8_t st) {
-    for (uint32_t i = kIdle; i < kStateNames; ++i)
+    for (uint32_t i = kStateIdle; i < kStateNames; ++i)
         if (st == g_f.st[i]) return true;
     return false;
 }
@@ -262,7 +262,7 @@ const char* refusal(KilnEntity e) {
     if (!resolve()) return "this game build's circling values cannot be read";
     uint64_t bits = 0;
     uint8_t st = 0;
-    if ((actor_bits(e, &bits) && is_dead(bits)) || (rd(d, n, g_f.state, &st) && st == g_f.st[kDead])) return "it is dead";
+    if ((actor_bits(e, &bits) && is_dead(bits)) || (rd(d, n, g_f.state, &st) && st == g_f.st[kStateDead])) return "it is dead";
     const int64_t on = rules_ai_switch_offset();
     uint8_t enabled = 1;
     if (on >= 0 && rd(d, n, on, &enabled) && enabled == 0)
@@ -285,8 +285,8 @@ void step(Order& o) {
     if (!rd(d, n, g_f.state, &st)) return wait("its AI cannot be read");
     uint64_t bits = 0;
     const bool have_bits = actor_bits(o.entity, &bits);
-    if (st == g_f.st[kDead] || (have_bits && is_dead(bits))) return wait("it is dead");
-    if (st == g_f.st[kInvalid] || st == g_f.st[kStart] || st == g_f.st[kSpawning]) return wait("it is still appearing");
+    if (st == g_f.st[kStateDead] || (have_bits && is_dead(bits))) return wait("it is dead");
+    if (st == g_f.st[kStateInvalid] || st == g_f.st[kStateStart] || st == g_f.st[kStateSpawning]) return wait("it is still appearing");
     // the centre: the place, or where the target is now (where it was last, once it is gone)
     if (o.want.around) {
         std::array<int64_t, 3> p{};
@@ -307,7 +307,7 @@ void step(Order& o) {
     if (on >= 0 && rd(d, n, on, &enabled) && enabled == 0) return wait("its AI is off");
     if (!component(o.entity, kSteeringHash)) return wait("something else drives its body (no SteeringAgent)");
     bool take = calm(st);
-    if (st == g_f.st[kCombat]) {
+    if (st == g_f.st[kStateCombat]) {
         if (!hold_fire) {
             o.phase = KILN_CIRCLE_PHASE_FIGHTING;
             o.detail = o.target_lost ? "it fights; the one it circles is gone" : "it fights";
@@ -318,11 +318,11 @@ void step(Order& o) {
             return wait("it finishes the attack it is in, then leaves its fight");
         take = true;
     }
-    if (st != g_f.st[kCircling] && !take) return wait("it is busy (stunned, asleep, hit, landing or the like)");
+    if (st != g_f.st[kStateCircling] && !take) return wait("it is busy (stunned, asleep, hit, landing or the like)");
     uint8_t cs = 0;
     if (rd(d, n, g_f.c_state, &cs) && cs != g_f.continuously) wr(d, n, g_f.c_state, g_f.continuously);
-    if (st != g_f.st[kCircling]) {
-        wr(d, n, g_f.state, g_f.st[kCircling]);
+    if (st != g_f.st[kStateCircling]) {
+        wr(d, n, g_f.state, g_f.st[kStateCircling]);
         o.forced = true;
     }
     // the game's circling step does nothing for a flyer that is on the ground (its own AI takes off where it does)
@@ -465,7 +465,7 @@ KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out) 
     s.center = KilnVec3{fixed_to_m(c[0]), fixed_to_m(c[1]), fixed_to_m(c[2])};
     s.direction = dir;
     s.ai_state = st;
-    if (st == g_f.st[kCircling]) s.flags |= KILN_CIRCLE_I_CIRCLING;
+    if (st == g_f.st[kStateCircling]) s.flags |= KILN_CIRCLE_I_CIRCLING;
     uint64_t bits = 0;
     if (actor_bits(e, &bits) && (bits & kFlyingFlag)) s.flags |= KILN_CIRCLE_I_FLYING;
     void* tpl = nullptr;
