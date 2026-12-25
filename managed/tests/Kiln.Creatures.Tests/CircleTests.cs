@@ -118,13 +118,13 @@ public sealed unsafe class CircleTests
     public void An_order_passes_what_it_gives_and_marks_the_rest_as_the_creatures_own() => WithFakeTable(kiln =>
     {
         var plain = kiln.Run(() => Creature(5).Circle(CircleOrder.Of(new WorldPosition(10, 20, 30))));
-        Assert.True(plain.Accepted);
-        Assert.Equal("", plain.Reason);
+        Assert.True(plain.Ok);
+        Assert.Null(plain.Reason);
         var all = kiln.Run(() => Creature(5).Circle(CircleOrder.Of(new EntityId(9)) with
         {
             Radius = 12, Height = -3, Direction = CircleDirection.Right, HoldFire = true,
         }));
-        Assert.True(all.Accepted);
+        Assert.True(all.Ok);
         Assert.Collection(Orders,
             o => Assert.Equal((5u, 0u, 0u, 10d, 20d, 30d), (o.Entity, o.Flags, o.Around, o.X, o.Y, o.Z)),
             o => Assert.Equal((15u, 9u, 12f, -3f, 1u), (o.Flags, o.Around, o.Radius, o.Height, o.Direction)));
@@ -133,8 +133,8 @@ public sealed unsafe class CircleTests
     [Fact]
     public void FlyTo_is_a_small_level_circle_that_holds_fire_unless_asked() => WithFakeTable(kiln =>
     {
-        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3))).Accepted);
-        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3), holdFire: false)).Accepted);
+        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3))).Ok);
+        Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3), holdFire: false)).Ok);
         Assert.Collection(Orders,
             o => Assert.Equal((11u, 0.5f, 0f), (o.Flags, o.Radius, o.Height)),
             o => Assert.Equal((3u, 0.5f, 0f), (o.Flags, o.Radius, o.Height)));
@@ -146,7 +146,7 @@ public sealed unsafe class CircleTests
         CircleResult Order() => kiln.Run(() => Creature(5).Circle(CircleOrder.Of(default(WorldPosition))));
         _setAnswer = CreaturesNative.Unavailable;
         var refused = Order();
-        Assert.False(refused.Accepted);
+        Assert.False(refused.Ok);
         Assert.Equal("it has no enemy AI", refused.Reason);
         _setAnswer = CreaturesNative.NotFound;
         Assert.Contains("it has no enemy AI", Assert.Throws<KeyNotFoundException>(() => Order()).Message);

@@ -352,6 +352,64 @@ commands too).
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
 
+### Circle orders (`CreatureRef.Circle`, since 1.0)
+
+The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
+other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
+numbers, so the creature keeps its own AI, flight, animations and attacks. It does not take the body over: a
+[creature-control.md](creature-control.md) lease turns the AI off, which also turns the attacks off.
+
+```csharp
+CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
+    Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
+
+CircleResult Hunt(EntityId dragon, EntityId player) =>                    // the circle follows the player, and it attacks
+    Creatures.Of(dragon).Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
+
+CircleResult PerchAt(EntityId dragon, WorldPosition perch) =>             // there, hovering, without attacks
+    Creatures.Of(dragon).FlyTo(perch);
+
+bool LetItBe(EntityId dragon) => Creatures.Of(dragon).StopCircling();     // back to its own ways
+
+string Report(EntityId dragon) =>
+    Creatures.Of(dragon).Circling is { } c ? $"{c.DisplayName}. {c.Detail}" : "no enemy AI";
+```
+
+| Call | Does |
+|---|---|
+| `Circle(order)` | Puts the order on the creature. `Center` (a place) or `Around` (a living entity, followed every step); `Radius`, `Height` and `Direction` stay the creature's own when null |
+| `FlyTo(place, holdFire: true)` | A circle of 0.5 m at the height of the place |
+| `StopCircling()` | Takes this mod's order off: its circle and switches come back, and its AI decides again |
+| `Circling` | The circle as it is now, ordered or its own: phase, centre, radius, height, direction, whether it is in the air, the game's AI state, and why it waits |
+
+- **With and without fighting.** Without `HoldFire` it fights as it likes (`Phase` is `Fighting`). Only a creature whose
+  fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
+  `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack and then leaves.
+  Players can still hit it.
+- **The newest order wins**, across mods. An order ends with `StopCircling`, `Reset`, the mod's unload and the
+  creature's death or despawn. A mod's later order replaces its earlier one; values it no longer gives go back.
+- **The one it circles goes away** (a player logs off, a creature despawns): the last place stays the centre and
+  `TargetLost` is true. A dead player who is still there counts.
+- **The fight's own numbers.** A boss's attack rules set radius and height per phase. A value your order gives wins
+  while the order holds; a value it leaves null is the boss's.
+- **Refused** (`Ok` false, `Reason` in words): no enemy AI (pets, animals, villagers without a combat body, players,
+  objects; drive those with `CreatureControl`), dead, its AI off, its body under a `CreatureControl` lease or another
+  loader, or a game build whose circling values Kiln can't read. A creature that is gone throws
+  `KeyNotFoundException`; a number that is none, a negative radius or the creature itself as `Around` throws
+  `ArgumentException`.
+- **Waiting** (`Phase` is `Waiting`, `Detail` says it): it is still appearing, stunned, asleep, hit or landing, finishing
+  an attack, or a flyer that stands on the ground. Kiln doesn't make it take off; its own AI does that where it does.
+- **Home and leash stay where they were.** A fight far from home can end with the creature going home. Set
+  `CreatureRef.Home` near your centre too when the two are far apart.
+- **Numbers.** The game's own dragon circles up to 70 m wide and 75 m up. Wider or higher logs one warning per world and
+  is written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
+- **Who sees it.** The server runs the AI and replicates the movement, so players with Kiln, with 0.2.0-dev.33.x and
+  without Kiln see it circle. Server world and tick thread only.
+- **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
+  against client 27410447 too); covered by native and C# tests against a stand-in world. Open: how closely a flyer keeps
+  to a moving centre, which way `Left` and `Right` turn on the map, whether `SpeedFactor` changes how fast it circles,
+  and what a creature that walks makes of the state. Evidence: [docs/re/creatures.md](../../re/creatures.md).
+
 ### Guard orders (follow and defend)
 
 The game's Guard state (20) is a path follow: every 0.5-2 s, when the guarded entity is `guardSetup.startDistance` (10 m

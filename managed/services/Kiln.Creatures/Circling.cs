@@ -68,12 +68,12 @@ public sealed record CircleOrder
 }
 
 /// <summary>Whether <see cref="CreatureRef.Circle"/> took the order, and when not, why, in words. Since 1.0.</summary>
-/// <param name="Accepted">The order is on the creature.</param>
-/// <param name="Reason">Why it was refused; empty when it was taken.</param>
-public readonly record struct CircleResult(bool Accepted, string Reason)
+/// <param name="Ok">The order is on the creature.</param>
+/// <param name="Reason">Why it was refused; null when it was taken.</param>
+public sealed record CircleResult(bool Ok, string? Reason) : IKilnResult
 {
     /// <summary>The answer in plain English (never null or empty).</summary>
-    public string DisplayName => Accepted ? "Circle order taken" : $"Circle order refused: {Reason}";
+    public string DisplayName => Ok ? "Circle order taken" : $"Circle order refused: {Reason}";
 }
 
 /// <summary>A creature's circle as it is now, ordered or its own (<see cref="CreatureRef.Circling"/>). Since 1.0.</summary>
@@ -208,7 +208,7 @@ public readonly unsafe partial struct CreatureRef
         if (rc == CreaturesNative.Unavailable) return new CircleResult(false, why.Length > 0 ? why : "it cannot circle");
         Creatures.Check(rc, why.Length > 0 ? $"entity {Entity}: circle: {why}" : $"entity {Entity}: circle");
         Creatures.Changed(Entity, "Circle");
-        return new CircleResult(true, "");
+        return new CircleResult(true, null);
     }
 
     /// <summary>Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without

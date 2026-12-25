@@ -1647,3 +1647,27 @@ The server archive (game 1326332) has nine feeder templates with an explicit ite
 `itemId = 0` and `collectionCategoryId = 1608474576`. Only `Material_T2_Piglet_Feeding_CozyWinter_DLC`
 (1140666474) lists that category in `ItemInfo.collectionInfo.categories` on this build. The six beds and 62
 other non-feeder `AnimalTarget` templates in this archive have no collection.
+
+## 15. Circling (1.0; server 27410843) [dis] [data] [refl]
+
+The enemy state machine's state 26 (`Circling`) is what kiln.creatures' circle orders steer.
+
+- **Data.** `DynamicEnemy01BehaviorState.circlingData` (offset 496): `state` (`CirclingState`: MoveIntoRange 0,
+  MoveToTargetAngle 1, MoveContinuously 2), `targetAngle`, `centerPosition` (WorldPosition), `radius`, `direction` (Left 0,
+  Right 1), `nextDirectionChangeTime`, `centerHeightOffset`. The template's `Enemy01BehaviorState.circlingSetup`:
+  `initialRadius`, `initialHeightOffset`, `useOuterCircleAsCombatPosition`, `initialDirection`, `changeDirection`. Field
+  paths and enum values read from the reflection of server 27410843 and client 27410447 (same offsets).
+- **Young Dragon** (`Enemy_Boss_Fog_Dragon`, `2a96cb70-4c58-42d9-82b1-2b3163ca0502`): 50 m wide, 75 m up, Right,
+  `useOuterCircleAsCombatPosition`; features Move, Combat, Circling. Its arsenal phases set radius 5 or 70 and height 0.
+- **Who writes what.** The Start state (`0x125610`) is the only writer of `centerPosition`. Entering Circling
+  (`0x13d22c`) writes `direction`, `targetAngle` and `state` and only reads centre, radius and height. The Circling step
+  (`0x134ba0`) returns for a flyer without the `Flying` actor flag; in states 1 and 2 it takes centre + radius at the
+  current angle each step (no division by the radius, so a radius of 0 is a point).
+- **Who enters it.** Idle's update (`0x137450`) raises `IsReadyForCircling` when the Circling feature is on (and, for a
+  flyer, when it is in the air); Idle + IsReadyForCircling leads to Circling. `HandleCondition` (`0x12e490`) lets a
+  transition into Combat pass only with the Combat feature (bit 12), ReturnHome with 0x400, FleeHome with 0x800,
+  Investigate with 0x4000000, Stunned with 0x1000000.
+- **So a circle order** writes centre (and radius, height, direction when given) each Pre, sets state Circling and
+  `MoveContinuously` from a calm state (MoveIntoRange keeps a target it computed once), and holds fire by switching the
+  creature's Combat feature off. Not run in a game.
+

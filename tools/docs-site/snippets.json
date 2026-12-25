@@ -438,7 +438,7 @@
     } },
     "docs/kiln/modding/registries/views.md": { "cover": "all", "fences": { "1": { "wrap": "method" }, "2": { "wrap": "method" }, "3": { "wrap": "method" }, "4": { "wrap": "method", "stubs": ["System.Guid template"] } } },
     "docs/kiln/modding/registries/world.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/services/creatures.md": { "cover": "listed", "fences": { "2": { "wrap": "members" } } },
+    "docs/kiln/services/creatures.md": { "cover": "listed", "fences": { "2": { "wrap": "members" }, "4": { "wrap": "members", "nowarn": ["KILN121: a mod that orders circles asks for kiln.creatures once, where it starts"] } } },
     "docs/kiln/services/visuals.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player", "ItemId helmItem", "ItemId dyeItem", "ItemId swordItem", "ItemId gliderItem"] },
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
