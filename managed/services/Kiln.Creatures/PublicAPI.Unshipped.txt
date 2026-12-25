@@ -40,10 +40,10 @@ Kiln.CircleState.Around.get -> Kiln.EntityId
 Kiln.CircleState.Around.init -> void
 Kiln.CircleState.Center.get -> Kiln.WorldPosition
 Kiln.CircleState.Center.init -> void
-Kiln.CircleState.CircleState(Kiln.CirclePhase Phase, bool CirclingNow, Kiln.WorldPosition Center, Kiln.EntityId Around, float Radius, float Height, Kiln.CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost, Kiln.EnemyState State, string! Detail) -> void
+Kiln.CircleState.CircleState(Kiln.CirclePhase Phase, bool CirclingNow, Kiln.WorldPosition Center, Kiln.EntityId Around, float Radius, float Height, Kiln.CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost, Kiln.EnemyState State, string! Detail, bool Mine) -> void
 Kiln.CircleState.CirclingNow.get -> bool
 Kiln.CircleState.CirclingNow.init -> void
-Kiln.CircleState.Deconstruct(out Kiln.CirclePhase Phase, out bool CirclingNow, out Kiln.WorldPosition Center, out Kiln.EntityId Around, out float Radius, out float Height, out Kiln.CircleDirection Direction, out bool Flying, out bool FightUsesCircle, out bool HoldingFire, out bool TargetLost, out Kiln.EnemyState State, out string! Detail) -> void
+Kiln.CircleState.Deconstruct(out Kiln.CirclePhase Phase, out bool CirclingNow, out Kiln.WorldPosition Center, out Kiln.EntityId Around, out float Radius, out float Height, out Kiln.CircleDirection Direction, out bool Flying, out bool FightUsesCircle, out bool HoldingFire, out bool TargetLost, out Kiln.EnemyState State, out string! Detail, out bool Mine) -> void
 Kiln.CircleState.Detail.get -> string!
 Kiln.CircleState.Detail.init -> void
 Kiln.CircleState.Direction.get -> Kiln.CircleDirection
@@ -58,6 +58,8 @@ Kiln.CircleState.Height.get -> float
 Kiln.CircleState.Height.init -> void
 Kiln.CircleState.HoldingFire.get -> bool
 Kiln.CircleState.HoldingFire.init -> void
+Kiln.CircleState.Mine.get -> bool
+Kiln.CircleState.Mine.init -> void
 Kiln.CircleState.Phase.get -> Kiln.CirclePhase
 Kiln.CircleState.Phase.init -> void
 Kiln.CircleState.Radius.get -> float

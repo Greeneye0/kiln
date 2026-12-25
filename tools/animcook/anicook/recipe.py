@@ -337,8 +337,10 @@ class Run:
             guid = self.input_guid(ref, HIER)
             k = self.game(f"skeleton {ref}")
             t = self.t.get(HIER)
-            sk = K.from_game(self.dec.decode(t, k.read(ResourceKey(guid, t["hash"], 0))), guid)
-            return sk
+            key = ResourceKey(guid, t["hash"], 0)
+            if not k.has(key):
+                raise RecipeError(f"{ref}: the installed game has no skeleton {guid}")
+            return K.from_game(self.dec.decode(t, k.read(key)), guid)
         if ref not in self.skeletons:
             raise RecipeError(f"skeleton {ref!r} is not made by an earlier step (has {', '.join(self.skeletons) or 'none'})")
         return self.skeletons[ref]
@@ -476,7 +478,7 @@ class Run:
         if not ref.startswith("@"):
             if ref not in sources:
                 raise RecipeError(f"no clip {ref!r}: name an input \"@...\" of type {JOINT_ANIM} or a clip an earlier entry or step made "
-                                  f"(made so far: {', '.join(sources) or 'none'})")
+                                  f"(made so far: {', '.join(s for s in sources if not s.startswith('@')) or 'none'})")
             return self.made_clip(ref)
         key_of_source = f"{ref} {sk.guid}"  # a game clip is read for the skeleton that asks: its default pose fills what it leaves out
         if key_of_source in sources:
@@ -528,7 +530,7 @@ class Run:
         rig = self.skeleton_ref(c["fromSkeleton"]) if "fromSkeleton" in c else sk
         src = self.clip_source(c["from"], rig)
         if "fromSkeleton" in c and not src.fits(rig):
-            raise CO.OpError(f"clip {name}: {c['from']} is a clip of another skeleton than fromSkeleton {c['fromSkeleton']} "
+            raise CO.OpError(f"{c['from']} is a clip of another skeleton than fromSkeleton {c['fromSkeleton']} "
                              f"({src.clip.joint_count} joints against {len(rig)})")
         try:
             slots = [v["name"] for v in self.t.get("keen::AttachmentSlot").get("values", [])]

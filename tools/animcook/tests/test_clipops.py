@@ -678,6 +678,21 @@ class OtherRig(unittest.TestCase):
         self.assertEqual(by["two"]["retarget"]["paired"], len(self.names_a))
         self.assertEqual(by["two"]["retarget"]["unpaired"], [dst[one]])
 
+    def test_a_clip_that_is_not_there_is_named_among_those_the_recipe_made(self):
+        with self.assertRaises(R.RecipeError) as e:
+            self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a"}, "back": {"from": "wakl"}})
+        self.assertIn("(made so far: walk)", str(e.exception))
+
+    def test_joints_that_do_not_pair_say_so(self):
+        for rt, words in (({"byName": False}, "no joint"), ({"map": {"j1": "j99"}}, "j99"), ({"map": {"j99": "j1"}}, "j99"),
+                          ({"map": ["j1"]}, "retarget.map"), ({"scale": 0}, "retarget.scale"), ({"translate": ["j99"]}, "retarget.translate")):
+            with self.subTest(rt=rt):
+                with self.assertRaises(R.RecipeError) as e:
+                    self.cook({"one": {"from": "@walk", "fromSkeleton": "@a", "retarget": rt}})
+                self.assertRegex(str(e.exception), "^clip one: ")
+                self.assertIn(words, str(e.exception))
+                self.assertFalse((self.dir / "cooked").exists())
+
     def test_a_clip_of_the_result_can_be_reworked_again(self):
         by = self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a"}, "back": {"from": "walk", "reverse": True}})
         self.assertNotIn("retarget", by["back"])
@@ -695,7 +710,15 @@ class OtherRig(unittest.TestCase):
                 self.assertIn(word, str(e.exception))
         with self.assertRaises(R.RecipeError) as e:  # the clip is rig A's, not the one named
             self.cook({"a": {"from": "@walk", "fromSkeleton": "@b"}})
-        self.assertIn("another skeleton", str(e.exception))
+        self.assertRegex(str(e.exception), "^clip a: @walk is a clip of another skeleton")
+        self.game.res = {k: v for k, v in self.game.res.items() if k != R.ResourceKey(self.RIG_A, TYPES.get(R.HIER)["hash"], 0)}
+        for ref, words in (("@a", f"@a: the installed game has no skeleton {self.RIG_A}"), ("@c", "@c: no such input"),
+                           ("@walk", "@walk is a keen::JointAnimation"), ("drake", "skeleton 'drake' is not made by an earlier step")):
+            with self.subTest(ref=ref):
+                with self.assertRaises(R.RecipeError) as e:  # words, not a traceback, and nothing is written
+                    self.cook({"a": {"from": "@walk", "fromSkeleton": ref}})
+                self.assertIn(words, str(e.exception))
+                self.assertFalse((self.dir / "cooked").exists())
         with self.assertRaises(R.RecipeError) as e:  # without fromSkeleton it must be the step's own, as before
             self.cook({"a": {"from": "@walk"}})
         self.assertIn("fromSkeleton", str(e.exception))

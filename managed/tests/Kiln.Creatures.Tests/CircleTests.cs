@@ -18,6 +18,7 @@ public sealed unsafe class CircleTests
 
     private static readonly List<Sent> Orders = [];
     private static readonly List<(ulong Owner, uint Entity)> Stops = [];
+    private static ulong _owner;
     private static int _setAnswer, _stopAnswer, _getAnswer;
     private static byte* _reason;
     private static int _reasonLength;
@@ -55,6 +56,7 @@ public sealed unsafe class CircleTests
         s->Height = 15;
         s->X = 1; s->Y = 2; s->Z = 3;
         s->AiState = 26;
+        s->Owner = _owner;
         var text = "it is on the ground: it circles once it flies"u8;
         for (var i = 0; i < text.Length; i++) s->Detail[i] = text[i];
         return CreaturesNative.Ok;
@@ -176,7 +178,12 @@ public sealed unsafe class CircleTests
         Assert.Equal(new EntityId(6), s.Around);
         Assert.Equal((20f, 15f, CircleDirection.Right, EnemyState.Circling), (s.Radius, s.Height, s.Direction, s.State));
         Assert.Equal("it is on the ground: it circles once it flies", s.Detail);
-        Assert.Contains("20 m wide", s.DisplayName);
+        Assert.Contains("20 m from the centre", s.DisplayName);
+        Assert.False(s.Mine);  // another mod's order replaced this one's
+        Assert.True(kiln.Run(() => Creature(5).StopCircling()));
+        _owner = Stops[^1].Owner;
+        Assert.True(kiln.Run(() => Creature(5).Circling)!.Mine);
+        _owner = 0;
         _getAnswer = CreaturesNative.Unavailable;
         Assert.Null(kiln.Run(() => Creature(5).Circling));
         _getAnswer = CreaturesNative.NotFound;

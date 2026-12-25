@@ -90,13 +90,15 @@ public sealed record CircleResult(bool Ok, string? Reason) : IKilnResult
 /// <param name="TargetLost">The entity it circles is gone: the last known place stays the centre.</param>
 /// <param name="State">The game's AI state.</param>
 /// <param name="Detail">In words why it waits, or empty.</param>
+/// <param name="Mine">The order is the calling mod's. False without an order, and once another mod's order has replaced
+/// it.</param>
 public sealed record CircleState(CirclePhase Phase, bool CirclingNow, WorldPosition Center, EntityId Around, float Radius,
     float Height, CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost,
-    EnemyState State, string Detail)
+    EnemyState State, string Detail, bool Mine)
 {
     /// <summary>The circle in plain English (never null or empty).</summary>
     public string DisplayName => string.Create(CultureInfo.InvariantCulture,
-        $"{(Phase == CirclePhase.None ? (CirclingNow ? "Circling on its own" : "Not circling") : $"Circle order: {Phase}")}, {Radius:0.#} m wide, {Height:0.#} m up");
+        $"{(Phase == CirclePhase.None ? (CirclingNow ? "Circling on its own" : "Not circling") : $"Circle order: {Phase}")}, {Radius:0.#} m from the centre, {Height:0.#} m up");
 }
 
 /// <summary>kiln.creatures' circle rows (since 1.0), appended at offset 592.</summary>
@@ -168,10 +170,12 @@ public readonly unsafe partial struct CreatureRef
 {
     /// <summary>Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon
     /// and other flyers have in their AI. It keeps its AI, its animations and, unless
-    /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. The newest order on a
-    /// creature wins. The order is the calling mod's: it ends with <see cref="StopCircling"/>, <see cref="Reset"/>, the
-    /// mod's unload, or the creature's end. A creature with no enemy AI, a dead one, one whose AI is off and one another
-    /// driver holds are refused with the reason. Server world, tick thread. Since 1.0.</summary>
+    /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. A flyer on the ground takes
+    /// off first. The newest order on a creature wins, and the mod whose order it replaced reads it from
+    /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
+    /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
+    /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
+    /// world, tick thread. Since 1.0.</summary>
     /// <param name="order">The circle.</param>
     /// <returns>Whether the order was taken, and why not.</returns>
     /// <exception cref="KeyNotFoundException">The creature, or the one to circle, is gone.</exception>
@@ -217,6 +221,10 @@ public readonly unsafe partial struct CreatureRef
     /// <param name="place">Where to hover.</param>
     /// <param name="holdFire">True (the default): it leaves its fight and starts none.</param>
     /// <returns>Whether the order was taken, and why not.</returns>
+    /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
+    /// <exception cref="ArgumentException">The place is not one (a number that is not finite).</exception>
+    /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or not from mod code.</exception>
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability("kiln.creatures")]
@@ -261,7 +269,7 @@ public readonly unsafe partial struct CreatureRef
             return new CircleState((CirclePhase)s.Phase, (s.Flags & CircleNative.IsCircling) != 0, new WorldPosition(s.X, s.Y, s.Z),
                 new EntityId(s.Around), s.Radius, s.Height, (CircleDirection)s.Direction, (s.Flags & CircleNative.IsFlying) != 0,
                 (s.Flags & CircleNative.FightUses) != 0, (s.Flags & CircleNative.Holding) != 0, (s.Flags & CircleNative.Lost) != 0,
-                (EnemyState)s.AiState, detail);
+                (EnemyState)s.AiState, detail, s.Owner != 0 && s.Owner == _owner.Native);
         }
     }
 }
