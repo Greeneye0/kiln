@@ -67,6 +67,10 @@ uint32_t fnv1a(const void* p, size_t n) {
     for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
     return h;
 }
+std::string lower(std::string s) {  // as code_frontend.cpp's
+    for (char& c : s) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    return s;
+}
 std::string guid_text(const uint8_t* g) {  // the game's byte order, as content.cpp writes it
     char b[40];
     std::snprintf(b, sizeof b, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x", static_cast<unsigned>(g[0] | g[1] << 8 | g[2] << 16 | uint32_t{g[3]} << 24),
