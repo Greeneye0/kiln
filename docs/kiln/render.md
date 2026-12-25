@@ -416,7 +416,8 @@ r->outline_clear(owner);
 ## Render textures (since 0.2.0-dev.32.14)
 `Render.CreateTexture(width, height)` gives a mod a GPU picture of its own, filled by captures of the picture the game
 presents (`RenderTexture.Capture`, `CaptureEvery`; the game's view with its HUD, never Kiln's overlay) and drawn through
-`RenderTexture.Image` like any `UiImage`. `RenderDraw.ImageQuad` draws an image over four corners in pixels and
+`RenderTexture.Image` like any `UiImage`. Since 1.0 a mod can put a picture of its own on it: `Render.CreateTextureFromPng`,
+`RenderTexture.SetPng` and `SetPixels` (check `Render.TexturesUploadAvailable`). `RenderDraw.ImageQuad` draws an image over four corners in pixels and
 `WorldDraw.Image` on a plane at a world position (over the game's picture, not hidden by the world). Owner-scoped, ended at
 the mod's unload and when the client world changes, with a per-frame and per-second capture budget. Check
 `Render.TexturesAvailable` (capability `ui.render_texture`) and `Render.WorldImagesAvailable` (`ui.world_image`). C:

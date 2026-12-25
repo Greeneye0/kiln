@@ -79,7 +79,8 @@ Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceStats
 
 **Geometry.** The rectangle is centred on `Center`, `Width` along `Right` and `Height` along `Up` (both normalized; they
 must not be parallel). Texture (0, 0) is the corner `Center - Right x Width/2 + Up x Height/2`: the top left when Right
-points right and Up points up as you look at it. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
+points right and Up points up as you look at it. A far surface reads the mipmaps of a picture a mod set (since 1.0,
+[render-textures.md](render-textures.md#a-mods-own-picture-since-10)); a capture has none. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
 outside 0..1 the edge texels continue. The surface is two-sided and unlit: the texel times `Tint` (alpha included),
 blended over the scene. On an HDR display a picture already in the display's encoding (a presented capture of that
 swapchain) is tinted in that encoding; a white tint leaves every picture as captured.

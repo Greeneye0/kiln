@@ -2611,6 +2611,33 @@
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
     },
+    "ui.render_texture_upload": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateTextureFromPng",
+        "RenderTexture.SetPng",
+        "RenderTexture.SetPixels",
+        "kiln_render.h texture_set_pixels"
+      ],
+      "evidence": [
+        "native/services/ui/render_texture.cpp#report_capability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads"
+      ],
+      "confidence": "checked",
+      "note": "a mod's own picture on a render texture (1.0): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 1.0"
+    },
     "ui.text_styles": {
       "kind": "managed-row",
       "sides": [
