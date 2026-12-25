@@ -41,7 +41,7 @@ pub fn run(a: BootSnapshotArgs, json: bool) -> Result<i32> {
             _ => {}
         }
     }
-    if let Some(w) = r.warning() {
+    if let Some(w) = r.warning_by_hand() {
         eprintln!("warning: {w}");
     }
     Ok(if r.ready() { 0 } else { 1 })
