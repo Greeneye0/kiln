@@ -537,8 +537,9 @@ Content.OnReady(_ =>
 | `extend` | `true`: when the event would end after the sub-sequence does, the sub-sequence gets longer: to the event's end, and at least 0.1 s past its start. |
 | `fields` | Values inside the copied event, written like a rule's, with paths inside the event. The time goes in `time`. |
 
-- **The source.** Events are copied from the game's original sequence, not from what rules changed on it. An event
-  cannot be made from nothing: some sequence has to have it. To see what a sequence has, read
+- **The source.** Events are copied from the game's original sequence, not from what rules changed on it. From another
+  clone an event comes with the values that clone's definition gives it, but without what the definition adds to a list
+  inside the event. An event cannot be made from nothing: some sequence has to have it. To see what a sequence has, read
   `Content.Sequences.Get(name)!.GetJson("events")`.
 - **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
   data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
@@ -557,7 +558,9 @@ Content.OnReady(_ =>
 - **Item blocks.** A [move](../modding/item-blocks.md) without follow-ups whose `like` names such a clone clones it, so
   the move has the added events.
 - **Changing it later.** New `fields` of an added event apply at once. A different list (`event`, `from`, `time`,
-  `subSequence`, `extend`) is in the game from the next start, and the definition says so in its warnings.
+  `subSequence`, `extend`) is in the game from the next start, and the definition says so in its warnings. The same goes
+  for a player who leaves one server and joins another whose list for this clone is a different one, without starting the
+  game again in between: their `kiln.log` says so.
 - **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
   has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
 - **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs

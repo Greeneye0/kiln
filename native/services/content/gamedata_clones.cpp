@@ -143,6 +143,7 @@ struct Def {
     std::vector<AddedEvent> added;            // sequences: the events "addEvents" put in
     std::string added_shape;                  // what of "addEvents" the bytes were built from (added_shape_of)
     std::vector<std::string> added_notes;     // warnings from building them
+    bool shape_told = false;                  // the log said once that the list is another one now
     std::set<uint32_t> layered_subs;          // sub-sequences whose entries hold field layers of the added events
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
@@ -710,8 +711,11 @@ void apply_fields(Def& d, const GEntry& e) {
     const auto notes = [&] {
         if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
         d.warnings.insert(d.warnings.end(), d.added_notes.begin(), d.added_notes.end());
-        if (d.section == KILN_GD_SEQUENCES && added_shape_of(d.body) != d.added_shape)
+        if (d.section == KILN_GD_SEQUENCES && added_shape_of(d.body) != d.added_shape) {
             d.warnings.push_back("\"addEvents\" changed after this sequence was built: the new list is in the game from the next start");
+            // a joined player's too: the server's list can be another one than the last server's
+            if (!std::exchange(d.shape_told, true)) LOGW("gamedata: clone %s: %s", d.name.c_str(), d.warnings.back().c_str());
+        }
     };
     if (layered && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
         same_definition_json(d.applied_fields, inputs)) {
@@ -1306,7 +1310,7 @@ constexpr int64_t kExtendAtLeast = 100'000'000;  // 0.1 s
 
 // The clone's "addEvents" into its bytes (`bytes` ends in kCloneRoom). false: *err says why; *wait: only that a sequence it
 // copies from is not there yet. Nothing of d changes unless everything went in.
-bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t>* bytes, bool* wait, std::string* err) {
+bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, std::vector<uint8_t>* bytes, bool* wait, std::string* err) {
     *wait = false;
     const auto want = d.body.find("addEvents");
     if (want == d.body.end()) return true;
@@ -1320,7 +1324,8 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
     size_t budget = kSequenceMax > head + kCloneRoom ? kSequenceMax - head - kCloneRoom : 0;
 
     GRegistry& S = greg(KILN_GD_SEQUENCES);
-    std::map<GuidKey, std::vector<uint8_t>> sources;
+    struct Source { std::vector<uint8_t> bytes; std::set<size_t> lists; };  // lists: headers a clone's definition put another list at
+    std::map<GuidKey, Source> sources;
     struct List { std::vector<EventAt> events; size_t sub_at = 0; bool read = false; };
     std::map<uint32_t, List> lists;  // the clone's sub-sequences that get events
     struct Added { uint32_t spec, into, type; size_t at; };
@@ -1352,21 +1357,36 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
             if (src) src_sub = static_cast<uint32_t>(std::max<int32_t>(src->sub, 0));
         }
         if (src && std::memcmp(src->guid, d.guid, 16) == 0) return fail("an event is not copied from the clone itself: leave \"from\" out");
-        if (!src) {
-            // a clone that is defined and not registered yet (its mod comes later): try again
-            for (const Def& x : g_defs)
-                if (x.section == KILN_GD_SEQUENCES && &x != &d && x.state != "error" && !x.orphan &&
-                    (lower(x.name) == lower(key) || lower(guid_text(x.guid)) == lower(key)))
-                    *wait = true;
-            return fail("there is no sequence " + key);
+        // Another clone: it has to be in this world first, with what its definition sets. One whose mod comes later is waited for.
+        const Def* clone = nullptr;
+        const std::string wanted = lower(key.substr(0, key.find('#')));
+        for (const Def& x : g_defs)
+            if (x.section == KILN_GD_SEQUENCES && &x != &d &&
+                (src ? std::memcmp(x.guid, src->guid, 16) == 0 : lower(x.name) == wanted || lower(guid_text(x.guid)) == wanted))
+                clone = &x;
+        if (clone && !clone->worlds.count(world)) {
+            *wait = clone->state != "error" && !clone->orphan;
+            return fail("the sequence " + key + (*wait ? " is not built yet: this one waits for it" : " is not in this world") +
+                        (*wait || clone->problem.empty() ? "" : " (" + clone->problem + ")"));
         }
-        std::vector<uint8_t>& from = sources[guid_key(src->guid)];
+        if (!src) return fail("there is no sequence " + key);
+        Source& source = sources[guid_key(src->guid)];
+        std::vector<uint8_t>& from = source.bytes;
         if (from.empty()) {
             uint64_t size = 0;
             const uintptr_t at = res_data(src->guid, st->hash, &size);
             if (at && size >= st->size && size <= kSequenceMax) from.resize(static_cast<size_t>(size));
             if (from.empty() || !rd(at, from.data(), from.size())) return fail("the sequence " + key + " is not readable");
-            store_originals(at, from.size(), from.data());  // what rules changed on it does not come along
+            store_originals(at, from.size(), from.data());  // what rules changed on it does not come along,
+            if (clone)                                      // what makes a clone the sequence it is does: its definition's values
+                store_for_each([&](uintptr_t a, const Slot& s) {
+                    if (a < at || a + s.n > at + from.size()) return;
+                    for (const Layer& l : s.layers) {
+                        if (l.owner != g_defs_owner) continue;
+                        if (s.sub == kGdSubAdd || s.sub == kGdSubUi) source.lists.insert(static_cast<size_t>(a - at));  // the list is elsewhere
+                        else std::memcpy(from.data() + (a - at), l.bytes, s.n);
+                    }
+                });
         }
         uint32_t nsubs = 0;
         size_t src_sub_at = 0;
@@ -1413,6 +1433,9 @@ bool add_events(Def& d, const GEntry& base, const TType* st, std::vector<uint8_t
                         seconds_text(end) + "): take an earlier \"time\", add \"extend\": true" +
                         (spec.into == 0 ? ", or set \"length\" in \"fields\"" : ""));
         if (time == end) notes.push_back(label + ": at the very end of the sequence (" + seconds_text(end) + ") it may never run");
+        if (const auto l = source.lists.lower_bound(static_cast<size_t>(pick->payload));
+            l != source.lists.end() && *l < static_cast<size_t>(pick->payload) + pick->size)
+            notes.push_back(label + ": what " + key + " adds to a list of this event does not come along: give it in this entry's \"fields\"");
 
         Copier cp{from.data(), from.size(), bytes, &why, &budget, "sequence"};
         size_t at = 0;
@@ -1518,7 +1541,7 @@ void register_sequence(Def& d, uintptr_t world) {
             if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
             bool events_wait = false;
             std::string why;
-            if (!add_events(d, *base, st, &bytes, &events_wait, &why)) {
+            if (!add_events(d, world, *base, st, &bytes, &events_wait, &why)) {
                 d.state = events_wait ? "waiting" : "error", d.problem = why;
                 return;
             }
@@ -1529,6 +1552,8 @@ void register_sequence(Def& d, uintptr_t world) {
             }
         } else {
             d.data = reinterpret_cast<uintptr_t>(p);
+            d.added_shape = added_shape_of(d.body);
+            if (!d.added_shape.empty()) d.added_notes = {"\"addEvents\" is left out: something else already serves a sequence of this GUID"};
         }
     }
     if (!ensure_seq(d, world)) return;

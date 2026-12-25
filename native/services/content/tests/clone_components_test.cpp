@@ -2411,6 +2411,48 @@ void test_added_events() {
     refused(R"([{"event": "SpawnImpact", "fields": {"Time": 0.2}}])", "give the time as the entry's own");
     refused(R"([{"event": "SpawnImpact", "fields": {"time.value": 0.2}}])", "give the time as the entry's own");
 
+    // copied from a clone: the event as that clone's definition has it, without what somebody else's rule does to it there
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000034", "name": "Donor_Loud",
+        "base": "Donor_Burst", "fields": {"events[SpawnImpact#0].power": 55}})"), &error) == KILN_OK, "a clone to copy from: " + error);
+    const GEntry* loud = greg(KILN_GD_SEQUENCES).lookup("Donor_Loud");
+    const auto loud_hit = loud ? live_events(&fake::t_sub_sequence, loud->addr) : std::vector<std::pair<uint32_t, uintptr_t>>{};
+    check(loud_hit.size() == 1, "it has one hit");
+    if (loud_hit.size() == 1) {
+        const float rule = 88.f;
+        uint8_t b[4];
+        std::memcpy(b, &rule, 4);
+        kc::store_put(77, 2, GD_KIND_BASE + KILN_GD_SEQUENCES, loud->id, 0, -1, loud_hit[0].second + 32, 4, b, "another mod's rule");
+        kc::store_flush(nullptr);
+        check(events_of(loud->addr)[0].power == 88.f, "another mod's rule is on the clone's hit");
+    }
+    check(one(R"([{"from": "Donor_Loud", "event": "SpawnImpact"}])", &error) == KILN_OK, "copied from a clone: " + error);
+    const GEntry* from_clone = greg(KILN_GD_SEQUENCES).lookup("Hits_" + std::to_string(next - 1));
+    const auto copied = from_clone ? events_of(from_clone->addr) : std::vector<SeenEvent>{};
+    check(copied.size() == 3 && copied[1].power == 55.f && copied[1].label == "burst",
+          "the copy has the clone's value: " + (copied.size() == 3 ? std::to_string(copied[1].power) : std::string("?")));
+
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000037", "name": "Loud_Twice", "base": "Donor_Loud",
+        "addEvents": [{"event": "SpawnImpact", "time": 0.4}]})"), &error) == KILN_OK, "a clone's own event once more: " + error);
+    const GEntry* pair = greg(KILN_GD_SEQUENCES).lookup("Loud_Twice");
+    const auto two = pair ? events_of(pair->addr) : std::vector<SeenEvent>{};
+    check(two.size() == 2 && two[0].power == 55.f && two[1].power == 55.f && two[0].guid != two[1].guid, "both have the clone's value");
+
+    // the clone it copies from is defined after it, before a world is there: it waits, and says for what
+    const uintptr_t world = std::exchange(fake::world_ptr, uintptr_t{0});
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000035", "name": "Early", "base": "Base_Hits",
+        "addEvents": [{"from": "Late", "event": "SpawnImpact"}]})"), &error) == KILN_OK, "defined before its source: " + error);
+    check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000036", "name": "Late", "base": "Donor_Burst",
+        "fields": {"events[SpawnImpact#0].power": 56}})"), &error) == KILN_OK, "its source: " + error);
+    fake::world_ptr = world;
+    const auto early = [&] { return find_def(res_key("60000000-0000-4000-8000-000000000035", fake::t_sequence).first.data()); };
+    register_all();
+    check(early()->state == "waiting" && early()->problem.find("Late is not built yet") != std::string::npos, "it waits: " + early()->state + " " + early()->problem);
+    register_all();
+    check(early()->state == "registered", "then it is built: " + early()->state + " " + early()->problem);
+    const GEntry* late = greg(KILN_GD_SEQUENCES).lookup("Early");
+    const auto waited = late ? events_of(late->addr) : std::vector<SeenEvent>{};
+    check(waited.size() == 3 && waited[1].power == 56.f, "with its source's value");
+
     // a clone of the clone has its events, their values, and one more. Its own "SpawnImpact#0" counts the events its base
     // (the first clone) has: that clone's added hit. The first clone's "SpawnImpact#0" still reaches the game's own hit.
     check(define_any(KILN_GD_SEQUENCES, kc::gjson::parse(R"({"guid": "60000000-0000-4000-8000-000000000032", "name": "Hits_Plus_More",
