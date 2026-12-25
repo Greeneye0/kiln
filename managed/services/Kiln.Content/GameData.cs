@@ -1300,8 +1300,8 @@ public sealed class GameDataEventCopy
     /// refused.</summary>
     public bool Extend { get; init; }
 
-    /// <summary>Values inside the copied event, by path (<c>"duration"</c>), as a data pack writes them. The paths are the
-    /// names <c>Content.Sequences.Get(name)!.GetJson("events")</c> shows.</summary>
+    /// <summary>Values inside the copied event, by path (<c>"duration"</c>, <c>"scaleMod.z"</c>), as a data pack writes
+    /// them. The paths are the names <c>Content.Sequences.Get(name)!.GetJson("events")</c> shows.</summary>
     public Dictionary<string, JsonNode?> Fields { get; init; } = new();
 
     internal JsonObject ToJson()

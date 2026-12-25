@@ -495,7 +495,8 @@ daggers' does not: this is the daggers' attack with the sword's event.
     "name": "MyMod_Daggers_Heavy",
     "base": "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
     "addEvents": [
-      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent", "time": 0.2 }
+      { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent",
+        "time": 0.2, "fields": { "scaleMod.z": 1.5, "duration": 0.4 } }
     ]
   }]
 }
@@ -521,6 +522,7 @@ Content.OnReady(_ =>
                 Event = "RootMotionScaleModifierEvent",
                 From = "Attack_Player_Melee_Heavy_Sword_Diagonal",
                 Time = TimeSpan.FromSeconds(0.2),
+                Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 },
             },
         },
     });
@@ -547,8 +549,9 @@ Content.OnReady(_ =>
   `triggeredBy` `Heavy` and the requirement `IsGrounded` ([every slot](../modding/item-blocks.md#slots)); its `sequence`
   is a GUID, and `base` and `from` take it as it is. What a sequence has, with every value inside its events, is in
   `Content.Sequences.Get("<name or GUID>")!.GetJson("events")`.
-- **The copy brings the source's values**: a copied `RootMotionScaleModifierEvent` scales as much and for as long as it
-  does where it comes from. Give it your own with `fields`, by the names that JSON shows.
+- **The copy brings the source's values**; `fields` gives it your own, by the names that JSON shows. A
+  `RootMotionScaleModifierEvent` has `scaleMod`, how far the animation moves the body for the event's `duration`: `z` ahead,
+  `x` sideways, `y` up, each a multiple with 1 as animated.
 - **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
   data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
   collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
