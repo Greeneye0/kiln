@@ -44,6 +44,15 @@ struct Creature {
 std::map<KilnEntity, Creature> g_world_entities;
 uintptr_t g_fake_world = 1;
 bool g_tick = true, g_layout_ok = true;
+// the fake reflection's numbers, the measured builds' own; a test changes them to show they are read by name
+std::map<std::string, int64_t> g_names = {
+    {"Invalid", 0},         {"Start", 1},          {"Idle", 2},            {"Dead", 3},
+    {"Spawning", 4},        {"Investigate", 5},    {"Combat", 6},          {"ReturnHome", 7},
+    {"FleeHome", 8},        {"WaitAtHome", 9},     {"ReactToNoise", 10},   {"Patrol", 11},
+    {"TurnAfterPatrol", 12}, {"WaitAfterPatrol", 13}, {"Roaming", 15},     {"Flee", 16},
+    {"WaitAfterFlee", 17},  {"Guard", 20},         {"Circling", 26},       {"Attack", 2},
+    {"AttackExecution", 3}, {"MoveContinuously", 2}};
+int64_t g_combat_feature = 12;
 
 int failures = 0, checks = 0;
 #define CHECK(c)                                                     \
@@ -165,6 +174,21 @@ bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     out->qname = std::string(qname);
     return true;
 }
+// enum_type 1: the states (and their nested ones), 2: the feature bits
+bool resolve_path(const TypeInfo& t, std::string_view path, FieldRef* out, std::string*) {
+    out->enum_type = t.qname == "keen::ecs::EnemySettings" && path == "enabledFeatures" ? 2 : 1;
+    return true;
+}
+bool enum_value(uintptr_t enum_type, std::string_view name, int64_t* out) {
+    if (enum_type == 2) {
+        *out = g_combat_feature;
+        return name == "Combat" && g_combat_feature >= 0;
+    }
+    const auto it = g_names.find(std::string(name));
+    if (it == g_names.end()) return false;
+    *out = it->second;
+    return true;
+}
 bool field_layout(const TypeInfo& t, std::string_view name, uint32_t* offset, uint32_t* size) {
     struct Row {
         const char* name;
@@ -211,6 +235,23 @@ int main() {
         g_layout_ok = true;
         g_tried = false;
         reset_world();
+    }
+    // a build without one of the names refuses in words and writes nothing; a build that renumbered one is followed
+    {
+        Creature& c = make(5);
+        const auto o = order(100, 0, 0);
+        const int64_t circling = g_names["Circling"];
+        g_names.erase("Circling");
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_ERR_UNAVAILABLE && says(why, "cannot be read"));
+        CHECK(centre_x(c) == 1 && get<uint8_t>(c.dyn, kState) == 2);
+        g_names["Circling"] = circling + 1;
+        g_tried = false;
+        CHECK(circle_set_api(7, 5, &o, &why) == KILN_OK);
+        circling_pre();
+        CHECK(get<uint8_t>(c.dyn, kState) == circling + 1);
+        g_names["Circling"] = circling;
+        reset_world();
+        g_tried = false;
     }
     // why a creature cannot take an order
     {

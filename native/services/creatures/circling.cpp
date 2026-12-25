@@ -37,15 +37,19 @@ namespace {
 
 constexpr uint32_t kSteeringHash = ecs_hash("SteeringAgent");
 
-// keen::enemy01::State values (managed EnemyState), as the game's reflection names them
-constexpr uint8_t kStateInvalid = 0, kStateStart = 1, kStateIdle = 2, kStateDead = 3, kStateSpawning = 4, kStateInvestigate = 5,
-                  kStateCombat = 6, kStateReturnHome = 7, kStateFleeHome = 8, kStateWaitAtHome = 9, kStateReactToNoise = 10,
-                  kStatePatrol = 11, kStateTurnAfterPatrol = 12, kStateWaitAfterPatrol = 13, kStateRoaming = 15, kStateFlee = 16,
-                  kStateWaitAfterFlee = 17, kStateGuard = 20, kStateCircling = 26;
-// keen::enemy01::CombatState: an attack runs in these two
-constexpr uint8_t kCombatAttack = 2, kCombatAttackExecution = 3;
-constexpr uint8_t kMoveContinuously = 2;          // keen::enemy01::CirclingState::MoveContinuously
-constexpr uint32_t kFeatureCombat = 1u << 12;     // keen::enemy01::EnemyFeature::Combat
+// The game's numbers the order compares and writes are read by name from the same reflection as the fields: a game update
+// renumbers enums. These are the names of keen::enemy01::State it needs; from Idle on they are the calm states, which an
+// order takes a creature out of.
+enum StateName : uint32_t {
+    kInvalid, kStart, kDead, kSpawning, kCombat, kCircling,
+    kIdle, kInvestigate, kReturnHome, kFleeHome, kWaitAtHome, kReactToNoise, kPatrol, kTurnAfterPatrol, kWaitAfterPatrol,
+    kRoaming, kFlee, kWaitAfterFlee, kGuard,
+    kStateNames
+};
+constexpr const char* kStateName[kStateNames] = {
+    "Invalid", "Start", "Dead", "Spawning", "Combat", "Circling",
+    "Idle", "Investigate", "ReturnHome", "FleeHome", "WaitAtHome", "ReactToNoise", "Patrol", "TurnAfterPatrol",
+    "WaitAfterPatrol", "Roaming", "Flee", "WaitAfterFlee", "Guard"};
 constexpr uint64_t kFlyingFlag = uint64_t{1} << 39;  // kiln-game-value: kept: keen::actor::StateFlag::Flying
 constexpr float kOwnRadiusTried = 70.0f;  // kiln-game-value: not a game value: the widest circle of the game's own dragon fight
 constexpr float kOwnHeightTried = 75.0f;  // kiln-game-value: not a game value: the highest circle of the game's own dragon fight
@@ -54,6 +58,9 @@ constexpr float kOwnHeightTried = 75.0f;  // kiln-game-value: not a game value: 
 struct Fields {
     int64_t state = -1, combat = -1, c_state = -1, c_center = -1, c_radius = -1, c_direction = -1, c_height = -1;
     int64_t tpl_outer = -1;  // optional (read only)
+    std::array<uint8_t, kStateNames> st{};                       // keen::enemy01::State, by StateName
+    uint8_t attack = 0, attack_execution = 0, continuously = 0;  // CombatState (the two an attack runs in), CirclingState
+    uint32_t combat_feature = 0;                                 // the bit of EnemyFeature::Combat
 };
 Fields g_f;
 bool g_tried = false;
@@ -112,6 +119,34 @@ bool resolve() {
         }
         *w.off = off;
     }
+    // EnemySettings.enabledFeatures is the reflected field whose enum names the feature bits
+    TypeInfo settings;
+    if (!type_info("keen::ecs::EnemySettings", &settings, &err)) {
+        KC_W("circle: this build has no keen::ecs::EnemySettings: circle orders are off");
+        return false;
+    }
+    auto value = [](const TypeInfo& type, const char* path, const char* name, int64_t max, int64_t* out) {
+        FieldRef ref;
+        std::string why;
+        if (resolve_path(type, path, &ref, &why) && ref.enum_type && enum_value(ref.enum_type, name, out) && *out >= 0 &&
+            *out <= max)
+            return true;
+        KC_W("circle: %s.%s has no value %s on this build: circle orders are off", type.qname.c_str(), path, name);
+        return false;
+    };
+    int64_t v = 0;
+    for (uint32_t i = 0; i < kStateNames; ++i) {
+        if (!value(t, "state", kStateName[i], 0xff, &v)) return false;
+        f.st[i] = static_cast<uint8_t>(v);
+    }
+    if (!value(t, "combatData.state", "Attack", 0xff, &v)) return false;
+    f.attack = static_cast<uint8_t>(v);
+    if (!value(t, "combatData.state", "AttackExecution", 0xff, &v)) return false;
+    f.attack_execution = static_cast<uint8_t>(v);
+    if (!value(t, "circlingData.state", "MoveContinuously", 0xff, &v)) return false;
+    f.continuously = static_cast<uint8_t>(v);
+    if (!value(settings, "enabledFeatures", "Combat", 31, &v)) return false;
+    f.combat_feature = uint32_t{1} << v;
     TypeInfo tpl;
     uint32_t off = 0, size = 0;
     if (type_info("keen::ecs::Enemy01BehaviorState", &tpl, &err) &&
@@ -203,20 +238,17 @@ void restore(Order& o) {
     let_go(o.radius, d, n, g_f.c_radius);
     let_go(o.height, d, n, g_f.c_height);
     let_go(o.direction, d, n, g_f.c_direction);
-    let_go_bit(o.feature_on, d, n, L.dyn_enabled, kFeatureCombat);
-    let_go_bit(o.feature_off, d, n, L.dyn_disabled, kFeatureCombat);
+    let_go_bit(o.feature_on, d, n, L.dyn_enabled, g_f.combat_feature);
+    let_go_bit(o.feature_off, d, n, L.dyn_disabled, g_f.combat_feature);
     uint8_t st = 0;
-    if (o.forced && rd(d, n, g_f.state, &st) && st == kStateCircling) wr(d, n, g_f.state, kStateIdle);
+    if (o.forced && rd(d, n, g_f.state, &st) && st == g_f.st[kCircling]) wr(d, n, g_f.state, g_f.st[kIdle]);
     o.forced = false;
 }
 
 bool calm(uint8_t st) {
-    switch (st) {
-        case kStateIdle: case kStateInvestigate: case kStateReturnHome: case kStateFleeHome: case kStateWaitAtHome:
-        case kStateReactToNoise: case kStatePatrol: case kStateTurnAfterPatrol: case kStateWaitAfterPatrol:
-        case kStateRoaming: case kStateFlee: case kStateWaitAfterFlee: case kStateGuard: return true;
-        default: return false;
-    }
+    for (uint32_t i = kIdle; i < kStateNames; ++i)
+        if (st == g_f.st[i]) return true;
+    return false;
 }
 
 // Why the creature cannot take an order now; null when it can.
@@ -230,7 +262,7 @@ const char* refusal(KilnEntity e) {
     if (!resolve()) return "this game build's circling values cannot be read";
     uint64_t bits = 0;
     uint8_t st = 0;
-    if ((actor_bits(e, &bits) && is_dead(bits)) || (rd(d, n, g_f.state, &st) && st == kStateDead)) return "it is dead";
+    if ((actor_bits(e, &bits) && is_dead(bits)) || (rd(d, n, g_f.state, &st) && st == g_f.st[kDead])) return "it is dead";
     const int64_t on = rules_ai_switch_offset();
     uint8_t enabled = 1;
     if (on >= 0 && rd(d, n, on, &enabled) && enabled == 0)
@@ -253,8 +285,8 @@ void step(Order& o) {
     if (!rd(d, n, g_f.state, &st)) return wait("its AI cannot be read");
     uint64_t bits = 0;
     const bool have_bits = actor_bits(o.entity, &bits);
-    if (st == kStateDead || (have_bits && is_dead(bits))) return wait("it is dead");
-    if (st == kStateInvalid || st == kStateStart || st == kStateSpawning) return wait("it is still appearing");
+    if (st == g_f.st[kDead] || (have_bits && is_dead(bits))) return wait("it is dead");
+    if (st == g_f.st[kInvalid] || st == g_f.st[kStart] || st == g_f.st[kSpawning]) return wait("it is still appearing");
     // the centre: the place, or where the target is now (where it was last, once it is gone)
     if (o.want.around) {
         std::array<int64_t, 3> p{};
@@ -267,31 +299,30 @@ void step(Order& o) {
     if (o.want.flags & KILN_CIRCLE_DIRECTION) hold(o.direction, d, n, g_f.c_direction, static_cast<uint8_t>(o.want.direction));
     const bool hold_fire = (o.want.flags & KILN_CIRCLE_HOLD_FIRE) != 0;
     if (hold_fire) {
-        hold_bit(o.feature_on, d, n, L.dyn_enabled, kFeatureCombat, false);
-        hold_bit(o.feature_off, d, n, L.dyn_disabled, kFeatureCombat, true);
+        hold_bit(o.feature_on, d, n, L.dyn_enabled, g_f.combat_feature, false);
+        hold_bit(o.feature_off, d, n, L.dyn_disabled, g_f.combat_feature, true);
     }
     const int64_t on = rules_ai_switch_offset();
     uint8_t enabled = 1;
     if (on >= 0 && rd(d, n, on, &enabled) && enabled == 0) return wait("its AI is off");
     if (!component(o.entity, kSteeringHash)) return wait("something else drives its body (no SteeringAgent)");
     bool take = calm(st);
-    if (st == kStateCombat) {
+    if (st == g_f.st[kCombat]) {
         if (!hold_fire) {
             o.phase = KILN_CIRCLE_PHASE_FIGHTING;
             o.detail = o.target_lost ? "it fights; the one it circles is gone" : "it fights";
             return;
         }
         uint8_t combat = 0;
-        if (rd(d, n, g_f.combat, &combat) && (combat == kCombatAttack || combat == kCombatAttackExecution))
+        if (rd(d, n, g_f.combat, &combat) && (combat == g_f.attack || combat == g_f.attack_execution))
             return wait("it finishes the attack it is in, then leaves its fight");
         take = true;
     }
-    if (st != kStateCircling && !take) return wait("it is busy (stunned, asleep, hit, landing or the like)");
-    const uint8_t continuously = kMoveContinuously;
+    if (st != g_f.st[kCircling] && !take) return wait("it is busy (stunned, asleep, hit, landing or the like)");
     uint8_t cs = 0;
-    if (rd(d, n, g_f.c_state, &cs) && cs != continuously) wr(d, n, g_f.c_state, continuously);
-    if (st != kStateCircling) {
-        wr(d, n, g_f.state, kStateCircling);
+    if (rd(d, n, g_f.c_state, &cs) && cs != g_f.continuously) wr(d, n, g_f.c_state, g_f.continuously);
+    if (st != g_f.st[kCircling]) {
+        wr(d, n, g_f.state, g_f.st[kCircling]);
         o.forced = true;
     }
     // the game's circling step does nothing for a flyer that is on the ground (its own AI takes off where it does)
@@ -390,8 +421,8 @@ KilnResult KILN_CALL circle_set_api(KilnOwner owner, KilnEntity e, const KilnCre
             if (!(want.flags & KILN_CIRCLE_HEIGHT)) let_go(o.height, d, n, g_f.c_height);
             if (!(want.flags & KILN_CIRCLE_DIRECTION)) let_go(o.direction, d, n, g_f.c_direction);
             if (!(want.flags & KILN_CIRCLE_HOLD_FIRE)) {
-                let_go_bit(o.feature_on, d, n, L.dyn_enabled, kFeatureCombat);
-                let_go_bit(o.feature_off, d, n, L.dyn_disabled, kFeatureCombat);
+                let_go_bit(o.feature_on, d, n, L.dyn_enabled, g_f.combat_feature);
+                let_go_bit(o.feature_off, d, n, L.dyn_disabled, g_f.combat_feature);
             }
         }
     }
@@ -434,7 +465,7 @@ KilnResult KILN_CALL circle_get_api(KilnEntity e, KilnCreatureCircleState* out) 
     s.center = KilnVec3{fixed_to_m(c[0]), fixed_to_m(c[1]), fixed_to_m(c[2])};
     s.direction = dir;
     s.ai_state = st;
-    if (st == kStateCircling) s.flags |= KILN_CIRCLE_I_CIRCLING;
+    if (st == g_f.st[kCircling]) s.flags |= KILN_CIRCLE_I_CIRCLING;
     uint64_t bits = 0;
     if (actor_bits(e, &bits) && (bits & kFlyingFlag)) s.flags |= KILN_CIRCLE_I_FLYING;
     void* tpl = nullptr;
