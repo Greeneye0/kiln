@@ -639,7 +639,7 @@ class OtherRig(unittest.TestCase):
         self.r.write_text(json.dumps({"format": 1, "tool": "animcook", "mod": "m", "steps": [{"op": "clips", "skeleton": skeleton, "clips": clips}],
                                       "inputs": {"a": {"type": R.HIER, "guid": self.RIG_A}, "b": {"type": R.HIER, "guid": self.RIG_B},
                                                  "walk": {"type": "keen::JointAnimation", "guid": self.WALK}}}))
-        rep = R.Run(self.r, TYPES, kfc=self.game).run()
+        rep = R.Run(self.r, TYPES, kfc=self.game).run(update_manifest=True)
         self.assertTrue(rep["ok"], rep)
         return {c["name"]: c for c in rep["steps"][0]["clips"]}
 
