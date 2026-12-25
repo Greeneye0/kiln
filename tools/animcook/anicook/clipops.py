@@ -31,7 +31,8 @@ from .retarget import RetargetError, model_space, rest_frame, _order
 FPS = 60
 ROOT = 0xFFFF
 OPS = ("trim", "reverse", "speed", "mirror", "blend", "offset")
-KEYS = frozenset(OPS) | {"from"}
+RIG_KEYS = ("fromSkeleton", "retarget")  # a "from" clip of another skeleton, moved onto the step's (recipe.py, rig_plan)
+KEYS = frozenset(OPS) | {"from"} | frozenset(RIG_KEYS)
 AXES = "xyz"
 FOOT = {"keen::LeftFootPlantingEvent": "keen::RightFootPlantingEvent", "keen::RightFootPlantingEvent": "keen::LeftFootPlantingEvent"}
 IDENTITY_Q = (0.0, 0.0, 0.0, 1.0)
@@ -54,7 +55,7 @@ def check(name, c):
     """The checks a recipe can have without the game or the source clip: shapes and ranges of a `from` entry's keys."""
     where = f"clip {name}"
     if "from" not in c:
-        stray = [k for k in OPS if k in c]
+        stray = [k for k in OPS + RIG_KEYS if k in c]
         if stray:
             raise OpError(f"{where}: {', '.join(stray)} rework a clip named by \"from\", and it has none")
         return
@@ -66,6 +67,17 @@ def check(name, c):
         t = c["trim"]
         if not (isinstance(t, list) and len(t) == 2 and all(_num(v) for v in t)) or t[0] < 0 or t[1] <= t[0]:
             raise OpError(f"{where}: trim is [start, end] in seconds of the source, 0 <= start < end")
+    if "fromSkeleton" in c and (not isinstance(c["fromSkeleton"], str) or not c["fromSkeleton"]):
+        raise OpError(f"{where}: fromSkeleton names the skeleton the source clip was made for: \"@input\" or an earlier skeleton step")
+    if "retarget" in c:
+        rt = c["retarget"]
+        if "fromSkeleton" not in c:
+            raise OpError(f"{where}: retarget pairs the joints of \"fromSkeleton\" with this step's skeleton: name it")
+        if rt is not True and not isinstance(rt, dict):
+            raise OpError(f"{where}: retarget is true or an object of settings")
+        other = sorted(set(rt) - {"map", "byName", "translate", "scale"}) if isinstance(rt, dict) else []
+        if other:
+            raise OpError(f"{where}: retarget: {', '.join(other)} belong to the rig of a glTF file; here: map, byName, translate, scale")
     if "reverse" in c and not isinstance(c["reverse"], bool):
         raise OpError(f"{where}: reverse is true or false")
     if "speed" in c and (not _num(c["speed"]) or c["speed"] <= 0):
@@ -367,7 +379,7 @@ def rework(name, spec, src, skel, resolve, slots=None):
     ops = [op for op in OPS if op in spec and spec[op] is not False]
     if not src.fits(skel):
         raise OpError(f"{where}: {spec['from']} is a clip of another skeleton ({src.clip.joint_count} joints, hierarchy 0x{src.clip.hierarchy_hash:016x}), "
-                      f"not of this step's ({len(skel)} joints, 0x{hierarchy_of(skel):016x})")
+                      f"not of this step's ({len(skel)} joints, 0x{hierarchy_of(skel):016x}): name its own with \"fromSkeleton\"")
     a, b, rev = 0.0, float(src.n), False
     if "trim" in spec:
         s, e = spec["trim"]

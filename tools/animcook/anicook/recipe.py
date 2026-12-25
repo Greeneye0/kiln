@@ -460,6 +460,13 @@ class Run:
         self.farm = pool.start(C.helper_clips, (str(self.dir / st["gltf"]), sk, rt), jobs, wanted, size, tool=TOOL, each=pool.PER_HELPER + size)
         return self.farm, at
 
+    def made_clip(self, name):
+        """A clip this recipe made, decoded: once, when the first "from" or lid or door asks for it."""
+        src = self.clip_sources[name]
+        if callable(src):
+            src = self.clip_sources[name] = src()
+        return src
+
     def clip_source(self, ref, sk):
         """A clip a "from" or a blend's "with" names: "@input" (one of the game's clips, with its root motion and events) or a clip this
         recipe made earlier."""
@@ -470,12 +477,10 @@ class Run:
             if ref not in sources:
                 raise RecipeError(f"no clip {ref!r}: name an input \"@...\" of type {JOINT_ANIM} or a clip an earlier entry or step made "
                                   f"(made so far: {', '.join(sources) or 'none'})")
-            src = sources[ref]
-            if callable(src):
-                src = sources[ref] = src()
-            return src
-        if ref in sources:
-            return sources[ref]
+            return self.made_clip(ref)
+        key_of_source = f"{ref} {sk.guid}"  # a game clip is read for the skeleton that asks: its default pose fills what it leaves out
+        if key_of_source in sources:
+            return sources[key_of_source]
         guid = self.input_guid(ref, JOINT_ANIM)
         k = self.game(f"clip {ref}")
         ja = self.t.get(JOINT_ANIM)
@@ -494,19 +499,52 @@ class Run:
                 if k.has(ResourceKey(sg, srt["hash"], 0)):
                     seqs.append(self.dec.decode(srt, k.read(ResourceKey(sg, srt["hash"], 0))))
         src = CO.Source(ref, clip, sk, rm=rm, sequences=seqs)
-        sources[ref] = src
+        sources[key_of_source] = src
         return src
 
+    def rig_plan(self, name, c, src, dst):
+        """"retarget" of a "from" clip: its own skeleton paired with the step's. Between two game skeletons, joints of the same name are those
+        whose stored name hashes match: their j<index> names say nothing across skeletons."""
+        cfg = dict(c["retarget"]) if isinstance(c.get("retarget"), dict) else {}
+        a, b = getattr(src, "joint_hashes", None), getattr(dst, "joint_hashes", None)
+        if a and b:
+            user = cfg.get("map", "names")
+            user = {} if user == "names" else user
+            if isinstance(user, dict):
+                auto = {}
+                if cfg.get("byName", True):
+                    at = {h: j for j, h in enumerate(b) if b.count(h) == 1}
+                    auto = {src.names[i]: dst.names[at[h]] for i, h in enumerate(a)
+                            if h in at and a.count(h) == 1 and src.names[i] not in user and dst.names[at[h]] not in user.values()}
+                cfg.update(map={**auto, **user}, byName=False)
+        try:
+            return RT.Plan(src, dst, cfg)
+        except RT.RetargetError as e:
+            raise RecipeError(f"clip {name}: {e}") from e
+
     def reworked_clip(self, name, c, sk, tol, rm_cfg):
-        """A clip with "from": the source's operations applied (anicook/clipops.py), encoded. -> (raw, info, rm, lve, sequences)."""
-        src = self.clip_source(c["from"], sk)
+        """A clip with "from": the source's operations applied (anicook/clipops.py), moved onto the step's skeleton when the source is a clip
+        of another one ("fromSkeleton"), encoded. -> (raw, info, rm, lve, sequences)."""
+        rig = self.skeleton_ref(c["fromSkeleton"]) if "fromSkeleton" in c else sk
+        src = self.clip_source(c["from"], rig)
+        if "fromSkeleton" in c and not src.fits(rig):
+            raise CO.OpError(f"clip {name}: {c['from']} is a clip of another skeleton than fromSkeleton {c['fromSkeleton']} "
+                             f"({src.clip.joint_count} joints against {len(rig)})")
         try:
             slots = [v["name"] for v in self.t.get("keen::AttachmentSlot").get("values", [])]
         except (KeyError, AttributeError, TypeError):
             slots = None
-        res = CO.rework(name, c, src, sk, lambda r: self.clip_source(r, sk), slots=slots)
+        res = CO.rework(name, c, src, rig, lambda r: self.clip_source(r, rig), slots=slots)
         warn = list(res.report["warnings"])
-        path = res.rm
+        path, frames, plan = res.rm, res.frames, None
+        if "fromSkeleton" in c:  # the operations ran on the source's skeleton: now its pose goes over
+            plan = self.rig_plan(name, c, rig, sk)
+            try:
+                frames = [plan.frame(f) for f in frames]
+            except RT.RetargetError as e:
+                raise RecipeError(f"clip {name}: {e}") from e
+            if path is not None:
+                path = ([tuple(plan.scale * v for v in p) for p in path[0]], path[1])
         if rm_cfg is False and path is not None:
             warn.append(f"clip {name}: \"rootMotion\": false drops the root motion of {c['from']}")
             path = None
@@ -514,7 +552,7 @@ class Run:
             raise CO.OpError(f"{c['from']} has root motion already, and it follows the operations: \"rootMotion\" would take it out of the "
                              "pose a second time (leave it out, or false to drop it)")
         loop = c["loop"] if "loop" in c else (src.loop and "trim" not in c)
-        raw, info, rm, lv = C.finish_clip(res.frames, res.n, sk, name, loop=loop, tolerance=tol,
+        raw, info, rm, lv = C.finish_clip(frames, res.n, sk, name, loop=loop, tolerance=tol,
                                           root_motion=rm_cfg if rm_cfg not in (None, False) else None)
         if path is not None:
             rm, lv = C.root_motion_value(*path), C.lve_value(*path)
@@ -523,6 +561,8 @@ class Run:
             warn.append(f"clip {name}: its own \"events\" replace the {sum(len(s['events']) for s in seqs)} event(s) of {c['from']}")
             seqs = []
         info.update({k: v for k, v in res.report.items() if k != "warnings"})
+        if plan is not None:
+            info["retarget"] = plan.report()
         info["warnings"] = info["warnings"] + warn
         return raw, info, rm, lv, seqs
 

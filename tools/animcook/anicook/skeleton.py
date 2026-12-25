@@ -186,6 +186,7 @@ def from_game(hierarchy_value, guid):
         rest.append(((p["x"], p["y"], p["z"]), (q["x"], q["y"], q["z"], q["w"]), (s["x"], s["y"], s["z"])))
     sk = Skeleton([f"j{i}" for i in range(n)], hierarchy_value["jointParentIndices"], rest, guid=guid, source="game")
     sk.game_hash = anim.hierarchy_hash(hierarchy_value["jointNames"])
+    sk.joint_hashes = [h["value"] if isinstance(h, dict) else h for h in hierarchy_value["jointNames"][:n]]  # the stripped names
     return sk
 
 
