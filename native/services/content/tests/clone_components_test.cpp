@@ -2421,7 +2421,7 @@ void test_added_events() {
         const float rule = 88.f;
         uint8_t b[4];
         std::memcpy(b, &rule, 4);
-        kc::store_put(77, 2, GD_KIND_BASE + KILN_GD_SEQUENCES, loud->id, 0, -1, loud_hit[0].second + 32, 4, b, "another mod's rule");
+        kc::store_put(77, 2, kc::GD_KIND_BASE + KILN_GD_SEQUENCES, loud->id, 0, -1, loud_hit[0].second + 32, 4, b, "another mod's rule");
         kc::store_flush(nullptr);
         check(events_of(loud->addr)[0].power == 88.f, "another mod's rule is on the clone's hit");
     }
@@ -2501,7 +2501,7 @@ void test_event_numbers_after_a_move() {
     const int32_t to = static_cast<int32_t>(static_cast<int64_t>(list) - static_cast<int64_t>(header));
     uint8_t sorted[8];
     std::memcpy(sorted, &to, 4), std::memcpy(sorted + 4, &n, 4);
-    kc::store_put(99, 1, GD_KIND_BASE + KILN_GD_SEQUENCES, e->id, 0, 0, header, 8, sorted, "order");
+    kc::store_put(99, 1, kc::GD_KIND_BASE + KILN_GD_SEQUENCES, e->id, 0, 0, header, 8, sorted, "order");
     kc::store_flush(nullptr);
     check(events_of(e->addr).size() == 2 && events_of(e->addr)[0].label == "second", "the moved hit is the second now");
     def["fields"]["events[SpawnImpact#0].power"] = 6;
