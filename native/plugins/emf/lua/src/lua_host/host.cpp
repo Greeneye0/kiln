@@ -184,6 +184,16 @@ dofile = function(file)
   local f = assert(raw_loadfile(file, 't'))
   return f()
 end
+-- A __gc finalizer runs with debug hooks off (lgc.c GCTM), so the time limit never stops one, at a GC step, a reload
+-- or the game's exit alike: a metatable with one is refused. Lua marks an object for finalization only when __gc is in
+-- the metatable (read raw) at setmetatable, so adding it to the table later finalizes nothing.
+local raw_setmetatable, rawget, type, error = setmetatable, rawget, type, error
+setmetatable = function(t, mt)
+  if type(mt) == 'table' and rawget(mt, '__gc') ~= nil then
+    error('setmetatable: __gc finalizers are not allowed (they would run outside the time limit)', 2)
+  end
+  return raw_setmetatable(t, mt)
+end
 local function after(...) deadline() return ... end
 pcall = function(...) return after(raw_pcall(...)) end
 xpcall = function(...) return after(raw_xpcall(...)) end

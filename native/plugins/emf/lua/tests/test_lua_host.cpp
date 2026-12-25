@@ -62,6 +62,22 @@ TEST_CASE("lua host: sandbox: no os.exit, require only finds the mod's own files
     CHECK(logged("longer than 1000 ms"));
 }
 
+TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside the time limit); other metatables work") {
+    Rig r(L"gc");
+    add_script(r.dir, "fin", "local ok, e = pcall(setmetatable, {}, {__gc = function() while true do end end})\n"
+                             "emf.log('gc ok', tostring(ok), tostring(e))\n"
+                             "local t = setmetatable({}, {__index = {word = 'meta'}})\nemf.log('index says', t.word)\n"
+                             "local mt = {}\nlocal u = setmetatable({}, mt)\nmt.__gc = function() while true do end end\n"
+                             "u = nil\ncollectgarbage()\ncollectgarbage()\nemf.log('collected')\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(logged("gc ok false"));
+    CHECK(logged("__gc finalizers are not allowed"));
+    CHECK(logged("index says meta"));
+    CHECK(logged("collected"));  // __gc added after setmetatable finalizes nothing
+    CHECK(host.status("fin") == "running");
+}
+
 TEST_CASE("lua host: the time limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
     Rig r(L"clocklimit");
     add_script(r.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");
