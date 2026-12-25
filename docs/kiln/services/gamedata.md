@@ -485,6 +485,8 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 
 Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
 event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
+Say one weapon's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and
+another's does not: this gives the second one the first one's event.
 
 ```json
 "sequences": {
@@ -539,8 +541,14 @@ Content.OnReady(_ =>
 
 - **The source.** Events are copied from the game's original sequence, not from what rules changed on it. From another
   clone an event comes with the values that clone's definition gives it, but without what the definition adds to a list
-  inside the event. An event cannot be made from nothing: some sequence has to have it. To see what a sequence has, read
-  `Content.Sequences.Get(name)!.GetJson("events")`.
+  inside the event. An event cannot be made from nothing: some sequence has to have it.
+- **Finding the names.** A weapon's attacks are the `sequences` of its item:
+  `Content.ItemData.Get("<item name>")!.GetJson("sequences")` lists them. The heavy attack on the ground is the one with
+  `triggeredBy` `Heavy` and the requirement `IsGrounded` ([every slot](../modding/item-blocks.md#slots)); its `sequence`
+  is a GUID, and `base` and `from` take it as it is. What a sequence has, with every value inside its events, is in
+  `Content.Sequences.Get("<name or GUID>")!.GetJson("events")`.
+- **The copy brings the source's values**: a copied `RootMotionScaleModifierEvent` scales as much and for as long as it
+  does where it comes from. Give it your own with `fields`, by the names that JSON shows.
 - **Order.** The list stays in time order; an added event goes behind the ones of the same time. Nothing in the game's
   data names an event by its place in the list: a loop and a scope are spans of time, and a follow-up or an attack's
   collider names its event by the event's `eventGuid`. A copy whose `eventGuid` another event of its type in the
