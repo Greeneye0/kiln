@@ -22,9 +22,14 @@ pub struct ServerConfig {
     pub slot_count: Option<i64>,
 }
 
+/// enshrouded_server.json's text as JSON: a UTF-8 byte order mark (Notepad's) and comments or trailing commas (what
+/// Kiln's own settings editor reads and keeps, server/settings.rs) are read like the rest of it.
+fn config_value(text: &str) -> Result<serde_json::Value> {
+    crate::jsonc::parse(text.trim_start_matches('\u{feff}')).map_err(|e| Error::new(ErrorCode::Parse, format!("invalid JSON: {}", e.message)))
+}
+
 pub fn parse_config(text: &str) -> Result<ServerConfig> {
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| Error::new(ErrorCode::Parse, format!("invalid JSON: {e}")))?;
+    let v = config_value(text)?;
     let o = v.as_object().ok_or_else(|| bad("not a JSON object"))?;
     let port = o.get("queryPort").ok_or_else(|| bad("queryPort missing"))?;
     let port = port.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p > 0);
@@ -43,6 +48,18 @@ pub fn parse_config(text: &str) -> Result<ServerConfig> {
         log_dir: s("logDirectory", "./logs")?,
         slot_count: o.get("slotCount").and_then(|x| x.as_i64()),
     })
+}
+
+/// saveDirectory of enshrouded_server.json's text (`./savegame` when it is not set). Nothing else in the file is
+/// required: where a world is never depends on queryPort or a name.
+pub fn config_save_dir(text: &str) -> Result<String> {
+    let v = config_value(text)?;
+    let o = v.as_object().ok_or_else(|| bad("not a JSON object"))?;
+    match o.get("saveDirectory") {
+        None => Ok("./savegame".into()),
+        Some(serde_json::Value::String(s)) => Ok(s.clone()),
+        Some(_) => Err(bad("saveDirectory is not a string")),
+    }
 }
 
 pub fn read_config(path: &Path) -> Result<ServerConfig> {
@@ -231,6 +248,20 @@ pub fn newest_file(dir: &Path) -> Option<(PathBuf, SystemTime, u64)> {
 mod tests {
     use super::host_path;
     use std::path::Path;
+
+    /// Notepad saves with a byte order mark, and Kiln's settings editor keeps comments: both are the same config.
+    #[test]
+    fn a_config_with_a_byte_order_mark_or_comments_reads_like_the_rest() {
+        let text = "\u{feff}{\n  // the world\n  \"name\": \"S\",\n  \"saveDirectory\": \"D:/Worlds\",\n  \"logDirectory\": \"./logs\",\n  \"queryPort\": 15637,\n}\n";
+        let c = super::parse_config(text).unwrap();
+        assert_eq!((c.save_dir.as_str(), c.query_port), ("D:/Worlds", 15637));
+        assert_eq!(super::config_save_dir(text).unwrap(), "D:/Worlds");
+        // the save folder needs nothing else
+        assert_eq!(super::config_save_dir("{\"saveDirectory\": \"./w\"}").unwrap(), "./w");
+        assert_eq!(super::config_save_dir("{}").unwrap(), "./savegame");
+        assert!(super::config_save_dir("{\"saveDirectory\": 5}").is_err());
+        assert!(super::config_save_dir("not json").is_err());
+    }
 
     #[cfg(windows)]
     #[test]
