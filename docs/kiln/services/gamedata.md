@@ -485,15 +485,15 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 
 Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
 event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
-Say one weapon's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and
-another's does not: this gives the second one the first one's event.
+Say the sword's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
+daggers' does not: this is the daggers' attack with the sword's event.
 
 ```json
 "sequences": {
   "add": [{
     "guid": "3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47",
-    "name": "MyMod_Axe_Heavy",
-    "base": "Attack_Player_Melee_Heavy_2H_Axe_01",
+    "name": "MyMod_Daggers_Heavy",
+    "base": "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
     "addEvents": [
       { "from": "Attack_Player_Melee_Heavy_Sword_Diagonal", "event": "RootMotionScaleModifierEvent", "time": 0.2 }
     ]
@@ -512,8 +512,8 @@ Content.OnReady(_ =>
     var made = Content.Sequences.Define(new GameDataClone
     {
         Guid = Guid.Parse("3f6d1a2b-7c4e-4f19-9b0a-6d2e8c5a1f47"),
-        Name = "MyMod_Axe_Heavy",
-        Base = "Attack_Player_Melee_Heavy_2H_Axe_01",
+        Name = "MyMod_Daggers_Heavy",
+        Base = "Attack_Player_Melee_Heavy_Daggers_1_HitFlee",
         AddEvents =
         {
             new GameDataEventCopy
