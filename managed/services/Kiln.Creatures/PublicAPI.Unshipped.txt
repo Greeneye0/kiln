@@ -25,6 +25,7 @@ Kiln.CirclePhase.Fighting = 2 -> Kiln.CirclePhase
 Kiln.CirclePhase.None = 0 -> Kiln.CirclePhase
 Kiln.CirclePhase.Waiting = 3 -> Kiln.CirclePhase
 Kiln.CircleResult
+Kiln.CircleResult.<Clone>$() -> Kiln.CircleResult!
 Kiln.CircleResult.Ok.get -> bool
 Kiln.CircleResult.Ok.init -> void
 Kiln.CircleResult.CircleResult(bool Ok, string? Reason) -> void
@@ -65,9 +66,9 @@ Kiln.CircleState.State.get -> Kiln.EnemyState
 Kiln.CircleState.State.init -> void
 Kiln.CircleState.TargetLost.get -> bool
 Kiln.CircleState.TargetLost.init -> void
-Kiln.CreatureRef.Circle(Kiln.CircleOrder! order) -> Kiln.CircleResult
+Kiln.CreatureRef.Circle(Kiln.CircleOrder! order) -> Kiln.CircleResult!
 Kiln.CreatureRef.Circling.get -> Kiln.CircleState?
-Kiln.CreatureRef.FlyTo(Kiln.WorldPosition place, bool holdFire = true) -> Kiln.CircleResult
+Kiln.CreatureRef.FlyTo(Kiln.WorldPosition place, bool holdFire = true) -> Kiln.CircleResult!
 Kiln.CreatureRef.StopCircling() -> bool
 override Kiln.CircleOrder.Equals(object? obj) -> bool
 override Kiln.CircleOrder.GetHashCode() -> int
@@ -84,5 +85,5 @@ static Kiln.CircleResult.operator !=(Kiln.CircleResult? left, Kiln.CircleResult?
 static Kiln.CircleResult.operator ==(Kiln.CircleResult? left, Kiln.CircleResult? right) -> bool
 static Kiln.CircleState.operator !=(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
 static Kiln.CircleState.operator ==(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
-~override Kiln.CircleResult.Equals(object obj) -> bool
-~override Kiln.CircleResult.ToString() -> string
+override Kiln.CircleResult.Equals(object? obj) -> bool
+override Kiln.CircleResult.ToString() -> string!
