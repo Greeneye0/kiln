@@ -67,7 +67,7 @@ Mod* mod_of_address(const void*) { return &mod; }
 Mod* find_mod(std::string_view) { return nullptr; }
 const char* mod_name(const Mod*) { return "mod"; }
 bool valid_mod_id(std::string_view id) {  // mods.cpp's rule
-    if (id.empty() || id.size() > 48) return false;
+    if (id.empty() || id.size() > 48 || id.back() == '.') return false;
     for (char c : id)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) return false;
     return true;

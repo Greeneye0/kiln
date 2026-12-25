@@ -78,6 +78,16 @@ TEST_CASE("lua host: sandbox: a __gc finalizer is refused (it would run outside 
     CHECK(host.status("fin") == "running");
 }
 
+TEST_CASE("lua host: a mod id that ends in a dot is refused (Windows has one folder for abc. and abc)") {
+    Rig r(L"dotid");
+    add_script(r.dir, "dot.", "emf.log('dot ran')\n");
+    add_script(r.dir, "plain", "emf.log('plain ran')\n");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    CHECK(!logged("dot ran"));
+    CHECK(logged("plain ran"));
+}
+
 TEST_CASE("lua host: the time limit follows the host's clock only: a clock that jumps at every look stops a finite script, a still one never does") {
     Rig r(L"clocklimit");
     add_script(r.dir, "busy", "local n = 0\nfor i = 1, 3000000 do n = n + i end\nemf.log(\'busy done\', n)\n");

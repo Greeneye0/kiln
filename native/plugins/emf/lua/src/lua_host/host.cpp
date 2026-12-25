@@ -288,8 +288,9 @@ int l_hud(lua_State* L) {
     const uint32_t place = hud_place(L, 3);
     const uint32_t rgba = hud_rgba(L, 4);
     const bool ok = s->host->api->hud_set && s->host->api->hud_set(id.c_str(), text, place, rgba);
-    if (text[0]) s->hud.insert(id);
-    else s->hud.erase(id);
+    // a line the core refused (past its 32, a bad id) is not one to take away at the unload
+    if (!text[0]) s->hud.erase(id);
+    else if (ok) s->hud.insert(id);
     lua_pushboolean(L, ok);
     return 1;
 }
