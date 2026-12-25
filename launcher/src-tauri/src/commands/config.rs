@@ -270,7 +270,13 @@ fn kiln_doc(path: &std::path::Path, side: &str) -> Result<ConfigDocument, Error>
 pub fn kiln_set(path: &std::path::Path, side: &str, key: &str, value: Option<&serde_json::Value>) -> Result<ConfigDocument, Error> {
     let schema = kiln_snapshot();
     let entry = schema.entries.iter().find(|e| e.path == key).ok_or_else(|| Error::invalid(format!("kiln.json has no setting {key}")))?;
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    // only a missing file is an empty one: a file that is there and cannot be read (not UTF-8, held by another program)
+    // is an error, never written over with this one setting (kiln_doc reads it the same way)
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(Error::from(e).with_detail(path.display().to_string())),
+    };
     let text = text.trim_start_matches('\u{feff}');
     let text = if text.trim().is_empty() { "{\n}\n" } else { text };
     let setting = if key == "policy" { format!("{side}.policy") } else { key.into() };
@@ -346,6 +352,21 @@ mod setting_line_tests {
         assert_eq!(config::build_policy(&text, "client"), config::BuildPolicy::VerifiedOnly);
         assert_eq!(config::build_policy(&text, "server"), config::BuildPolicy::Ask);
         assert_eq!(kiln_doc(&file, "client").unwrap().values["policy"], "verified-only");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A kiln.json that is there but cannot be read (not UTF-8: saved as ANSI or UTF-16 with a letter past ASCII; held
+    /// by another program) is an error, never an empty file the one setting is written into over everything it held.
+    #[test]
+    fn a_kiln_json_that_cannot_be_read_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("kiln-launcher-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("kiln.json");
+        let ansi = b"{\n  // Spr\xe5k: svenska\n  \"log_level\": \"debug\"\n}\n".to_vec();
+        std::fs::write(&file, &ansi).unwrap();
+        assert!(kiln_set(&file, "client", "clr", Some(&json!(false))).is_err());
+        assert!(kiln_set(&file, "client", "clr", None).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), ansi, "the file is as it was");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
