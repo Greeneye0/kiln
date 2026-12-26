@@ -57,14 +57,34 @@ web_or_none() { # the same; nothing when the server says that there is no such f
   web "$1" || rc=$?
   ((rc == 0 || rc == 22)) || no_answer "the web server does not answer (http): see the log, then start the same command again"
 }
-lacking() { # FILE: the files that this manifest offers and the web server does not have whole
+served_size() {
+  # A redirect's Content-Length is never evidence for the destination.
+  curl -fsSIL --connect-timeout 15 --max-time 60 "$1" | tr -d '\r' |
+    awk '/^HTTP\// {n=""} tolower($1) == "content-length:" {n=$2} END {print n}'
+}
+lacking() { # FILE [SAVED RUNTIME LIST]: what the web server does not have whole
   local url size have
-  rel files "$1" >"$TMPDIR/files"
+  rel files "$1" >"$TMPDIR/files" || return 1
+  if [[ -s ${2:-} ]]; then cat "$2" >>"$TMPDIR/files"; fi
   while read -r url size; do
-    url=$P_host_web/downloads/${url#*/downloads/}
-    have=$(curl -fsSIL --connect-timeout 15 --max-time 60 "$url" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -1) || have=   # an error page has a length too
+    url=$P_host_web/downloads/${url#*downloads/}
+    have=$(served_size "$url") || have=
     [[ $have == "$size" ]] || echo "$url: ${have:-no} bytes, not $size"
   done <"$TMPDIR/files"
+}
+runtime_served() {
+  local path size url have i
+  rel runtimes "$PIPE_IN/receipt/receipt.json" >"$TMPDIR/runtime-files" || refuse "the receipt must name both runtime files"
+  while read -r path size; do
+    for url in "$P_host_web/$path" "https://github.com/$P_kiln_github/releases/download/v$V/${path##*/}"; do
+      for ((i=1; ; ++i)); do
+        have=$(served_size "$url") || have=
+        [[ $have == "$size" ]] && break
+        [[ $url == https://github.com/* && $i -lt 12 ]] || refuse "$url does not answer with the whole runtime file (${have:-no} bytes, expected $size)"
+        sleep 5
+      done
+    done
+  done <"$TMPDIR/runtime-files"
 }
 sha() { sha256sum | cut -d' ' -f1; }
 q() { printf '%q' "$1"; }
@@ -121,7 +141,7 @@ ground() { # FILE
 channel() { # the web server's manifest of a channel; nothing when the channel is new
   local f
   f=$(q "$P_host_root/updates/$1/latest.json")
-  remote "if test -f $f; then cat $f; fi"
+  remote "if test -e $f || test -L $f; then test -s $f && cat $f; fi"
 }
 # The channels that name this release now. A newer one may be out in the others by the time a step is made up for: what follows a channel
 # (the feed, the image tags, the page on Nexus) is that release's then.

@@ -42,6 +42,7 @@ def main(report, distribution, version):
     marker = "KILN-LAUNCHER-DISTRIBUTION:" + distribution + ":self-update=" + ("1" if distribution == "direct" else "0")
     return 0 if (r["ok"] is True and all(c["ok"] is True for c in r["checks"])
                  and distribution in ("direct", "nexus") and r.get("distribution") == distribution and r.get("buildMarker") == marker
+                 and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:" + ("fetch" if distribution == "direct" else "carried")
                  and version != "" and r.get("kiln") == version
                  and r.get("releaseBuild") is True and valid_oauth) else 1
 

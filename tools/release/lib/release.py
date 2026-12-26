@@ -81,7 +81,7 @@ def cmd_manifest(a):
         m["kiln"]["baseRelease"] = beta_floor(a.base_release, a.version)
     if a.runtime:
         m["kiln"]["runtime"] = a.runtime
-    if api := mod_api():
+    if api := getattr(a, "api", None) or mod_api():
         m["kiln"]["api"] = api
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
@@ -1130,6 +1130,7 @@ def main():
     m.add_argument("--date")
     m.add_argument("--page", default="https://frostdev.io/kiln")
     m.add_argument("--runtime")
+    m.add_argument("--api", help="mod API of a sealed export that has no git history")
     m.add_argument("--entry", action="append", required=True)
     m.add_argument("--out", required=True)
     m.set_defaults(fn=cmd_manifest)

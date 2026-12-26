@@ -29,6 +29,8 @@ if [[ -d ${PIPE_CACHE:-/none}/cc-native ]]; then
 fi
 "$src/native/build.sh" kiln-labbot
 dll=$KILN_OUT/cmake/bin/services/kiln-labbot.dll
-grep -aqF "${build#"$version"}" "$dll" || { echo "gate-labbot: the DLL does not carry the stamp of Kiln $build" >&2; exit 1; }
+stamp=${build#"$version"}
+[[ ! $stamp =~ \.beta\.[0-9]+$ ]] || stamp=${stamp%.beta.*}   # a beta's number is not in the DLLs' stamp (native/cmake/kiln_build_stamp.sh)
+grep -aqF "$stamp" "$dll" || { echo "gate-labbot: the DLL does not carry the stamp of Kiln $build" >&2; exit 1; }
 install -D -m 644 "$dll" "$PIPE_OUT/tools/kiln/services/kiln-labbot.dll"
 echo "kiln-labbot.dll for Kiln $build, from ${source[0]##*/}: in no release"

@@ -55,6 +55,13 @@ class Stage(unittest.TestCase):
         with open(f"{self.t}/out/THIRD-PARTY-NOTICES.txt", encoding="utf-8") as f:
             self.assertEqual("Kiln 1.2.3 third-party notices\n", f.read())
 
+    def test_only_assembly_xml_docs_stay_out(self):
+        self.stage({"core/kiln/host/Kiln.Host.xml": b"<doc>text</doc>", "core/plain.xml": b"<doc/>",
+                    "core/dinput8.xml": b"<settings/>"})
+        code, text = self.run_("split")
+        self.assertEqual(0, code, text)
+        self.assertEqual({"core/plain.xml", "core/dinput8.xml"}, {p for p in self.out("rest") if p.endswith(".xml")})
+
     def test_licences_that_lie_in_the_runtime(self):
         sf, lua = "shroudforge/kiln/plugins/shroudforge", "emf/kiln/plugins/emf-lua"
         self.stage({"eml/kiln/plugins/kiln-eml.dll": NATIVE, f"{sf}/NOTICE.txt": b"their notice\n", f"{sf}/LICENSES/b.txt": b"text b\n", f"{sf}/LICENSES/A.txt": b"text A\n",

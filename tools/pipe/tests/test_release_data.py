@@ -38,6 +38,47 @@ class DataFile(unittest.TestCase):
         self.assertIn(needle, str(e.exception))
         self.assertIn(release.data_path(V), str(e.exception))
 
+    def test_only_a_stable_beta_versions_the_sdk_with_the_beta_number(self):
+        for version, sdk, stamp in (("1.0.0-beta.12", "1.0.0-beta.12", "12"), (V + "-beta.3", V, None), (V, V, None)):
+            test = "-beta." in version
+            text = GOOD.replace(V, version) + '[build]\nnexus = "off"\n'
+            if test:
+                text = text.replace('["dev", "beta"]', '["beta"]').replace('["runtime"]', '[]') + 'after = "0.2.0-dev.33.30"\n'
+            data = release.parse_data(text, version)
+            values = release.build_values(data)
+            self.assertEqual((sdk, stamp), (values["KILN_SDK_VERSION"], values["KILN_BUILD_BETA"]))
+            self.assertFalse(data.get("sdk_site"))
+            for option in ("true", '"yes"'):
+                setting = f"sdk_site = {option}\n"
+                if stamp and option == "true":
+                    self.assertTrue(release.parse_data(setting + text, version)["sdk_site"])
+                else:
+                    with self.assertRaises(formats.PipeError):
+                        release.parse_data(setting + text, version)
+
+    def test_usage_counts_are_only_for_the_build_going_out(self):
+        text = GOOD + '[build]\nnexus = "off"\n'
+        d = release.parse_data(text, V)
+        marker = "KILN_LAUNCHER_RELEASED"
+        self.assertIsNone(release.build_values(d)[marker])
+        self.assertEqual("1", release.build_values(d, publishing=V)[marker])
+        with self.assertRaises(formats.PipeError):
+            release.build_values(d, publishing="1.0.1")
+        t = release.parse_data(text + '[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n', V)
+        self.assertIsNone(release.build_values(t)[marker])
+        with self.assertRaises(formats.PipeError):
+            release.build_values(t, publishing=V)
+
+    def test_undo_keeps_both_runtime_sizes_also_for_a_test_build(self):
+        rows = [{"path": f"runtime/kiln-runtime-{V}.{ext}", "size": n} for n, ext in enumerate(("tar.zst", "zip"), 1)]
+        receipt = {"version": V + "-beta.3", "files": rows}
+        self.assertEqual(rows, release.runtime_files(receipt, previous=True))
+        with self.assertRaises(formats.PipeError):
+            release.runtime_files({**receipt, "files": rows[:1]}, previous=True)
+        self.assertEqual([], release.runtime_files({**receipt, "files": rows[1:]}, previous=True))
+        with self.assertRaises(formats.PipeError):
+            release.runtime_files({**receipt, "files": rows[1:]})
+
     def test_a_good_one(self):
         d = release.parse_data(GOOD, V)
         self.assertEqual(("", [], []), (d["summary"], d["must_say"], d["accept"]))
@@ -132,6 +173,14 @@ class Places(unittest.TestCase):
 
     def test_all_in_order(self):
         self.assertEqual([], release.place_faults(self.files.get, V, API))
+
+    def test_the_sdk_leaves_a_last_nought_out(self):
+        """The SDK writes 1.0 into a mod's manifest for API 1.0.0 (apigate.py, props_form); the code and the index have all three numbers."""
+        files = {p: t.replace(API, "1.0.0") for p, t in self.files.items()}
+        short = [p for p in files if p.endswith(("setup.md", "Kiln.Version.props"))]
+        self.assertEqual({(p, "the API number does not say 1.0") for p in short}, set(release.place_faults(files.get, V, "1.0.0")))
+        files.update({p: files[p].replace("1.0.0", "1.0") for p in short})
+        self.assertEqual([], release.place_faults(files.get, V, "1.0.0"))
 
     def test_each_stale_place_is_found(self):
         for path, text in list(self.files.items()):

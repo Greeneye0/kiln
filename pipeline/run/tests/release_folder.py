@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+import shutil
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -63,6 +65,21 @@ class TestBuild(Folder):
     def manifest(self, path, version=f"{V}+beta.2", channel="beta", beta=2):
         self.put(f"in/release/updates/{path}/latest.json", json.dumps({"version": version, "kiln": {"channel": channel, "beta": beta}}))
 
+    def test_a_finished_folder_gives_the_feed_and_the_sdk_their_names(self):
+        for plain, suffix, sdk in (("1.0.0", "-beta.2", "1.0.0-beta.2"), (V, "-beta.2", V), ("1.0.0", "", "1.0.0")):
+            shutil.rmtree(f"{self.dir}/in", ignore_errors=True)
+            self.put(f"in/release/runtime/kiln-runtime-{plain}.zip", "")
+            self.put(f"in/release/linux/kiln-launcher_{plain}{suffix}_amd64.deb", "")
+            said = self.run_it("bash", "-eu", "-c", '. pipeline/run/runtime-version.sh; sdk_release; echo "$name $sdk_version"')
+            self.assertEqual(f"{plain}{suffix} {sdk}", said.strip())
+
+    def test_a_stable_beta_also_checks_the_packages_and_the_stamp(self):
+        for where in ("frostdev.io/beta", "github"):
+            self.manifest(where, version="1.0.0+beta.2")
+        why = self.look(red=True, KILN_RELEASE_NAME="1.0.0-beta.2")
+        self.assertIn("no kiln.api package", why)
+        self.assertIn("no runtime bundle", why)
+
     def test_each_fault(self):
         self.manifest("frostdev.io/beta")
         self.assertIn("there is no updates/github/latest.json", self.look(red=True))
@@ -96,14 +113,48 @@ class Names(Folder):
             self.assertIn(f"{file} carries the version {version}, and this is {V}", self.look(file, red=True))
 
 
+class Launcher(Folder):
+    def test_a_finished_folder_needs_no_pin_and_both_readers_must_accept_it(self):
+        fixture = Path(KILN) / "crates/kiln-manage/tests/fixtures/runtime-pack"
+        root = Path(self.dir)
+        version = "0.2.0-dev.99.1"
+        pack = f"kiln-runtime-{version}.tar.zst"
+        data = root / "in/release/runtime"
+        data.mkdir(parents=True)
+        for name in (f"kiln-runtime-{version}.zip", pack):
+            shutil.copyfile(fixture / name, data / name)
+        self.put(f"in/release/linux/kiln-launcher_{version}_amd64.deb", "")
+        tool = "dep/runtime-pack-tool/runtime-pack"
+        self.put(tool, '#!/bin/bash\n[[ $1 == check && $2 == --pin && $4 == --zip && $6 == --pack ]] && cmp "$3" "$EXPECTED"\n')
+        (root / tool).chmod(0o755)
+        params = dict(PIPE_OUT=self.dir, EXPECTED=str(fixture / "kiln-runtime-pin.json"))
+        self.run_it(f"{RUN}/check-runtime-pack.sh", **params)
+        self.put(tool, "#!/bin/bash\necho refused-by-rust\nexit 1\n")
+        self.assertIn("refused-by-rust", self.run_it(f"{RUN}/check-runtime-pack.sh", red=True, **params))
+        (data / pack).write_bytes((data / pack).read_bytes()[:-5])
+        self.assertNotIn("refused-by-rust", self.run_it(f"{RUN}/check-runtime-pack.sh", red=True, **params))
+
+    def test_selftest_distinguishes_a_download_from_a_carried_runtime(self):
+        for kind, marker in (("direct", "fetch"), ("nexus", "carried")):
+            r = dict(checks=[{"ok": True, "name": "one", "detail": "ok"}], ok=True, kiln=V, releaseBuild=True, distribution=kind,
+                     nexusOAuth=dict(enabled=False, configured=False, clientId=None, redirectUri=None),
+                     buildMarker=f"KILN-LAUNCHER-DISTRIBUTION:{kind}:self-update={int(kind == 'direct')}")
+            for says in (None, "fetch", "carried"):
+                self.put("selftest.json", json.dumps(r if says is None else {**r, "runtimeMarker": f"KILN-LAUNCHER-RUNTIME:{says}"}))
+                self.run_it(sys.executable, f"{RUN}/selftest-report.py", f"{self.dir}/selftest.json", kind, V,
+                            red=marker != says, KILN_NEXUS_ENABLED="0")
+
+
 class Pages(Folder):
     def test_the_pages(self):
-        self.put("dep/launcher-web/dist/assets/a.js", "let a = 1")
-        self.assertIn("no dist/index.html", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
-        self.put("dep/launcher-web/dist/index.html", "<p>")
+        for kind in ("direct", "nexus"):
+            self.assertIn(f"no {kind}/index.html", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+            self.put(f"dep/launcher-web/{kind}/index.html", "<p>")
         self.assertIn("scan: clean", self.run_it(f"{RUN}/gate-launcher-pages.sh"))
-        self.put("dep/launcher-web/dist/assets/a.js", "//# /home/somebody/kiln/launcher/src/x.ts")
-        self.assertIn("a.js", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+        for kind in ("direct", "nexus"):
+            self.put(f"dep/launcher-web/{kind}/assets/a.js", "//# /home/somebody/kiln/launcher/src/x.ts")
+            self.assertIn("a.js", self.run_it(f"{RUN}/gate-launcher-pages.sh", red=True))
+            self.put(f"dep/launcher-web/{kind}/assets/a.js", "let a = 1")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ act() {
   done
   gh_ back "$P_kiln_github" "v$V" "$BUILD" "$before" "${CHANNELS[@]}"
   # what players are offered now must be there; `pipe undo` prints this file at its end
-  for f in "$before"/web-*.json; do [[ ! -e $f ]] || lacking "$f"; done | sort -u >"$TMPDIR/lacks"
+  for f in "$before"/web-*.json; do [[ ! -e $f ]] || lacking "$f" "$f.runtimes"; done | sort -u >"$TMPDIR/lacks"
   cp "$TMPDIR/lacks" "$STATE/undo-lacks.new"; mv "$STATE/undo-lacks.new" "$STATE/undo-lacks"
 }
 effect "$@"

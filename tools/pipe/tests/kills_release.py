@@ -182,10 +182,10 @@ class Killed(MadeUp):
         self.write(f"docs/kiln/release-notes/{V}.md", f"# Kiln {V}\n")
         for path, text in ((".gitignore", "__pycache__\n"),
                            ("agent/skills/kiln-modding/references/versions.md", f"**Current:** Kiln {V}, mod API 1.0.0, MDK packs {V}.\n| dev.2 | 1.0.0 |\n"),
-                           ("agent/skills/kiln-modding/references/setup.md", f'full MDK pack version: `{V}` for this release\n<Project Sdk="Kiln.Sdk/{V}">\n(`1.0.0`)\n'),
+                           ("agent/skills/kiln-modding/references/setup.md", f'full MDK pack version: `{V}` for this release\n<Project Sdk="Kiln.Sdk/{V}">\n(`1.0`)\n'),
                            ("agent/skills/kiln-modding/references/api-index/INDEX.md", "- This copy is the release form for mod API 1.0.0 (x)\n"),
                            ("managed/Kiln.Api/Mods.cs", 'const string ApiVersion = "1.0.0";\n'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", 'const Kiln.Mods.ApiVersion = "1.0.0" -> string\n'),
-                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
+                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
                            ("tools/release/roadmap/roadmap.json", '{"upcoming": [{"version": "1.0.0-dev.2"}], "released": []}\n')):
             self.write(path, text)
         self.write("../signer.py", signs.SIGNER)

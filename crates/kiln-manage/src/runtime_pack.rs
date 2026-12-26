@@ -232,6 +232,13 @@ pub fn write_pack(zip: &Path, out: &Path, release: &str, progress: &mut dyn Prog
     z.window_log(WINDOW_LOG).map_err(at)?;
     z.long_distance_matching(true).map_err(at)?;
     z.include_checksum(true).map_err(at)?;
+    // Pin the compression mode, worker count and job boundaries even on a one-core builder. No flush
+    // between entries. Scheduling can change when a block finishes, never which bytes go into it.
+    #[cfg(feature = "runtime-pack-mt")]
+    {
+        z.multithread(6).map_err(at)?;
+        z.set_parameter(zstd::zstd_safe::CParameter::JobSize(16 << 20)).map_err(at)?;
+    }
     // the tar's size beforehand (a header and whole blocks per file, two empty blocks at the end): zstd then takes no
     // more memory than the data needs, and refuses to finish with another size
     let blocks = |n: u64| BLOCK + n.div_ceil(BLOCK) * BLOCK;

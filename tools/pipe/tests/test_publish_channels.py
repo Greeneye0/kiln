@@ -69,6 +69,34 @@ class Beta(Prepared):
         self.assertEqual([], w.releases("updates-beta")[0]["assets"])
 
 
+class BetaWithSdk(Prepared):
+    HOW = {**Beta.HOW, "sdk_site": True}
+
+    def test_only_this_builds_folder_gets_the_sdk(self):
+        w = self.world(self.ready)
+        before = around(w)
+        w.go()
+        self.assertEqual(before, around(w))
+        d = f"{w.web}/downloads/{BETA}"
+        run("sha256sum", "--quiet", "-c", "SHA256SUMS", cwd=d)
+        self.assertIn(f"  sdk/Kiln.Api.{BETA}.nupkg", read(f"{d}/SHA256SUMS"))
+
+    def test_a_different_sdk_at_the_same_address_stays(self):
+        w = self.world(self.fresh)
+        path = f"{w.web}/downloads/{BETA}/sdk/Kiln.Api.{BETA}.nupkg"
+        put(path, "earlier bytes")
+        w.prepare(want=1)
+        self.assertIn("cannot offer another SDK", w.red_logs())
+        self.assertEqual("earlier bytes", read(path))
+
+    def test_private_words_stop_it_before_upload(self):
+        w = self.world(self.fresh)
+        put(f"{w.base}/private-words.txt", "hello\n")
+        w.prepare(want=1)
+        self.assertIn("private words", w.red_logs())
+        self.nothing_public(w)
+
+
 class Stable(Prepared):
     HOW = {"v": "1.2.0", "channels": ("stable", "dev", "beta"), "stable": True}
 

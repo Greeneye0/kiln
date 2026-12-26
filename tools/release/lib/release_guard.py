@@ -113,11 +113,11 @@ def stable_reasons(repo, commit, version):
 # ---------------------------------------------------------------- the release before it
 
 
-def origin_releases(repo):
+def origin_releases(repo, remote="origin"):
     """A successful fetch leaves local-only and deleted tags behind. Use origin's advertised tag objects."""
-    r = subprocess.run(["git", "-C", str(repo), "ls-remote", "--refs", "--tags", "origin", "v*"], capture_output=True)
+    r = subprocess.run(["git", "-C", str(repo), "ls-remote", "--refs", "--tags", remote, "v*"], capture_output=True)
     if r.returncode:
-        raise Refused(["cannot confirm the release tags of origin"])
+        raise Refused([f"cannot confirm the release tags of {remote}"])
     advertised = {}
     for line in r.stdout.decode().splitlines():
         oid, ref = line.split("\t")
@@ -139,11 +139,11 @@ def release_commit(repo, tag, advertised):
     return sha
 
 
-def predecessors(repo, commit, version, described=None, *, origin=False, releases=None):
+def predecessors(repo, commit, version, described=None, *, origin=False, releases=None, remote="origin"):
     """Newest first, through the last full release. A quick fix still shipped its runtime and registries."""
     key = apihistory.release_key(version)
     notes, problems = [], []
-    advertised = origin_releases(repo) if origin else None
+    advertised = origin_releases(repo, remote) if origin else None
     tags = apihistory.release_tags(str(repo))
     if advertised is not None:
         # Discovering a newer tag between fetch and this query must not fall back to an older one.
@@ -731,7 +731,7 @@ def cmd_check(a):
     result = work / "result"
     result.unlink(missing_ok=True)
     commit = _commit(a)
-    selected, notes = predecessors(a.repo, commit, a.version, a.previous, origin=a.origin, releases=a.releases)
+    selected, notes = predecessors(a.repo, commit, a.version, a.previous, origin=a.origin, releases=a.releases, remote=a.remote)
     say(*notes)
     tag, sha = selected[-1]
     say(f"the previous full release before {a.version}: {tag} ({sha[:10]}): the API gate, the SDK and the registries compare with it")
@@ -771,6 +771,7 @@ def main(argv=None):
             s.add_argument(f"--{arg}", required=arg not in ("previous", "baseline"))
         if name == "check":
             s.add_argument("--releases", help="parent of retained release folders")
+            s.add_argument("--remote", default="origin", help="remote confirming the tags with --origin")
             s.add_argument("--origin", action="store_true", help="require origin to confirm the release (release.sh)")
         s.set_defaults(fn=fn)
 

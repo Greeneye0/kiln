@@ -50,7 +50,7 @@ early_give() (   # (set -e does not hold in here: the caller looks at how it end
       ((skip_windows || launcher_only)) || f+=("sdk/=$win_bin/kiln.exe") ;;
     runtime)
       "${py[@]}" also "$early_dir" symbols "$commit" "$work/symbols" "" || exit
-      f=("runtime/kiln-runtime-$version.zip=$(one "$work"/dist/kiln-runtime-*.zip)") ;;
+      f=("runtime/kiln-runtime-$version.zip=$(one "$work"/dist/kiln-runtime-*.zip)" "runtime/=$work/dist/kiln-runtime-$version.tar.zst") ;;
     launcher-linux)
       f=("linux/${launcher}_amd64.deb=$(one "$lin"/*.deb)" "=$notices")
       for x in "$lin"/*.rpm; do f+=("linux/kiln-launcher-$name.x86_64.rpm=$x"); done ;;

@@ -18,3 +18,13 @@ launcher() {
   }
   echo "$PIPE_IN/release/$1/$file"
 }
+
+# A finished folder has no data file. The deb names the release even when the runtime zip has the plain version.
+sdk_release() {
+  local deb
+  deb=$(launcher linux _amd64.deb) || return 1
+  name=${deb##*/kiln-launcher_}
+  name=${name%_amd64.deb}
+  sdk_version=$version
+  if [[ $version != *-* ]]; then sdk_version=$name; fi
+}

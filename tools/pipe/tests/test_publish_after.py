@@ -30,6 +30,15 @@ class After(Prepared):
         run("git", "-C", d, "push", "-q", "origin", "main")
         return run("git", "-C", d, "rev-parse", "HEAD")
 
+    def test_a_newer_pointer_on_one_host_holds_both_on_resume(self):
+        w = self.world(self.ready)
+        w.go("--only", "publish-manifests", want=2)
+        self.newer(w, "dev")
+        for ch in ("dev", "beta"):
+            shutil.copyfile(f"{w.state}/{V}/{w.receipt}/before/web-{ch}.json", f"{w.web}/updates/{ch}/latest.json")
+        w.go()
+        self.assertEqual({"web-dev": OLD, "github-dev": NEWER, "web-beta": V, "github-beta": V}, w.manifests())
+
     def test_a_newer_release_came_out_before_this_one_was_finished(self):
         w = self.world(self.ready)
         w.go("--only", "publish-manifests", want=2)
@@ -103,6 +112,25 @@ class After(Prepared):
         live = os.readlink(f"{w.base}/live/current")
         self.assertEqual(0, w.pipe("undo", V).code)
         self.assertEqual(live, os.readlink(f"{w.base}/live/current"))
+
+    def test_undo_remembers_the_previous_launchers_runtime_even_if_its_receipt_disappears(self):
+        w = self.world(self.fresh)
+        base = f"{w.web}/downloads/{OLD}"
+        pair = [f"runtime/kiln-runtime-{OLD}.{ext}" for ext in ("tar.zst", "zip")]
+        for f in pair:
+            put(f"{base}/{f}", b"old")
+        import release
+        put(f"{base}/receipt.json", json.dumps(dict(schema=release.SCHEMA, kind="kiln-release-receipt", version=OLD,
+                                                   files=[dict(path=f, size=3) for f in pair])))
+        w.prepare()
+        w.go()
+        os.unlink(f"{base}/receipt.json")
+        os.unlink(f"{base}/{pair[0]}")
+        r = w.pipe("undo", V)
+        self.assertEqual(2, r.code, r.out)
+        self.assertIn(f"downloads/{OLD}/{pair[0]}", r.out)
+        self.assertNotIn(f"downloads/{OLD}/{pair[1]}", r.out)
+        self.assertTrue(os.path.exists(f"{w.web}/downloads/{V}/runtime/kiln-runtime-{V}.tar.zst"))
 
     def test_undo_says_when_the_build_from_before_is_gone(self):
         w = self.world(self.ready)

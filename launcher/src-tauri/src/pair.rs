@@ -259,7 +259,9 @@ mod pinned {
         }
     }
 
-    pub(super) fn ready_with(d: &DataDirs, pin: &RuntimePin, net: &dyn Transport, p: &mut dyn Progress) -> Result<Chosen, Error> {
+    /// Used also by the pipeline's standalone test entry point, whose transport is confined to the lab.
+    #[doc(hidden)]
+    pub fn ready_with(d: &DataDirs, pin: &RuntimePin, net: &dyn Transport, p: &mut dyn Progress) -> Result<Chosen, Error> {
         if let Ok((bundle, manifest)) = runtime_fetch::ready(d, pin) {
             return Ok(Chosen::new(bundle, Some(manifest), false));
         }

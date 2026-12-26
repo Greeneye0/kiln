@@ -38,6 +38,8 @@ control-client = ["control", "admin", "dep:rustls", "dep:tungstenite"]
 # again from it. runtime-fetch: the launcher downloads its paired runtime. Both stay out of `full`: a build that brings
 # its own runtime (the Nexus Mods one) must not have the code or the addresses.
 runtime-pack = ["zip", "dep:zstd", "dep:tar"]
+# Only the release tool writes parallel frames. The launcher needs only the decoder.
+runtime-pack-mt = ["runtime-pack", "zstd/zstdmt"]
 runtime-fetch = ["runtime-pack", "http"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
 # mod-updates: updating an installed mod in the launcher (updates::apply, before, history). Not in `full`: the Nexus Mods

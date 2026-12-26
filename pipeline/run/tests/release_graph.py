@@ -66,6 +66,24 @@ class Release(unittest.TestCase):
                 self.assertEqual(makers - {last}, {n for n, p in deps.items() if p != ["signed.jsonl"] and p != ["symbols/**"]} - {"server-image"}, last)
                 self.assertFalse([n for n in makers - {last} if not {"release/**", "**"} & set(deps[n])])
 
+    def test_only_the_direct_launcher_waits_for_the_signed_pack(self):
+        for _, _, entries, there in self.each():
+            self.assertIn("runtime-pack", there)
+            self.assertEqual({"runtime-zip", "runtime-pack-tool"}, set(entries["runtime-pack"]["deps"]))
+            self.assertFalse(entries["runtime-pack-tool"].get("stamp"))
+            self.assertNotIn("runtime-pack", self.reached(entries, ["runtime-zip"]))
+            for system, direct in (("linux", "rust-direct-linux-pinned"), ("windows-signed", "rust-direct-windows-signed")):
+                self.assertIn(direct, there)
+                self.assertIn("runtime-pack:kiln-runtime-pin.json", entries[direct]["deps"])
+                self.assertNotIn("runtime-pack", self.reached(entries, [f"rust-stamped-{system}"]))
+                self.assertFalse(any(x.startswith("direct/") for x in entries[f"rust-stamped-{system}"]["out"]))
+            for n in ("launcher-deb", "launcher-rpm", "launcher-appimage", "setup-direct"):
+                if n in there:
+                    self.assertNotIn("runtime-zip", entries[n]["deps"])
+            for n in ("launcher-nexus-appimage", "launcher-nexus-deb", "setup-nexus"):
+                if n in there:
+                    self.assertIn("runtime-zip", entries[n]["deps"])
+
     def test_what_is_signed(self):
         files = signer().FILES
         for kind, _, entries, there in self.each():
@@ -106,6 +124,22 @@ class Release(unittest.TestCase):
                     with open(f"{KILN}/{script}", encoding="utf-8") as f:
                         wanted = set(re.findall(r'"\$\{(KILN_[A-Z_]+):\?', f.read()))
                     self.assertLessEqual(wanted, {*entries[n].get("env", []), *entries[n].get("private", [])}, n)
+
+    def test_the_release_guard_and_beta_values_are_part_of_the_build(self):
+        for kind, _, entries, there in self.each():
+            self.assertIn("gate-api-record", there)
+            self.assertEqual(["api-baseline"], entries["gate-api-record"]["deps"])
+            self.assertEqual("fetch", entries["api-baseline"]["kind"])
+            # freeze.stable_api reads the product and API stamps even when a lock has reverted to the old format.
+            self.assertLessEqual({"VERSION", "managed/Kiln.Api/Mods.cs", "schema/**", "tools/registrygen/**"},
+                                 set(entries["gate-api-record"]["src"]))
+            if kind != "beta":
+                continue
+            for n in ("managed-runtime", "runtime-stage", "runtime-zip", "sdk-packages", "samples", "library-check", "docs-site"):
+                self.assertIn("KILN_BUILD_BETA", entries[n]["env"], n)
+            for n in ("sdk-packages", "library-examples", "docs-site", "folder-texts", "rust-stamped-linux", "rust-stamped-windows"):
+                self.assertIn("KILN_SDK_VERSION", entries[n]["env"], n)
+            self.assertIn("check-beta-folder", there)
 
     def test_what_is_stamped_knows_the_version(self):
         """Without it a build calls itself what tools/release/version.sh makes up, "….local", and is green."""

@@ -85,10 +85,11 @@ def same_text(a, b):
     return (a or "").replace("\r\n", "\n").strip() == (b or "").replace("\r\n", "\n").strip()
 
 
-def wrong_assets(r, want):
+def wrong_assets(r, want, folder):
     """(names to upload, names to remove)"""
     have = {a["name"]: a for a in r["assets"]}
-    up = [n for n, d in want.items() if n not in have or have[n].get("state", "uploaded") != "uploaded" or have[n].get("digest") != d]
+    up = [n for n, d in want.items() if n not in have or have[n].get("state") != "uploaded" or have[n].get("digest") != d
+          or have[n].get("size") != os.path.getsize(f"{folder}/{n}")]
     return up, [n for n in have if n not in want]
 
 
@@ -101,9 +102,13 @@ def draft(look, repo, tag, commit, title, notes, folder):
     changed = [n for n in {*want, *listed} - {"SHA256SUMS"} if want.get(n) != listed.get(n)]
     if changed:
         raise Fail(f"{changed[0]} is not the file that was laid out for GitHub ({folder}): remove that folder, then pipe run release:{tag[1:]} lays them out again")
+    for row in runtime_assets(tag):
+        n = os.path.basename(row["path"])
+        if want.get(n) != "sha256:" + row["sha256"] or os.path.getsize(f"{folder}/{n}") != row["size"]:
+            raise Fail(f"{n} is not the runtime of the receipt in the files laid out for GitHub")
     r = one(repo, tag)
     if r and not r["draft"]:
-        up, extra = wrong_assets(r, want)
+        up, extra = wrong_assets(r, want, folder)
         if up or extra or r["target_commitish"] != commit:
             raise Fail(f"{tag} is published already, with other files ({', '.join((up + extra)[:4]) or 'another commit'}): a version never gets other files. "
                        "Build the next version")
@@ -124,7 +129,7 @@ def draft(look, repo, tag, commit, title, notes, folder):
         if look:
             raise Missing(f"the draft of {tag} has another commit, title or text")
         gh("release", "edit", tag, "--repo", repo, "--draft", "--target", commit, "--title", title, "--notes-file", notes)
-    up, extra = wrong_assets(r, want)
+    up, extra = wrong_assets(r, want, folder)
     if look and (up or extra):
         raise Missing(f"the draft of {tag} lacks {len(up)} files and has {len(extra)} it should not have")
     for n in extra:
@@ -186,6 +191,13 @@ def build_in(path):
         return json.load(f)["version"]
 
 
+def runtime_assets(tag):
+    receipt, _ = release.load_receipt(f"{os.environ['PIPE_IN']}/{release.RECEIPT}")
+    if "v" + receipt["version"] != tag:
+        raise Fail(f"the receipt does not name {tag}")
+    return release.runtime_files(receipt)
+
+
 def whole(look, repo, tag, path):
     """Every file that the manifest offers is in the published release, with the size and the hash it says. Else a launcher would be offered
     something that it cannot get."""
@@ -197,7 +209,11 @@ def whole(look, repo, tag, path):
         for kind, p in json.load(f)["platforms"].items():
             if have.get(p["url"]) != (p["size"], f"sha256:{p['sha256']}"):
                 raise Fail(f"the manifest offers {p['url']} for {kind}, and the release on GitHub does not have that file, whole and with that hash")
-    return f"{tag} on GitHub has every file that its manifest offers"
+    for row in runtime_assets(tag):
+        url = f"https://github.com/{repo}/releases/download/{tag}/{os.path.basename(row['path'])}"
+        if have.get(url) != (row["size"], "sha256:" + row["sha256"]):
+            raise Fail(f"the release on GitHub does not have this runtime file whole: {url}")
+    return f"{tag} on GitHub has both runtime files and every file that its manifest offers"
 
 
 def upload(repo, channel, commit, path, r):

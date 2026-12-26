@@ -4,6 +4,7 @@
 import glob
 import json
 import os
+import subprocess
 import sys
 
 name, folder = os.environ["KILN_RELEASE_NAME"], os.path.join(os.environ["PIPE_IN"], "release")
@@ -22,5 +23,7 @@ for p in paths:
     kiln = m.get("kiln", {})
     if (m.get("version"), kiln.get("channel"), kiln.get("beta")) != (f"{plain}+beta.{beta}", "beta", int(beta)):
         bad.append(f"{p} names {m.get('version')}, channel {kiln.get('channel')}, beta {kiln.get('beta')}; it must be {plain}+beta.{beta}, beta, {beta}")
+if not bad and "-" not in plain:
+    sys.exit(subprocess.call([sys.executable, "-I", "tools/release/lib/beta_sdk.py", "versions", folder, "--name", name]))
 print("\n".join(bad) or f"beta manifests: {plain}+beta.{beta}")
 sys.exit(bool(bad))

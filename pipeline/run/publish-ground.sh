@@ -4,6 +4,12 @@
 . pipeline/run/release-version.sh
 version=$name
 . pipeline/run/publish-lib.sh
+if [[ -n $SDK_SITE ]]; then
+  need words.beta_sdk kiln.repo
+  python3 -I tools/release/lib/beta_sdk.py versions "$PIPE_IN/release" --name "$V" || refuse "the SDK is not $V's"
+  python3 -I tools/release/lib/beta_sdk.py words "$PIPE_IN/release" --repo "$P_kiln_repo" --words "$P_words_beta_sdk" ||
+    refuse "the check for private words in the test build's SDK failed"
+fi
 ground "$PIPE_OUT/ground.json"
 cat "$PIPE_OUT/ground.json"
 g() { rel get "$PIPE_OUT/ground.json" "$1"; }
@@ -21,6 +27,9 @@ fi
 # no channel goes back to an older build
 for ch in "${CHANNELS[@]}"; do
   for host in web github; do   # a host that has no such channel yet cannot name a newer build
+    if [[ $ch == beta && -z $BETA && ! -s $TMPDIR/ground/$host-$ch.json ]]; then
+      refuse "cannot compare both beta pointers: no beta manifest on $host"
+    fi
     [[ -s $TMPDIR/ground/$host-$ch.json ]] || printf '{"version": "%s"}' "$SIGNED_AS" >"$TMPDIR/ground/$host-$ch.json"
   done
   said=$(python3 -I tools/release/lib/beta_guard.py "$SIGNED_AS" "$TMPDIR/ground/web-$ch.json" "$TMPDIR/ground/github-$ch.json") ||

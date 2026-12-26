@@ -11,11 +11,15 @@ system=$1 x=
 mapfile -t made < <(compgen -G "$PIPE_DEP/rust-stamped-$system*")
 ((${#made[@]} == 1)) || { echo "check-programs: ${#made[@]} of this step's deps bring programs for $system, not one" >&2; exit 1; }
 programs=${made[0]}
+direct=("$PIPE_DEP"/rust-direct-"$system"*)
+[[ ${#direct[@]} == 1 && -d ${direct[0]} ]] || { echo "expected one direct launcher for $system" >&2; exit 1; }
+pin=()
+if [[ -d $PIPE_DEP/runtime-pack ]]; then pin=(--runtime-pin "$PIPE_DEP/runtime-pack/kiln-runtime-pin.json"); fi
 release() { python3 "$PIPE_SRC/tools/release/lib/release.py" "$@"; }
 release updater --absent --pubkey "$key" --tmp "$TMPDIR" "$programs/nexus/kiln-launcher$x"
-release updater --present --pubkey "$key" --tmp "$TMPDIR" "$programs/direct/kiln-launcher$x"
+release updater --present --pubkey "$key" --tmp "$TMPDIR" "${pin[@]}" "$direct/direct/kiln-launcher$x"
 if [[ $system == linux ]]; then
-  release glibc "$programs" "$programs"/{cli/kilnctl,cli/kiln,direct/kiln-launcher,nexus/kiln-launcher} --max 2.35 --tmp "$TMPDIR"
+  release glibc "$PIPE_DEP" "$programs"/{cli/kilnctl,cli/kiln,nexus/kiln-launcher} "$direct/direct/kiln-launcher" --max 2.35 --tmp "$TMPDIR"
 fi
-PIPE_REPORT='' python3 pipeline/run/third-party-compiler.py "$system=${programs##*/}"/{cli/kilnctl,cli/kiln,direct/kiln-launcher,nexus/kiln-launcher}"$x"
+PIPE_REPORT='' python3 pipeline/run/third-party-compiler.py "$system=${programs##*/}"/{cli/kilnctl,cli/kiln,nexus/kiln-launcher}"$x" "$system=${direct##*/}/direct/kiln-launcher$x"
 echo '{"tests": {"run": 4, "skipped": 0}}' >"$PIPE_REPORT"
