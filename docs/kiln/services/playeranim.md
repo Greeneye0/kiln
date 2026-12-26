@@ -136,6 +136,17 @@ private AnimationLease? Rear(EntityId horse)
 }
 ```
 
+Since mod API 0.2.80 (0.2.0-dev.33.37) `ActorAnimations.FindSequence(mod, name)` reads a declaration back: `ActorSequenceInfo {Mod, Name, State,
+Duration, Timed, Part, Served, Reason, DisplayName}`, the state and duration as `DefineSequence` took them, or null when the mod
+declared no such sequence in this process (a refused declaration is not kept; a later declaration of the name that
+differs from the first is refused, so the first answers). Kiln keeps what `DefineSequence` staged, the
+first declaration of a name as kiln.playeranim does, for the whole process, past the mod's unload. `Served` is the
+game's answer, as `Play` asks it: true when the running server world serves the sequence, false with `Play`'s refusal
+words in `Reason` ("the animation sequence is absent from this boot generation": the boot generation did not commit
+or the game could not take the sequence). It is read on the authoritative server tick while a server world runs;
+elsewhere (a client, another thread, before the world runs, inside a world program) `Served` is null and `Reason` says
+so. Any mod's sequence can be read, both sides, any thread.
+
 Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
 the first live request. Native actions have priority over playback requests. A request waits for them, also when the game begins one in the very step in which yours was to start. A sequence can complete or end when its
 actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`
@@ -170,6 +181,8 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 ([the same look again](../modding/animations.md#the-same-look-again)).
 On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
 creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
+Since mod API 0.2.80 (0.2.0-dev.33.37) `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a
+creature is, from 0 to 1 ([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 ## Looping player poses
 
@@ -343,7 +356,8 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
 - Its lease stays `Playing` while the last frame is held. When it ends, the clip keeps its place for half a second: let what comes next blend in within that, in a longer fade the clip jumps to its first picture. The same goes for a creature's `timed` state.
 - `Timed = true` (`"timed": true`) gives a looping pose the same clock, so that everybody sees two dancers in the same step.
   Without it each screen begins the clip when it first sees the pose, as before.
-- The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
+- In the file, a timed clip plays at its cooked speed. To change that, [choose a part in code](#playing-part-of-a-clip).
+  A whole clip can be a [blend](#a-pose-that-follows-numbers) too, with its
   two inputs.
 - The place in the clip is exact to a millisecond, however long the server has been up, and a client moves the clip with each of
   its pictures. (The game's own node for this rounds the server's clock: it would move a pose in steps of 31 ms after four days
@@ -455,3 +469,82 @@ public sealed class Bucking : Mod
   graph has for inputs of its own, two of them when the graph has more than one timed state; the cook counts them.
 - `Capabilities.Get("anim.pose_numbers")` covers this too. The game's action goes first, as with every sequence: a horse that
   staggers from a hit bucks after that, from the place in the clip where it is by then.
+
+## Playing part of a clip
+
+Since mod API 0.2.80 (0.2.0-dev.33.37), a pose can use the middle second of a three-second clip at half speed. It takes two seconds to get
+there and holds the picture at second 2 until you release the pose. Use the existing clip without cooking a copy.
+
+```csharp
+public sealed class Middle : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var pose = new PlayerAnimPose("middle")
+        {
+            Clip = "three-seconds", From = 1, To = 2, Speed = 0.5f, Loop = false,
+        };
+        var result = PlayerAnimStates.DefinePlayerPose(boot, pose);
+        if (result.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(result.Reason);
+    }
+}
+```
+
+Request `"middle"` with `PlayerAnimStates.RequestPose` as usual. With `Loop = true` it returns to second 1 at
+the two-second mark. A part always uses the server clock, even for a loop. `AnimationStart.Ago` and `SetStart`
+count real time since the pose began. One second in, this pose is at clip second 1.5. Before a future start it holds
+`From`. `ActorAnimations.TimeOf` and `ScreenTimeOf` read the position and length of the original clip.
+
+- `From` defaults to zero, `To` to the end and `Speed` to one clip second per second. To run backwards give a higher
+  `From` than `To`. The game stops at zero or negative speed, so Kiln refuses those values. It also refuses equal or
+  negative seconds. Nonfinite numbers throw at the call. A second beyond the clip draws a warning and uses the end.
+- Choose a single clip. A blend mixes clips of different lengths. `Sync` takes its position from the preceding stride.
+  Kiln refuses either with a part. A whole untimed loop can still use `Sync` and change its speed.
+- Choose the part in `OnBoot`. Each state has just one clock. For a different part declare a second pose using the
+  same clip. `PlayerAnimStates.Find(mod, name)` gives the local `From`, fitted `To`, `Speed`, `Loop` and `Timed`.
+- For a creature's existing timed state use `ActorAnimations.DefineSequencePart(boot, name, state, duration, part)`.
+  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Without
+  the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
+  the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
+  The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
+  `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
+- Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
+  for another player. Before 33.37 that clock still plays the whole clip. A newer screen applies its own definition even
+  with an older server. The usual graph compatibility checks still apply. Without the clock the same fallback as for
+  any timed pose applies. Nobody has seen the loop seam, reverse playback or a held part in a game yet.
+
+### A piece of a clip without a state of its own
+
+The game has room for a limited number of player states. To show many short pieces of one long clip, declare a single pose for
+the whole clip, with `Loop = false` or `Timed = true`, begin it that far in and let it go when the piece is over. This
+plays seconds 4.13 to 4.73:
+
+```csharp
+public sealed class Pieces : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var all = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+        if (all.Status == PlayerAnimStateStatus.Refused) Log.Warn($"No pieces: {all.Reason}");
+    }
+
+    public async Task Wave(EntityId player)   // server tick thread
+    {
+        var request = PlayerAnimStates.RequestPoseFrom(player, "all-moves", AnimationStart.Ago(TimeSpan.FromSeconds(4.13)));
+        if (request.Lease is not { } lease) return;
+        await Task.Delay(TimeSpan.FromSeconds(0.6));
+        ActorAnimations.Release(lease);
+    }
+}
+```
+
+`Ago` fixes a moment on the server's clock. The server, the player's own prediction and every other screen work out the same
+second of the clip from it, with or without a blend. What to know when you cut the clip:
+
+- **The end is not a picture.** After `Release` the pose fades out, and for that time the clip goes on past the end of the
+  piece, up to half a second. The end also reaches each screen as late as the beginning did. Leave quiet pictures after a
+  piece, or use `To` in a pose of its own, which holds the last picture.
+- **The beginning can lose a tenth or two** on other screens, as with any pose, because the clock starts at the call. Take the
+  start a little earlier: `Ago(3.98 s)` for a piece at 4.13 with 0.15 seconds to spare.
+- **One state has one clock.** A new piece of the same pose while the last one plays or fades jumps, because the fading
+  picture gets the new time too. For pieces that blend into each other declare the pose twice and take turns.
