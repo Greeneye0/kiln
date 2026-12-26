@@ -848,6 +848,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
 | `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
 | `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
+| `render.meshDepth` | Current Scene Depth | client | render | internal | call | `-` | `render/MeshDepth` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
 | `render.markerEnd` | Render Marker End | client | render | internal | call | `-` | `render/MarkerEnd` | - |
 | `render.importImage` | Import Image | client | any | internal | call | `-` | `render/ImportImage` | - |
@@ -10073,6 +10074,16 @@ The renderer is about to release the graph owner's last stock images and destroy
 - Stability: internal; capability: `-`
 - Parameters: ownerSlot: opaquePtr (rcx)
 - Returns: `void`
+
+### `render.meshDepth`
+
+Copies the current scene depth reference to a caller-owned pair of words. Check the active view, selector index, reference and texture before use. The result belongs to this frame.
+
+- Stable id: `0x003603ef`
+- Symbol: `render/MeshDepth` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: destination: opaquePtr (rcx), state: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
 
 ### `render.markerBegin`
 

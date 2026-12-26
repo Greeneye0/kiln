@@ -31176,6 +31176,32 @@
       "returns": "void"
     },
     {
+      "id": "render.meshDepth",
+      "displayName": "Current Scene Depth",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshDepth",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Copies the current scene depth reference to a caller-owned pair of words. Check the active view, selector index, reference and texture before use. The result belongs to this frame.",
+      "params": [
+        {
+          "name": "destination",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "state",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
       "id": "render.markerBegin",
       "displayName": "Render Marker Begin",
       "side": "client",
