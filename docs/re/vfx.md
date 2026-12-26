@@ -126,7 +126,7 @@ from a referring template and 1,042 from a template or a sequence. **[data]** A 
 | 0x10 | `useNewVm` bool | false in all |
 | 0x14 | `particles` BlobArray<`VfxParticleResource` 104 B> | 14,352 in total, up to 55 per VFX |
 | 0x1c | `stateInfos` BlobArray<`VfxParticleStateBufferInfo`> | parallel to `particles`: names, types and offsets of state members (§2.2) |
-| 0x24 | `springs` BlobArray<`VfxSpringResource` 184 B> | ropes; 5 VFX use them |
+| 0x24 | `springs` BlobArray<`VfxSpringResource` 184 B> | ropes; 7 of 1,611 VFX in 27410447 use one. `endPoint` (+0x94) is 0 or 1, also in the 4 without a particle, and all 7 have two `parameters`: it doesn't name a particle |
 | 0x2c | `gpuResourceData` BlobArray<u8> | the parameter stream (§2.3) |
 | 0x34..0x64 | `meshes`, `models`, `decals`, `images`, `lightFilters`, `sounds`, `curves` | patch points (§2.4) |
 | 0x6c | `parameters` BlobArray<`VfxUserEffectParameterDescription` 12 B> | §2.6 |
