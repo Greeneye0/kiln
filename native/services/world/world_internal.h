@@ -358,6 +358,14 @@ void area_pre();                                    // server Pre (tick thread):
 void area_world_event(const KilnWorldEvent* event);  // a server world stops: every lease ends
 KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
 
+// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 0.2.0-dev.33.37) ----
+void relevance_range_resolve();
+void relevance_range_ready();
+void relevance_range_pre();
+void relevance_range_world_event(const KilnWorldEvent* event);
+void relevance_range_shutdown();
+KilnResult relevance_range_register(const KilnApi* api, KilnOwner owner);
+
 // ---- entities.cpp ----
 bool may_touch_world();  // tick thread or inside a program
 const void* component(KilnEntity entity, uint32_t hash, uint32_t* out_size);

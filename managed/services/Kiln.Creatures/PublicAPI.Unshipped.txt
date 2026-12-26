@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.CreatureRef.VisibilityRange.get -> float
+Kiln.CreatureRef.VisibilityRangeInfo.get -> Kiln.CreatureVisibilityRange?

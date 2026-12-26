@@ -719,6 +719,13 @@ internal static class NpcCompiler
             throw new BlockError(ctx.Block, "addComponents", $"the game's {body.Template} is used as it is: components go on the template of a body of your own");
         if (!own && c.Tweak.Count > 0)
             throw new BlockError(ctx.Block, "tweak", $"the game's {body.Template} is used as it is: fields are set on the template of a body of your own");
+        if (c.VisibilityRange is { } vr)
+        {
+            if (!double.IsFinite(vr) || !float.IsFinite((float)vr) || vr < 0)
+                throw new BlockError(ctx.Block, "visibilityRange", $"{vr} must be finite and at least 0 metres");
+            if (vr > VisibilityRangeRuntime.WarnAboveMeters)
+                ctx.Warn("visibilityRange", $"{vr} m is above {VisibilityRangeRuntime.WarnAboveMeters} m: Kiln applies it as asked, but the server area sleeps past ~242-258 m (AI and flight pause), volumetric fog fades contrast around 350 m, and many far creatures add client animation and network cost (docs/kiln/modding/limits.md)");
+        }
 
         // the template: a game body's own, or a new one for a body of yours
         string template;
@@ -780,6 +787,7 @@ internal static class NpcCompiler
                 Disable = variant.DisableFeatures.ToString(), Ai = new SortedDictionary<string, string>(variant.Ai) }),
         };
         if (drops != null) ((JsonObject)low.Json["creature"]!)["drops"] = drops.ToJson();
+        if (c.VisibilityRange is { } vrJson) ((JsonObject)low.Json["creature"]!)["visibilityRange"] = vrJson;
         var spawns = c.Spawns ?? [];
         foreach (var (s, i) in spawns.Select((s, i) => (s, i)))
         {
@@ -802,6 +810,7 @@ internal static class NpcCompiler
             LootRuntime.Register(info.Variant, ctx.Mod.Id, name, drops);
             AiRuntime.Attach(info, ai);   // npcai: relations, sense filter (Ai/AiRuntime.cs)
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
+            if (c.VisibilityRange is > 0) VisibilityRangeRuntime.Add(ctx.Mod, ctx.Block, templateGuid, template, (float)c.VisibilityRange.Value);
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
         { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };

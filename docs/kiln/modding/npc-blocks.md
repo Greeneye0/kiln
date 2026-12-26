@@ -258,6 +258,21 @@ In C#: `AddComponents = ["SlopeAlignment"]`, `Tweak = { ... }`. A graph with [`f
 A component it has already stays as it is. A game body's template is the game's, so both keys are refused there.
 Kiln doesn't say what a component does: what the game does with an empty one is the game's own affair.
 
+### Visibility range (`visibilityRange`, since 0.2.0-dev.33.37)
+Since mod API 0.2.80 (0.2.0-dev.33.37), `VisibilityRange` on a `CreatureBlock` (JSON `"visibilityRange": 350`, in metres) says from how far away the
+server sends this creature to players. Players need nothing for it (`clients` stays `none` on a game body). `0`, or
+nothing, leaves the game's own rule: 100 m, 200 m with `farCulling`, everywhere with `alwaysRelevant`. A
+`creatures.visibilityRange` registry edit counts before the block's value.
+Read it back with `World.GetTemplateVisibilityRange` for a template, or with `CreatureRef.VisibilityRange` and
+`CreatureRef.VisibilityRangeInfo` for a living creature.
+
+The range is the creature's own. A player who rides it is still drawn from 100 m at most.
+
+Kiln has no upper limit. It warns once per mod above 400 m, and once per world when there are many such creatures. The
+range keeps no creature alive: past about 258 m from every player the game may unload the area it stands in, and then its
+AI and flight pause or it is gone. What it costs, and what keeps an area loaded:
+[world.md](../services/world.md#per-template-visibility-range-since-020-dev3337), [limits](limits.md#hard-caps).
+
 ### Model physics
 Since 0.2.0-dev.31 a body of your own can carry **cloth** (`ModelClothBlock`: a primitive of its model the game simulates as cloth) and **bone
 chains** (`ModelChainBlock`: 2 to 8 joints of its skeleton that swing). They are cooked into the model when the mod builds; the game simulates them

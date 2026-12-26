@@ -43,6 +43,7 @@
 #include "services/kiln_gamedata.h"
 #include "services/kiln_registry_live.h"
 #include "services/kiln_toolwear.h"
+#include "services/kiln_world_relevance.h"  // dev.33.37: creatures.visibilityRange's back-end (kiln.world.relevance)
 #include "registry/gear_rows.g.h"  // attr-gear R1/R2: the tooltip row of each equipment config (a raw map key's added row)
 
 namespace kc {
@@ -3121,6 +3122,7 @@ void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr)
 void bind_base_stock(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section);
 bool base_stock_overlay_only(const std::shared_ptr<Binding>& b, const std::vector<const ChainRow*>& rows, uint32_t section,
                              const std::string& path);
+void bind_visibility_range(const std::shared_ptr<Binding>& b, const std::string& guid_str);
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -3146,6 +3148,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     const rmap::Row& rw = row->second;
     if (rmap::is_live_overlay(rw)) return bind_base_stock(b, rows, section);  // cstock-live step 2: storage.craftingStock after the start
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
+    if (rw.conv == "visibilityRange" && section == KILN_GD_TEMPLATES) return bind_visibility_range(b, guid);
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
     if (rw.conv == "nodeLinks") return bind_links(b, fr);  // G6b: skills.links
@@ -3678,6 +3681,136 @@ void action_speed_world_stop() {
             if (t->set_registry_item_rate(item, 1.0, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
         } else {
             g_action_speed_due = true;
+        }
+    }
+}
+
+// ---- creatures.visibilityRange (dev.33.37): Kiln's own value, held by kiln.world (kiln.world.relevance v1) ----
+// No game member holds an arbitrary per-template visibility range: kiln.world.relevance hooks RelevanceScalar,
+// RelevanceAvx2 and ObserverList lazily when a non-zero range is set. Each template gets one Kiln-memory double cell
+// (-1 when no registry layer is on it; >= 0 when set by registry, where 0 restores the game's own rule).
+struct VisibilityRangeCell {
+    double* cell = nullptr;
+    double sent = -1;
+    KilnOwner sent_owner = 0;
+    registry::FieldRef ref;
+};
+std::map<std::array<uint8_t, 16>, VisibilityRangeCell> g_vis_range;  // template GUID -> its cell (store_mutex)
+bool g_vis_range_due = false;  // a hand-over waits for the tick thread (registry_live_publish)
+double* heap_vis_range_cell() {
+    static std::deque<double> cells;
+    cells.push_back(-1);
+    return &cells.back();
+}
+double* (*g_vis_range_cell)() = &heap_vis_range_cell;  // host tests: cells in their arena
+const KilnWorldRelevanceApi* vis_range_service() {
+    if (!g_api) return nullptr;
+    const auto* t = static_cast<const KilnWorldRelevanceApi*>(
+        g_api->service(KilnStr{KILN_WORLD_RELEVANCE_SERVICE, sizeof KILN_WORLD_RELEVANCE_SERVICE - 1}, KILN_WORLD_RELEVANCE_VERSION));
+    return t && t->header.version == KILN_WORLD_RELEVANCE_VERSION && t->header.size >= sizeof(KilnWorldRelevanceApi) &&
+                   t->available && t->set_registry && t->get_template
+               ? t
+               : nullptr;
+}
+const KilnWorldRelevanceApi* (*g_vis_range_api)() = &vis_range_service;
+
+void bind_visibility_range(const std::shared_ptr<Binding>& b, const std::string& guid_str) {
+    std::array<uint8_t, 16> guid{};
+    if (guid_str.size() != 36 || !guid_parse(guid_str, guid.data()))
+        std::memcpy(guid.data(), b->entry.guid, 16);
+    if ((!g.reading || g.initializing_entry) &&
+        (g.world_kind == KILN_WORLD_SERVER || g.world_kind >= KILN_WORLD_KINDS)) {
+        const auto* t = g_vis_range_api();
+        if (!t || !t->available())
+            return void(fail(b, "creature visibility range is not available here (world.relevance_range is off on this build)"));
+    }
+    VisibilityRangeCell& c = g_vis_range[guid];
+    if (!c.cell) c.cell = g_vis_range_cell();
+    if (!c.cell) return void(fail(b, "Kiln has no memory left for the value"));
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+    if (!store_has(addr)) *c.cell = -1;
+    c.ref = b->ref;
+    LayerEval ev = [b, guid](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        double v = -1;
+        std::memcpy(&v, below, 8);
+        double base = v < 0 ? 0.0 : v;
+        if (v < 0) {
+            if (const auto* t = g_vis_range_api()) {
+                KilnWorldRelevanceTemplateInfo info{sizeof(KilnWorldRelevanceTemplateInfo)};
+                if (t->get_template(guid.data(), &info) == KILN_OK && info.owner_meters > 0.0f)
+                    base = static_cast<double>(info.owner_meters);
+            }
+        }
+        Value r;
+        if (!evaluate_binding(b, Value::number(base), &r, why)) return false;
+        if (!r.numeric()) return fail(b, *why = "the result is not a number");
+        if (!in_range(b->spec, r, why)) return fail(b, *why);
+        const double x = r.as_double();
+        std::memcpy(out, &x, 8);
+        return true;
+    };
+    if (!put(b, -1, -1, addr, 8, std::move(ev))) return void(fail(b, "the field is not readable"));
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{addr, 8}}, [guid](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+        double v = -1;
+        std::memcpy(&v, bytes[0].data(), 8);
+        if (v >= 0.0) return std::optional<Value>(Value::number(v));
+        if (const auto* t = g_vis_range_api()) {
+            KilnWorldRelevanceTemplateInfo info{sizeof(KilnWorldRelevanceTemplateInfo)};
+            if (t->get_template(guid.data(), &info) == KILN_OK && info.range_meters > 0.0f)
+                return std::optional<Value>(Value::number(static_cast<double>(info.range_meters)));
+        }
+        return std::optional<Value>(Value::number(0.0));
+    }});
+}
+
+void visibility_range_written() {
+    if (g_vis_range.empty()) return;
+    if (g.world_kind != KILN_WORLD_SERVER && g.world_kind < KILN_WORLD_KINDS) return;
+    const auto* t = g_vis_range_api();
+    if (!t) return;
+    if (g_api && g_api->on_tick_thread && !g_api->on_tick_thread()) return void(g_vis_range_due = true);
+    g_vis_range_due = false;
+    for (auto& [guid, c] : g_vis_range) {
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(c.cell);
+        if (!store_has(addr)) *c.cell = -1;
+        double v = *c.cell;
+        if (!(v >= 0.0)) v = -1;
+        KilnOwner owner = 0;
+        if (v >= 0.0) {
+            Slot slot;
+            std::string mod;
+            if (store_slot_copy(addr, &slot))
+                for (const Layer& l : slot.layers)
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod;
+            owner = tool_wear_owner(mod);
+        }
+        if (v == c.sent && owner == c.sent_owner) continue;
+        const KilnResult rc = t->set_registry(guid.data(), v < 0.0 ? -1.0f : static_cast<float>(v), owner);
+        if (rc == KILN_OK) {
+            c.sent = v, c.sent_owner = owner;
+            continue;
+        }
+        if (rc == KILN_ERR_WRONG_THREAD) {
+            g_vis_range_due = true;
+            continue;
+        }
+        const std::string why = rc == KILN_ERR_UNAVAILABLE
+                                    ? "creature visibility range is off on this build (world.relevance_range)"
+                                    : "kiln.world.relevance did not take the value (" + std::to_string(rc) + ")";
+        if (g.in)
+            if (const auto fo = g.in->result.fields.find(c.ref); fo != g.in->result.fields.end())
+                refuse(c.ref, registry_rows(fo->second), why);
+    }
+}
+
+void visibility_range_world_stop() {
+    const auto* t = g_vis_range_api();
+    for (auto& [guid, c] : g_vis_range) {
+        if (c.sent < 0.0) continue;
+        if (t && (!g_api || !g_api->on_tick_thread || g_api->on_tick_thread())) {
+            if (t->set_registry(guid.data(), -1.0f, 0) == KILN_OK) c.sent = -1, c.sent_owner = 0;
+        } else {
+            g_vis_range_due = true;
         }
     }
 }
@@ -5637,6 +5770,7 @@ ApplyOutcome apply_changes(const std::set<uint64_t>& candidates, bool keep_refus
         gd_section_written();  // kiln.gamedata's slots: events re-sorted, the buff mirror follows (dev.32 buffs, abilities)
         tool_wear_written();   // G11b: items.toolWear's cells to kiln.items
         action_speed_written();  // attr-gear: items.attackSpeed's cells to kiln.combat
+        visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells to kiln.world.relevance
         mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items to kiln.combat
         base_stock_written();  // cstock-live step 2: storage.craftingStock's cells to kiln-items' crafting stock overlay
         unwritten = {missed.begin(), missed.end()};
@@ -6676,6 +6810,7 @@ void registry_live_publish() {
         late_check();  // writes made after the last report (registry-followups 1): a look every 2-10 s, a batch of slots a tick
         if (g_tool_wear_due) tool_wear_written();  // G11b: a hand-over to kiln.items that waited for the tick thread
         if (g_action_speed_due) action_speed_written();  // attr-gear: a hand-over to kiln.combat that waited for the tick thread
+        if (g_vis_range_due) visibility_range_written();  // dev.33.37: a hand-over to kiln.world.relevance that waited for the tick thread
         if (g_mod_bonus_due) mod_bonus_written();        // lane modattr-equip: the same for mod attribute bonuses
 
         if (async_reports && !g.bg_report_running && !g.pending_set) {
@@ -8104,6 +8239,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     tool_wear_written();  // G11b: items.toolWear's cells to kiln.items, as after apply_changes' flush
     base_stock_written();  // storage.craftingStock's cells must reach kiln-items on prepared turns too
     action_speed_written();  // attr-gear: items.attackSpeed's cells, as above
+    visibility_range_written();  // dev.33.37: creatures.visibilityRange's cells, as above
     mod_bonus_written();     // lane modattr-equip: mod attribute bonuses on items, as above
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
@@ -8225,6 +8361,7 @@ void registry_live_world_stop() {
     g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
+    visibility_range_world_stop();  // dev.33.37: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
     mod_bonus_world_stop();     // lane modattr-equip: kiln.combat forgets the ended world's mod attribute bonuses
     base_stock_world_stop();  // cstock-live step 2: kiln-items' crafting stock overlay forgets the ended world's values
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });

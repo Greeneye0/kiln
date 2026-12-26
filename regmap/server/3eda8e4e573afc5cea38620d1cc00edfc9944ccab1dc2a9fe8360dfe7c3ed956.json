@@ -1697,6 +1697,7 @@
     "abilities.releases[].count.min": "no lab round trip of it on this build yet",
     "abilities.releases[].forbiddenSkill": "no lab round trip of it on this build yet",
     "abilities.releases[].skill": "no lab round trip of it on this build yet",
+    "creatures.visibilityRange": "no lab round trip of it on this build yet",
     "items.ability": "no lab round trip of its write on this build yet",
     "items.arrowSpeed": "no lab round trip of it on this build yet",
     "items.attackSpeed": "no lab round trip of it on this build yet",
@@ -1713,7 +1714,7 @@
     "items.placedTemplate": "no lab round trip of its write on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "f700021cf93f1591b102b3a2fcafdc605dddc440a006e6b36073787994ed5e7e",
+  "regmapDigest": "0803376ebb28f5cb4aec28f5ad2684d75b4b3902fc9758a2263b43320030a5fc",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -1892,6 +1893,7 @@
     "creatures.speed.walk": "ok",
     "creatures.tameable": "ok",
     "creatures.tamingSteps": "ok",
+    "creatures.visibilityRange": "unproven",
     "creatures.xp": "ok",
     "difficulty.bossDamageFactor.max": "ok",
     "difficulty.bossDamageFactor.min": "ok",

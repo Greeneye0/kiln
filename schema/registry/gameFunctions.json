@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.52",
+  "version": "0.1.53",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -8316,10 +8316,11 @@
       "stability": "internal",
       "modes": [
         "observe",
-        "before"
+        "before",
+        "after"
       ],
       "capability": "world.keep_area.relevance",
-      "doc": "Builds per-player streaming observer points once per world step (native/services/world/area.cpp). Hooked lazily to write kept-area hot points into server storage before the game reads them.",
+      "doc": "Builds per-player streaming observer points once per world step (native/services/world/area.cpp, relevance_range.cpp). Hooked lazily before for kept-area hot points and after for per-template visibility-range entity snapshots.",
       "params": [
         {
           "name": "block",
@@ -8338,6 +8339,96 @@
         }
       ],
       "returns": "opaquePtr"
+    },
+    {
+      "id": "world.relevanceScalar",
+      "displayName": "Evaluate Entity Relevance (Scalar)",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/RelevanceScalar",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "capability": "world.relevance_range",
+      "doc": "Evaluates per-player replication relevance masks for one entity on the scalar path (native/services/world/relevance_range.cpp). Hooked lazily only when a mod sets a custom creature visibility range.",
+      "stackArgs": 1,
+      "params": [
+        {
+          "name": "track",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "masks",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "position",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "thresholds",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "observers",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "world.relevanceAvx2",
+      "displayName": "Evaluate Entity Relevance (AVX2)",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/RelevanceAvx2",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "capability": "world.relevance_range",
+      "doc": "Evaluates per-player replication relevance masks for one entity on the AVX2 path (native/services/world/relevance_range.cpp). Hooked lazily only when a mod sets a custom creature visibility range.",
+      "stackArgs": 1,
+      "params": [
+        {
+          "name": "track",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "masks",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "position",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "thresholds",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "observers",
+          "type": "constOpaquePtr",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
     },
     {
       "id": "world.despawnGather",

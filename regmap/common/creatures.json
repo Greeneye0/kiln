@@ -458,6 +458,12 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/content.md 8.4a: the cap random_loot_on_interaction's producer reads, InventorySetup.availableSlotCount of the opened entity (0x1ab8d9..8f4); 8 on 275 of the 312 templates with an inventory and a slots count (kfc census 12-07), lab 12-07 (loot-registry): the placed loot chests and corpse containers read 8, a player chest 24 (the registry's readback in the lab); a creature template holds an InventorySetup almost never (710 of 1022 that roll random loot have none), the container its death makes holds 8 (84 lootcontainer_enemy_* templates)"
+    },
+    "visibilityRange": {
+      "conv": "visibilityRange",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/world.md Per-template visibility range: no game field holds an arbitrary per-template distance (only 100 m normal and 200 m farCulling in RelevanceScalar/RelevanceAvx2); kiln.world.relevance applies the range on both scalar and AVX2 relevance paths on the server world, lazily hooked only when a non-zero value is set"
     }
   }
 }
