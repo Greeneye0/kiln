@@ -51,6 +51,68 @@ struct Q {
     float length() const { return std::sqrt(x*x+y*y+z*z+w*w); }
 };
 
+// These resources come from the installed game. Locate top-level fields in the
+// running image and verify the packed segment, joint and mask formats the codec
+// understands before reading a single track. No addresses are kept after cook.
+struct Format {
+    size_t joint_count, names, parents, pose, orientation, position;
+    size_t root, hash, pf, pt, headers, data, fps, frames, joints;
+    explicit Format(const TypeDb& db) {
+        const Type* type = nullptr;
+        auto select = [&](const char* name) {
+            type = db.get(name);
+            require(type && type->kind == K_STRUCT);
+            return type->size;
+        };
+        auto field = [&](const char* name, const char* expected, size_t width) {
+            size_t at;
+            const Type* t = member(db, type, name, &at);
+            if (!t || t->name != expected || t->size != width)
+                throw std::runtime_error("unsupported field " + type->name + "." + name);
+            return at;
+        };
+        auto blob = [&](const char* name, const char* of, size_t width) {
+            size_t at;
+            const Type* t = member(db, type, name, &at);
+            if (!t || t->kind != K_BLOB_ARRAY || t->size != 8 || !t->inner_t ||
+                t->inner_t->name != of || t->inner_t->size != width)
+                throw std::runtime_error("unsupported array " + type->name + "." + name);
+            return at;
+        };
+        select("keen::ModelHierarchyResource");
+        joint_count = field("jointCount","keen::uint32",4);
+        names = blob("jointNames","keen::uint32",4);
+        parents = blob("jointParentIndices","keen::uint16",2);
+        pose = blob("defaultPoseJoints","keen::AnimationJoint",48);
+        select("keen::AnimationJoint");
+        orientation = field("orientation","keen::Quaternion",sizeof(Q));
+        position = field("position","keen::Vector3",sizeof(Q));
+
+        root = select("keen::JointAnimation");
+        hash = field("hierarchyHash","keen::uint64",8);
+        pf = field("positionFactor","keen::float32",4);
+        pt = field("positionTangent","keen::float32",4);
+        headers = blob("headers","keen::JointAnimationHeader",20);
+        data = blob("data","keen::vf32_data",16);
+        fps = field("fps","keen::uint16",2);
+        frames = field("frameCount","keen::uint16",2);
+        joints = field("jointCount","keen::uint16",2);
+        require(root <= 4096 && root % 4 == 0 && type->count == 10);
+        select("keen::JointAnimationHeader");
+        require(field("dataOffset","keen::uint32",4) == 0);
+        size_t at = 4;
+        for (auto name : {"startTime","endTime","usedOrientationJoints","nonConstOrientationJoints",
+                          "usedPositionJoints","nonConstPositionJoints","usedScaleJoints","nonConstScaleJoints"}) {
+            require(field(name,"keen::uint16",2) == at);
+            at += 2;
+        }
+        require(select("keen::anim_graph::BoneMaskResource") == 8);
+        require(blob("entries","keen::anim_graph::BoneMaskEntryResource",8) == 0);
+        select("keen::anim_graph::BoneMaskEntryResource");
+        require(field("boneIndex","keen::uint8",1) == 0 && field("weight","keen::float32",4) == 4);
+    }
+};
+
 struct Rig {
     uint64_t hash = 0xcbf29ce484222325ULL;
     uint16_t count;
@@ -59,12 +121,12 @@ struct Rig {
     std::vector<uint16_t> parents;
     std::vector<Q> world, positions;
     Q parent(uint16_t j) const { return j ? world.at(parents.at(j)) : Q{0,0,0,1}; }
-    explicit Rig(View raw) {
-        auto n = get<uint32_t>(raw, 48);
-        auto names_blob = array(raw, 16, 4), parent_blob = array(raw, 24, 2), pose = array(raw, 64, 48);
+    Rig(const Format& f, View raw) {
+        auto n = get<uint32_t>(raw, f.joint_count);
+        auto names_blob = array(raw, f.names, 4), parent_blob = array(raw, f.parents, 2), pose = array(raw, f.pose, 48);
         // The built-in combat graph stacks six poses. The game gives each
         // creature 128 KiB, with no bounds check (anicook/posestack.py).
-        require(n >= 2 && n <= UINT16_MAX && 6 * (48 * ((n+3) & ~3u) + 16) <= 131072);
+        require(n >= 2 && n <= UINT8_MAX + 1u && 6 * (48 * ((n+3) & ~3u) + 16) <= 131072);
         require(names_blob.size() == n*4 && parent_blob.size() >= n*2 && pose.size() >= n*48);
         count = static_cast<uint16_t>(n);
         for (uint8_t x : names_blob) hash = (hash ^ x) * 0x100000001b3ULL;
@@ -73,7 +135,7 @@ struct Rig {
             names.push_back(get<uint32_t>(names_blob, 4*i));
             parents.push_back(get<uint16_t>(parent_blob, 2*i));
             require(!i || parents.back() < i);
-            Q q = get<Q>(pose, 48*i), p = get<Q>(pose, 48*i+16);
+            Q q = get<Q>(pose, 48*i+f.orientation), p = get<Q>(pose, 48*i+f.position);
             p.w = 0;
             require(std::abs(q.length()-1) < .01f && p.length() < 100);
             // The carpenter's bind root points down. His own upright idle
@@ -135,27 +197,27 @@ struct Mapping {
             auto x = j;
             while (from[x] < 0) x = dst.parents[x];
             const unsigned i = from[x];
-            require(get<uint32_t>(entries, i*8) == i);
+            require(get<uint8_t>(entries, i*8) == i);
             const float w = get<float>(entries, i*8+4);
             require(w >= 0 && w <= 1);
-            put(out, 8+j*8, j);
+            put(out, 8+j*8, uint8_t(j));
             put(out, 12+j*8, w);
         }
         return out;
     }
 
-    Bytes clip(View bytes) const {
-        require(bytes.size() >= 48);
-        require(get<uint64_t>(bytes,0) == src.hash && get<uint16_t>(bytes,40) == src.count);
-        const float pf = get<float>(bytes,8), pt = get<float>(bytes,12);
-        const auto frames = get<uint16_t>(bytes,38);
-        require(frames && get<uint16_t>(bytes,36) && pf >= 0 && pt >= 0 && std::isfinite(pf+pt));
-        auto headers = array(bytes,20,20), data = array(bytes,28,16);
-        const size_t start = (48 + headers.size() + 15) & ~size_t(15);
-        require(headers.size() <= size_t(frames)*20);
+    Bytes clip(const Format& f, View bytes) const {
+        require(bytes.size() >= f.root);
+        require(get<uint64_t>(bytes,f.hash) == src.hash && get<uint16_t>(bytes,f.joints) == src.count);
+        const float pf = get<float>(bytes,f.pf), pt = get<float>(bytes,f.pt);
+        const auto frames = get<uint16_t>(bytes,f.frames);
+        require(frames && get<uint16_t>(bytes,f.fps) && pf >= 0 && pt >= 0 && std::isfinite(pf+pt));
+        auto headers = array(bytes,f.headers,20), data = array(bytes,f.data,16);
+        const size_t start = (f.root + headers.size() + 15) & ~size_t(15);
+        require(!headers.empty() && headers.size() <= size_t(frames)*20);
         Bytes out(start);
-        std::copy_n(bytes.begin(), 48, out.begin());
-        std::copy(headers.begin(), headers.end(), out.begin()+48);
+        std::copy_n(bytes.begin(), f.root, out.begin());
+        std::copy(headers.begin(), headers.end(), out.begin()+f.root);
         // Root and hips move in their parent's coordinates. Leave the limbs, clothes
         // and accessories at the crafter's own lengths. Allow for mixing three axes.
         Q offset = dst.positions[1] + left[1].rotate(src.positions[1]) * (-ratio);
@@ -163,12 +225,12 @@ struct Mapping {
         if (dst.carpenter) op = std::max(op, dst.positions[1].length()/32767.f);
         float ot = std::max(pt*ratio*1.74f, 1e-9f);
         require(std::isfinite(op+ot));
-        put(out,0,dst.hash);
-        put(out,8,op);
-        put(out,12,ot);
-        put(out,20,28u);
-        put(out,28,uint32_t(start-28));
-        put(out,40,dst.count);
+        put(out,f.hash,dst.hash);
+        put(out,f.pf,op);
+        put(out,f.pt,ot);
+        put(out,f.headers,uint32_t(f.root-f.headers));
+        put(out,f.data,uint32_t(start-f.data));
+        put(out,f.joints,dst.count);
         uint16_t end = 0;
         for (size_t i = 0; i < headers.size(); i += 20) {
             size_t p = get<uint32_t>(headers,i);
@@ -178,7 +240,7 @@ struct Mapping {
             // Segment endpoints describe the full mask window. The last one
             // usually extends past frameCount (anim.encode writes start+63).
             require(begin < frames && end > begin && end-begin <= 63);
-            put(out,48+i,uint32_t(out.size()-start));
+            put(out,f.root+i,uint32_t(out.size()-start));
             for (int ch = 0; ch < 3; ++ch) {
                 const size_t at = i+8+4*ch;
                 auto used = get<uint16_t>(headers,at), animated = get<uint16_t>(headers,at+2);
@@ -254,8 +316,8 @@ struct Mapping {
                 require(defaults + used == src.count);
                 while (defaults--) joint();
                 p = (p+7) & ~size_t(7);
-                put(out,48+at,kept);
-                put(out,48+at+2,active);
+                put(out,f.root+at,kept);
+                put(out,f.root+at+2,active);
                 out.insert(out.end(),tracks.begin(),tracks.end());
                 append(out,uint16_t(dst.count-kept));
                 for (uint16_t j = 0; j < dst.count; ++j)
@@ -267,7 +329,7 @@ struct Mapping {
         }
         require(end+1 >= frames);
         out.resize((out.size()+31) & ~size_t(15));  // final unaligned SIMD read
-        put(out,32,uint32_t((out.size()-start)/16));
+        put(out,f.data+4,uint32_t((out.size()-start)/16));
         return out;
     }
 };

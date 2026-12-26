@@ -1255,7 +1255,8 @@ CrafterMerge merge_crafter(const Bytes& combat, const Bytes& original, const Gui
         return bytes;
     };
     constexpr const char* rig = "keen::ModelHierarchyResource";
-    const retarget::Rig player(load(source.at("hierarchy").g,rig)), dest(load(hierarchy,rig));
+    const retarget::Format format(types);
+    const retarget::Rig player(format,load(source.at("hierarchy").g,rig)), dest(format,load(hierarchy,rig));
     const retarget::Mapping map(player,dest);
     for (size_t s : {8u,9u,14u,15u})
         if (!slots.at(s).u || slots.at(s).u >= dest.count) off("missing weapon hand");
@@ -1272,7 +1273,7 @@ CrafterMerge merge_crafter(const Bytes& combat, const Bytes& original, const Gui
         std::copy_n(digest.begin(),id.b.size(),id.b.begin());
         Bytes data = load(old,type);
         try {
-            result.assets.push_back({id,fnv1a(type),mask ? map.mask(data) : map.clip(data)});
+            result.assets.push_back({id,fnv1a(type),mask ? map.mask(data) : map.clip(format,data)});
         } catch (const std::exception& e) {
             off(old.text() + ": " + e.what());
         }

@@ -126,13 +126,14 @@ std::string rig_dir;
 size_t dependencies = 0;
 bool fail_clip = false, skip_clip = false;
 std::string served_key;
-Bytes crafter_put, served_clip;
+Bytes crafter_put, served_clip, original_crafter;
 KilnResult res_read(const KilnAssetKey* k, void* buf, size_t cap, size_t* n) {
     ++reads;
     // the villager graph as served: what a put that was taken left there, else the game's
     const Bytes* b = guid_of(k) == kVillagerGraph ? (puts && put_rc == KILN_OK && !put_bytes.empty() ? &put_bytes : &villager_bin)
                      : guid_of(k) == kPlayerGraph ? &player_bin : nullptr;
     Bytes from_file;
+    if (!original_crafter.empty() && guid_of(k) == kc::villagercombat::Blacksmith.graph) b = &original_crafter;
     if (!b && !rig_dir.empty()) {
         const auto key = guid_of(k) + "-" + std::to_string(k->type);
         from_file = key == served_key ? served_clip : slurp(rig_dir + "/" + key);
@@ -251,6 +252,43 @@ bool villager_tests(const std::string& cases, const std::string& types_json) {
         std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
         all = all && ok;
     };
+    // Exercise publication even on a runner with no game archives. The asset
+    // service may accept NEW and silently keep a different copy of the key.
+    {
+        Guid graph;
+        Guid::parse(kc::villagercombat::Blacksmith.graph,&graph);
+        rig_dir = cases;
+        original_crafter = {1,2};
+        CrafterMerge sample;
+        sample.graph = {9,8};
+        for (uint8_t i : {1,2,3}) {
+            Guid id{};
+            id.b[0] = i;
+            sample.assets.push_back({id,fnv1a(kJointAnim),{i}});
+        }
+        auto refused = [&](const Bytes& original, const char* reason) {
+            dependencies = 0;
+            try { publish_crafter(graph,original,sample); }
+            catch (const std::runtime_error& e) {
+                return std::string_view(e.what()).find(reason) != std::string_view::npos &&
+                       dependencies == 3 && crafter_put.empty();
+            }
+            return false;
+        };
+        skip_clip = true;
+        say(refused(original_crafter,"did not serve"), "skip a private put and retain the original graph");
+        skip_clip = false;
+        say(refused({0,1},"changed during"), "retain a newer graph written during conversion");
+        dependencies = 0;
+        publish_crafter(graph,original_crafter,sample);
+        say(dependencies == 3 && crafter_put == sample.graph, "publish only after all private resources are readable");
+        original_crafter.clear();
+        served_key.clear();
+        served_clip.clear();
+        crafter_put.clear();
+        rig_dir.clear();
+        dependencies = 0;
+    }
     if (std::ifstream(cases + "/combat")) {
         auto game_graph = [&](const std::string& guid) { return slurp(cases + "/" + guid + "-" + std::to_string(fnv1a(kGraphType))); };
         const auto save_v = villager_bin, save_p = player_bin;

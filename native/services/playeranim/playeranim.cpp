@@ -766,6 +766,30 @@ std::string other_copy(const std::string& mod) {
     return mod.empty() ? "another copy of the villagers' graph (402df515) is served" : "mod " + mod + " replaces the villagers' graph (402df515)";
 }
 
+std::array<uint8_t, 32> publish_crafter(const Guid& graph, const Bytes& original, const CrafterMerge& result) {
+    Bytes manifest;
+    auto publish = [&](const Guid& id, uint32_t type, const Bytes& bytes, uint32_t flag) {
+        const auto key = key_of(id, type);
+        const auto rc = g_assets->resource_put(g_self, &key, bytes.data(), bytes.size(), flag | KILN_ASSET_PUT_PIN);
+        if (rc != KILN_OK) throw std::runtime_error("kiln.assets refused " + id.text() + " (" + std::to_string(rc) + ")");
+        // A NEW put with a game key is accepted but skipped. Check what
+        // the game would read before publishing any incoming reference.
+        Bytes served;
+        if (flag == KILN_ASSET_PUT_NEW && (!read_resource(id, type, &served) || served != bytes))
+            throw std::runtime_error("kiln.assets did not serve the private resource " + id.text());
+        const auto digest = sha256(bytes.data(), bytes.size());
+        manifest.insert(manifest.end(), digest.begin(), digest.end());
+    };
+    // The game sees only its own graph until all its dependencies exist.
+    // On refusal the pinned private resources have no incoming references.
+    for (const auto& res : result.assets) publish(res.id, res.type, res.bytes, KILN_ASSET_PUT_NEW);
+    Bytes current;
+    if (!read_resource(graph, fnv1a(kGraphType), &current) || current != original)
+        throw std::runtime_error("the crafter graph changed during the merge");
+    publish(graph, fnv1a(kGraphType), result.graph, KILN_ASSET_PUT_OVERRIDE);
+    return sha256(manifest.data(), manifest.size());
+}
+
 // The boot outcome identifies the game templates and the base of each mod clone.
 void crafter_graphs(std::string_view bodies, const Bytes& combat) {
     using namespace kc::villagercombat;
@@ -783,27 +807,7 @@ void crafter_graphs(std::string_view bodies, const Bytes& combat) {
             Bytes original;
             if (!read_resource(graph, fnv1a(kGraphType), &original)) throw std::runtime_error("missing crafter graph");
             auto result = merge_crafter(combat, original, rig, *g_db, read_resource);
-            Bytes manifest;
-            auto publish = [&](const Guid& id, uint32_t type, const Bytes& bytes, uint32_t flag) {
-                const auto key = key_of(id, type);
-                const auto rc = g_assets->resource_put(g_self, &key, bytes.data(), bytes.size(), flag | KILN_ASSET_PUT_PIN);
-                if (rc != KILN_OK) throw std::runtime_error("kiln.assets refused " + id.text() + " (" + std::to_string(rc) + ")");
-                // A NEW put with a game key is accepted but skipped. Check what
-                // the game would read before publishing any incoming reference.
-                Bytes served;
-                if (flag == KILN_ASSET_PUT_NEW && (!read_resource(id, type, &served) || served != bytes))
-                    throw std::runtime_error("kiln.assets did not serve the private resource " + id.text());
-                const auto digest = sha256(bytes.data(), bytes.size());
-                manifest.insert(manifest.end(), digest.begin(), digest.end());
-            };
-            // The game sees only its own graph until all its dependencies exist.
-            // On refusal the pinned private resources have no incoming references.
-            for (const auto& res : result.assets) publish(res.id, res.type, res.bytes, KILN_ASSET_PUT_NEW);
-            Bytes current;
-            if (!read_resource(graph, fnv1a(kGraphType), &current) || current != original)
-                throw std::runtime_error("the crafter graph changed during the merge");
-            publish(graph, fnv1a(kGraphType), result.graph, KILN_ASSET_PUT_OVERRIDE);
-            const auto digest = sha256(manifest.data(), manifest.size());
+            const auto digest = publish_crafter(graph, original, result);
             fingerprint.insert(fingerprint.end(), digest.begin(), digest.end());
             report = {{"graphHash", graph_hash(result.graph)}, {"resources", result.assets.size()}};
             PA_I("playeranim: %s combat graph %s, %zu resources", v.name, v.rig->graph, result.assets.size());

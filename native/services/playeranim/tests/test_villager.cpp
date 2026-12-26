@@ -72,9 +72,13 @@ const TypeDb* types_of(const std::string& path) {
 
 // No game data required. One 40-frame clip in a 63-frame mask window, one
 // moving hand, a stationary hip and default scale. A second rig adds a child.
-void retarget_test() {
+void retarget_test(const TypeDb& types) {
     using namespace kpa::retarget;
-    auto skeleton = [](uint32_t n) {
+    bool refused = false;
+    try { Format missing{TypeDb{}}; } catch (const std::exception&) { refused = true; }
+    check("refuse missing game type layouts",refused);
+    const Format format(types);
+    auto skeleton = [&](uint32_t n) {
         Bytes b(72+54*n);
         put(b,16,56u); put(b,20,n);
         put(b,24,48+4*n); put(b,28,n);
@@ -86,7 +90,7 @@ void retarget_test() {
             put(b,72+6*n+48*i,Q{0,0,0,1});
             if (i == 1) put(b,72+6*n+48*i+16,Q{0,1,0,0});
         }
-        return Rig(b);
+        return Rig(format,b);
     };
     auto player = skeleton(102), target = skeleton(103);
     player.hash = 0xfc3f3c1de4e88993ULL;
@@ -114,14 +118,22 @@ void retarget_test() {
     defaults(-1);
     in.resize((in.size()+31) & ~size_t(15));
     put(in,32,uint32_t((in.size()-80)/16));
-    auto out = map.clip(in);
+    Bytes mask(8+8*player.count,0xff);
+    put(mask,0,8u); put(mask,4,uint32_t(player.count));
+    for (unsigned j = 0; j < player.count; ++j) {
+        put(mask,8+j*8,uint8_t(j));
+        put(mask,12+j*8,1.f);
+    }
+    auto weights = map.mask(mask);
+    check("ignore bone index padding",get<uint32_t>(weights,8+8*102) == 102 && get<float>(weights,12+8*102) == 1.f);
+    auto out = map.clip(format,in);
     check("retargeted header and hand", get<uint64_t>(out,0) == target.hash && get<uint16_t>(out,40) == 103 &&
           get<uint16_t>(out,88) == 74 && get<uint16_t>(out,122) == 102);
     for (size_t i : {0u,20u,32u,48u,80u,88u,122u}) {
         Bytes bad = in;
         bad[i] ^= 0xff;
         bool refused = false;
-        try { map.clip(bad); } catch (const std::exception&) { refused = true; }
+        try { map.clip(format,bad); } catch (const std::exception&) { refused = true; }
         check("invalid clip field at " + std::to_string(i),refused);
     }
 }
@@ -183,7 +195,6 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: test_villager <cases dir>\n");
         return 2;
     }
-    retarget_test();
     const std::string dir = argv[1];
     using namespace kc::villagercombat;
     for (const auto& v : kVillagers) {
@@ -250,6 +261,7 @@ int main(int argc, char** argv) {
         for (const auto& x : c["entered"]) entered.push_back(x.get<uint32_t>());
         check(name + ": entered ids", r.graph && graph_entered_ids(*r.graph, *types) == entered);
     }
+    if (bundled) retarget_test(*bundled);
     if (bundled && synth_v && synth_p) {
         // the lab switch: a field the merge writes taken as missing
         const VillagerMergeResult off = merge_villager(synth_v, synth_p, *bundled, "hierarchy");
