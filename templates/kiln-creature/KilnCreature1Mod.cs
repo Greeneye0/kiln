@@ -7,7 +7,9 @@ namespace KilnCreature1;
 public sealed class KilnCreature1Mod : Mod
 {
     private const string Template = "KilnCreature1_Elite";
-    private readonly List<EntityId> _spawned = [];
+    // refs, not ids: ids are handed out again when a world is set up, so an id kept across a world change can name
+    // another entity by then; DestroyIfAlive leaves that one alone
+    private readonly List<EntityRef> _spawned = [];
     private CommandRegistration? _command;
 
     public override void OnLoad()
@@ -35,7 +37,7 @@ public sealed class KilnCreature1Mod : Mod
     {
         if (c.Count > 0 && c.Args[0] == "clear")
         {
-            c.Reply($"{_spawned.Count(Spawn.Destroy)} removed.");
+            c.Reply($"{_spawned.Count(Spawn.DestroyIfAlive)} removed.");
             _spawned.Clear();
             return;
         }
@@ -52,7 +54,7 @@ public sealed class KilnCreature1Mod : Mod
         try
         {
             var e = await Spawn.Entity(Template, pos, 0, new SpawnOptions { Tag = "kiln-mod-id", Flags = SpawnFlags.Transient });
-            _spawned.Add(e);
+            _spawned.Add(EntityRef.Of(e));
             Log.Info($"{Template} {e} at {pos}");
         }
         catch (Exception ex)
