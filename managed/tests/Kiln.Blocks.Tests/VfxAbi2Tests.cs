@@ -237,11 +237,8 @@ public sealed class VfxAbi2Tests
         Assert.False(particles[0]!.AsObject().ContainsKey("space"));
         Assert.Equal("world", (string?)particles[1]!["space"]);
         Assert.Equal("local", (string?)particles[2]!["space"]);
-        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
-        {
-            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(System.Text.Json.JsonNamingPolicy.CamelCase) }
-        };
-        Assert.Equal(block.Particles, System.Text.Json.JsonSerializer.Deserialize<ParticleBlock[]>(particles.ToJsonString(), options));
+        var parsed = BlockJson.Parse<VfxBlock>(Compiler.VfxDefinition(block).ToJsonString());
+        Assert.Equal(block.Particles, parsed.Particles);
         WithVfx(block);
     }
 

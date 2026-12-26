@@ -295,6 +295,23 @@ class LocalSpace(unittest.TestCase):
         self.assertEqual(m.frame(), [])
         self.assertEqual(m.w.counter(m.w.active_counter(m.w.chunks[1])), 0)
 
+    def test_model_shape_and_acceleration_use_local_axes(self):
+        block = bytearray(model_block())
+        struct.pack_into("<I", block, P["KS_SHAPE"], P["KS_SHAPE_DISC"])
+        struct.pack_into("<2f", block, P["KS_SHAPE_A"], 2.0, 2.0)  # ring
+        struct.pack_into("<3f", block, P["KS_ACCEL_X"], 0, -360, 0)
+        m = Models(block, module=(BUILD / "kiln_model_local.spv").read_bytes(), orientation=self.turn)
+        first = m.frame()[0]["position"]
+        self.assertAlmostEqual(first[0], 10.1, places=4)
+        self.assertAlmostEqual(math.hypot(first[1] - 20, first[2] - 30), 2, places=4)
+        m.w.set_instance(position=(0, 0, 0), scale=(2,) * 3)
+        self.assertVec(m.frame()[0]["position"], (2 * (first[1] - 20), -0.6, 2 * (first[2] - 30)))
+
+    def test_world_limit_does_not_reject_a_large_local_distance_at_small_scale(self):
+        m = self.models(speed=(60 * 18000,) * 2)
+        m.w.set_instance(position=(0, 0, 0), scale=(0.5,) * 3)
+        self.assertAlmostEqual(m.frame()[0]["position"][1], 9000, delta=0.002)
+
     def test_world_limit_checks_the_draw_including_the_arm_and_allows_return(self):
         m = self.models(orbit=((0, 1, 0), 2, 0, 0))
         m.w.set_instance(position=(15999, 0, 0))
