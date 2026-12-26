@@ -2352,6 +2352,51 @@ inline constexpr KilnSigArg kParams_Audio_VoiceSetPitch[] = {
     {{"pitch", 5}, KILN_SIG_F32, 4u},
 };
 
+inline constexpr KilnSigArg kParams_Audio_MixVoice[] = {
+    {{"output", 6}, KILN_SIG_PTR, 8u},
+    {{"source", 6}, KILN_SIG_PTR, 8u},
+    {{"voice", 5}, KILN_SIG_PTR, 8u},
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"send", 4}, KILN_SIG_PTR, 8u},
+    {{"listener", 8}, KILN_SIG_PTR, 8u},
+    {{"gain", 4}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_UpdateLoads[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_QueueAudio[] = {
+    {{"queue", 5}, KILN_SIG_PTR, 8u},
+    {{"command", 7}, KILN_SIG_PTR, 8u},
+    {{"timeout", 7}, KILN_SIG_S64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_SceneLookup[] = {
+    {{"system", 6}, KILN_SIG_PTR, 8u},
+    {{"scene", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_BusLookup[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"bus", 3}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_CacheIndex[] = {
+    {{"cache", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_RetainSample[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Audio_ReleaseSample[] = {
+    {{"mixer", 5}, KILN_SIG_PTR, 8u},
+    {{"handle", 6}, KILN_SIG_U32, 4u},
+};
+
 inline constexpr KilnSigArg kParams_Audio_InstanceLookup[] = {
     {{"soundSystem", 11}, KILN_SIG_PTR, 8u},
     {{"instance", 8}, KILN_SIG_U32, 4u},
@@ -5772,6 +5817,15 @@ inline constexpr FuncDesc kFunctions[] = {
     {"audio.voiceoverUpdate", "Audio: Voiceover Update", "audio/VoiceoverUpdate", "", 0x00360153u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceoverLorePush", "Audio: Voiceover Lore Push", "audio/VoiceoverLorePush", "audio.narration", 0x00360154u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"audio.voiceSetPitch", "Audio: Voice Set Pitch", "audio/VoiceSetPitch", "audio.pitch", 0x00360298u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.mixVoice", "Audio Mix Voice", "audio/MixVoice", "audio.mixer", 0x003604a6u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 7u, 3u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"audio.updateLoads", "Audio Update Loads", "audio/UpdateLoads", "audio.mixer", 0x003604a7u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.queueAudio", "Audio Queue Audio", "audio/QueueAudio", "audio.mixer", 0x003604a8u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"audio.sceneLookup", "Audio Scene Lookup", "audio/SceneLookup", "audio.mixer", 0x003604a9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"audio.busLookup", "Audio Bus Lookup", "audio/BusLookup", "audio.mixer", 0x003604aau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"audio.cacheIndex", "Audio Cache Index", "audio/CacheIndex", "audio.mixer", 0x003604abu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
+    {"audio.retainSample", "Audio Retain Sample", "audio/RetainSample", "audio.mixer", 0x003604acu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.releaseSample", "Audio Release Sample", "audio/ReleaseSample", "audio.mixer", 0x003604adu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"audio.soundClock", "Audio Sound Clock", "audio/SoundClock", "audio.mixer", 0x003604aeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 0u, 0u, KILN_SIG_S64, 8u, false, nullptr, 0u},
     {"audio.instanceLookup", "Audio: Instance Lookup", "audio/InstanceLookup", "audio.play", 0x00360299u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"audio.fxSoundAt", "Audio: FX Sound At A Place", "audio/FxSoundAt", "audio.game_sounds", 0x0036029au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"audio.fxSoundAttached", "Audio: FX Sound On An Entity", "audio/FxSoundAttached", "audio.game_sounds", 0x0036029bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_U32, 4u, false, nullptr, 0u},
@@ -6677,6 +6731,15 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Audio_VoiceoverUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Audio_VoiceoverLorePush, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Audio_VoiceSetPitch, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 7u, kParams_Audio_MixVoice, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Audio_UpdateLoads, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Audio_QueueAudio, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_SceneLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_BusLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_CacheIndex, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_RetainSample, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Audio_ReleaseSample, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_S64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Audio_InstanceLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Audio_FxSoundAt, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 7u, kParams_Audio_FxSoundAttached, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},

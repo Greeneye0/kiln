@@ -226,7 +226,7 @@
     "@audio/mix.count": {
       "find": [
         {
-          "pattern": "48 8B 40 28 48 3B 42 {audio/mix.count:d8} 75 ?? 8B 45 B4 89 45 B4"
+          "pattern": "48 8B 43 {audio/mix.count:d8} 4C 8D 63 20 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 4B 18"
         }
       ]
     },
@@ -247,7 +247,7 @@
     "@audio/mix.store": {
       "find": [
         {
-          "pattern": "89 46 {audio/mix.container:d8} 48 8B 07 48 89 46 40 8B 47 20 89 46 4C 0F 10 47 08"
+          "pattern": "89 4E {audio/mix.container:d8} 48 8B 07 48 89 46 40 8B 47 20 89 46 4C 0F 10 47 08"
         }
       ]
     },

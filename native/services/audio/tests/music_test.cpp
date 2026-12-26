@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Script the game side of the actual queue, with a separately stepped mixer.
+#define KILN_AUDIO_MIXER_TEST
 #define main existing_fade_suite
 #include "fade_test.cpp"
 #undef main
