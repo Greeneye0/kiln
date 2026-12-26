@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.Registry.CreatureEntry.VisibilityRange.get -> double
+Kiln.Registry.CreatureEntry.VisibilityRange.set -> void
