@@ -680,3 +680,27 @@ fn a_pack_file_with_your_packs_id_and_mods_you_lack_is_not_yours() {
     assert_eq!((after.generation, after.mods), (before.generation, before.mods), "the profile is as it was");
     assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "delta"), "nothing of the file came in");
 }
+
+/// Two writers of one kiln-pack.json at once (a publish recording where it stands while the test instance is recorded, or
+/// the creator saves): each keeps what the other wrote, and neither fails on the other's temporary file.
+#[test]
+fn two_writers_of_one_pack_source_keep_each_others_fields() {
+    let t = tmp("two-writers");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let dir = st.dir.clone();
+    let rounds = 150;
+    std::thread::scope(|scope| {
+        let tests = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_test(&dir, Some(format!("test-{i}"))).err()).find_map(|e| e)
+        });
+        let pending = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_pending(&dir, studio::Published { pack: format!("pck_{i}"), ..Default::default() }).err()).find_map(|e| e)
+        });
+        assert_eq!(tests.join().unwrap().map(|e| e.message), None, "recording the test instance failed");
+        assert_eq!(pending.join().unwrap().map(|e| e.message), None, "recording the publish failed");
+    });
+    let s = studio::read_source(&dir).unwrap();
+    assert_eq!(s.test_profile.as_deref(), Some(format!("test-{}", rounds - 1).as_str()), "the test instance's last record was lost");
+    assert_eq!(s.published.map(|p| p.pack), Some(format!("pck_{}", rounds - 1)), "the publish's last record was lost");
+}

@@ -252,6 +252,18 @@ pub fn write_source(dir: &Path, s: &PackSource) -> Result<()> {
     crate::util::write_json_atomic(&dir.join(SOURCE_FILE), s)
 }
 
+/// kiln-pack.json changed in place: read, changed by `change` and written again, one change at a time in this process.
+/// Several commands of one launcher change it at once (the creator's save, a publish recording where it stands, the test
+/// instance): each keeps what the others wrote, and none fails on the temporary file of another's write.
+pub fn update_source(dir: &Path, change: impl FnOnce(&mut PackSource) -> Result<()>) -> Result<PackSource> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut s = read_source(dir)?;
+    change(&mut s)?;
+    write_source(dir, &s)?;
+    Ok(s)
+}
+
 pub fn read_credits(dir: &Path) -> Result<BTreeMap<String, Credit>> {
     Ok(crate::util::read_json(&dir.join(CREDITS_FILE))?.unwrap_or_default())
 }
@@ -580,30 +592,32 @@ pub fn update_own_from(dirs: &DataDirs, studio_id: &str, zip_file: &Path, sha256
 /// Saves what the creator changed. The id, the profile, when it was made, what was published and the test instance
 /// stay as stored; mod choices of mods the profile no longer has are dropped.
 pub fn save(dirs: &DataDirs, dir: &Path, mut next: PackSource) -> Result<Studio> {
-    let cur = read_source(dir)?;
-    next.format = SOURCE_FORMAT;
-    next.kind = SOURCE_KIND.into();
-    next.id = cur.id.clone();
-    next.profile = cur.profile.clone();
-    next.created = cur.created.clone();
-    next.published = cur.published.clone();
-    next.test_profile = cur.test_profile.clone();
-    next.test_started = cur.test_started.clone();
-    next.name = next.name.trim().to_string();
-    next.version = next.version.trim().to_string();
-    for t in [&mut next.summary, &mut next.description, &mut next.changes] {
-        if t.as_deref().is_some_and(|s| s.trim().is_empty()) {
-            *t = None;
+    update_source(dir, |cur| {
+        next.format = SOURCE_FORMAT;
+        next.kind = SOURCE_KIND.into();
+        next.id = cur.id.clone();
+        next.profile = cur.profile.clone();
+        next.created = cur.created.clone();
+        next.published = cur.published.clone();
+        next.test_profile = cur.test_profile.clone();
+        next.test_started = cur.test_started.clone();
+        next.name = next.name.trim().to_string();
+        next.version = next.version.trim().to_string();
+        for t in [&mut next.summary, &mut next.description, &mut next.changes] {
+            if t.as_deref().is_some_and(|s| s.trim().is_empty()) {
+                *t = None;
+            }
         }
-    }
-    if let Ok(p) = crate::profile::get(dirs, &cur.profile) {
-        let ids: std::collections::BTreeSet<String> = ModKind::ALL.iter().flat_map(|k| p.mods.list(*k).iter().map(|m| m.id.clone())).collect();
-        next.mods.retain(|id, _| ids.contains(id));
-    }
-    next.overrides.retain(|o| !o.path.is_empty());
-    check_source(&next)?;
-    next.updated = crate::util::now_rfc3339();
-    write_source(dir, &next)?;
+        if let Ok(p) = crate::profile::get(dirs, &cur.profile) {
+            let ids: std::collections::BTreeSet<String> = ModKind::ALL.iter().flat_map(|k| p.mods.list(*k).iter().map(|m| m.id.clone())).collect();
+            next.mods.retain(|id, _| ids.contains(id));
+        }
+        next.overrides.retain(|o| !o.path.is_empty());
+        check_source(&next)?;
+        next.updated = crate::util::now_rfc3339();
+        *cur = next;
+        Ok(())
+    })?;
     open(dirs, dir)
 }
 
@@ -750,26 +764,26 @@ pub fn version_file(dir: &Path, version: &str) -> Result<PathBuf> {
 /// Records where a publish stands before it is finished (the pack on Crucible, the version pending): a failed publish
 /// resumes from here instead of making another pack.
 pub fn record_pending(dir: &Path, published: Published) -> Result<PackSource> {
-    let mut s = read_source(dir)?;
-    s.published = Some(published);
-    s.updated = crate::util::now_rfc3339();
-    write_source(dir, &s)?;
-    Ok(s)
+    update_source(dir, |s| {
+        s.published = Some(published);
+        s.updated = crate::util::now_rfc3339();
+        Ok(())
+    })
 }
 
 /// Records a finished publish: the pack on Crucible and the version.
 pub fn record_published(dir: &Path, published: Published) -> Result<PackSource> {
-    let mut s = read_source(dir)?;
-    s.visibility = published.visibility;
-    s.published = Some(published);
-    // the next version to build: the patch after the one just published
-    if let Ok(v) = crate::semver::SemVersion::parse(&s.version) {
-        s.version = format!("{}.{}.{}", v.major, v.minor, v.patch + 1);
-    }
-    s.changes = None;
-    s.updated = crate::util::now_rfc3339();
-    write_source(dir, &s)?;
-    Ok(s)
+    update_source(dir, |s| {
+        s.visibility = published.visibility;
+        s.published = Some(published);
+        // the next version to build: the patch after the one just published
+        if let Ok(v) = crate::semver::SemVersion::parse(&s.version) {
+            s.version = format!("{}.{}.{}", v.major, v.minor, v.patch + 1);
+        }
+        s.changes = None;
+        s.updated = crate::util::now_rfc3339();
+        Ok(())
+    })
 }
 
 /// The pack analysis of the source as it is now (DESIGN 6.1/6.2; [super::check]): the source built into
@@ -1545,11 +1559,11 @@ pub fn test_report(dir: &Path, game_dir: Option<&Path>) -> Result<TestReport> {
 
 /// Records the test instance and when the test started.
 pub fn record_test(dir: &Path, profile: Option<String>) -> Result<PackSource> {
-    let mut s = read_source(dir)?;
-    s.test_started = profile.as_ref().map(|_| crate::util::now_rfc3339());
-    s.test_profile = profile;
-    write_source(dir, &s)?;
-    Ok(s)
+    update_source(dir, |s| {
+        s.test_started = profile.as_ref().map(|_| crate::util::now_rfc3339());
+        s.test_profile = profile;
+        Ok(())
+    })
 }
 
 /// Removes the last test instance; a game that has it active goes back to the pack's own profile first (an instance
