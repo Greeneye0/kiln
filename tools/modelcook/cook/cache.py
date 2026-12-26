@@ -53,7 +53,7 @@ CACHE_TYPES = tuple(dict.fromkeys((
 MODEL_PARAMS = frozenset({
     "k", "t", "gltf_files", "base", "guid", "mode", "name", "material", "material_map",
     "pixel_sizes", "stem", "subdir", "target", "global_scale", "own_materials", "attach",
-    "physics", "features", "mod", "animated", "bounds", "shared", "mesh",
+    "physics", "features", "mod", "animated", "sources", "bounds", "shared", "mesh",
 })
 
 

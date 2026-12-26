@@ -234,7 +234,7 @@ def _bounds(mn, mx, bounds):
     return [min(a, b) for a, b in zip(mn, lo)], [max(a, b) for a, b in zip(mx, hi)]
 
 
-def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None, cloth=None, chains=None, bounds=None):
+def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None, cloth=None, chains=None, bounds=None, packed=None):
     """lods: [[prepared primitive (game space), ...] per LOD]; materials: [{material guid, renderEffectId,
     materialFlags}] indexed by primitive["material_slot"]; base: a decoded vanilla RenderModel (dict) whose other
     fields are kept (empty cloth/sdf are forced). skin: {"hierarchy": skeleton GUID, "hierarchyJointCount", "globalScale"} for a skinned model,
@@ -248,11 +248,14 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     cloth_of = cloth["primitives"] if cloth else {}
     if cloth and len(lods) != 1:
         raise CookError(f"a model with cloth has one LOD ({len(lods)} given): the cloth's render-to-simulation map is for LOD 0")
-    allp = [q for lod in lods for p in lod for q in p["positions"]]
-    off, sc, mn, mx = quantization(allp)
+    if packed:
+        off, sc, mn, mx = packed.off, packed.scale, packed.lo, packed.hi
+    else:
+        allp = [q for lod in lods for p in lod for q in p["positions"]]
+        off, sc, mn, mx = quantization(allp)
     if chains and not skin:
         raise CookError("bone chains need a skinned model")
-    smap = chains["smap"] if chains else S.joint_map(lods) if skin else []
+    smap = packed.smap if packed else chains["smap"] if chains else S.joint_map(lods) if skin else []
     if len(smap) > S.MAX_MODEL_JOINTS:
         raise CookError(f"{len(smap)} joints carry weight: a model's skin stream addresses {S.MAX_MODEL_JOINTS} (u8)")
     model_index = chains["model_index"] if chains else {j: i for i, j in enumerate(smap)}
@@ -260,7 +263,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     skin_stream = bytearray()
     morph_stream = bytearray()
     known_groups = {}
-    indices = []
+    indices = bytearray() if packed else []
     meshes = []
     lod_desc = []
     vcount_total = 0
@@ -268,10 +271,16 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
         first = len(meshes)
         for pi, p in enumerate(lod):
             ci = cloth_of.get(pi, 0) if li == 0 else 0
-            vb = encode_group(p, off, sc)
-            sb = S.encode_stream(p["influences"], model_index) if skin else b""
-            mb = encode_morphs(p, morphs)
-            c, r = G.bounding_sphere(p["positions"])
+            if packed:
+                vb, sb, mb = p.pop("vb"), p.pop("sb"), b""
+                nv, ib = p["n"], p.pop("ib")
+                c, r = p["sphere"]
+            else:
+                vb = encode_group(p, off, sc)
+                sb = S.encode_stream(p["influences"], model_index) if skin else b""
+                mb = encode_morphs(p, morphs)
+                nv, ib = len(p["positions"]), p["indices"]
+                c, r = G.bounding_sphere(p["positions"])
             group = known_groups.get((vb, sb, mb)) if skin and not ci else None
             if group is None:
                 group = (len(groups), vcount_total, len(morph_stream))
@@ -280,13 +289,13 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
                 groups += vb
                 skin_stream += sb
                 morph_stream += mb
-                vcount_total += len(p["positions"])
+                vcount_total += nv
             meshes.append({
                 "boundingSphere": {"center": _vec(c), "radius": float(r)},
                 "materialIndex": p["material_slot"],
-                "vertexCount": len(p["positions"]),
-                "indexOffset": len(indices),
-                "indexCount": len(p["indices"]),
+                "vertexCount": nv,
+                "indexOffset": len(indices) // 2 if packed else len(indices),
+                "indexCount": len(ib) // 2 if packed else len(ib),
                 "meshletOffset": 0, "meshletCount": 0,
                 "vertexDataByteOffset": group[0],
                 "blendShapeByteOffset": group[2],
@@ -294,17 +303,17 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
                 "vertexFormat": "PNTCT", "vertexStride": 24, "clothMeshIndex": ci,
                 "positionQuantization": "x21y21z21_unorm",
             })
-            indices += p["indices"]
+            indices += ib
         ps = pixel_sizes[li] if pixel_sizes else (0.0 if li == 0 else 0.01 * (1.6 ** li))
         lod_desc.append({"meshOffset": first, "meshCount": len(meshes) - first, "pixelSize": float(ps)})
     vdata = bytes(groups)
     sdata = bytes(skin_stream)
     mdata = bytes(morph_stream)
     mpad = bytes(-(len(vdata) + len(sdata) + len(mdata)) & 3)
-    idata = struct.pack(f"<{len(indices)}H", *indices)
+    idata = bytes(indices) if packed else struct.pack(f"<{len(indices)}H", *indices)
     blob = vdata + sdata + mdata + mpad + idata
-    c, r = G.bounding_sphere(allp)
-    radius = max((q[0] ** 2 + q[1] ** 2 + q[2] ** 2) ** 0.5 for q in allp)
+    c, r = packed.sphere if packed else G.bounding_sphere(allp)
+    radius = packed.radius if packed else max((q[0] ** 2 + q[1] ** 2 + q[2] ** 2) ** 0.5 for q in allp)
     if bounds:
         mn, mx = _bounds(mn, mx, bounds)
         c = tuple((mn[i] + mx[i]) / 2 for i in range(3))

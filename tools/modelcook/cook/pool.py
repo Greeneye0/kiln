@@ -510,24 +510,25 @@ class Farm:
             self.places.close()
 
 
-def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None, each=PER_HELPER, folder=None):
+def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, tool="modelcook", warn=None, each=PER_HELPER, folder=None,
+          alongside=False):
     """A Farm for these jobs when --jobs `wanted` and this machine call for one, else None. pieces: by default every job alone. each: the memory one
     helper takes, if that is more than PER_HELPER."""
     pieces = pieces if pieces is not None else [[n] for n in range(len(jobs))]
     if wanted == 1 or len(pieces) < 1:
         return None
-    if wanted > 1:
+    if wanted > 1 and not alongside:
         helpers = min(wanted, len(pieces))
         try:
             return Farm(work, context, jobs, pieces, helpers, None, unpack, tool, warn)
         except Exception as e:
             (warn or _say)(f"{tool}: no helper processes ({type(e).__name__}: {e}): one after the other")
             return None
-    if len(pieces) < 2 or source_bytes < WORTH:
+    if not wanted and (len(pieces) < 2 or source_bytes < WORTH):
         return None
     if threads() <= 2 or free_memory() is None:
         return None
-    pl = P.Places(folder=folder, each=each, threads_fn=threads, free_memory_fn=free_memory)
+    pl = P.Places(folder=folder, each=each, threads_fn=threads, free_memory_fn=free_memory, alongside=wanted if alongside else None)
     fds = pl.take_more(len(pieces), force_play=True)
     if len(fds) == 1 and pl.active_peers() == 1 and pl._memory_slots() < 2:
         pl.close()
@@ -542,13 +543,16 @@ def start(work, context, jobs, wanted, source_bytes, pieces=None, unpack=None, t
         return None
 
 
-def start_models(k, t, jobs, wanted, mesh_bytes, warn=None):
+def start_models(k, t, jobs, wanted, mesh_bytes, warn=None, alongside=None):
     """start() for model steps: jobs [(args, kwargs, mesh id)] of steps.model, in step order. mesh_bytes: {glTF file: the bytes of numbers in it}."""
     if not jobs or wanted == 1:
         return None
     largest = max(sum(mesh_bytes.get(f, 0) for f in args[0]) for args, _, _ in jobs)
+    each = (100 << 20) + PER_BYTE * largest
+    if alongside:
+        each = max(each, alongside.each)
     return start(models, (k, t), jobs, wanted, sum(mesh_bytes.values()), pieces=chunks(jobs, wanted or P.target_threads(threads_fn=threads)), unpack=_whole_blobs, warn=warn,
-                 each=(100 << 20) + PER_BYTE * largest)
+                 each=each, alongside=bool(alongside))
 
 
 def _whole_blobs(answer, state):
@@ -577,7 +581,8 @@ def serve(messages, out):
 
 
 def models(game):
-    """A helper's work on model steps: each made as the cook would, the looks of one mesh from one (reuse.Shared)."""
+    """A helper's work on model steps: each made as the cook would, the looks of one mesh from one (reuse.Shared). An answer is what steps.model returns, and
+    the files it adds to `sources`."""
     from . import steps as S
     from .reuse import Shared
     k, t = game
@@ -588,14 +593,15 @@ def models(game):
         last = None
         for args, kwargs, mesh in jobs:
             try:
-                files, entries, report = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                read = set()
+                files, entries, report = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
                 for name, data in files.items():
                     if name.endswith(".blob"):
                         if data is last:
                             files[name] = SAME
                         else:
                             last = data
-                answer = files, entries, report
+                answer = files, entries, report, read
             except Exception:  # the cook makes this step itself, and says what is wrong as it always does
                 answer = None
                 last = None  # the cook got nothing: the next blob goes in full

@@ -27,7 +27,7 @@ def _keys(v, prefix=""):
     return out
 
 
-def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_decoded=None):
+def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_decoded=None, packed=None):
     """The skin stream read back: the format's rules, and the bind pose the game would draw. A model with bone chains has its swinging joints'
     reserved slots after the sorted ones (skinningMap 0 there, cook/chains.py); palette: the skeleton joint of every slot, when the cook knows it."""
     groups = {}
@@ -74,6 +74,9 @@ def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_
     if target is None:
         return
     checks["skeleton_matches"] = target.guid == d["hierarchy"] and target.joint_count == d["hierarchyJointCount"]
+    if packed is not None:
+        report["skin"]["heaviest_joint_distance_m"] = packed.distances(d["meshes"])
+        return
     # Drawn at the skeleton's bind pose every joint's pose x inverse bind is the identity, so what the shader computes is the stored vertex. How far a vertex is from the joint that
     # moves it most tells a good binding from a scrambled one (docs/re/models.md 5). It is for reading: props and hair of the game's own have every vertex far from their one joint.
     m = kmesh.RenderModel(guid="cooked", desc=d, data=blob, groups=groups_decoded)
@@ -255,12 +258,16 @@ def _vanilla(kfc, types, against, th, dec):
     return vk, vd, kmesh.triangles(vm, 0).vertex_count, kmesh.winding_check(kmesh.triangles(vm, 0))
 
 
-def _roundtrip(d, blob, m, gltf_docs, palette):
+def _roundtrip(d, blob, m, gltf_docs, palette, packed=None):
     """The cooked render data against the glTF it was made from: ({check: ok}, problems, what the report says)."""
     checks, problems = {}, []
     sc = d["positionScale"]
     step = max(sc["x"], sc["y"], sc["z"]) / ((1 << 21) - 1)
     worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
+    if packed is not None:
+        # The helper read back each stream with the stored f32 scale and offset.
+        worst_p, worst_n, worst_uv = packed.errors
+        gltf_docs = ()
     known = {n.lower(): n for n in kmesh.BLEND_SHAPES}
     for li, doc in enumerate(gltf_docs):
         rh = kmesh.to_rh(kmesh.triangles(m, li))
@@ -316,7 +323,7 @@ def _roundtrip(d, blob, m, gltf_docs, palette):
     return checks, problems, report
 
 
-def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, own_materials=(), palette=None, memo=None):
+def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, own_materials=(), palette=None, memo=None, packed=None):
     """kfc may be None (no game files): the game-dependent checks (materials, vanilla comparison) are skipped.
     target: the skin.Target a skinned model was bound to, for the checks against its skeleton. own_materials: GUIDs the mod's MaterialBlocks make.
     palette: the skeleton joint of each skin slot of a model with bone chains (cook/chains.py). memo: a Memo shared by the looks of one mesh."""
@@ -342,7 +349,7 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
     if kfc is not None:
         mth = types.get("keen::RenderMaterialResource")["hash"]
         checks["materials_exist_in_game"] = all(x["material"] in own_materials or kfc.has(ResourceKey(x["material"], mth, 0)) for x in d["materials"])
-    w, away, vertices, triangles = memo.once("lod0", lambda: _lod0(m))
+    w, away, vertices, triangles = packed.lod0 if packed and packed.lod0 else memo.once("lod0", lambda: _lod0(m))
     checks["has_normals"] = w is not None
     report = {"checks": checks, "problems": problems, "lods": len(d["lods"]), "meshes": len(d["meshes"]),
               "vertices_lod0": vertices, "triangles_lod0": triangles,
@@ -354,7 +361,7 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
         problems.extend(more_problems)
         report.update(more_report)
     if d["skinningData"]["count"]:
-        add(memo.once("skin", lambda: _section(lambda *out: _check_skin(d, blob, target, *out, palette=palette, groups_decoded=m.groups))))
+        add(memo.once("skin", lambda: _section(lambda *out: _check_skin(d, blob, target, *out, palette=palette, groups_decoded=m.groups, packed=packed))))
     if d["chain"]:
         add(memo.once("chains", lambda: _section(_check_chains, d)))
     if d["blendShapes"]:
@@ -376,7 +383,7 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
                              "ccw_agree_game_space": vanilla_winding,
                              "bounding_box": vd["boundingBox"]}
     if gltf_docs:
-        more_checks, more_problems, said = memo.once("roundtrip", lambda: _roundtrip(d, blob, m, gltf_docs, palette))
+        more_checks, more_problems, said = memo.once("roundtrip", lambda: _roundtrip(d, blob, m, gltf_docs, palette, packed=packed))
         checks.update(more_checks)
         problems.extend(more_problems)
         report["roundtrip"] = said

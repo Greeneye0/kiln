@@ -131,8 +131,10 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   When set, `KILN_DATA_DIR` or `KILN_OUT` takes precedence. Set `KILN_MODEL_CACHE` to choose a folder or
   `KILN_MODEL_CACHE_MB` to change the 1024 MiB limit. Older entries are removed first.
   Use `kiln cook --force --no-cache` to cook every step from scratch, or set `KILN_MODEL_CACHE=0` to disable the cache.
+- **Kiln packs model vertices and indices in compiled code.** Python handles meshes that need features such as cloth
+  or morph targets. If the helper fails, the cook logs the fallback and finishes those models in Python.
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
-  model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
+  model helpers, and the clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
   Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when

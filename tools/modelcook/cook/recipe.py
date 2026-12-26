@@ -88,7 +88,7 @@ from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
 from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
-from . import region as RG
+from . import native, region as RG
 from .gltf import external_buffers
 
 OPS = ("model", "visual", "worn", "region", "boneSet", "boneClip")
@@ -615,7 +615,7 @@ def _json_list(file, key):
         return []
 
 
-def _mesh_bytes(jobs):
+def _mesh_bytes(jobs, python_files=None):
     """{glTF file the model steps read: the bytes of numbers in it}, wherever they are kept (in it, or in a .bin beside it), without its pictures: what
     says whether helpers are worth starting, and how much memory one needs."""
     sizes, numbers = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}, {5120: 1, 5121: 1, 5122: 2, 5123: 2}
@@ -630,6 +630,8 @@ def _mesh_bytes(jobs):
                     continue
                 doc = json.loads(r.read(int.from_bytes(head[12:16], "little")) if head[:4] == b"glTF" else head + r.read())
             out[f] = sum(a["count"] * sizes.get(a["type"], 1) * numbers.get(a["componentType"], 4) for a in doc.get("accessors", []))
+            if python_files is not None and native.needs_python(doc):
+                python_files.add(f)
         except Exception:  # not there, or no glTF: the step that reads it says so
             out[f] = 0
     return out
@@ -717,10 +719,12 @@ def _set_physics(mp, s, model_file):
     return replace(mp, chains=s.chains) if mp is not None else PH.ModelPhysics(model_file, chains=s.chains, source=s.where, where=s.where)
 
 
-def _make_models(k, t, plan, jobs, say, cache=None, exe_sha256=None):
+def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=None):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
     Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
     With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again."""
+    if sources is None:
+        sources = set()
     models = [x["model"] for x in plan if "model" in x]
     keys = []
     hits = {}
@@ -743,8 +747,15 @@ def _make_models(k, t, plan, jobs, say, cache=None, exe_sha256=None):
     shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
     shared.asked.update(memo.asked)
     miss_jobs = [job for _, job in misses]
-    miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
-    farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
+    python_files = set() if os.environ.get("KILN_COOK_MODELS") else None
+    sizes = _mesh_bytes(miss_jobs, python_files) if miss_jobs and jobs != 1 else {}
+    compiled = shared.compiled = native.start(k, t, miss_jobs, jobs, sizes, python_files) if miss_jobs else None
+    # Farm results use the index within its own list, even with hits and native jobs in between.
+    python_jobs = [(idx, job) for idx, job in misses if not compiled or job[2] not in compiled.todo]
+    farm_pos = {idx: pos for pos, (idx, _) in enumerate(python_jobs)}
+    farm = pool.start_models(k, t, [job for _, job in python_jobs], jobs, sizes, alongside=compiled) if python_jobs and jobs != 1 else None
+    if compiled:
+        compiled.farm = farm
     n = 0
     attempted = False
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
@@ -756,12 +767,16 @@ def _make_models(k, t, plan, jobs, say, cache=None, exe_sha256=None):
                     say(f"modelcook: model {n + 1} of {len(models)}")
                 hit = hits.pop(n, None)
                 if hit is not None:
-                    made = hit[:3]
+                    *made, read = hit
+                    sources |= read
                 else:
                     try:
-                        made = farm.result(miss_pos[n]) if farm else None
+                        made = farm.result(farm_pos[n]) if farm and n in farm_pos else None
                         if made is None:
-                            made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
+                            read = set()
+                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
+                        else:
+                            *made, read = made
                     except Exception as e:
                         e.blocks = step["blocks"]
                         if not e.blocks or isinstance(e, (OSError, MemoryError)):
@@ -772,6 +787,8 @@ def _make_models(k, t, plan, jobs, say, cache=None, exe_sha256=None):
                         failed.append(e)
                         made = None
                     shared.used(mesh)
+                    if made is not None:
+                        sources |= read
                     if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok"):
                         attempted = True
                         cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])

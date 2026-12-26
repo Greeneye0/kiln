@@ -139,7 +139,7 @@ class OneMeshOnce(Base):
         self.assertEqual(ids[6], S.mesh_id(["a.glb"], target=target()))
         given = set(inspect.signature(S.model).parameters)
         known = set(inspect.signature(S.mesh_id).parameters)
-        self.assertEqual(given - known, {"k", "t", "guid", "mode", "name", "material", "material_map", "own_materials", "stem", "subdir", "shared", "mesh"},
+        self.assertEqual(given - known, {"k", "t", "guid", "mode", "name", "material", "material_map", "own_materials", "stem", "subdir", "shared", "mesh", "sources"},
                          "a new input of steps.model: does the mesh follow from it? Then it belongs in mesh_id")
 
     def test_a_mesh_is_let_go_after_its_last_look(self):
