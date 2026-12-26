@@ -520,6 +520,10 @@ const KilnCreaturesApi kTable = {
     &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
     &graph_input_get_api, &graph_state_get_api, &graph_of_api,
     &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
+    &hit_shapes_bind_later, &hit_shapes_unbind_later, &hit_shapes_set_enabled_later, &hit_shapes_get_later,
+    &hit_shapes_status_later, &make_noise_later, &last_noise_later, &circle_set_later, &circle_stop_later,
+    &circle_get_later,  // 1.0's (rows_1_0.h)
+    &graph_time_get_api, &graph_screen_time_get_api,
 };
 
 }  // namespace
