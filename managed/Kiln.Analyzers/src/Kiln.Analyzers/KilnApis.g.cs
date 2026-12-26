@@ -91,6 +91,7 @@ internal static partial class KilnApis
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetStart(Kiln.AnimationLease,Kiln.AnimationStart)", // ActorAnimations.SetStart(AnimationLease, AnimationStart): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
         "M:Kiln.ActorAnimations.StartOf(Kiln.AnimationLease)", // ActorAnimations.StartOf(AnimationLease): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
+        "M:Kiln.ActorAnimations.TimeOf(Kiln.EntityId)", // ActorAnimations.TimeOf(EntityId): Game.AssertTickThread
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread
         "M:Kiln.Affixes.Add(Kiln.ItemInstanceRef,System.String,System.Int32,System.Nullable{System.Double},System.Random)", // Affixes.Add(ItemInstanceRef, string, int, double?, Random?): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
@@ -175,6 +176,7 @@ internal static partial class KilnApis
         "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
         "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
         "M:Kiln.Attributes.TrySet(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TrySet(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
+        "M:Kiln.Audio.HoldGameMusicFor(Kiln.EntityId,System.Single,System.TimeSpan,System.TimeSpan,System.Nullable{System.TimeSpan},System.String)", // Audio.HoldGameMusicFor(EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?): via AudioRelay.HoldMusic(ModContext?, EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?)
         "M:Kiln.Bans.Add(Kiln.PlayerRef,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(PlayerRef, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Add(System.UInt64,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(ulong, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Remove(System.UInt64)", // Bans.Remove(ulong): Game.AssertTickThread
@@ -1137,6 +1139,8 @@ internal static partial class KilnApis
         "M:Kiln.Sound.PlayMusic(Kiln.SoundId,System.Single,System.TimeSpan)", // Sound.PlayMusic(SoundId, float, TimeSpan): via AudioRelay.Play(byte, SoundId, SoundScene, WorldPosition, EntityId, float, float, long, EntityId)
         "M:Kiln.Sound.PlayOn(Kiln.SoundId,Kiln.EntityId,System.Single)", // Sound.PlayOn(SoundId, EntityId, float): Services.RequireTickThread
         "M:Kiln.Sound.Stop(Kiln.SoundHandle,System.TimeSpan)", // Sound.Stop(SoundHandle, TimeSpan): via AudioRelay.Stop(SoundHandle, TimeSpan)
+        "M:Kiln.SoundGroup.Dispose", // SoundGroup.Dispose(): via SoundGroup.Stop(TimeSpan)
+        "M:Kiln.SoundGroup.Stop(System.TimeSpan)", // SoundGroup.Stop(TimeSpan): via Sound.Stop(SoundHandle, TimeSpan)
         "M:Kiln.Spawn.CleanupTracked(System.String,System.String)", // Spawn.CleanupTracked(string?, string?): via Spawn.Require(string)
         "M:Kiln.Spawn.Destroy(Kiln.EntityId)", // Spawn.Destroy(EntityId): via Spawn.Require(string)
         "M:Kiln.Spawn.DestroyIfAlive(Kiln.EntityRef)", // Spawn.DestroyIfAlive(EntityRef): via Spawn.Require(string)
@@ -1285,6 +1289,7 @@ internal static partial class KilnApis
         "M:Kiln.World.ComponentSize(Kiln.EntityId,System.String)", // World.ComponentSize(EntityId, string): via World.Tick(string)
         "M:Kiln.World.Exists(Kiln.EntityId)", // World.Exists(EntityId): via World.Tick(string)
         "M:Kiln.World.Find(System.String)", // World.Find(string): via World.Tick(string)
+        "M:Kiln.World.GetEntityVisibilityRange(Kiln.EntityId)", // World.GetEntityVisibilityRange(EntityId): Services.RequireTickThread
         "M:Kiln.World.GetWaitingTransformScales", // World.GetWaitingTransformScales(): Services.RequireTickThread
         "M:Kiln.World.Has(Kiln.EntityId,System.String)", // World.Has(EntityId, string): via World.Tick(string)
         "M:Kiln.World.KeepAreaLoaded(Kiln.WorldPosition,System.Double,System.Nullable{System.Int32},System.Nullable{System.TimeSpan})", // World.KeepAreaLoaded(WorldPosition, double, int?, TimeSpan?): Services.RequireTickThread
@@ -1546,6 +1551,7 @@ internal static partial class KilnApis
         "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")
         "P:Kiln.World.KeepAreaAvailable=world.keep_area", // Is("world.keep_area")
+        "P:Kiln.World.RelevanceRangeAvailable=world.relevance_range", // Is("world.relevance_range")
         "P:Kiln.World.SupportsTrackedWrites=world.tracked_writes", // Is("world.tracked_writes")
         "P:Kiln.WorldConcurrent.CanWrite=kiln.world", // WriteMembers() != null: Services.Get("kiln.world")
         "P:Kiln.WorldConcurrent.IsAvailable=kiln.world", // returns false first when the table of kiln.world is null
