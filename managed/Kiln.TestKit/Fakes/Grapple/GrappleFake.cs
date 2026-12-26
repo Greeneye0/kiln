@@ -17,9 +17,12 @@ internal sealed class GrappleFakeState
     public int Offers;
     internal ulong Serial = 1;
     internal readonly Dictionary<uint, ulong> Sessions = [];
-    internal readonly Dictionary<EntityId, (EntityRef Body, string? Joint, WorldPosition At)> Bodies = [];
+    internal readonly Dictionary<EntityId, GrappleBody> Bodies = [];
     internal readonly Dictionary<EntityId, (ulong Id, AnchorObservation Shot)> Pulls = [];
 }
+
+// At: where the body is before this step's movement. Next: after it.
+internal sealed record GrappleBody(EntityRef Body, string? Joint, WorldPosition At, WorldPosition Next, bool Live);
 
 internal sealed class GrappleFake : IKitFake
 {
@@ -43,6 +46,7 @@ internal sealed class GrappleFake : IKitFake
         foreach (var sub in GrappleTargets.Subscriptions) sub.Dispose();  // a harness's subscriptions end with it
         GrappleTargets.WorldOverride = null;
         GrappleAnchors.World = new LiveAnchorWorld();
+        GrappleLines.Clear();
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
@@ -121,18 +125,36 @@ internal sealed class AnchorFake(GrappleFakeState state) : IAnchorWorld
         }
     }
 
-    public WorldPosition? Locate(EntityRef body, OfferOrigin origin, System.Numerics.Vector3 offset) =>
-        state.Bodies.TryGetValue(body.Id, out var value) && value.Body == body && value.Joint == origin.JointName
-            ? WorldPosition.From(value.At.ToVector3() + offset) : null;
+    public bool? Knows(RideSlot slot) => state.Bodies.Values.Any(b => b.Joint == slot.Name);
+
+    public AnchorPlace? Locate(EntityRef body, AnchorSpot spot, ref AttachmentOffset? last)
+    {
+        if (!state.Bodies.TryGetValue(body.Id, out var value) || value.Body != body ||
+            value.Joint != (spot.Slot is { } slot ? slot.Name : spot.From.JointName)) return null;
+        var beside = spot.Slot is null ? spot.Offset : spot.InSlot;
+        return new(GrappleAnchors.Ahead(value.At, beside, 1), value.Live);
+    }
 
     public bool Draining => false;
-    public bool Prepare(IReadOnlyList<GrappleAnchor> anchors) => false;
+
+    // The end of the look before the movement: the bodies go, and this host's screen hears who hangs on a line.
+    public bool Prepare(IReadOnlyList<GrappleAnchor> anchors)
+    {
+        foreach (var (id, body) in state.Bodies.ToArray()) state.Bodies[id] = body with { At = body.Next };
+        if (state.Role == ClientState.Hosting)
+            foreach (var (player, (id, _)) in state.Pulls)
+                if (anchors.FirstOrDefault(a => a.Id == id) is { } anchor) GrappleLines.Heard(GrappleNews.Of(anchor, player));
+        return false;
+    }
+
     public IReadOnlyList<AnchorObservation> Observe(ulong id) =>
         state.Pulls.Values.Where(pair => pair.Id == id).Select(pair => pair.Shot).ToArray();
 
     public void Release(EntityId player, ulong id)
     {
-        if (state.Pulls.TryGetValue(player, out var pair) && pair.Id == id) state.Pulls.Remove(player);
+        if (!state.Pulls.TryGetValue(player, out var pair) || pair.Id != id) return;
+        state.Pulls.Remove(player);
+        GrappleLines.Heard(GrappleNews.End(player));
     }
 
     public void Remove(ulong id)

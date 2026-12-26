@@ -30,7 +30,8 @@ internal sealed class GrappleLayout
     internal readonly int Trigger, State, Anchor, ShotType, Enemy, Position;
     internal readonly byte Enter, Update, Exit, Invalid, PullSelf;
     private readonly int _best, _size, _offerType, _offerId, _priority, _transform;
-    private readonly int _point, _rotation, _scale, _target, _root, _id, _counter, _hook, _fallback, _stride;
+    private readonly int _point, _rotation, _scale, _target, _root, _id, _counter, _flags, _hook, _fallback, _held, _stride;
+    private readonly byte _still;
 
     internal GrappleLayout(Func<string, Shape> find)
     {
@@ -75,6 +76,9 @@ internal sealed class GrappleLayout
         _root = info.At("targetRootEntityId", sizeof(uint));
         _id = info.At("targetEntityId", sizeof(uint));
         _counter = info.At("changeCounter", sizeof(ushort));
+        _flags = info.At("flags", sizeof(byte));
+        var flags = find("ecs::LockedTargetFlags");
+        _still = checked((byte)(1 << (int)flags.Value("Static") | 1 << (int)flags.Value("Updated")));
         int Slot(string name)
         {
             var count = kinds.Value("Count");
@@ -85,6 +89,7 @@ internal sealed class GrappleLayout
         }
         _hook = Slot("Hook");
         _fallback = Slot("HookFallback");
+        _held = Slot("HookAttached");
     }
 
     private const double Units = 4294967296d; // signed 32.32 metres, like WorldPosition
@@ -121,6 +126,25 @@ internal sealed class GrappleLayout
         MemoryMarshal.Write(hook[_id..], page);
         MemoryMarshal.Write(hook[_counter..], next);
         return true;
+    }
+
+    // The game names what a running line hangs on, for its rope, for the turn of the player and for other players. An inventory
+    // page has no place in the world: without this the line would end nowhere. The game's program writes the page back whenever
+    // it finds anything else there, so nothing of this outlives the line.
+    internal void Show(Span<byte> targets, uint page, uint body, WorldPosition point)
+    {
+        var held = targets.Slice(_held, _stride);
+        if (page == 0 || Id(held, _id) != page) return;
+        Place(held[_target..], point);
+        held[_flags] |= _still;  // both: the game leaves the place alone
+        if (body != 0) MemoryMarshal.Write(held[_id..], body);
+    }
+
+    // Before the game's program compares it, or it would count a new target in every step.
+    internal void Unshow(Span<byte> targets, uint page, uint body)
+    {
+        var held = targets.Slice(_held, _stride);
+        if (page != 0 && body != 0 && Id(held, _id) == body) MemoryMarshal.Write(held[_id..], page);
     }
 
     // Only substitute the result of looking up a type on a real, matching game trigger.

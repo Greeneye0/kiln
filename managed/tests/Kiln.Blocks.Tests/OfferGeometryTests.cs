@@ -30,8 +30,10 @@ public sealed class OfferGeometryTests
         var joint = OfferOrigin.Joint("nose");
         var live = body.Measure(new(4), joint, Frame, parts, _ => new(new(3, .1, 0), Quaternion.Identity, Vector3.One));
         Assert.Equal(new(3, .1f, 0), live!.Value.Pose!.Value.Center);
+        Assert.False(live.Value.AtRest);
         var rest = body.Measure(new(4), joint, Frame, parts, _ => null);
         Assert.Equal(0, rest!.Value.Pose!.Value.Distance(new(6, 2, 0)), 4);
+        Assert.True(rest.Value.AtRest);  // a grapple point says so (GrappleAnchor.Live)
         Assert.Null(body.Measure(new(4), OfferOrigin.Joint("tail"), Frame, parts, _ => Frame));
     }
 

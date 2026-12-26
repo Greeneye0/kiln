@@ -14,10 +14,25 @@ public sealed class GrappleAnchorOptions
     public TimeSpan? Lifetime { get; init; }
     /// <summary>Only these current player sessions. Null allows everyone whose game supports the point.</summary>
     public IReadOnlyList<EntityId>? Players { get; init; }
-    /// <summary>On an entity, a named joint or, by default, the entity root.</summary>
+    /// <summary>On an entity, a named joint or, by default, the entity root. A joint that nothing animates on the server
+    /// answers with its place on the body at rest, and <see cref="GrappleAnchor.Live"/> is false then. For a point that must
+    /// not do that, use <see cref="Slot"/>.</summary>
     public OfferOrigin From { get; init; }
-    /// <summary>On an entity, metres from the root or joint along the entity's axes.</summary>
+    /// <summary>On an entity, one slot of its body as it is animated on the server now, never at rest. The same value as a
+    /// seat's <c>RideSeat.Slot</c>, so a seat's slot and the position of its offset give the place of its rider. Null, the
+    /// default, uses <see cref="From"/>. Use one of the two.</summary>
+    public RideSlot? Slot { get; init; }
+    /// <summary>On an entity, metres from the root, joint or slot. With <see cref="From"/> along the entity's axes. With
+    /// <see cref="Slot"/> along the joint's own axes, so the point turns with the joint. With a slot that has a
+    /// <see cref="RideSlot.Rest"/> it is a place on the body at rest, from its root, and the slot's movement comes on top.</summary>
     public Vector3 Offset { get; init; }
+    /// <summary>How close the player's feet must come, in metres. The point counts all the way it goes during the step, so a
+    /// fast body needs no larger number. The default is 1.</summary>
+    public double ArrivalDistance { get; init; } = 1;
+    /// <summary>On an entity, whether the game draws its own rope to that body, on every screen and also for players without
+    /// Kiln. It ends where the game aims at the body, not at <see cref="Offset"/>. False draws none, for a rope of your own from
+    /// <see cref="GrappleLines"/>. A free point never has the game's rope. The default is true.</summary>
+    public bool GameRope { get; init; } = true;
 }
 
 /// <summary>One hook taking hold, arriving or ending without arrival. Since 1.0.</summary>
@@ -35,7 +50,8 @@ public enum GrappleChangeKind
     Travel,
     /// <summary>The player's connection ended or lost the channel.</summary>
     Disconnected,
-    /// <summary>The entity or joint went away.</summary>
+    /// <summary>The entity or joint went away, or a <see cref="GrappleAnchorOptions.Slot"/> could not be read for half a
+    /// second. In that last case the point itself stays.</summary>
     TargetGone,
     /// <summary>The point ran out of time.</summary>
     Expired,
@@ -47,7 +63,7 @@ public enum GrappleChangeKind
 public sealed class GrappleChange
 {
     internal GrappleChange(GrappleAnchor anchor, EntityId player, WorldPosition position, GrappleChangeKind kind) =>
-        (Anchor, Player, Position, Kind) = (anchor, player, position, kind);
+        (Anchor, Player, Position, Kind, Target, AimedAt) = (anchor, player, position, kind, anchor.Position, anchor.Aimed);
 
     /// <summary>The point that owns this pull.</summary>
     public GrappleAnchor Anchor { get; }
@@ -55,6 +71,11 @@ public sealed class GrappleChange
     public EntityId Player { get; }
     /// <summary>The player's feet on this step, or their last known position on loss.</summary>
     public WorldPosition Position { get; }
+    /// <summary>Where the point is now, after this step's movement.</summary>
+    public WorldPosition Target { get; }
+    /// <summary>Where the point was when this step began, which is where the game pulled the player to. On a body at 24 m/s this
+    /// is up to 1.2 m behind <see cref="Target"/> in a 50 ms step.</summary>
+    public WorldPosition AimedAt { get; }
     /// <summary>What happened, including the reason for an early end.</summary>
     public GrappleChangeKind Kind { get; }
     /// <summary>A short name for logs.</summary>
@@ -71,11 +92,10 @@ public sealed class GrappleAnchor : IDisposable
     internal readonly Dictionary<EntityId, ulong>? Audience;
     internal readonly Dictionary<EntityId, (ulong Session, WorldPosition Feet)> Riders = [];
     internal readonly long World = Lifecycle.ServerSession;
-    internal readonly OfferOrigin From;
-    internal readonly Vector3 Offset;
-    internal double Remaining;
-    internal Vector3 Velocity;
-    internal WorldPosition Previous;
+    internal readonly AnchorSpot Spot;
+    internal AttachmentOffset? LastSlot;
+    internal double Remaining, Missing;
+    internal WorldPosition Previous, Aimed;
 
     internal GrappleAnchor(ulong id, ModContext? owner, EntityRef body, WorldPosition point,
         GrappleAnchorOptions options, Dictionary<EntityId, ulong>? audience, Action<GrappleChange>? handler)
@@ -83,11 +103,10 @@ public sealed class GrappleAnchor : IDisposable
         Id = id;
         Owner = owner;
         Entity = body;
-        Position = Previous = point;
-        Range = options.Range;
+        Position = Previous = Aimed = point;
+        Options = options;
         Remaining = options.Lifetime?.TotalSeconds ?? double.PositiveInfinity;
-        From = options.From;
-        Offset = options.Offset;
+        Spot = AnchorSpot.Of(options);
         Audience = audience;
         Handler = handler;
     }
@@ -96,10 +115,27 @@ public sealed class GrappleAnchor : IDisposable
     public bool Active => Owner is not null;
     /// <summary>The attached body, or none for a free point.</summary>
     public EntityRef Entity { get; }
-    /// <summary>Current world point in metres.</summary>
+    /// <summary>The settings this point was made with.</summary>
+    public GrappleAnchorOptions Options { get; }
+    /// <summary>Current world point in metres. On an entity Kiln reads it before each step's movement, and again after it while
+    /// a player is on the line. While
+    /// <see cref="Live"/> is false for a <see cref="GrappleAnchorOptions.Slot"/>, it is the slot's last place on the body, at
+    /// first the body's root.</summary>
     public WorldPosition Position { get; internal set; }
+    /// <summary>How fast the point went over the last step, in metres a second. Players' games use it to guess the point
+    /// ahead of the server's answer.</summary>
+    public Vector3 Velocity { get; internal set; }
+    /// <summary>Whether the point was read where it is now. False on a <see cref="GrappleAnchorOptions.Slot"/> the body's
+    /// animation does not place: nobody can take hold then, and a pull ends after half a second. Also false on a joint of
+    /// <see cref="GrappleAnchorOptions.From"/> that answers with its place at rest, which can still be used. Always true for a
+    /// root and a free point.</summary>
+    public bool Live { get; internal set; } = true;
     /// <summary>The starting range in metres.</summary>
-    public double Range { get; }
+    public double Range => Options.Range;
+    /// <summary>Time left on the server's game clock. Null without a <see cref="GrappleAnchorOptions.Lifetime"/>, zero once
+    /// the point has ended.</summary>
+    public TimeSpan? TimeLeft => !Active ? TimeSpan.Zero : double.IsPositiveInfinity(Remaining) ? null
+        : TimeSpan.FromSeconds(Math.Max(0, Remaining));
     /// <summary>Players currently on the line. A new snapshot each time.</summary>
     public IReadOnlyList<EntityId> Players => Riders.Keys.ToArray();
     /// <summary>A short name for logs.</summary>
@@ -125,8 +161,21 @@ public sealed class GrappleAnchor : IDisposable
     }
 
     internal bool Allows(EntityId player, ulong session, WorldPosition feet) =>
-        Active && session != 0 && (Audience is null || Audience.GetValueOrDefault(player) == session) &&
-        feet.DistanceTo(Position) <= Range;
+        Active && session != 0 && (Live || Spot.Slot is null) &&
+        (Audience is null || Audience.GetValueOrDefault(player) == session) && feet.DistanceTo(Position) <= Range;
+
+    internal bool ShowsRope => Options.GameRope && !Entity.IsNone;
+
+    // The player lands where the point was when the step began. A body that flies on during the step has not got away.
+    internal bool Reached(WorldPosition feet) => Reached(feet, Aimed, Position, Options.ArrivalDistance);
+    internal static bool Reached(WorldPosition feet, WorldPosition aimed, WorldPosition now, double within)
+    {
+        var way = GrappleAnchors.Way(aimed, now);
+        var there = GrappleAnchors.Way(aimed, feet);
+        var length = way.LengthSquared();
+        var part = length > 0 ? Math.Clamp(Vector3.Dot(there, way) / length, 0, 1) : 0;
+        return Vector3.Distance(there, way * part) <= within;
+    }
 
     internal void Tell(EntityId player, WorldPosition feet, GrappleChangeKind kind)
     {
@@ -156,7 +205,9 @@ public static class GrappleAnchors
     public static GrappleAnchor Add(WorldPosition position, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) =>
         Create(Assembly.GetCallingAssembly(), default, position, changed, options ?? new(), false);
 
-    /// <summary>Follows a captured entity or a joint. Throws if the body has no current identity or the joint cannot be found.</summary>
+    /// <summary>Follows a captured entity, a joint or a slot. Throws if the body has no current identity, or the joint or the
+    /// slot's name cannot be found. A slot the body's animation has not placed yet is no error: read
+    /// <see cref="GrappleAnchor.Live"/>.</summary>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static GrappleAnchor Attach(EntityRef entity, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) =>
         Create(Assembly.GetCallingAssembly(), entity, default, changed, options ?? new(), true);
@@ -181,6 +232,14 @@ public static class GrappleAnchors
 
     internal static bool Valid(WorldPosition p) => Fits(p.X) && Fits(p.Y) && Fits(p.Z);
     private static bool Fits(double x) => x >= int.MinValue && x < -(double)int.MinValue;
+    internal static Vector3 Way(WorldPosition from, WorldPosition to) =>
+        new((float)(to.X - from.X), (float)(to.Y - from.Y), (float)(to.Z - from.Z));
+    internal static WorldPosition Ahead(WorldPosition point, Vector3 velocity, double seconds)
+    {
+        var way = velocity * (float)seconds;
+        WorldPosition p = new(point.X + way.X, point.Y + way.Y, point.Z + way.Z);
+        return Valid(p) ? p : point;
+    }
     internal static void Check(WorldPosition position)
     {
         if (!Valid(position)) throw new ArgumentOutOfRangeException(nameof(position), "The point must fit a world position.");
@@ -196,16 +255,29 @@ public static class GrappleAnchors
             throw new InvalidOperationException("A grapple point needs a live mod and server world.");
         ArgumentNullException.ThrowIfNull(changed);
         if (!double.IsFinite(options.Range) || options.Range <= 0 || options.Lifetime <= TimeSpan.Zero ||
-            !float.IsFinite(options.Offset.X) || !float.IsFinite(options.Offset.Y) || !float.IsFinite(options.Offset.Z))
-            throw new ArgumentOutOfRangeException(nameof(options), "Use a positive range and lifetime and a finite offset.");
+            !double.IsFinite(options.ArrivalDistance) || options.ArrivalDistance <= 0 ||
+            !float.IsFinite(options.Offset.X) || !float.IsFinite(options.Offset.Y) || !float.IsFinite(options.Offset.Z) ||
+            options.Slot is { Rest: { } rest } && !RideSeats.ValidateOffset(rest))
+            throw new ArgumentOutOfRangeException(nameof(options),
+                "Use a positive range, lifetime and arrival distance, a finite offset and a sound place for the slot at rest.");
+        var live = true;
+        AttachmentOffset? last = null;
         if (attach)
         {
-            if (!body.HasSerial || World.Locate(body, options.From, options.Offset) is not { } at)
+            var spot = AnchorSpot.Of(options);
+            if (spot.Slot is { } slot)
+            {
+                if (options.From.JointName != null)
+                    throw new ArgumentException("Use From or Slot, not both.", nameof(options));
+                if (World.Knows(slot) == false)
+                    throw new ArgumentException($"The game has no slot named '{slot.Name}'.", nameof(options));
+            }
+            if (!body.HasSerial || World.Locate(body, spot, ref last) is not { } at)
                 throw new ArgumentException("The body or joint could not be identified.", nameof(body));
-            point = at;
+            (point, live) = at;
         }
-        else if (options.From.JointName != null || options.Offset != default)
-            throw new ArgumentException("Only an attached point takes a joint or offset.", nameof(options));
+        else if (options.From.JointName != null || options.Slot != null || options.Offset != default)
+            throw new ArgumentException("Only an attached point takes a joint, slot or offset.", nameof(options));
         Check(point);
         if (options.Range > 30)
             SoftLimits.WarnOnce("GrappleAnchors.Range", () => "Grapple point range exceeds the tested 30 m. A distant point may be outside the loaded world.", owner);
@@ -219,7 +291,7 @@ public static class GrappleAnchors
                 audience[p] = World.Session(p);
             }
         }
-        var anchor = new GrappleAnchor(++_next, owner, body, point, options, audience, changed);
+        var anchor = new GrappleAnchor(++_next, owner, body, point, options, audience, changed) { Live = live, LastSlot = last };
         if (!Points.Any(a => a.Owner == owner)) owner.Tick.Post += Post;
         Points.Add(anchor);
         owner.UnloadStarting += anchor.Unload;
@@ -253,25 +325,31 @@ public static class GrappleAnchors
         var dt = tick.ClockDeltaTime.TotalSeconds;
         foreach (var a in Points.ToArray())
         {
+            if (!a.Active) continue;  // another point's handler ended it
             if (a.World != Lifecycle.ServerSession || !Lifecycle.IsServerRunning) End(a, GrappleChangeKind.Travel);
             else if ((a.Remaining -= dt) <= 0) End(a, GrappleChangeKind.Expired);
             else
             {
                 if (!a.Entity.IsNone)
                 {
-                    if (World.Locate(a.Entity, a.From, a.Offset) is not { } at || !Valid(at))
+                    if (World.Locate(a.Entity, a.Spot, ref a.LastSlot) is not { } at || !Valid(at.Point))
                     {
                         End(a, GrappleChangeKind.TargetGone);
                         continue;
                     }
-                    a.Position = at;
+                    (a.Position, a.Live) = at;
+                    a.Missing = a.Live || a.Spot.Slot is null ? 0 : a.Missing + dt;
+                    if (a.Missing >= SlotPatience)
+                        foreach (var (p, rider) in a.Riders.ToArray()) Finish(a, p, rider.Feet, GrappleChangeKind.TargetGone);
+                    if (!a.Active) continue;
                 }
+                a.Aimed = a.Position;
                 if (dt > 0)
                 {
-                    a.Velocity = (a.Position.ToVector3() - a.Previous.ToVector3()) / (float)dt;
+                    a.Velocity = Way(a.Previous, a.Position) / (float)dt;
                     a.Previous = a.Position;
-                    if (a.Velocity.LengthSquared() > 12.01f * 12.01f)
-                        SoftLimits.WarnOnce("GrappleAnchors.Speed", () => "A grapple point is moving faster than the tested 12 m/s. The rope may miss on turns.", a.Owner);
+                    if (a.Velocity.LengthSquared() > 24.05f * 24.05f)
+                        SoftLimits.WarnOnce("GrappleAnchors.Speed", () => "A grapple point is moving faster than the tested 24 m/s. The game pulls at about 30 m/s, so a player may never catch up.", a.Owner);
                 }
             }
         }
@@ -291,8 +369,11 @@ public static class GrappleAnchors
             foreach (var (p, rider) in a.Riders.ToArray())
                 if (World.Session(p) != rider.Session)
                     Finish(a, p, rider.Feet, GrappleChangeKind.Disconnected);
-            var target = a.Position;
-            foreach (var observation in World.Observe(a.Id))
+            var seen = World.Observe(a.Id);
+            // The movement of this step is done. Where is the body now? One that went away meanwhile ends before the next step.
+            if (!a.Entity.IsNone && seen.Count != 0 && World.Locate(a.Entity, a.Spot, ref a.LastSlot) is { } now && Valid(now.Point))
+                (a.Position, a.Live) = now;
+            foreach (var observation in seen)
             {
                 if (!a.Active) break;
                 var (player, session, feet, why) = observation;
@@ -303,14 +384,15 @@ public static class GrappleAnchors
                     var first = !a.Riders.ContainsKey(player);
                     a.Riders[player] = (session, feet);
                     if (first) a.Tell(player, feet, GrappleChangeKind.Held);
-                    if (a.Active && feet.DistanceTo(target) <= Arrival)
+                    if (a.Active && a.Reached(feet))
                         Finish(a, player, feet, GrappleChangeKind.Arrived);
                 }
             }
         }
     }
 
-    internal const double Arrival = 1;
+    // Seconds a pull goes on to the last place of a slot that cannot be read.
+    internal const double SlotPatience = .5;
     private static void Finish(GrappleAnchor a, EntityId player, WorldPosition feet, GrappleChangeKind kind)
     {
         if (!a.Riders.Remove(player)) return;
@@ -321,10 +403,32 @@ public static class GrappleAnchors
 
 internal readonly record struct AnchorObservation(EntityId Player, ulong Session, WorldPosition Feet, GrappleChangeKind? End);
 
+/// <summary>What of a body a point is on. A slot is never answered with the rest pose.</summary>
+internal readonly record struct AnchorSpot(OfferOrigin From, RideSlot? Slot, Vector3 Offset)
+{
+    internal static AnchorSpot Of(GrappleAnchorOptions o) => new(o.From, o.Slot, o.Offset);
+
+    /// <summary>The point in the slot's own frame, in metres.</summary>
+    internal Vector3 InSlot => Slot is { Rest: { } rest }
+        ? RidePlaces.Compose(RidePlaces.Inverse(rest), new(Offset, Quaternion.Identity)).Position : Offset;
+
+    internal WorldPosition At(WorldPosition root, Quaternion turn, AttachmentOffset slot)
+    {
+        var place = Vector3.Transform(slot.Position + Vector3.Transform(InSlot, slot.Orientation), turn);
+        return new(root.X + place.X, root.Y + place.Y, root.Z + place.Z);
+    }
+}
+
+/// <summary>A point on a body, and whether it was read there or is the best there is.</summary>
+internal readonly record struct AnchorPlace(WorldPosition Point, bool Live);
+
 internal interface IAnchorWorld
 {
     ulong Session(EntityId player);
-    WorldPosition? Locate(EntityRef body, OfferOrigin origin, Vector3 offset);
+    /// <summary>False: the game has no such slot. Null: nobody can say on this build.</summary>
+    bool? Knows(RideSlot slot);
+    /// <summary>Null: the body or its joint is gone. <paramref name="last"/> keeps where a slot was read last.</summary>
+    AnchorPlace? Locate(EntityRef body, AnchorSpot spot, ref AttachmentOffset? last);
     bool Draining { get; }
     bool Prepare(IReadOnlyList<GrappleAnchor> anchors);
     IReadOnlyList<AnchorObservation> Observe(ulong id);
