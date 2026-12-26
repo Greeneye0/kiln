@@ -148,19 +148,42 @@ public static partial class Build
             if (DateTime.UtcNow > until) return new PlaceOnceResult(false, false, null, null, "the world did not start running");
             await mod.Scheduler.NextTick();
         }
-        var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
-        if (book.Records.TryGetValue(key, out var have)) return new PlaceOnceResult(false, true, have, null);
-        // The retired instance: its record would be refused once a reload runs, and the next call would place it again.
-        if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;
-        var (ok, paste, record) = await run();
-        if (!ok) return new PlaceOnceResult(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed");
-        record.Key = key;
-        record.PlacedAt = DateTimeOffset.UtcNow;
-        record.KilnVersion = Game.KilnVersion;
-        book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
-        book.Records[key] = record;
-        WorldData.Set(PlaceOnceKey, book);
-        mod.Log.Info($"build: placed '{key}' once in world {Saves.WorldId} ({record.Cells} cells, {record.Props} props)");
-        return new PlaceOnceResult(true, false, record, paste);
+        // One placement of a key at a time: the record is written only once the edit is done (a paste waits for tiles over
+        // several ticks), so a second call meanwhile (two players joining) waits for the first and then finds its record,
+        // or places when the first failed.
+        var slot = (mod, Lifecycle.ServerSession, key);
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
+        {
+            Task? running;
+            lock (Placing)
+                if (!Placing.TryGetValue(slot, out running)) { Placing[slot] = mine.Task; break; }
+            await running;  // never faults: set in the finally below
+        }
+        try
+        {
+            var book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
+            if (book.Records.TryGetValue(key, out var have)) return new PlaceOnceResult(false, true, have, null);
+            // The retired instance: its record would be refused once a reload runs, and the next call would place it again.
+            if (ModContext.LateCall("Build.PlaceOnce", caller)) return PlaceOnceUnloaded;
+            var (ok, paste, record) = await run();
+            if (!ok) return new PlaceOnceResult(false, false, null, paste, paste is null ? "the edit reported failure" : $"paste: {paste.Cells.Refusal}, {paste.PropsFailed} prop(s) failed");
+            record.Key = key;
+            record.PlacedAt = DateTimeOffset.UtcNow;
+            record.KilnVersion = Game.KilnVersion;
+            book = WorldData.Get<PlaceOnceBook>(PlaceOnceKey);
+            book.Records[key] = record;
+            WorldData.Set(PlaceOnceKey, book);
+            mod.Log.Info($"build: placed '{key}' once in world {Saves.WorldId} ({record.Cells} cells, {record.Props} props)");
+            return new PlaceOnceResult(true, false, record, paste);
+        }
+        finally
+        {
+            lock (Placing) Placing.Remove(slot);
+            mine.SetResult();
+        }
     }
+
+    // The PlaceOnce calls that are placing now, by mod, server world and key.
+    private static readonly Dictionary<(ModContext Mod, long Session, string Key), Task> Placing = new();
 }
