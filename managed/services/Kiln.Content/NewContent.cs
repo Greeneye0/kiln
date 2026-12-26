@@ -408,9 +408,12 @@ public static unsafe class NewContent
     /// <summary>Registers a new item as a given owner (Kiln.Blocks: a data-only mod's blocks).</summary>
     internal static ContentDefinition Register(ItemDefinition def, ulong owner)
     {
+        // the look is the defined item's: a register the game refuses (another mod's GUID, a bad field) throws first and
+        // leaves the look that item has
+        var defined = Define(ContentKind.Items, ToJson(def), owner);
         if (def.VanillaLook is { } look && !string.IsNullOrWhiteSpace(look)) VanillaLooks[def.Guid] = look.Trim();
         else VanillaLooks.TryRemove(def.Guid, out _);
-        return Define(ContentKind.Items, ToJson(def), owner);
+        return defined;
     }
 
     /// <summary>The declared look-alikes of new items (ItemDefinition.VanillaLook), by GUID: what Kiln.Replication's item
