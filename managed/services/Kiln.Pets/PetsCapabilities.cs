@@ -74,6 +74,7 @@ internal static class PetsStartup
         Pets.Caps.Rows.Ensure();
         PetsRuntime.Start();
         Events.On<ServerStoppingEvent>(static _ => PetDeclared.ServerStopped(), EventPriority.Monitor);
+        Events.On<NetPeerLeftEvent>(static e => PetsRuntime.Commands.Forget(e.Peer.Id));  // a leaving peer's command rate state
         // the owners' view: the channel on both sides, the built-in bar where frames are drawn
         PetsClient.Start();
         try { Events.On<RenderFrameEvent>(PetsClient.Draw); }
