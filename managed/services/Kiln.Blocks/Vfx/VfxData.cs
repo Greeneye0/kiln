@@ -104,30 +104,32 @@ internal static class VfxData
         if (game != null)
         {
             if (game.Length == 0) throw new BlockError(ctx.Block, path, "\"game:\" needs a name: a template that carries the VFX, a sequence that plays it, or a GUID");
-            ctx.Need(ClientsLevel.Kiln, path, "new data that names a VFX has to reach the players' games: Kiln clients get it from the server");
-            var gameParams = named ? Parameters(ctx, r, path) : null;
-            var gameSize = r.Size;
-            // a game whose data build the catalog is not for (an update Kiln has not caught up with): the VFX plays as the game made it, never with a block
-            // laid out from an old layout, which could put a number where a client reads a model
-            if (VfxLayouts.Unusable is { } why)
+            var parsedGuid = Guid.TryParse(game, out var g) ? (Guid?)g : null;
+            var isCopiedGuid = false;
+            if (parsedGuid is { } pg)
             {
-                if (named || tint != null || r.Size != null)
-                    lock (ctx.Mod.Warnings)
-                    {
-                        var text = $"block {ctx.Block}: {path}: its parameters, tint and size are left out, and the VFX plays as the game made it: Kiln's catalog of the game's VFX is not used here ({why})";
-                        if (!ctx.Mod.Warnings.Contains(text)) ctx.Mod.Warnings.Add(text);
-                    }
-                gameParams = null;
-                tint = null;
-                gameSize = null;
-                radius = null;
+                if (VfxLayouts.IsCopy(pg)) isCopiedGuid = true;
+                else if (!Lowered._bootLowering && ResourceCopies.Find(pg) is { Type: ResourceCopies.VfxType } ci)
+                {
+                    VfxLayouts.NoteCopy(ci.Guid, ci.BaseResource, ci.Mod, ci.Name);
+                    isCopiedGuid = true;
+                }
             }
-            float? duration = r.Seconds is { } secs && VfxLayouts.Unusable is null ? (float)secs : null;
-            var target = new VfxTarget(game, Guid.TryParse(game, out var g) ? g : null, Guid.TryParse(game, out _) ? null : game, null, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path)
-            { GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
-            // a GUID's layout is known now: a wrong name or type is said here, not when content is ready
-            if (target.Known is { } known && target.SetsGame) GameBlock(target, known, null, (why) => new BlockError(ctx.Block, $"{path}.parameters", why));
-            return target;
+            if (isCopiedGuid)
+                ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
+            else
+                ctx.Need(ClientsLevel.Kiln, path, "new data that names a VFX has to reach the players' games: Kiln clients get it from the server");
+            return LowerGameOrCopy(ctx, r, path, game, parsedGuid, parsedGuid is null ? game : null, slot, tint, named, radius);
+        }
+        if (TryResolveCopiedVfx(ctx, name, out var copied))
+        {
+            if (string.Equals(copied.Owner, ctx.Mod.Id, StringComparison.Ordinal) &&
+                ctx.Mod.Authored.Handles.TryGetValue(copied.Local, out var clash) && clash is BlockHandle<VfxBlock>)
+                throw new BlockError(ctx.Block, path, $"\"{name}\" is both a VfxBlock and a resourceCopy in {copied.Owner}; rename one so they do not share one VFX GUID");
+            VfxLayouts.NoteCopy(copied.Guid, copied.Base, copied.Owner, copied.Local);
+            ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
+            var text = copied.Owner == ctx.Mod.Id ? copied.Local : $"{copied.Owner}:{copied.Local}";
+            return LowerGameOrCopy(ctx, r, path, text, copied.Guid, null, slot, tint, named, radius);
         }
         var handle = ctx.Find(name, path);
         if (handle is BlockHandle<VfxBlock> v)
@@ -144,6 +146,61 @@ internal static class VfxData
         if (handle != null) throw new BlockError(ctx.Block, path, $"\"{name}\" is a {handle.BlockType.Name.Replace("Block", "").ToLowerInvariant()}, not a VFX");
         var own = ctx.Mod.Handles.Where(x => x.Value is BlockHandle<VfxBlock>).Select(x => x.Key).Order();
         throw new BlockError(ctx.Block, path, $"no VfxBlock \"{name}\" in this mod; define it first, say \"other-mod:{name}\", or \"game:{name}\" for one of the game's; there are: {string.Join(", ", own)}");
+    }
+
+    private static VfxTarget LowerGameOrCopy(BlockContext ctx, VfxRef r, string path, string text, Guid? known, string? gameName, Slot slot, Color? tint, bool named, float? radius)
+    {
+        var gameParams = named ? Parameters(ctx, r, path) : null;
+        var gameSize = r.Size;
+        // a game whose data build the catalog is not for (an update Kiln has not caught up with): the VFX plays as the game made it, never with a block
+        // laid out from an old layout, which could put a number where a client reads a model
+        if (VfxLayouts.Unusable is { } why)
+        {
+            if (named || tint != null || r.Size != null)
+                lock (ctx.Mod.Warnings)
+                {
+                    var warn = $"block {ctx.Block}: {path}: its parameters, tint and size are left out, and the VFX plays as the game made it: Kiln's catalog of the game's VFX is not used here ({why})";
+                    if (!ctx.Mod.Warnings.Contains(warn)) ctx.Mod.Warnings.Add(warn);
+                }
+            gameParams = null;
+            tint = null;
+            gameSize = null;
+            radius = null;
+        }
+        float? duration = r.Seconds is { } secs && VfxLayouts.Unusable is null ? (float)secs : null;
+        var target = new VfxTarget(text, known, gameName, null, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path)
+        { GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
+        // a GUID's layout is known now: a wrong name or type is said here, not when content is ready
+        if (target.Known is { } g && target.SetsGame) GameBlock(target, g, null, (why) => new BlockError(ctx.Block, $"{path}.parameters", why));
+        return target;
+    }
+
+    private static bool TryResolveCopiedVfx(BlockContext ctx, string name, out (Guid Guid, Guid Base, string Owner, string Local) copy)
+    {
+        copy = default;
+        var colon = name.IndexOf(':');
+        var owner = colon > 0 ? name[..colon] : ctx.Mod.Id;
+        var local = colon > 0 ? name[(colon + 1)..] : name;
+        if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(local)) return false;
+        if (string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal) &&
+            ctx.Mod.Authored.ResourceCopies.TryGetValue(local, out var own) &&
+            string.Equals(own.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
+        {
+            copy = (own.Guid, own.Base, owner, local);
+            return true;
+        }
+        if (!Lowered._bootLowering && ResourceCopies.Find(local, owner) is { Type: ResourceCopies.VfxType } info)
+        {
+            copy = (info.Guid, info.BaseResource, info.Mod, info.Name);
+            return true;
+        }
+        if (!Lowered._bootLowering && Blocks.TryFindResourceCopy(owner, local, out var other) &&
+            string.Equals(other.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
+        {
+            copy = (other.Guid, other.Base, owner, local);
+            return true;
+        }
+        return false;
     }
 
     // keen::ecs::Offset, all zero with an identity rotation in the game's data: only what the block says is written.
