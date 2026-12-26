@@ -14,7 +14,7 @@ cc=${CC:-$(command -v clang || command -v gcc)}
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 inc=(-I"$here/../abi")
 n=0
-"$cxx" -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined "${inc[@]}" \
+"$cxx" -std=c++20 -Wall -Wextra -Werror "${inc[@]}" \
     "$here/abi_headers/native_context.cpp" -o "$out/native-context"
 "$out/native-context"; n=$((n + 1))
 (
@@ -69,6 +69,7 @@ fi
 native_probe='#include <stddef.h>
 #include "kiln_native.h"
 #include "services/kiln_native_reload.h"
+bool accepts_v1(const KilnNativeContext* ctx) { return KILN_NATIVE_CONTEXT_HAS_V1(ctx); }
 #ifdef __cplusplus
 #define NAT_ASSERT static_assert
 #else

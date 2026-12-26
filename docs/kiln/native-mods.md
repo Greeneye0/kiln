@@ -123,12 +123,18 @@ FreeLibrary** on a native mod.
 #include "kiln_native.h"
 
 __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;  /* older core */
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     ctx->api->log(ctx->owner, KILN_LOG_INFO, (KilnStr){"hello", 5});
     if (ctx->hooks_enabled) { /* services: ctx->api->service("kiln.players", 1), subscribe_tick, ... */ }
     return KILN_NATIVE_INIT_OK;  /* or _FAILED (state failed), _UNSUPPORTED (state unsupported, not an error) */
 }
 ```
+Use `KILN_NATIVE_CONTEXT_HAS_V1(ctx)` for the original fields. It checks the pointer, the
+`KILN_NATIVE_CONTEXT_V1_SIZE` minimum (128 bytes), ABI version and API pointer. Check each
+later field with `KILN_NATIVE_CONTEXT_HAS(ctx, field)`. Comparing the size against the entire
+1.0 structure rejects a valid 33.x context. If a rebuilt mod returns `UNSUPPORTED` (2) on 33.x
+without logging why, check that guard first. The older core cannot tell which check failed.
+
 `init` runs once, right after `dlls[0]` loads (the other DLLs load after it), on the thread of its phase. The context
 (and its strings) lives for the process:
 - `api`: the same `KilnApi` as plugins get. `owner`: owner `native:<id>` of everything you register; it is revoked

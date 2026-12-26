@@ -27,7 +27,14 @@ int main() {
     }
     full.size = 127;
     if (kiln_native_init(&full) != KILN_NATIVE_INIT_UNSUPPORTED || logs != 1) return 1;
+    if (kiln_native_init(nullptr) != KILN_NATIVE_INIT_UNSUPPORTED) return 1;
     full.size = sizeof full;
+    full.abi_version = 0;
+    if (kiln_native_init(&full) != KILN_NATIVE_INIT_UNSUPPORTED) return 1;
+    full.abi_version = KILN_NATIVE_ABI_VERSION;
+    full.api = nullptr;
+    if (kiln_native_init(&full) != KILN_NATIVE_INIT_UNSUPPORTED) return 1;
+    full.api = &api;
     if (kiln_native_init(&full) != KILN_NATIVE_INIT_OK || logs != 2) return 1;
     std::puts("native sample context: 128, short and extended passed");
 }
