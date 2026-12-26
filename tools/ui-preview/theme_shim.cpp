@@ -79,7 +79,6 @@ void vk_extent(uint32_t* w, uint32_t* h) {
     *w = static_cast<uint32_t>(s.x);
     *h = static_cast<uint32_t>(s.y);
 }
-uint64_t vk_presents() { return 0; }  // no live camera or Vulkan presents in the preview
 void vk_status(KilnUiStatus* out) {
     uint32_t w = 0, h = 0;
     vk_extent(&w, &h);
