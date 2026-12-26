@@ -30,7 +30,11 @@
         "comment": {}
       },
       "additionalProperties": false,
-      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] }, { "required": ["decals"] } ]
+      "anyOf": [ { "required": ["particles"] }, { "required": ["light"] }, { "required": ["decals"] } ],
+      "if": { "required": ["gameSpriteModule"], "properties": { "gameSpriteModule": { "const": true } } },
+      "then": { "properties": { "particles": { "items": { "properties": {
+        "space": { "const": "world", "x-kiln-message": "gameSpriteModule uses world space. Turn it off for local particles." }
+      } } } } }
     },
     "particle": {
       "type": "object",
@@ -42,6 +46,7 @@
         "delay": { "type": "number", "minimum": 0, "description": "Seconds before the first spawn." },
         "loop": { "type": "boolean", "description": "Start again after the duration, which must be above 0." },
         "time": { "enum": ["real", "speed"], "description": "What the emitter's clock follows. real: the game's time. speed: the play's speed parameter too, so delay, duration, rate, bursts and loops run at half pace at speed 0.5; how long a particle lives doesn't change. Default real. Since 1.0." },
+        "space": { "enum": ["world", "local"], "description": "Where a model or sprite moves after birth. In local space its path follows the effect's current position, rotation and scale, including its slot. Shader hooks and gameSpriteModule need world space. Default world. Since 1.0." },
         "maxCount": { "type": "integer", "minimum": 1, "maximum": 798914, "description": "Particles alive at once. Derived when left out (held to 4096 unless set explicitly). Explicit values above 4096 warn. 798914 is the end: more never fits the 64 MiB the game keeps for the particles of all effects, and far above that its size calculation wraps round." },
         "lifetime": { "$ref": "#/$defs/positiveValue", "description": "Seconds a particle lives: a number or [min, max]. Default 1." },
         "speed": { "$ref": "#/$defs/value", "description": "Metres per second at spawn: a number or [min, max]. Default 1." },
@@ -105,8 +110,8 @@
           "required": ["axis", "radius", "degreesPerSecond"],
           "additionalProperties": false
         },
-        "gravity": { "type": "number", "description": "Metres per second squared on world y: negative falls." },
-        "acceleration": { "$ref": "#/$defs/vec3", "description": "Metres per second squared in world space, added to gravity." },
+        "gravity": { "type": "number", "description": "Metres per second squared on y. Negative pulls down, along the effect's own down in local space." },
+        "acceleration": { "$ref": "#/$defs/vec3", "description": "Metres per second squared in the particle's chosen space, added to gravity." },
         "drag": { "type": "number", "minimum": 0, "description": "Per second: velocity *= exp(-drag * dt)." },
         "spin": { "$ref": "#/$defs/value", "description": "Degrees per second: a number or [min, max]." },
         "roll": { "$ref": "#/$defs/value", "description": "Degrees at spawn: a number or [min, max]." },
@@ -150,7 +155,9 @@
         "comment": {}
       },
       "additionalProperties": false,
-      "anyOf": [ { "required": ["burst"] }, { "required": ["rate"] } ]
+      "anyOf": [ { "required": ["burst"] }, { "required": ["rate"] } ],
+      "if": { "required": ["shader"] },
+      "then": { "properties": { "space": { "const": "world", "x-kiln-message": "Shader hooks use world positions and velocities. Leave out shader or use world space." } } }
     },
     "materialSection": {
       "type": "object",

@@ -239,7 +239,10 @@ public sealed class VfxAbi2Tests
         Assert.Equal("local", (string?)particles[2]!["space"]);
         var parsed = BlockJson.Parse<VfxBlock>(Compiler.VfxDefinition(block).ToJsonString());
         Assert.Equal(block.Particles, parsed.Particles);
-        WithVfx(block);
+        // PlayOn relays this id. A client with the 33.x definition must still resolve it.
+        var legacy = block with { Particles = block.Particles!.Select(p => p with { Space = null }).ToArray() };
+        Assert.Equal(WithVfx(legacy).Vfx.Guid, WithVfx(block).Vfx.Guid);
+        Assert.Equal(VfxTiming.Of(legacy), VfxTiming.Of(block));
     }
 
     [Fact]
