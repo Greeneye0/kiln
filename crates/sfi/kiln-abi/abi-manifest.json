@@ -4003,6 +4003,51 @@
           },
           "size": 160
         },
+        "KilnCreatureCircleOrder": {
+          "align": 8,
+          "fields": {
+            "around": 8,
+            "center": 16,
+            "direction": 48,
+            "flags": 4,
+            "height": 44,
+            "radius": 40,
+            "reserved": 12,
+            "reserved2": 52,
+            "size": 0
+          },
+          "size": 56
+        },
+        "KilnCreatureCircleState": {
+          "align": 8,
+          "fields": {
+            "ai_state": 60,
+            "around": 24,
+            "center": 32,
+            "detail": 64,
+            "direction": 12,
+            "flags": 4,
+            "height": 56,
+            "owner": 16,
+            "phase": 8,
+            "radius": 28,
+            "size": 0
+          },
+          "size": 160
+        },
+        "KilnCreatureClipTime": {
+          "align": 4,
+          "fields": {
+            "flags": 24,
+            "length": 12,
+            "node": 20,
+            "share": 8,
+            "size": 0,
+            "state": 16,
+            "status": 4
+          },
+          "size": 28
+        },
         "KilnCreatureCommand": {
           "align": 4,
           "fields": {
@@ -4077,6 +4122,32 @@
           },
           "size": 144
         },
+        "KilnCreatureLastNoise": {
+          "align": 8,
+          "fields": {
+            "flags": 4,
+            "last_suspicious_time": 64,
+            "position": 16,
+            "react_position": 40,
+            "reserved": 12,
+            "size": 0,
+            "source": 8
+          },
+          "size": 72
+        },
+        "KilnCreatureNoiseRequest": {
+          "align": 8,
+          "fields": {
+            "awareness": 36,
+            "flags": 40,
+            "position": 8,
+            "range": 32,
+            "reserved": 44,
+            "size": 0,
+            "source": 4
+          },
+          "size": 48
+        },
         "KilnCreatureScreenGraph": {
           "align": 4,
           "fields": {
@@ -4145,6 +4216,9 @@
             "attack_pick_arsenal": 288,
             "calm": 376,
             "calm_ready": 384,
+            "circle_get": 608,
+            "circle_set": 592,
+            "circle_stop": 600,
             "command": 136,
             "control_target": 432,
             "gate_below": 344,
@@ -4159,9 +4233,18 @@
             "graph_input_show": 512,
             "graph_of": 504,
             "graph_screen_get": 528,
+            "graph_screen_time_get": 624,
             "graph_state_get": 496,
+            "graph_time_get": 616,
             "header": 0,
+            "hit_shapes_bind": 536,
+            "hit_shapes_get": 560,
+            "hit_shapes_set_enabled": 552,
+            "hit_shapes_status": 568,
+            "hit_shapes_unbind": 544,
             "inspect": 48,
+            "last_noise": 584,
+            "make_noise": 576,
             "npc_command": 160,
             "npc_go_to": 360,
             "npc_go_to_drop": 368,
@@ -4193,7 +4276,7 @@
             "villager_brains_status": 328,
             "villager_return_to_post": 416
           },
-          "size": 536
+          "size": 632
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -4225,6 +4308,47 @@
             "state_changes": 48
           },
           "size": 104
+        },
+        "KilnHitShapePartDesc": {
+          "align": 4,
+          "fields": {
+            "damage_factor": 12,
+            "enabled": 10,
+            "joint_index": 8,
+            "name": 44,
+            "part_entity": 4,
+            "reserved": 11,
+            "rest_pos": 16,
+            "rest_rot": 28,
+            "size": 0
+          },
+          "size": 108
+        },
+        "KilnHitShapePartState": {
+          "align": 4,
+          "fields": {
+            "active": 11,
+            "damage_factor": 12,
+            "enabled": 10,
+            "joint_index": 8,
+            "name": 16,
+            "part_entity": 4,
+            "size": 0
+          },
+          "size": 80
+        },
+        "KilnHitShapesStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "creatures": 8,
+            "exports": 16,
+            "hook_installed": 5,
+            "parts": 12,
+            "reserved": 6,
+            "size": 0
+          },
+          "size": 24
         },
         "KilnNpcCommand": {
           "align": 8,
@@ -4344,7 +4468,7 @@
           "size": 216
         }
       },
-      "sha256": "727bde9e357747e2e094973668f9f6d22bd12bea2841e068e32304b8ec59ba1d"
+      "sha256": "bed6c885d46fd140f2d7914717baff20bfd038c010148efd44961e5b872e9aa5"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -11386,6 +11510,21 @@
       },
       "sha256": "a215aa808e78a1d5ba75cb0ac0348c1600767ce7bf9fc042023d578321edb074"
     },
+    "native/core/abi/services/kiln_resource_copies.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnResourceCopiesApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "state": 8
+          },
+          "size": 16
+        }
+      },
+      "sha256": "1029cbd967d22df1cbe07ccb14e73732241f03598af5e87f82cdb16dc86a13e8"
+    },
     "native/core/abi/services/kiln_routines.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -17623,7 +17762,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "b0bb4e3bf6558aac492019ded20d1c648faacd138b199d16a6c79b8af829a290",
+    "src/layout.rs": "7b11e54bc8160c4497ca6c717c3a3082fba43d0c4ba141641c716c6fbaab1f07",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17660,7 +17799,7 @@
     "src/services/kiln_content.rs": "3d22d58cb509a46d863070f8ab85165a8ef4867909bed91a688b0c323ce02d4d",
     "src/services/kiln_creature_control.rs": "57d08ea82986fda5e282222056a4f8eea9667ae8c219c186e2f04cc87b56941d",
     "src/services/kiln_creature_model.rs": "90c7e23ad249d4891c460a5207663c6e95e153d9eac7bfb61d4fd2d59cd7e997",
-    "src/services/kiln_creatures.rs": "b3fb13b9c19fab767f47b25409e4e395015e17129264a17e5d877afb61704e90",
+    "src/services/kiln_creatures.rs": "c8a75a4a212edb4cc439871e5fc7d3cd7318262618c9c01900dc4beb428608d9",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",
@@ -17721,6 +17860,7 @@
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
     "src/services/kiln_render.rs": "c7bbb1e3031b431b995b33bbae56bde4c3573fab6d8282cc0862faf1db324b6d",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
+    "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "0fc673ffd0779da62c111ea49bd1d31c40c47edbf6a6ca6659d5f49bdf959c21",
     "src/services/kiln_rules.rs": "72712b4ff29f01a11eec7b49dda93bbfa4787c2e769b067d5d91876828b59a19",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
@@ -17774,7 +17914,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "5a61d24fd70f4a4ade2a6b54252cce372275b6efb173b44b2c75b898874d77e9",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "ec3ca2e7c4327aa25bdfd00d81d643b821b8e3ae63f7cc6ba1ff6754558980c0"
+    "src/services/mod.rs": "f17fa9be555bd0150ac9ccad021864a6b6cfb955a80e45a7033a7d3b9b020be5"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
