@@ -9,7 +9,7 @@ internal static unsafe partial class VisualsRuntime
 {
     private sealed class LocalTarget
     {
-        internal bool Tried, Turned, Local, Ended;
+        internal bool Tried, Turned, Local, Ended, LostTrack;
         internal uint ServerGeneration;
 
         internal bool Gone((ReadStatus Status, uint Generation) read)
@@ -48,7 +48,7 @@ internal static unsafe partial class VisualsRuntime
                 if (_host is LiveVisualsHost && Client.IsClientThread)
                 {
                     StartTargetTrack();
-                    if (_host.InGame && _host.IsHosting) target.Ended = target.Gone(ReadTarget(entity));
+                    if (!target.Local && _host.InGame && _host.IsHosting) target.Ended = target.Gone(ReadTarget(entity));
                 }
             }
             if (turns) target.Turned = active;
@@ -113,7 +113,7 @@ internal static unsafe partial class VisualsRuntime
     {
         if (kind is ReplNetNative.TrackGap or ReplNetNative.TrackPeerGone)
         {
-            foreach (var target in Targets.Values) target.Ended = true;
+            foreach (var target in Targets.Values) target.LostTrack = true;
         }
         else if (kind is ReplNetNative.TrackCreated or ReplNetNative.TrackDestroyed or ReplNetNative.TrackLeft
             && Targets.TryGetValue(entity, out var t)) t.Ended = true;
@@ -136,8 +136,15 @@ internal static unsafe partial class VisualsRuntime
             }
             foreach (var (id, t) in Targets)
             {
+                // Travel and respawn can recreate the local entity. The same confirmed local player keeps the
+                // preview, unless a gap or disconnect broke the continuity of the session.
+                if (t.Local && local.Value == id && !t.LostTrack)
+                {
+                    t.Ended = false;
+                    continue;
+                }
                 t.Local |= local.Value == id;
-                if (t.Ended || (t.Local && !local.IsNone && local.Value != id) || (read != null && t.Gone(read(id))))
+                if (t.LostTrack || t.Ended || (t.Local && !local.IsNone && local.Value != id) || (read != null && t.Gone(read(id))))
                     (ended ??= []).Add(id);
             }
         }
