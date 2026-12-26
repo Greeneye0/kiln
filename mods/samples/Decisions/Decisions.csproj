@@ -10,7 +10,7 @@
     <Version>0.1.0</Version>
     <Description>Refuse your own death, a walk-over pickup of an item, or equipping a ring; every decision's end is logged.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <KilnServices>Chat;Combat;Gameplay;Items;World</KilnServices>
+    <KilnServices>Chat;Combat;Gameplay;Items;Players;World</KilnServices>
   </PropertyGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />
 </Project>

@@ -9,7 +9,8 @@
 //                     (Kiln's writers by name, otherwise Unknown; again to turn it off)
 //
 // Each player's choice applies to that player only: the handlers filter on the players who asked, so nothing is held
-// for anyone else. /survive and /nopickup require events.death and events.pickup respectively.
+// for anyone else. /survive and /nopickup require events.death and events.pickup respectively. A player's choices go when
+// they leave: their entity id is their slot, and the next player in it gets the same id.
 using Kiln;
 
 namespace DecisionsSample;
@@ -26,6 +27,20 @@ public sealed class DecisionsSampleMod : Mod
         // every decision's end: what the handlers asked for, and what came of it
         _subs.Add(Events.On<DecisionCompletedEvent>(e =>
             Log.Info($"decision {e.Result.Id.Request}: {e.Result.Status} (subject {e.Result.Subject}){(e.Result.Reason is { } r ? ": " + r : "")}")));
+        _subs.Add(Events.On<PlayerLeftEvent>(e => Forget(e.Player.Entity)));
+    }
+
+    // what a player asked for goes with them: the next player in their slot has their entity id
+    private void Forget(EntityId p)
+    {
+        if (_survive.Remove(p)) Dying();
+        if (_noPickup.Remove(p)) Picking();
+        if (_noRing.Remove(p)) Equipping();
+        if (_watches.Remove(p, out var had))
+        {
+            had.Handler.Dispose();
+            had.Watch.Dispose();
+        }
     }
 
     public override void OnUnload()
@@ -48,13 +63,18 @@ public sealed class DecisionsSampleMod : Mod
         var p = Me(c);
         if (!Capabilities.Is("events.death")) throw new CommandException($"refusing a death is off here: {Capabilities.Why("events.death")}");
         var on = _survive.Add(p) || !_survive.Remove(p);
+        Dying();
+        c.Reply(on ? "you cannot die now: a lethal loss leaves you at 1 health" : "you can die again");
+    }
+
+    private void Dying()
+    {
         _dying?.Dispose();
         _dying = _survive.Count == 0 ? null : Events.On<EntityDyingEvent>(e =>
         {
             e.SurvivalHealth = 1;
             e.Cancel();
         }, EventFilter.ForEntities(_survive));
-        c.Reply(on ? "you cannot die now: a lethal loss leaves you at 1 health" : "you can die again");
     }
 
     [Command("nopickup", Description = "toggle: walking over this item does not pick it up for you")]
@@ -76,12 +96,17 @@ public sealed class DecisionsSampleMod : Mod
             _noPickup[p] = info.Id;
             on = true;
         }
+        Picking();
+        c.Reply(on ? $"walking over {info.Label} does not pick it up for you" : $"you pick up {info.Label} again");
+    }
+
+    private void Picking()
+    {
         _picking?.Dispose();
         _picking = _noPickup.Count == 0 ? null : Events.On<ItemPickingUpEvent>(e =>
         {
             if (_noPickup.TryGetValue(e.Receiver, out var refused) && e.Item == refused) e.Cancel();
         }, EventFilter.ForEntities(_noPickup.Keys));
-        c.Reply(on ? $"walking over {info.Label} does not pick it up for you" : $"you pick up {info.Label} again");
     }
 
     [Command("noring", Description = "toggle: you cannot put on a ring")]
@@ -90,12 +115,17 @@ public sealed class DecisionsSampleMod : Mod
         var p = Me(c);
         if (!Capabilities.Is("events.equip")) throw new CommandException($"refusing an equip is off here: {Capabilities.Why("events.equip")}");
         var on = _noRing.Add(p) || !_noRing.Remove(p);
+        Equipping();
+        c.Reply(on ? "you cannot put on a ring now" : "you can put on rings again");
+    }
+
+    private void Equipping()
+    {
         _equipping?.Dispose();
         _equipping = _noRing.Count == 0 ? null : Events.On<PlayerEquippingEvent>(e =>
         {
             if (e.Change is SingleEquipmentChange { Operation: EquipmentChangeKind.Equip, Slot: EquipmentSlot.Ring0 or EquipmentSlot.Ring1 }) e.Cancel();
         }, EventFilter.ForEntities(_noRing));
-        c.Reply(on ? "you cannot put on a ring now" : "you can put on rings again");
     }
 
     // Named component watches (since 0.2.0-dev.29): a watch names what is followed; the handler only filters.

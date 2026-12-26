@@ -93,6 +93,8 @@
     <TkSample Include="../../../mods/samples/RegistryEdits/RegistryEdits.csproj" />
     <!-- ItemsReceivedEvent's ledger per player (LootLedgerTests) -->
     <TkSample Include="../../../mods/samples/LootLedger/LootLedger.csproj" />
+    <!-- cancelable decisions per player (DecisionsSampleTests) -->
+    <TkSample Include="../../../mods/samples/Decisions/Decisions.csproj" />
     <!-- Client only (ClientSkills.Unlock / ResetAll need a game client's input): built here as its compile gate, never run. -->
     <TkSample Include="../../../mods/samples/TalentLoadout/TalentLoadout.csproj" />
     <ProjectReference Include="@(TkSample)" ReferenceOutputAssembly="false" />
