@@ -108,3 +108,63 @@ override Kiln.LootReachRule.GetHashCode() -> int
 override Kiln.LootReachRule.ToString() -> string!
 static Kiln.LootReachRule.operator !=(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
 static Kiln.LootReachRule.operator ==(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
+Kiln.AirColumn
+Kiln.AirColumn.<Clone>$() -> Kiln.AirColumn!
+Kiln.AirColumn.AirColumn(Kiln.WorldPosition Foot, double Ceiling, double Radius, double Speed, double Duration) -> void
+Kiln.AirColumn.Ceiling.get -> double
+Kiln.AirColumn.Ceiling.init -> void
+Kiln.AirColumn.Deconstruct(out Kiln.WorldPosition Foot, out double Ceiling, out double Radius, out double Speed, out double Duration) -> void
+Kiln.AirColumn.Delay.get -> double
+Kiln.AirColumn.Delay.init -> void
+Kiln.AirColumn.Duration.get -> double
+Kiln.AirColumn.Duration.init -> void
+Kiln.AirColumn.Equals(Kiln.AirColumn? other) -> bool
+Kiln.AirColumn.Foot.get -> Kiln.WorldPosition
+Kiln.AirColumn.Foot.init -> void
+Kiln.AirColumn.HalfDepth.get -> double?
+Kiln.AirColumn.HalfDepth.init -> void
+Kiln.AirColumn.Radius.get -> double
+Kiln.AirColumn.Radius.init -> void
+Kiln.AirColumn.RampIn.get -> double
+Kiln.AirColumn.RampIn.init -> void
+Kiln.AirColumn.RampOut.get -> double
+Kiln.AirColumn.RampOut.init -> void
+Kiln.AirColumn.SoftEdge.get -> double
+Kiln.AirColumn.SoftEdge.init -> void
+Kiln.AirColumn.Speed.get -> double
+Kiln.AirColumn.Speed.init -> void
+Kiln.AirCurrent
+Kiln.AirCurrent.Active.get -> bool
+Kiln.AirCurrent.Dispose() -> void
+Kiln.AirCurrent.Info.get -> Kiln.AirCurrentInfo!
+Kiln.AirCurrent.Update(Kiln.AirColumn! column) -> bool
+Kiln.AirCurrentInfo
+Kiln.AirCurrentInfo.Column.get -> Kiln.AirColumn!
+Kiln.AirCurrentInfo.EndClock.get -> long
+Kiln.AirCurrentInfo.Id.get -> ulong
+Kiln.AirCurrentInfo.Owner.get -> string!
+Kiln.AirCurrentInfo.Players.get -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>?
+Kiln.AirCurrentInfo.StartClock.get -> long
+Kiln.AirCurrents
+Kiln.AirReading
+Kiln.AirReading.Clock.get -> long
+Kiln.AirReading.CurrentId.get -> ulong
+Kiln.AirReading.Disagreements.get -> long
+Kiln.AirReading.Lift.get -> double
+Kiln.AirReading.PredictedLift.get -> double?
+Kiln.AirReading.Speed.get -> double
+Kiln.AirReading.Support.get -> Kiln.AirSupport
+Kiln.AirSupport
+Kiln.AirSupport.Pending = 0 -> Kiln.AirSupport
+Kiln.AirSupport.Ready = 2 -> Kiln.AirSupport
+Kiln.AirSupport.Unavailable = 1 -> Kiln.AirSupport
+const Kiln.AirCurrents.Capability = "rules.air_currents" -> string!
+override Kiln.AirColumn.Equals(object? obj) -> bool
+override Kiln.AirColumn.GetHashCode() -> int
+override Kiln.AirColumn.ToString() -> string!
+static Kiln.AirColumn.operator !=(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirColumn.operator ==(Kiln.AirColumn? left, Kiln.AirColumn? right) -> bool
+static Kiln.AirCurrents.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!
+static Kiln.AirCurrents.Create(Kiln.AirColumn! column, System.Collections.Generic.IEnumerable<Kiln.EntityId>? players = null) -> Kiln.AirCurrent!
+static Kiln.AirCurrents.For(Kiln.EntityId player) -> Kiln.AirReading!
+static Kiln.AirCurrents.Own.get -> System.Collections.Generic.IReadOnlyList<Kiln.AirCurrentInfo!>!

@@ -90,15 +90,29 @@ std::vector<ModStates> g_mods;                 // the definitions read
 std::map<std::string, std::string> g_dir_of;   // mod id -> folder, for the mods with definitions
 std::vector<std::string> g_errors;             // definition files that could not be read
 bool g_started = false;
+// Only boot calls carry a part. The player-states file and the graph keep their existing timed-clip format.
+bool read_part(const ojson& part, bool loop, ClipPart* out) {
+    if (!part.is_object() || !part.contains("from") || !part.contains("speed")) return false;
+    const bool end = part.contains("to");
+    const float a = part.at("from").get<float>(), b = end ? part.at("to").get<float>() : -1, speed = part.at("speed").get<float>();
+    if (!std::isfinite(a) || a < 0 || (end && (!std::isfinite(b) || b < 0 || a == b)) ||
+        !std::isfinite(speed) || speed <= 0) return false;
+    *out = {a, b, speed, loop};
+    return true;
+}
+
 struct ActorSequenceDefinition {
     uint64_t generation;
     Guid state;
     uint32_t duration;
     bool timed;  // begins at a moment of the server's clock: the state's clip counts from the number start_id gives
+    Guid clip{};
+    ClipPart part{};
 };
 std::map<std::pair<std::string, std::string>, ActorSequenceDefinition> g_actor_sequences;
 std::map<std::pair<std::string, std::string>, std::pair<uint64_t, ojson>> g_boot_poses;
 std::vector<uint32_t> g_creature_timed;  // the states of the served ones that are timed
+std::map<uint32_t, ClipPart> g_creature_parts;
 
 // What came of it.
 ojson g_report;
@@ -495,6 +509,10 @@ void keep_states() {
         s.machine = keep_str(st.machine ? *st.machine : "");
         s.reason = keep_str(live || !st.reason ? std::string() : *st.reason);
         s.sync = st.sync ? 1u : 0u;
+        s.clip_from = st.part.from;
+        s.clip_to = st.part.to;
+        s.clip_speed = static_cast<float>(st.speed.value_or(st.part.speed));
+        s.playback_flags = (st.timed ? 1u : 0u) | (st.loop ? 2u : 0u) | (st.loop.value_or(false) ? 4u : 0u);
         s.villagers = st.villagers ? 1u : 0u;
         const auto there = g_vstates.find({st.mod, st.name});
         s.villager_status = !st.villagers ? 0u : there != g_vstates.end() ? there->second.first : uint32_t{KILN_PA_UNAVAILABLE};
@@ -558,17 +576,25 @@ void use_numbers() {
         const bool villagers = g_vstate.load() == KILN_PA_MERGED && there != g_vstates.end() && there->second.first == KILN_PA_LIVE;
         if (!villagers && !(players && st.status && *st.status == "live")) continue;
         for (const auto& [name, id] : st.numbers()) ids.own.push_back(id);
-        if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id)});
+        if (st.timed) ids.own.push_back(start_id(st.id)), ids.timed.push_back({start_id(st.id), progress_id(st.id), st.part});
         both = both || (villagers && (st.timed || !st.numbers().empty()));
     }
     if (both && !players) ids.spare = g_vspare;
     else if (both) std::erase_if(ids.spare, [](uint32_t id) { return std::find(g_vspare.begin(), g_vspare.end(), id) == g_vspare.end(); });
-    for (const uint32_t state : g_creature_timed) ids.creature.push_back(start_id(state)), ids.timed.push_back({start_id(state), progress_id(state)});
+    for (const uint32_t state : g_creature_timed) {
+        ids.creature.push_back(start_id(state));
+        const auto it = g_creature_parts.find(state);
+        ids.timed.push_back({start_id(state), progress_id(state), it == g_creature_parts.end() ? ClipPart{} : it->second});
+    }
     const auto sorted = [](auto& list) {
         std::sort(list.begin(), list.end());
         list.erase(std::unique(list.begin(), list.end()), list.end());
     };
-    sorted(ids.own), sorted(ids.creature), sorted(ids.timed);
+    sorted(ids.own), sorted(ids.creature);
+    // A villager can play a player's timed pose by its state id. Keep that pose's clock, once.
+    std::stable_sort(ids.timed.begin(), ids.timed.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+    const auto same_start = [](const auto& a, const auto& b) { return a.start == b.start; };
+    ids.timed.erase(std::unique(ids.timed.begin(), ids.timed.end(), same_start), ids.timed.end());
     numbers::use(std::move(ids));
 }
 
@@ -1057,6 +1083,18 @@ void merge_locked() {
     g_times.total = ms_between(t0, Clock::now());
 }
 
+// Read the same JointAnimation header that supplies the graph's duration. One bad claim affects only its author.
+bool bound_part(std::optional<ServedFacts>& facts, const std::string& clip, ClipPart* part, bool* outside) {
+    try {
+        if (!g_db) return false;
+        if (!facts) facts.emplace();
+        const auto f = (*facts)(clip);
+        if (!f || !f->fps || !f->frame_count || f->root_motion) return false;
+        *outside = part->bound(static_cast<float>(double(f->frame_count) / double(f->fps)));
+        return true;
+    } catch (const std::exception&) { return false; }
+}
+
 void actor_resources() {
     std::string why;
     if (!build_types(&why)) return;
@@ -1067,16 +1105,27 @@ void actor_resources() {
         PA_W("playeranim: failed to serve the animation-only stop sequence");
         return;
     }
+    std::optional<ServedFacts> facts;
     for (const auto& [key, def] : g_actor_sequences) {
         const auto& [mod, name] = key;
         if (!boot_includes(mod, def.generation)) continue;
         Guid id;
         Guid::parse(derive(mod, "state", "actor-animation/" + name), &id);
+        auto part = def.part;
+        if (!def.clip.zero()) {
+            bool outside = false;
+            if (!bound_part(facts, def.clip.text(), &part, &outside)) {
+                PA_W("playeranim: %s/%s: a part needs a served clip with a length and no root motion", mod.c_str(), name.c_str());
+                continue;
+            }
+            if (outside) PA_W("playeranim: %s/%s: a requested second is past the end of the clip, using the end", mod.c_str(), name.c_str());
+        }
         if (!playback::register_sequence(*g_db, id, def.state, def.duration, mod + "." + name))
             PA_W("playeranim: %s/%s: animation sequence could not be served", mod.c_str(), name.c_str());
         else {
             PA_I("playeranim: %s/%s: animation-only sequence %s%s", mod.c_str(), name.c_str(), id.text().c_str(), def.timed ? ", on the server's clock" : "");
             if (def.timed) g_creature_timed.push_back(fnv_guid(def.state));
+            if (!def.clip.zero()) g_creature_parts.emplace(fnv_guid(def.state), part);
         }
     }
 }
@@ -1098,6 +1147,7 @@ void merge_boot_poses() {
     std::map<std::string, size_t> file_counts;
     for (const ModStates& input : g_mods) ++file_counts[input.mod];
     std::map<std::string, size_t> boot_slots;
+    std::optional<ServedFacts> facts;
     for (const auto& [key, definition] : g_boot_poses) {
         const auto& [mod, name] = key;
         const auto manifest = manifests.find(mod);
@@ -1115,7 +1165,9 @@ void merge_boot_poses() {
             continue;
         }
         const auto& [folder, fields] = manifest->second;
-        const ojson doc = {{"format", 1}, {"states", {{name, definition.second}}}};
+        ojson file_state = definition.second;
+        if (pose) file_state.erase("part");
+        const ojson doc = {{"format", 1}, {"states", {{name, file_state}}}};
         ModStates loaded;
         try {
             loaded = load_bytes(doc.dump(), mod, fields.side, fields.clients, pose ? "OnBoot player pose" : "OnBoot player state");
@@ -1123,7 +1175,17 @@ void merge_boot_poses() {
             PA_W("playeranim: %s/%s: OnBoot %s rejected: %s", mod.c_str(), name.c_str(), what, e.what());
             continue;
         }
-        for (State& st : loaded.states) st.from_boot = true;
+        for (State& st : loaded.states) {
+            st.from_boot = true;
+            if (st.status || !pose || !definition.second.contains("part")) continue;
+            bool outside = false;
+            if (!st.clip || !read_part(definition.second.at("part"), st.loop.value_or(true), &st.part) ||
+                !bound_part(facts, *st.clip, &st.part, &outside)) {
+                st.refuse("a part needs a served clip with a length and no root motion");
+                continue;
+            }
+            if (outside) st.warn("a requested second is past the end of the clip, using the end");
+        }
         if (file_counts[mod] > 1) {
             const auto [slot, inserted] = boot_slots.emplace(mod, g_mods.size());
             if (inserted) g_mods.push_back(std::move(loaded));
@@ -1535,7 +1597,16 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         };
         // The same, for a definition as player-states.json writes it: checked now by the file's reader.
         const auto read_once = [&](const ojson& definition, const char* what) -> StageAnswer {
-            const ojson file = {{"format", kFormat}, {"states", {{name, definition}}}};
+            ojson state = definition;
+            if (state.contains("part") && doc.contains("pose")) {
+                ClipPart part;
+                if (!read_part(state.at("part"), state.value("loop", true), &part))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a clip part needs distinct nonnegative seconds and positive speed");
+                if (state.contains("blend") || state.contains("speed") || (part.loop && !state.value("timed", false)))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a clip part uses one timed clip and its own speed");
+                state.erase("part");
+            }
+            const ojson file = {{"format", kFormat}, {"states", {{name, state}}}};
             ModStates loaded;
             try {
                 loaded = load_bytes(file.dump(-1, ' ', false, ojson::error_handler_t::replace), mod, std::string("both"), std::string("mod"), what);
@@ -1558,7 +1629,7 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             if (!pose->is_object() || pose->value("kind", "") != "pose")
                 return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"pose\": an object with \"kind\": \"pose\"");
             const bool more = pose->contains("blend") || pose->contains("loop") || pose->contains("timed") || pose->contains("sync") ||
-                              pose->contains("villagers");  // DefinePlayerPose
+                              pose->contains("villagers") || pose->contains("part") || pose->contains("speed");  // DefinePlayerPose
             return more ? read_once(*pose, "OnBoot player pose") : staged_once(*pose);
         }
         if (!doc.contains("state") && !doc.contains("duration"))
@@ -1570,10 +1641,22 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
             return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "\"state\": a GUID and \"duration\": 6 to 216000 ticks of 60 Hz");
         const auto duration = static_cast<uint32_t>(ticks.get<uint64_t>());
         const bool timed = doc.value("timed", false);  // ActorAnimations.DefineTimedSequence
+        ActorSequenceDefinition next{generation, target, duration, timed};
+        if (const auto p = doc.find("part"); p != doc.end()) {
+            if (!timed || !p->contains("to") || !Guid::parse(p->at("clip").get<std::string>(), &next.clip) || next.clip.zero() ||
+                !read_part(*p, p->at("loop").get<bool>(), &next.part))
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a sequence part needs a timed state, a clip, two seconds and positive speed");
+        }
         const auto it = g_actor_sequences.find(key);
-        if (it == g_actor_sequences.end())
-            return {KILN_OK, {}, [key, generation, target, duration, timed] { g_actor_sequences.emplace(key, ActorSequenceDefinition{generation, target, duration, timed}); }};
-        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target && it->second.timed == timed) return {};
+        if (it == g_actor_sequences.end()) {
+            // The start travels by state id. Two sequences for one state cannot give that number different meanings.
+            if (timed) for (const auto& [other, def] : g_actor_sequences)
+                if (def.timed && def.state == target && (def.clip != next.clip || def.part != next.part))
+                    return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "another sequence uses this state's clock for a different part");
+            return {KILN_OK, {}, [key, next] { g_actor_sequences.emplace(key, next); }};
+        }
+        if (it->second.generation == generation && it->second.duration == duration && it->second.state == target && it->second.timed == timed &&
+            it->second.clip == next.clip && it->second.part == next.part) return {};
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "already declared in this start's OnBoot with another definition");
     } catch (const ojson::exception&) {
         return refuse_define(KILN_ERR_INVALID_ARGUMENT, "a definition has \"mod\", \"name\" and \"generation\", then \"playerState\", \"pose\", "

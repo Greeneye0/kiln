@@ -356,7 +356,8 @@ In `assets/player-states.json`: `"fall": { "clip": "thrown-off", "kind": "pose",
 - Its lease stays `Playing` while the last frame is held. When it ends, the clip keeps its place for half a second: let what comes next blend in within that, in a longer fade the clip jumps to its first picture. The same goes for a creature's `timed` state.
 - `Timed = true` (`"timed": true`) gives a looping pose the same clock, so that everybody sees two dancers in the same step.
   Without it each screen begins the clip when it first sees the pose, as before.
-- The clip plays as fast as it is cooked; `speed` is refused. It can be a [blend](#a-pose-that-follows-numbers) too, with its
+- In the file, a timed clip plays at its cooked speed. To change that, [choose a part in code](#playing-part-of-a-clip).
+  A whole clip can be a [blend](#a-pose-that-follows-numbers) too, with its
   two inputs.
 - The place in the clip is exact to a millisecond, however long the server has been up, and a client moves the clip with each of
   its pictures. (The game's own node for this rounds the server's clock: it would move a pose in steps of 31 ms after four days
@@ -468,3 +469,44 @@ public sealed class Bucking : Mod
   graph has for inputs of its own, two of them when the graph has more than one timed state; the cook counts them.
 - `Capabilities.Get("anim.pose_numbers")` covers this too. The game's action goes first, as with every sequence: a horse that
   staggers from a hit bucks after that, from the place in the clip where it is by then.
+
+## Playing part of a clip
+
+Since 1.0, a pose can use the middle second of a three-second clip at half speed. It takes two seconds to get
+there and holds the picture at second 2 until you release the pose. Use the existing clip without cooking a copy.
+
+```csharp
+public sealed class Middle : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var pose = new PlayerAnimPose("middle")
+        {
+            Clip = "three-seconds", From = 1, To = 2, Speed = 0.5f, Loop = false,
+        };
+        var result = PlayerAnimStates.DefinePlayerPose(boot, pose);
+        if (result.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(result.Reason);
+    }
+}
+```
+
+Request `"middle"` with `PlayerAnimStates.RequestPose` as usual. With `Loop = true` it returns to second 1 at
+the two-second mark. A part always uses the server clock, even for a loop. `AnimationStart.Ago` and `SetStart`
+count real time since the pose began. One second in, this pose is at clip second 1.5. Before a future start it holds
+`From`. `ActorAnimations.TimeOf` and `ScreenTimeOf` read the position and length of the original clip.
+
+- `From` defaults to zero, `To` to the end and `Speed` to one clip second per second. To run backwards give a higher
+  `From` than `To`. The game stops at zero or negative speed, so Kiln refuses those values. It also refuses equal or
+  negative seconds. Nonfinite numbers throw at the call. A second beyond the clip draws a warning and uses the end.
+- Choose a single clip. A blend mixes clips of different lengths. `Sync` takes its position from the preceding stride.
+  Kiln refuses either with a part. A whole untimed loop can still use `Sync` and change its speed.
+- Choose the part in `OnBoot`. Each state has just one clock. For a different part declare a second pose using the
+  same clip. `PlayerAnimStates.Find(mod, name)` gives the local `From`, fitted `To`, `Speed`, `Loop` and `Timed`.
+- For a creature's existing timed state use `ActorAnimations.DefineSequencePart(boot, name, state, duration, part)`.
+  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Match its loop setting.
+  The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
+  `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
+- Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
+  for another player. On 33.x that clock still plays the whole clip. A 1.0 screen applies its own definition even
+  with an older server. The usual graph compatibility checks still apply. Without the clock the same fallback as for
+  any timed pose applies. Nobody has seen the loop seam, reverse playback or a held part in a game yet.

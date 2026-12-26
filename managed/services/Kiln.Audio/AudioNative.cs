@@ -92,6 +92,14 @@ internal static unsafe class AudioNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Track
+    {
+        public fixed byte Cue[16], Clip[16];
+        public ulong AgeNs;
+        public fixed byte Name[64];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
         public ServiceHeader Header;
@@ -118,6 +126,16 @@ internal static unsafe class AudioNative
         // ---- appended in 0.2.0-dev.33.28: the sounds the game starts (header.size >= GameSoundsSize) ----
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<GameSound*, void*, void>, void*, ulong*, int> SubscribeGameSound;
         public delegate* unmanaged[Cdecl]<ulong, int> UnsubscribeGameSound;
+        // 1.0.0. Older services end at GameSoundsSize.
+        public delegate* unmanaged[Cdecl]<ulong, float, long, long, long, uint, ulong> HoldMusic;
+        public delegate* unmanaged[Cdecl]<ulong, void> ReleaseMusic;
+        public delegate* unmanaged[Cdecl]<ulong, uint> MusicHeld;
+        public delegate* unmanaged[Cdecl]<float*, Track*, nuint, nuint> MusicRead;
+        public delegate* unmanaged[Cdecl]<ulong, Play*, uint, long, uint*, int> PlayGroup;
+        public delegate* unmanaged[Cdecl]<uint, void> StopGroup;
+        public delegate* unmanaged[Cdecl]<ulong, byte*, ulong> Preload;
+        public delegate* unmanaged[Cdecl]<ulong, void> ReleasePreload;
+        public delegate* unmanaged[Cdecl]<ulong, uint> LoadState;
     }
 
     /// <summary>kiln.audio v1's first slots (through status_json): a table at least this big is taken.</summary>
@@ -207,7 +225,7 @@ internal static unsafe class AudioNative
     {
         // fail loudly in development when the mirror drifts from the C header
         global::System.Diagnostics.Debug.Assert(sizeof(Play) == 72 && sizeof(Info) == 88 && sizeof(Status) == 144 && sizeof(Vibration) == 160 &&
-                                                sizeof(TableV1) == V1Size && sizeof(Table) == GameSoundsSize &&
+                                                sizeof(TableV1) == V1Size && sizeof(Table) == 232 && sizeof(Track) == 104 &&
                                                 sizeof(GameSound) == 64);
     }
 

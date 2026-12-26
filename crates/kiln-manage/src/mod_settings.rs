@@ -91,7 +91,7 @@ impl Item {
 /// Library still holds a version of the mod, and (GameRunning) while a known game runs.
 pub fn remove(dirs: &DataDirs, kind: ModKind, id: &str, keys: &[String]) -> Result<SettingsRemoval> {
     let mut finder = crate::proc::Finder::default();
-    remove_with(dirs, kind, id, keys, &mut |dir, exe| finder.find(dir, exe))
+    remove_with(dirs, kind, id, keys, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -150,7 +150,7 @@ pub fn remove_with(
 /// config is never touched, whatever the caller sends. The answer is [`SettingsRemoval`]: what went, where the copy is.
 pub fn clear_orphans(dirs: &DataDirs, profile_id: &str, files: &[String]) -> Result<SettingsRemoval> {
     let mut finder = crate::proc::Finder::default();
-    clear_orphans_with(dirs, profile_id, files, &mut |dir, exe| finder.find(dir, exe))
+    clear_orphans_with(dirs, profile_id, files, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`clear_orphans`] with the process lookup given (`find(game folder, exe name)`), for tests.

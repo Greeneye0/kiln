@@ -288,7 +288,7 @@ impl Backend for Kilnctl {
                 if was_up {
                     me.stop_now()?;
                 }
-                let stopped = || match crate::server::run::pid(&me.si) {
+                let stopped = || match crate::server::run::pid_for_change(&me.si)? {
                     Some(p) => Err(crate::Error::new(
                         crate::ErrorCode::Conflict,
                         format!("stop the server to restore this backup (it is still running, pid {p})"),

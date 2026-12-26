@@ -852,7 +852,7 @@ pub async fn launch_state(game_id: String) -> Result<BootState, Error> {
         let log = boot.as_ref().and_then(|b| log_errors(&g.path, b));
         let library = dirs().ok().map(|d| d.library().join(kiln_manage::manifest::ModKind::Greeneye.as_str()));
         let failed = kiln_manage::start_failures::last_start(&g, boot.as_ref(), mods.as_ref(), native.as_ref(), library.as_deref());
-        observe_stop(&g, kiln_manage::proc::find_game(&g).ok().flatten().map(|p| p.pid));
+        if let Ok(found) = kiln_manage::proc::find_game(&g) { observe_stop(&g, found.map(|p| p.pid)); }
         let stopped_start = STOPS.lock().unwrap_or_else(|e| e.into_inner()).get(&game_id).and_then(|s| s.result.clone());
         let capabilities = boot.as_ref().filter(|_| !stale).and_then(|b| kiln_manage::state::read_capabilities_for(&g.path, b));
         let boot_current = boot.as_ref().is_some_and(|_| !stale);

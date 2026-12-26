@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "检查滑翔时的气流",
+    "steps": "玩家 {0} · 有 {1} 个模拟步的气流不一致。"
+  },
   "equipment_manager": {
     "right_click_to_unequip": "右键点击即可卸下。",
     "more_slots": "更多装备格：{0}",

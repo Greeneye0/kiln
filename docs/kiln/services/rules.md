@@ -4,7 +4,7 @@ Per-player rules for things the game decides itself: where a player may fly and 
 tools dig, and what never runs out (health, stamina, mana, water). Mods apply **rule sets** to a scope (one player,
 everyone, an area) for a while or until they stop them; Kiln combines every rule set that applies to a player and
 applies the result where the game makes each decision. `/creative` is one preset of these rules; it and its command
-belong to this service, so they work wherever a world runs (a dedicated server, or a game hosting or playing offline).
+work on dedicated servers, hosts and offline. See [Air currents](air-currents.md) for columns that lift an open glider.
 
 | Layer | Where |
 |---|---|
@@ -748,7 +748,7 @@ after the placement. `tools/kfc` reads the placed template's model and collider 
 |---|---|
 | Combining, scopes, vitals, water, invulnerability, moving the character, keeping builds, `/creative` | the server (a dedicated server, or the game hosting a world) |
 | Building costs and refunds, mining damage | the server's hooks |
-| The Shroud timer | the server's hook **and** the player's game: the countdown on the HUD is the server's replicated value, but the player's game also decides, ahead of the server, whether the Shroud killed them. Up to 0.2.0-dev.33.36 that half did not know the rule |
+| The Shroud timer | The server sends the countdown on the HUD. A joined player's game can also predict a death before the server replies. It needs a client with the updated Shroud hook to apply the rule during prediction. This has not yet been seen in a joined game. |
 | Tool radii and `MineAnyMaterial` (since 0.2.0-dev.32.16) | the server's hooks; the player's game sees the edited terrain the server replicates (not sent over `kiln:rules`) |
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |

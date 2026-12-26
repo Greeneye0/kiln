@@ -8,6 +8,7 @@ public sealed partial class KilnHarness
     private void StartRecordingFakes()
     {
         StartSpawn();
+        AirRuntime.FakeClock = () => (uint)Math.Floor(_clock);
         SpawnFake.Starting();
         StartChat();
         StartItems();
@@ -72,6 +73,7 @@ public sealed partial class KilnHarness
             Ending(failures, () => fake.End(this));
         }
         Ending(failures, SpawnFake.Ended);
+        Ending(failures, () => { AirRuntime.Close(); AirRuntime.FakeClock = null; });
         Ending(failures, () => ItemsFake?.Ended());
     }
 

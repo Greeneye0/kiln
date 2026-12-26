@@ -1175,6 +1175,8 @@ export interface LaunchResult {
   started: string;
   /** Mode profile: the activation when the active profile had changed and was written again before the start. */
   activation?: Activation;
+  /** Warnings for the profile selected just for this start. */
+  onceWarnings?: string[];
   /** (dev.29.17) How the game was started; `uri` is empty for a direct start. */
   via?: StartMode;
 }
@@ -3699,7 +3701,7 @@ export const editorFileInfo = (path: string) => call<EditorFileInfo>("editor_fil
 export const editorReadFile = (path: string) => call<ArrayBuffer>("editor_read_file", { path });
 export const editorZstdDecompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_decompress", { data: bytes(data) });
 export const editorZstdCompress = (data: Uint8Array | number[]) => call<ArrayBuffer>("editor_zstd_compress", { data: bytes(data) });
-export const editorGameRunning = () => call<boolean>("editor_game_running");
+export const editorGameRunning = () => call<boolean | null>("editor_game_running");
 export const editorBackupFile = (path: string) => call<string>("editor_backup_file", { path });
 export const editorWriteSave = (path: string, data: Uint8Array | number[]) => call<null>("editor_write_save", { path, data: bytes(data) });
 export const editorListBackups = (target: string) => call<EditorBackup[]>("editor_list_backups", { target });

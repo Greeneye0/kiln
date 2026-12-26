@@ -3,6 +3,15 @@
 The formats, flows, names and module boundaries the launcher, kilnctl and the runtime share. Admin transport:
 [admin-protocol.md](admin-protocol.md).
 
+Since 1.0, a process lookup can find a program, find no match, or return
+`consent_required` with `detail.kind` equal to `processTableUnavailable`. The last
+answer means this system has no supported reader or Linux could not list processes.
+For changes that require a closed game, the launcher's worker asks the player in a
+native dialog. The `kiln://process-check-words` event supplies the translated wording.
+Only the native confirmation applies to the current operation. Read-only status checks
+never grant permission. A running game or a Windows access error still blocks changes.
+See [kilnctl](../kilnctl.md) for the command-line flag.
+
 Adding optional fields, new commands, new error codes or new enum values at the end is fine; every reader must
 ignore unknown keys. Anything else is a format change: update every reader with it.
 
@@ -1229,6 +1238,13 @@ A client only: a dedicated server is `unsupported`.
   launcher data dir is a normal host path. Every `/` becomes `\`. A component Windows cannot name (`<>:"|?*\`,
   control characters, a trailing dot or space) does not translate: copy mode for the whole profile.
 - **Native mode** (Windows): real paths as they are (no `\\?\` prefix).
+- **Long paths in Z and native mode.** At activation and when Play checks a profile, Kiln warns if an
+  enabled native mod in the Library has a DLL or shader (`.spv`) path over 259 UTF-16 units, counting the full
+  game-side path. Some file readers have this limit. If the game crashes, try a shorter path for the Kiln data
+  folder. The note names one file per affected mod. It does not change the profile or move any files.
+  Play Once reports the selected profile's warnings in `onceWarnings` and leaves the active profile's notes alone.
+  The check looks at up to 64 directories and 4,096 entries per mod and remembers the result for that Library
+  version in memory. It skips links and never searches the profile's writable config or data folders.
 - **Copy mode**: Flatpak or Snap Steam (the sandbox cannot see `~/.local/share/kiln`), a missing or redirected `Z:`,
   or an untranslatable path. Activation copies each enabled mod folder to `<game>/kiln/profiles/<pid>/<kind>/<id>/`
   (verified by kdh1 after the copy; unchanged copies are kept; files are made writable by their owner, 0.2.0-dev.29.18),
@@ -1630,7 +1646,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | editor | `editor_read_file` | path: string | ArrayBuffer |
 | editor | `editor_zstd_decompress` | data: number[] | ArrayBuffer |
 | editor | `editor_zstd_compress` | data: number[] | ArrayBuffer |
-| editor | `editor_game_running` | - | boolean |
+| editor | `editor_game_running` | - | boolean or `null` if unavailable. Only a write prompts. Returning storage also asks about Steam. |
 | editor | `editor_backup_file` | path: string | string |
 | editor | `editor_write_save` | path: string, data: number[] | null |
 | editor | `editor_list_backups` | target: string | `EditorBackup[]` |

@@ -732,6 +732,14 @@ fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
     assert_eq!(ls.steps[0].done, Some(2));
     assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "a@1").unwrap().ms, 1000);
     assert_eq!(ls.steps[0].parts.iter().find(|p| p.key == "b@2").unwrap().ms, 500);
+
+    // 7. A cook that ran in the background before Play is kept with its whole time, not the part after Play.
+    let mut ls = kiln_manage::start_progress::LauncherStart::new(1000, Some(vec!["a@1".into()]), None, None);
+    ls.cook_parallel_event(1000, 1, 0, 1, 0, "a@1", "Mod A", None, false);
+    ls.cook_took("a@1", 90_000);
+    ls.cook_done(6000);
+    assert_eq!(ls.steps[0].parts[0].ms, 90_000);
+    assert_eq!(ls.steps[0].took_ms, Some(5000));
 }
 
 /// Measures one big mod and ten small mods (DESIGN.md section 4) across serial, background, background-idle, and Play

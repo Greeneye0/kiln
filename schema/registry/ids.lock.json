@@ -44187,6 +44187,234 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "audio.mixVoice": {
+          "id": 1190,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/MixVoice",
+          "modes": [
+            "before",
+            "cancel"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "output:opaquePtr@rcx",
+            "source:opaquePtr@rdx",
+            "voice:opaquePtr@r8",
+            "mixer:opaquePtr@r9",
+            "send:opaquePtr@stack0",
+            "listener:opaquePtr@stack1",
+            "gain:f32@stack2"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 3,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.updateLoads": {
+          "id": 1191,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/UpdateLoads",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.queueAudio": {
+          "id": 1192,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/QueueAudio",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "queue:opaquePtr@rcx",
+            "command:opaquePtr@rdx",
+            "timeout:s64@r8"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.sceneLookup": {
+          "id": 1193,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/SceneLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "system:opaquePtr@rcx",
+            "scene:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.busLookup": {
+          "id": 1194,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/BusLookup",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "bus:u32@edx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.cacheIndex": {
+          "id": 1195,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/CacheIndex",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "cache:opaquePtr@rcx",
+            "handle:opaquePtr@rdx"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.retainSample": {
+          "id": 1196,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/RetainSample",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "handle:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.releaseSample": {
+          "id": 1197,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/ReleaseSample",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "mixer:opaquePtr@rcx",
+            "handle:u32@edx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "audio.soundClock": {
+          "id": 1198,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "audio/SoundClock",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [],
+          "returns": "s64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "audio.mixer",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

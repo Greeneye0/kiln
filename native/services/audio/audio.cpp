@@ -29,7 +29,9 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
+#include <unordered_set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +41,8 @@
 #include "../owner_retire.h"
 #include "audio.h"
 #include "game_functions/common.g.h"
+#include "game_functions/audio.g.h"
+#include "game_functions/assets.g.h"
 #include "gate_kind.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_client.h"
@@ -70,7 +74,8 @@ const char* const kSceneNames[KILN_AUDIO_SCENES] = {"music", "ui", "game", "ambi
 const char* const kSlotNames[5] = {"en", "de", "fr", "es", "zh"};
 
 struct Entry {
-    KilnSound id = 0;
+    KilnSound id = 0, group = 0;
+    uint64_t ticket = 0; // the mixer voice that started with this group
     KilnOwner owner = 0;
     uint32_t kind = KILN_AUDIO_KIND_SOUND;
     uint32_t state = KILN_SOUND_PENDING;
@@ -307,6 +312,8 @@ double dist(const KilnVec3& a, const KilnVec3& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+#include "mixer.h"
+
 // ---- sounds (drain, main thread, g_mu held) ----
 void start_sound(Entry& e, bool client_tick, uintptr_t world) {
     const uint64_t now = now_ms();
@@ -357,7 +364,9 @@ void start_sound(Entry& e, bool client_tick, uintptr_t world) {
     if (at) fixed3(pos, p.pos);
     p.volume = e.fade_in > 0 ? 0.f : e.volume;
     uint32_t inst = 0;
+    mix::starting = e.scene == KILN_AUDIO_SCENE_MUSIC;
     const bool ok = g_sound_start(scene_id, e.guid, &p, &inst);
+    mix::starting = false;
     e.thread = GetCurrentThreadId();
     if (!ok || !inst) {
         if (!ok) KA_E("audio: #%u SoundStart faulted (cue %s)", e.id, guid_text(e.guid).c_str());
@@ -451,6 +460,8 @@ void update_sound(Entry& e, bool client_tick, uintptr_t world) {
     }
 }
 
+#include "music.h"
+
 void cleanup_locked(uint64_t now) {
     if (now - g_last_cleanup < 1000) return;
     g_last_cleanup = now;
@@ -524,7 +535,9 @@ void drain(bool client_tick, uintptr_t world) {
             g_local_pos_ok = g_entity_position(world, cs.local_player, &g_local_pos);
         vibration_listener(g_local_pos_ok, g_local_pos);  // kiln#251: the vibration events' listener, lock-free
     }
+    if (mix::active) drain_music(client_tick, world);
     if (g_entries.empty()) {
+        if (mix::active) publish_music();
         g_world_ended = false;
         return;
     }
@@ -539,6 +552,7 @@ void drain(bool client_tick, uintptr_t world) {
             continue;
         }
         if (e.state == KILN_SOUND_PENDING) {
+            if (e.group) continue; // the mixer barrier owns these until every layer can advance
             if (e.stop_req) {
                 finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
                 continue;
@@ -552,6 +566,7 @@ void drain(bool client_tick, uintptr_t world) {
             update_sound(e, client_tick, world);
         }
     }
+    if (mix::active) publish_music();
     g_world_ended = false;
     cleanup_locked(now);
 }
@@ -575,9 +590,11 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     } else return;
     // The manager may update before that drain, or a fresh line may be
     // queued first. End only the old manager's lines while holding its lock.
+    if (mix::active) leave_music();
     g_vo_queue.clear();
     for (auto& [id, e] : g_entries)
         if (e.kind != KILN_AUDIO_KIND_SOUND) finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
+        else if (e.group && !final_state(e.state)) e.stop_req = true;
     g_local_pos_ok = false;
     vibration_listener(false, {});
     KA_I("audio: client world ended: Kiln's voice-over lines ended with it");
@@ -931,24 +948,8 @@ KilnSound add_entry(Entry&& e, uint64_t voice_session = 0) {
 }
 
 KilnSound KILN_CALL api_play(KilnOwner owner, const KilnAudioPlay* r) {
-    if (!r || r->size < sizeof(KilnAudioPlay) || r->scene >= KILN_AUDIO_SCENES || zero16(r->cue)) return 0;
-    if (!std::isfinite(r->volume)) return 0;
-    if ((r->flags & KILN_AUDIO_FOLLOW) && !r->entity) return 0;
-    if ((r->flags & KILN_AUDIO_AT) &&
-        !(std::isfinite(r->position.x) && std::isfinite(r->position.y) && std::isfinite(r->position.z)))
-        return 0;
     Entry e;
-    e.owner = owner;
-    e.kind = KILN_AUDIO_KIND_SOUND;
-    e.req_flags = r->flags;
-    std::memcpy(e.guid, r->cue, 16);
-    e.scene = r->scene;
-    e.entity = r->entity;
-    e.position = r->position;
-    e.volume = std::clamp(r->volume, 0.f, 1.f);
-    e.verify_radius = r->verify_radius > 0 ? r->verify_radius : 10.f;
-    e.fade_in = r->fade_in_ns > 0 ? r->fade_in_ns : 0;
-    return add_entry(std::move(e));
+    return r && parse_play(*r, owner, e) ? add_entry(std::move(e)) : 0;
 }
 
 KilnResult KILN_CALL api_stop(KilnSound h, int64_t fade_ns) {
@@ -1272,7 +1273,7 @@ KilnResult KILN_CALL api_status_json(char* buf, size_t cap, size_t* out_len) {
 
 // the managed mirror (managed/services/Kiln.Audio/AudioNative.cs) relies on these sizes
 static_assert(sizeof(KilnAudioPlay) == 72 && sizeof(KilnSoundInfo) == 88 && sizeof(KilnAudioStatus) == 144 &&
-              sizeof(KilnAudioApi) == 160 && offsetof(KilnAudioApi, volume) == 120 &&
+              sizeof(KilnAudioApi) == 232 && sizeof(KilnAudioTrack) == 104 && offsetof(KilnAudioApi, volume) == 120 &&
               offsetof(KilnAudioApi, set_pitch) == 128 && offsetof(KilnAudioApi, subscribe_game_sound) == 144 && sizeof(KilnAudioGameSound) == 64 && sizeof(KilnAudioVibration) == 160 && offsetof(KilnAudioVibration, duration_ns) == 40 &&
               offsetof(KilnAudioVibration, position) == 48 && offsetof(KilnAudioVibration, name) == 72 &&
               offsetof(KilnAudioVibration, listener) == 136);
@@ -1446,6 +1447,8 @@ const KilnAudioApi kTable = {
     &api_pitch,
     &game_sound_subscribe,
     &game_sound_unsubscribe,
+    &hold_music, &release_music, &music_held, &music_read,
+    &play_group, &stop_group, &preload, &release_preload, &load_state,
 };
 
 void KILN_CALL on_ready(void*) {

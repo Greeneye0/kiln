@@ -1372,7 +1372,7 @@ pub(crate) fn cook_play_events(
             o.low_priority = low;
             cook::cook_job(dirs, install, tools, &o, j, line, halt)
         },
-        &|| Ok(crate::proc::find_game(install)?.is_some()),
+        &|| Ok(crate::proc::check_game(install)?.is_some()),
         &|| true,
         &|_| true,
         &mut |ev| match ev {

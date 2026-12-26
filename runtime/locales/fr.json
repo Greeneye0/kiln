@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Vérifier les courants d’air en vol plané",
+    "steps": "Joueur {0} · Le courant d’air a différé sur {1} pas de simulation."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Clic droit pour retirer.",
     "more_slots": "Autres emplacements : {0}",

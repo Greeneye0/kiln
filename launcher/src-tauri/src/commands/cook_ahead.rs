@@ -336,12 +336,14 @@ impl Game {
                     Some(l) => format!("{}: {l}", job.name),
                 }
             };
-            let pct_key = Some((pct * 10_000.0).round() as u32);
+            // one mod: no number (commands/cook.rs)
+            let pct = (total > 1).then_some(pct);
+            let pct_key = pct.map(|p| (p * 10_000.0).round() as u32);
             if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
                 o.last_stage = stage.clone();
                 o.last_report = Some((pct_key, said.clone()));
                 o.task.stage(&stage);
-                o.task.report(Some(pct), &said);
+                o.task.report(pct, &said);
             }
         }, &mut |ev| {
             let mut open = open.borrow_mut();
@@ -401,8 +403,9 @@ impl Game {
             self.asked = 0;
         }
         if let Some(o) = self.open.as_mut() {
+            // Play can only speak for this round. Keep any earlier unjoined work visible too.
+            o.joined = round.joined && o.cooked.is_empty();
             o.cooked.extend(round.run.mods.iter().cloned());
-            o.joined |= round.joined;
         }
         match round.stop {
             Stop::Done => {
@@ -416,6 +419,8 @@ impl Game {
                 None
             }
             Stop::Asked => {
+                // A later wake may cook more mods after Play has gone. Give those their own task.
+                if round.joined { self.close(Ok(()), false); }
                 if let Some(o) = self.open.as_mut() {
                     // no mod is being cooked now: its row says so
                     let stage = format!("{}/", self.id);
@@ -497,7 +502,8 @@ impl Game {
             } else {
                 format!("{} cooked", o.cooked.len())
             };
-            o.task.report(Some(1.0), &said);
+            // end_task sets 100% on Done. A single mod still has no percentage while Running.
+            o.task.report((o.cooked.len() > 1).then_some(1.0), &said);
         }
         let value = to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined });
         close_task(o.task, out.and(value));
@@ -872,6 +878,9 @@ print('ok: 1 file(s)')
         assert!(heard.contains(&"horse".to_string()), "Play shows the cook it waits for");
         assert_eq!(joined.cooked.iter().map(|(m, _)| (m.id.as_str(), m.ok)).collect::<Vec<_>>(), [("horse", true)]);
         assert_eq!(w.ended(TaskState::Done).result.unwrap()["joined"], true, "Play says what failed, not the background");
+        assert!(matches!(&joined.took[..], [(id, _, took)] if id == "horse" && *took >= Duration::from_millis(400)), "{:?}", joined.took);
+        assert!(w.tasks.lock().unwrap().iter().filter(|t| t.stage.as_deref() == Some("cook-join/horse") && t.state == TaskState::Running && t.message.is_some())
+            .all(|t| t.progress.is_none()), "one mod: no percentage");
         // a mod added while Play is at it waits for Play
         w.profile(&["horse", "cow"]);
         w.wake();
@@ -1043,12 +1052,20 @@ print('ok: 1 file(s)')
     #[derive(Clone, Default)]
     struct Shown {
         said: Arc<Mutex<Vec<String>>>,
+        percentages: Arc<Mutex<Vec<f32>>>,
+        stage: Arc<Mutex<String>>,
         cancel: Arc<AtomicBool>,
     }
 
     impl Progress for Shown {
-        fn report(&mut self, _: Option<f32>, message: &str) {
+        fn report(&mut self, progress: Option<f32>, message: &str) {
+            if let Some(pct) = progress {
+                self.percentages.lock().unwrap().push(pct);
+            }
             self.said.lock().unwrap().push(message.to_owned());
+        }
+        fn stage(&mut self, id: &str) {
+            *self.stage.lock().unwrap() = id.to_owned();
         }
         fn canceled(&self) -> bool {
             self.cancel.load(Ordering::SeqCst)
@@ -1126,9 +1143,12 @@ print('ok: 1 file(s)')
         let play = w.cook(None);
         play.says(WAITS);
         play.says("horse name");
+        assert_eq!((play.shown.stage.lock().unwrap().as_str(), again.shown.stage.lock().unwrap().as_str()), ("cook-turns/", ""), "Play's names its game");
         assert!(!play.thread.is_finished() && w.runs() == ["horse"]);
         w.release("horse");
+        let shown = again.shown.clone();
         assert_eq!(mods_of(&again.answer().unwrap()), [("horse".to_string(), true)]);
+        assert!(shown.percentages.lock().unwrap().is_empty(), "Cooking one mod has no percentage before the task ends");
         assert_eq!(mods_of(&play.answer().unwrap()), [("cow".to_string(), true), ("horse".to_string(), true)]);
         assert_eq!(w.runs(), ["horse", "cow"]);
     }
@@ -1247,6 +1267,26 @@ print('ok: 1 file(s)')
             last_report: None,
         });
         g
+    }
+
+    #[test]
+    fn a_joined_round_does_not_hide_a_later_background_cook() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let mut g = with_open_task(&sink);
+        let mut joined = round(Stop::Asked, 1);
+        joined.joined = true;
+        assert!(g.after(&sink, joined, false).is_some());
+        assert!(g.open.is_none());
+        assert_eq!(tasks.lock().unwrap().last().unwrap().result.as_ref().unwrap()["joined"], true);
+        g = with_open_task(&sink);
+        let mut next = round(Stop::Done, 1);
+        next.run.mods[0].id = "second".into();
+        g.after(&sink, next, false);
+        let tasks = tasks.lock().unwrap();
+        let result = tasks.last().unwrap().result.as_ref().unwrap();
+        assert_eq!(result["joined"], false, "{result}");
+        assert_eq!(result["mods"].as_array().unwrap().last().unwrap()["id"], "second");
     }
 
     /// Somebody who comes back again and again (a program that writes the profile, an update that takes long) does not

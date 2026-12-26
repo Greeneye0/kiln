@@ -83,6 +83,8 @@ class Native:
     @classmethod
     def find(cls, explicit=None, allow_build=True, log=print):
         """The helper, or None when it is missing and cannot be built (callers then use the Python fallback)."""
+        if os.environ.get("KILN_SERVER_COOK") == "1":
+            return None  # Automatic server cooks never search PATH for an audio encoder.
         if explicit:
             return cls(explicit)
         # The copy Kiln ships (kiln_manage::cooktools) names its helper in KILN_SOUNDCOOK and forbids building one:

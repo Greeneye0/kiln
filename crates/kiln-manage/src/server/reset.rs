@@ -159,7 +159,7 @@ fn clear_leftovers(backups: &Path, progress: &mut dyn Progress) {
 }
 
 fn running(instance: &ServerInstance) -> Result<()> {
-    match super::run::pid(instance) {
+    match super::run::pid_for_change(instance)? {
         Some(p) => Err(Error::new(ErrorCode::Conflict, format!("stop the server to reset its world (it runs, pid {p})"))),
         None => Ok(()),
     }
@@ -341,4 +341,13 @@ fn empty_dir(dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = running(&super::instance::steam_instance("test", &g.path, None)).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

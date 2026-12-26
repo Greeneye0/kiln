@@ -139,6 +139,8 @@ std::atomic<uint64_t> g_refused{0};
 std::mutex g_usage_mu;
 KilnVfxUsage g_usage{};
 uint64_t g_usage_ms = 0;
+constexpr uint32_t kUnreadSaid = 600;
+uint32_t g_unread = 0;  // consecutive misses, capped at kUnreadSaid once this world has warned
 constexpr uint64_t kUsageStaleMs = 2000;
 
 }  // namespace
@@ -158,14 +160,20 @@ bool pool_use(const PoolRead& r, PoolUse* out) {
 }
 
 namespace {
-void sample_usage(Game& game, void* fxc, bool new_world) {
-    PoolUse u;
-    const bool read = game.usage(fxc, &u);
+void* sample_usage(Game& game, void* fxc) {
+    // A world end must clear the controller and its sample together, even when the next world reuses the address.
     std::lock_guard lk(g_usage_mu);
-    if (new_world) g_usage = KilnVfxUsage{};
+    void* prev = g_fxc.exchange(fxc, std::memory_order_acq_rel);
+    if (prev != fxc) {
+        g_usage = KilnVfxUsage{};
+        g_unread = 0;
+    }
+    PoolUse u;
+    const bool read = game.usage(fxc, &u, g_unread == kUnreadSaid - 1);
+    if (g_unread < kUnreadSaid) g_unread = read ? 0 : g_unread + 1;
     if (!read) {
         g_usage_ms = 0;
-        return;
+        return prev;
     }
     g_usage.effects = u.effects, g_usage.effects_max = u.effects_max;
     g_usage.effects_peak = std::max(g_usage.effects_peak, u.effects);
@@ -174,6 +182,7 @@ void sample_usage(Game& game, void* fxc, bool new_world) {
     g_usage.simulating = u.simulating, g_usage.simulating_max = u.simulating_max;
     g_usage.simulating_peak = std::max(g_usage.simulating_peak, u.simulating);
     g_usage_ms = std::max<uint64_t>(now_ms(), 1);
+    return prev;
 }
 
 std::mutex g_refusal_mu;
@@ -912,7 +921,7 @@ void core_update(void* fxc, int64_t now) {
     g_updates.fetch_add(1, std::memory_order_relaxed);
     const uint32_t tid = thread_id();
     const uint32_t prev_tid = g_thread.exchange(tid, std::memory_order_relaxed);
-    void* prev = g_fxc.exchange(fxc, std::memory_order_acq_rel);
+    void* prev = sample_usage(*game, fxc);
     if (prev != fxc)
         KV_I("vfx: FxController 0x%llx updates on thread %u, game time %lld ns", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(fxc)), tid,
              static_cast<long long>(now));
@@ -924,7 +933,6 @@ void core_update(void* fxc, int64_t now) {
             KV_I("vfx: system ready: %llu VFX registered (map capacity %llu), guard %s", static_cast<unsigned long long>(v.count),
                  static_cast<unsigned long long>(v.capacity), game->has_guard() ? "on" : "OFF");
     }
-    sample_usage(*game, fxc, prev != fxc);
     const Frame f{fxc, now};
     std::lock_guard lk(g_mu);
     g_game_now = now;
@@ -993,11 +1001,12 @@ void core_world_ended() {
     }
     {
         std::lock_guard usage(g_usage_mu);
+        g_fxc.store(nullptr, std::memory_order_release);
         g_usage = KilnVfxUsage{};
+        g_unread = 0;
         g_usage_ms = 0;
     }
     std::lock_guard lk(g_mu);
-    g_fxc.store(nullptr, std::memory_order_release);
     uint32_t n = 0;
     for (auto& [id, e] : g_entries) {
         if (final_state(e.state)) continue;

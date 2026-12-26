@@ -168,3 +168,50 @@ Kiln.TeleportCastOptions.GroundWait.get -> System.TimeSpan?
 Kiln.TeleportCastOptions.GroundWait.init -> void
 Kiln.TeleportCastOptions.OnGroundTimeout.get -> Kiln.TeleportGroundTimeout
 Kiln.TeleportCastOptions.OnGroundTimeout.init -> void
+Kiln.AttachmentCurve
+Kiln.AttachmentCurve.Even = 0 -> Kiln.AttachmentCurve
+Kiln.AttachmentCurve.EaseOut = 1 -> Kiln.AttachmentCurve
+Kiln.AttachmentEase
+Kiln.AttachmentEase.AttachmentEase() -> void
+Kiln.AttachmentEase.AttachmentEase(System.TimeSpan Over, float MaxDistance = 6, Kiln.AttachmentCurve Curve = Kiln.AttachmentCurve.EaseOut) -> void
+Kiln.AttachmentEase.Deconstruct(out System.TimeSpan Over, out float MaxDistance, out Kiln.AttachmentCurve Curve) -> void
+Kiln.AttachmentEase.Equals(Kiln.AttachmentEase other) -> bool
+Kiln.AttachmentEase.Over.get -> System.TimeSpan
+Kiln.AttachmentEase.Over.init -> void
+Kiln.AttachmentEase.MaxDistance.get -> float
+Kiln.AttachmentEase.MaxDistance.init -> void
+Kiln.AttachmentEase.Curve.get -> Kiln.AttachmentCurve
+Kiln.AttachmentEase.Curve.init -> void
+override Kiln.AttachmentEase.GetHashCode() -> int
+static Kiln.AttachmentEase.operator !=(Kiln.AttachmentEase left, Kiln.AttachmentEase right) -> bool
+static Kiln.AttachmentEase.operator ==(Kiln.AttachmentEase left, Kiln.AttachmentEase right) -> bool
+~override Kiln.AttachmentEase.Equals(object obj) -> bool
+~override Kiln.AttachmentEase.ToString() -> string
+Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.None = 0 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Waiting = 1 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Easing = 2 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Seated = 3 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.TooFar = 4 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.NotDrawn = 5 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Unavailable = 6 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrivalState.Interrupted = 7 -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrival
+Kiln.AttachmentArrival.AttachmentArrival() -> void
+Kiln.AttachmentArrival.AttachmentArrival(Kiln.AttachmentArrivalState State, float Progress) -> void
+Kiln.AttachmentArrival.Deconstruct(out Kiln.AttachmentArrivalState State, out float Progress) -> void
+Kiln.AttachmentArrival.Equals(Kiln.AttachmentArrival other) -> bool
+Kiln.AttachmentArrival.State.get -> Kiln.AttachmentArrivalState
+Kiln.AttachmentArrival.State.init -> void
+Kiln.AttachmentArrival.Progress.get -> float
+Kiln.AttachmentArrival.Progress.init -> void
+Kiln.AttachmentArrival.Easing.get -> bool
+override Kiln.AttachmentArrival.GetHashCode() -> int
+static Kiln.AttachmentArrival.operator !=(Kiln.AttachmentArrival left, Kiln.AttachmentArrival right) -> bool
+static Kiln.AttachmentArrival.operator ==(Kiln.AttachmentArrival left, Kiln.AttachmentArrival right) -> bool
+~override Kiln.AttachmentArrival.Equals(object obj) -> bool
+~override Kiln.AttachmentArrival.ToString() -> string
+Kiln.AttachmentHandle.Arrival.get -> Kiln.AttachmentArrival
+Kiln.AttachmentRelation.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.AttachmentRelation.EaseIn.init -> void
+static Kiln.Attachments.ScreenArrival(Kiln.EntityId child) -> Kiln.AttachmentArrival

@@ -23,9 +23,33 @@ internal sealed partial class ModManager
         internal Dictionary<string, SourcePin>? Preflight;
         internal Dictionary<string, SourcePin>? Hosted;
         internal Dictionary<string, LibraryDataPack>? LibraryPacks;
+        // For the state file only. Cook availability never changes mod selection.
+        internal Dictionary<string, string>? CookWarnings;
     }
     private PreparedPackages _packages = new();
     internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
+    internal void AdoptPrepared(PreparedPackages prepared) => _packages = prepared;
+    internal Dictionary<string, string> BeginCookReport() => _packages.CookWarnings = new(StringComparer.Ordinal);
+
+    internal sealed record ServerCookCandidate(Manifest? Manifest, ModPackage? Package, string SourcePath, string PhysicalDirectory);
+
+    internal List<ServerCookCandidate> ServerCookCandidates(Action<string, string> report)
+    {
+        var list = new List<ServerCookCandidate>();
+        foreach (var c in ResolveProcess(EnabledCandidates(), selectingLibraryFiles: true).Order)
+        {
+            if (c.Manifest is null) continue;
+            string physical;
+            try { physical = c.Package is not null ? ContentFiles(c).PhysicalDirectory : c.Directory; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                report(c.Id, $"Cannot read package content. {e.Message} Check folder permissions and restart.");
+                continue;
+            }
+            list.Add(new ServerCookCandidate(c.Manifest, c.Package, c.Directory, physical));
+        }
+        return list;
+    }
 
     // A step of the start (the boot section, the look before the load) lists the mods many times over, and each look hashed
     // every package's whole file. Within a step each file is looked at once. A mod's code ends that (ModCodeRan): the next

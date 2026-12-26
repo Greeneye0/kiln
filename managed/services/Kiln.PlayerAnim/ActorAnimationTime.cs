@@ -42,7 +42,8 @@ public readonly record struct ActorAnimationTime
     public bool Known => Status == ActorAnimationTimeStatus.Known;
 
     /// <summary>How far into the clip, from 0 to 1; in a blend by a number, how far into the blend as a whole. A clip that
-    /// does not repeat stays at 1 once it has ended. 0 while not <see cref="Known"/>.</summary>
+    /// does not repeat stays at its last picture. A part reports its position in the whole clip and holds at
+    /// its chosen end. 0 while not <see cref="Known"/>.</summary>
     public float Share { get; init; }
 
     /// <summary>The seconds it takes from start to end at speed 1; for a blend, the lengths of the two clips it mixes,

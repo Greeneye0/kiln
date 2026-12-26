@@ -15,6 +15,10 @@ internal sealed class GrappleFakeState
     public EntityId LocalPlayer = new(1);
     public readonly Dictionary<uint, bool> Clients = new();
     public int Offers;
+    internal ulong Serial = 1;
+    internal readonly Dictionary<uint, ulong> Sessions = [];
+    internal readonly Dictionary<EntityId, (EntityRef Body, string? Joint, WorldPosition At)> Bodies = [];
+    internal readonly Dictionary<EntityId, (ulong Id, AnchorObservation Shot)> Pulls = [];
 }
 
 internal sealed class GrappleFake : IKitFake
@@ -27,6 +31,7 @@ internal sealed class GrappleFake : IKitFake
     public void Start(KilnHarness harness)
     {
         GrappleTargets.WorldOverride = new World(harness, KitFakes.State<GrappleFakeState>(harness));
+        GrappleAnchors.World = new AnchorFake(KitFakes.State<GrappleFakeState>(harness));
         GrappleTargets.ReportRows();
     }
 
@@ -37,6 +42,7 @@ internal sealed class GrappleFake : IKitFake
         if (GrappleTargets.WorldOverride is not World w || !ReferenceEquals(w.Harness, harness)) return;
         foreach (var sub in GrappleTargets.Subscriptions) sub.Dispose();  // a harness's subscriptions end with it
         GrappleTargets.WorldOverride = null;
+        GrappleAnchors.World = new LiveAnchorWorld();
     }
 
     public void AddCoverage(List<CoverageRow> rows) =>
@@ -98,5 +104,39 @@ internal sealed class GrappleFake : IKitFake
                 }
             }
         }
+    }
+}
+
+// The harness supplies the body's current incarnation and the game's feet after
+// movement. The service itself does ownership, audience, expiry and arrival.
+internal sealed class AnchorFake(GrappleFakeState state) : IAnchorWorld
+{
+    public ulong Session(EntityId player)
+    {
+        lock (state.Lock)
+        {
+            if (state.Role == ClientState.Hosting && state.LocalPlayer == player) return 1;
+            return state.Role is ClientState.Hosting or ClientState.DedicatedServer && state.Clients.GetValueOrDefault(player.Value)
+                ? state.Sessions.GetValueOrDefault(player.Value) : 0;
+        }
+    }
+
+    public WorldPosition? Locate(EntityRef body, OfferOrigin origin, System.Numerics.Vector3 offset) =>
+        state.Bodies.TryGetValue(body.Id, out var value) && value.Body == body && value.Joint == origin.JointName
+            ? WorldPosition.From(value.At.ToVector3() + offset) : null;
+
+    public bool Draining => false;
+    public bool Prepare(IReadOnlyList<GrappleAnchor> anchors) => false;
+    public IReadOnlyList<AnchorObservation> Observe(ulong id) =>
+        state.Pulls.Values.Where(pair => pair.Id == id).Select(pair => pair.Shot).ToArray();
+
+    public void Release(EntityId player, ulong id)
+    {
+        if (state.Pulls.TryGetValue(player, out var pair) && pair.Id == id) state.Pulls.Remove(player);
+    }
+
+    public void Remove(ulong id)
+    {
+        foreach (var player in state.Pulls.Keys.ToArray()) Release(player, id);
     }
 }

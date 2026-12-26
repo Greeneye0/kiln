@@ -391,7 +391,8 @@ pub fn scan_with_compat(input: &ScanInput<'_>, compat: Option<&CompatRegistries<
 
     let mut verified = false;
     let log_boot = (!running && install.kind == GameKind::Client).then(|| read_kiln_log_boot(game)).flatten();
-    let unavailable = process.err().or_else(|| steam.err()).map(|e| e.message);
+    // A missing process reader is handled at the repair itself. Keep the read-only scan usable.
+    let unavailable = process.err().filter(|e| !crate::proc::table_unavailable(e)).or_else(|| steam.err()).map(|e| e.message);
     if let Some(why) = &unavailable {
         skipped.push(why.clone());
     }

@@ -259,3 +259,21 @@ private bool StepOff(RideSessionId ride, AttachmentOffset ground)
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_ride_seats_10
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 624 "docs/kiln/services/ride-seats.md"
+private RideSnapshot Catch(AttachmentEntity flyer, EntityId falling, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(flyer, saddle, BoardingRange: 5, InheritScale: true)
+    {
+        Flight = new RideFlight(RideFlightMode.Hover),
+        EaseIn = new AttachmentEase(TimeSpan.FromSeconds(0.35)),
+    };
+    return RideSeats.Board(seat, falling);
+}
+#line default
+    }
+}

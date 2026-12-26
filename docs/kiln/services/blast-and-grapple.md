@@ -229,3 +229,56 @@ the rows); `managed/tests/Kiln.TestKit.Tests/GrappleHarnessTests.cs` through the
 Not observed in a live game: the prompt and the pull after `Accept` and `Reject` on a host and on a joined client (and
 whether the pull's own route checks the skill again), unchanged range, line of sight and stamina, and the prediction
 matching the authority.
+
+## Moving points
+
+Since 1.0, a server mod can give the player's own grappling hook a point to
+pull the player towards. See the [six-second seat example](../modding/blast-and-grapple.md#pull-a-player-up-to-a-flying-creature).
+All calls and callbacks are on the server tick thread in a running world.
+
+- `GrappleAnchors.Add(position, changed, options)` creates a free point.
+  Its handle's `Move` returns false for an attached or ended point or another mod.
+- `GrappleAnchors.Attach(entityRef, changed, options)` follows the body root
+  or `From = OfferOrigin.Joint(name)` and applies `Offset` in metres along
+  the body's axes. It uses the same geometry and named attachment slots as
+  offers. A slot may supply a rest pose. A missing joint or unidentified body
+  at creation raises an argument error. Losing either later ends the point,
+  even if a different body takes the old id.
+- Omit `options` for everyone, a 30 metre starting range and no expiry.
+  `Players` names current sessions, so a new occupant of the same slot gets
+  no invitation. `Range` and `Lifetime` must be positive. Time passes on the
+  server's game clock. Ranges above 30 m and speeds above 12 m/s give a warning.
+  A long shot needs a loaded, clear path. Fast turns can outrun prediction.
+- `GrappleAnchors.Own()` lists your active handles. Read `Position`, `Entity`,
+  `Active` and `Players` on each one. `Dispose()`, expiry, loss of the body,
+  world change or mod unload retires it. There is nothing to save.
+- `GrappleAnchors.CanUse(player)` checks support for that session. A host
+  needs prediction support. A joined player's game must negotiate the optional
+  `kiln:grapple-points` channel with the server. With 33.x or no Kiln on
+  either end there are no extra points for that player. Ordinary hooks keep
+  working. This check says nothing about the player's equipment or aim.
+
+The server picks the point closest to the direction of view within a cone
+(dot product above 0.9) and checks voxel sight from 1.5 m above the feet.
+Props and doors are outside that sight test. A game target wins. Kiln adds
+the offer and follows it until release, leaving the input, equipment, stamina,
+animation, rope and movement to the game. A joined player gets only their own
+dated point and velocity. Prediction can project it forward by up to 350 ms.
+There is no extra entity or collision. With no points and the last pull
+released, the program wrappers and step callbacks are removed.
+
+`changed` receives the handle, player and feet in `GrappleChange`. `Held`
+starts a pull. On the first step the feet come within one metre of the sampled
+point, `Arrived` runs after movement. You can call `RideSeats.Board` there.
+Otherwise the end is `Died`, `Travel`, `Disconnected`, `Expired`, `Removed`,
+`TargetGone` or `Cancelled`. The game does not tell us a blocked pull from a
+cancel. On loss we use the last known feet. No callback runs into an unloading
+mod. The next hook update releases a retired line through the game's exit state.
+
+**Still to check in game.** The game's update needs a live id. Kiln uses the
+player's existing stationary action-bar inventory page as that id and never
+writes the page. Whether prediction can resolve it, how the prompt and rope
+look on each screen, whether the player snaps back on a turn and whether
+boarding succeeds in play have only been investigated offline. In TestKit,
+`kiln.Grapple.Body`, `Hold` and `Pull` script body and player positions.
+They do not simulate the game's physics or draw a rope.

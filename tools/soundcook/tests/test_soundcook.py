@@ -437,6 +437,49 @@ class RecipeTests(unittest.TestCase):
         sb = {o["file"]: o["sha256"] for o in b["outputs"] if not o["file"].endswith("audio.json")}
         self.assertEqual(sa, sb)
 
+    def test_validation_failure_names_the_sound_and_closes_workers_before_returning(self):
+        import threading
+        tones.write_wav(self.root / "audio" / "tick.wav", 48000, [tones.tone(997, 0.01, 48000)])
+        steps = [{"op": "sound", "name": f"s{i}", "src": "../audio/tick.wav"} for i in range(5)]
+        p = _mod(self.root, steps, sources=False)
+        recipe.run(p, None, None, update_manifest=True, log=lambda m: None)
+        files = lambda: {f: f.read_bytes() for f in self.root.rglob("*") if f.is_file()}
+        before = files()
+        cook, check = recipe._cook_pcm, recipe.V.sound
+        for error in (ValueError("broken decoder"), KeyboardInterrupt()):
+            with self.subTest(type(error).__name__):
+                workers, checked = set(), []
+
+                def cooking(*args):
+                    workers.add(threading.current_thread())
+                    return cook(*args)
+
+                def checking(*args):
+                    if checked:
+                        raise error
+                    checked.append(True)
+                    return check(*args)
+
+                # Hold both generators so collection cannot shut down the pool on the caller's behalf.
+                validate = recipe.V.checked_sounds
+                held = []
+
+                def track(jobs):
+                    held.extend([jobs, validate(jobs)])
+                    return held[-1]
+
+                with mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking), \
+                        mock.patch.object(recipe.V, "checked_sounds", track):
+                    if isinstance(error, KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
+                    else:
+                        with self.assertRaisesRegex(recipe.RecipeError, r"step .*sound s1 .*tick.wav.*broken decoder"):
+                            recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
+                self.assertTrue(workers and not any(t.is_alive() for t in workers))
+                self.assertTrue(all(g.gi_frame is None for g in held))
+                self.assertEqual(files(), before)
+
     def test_a_mods_sounds_are_not_in_memory_all_at_once(self):
         """Each sound is checked as soon as it is cooked and its samples go: 21 minutes of music took 5 GB before."""
         tones.write_wav(self.root / "audio" / "tick.wav", 48000, [tones.tone(997, 0.02, 48000)])
@@ -659,6 +702,98 @@ class OverrideTests(unittest.TestCase):
         self.assertIn("client-only", out["click"]["skipped"])
         self.assertIn("client-only", r["inputs"]["click"]["why"])
         self.assertTrue(out["line"]["ok"])                     # voice-overs exist on servers too
+
+    def test_server_does_not_search_for_a_sound_helper(self):
+        with mock.patch.dict(os.environ, {"KILN_SERVER_COOK": "1"}), \
+             mock.patch("sndcook.native.candidates", side_effect=AssertionError("searched for helper")):
+            self.assertIsNone(Native.find())
+
+    def test_server_does_not_decode_client_pcm(self):
+        sdir = Path(self.tmp.name) / "server"
+        sdir.mkdir()
+        _synthetic_game(sdir, server=True)
+        g = recipe.Game(sdir)
+        self.addCleanup(g.close)
+        with mock.patch.object(recipe, "_cook_pcm", wraps=recipe._cook_pcm) as encode:
+            r = recipe.run(self.path, g, None, update_manifest=True, log=lambda m: None)
+            self.assertTrue(r["ok"])
+            encode.assert_not_called()
+        self.assertFalse(any((self.root / "assets/cooked").rglob("*.qoa")))
+
+    def test_server_probe_reads_only_fixed_wave_header_fields(self):
+        data = b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<I", 1000000)
+        stream = io.BytesIO(data)
+        with mock.patch("builtins.open", return_value=stream), mock.patch.object(stream, "read", wraps=stream.read) as read:
+            self.assertIsNone(P._probe_wav("test.wav", 0, 0))
+            self.assertLessEqual(max(c.args[0] for c in read.call_args_list), 24)
+
+    def test_dedicated_server_without_native_helper_skips_non_48k_and_compressed_audio(self):
+        """A dedicated server ships no kiln-soundcook.exe: non-48kHz WAV, FLAC, OGG and MP3 sounds must not fail the
+        server cook, must keep shipped client assets.json untouched, and must still write audio.json and voiceovers."""
+        sdir = Path(self.tmp.name) / "server-nonative"
+        sdir.mkdir()
+        _synthetic_game(sdir, server=True)
+        g = recipe.Game(sdir)
+        self.addCleanup(g.close)
+        mod = Path(self.tmp.name) / "mod-server-audio"
+        (mod / "audio").mkdir(parents=True)
+        (mod / "assets").mkdir(parents=True)
+        (mod / "kiln.mod.json").write_text(json.dumps({"id": "srv-audio", "name": "SrvAudio", "version": "1.0.0"}))
+        # 44.1 kHz WAV (0.5 s = 22050 frames), minimal FLAC header (48 kHz mono, 24000 frames = 0.5 s), dummy MP3
+        S.write_wav(mod / "audio" / "wav44.wav", 44100, [[0] * 22050])
+        streaminfo = bytearray(34)
+        packed = (48000 << 44) | (0 << 41) | (15 << 36) | 24000
+        streaminfo[10:18] = packed.to_bytes(8, "big")
+        (mod / "audio" / "clip.flac").write_bytes(b"fLaC" + bytes([0x80, 0, 0, 34]) + bytes(streaminfo))
+        (mod / "audio" / "music.mp3").write_bytes(b"ID3" + b"\x00" * 32)
+        doc = {
+            "format": 1, "tool": "soundcook", "out": "cooked", "guidNamespace": NS,
+            "steps": [
+                {"op": "sound", "name": "w44", "src": "../audio/wav44.wav", "cue": {"loop": True, "pitch": 0.9}},
+                {"op": "sound", "name": "fl", "src": "../audio/clip.flac", "cue": True},
+                {"op": "sound", "name": "m3", "src": "../audio/music.mp3", "cue": {"scene": "Music"}},
+                {"op": "voiceover", "name": "narr", "narration": True, "languages": {"en": ["../audio/clip.flac"]}, "fallback": "en"},
+                {"op": "voiceover", "name": "talk", "narration": False, "languages": {"en": ["../audio/music.mp3"]}, "fallback": "en"},
+            ],
+        }
+        rpath = mod / "assets" / "cook.json"
+        rpath.write_text(json.dumps(doc, indent=2))
+        # pre-existing client manifest entries for client-only sounds/cues must be preserved untouched
+        client_entries = [
+            {"kind": "resource", "guid": str(uuid.uuid5(uuid.UUID(NS), "sound:w44")), "type": R.SOUND, "part": 0,
+             "file": "cooked/sound/w44.sound.bin", "mode": "new", "side": "client"},
+            {"kind": "resource", "guid": str(uuid.uuid5(uuid.UUID(NS), "cue:w44")), "type": R.CUE, "part": 0,
+             "file": "cooked/sound/w44.cue.bin", "mode": "new", "side": "client"},
+        ]
+        (mod / "assets" / "assets.json").write_text(json.dumps({"format": 1, "entries": client_entries}, indent=2) + "\n")
+        r = recipe.run(rpath, g, None, update_manifest=True, log=lambda m: None)
+        self.assertTrue(r["ok"], json.dumps(r["steps"], indent=1)[:3000])
+        self.assertFalse((mod / "assets/cooked/sound/w44.sound.bin").exists())
+        self.assertFalse((mod / "assets/cooked/sound/w44.cue.bin").exists())
+        self.assertTrue((mod / "assets/cooked/sound/narr.vo.bin").is_file())
+        self.assertTrue((mod / "assets/cooked/sound/talk.vo.bin").is_file())
+        idx = json.loads((mod / "assets/cooked/audio.json").read_text())
+        self.assertEqual(idx["cues"]["w44"]["loop"], True)
+        self.assertAlmostEqual(idx["cues"]["w44"]["pitch"], 0.9, places=4)
+        self.assertEqual(idx["cues"]["w44"]["durationMs"], 500)
+        self.assertEqual(idx["cues"]["fl"]["durationMs"], 500)
+        self.assertIsNone(idx["cues"]["m3"]["durationMs"])
+        self.assertEqual(idx["voiceovers"]["narr"]["durations10ms"][0], 50)
+        self.assertEqual(idx["voiceovers"]["talk"]["durations10ms"][0], 0)
+        # shipped client entries in assets.json were not treated as stale
+        man_files = {e["file"] for e in json.loads((mod / "assets/assets.json").read_text())["entries"]}
+        self.assertIn("cooked/sound/w44.sound.bin", man_files)
+        self.assertIn("cooked/sound/w44.cue.bin", man_files)
+        self.assertIn("cooked/sound/narr.vo.bin", man_files)
+        self.assertFalse(recipe.needs_cook(rpath))
+        # on a client without kiln-soundcook, non-48kHz WAV still fails (clients need the audio bytes)
+        cdir = Path(self.tmp.name) / "client-nonative"
+        cdir.mkdir()
+        _synthetic_game(cdir, server=False)
+        cg = recipe.Game(cdir)
+        self.addCleanup(cg.close)
+        with self.assertRaises(recipe.RecipeError):
+            recipe.run(rpath, cg, None, update_manifest=True, log=lambda m: None)
 
     def test_missing_input_on_client_is_an_error(self):
         doc = json.loads(self.path.read_text())

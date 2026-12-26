@@ -212,6 +212,76 @@ fn library_remove_force_names_what_it_goes_past() {
     assert!(warned < said.find("removed  native pathlight").unwrap(), "{said}");
 }
 
+#[test]
+fn library_remove_refuses_a_version_that_is_also_another_builds_folder() {
+    let t = scratch("remove-ambiguous");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let run = runner(&t.0, &dirs);
+    native_mod(&t.0, "first", "pathlight", "1.0.0");
+    assert_eq!(run(&["library", "import", "first"]).0, 0);
+    let entry = kiln_manage::library::list(&dirs, None).unwrap().remove(0);
+    let folder = entry.versions[0].folder.file_name().unwrap().to_str().unwrap();
+    native_mod(&t.0, "second", "pathlight", folder);
+    assert_eq!(run(&["library", "import", "second"]).0, 0);
+    let (code, said) = run(&["library", "remove", &format!("native:pathlight@{folder}"), "--force"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("ambiguous"), "{said}");
+    assert_eq!(kiln_manage::library::list(&dirs, None).unwrap()[0].versions.len(), 2);
+}
+
+#[test]
+fn profile_delete_checks_a_pending_start_and_leaves_a_stale_once_file_alone() {
+    use kiln_manage::playonce::{self, PlayOnce, PlayOnceMode};
+    let t = scratch("delete-once");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let run = runner(&t.0, &dirs);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    let game = game_with(&t.0, &dirs, "trail");
+    std::fs::rename(game.join("kiln/profile.json"), game.join("kiln/profile.once.json")).unwrap();
+    playonce::write(&game, &PlayOnce { mode: PlayOnceMode::Profile, created: kiln_manage::util::now_unix(),
+        nonce: "test".into(), profile: None }).unwrap();
+    let (code, said) = run(&["profile", "delete", "trail"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("g-client") && said.contains("play-once"), "{said}");
+    playonce::clear(&game).unwrap();
+    assert_eq!(run(&["profile", "delete", "trail"]).0, 0);
+}
+
+#[test]
+fn profile_delete_checks_a_standalone_server() {
+    let t = scratch("delete-server");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let run = runner(&t.0, &dirs);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    let game = t.0.join("dedicated");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    std::fs::write(game.join("kiln/profile.json"), r#"{"format":1,"id":"trail","generation":1,"mods":{}}"#).unwrap();
+    let server = kiln_manage::server::instance::steam_instance("dedi", &game, None);
+    std::fs::create_dir_all(dirs.root.join("servers")).unwrap();
+    std::fs::write(dirs.root.join("servers/dedi.json"), serde_json::to_vec(&server).unwrap()).unwrap();
+    let (code, said) = run(&["profile", "delete", "trail"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("dedi"), "{said}");
+    assert!(dirs.profile("trail").is_dir());
+}
+
+#[test]
+fn profile_delete_does_not_guess_when_a_record_is_unreadable() {
+    let t = scratch("delete-broken");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let run = runner(&t.0, &dirs);
+    assert_eq!(run(&["profile", "create", "Trail"]).0, 0);
+    let game = game_with(&t.0, &dirs, "trail");
+    std::fs::create_dir_all(dirs.profile("trail").join("pack")).unwrap();
+    for path in [game.join("kiln/profile.json"), dirs.profile("trail").join("pack/instance.json")] {
+        std::fs::write(&path, "{").unwrap();
+        let (code, said) = run(&["profile", "delete", "trail"]);
+        assert_eq!(code, 1, "{said}");
+        assert!(dirs.profile("trail").is_dir());
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
 /// `--settings`: the settings stay while another version does (and it says so), go with the last one after a copy into
 /// the backups, and another mod's are never touched. Without it they stay.
 #[test]

@@ -5,7 +5,8 @@
 // as ever: on a client without Kiln, with an older Kiln, or for a move without a duration.
 // A rider who goes with a slot of the mount (RideSlots.cs) is told the same way, and again every two seconds.
 // Messages: Way (1), OnSlot (2), to the rider alone Lead (3, FlightLead.cs), and since 0.2.0-dev.33.31 Seated (4,
-// RiderSeated.cs): who sits at all. A Kiln that doesn't know a number drops it.
+// RiderSeated.cs): who sits at all. Since 1.0 Approach (5) and the rider's Picture (6) in RiderArrivals.cs.
+// A Kiln that doesn't know a number drops it.
 namespace Kiln;
 
 /// <summary>The server to everybody near: this rider goes from where they are drawn to <paramref name="To"/> on
@@ -86,6 +87,8 @@ internal static unsafe partial class RiderViews
     /// <summary>Opens the channel on both sides (Kiln's own, from Kiln.Gameplay's startup). Without kiln.net riders are drawn in steps.</summary>
     public static void Start()
     {
+        Attachments.BeginArrival = BeginArrival;
+        Attachments.ReadArrival = static child => ReadArrival(child, 0);
         if (_channel is not null || !Network.Available) return;
         try
         {
@@ -97,11 +100,13 @@ internal static unsafe partial class RiderViews
                 .Register<RiderLead>(MsgLead, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderLead.Decode(ref r),
                     static (m, _) => Draw(m, Network.Server?.RoundTrip), NetDirection.ToClient)
                 .Register<RiderSeated>(MsgSeated, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderSeated.Decode(ref r),
-                    static (m, _) => { SeatedRiders.Heard(m); RiderBlows.Heard(m); }, NetDirection.ToClient);
+                    static (m, _) => { SeatedRiders.Heard(m); RiderBlows.Heard(m); }, NetDirection.ToClient)
+                .Register<Approach>(5, static (m, w) => m.Encode(w), Approach.Decode, Receive, NetDirection.ToClient)
+                .Register<Picture>(6, static (m, w) => m.Encode(w), Picture.Decode, Report, NetDirection.ToServer);
             // This game strikes as on the ground from a seat that asks for it (RiderBlows.cs): a server asks before it does.
             Network.SetHandshakeProperty(RiderBlows.Property, static () => RiderBlows.Able);
             SeatedRiders.Somebody += RiderSplash.Want;
-            Network.Disconnected += static _ => SeatedRiders.Clear();
+            Network.Disconnected += static _ => { SeatedRiders.Clear(); ForgetArrivals(); };
         }
         catch (Exception e)
         {

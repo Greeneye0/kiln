@@ -20,10 +20,12 @@ SITE = "players/InputApplied"
 CONTROL = "players.reflection"
 PINNED = {
     "server": {
+        "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427": 0x604FEF,
         "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605": 0x6050AF,
         "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3": 0x604F8F,
     },
     "client": {
+        "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": 0x96C46F,
         "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d": 0x96BF3F,
         "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6": 0x96C39F,
     },

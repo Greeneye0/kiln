@@ -49,7 +49,12 @@ public readonly record struct AttachmentOffset(Vector3 Position, Quaternion Orie
 /// <param name="Offset">The child's position and orientation in that frame.</param>
 /// <param name="InheritScale">Whether the child follows the parent's scale. A root requires true and an animated slot requires false.</param>
 public readonly record struct AttachmentRelation(
-    AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale);
+    AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale)
+{
+    /// <summary>Optional start on each screen for a root attachment. Null sits at once. A server point always sits at once.
+    /// Read back from the handle's current relation. Since 1.0.</summary>
+    public AttachmentEase? EaseIn { get; init; }
+}
 
 /// <summary>The current phase of the attachment.</summary>
 public enum AttachmentStatus
@@ -190,6 +195,15 @@ public sealed class AttachmentHandle
 {
     internal AttachmentHandle(ulong owner, ulong id) => (Owner, Id) = (owner, id);
     internal ulong Owner { get; }
+    internal AttachmentEase? EaseIn { get; init; }
+    internal AttachmentArrival Report;
+    internal AttachmentSnapshot WithEase(AttachmentSnapshot snapshot) => EaseIn is null || snapshot.Id != Id
+        ? snapshot : snapshot with { Relation = snapshot.Relation with { EaseIn = EaseIn } };
+
+    /// <summary>The child player's own screen, as last reported to the server. Unavailable for a child without a screen.
+    /// None after the attachment ends or a late call. Like Current, requires the owning mod on the tick thread. Since 1.0.</summary>
+    [TickThreadOnly]
+    public AttachmentArrival Arrival => Current.Status is AttachmentStatus.Pending or AttachmentStatus.Active ? Report : default;
 
     /// <summary>The unique, process-local ID of this relation.</summary>
     public ulong Id { get; }
@@ -231,6 +245,17 @@ public sealed class AttachmentHandle
 [ServerOnly]
 public static unsafe class Attachments
 {
+    // Kiln.Gameplay owns the existing riders channel. Only an explicitly eased relation uses it.
+    internal static Action<AttachmentHandle, AttachmentRelation>? BeginArrival;
+    internal static Func<EntityId, AttachmentArrival>? ReadArrival;
+
+    /// <summary>How far this screen has drawn a child into its seat, including other players and plain root attachments.
+    /// None for an unknown child or a late call. Unavailable without the client service. Since 1.0.</summary>
+    [ClientOnly, AnyThread]
+    public static AttachmentArrival ScreenArrival(EntityId child) =>
+        child.IsNone || !ModContext.TryCaller("Attachments.ScreenArrival", out _) ? default :
+        ReadArrival?.Invoke(child) ?? AttachmentArrival.Unavailable;
+
     /// <summary>Whether the root attachment program is available in the current world.</summary>
     [AnyThread]
     public static bool RootAvailable => Capabilities.Is("attachments.root");
@@ -267,11 +292,19 @@ public static unsafe class Attachments
         var table = AttachmentNative.T;
         if (table == null) return new(null, Refused(AttachmentReason.CapabilityLost));
 
+        if (relation.EaseIn is { Valid: false }) return new(null, Refused(AttachmentReason.Invalid));
         var request = AttachmentNative.Request.From(relation);
         var state = AttachmentNative.Empty();
         if (table->Attach(owner.Owner, &request, &state) != 0) return new(null, Refused(AttachmentReason.CapabilityLost));
         var snapshot = state.Public();
-        return new(state.Handle == 0 ? null : new AttachmentHandle(owner.Owner, state.Handle), snapshot);
+        if (state.Handle == 0) return new(null, snapshot);
+        var handle = new AttachmentHandle(owner.Owner, state.Handle) { EaseIn = relation.EaseIn };
+        if (relation.EaseIn is not null)
+        {
+            handle.Report = AttachmentArrival.Unavailable;
+            if (relation.Target.Kind == AttachmentTarget.RootKind) BeginArrival?.Invoke(handle, relation);
+        }
+        return new(handle, handle.WithEase(snapshot));
     }
 
     /// <summary>Watches attachment changes until disposed or this mod unloads. Return false to veto BeforeEnd or
@@ -313,7 +346,7 @@ public static unsafe class Attachments
             rc = table->Update(owner.Owner, handle.Id, &value, &state);
         else
             rc = table->End(owner.Owner, handle.Id, &state);
-        return rc == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+        return rc == 0 ? handle.WithEase(state.Public()) : Refused(AttachmentReason.CapabilityLost);
     }
 
     // A core consumer can follow its existing exact receipt after its mod unloads. The native query decides what is retired.
@@ -323,7 +356,7 @@ public static unsafe class Attachments
         var table = AttachmentNative.T;
         if (table == null || table->Query == null) return Refused(AttachmentReason.CapabilityLost);
         var state = AttachmentNative.Empty();
-        return table->Query(handle.Owner, handle.Id, &state) == 0 ? state.Public() : Refused(AttachmentReason.CapabilityLost);
+        return table->Query(handle.Owner, handle.Id, &state) == 0 ? handle.WithEase(state.Public()) : Refused(AttachmentReason.CapabilityLost);
     }
 
     internal static AttachmentSnapshot ForceEnd(AttachmentHandle handle)

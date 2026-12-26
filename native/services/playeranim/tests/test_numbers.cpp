@@ -750,6 +750,42 @@ void many_creatures() {
     check(counts(server.at(kLast), kBuckStart, 8) && counts(server.at(kTenth), kBuckStart, 7) && sent(server.at(kLast), since(kBuckStart)) == -1, "the last row is reached too");
 }
 
+// The actual player, prediction, creature and receiving stages. Compare their graph inputs at every step,
+// including the loop seam and the held endpoint. A whole clip would instead show seconds since the start.
+void clip_parts() {
+    start();
+    n::ids.timed[0].part = {1, 2, .5f, true};
+    n::ids.timed[1].part = {1, 2, .5f, false};
+    Body &rider = server.at(kRider), &wolf = server.at(kWolf);
+    rider.pending = pose(10);
+    wolf.pending = buck(10);
+    const double begins = double(now + 2 * kStep) / 1e9;
+    check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, begins}}) == KILN_OK &&
+          set(kWolf, buck(10), {{KILN_PA_NUMBER_START, begins}}) == KILN_OK, "clip part: one future start");
+    for (int i = -1; i <= 41; ++i) {
+        step();
+        const float loop = 1 + std::max(i, 0) % 20 * .05f;
+        const float once = 1 + std::clamp(i, 0, 20) * .05f;
+        const auto near = [](float a, float b) { return std::abs(a - b) < .00001f; };
+        check(near(number(rider, since(kStart)), loop) && near(number(client.at(kRider), since(kStart)), loop) &&
+              near(shown(kRider, since(kStart)), loop), "clip part: loop on the server, in prediction and on the screen");
+        check(near(number(wolf, since(kBuckStart)), once) && near(shown(kWolf, since(kBuckStart)), once),
+              "clip part: held on the server and the screen");
+        if (i == -1 || i % 5 == 0 || i == 19 || i == 21)
+            std::printf("part step %d loop server/screen %.3f/%.3f once server/screen %.3f/%.3f\n", i,
+                        number(rider, since(kStart)), shown(kRider, since(kStart)),
+                        number(wolf, since(kBuckStart)), shown(kWolf, since(kBuckStart)));
+    }
+    check(sent(rider, kStart) == sent(wolf, kBuckStart) && sent(rider, since(kStart)) == -1,
+          "clip part: only the usual start travelled");
+    n::ids.timed[0].part = {2, 1, 2, false};
+    set(kRider, pose(10), {{KILN_PA_NUMBER_START, double(now - kStep) / 1e9}});
+    step();
+    check(std::abs(shown(kRider, since(kStart)) - 1.6f) < 1e-5f, "clip part: already 200 ms into a reverse clip at double speed");
+    step(4);
+    check(shown(kRider, since(kStart)) == 1.f && number(rider, since(kStart)) == 1.f, "clip part: held at the lower end");
+}
+
 // What goes over the network, and what a client's screen shows, on a server that has been up for 90 days.
 void ninety_days() {
     start();
@@ -1009,6 +1045,7 @@ int main() {
     two_bodies();
     creatures_only();
     many_creatures();
+    clip_parts();
     ninety_days();
     beside_the_others();
     without_stages();

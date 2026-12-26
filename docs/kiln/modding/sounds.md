@@ -304,6 +304,38 @@ with the same name is preserved. Source paths, including symbolic links, must st
     - with the requested kiln.assets change it skips the `"side": "client"` entries;
     - its cook skips overrides of client-only vanilla cues.
 
+## Give a fight three layers (since 1.0)
+
+Cook three looping cues with the same sample rate, length and loop points. Use one take per cue, fixed pitch
+and no random start delay. In this client example `fight` completes when the fight ends.
+
+```csharp
+var beat = SoundId.Named(Context, "beat");
+var strings = SoundId.Named(Context, "strings");
+var metal = SoundId.Named(Context, "metal");
+using var ready = Audio.Preload(beat);
+using var quiet = Audio.HoldGameMusic(fadeOut: TimeSpan.FromMilliseconds(250),
+    fadeIn: TimeSpan.FromSeconds(1), reason: "fight");
+using var band = Audio.PlayGroup([
+    new(beat, 1, SoundScene.Music), new(strings, .6f, SoundScene.Music),
+    new(metal, 0, SoundScene.Music)], wait: TimeSpan.FromSeconds(2));
+while (Sound.State(band.Layers[0]) == SoundState.Pending && !fight.IsCompleted)
+    await Task.Delay(16);
+if (band.Failure is { } failed)
+    throw new InvalidOperationException($"Layer {failed.Handle} failed with {failed.Reason}");
+Sound.SetVolume(band.Layers[2], .75f, TimeSpan.FromSeconds(1));
+await fight; // the group stops and the game's music fades back in
+```
+
+Preload earlier if you know a fight is coming. Hold one preload per cue for `State == SoundLoadState.Loaded`.
+The group can wait for the rest. If one voice is refused, the group cancels the other two.
+The [audio service](../services/audio.md#start-layers-together-since-10) explains wait times and how to read the failing layer.
+
+A loop that wraps inside the same voice keeps its own sample count. One extra sample per loop means 100 samples
+of drift after 100 loops (about 2.1 ms at 48 kHz). Pitch changes and picking a new take on a later start can
+add unbounded drift. Kiln does not resynchronize later starts. The audible timing, game music fade and
+instrument separation still need a listening test in the game.
+
 ## Sample
 `mods/samples/SoundSample`: synthetic tones (no game audio), one frequency per cue, so a recording of the desktop
 output can tell them apart. Sources come from `tools/soundcook/samples/tones.py`; run `build-assets.sh --sources` to

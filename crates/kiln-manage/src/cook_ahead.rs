@@ -84,6 +84,9 @@ struct State {
     batch_total: usize,
     /// The mods the running round cooks right now (in plan order), each with the newest line of its tools.
     now: Vec<(usize, usize, Box<CookJob>, Option<String>)>,
+    /// When each mod of the running round began (id, identity), and what each took that has ended.
+    began: Vec<(String, String, Instant)>,
+    took: Vec<(String, String, Duration)>,
     /// Current pre-start ShroudForge pass progress, while running after the last cook.
     prepass_now: Option<crate::prepass::ProgressEvent>,
     listeners: Vec<Sender<Msg>>,
@@ -152,6 +155,8 @@ pub struct Joined<'a> {
     _play: PlayHold,
     /// What the round Play waited for cooked, each with the identity it was due with ([`cook::cook_due_after`]).
     pub cooked: Vec<(ModCook, String)>,
+    /// What each mod of that round took from its own start (id, identity), which may lie before Play.
+    pub took: Vec<(String, String, Duration)>,
 }
 
 impl Drop for Joined<'_> {
@@ -265,7 +270,7 @@ impl Ahead {
                 rx
             })
         };
-        let mut held = Joined { ahead: self, _play: play, cooked: Vec::new() };
+        let mut held = Joined { ahead: self, _play: play, cooked: Vec::new(), took: Vec::new() };
         let Some(rx) = rx else { return held };
         let mut since: Option<Instant> = None;
         loop {
@@ -287,6 +292,7 @@ impl Ahead {
                 }
             }
         }
+        held.took = self.lock().took.clone();
         held
     }
 
@@ -306,6 +312,8 @@ impl Ahead {
         }
         s.now.retain(|(idx, ..)| *idx != i);
         let pos = s.now.partition_point(|(idx, ..)| *idx < i);
+        s.began.retain(|(id, ..)| *id != job.id);
+        s.began.push((job.id.clone(), job.identity.clone(), Instant::now()));
         s.now.insert(pos, (i, n, job, None));
     }
 
@@ -353,6 +361,8 @@ impl Ahead {
             s.batch_results.clear();
             s.batch_total = 0;
             s.now.clear();
+            s.began.clear();
+            s.took.clear();
         }
         let ending = Ending(self);
         let mut waiting = Vec::new();
@@ -406,7 +416,7 @@ impl Ahead {
         let game_runs = || -> crate::Result<bool> {
             let mut look = crate::proc::Finder::default();
             Ok(look.find(&install.path, &install.exe)?.is_some()
-                || others.iter().any(|g| look.find(&g.path, &g.exe).is_ok_and(|p| p.is_some())))
+                || others.iter().any(|g| look.find(&g.path, &g.exe).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())))
         };
         let build = cook::game_build(install);
         let mut done: HashSet<(PathBuf, String)> = HashSet::new();
@@ -542,6 +552,10 @@ impl Ahead {
                                 }
                                 let pos = s.batch_results.partition_point(|(idx, ..)| *idx < plan_idx);
                                 s.batch_results.insert(pos, (plan_idx, m.clone(), j.identity.clone()));
+                                if let Some(at) = s.began.iter().position(|(id, ..)| *id == j.id) {
+                                    let (id, identity, began) = s.began.swap_remove(at);
+                                    s.took.push((id, identity, began.elapsed()));
+                                }
                             }
                             s.now.first().map(|(ri, rn, rj, rl)| (*ri, *rn, rj.clone(), rl.clone()))
                         };

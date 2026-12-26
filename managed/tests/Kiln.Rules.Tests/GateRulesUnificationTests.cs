@@ -91,7 +91,8 @@ public sealed class GateRulesUnificationTests
             Assert.Equal(40, sizeof(RulesInternalNative.Policy));
             Assert.Equal(164, sizeof(RulesInternalNative.External));
             Assert.Equal(48, sizeof(RulesInternalNative.GateLayer));
-            Assert.Equal(104, sizeof(RulesInternalNative.Api));
+            Assert.Equal(112, sizeof(RulesInternalNative.Api));
+            Assert.Equal(104, (int)Marshal.OffsetOf<RulesInternalNative.Api>(nameof(RulesInternalNative.Api.AirStep)));
         }
     }
 }

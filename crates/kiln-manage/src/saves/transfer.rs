@@ -524,7 +524,7 @@ fn compute_transfer_sha256(entries: &[TransferEntry]) -> String {
 
 #[cfg(feature = "zip")]
 fn game_is_running(install: &GameInstall) -> Result<bool> {
-    Ok(crate::proc::find_game(install)?.is_some())
+    Ok(crate::proc::check_game(install)?.is_some())
 }
 
 fn active_profile_meta(dirs: &DataDirs, install: &GameInstall) -> Option<TransferProfileMeta> {
@@ -2643,4 +2643,13 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(root);
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = game_is_running(g).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

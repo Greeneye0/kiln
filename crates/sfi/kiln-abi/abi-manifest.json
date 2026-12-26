@@ -1055,10 +1055,18 @@
           "align": 8,
           "fields": {
             "header": 0,
+            "hold_music": 160,
             "info": 56,
+            "load_state": 224,
+            "music_held": 176,
+            "music_read": 184,
             "narrate": 88,
             "pitch": 136,
             "play": 16,
+            "play_group": 192,
+            "preload": 208,
+            "release_music": 168,
+            "release_preload": 216,
             "set_pitch": 128,
             "set_position": 40,
             "set_volume": 32,
@@ -1066,6 +1074,7 @@
             "status": 8,
             "status_json": 96,
             "stop": 24,
+            "stop_group": 200,
             "stop_owner": 64,
             "subscribe_game_sound": 144,
             "subscribe_vibration": 104,
@@ -1075,7 +1084,7 @@
             "voiceover_stop": 80,
             "volume": 120
           },
-          "size": 160
+          "size": 232
         },
         "KilnAudioGameSound": {
           "align": 8,
@@ -1130,6 +1139,16 @@
           },
           "size": 144
         },
+        "KilnAudioTrack": {
+          "align": 8,
+          "fields": {
+            "age_ns": 32,
+            "clip": 16,
+            "cue": 0,
+            "name": 40
+          },
+          "size": 104
+        },
         "KilnAudioVibration": {
           "align": 8,
           "fields": {
@@ -1168,7 +1187,7 @@
           "size": 88
         }
       },
-      "sha256": "a49893dacc31068b799f0debb16c34dd5b7ccffe7f26bd1e95a2b9697649e4a5"
+      "sha256": "a7e1ee36ca6d8229115300e3a8a8084085bf293069cc846493b6c87dbfd3e707"
     },
     "native/core/abi/services/kiln_base_count.h": {
       "function_macros": [],
@@ -10246,6 +10265,9 @@
         "KilnPaState": {
           "align": 8,
           "fields": {
+            "clip_from": 144,
+            "clip_speed": 152,
+            "clip_to": 148,
             "guid": 16,
             "id": 12,
             "kind": 8,
@@ -10253,6 +10275,7 @@
             "machine": 80,
             "mod": 32,
             "name": 48,
+            "playback_flags": 156,
             "reason": 96,
             "reserved": 116,
             "size": 0,
@@ -10262,7 +10285,7 @@
             "villager_status": 124,
             "villagers": 120
           },
-          "size": 144
+          "size": 160
         },
         "KilnPaTarget": {
           "align": 8,
@@ -10310,7 +10333,7 @@
           "size": 224
         }
       },
-      "sha256": "bc303e0286eec9c172c5547149fd13b6cbf2a272ed165011bdf36223887d4507"
+      "sha256": "afcceb740a1af37ff506d06dcd26dfd4c432c1b0b141f756ea4e40b32aded383"
     },
     "native/core/abi/services/kiln_players.h": {
       "function_macros": [],
@@ -19198,14 +19221,14 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "202b39fc150a1c9b54fd25166655622bd6dbbb22d4834a130932bd8d2d1dc378",
+    "src/layout.rs": "a577dac7337d22c87cf17ac59cd86a65eb1b22b8d47a3bfc7d7d0926a6388559",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "0bc0b6bac3b56f79f0609293a0661050fdfc1deadffc111f030ac8be44946e26",
     "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
-    "src/services/kiln_audio.rs": "beb367b8be755bda98392cee66b92bca88faff6b1c7c7711fe25a833733be64b",
+    "src/services/kiln_audio.rs": "f7218cb1deede54c07501d46b49bcc9e74d6157e6b3d7a5b627bc1b15bfc9ad7",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
@@ -19288,7 +19311,7 @@
     "src/services/kiln_pets.rs": "dd296c48e8b3bbf42e61970382b0d543f3b8febaba88bae9dc50b6fca24d26a6",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",
     "src/services/kiln_player_action_holds.rs": "0c0f26edf19c541df18440c65b3714e7e76a5b37185124ce4b85dce46f589ecc",
-    "src/services/kiln_playeranim.rs": "eae66ab29977e79bbfbb10211f73810265e09f8196bb30cc935becf8b6bb4e54",
+    "src/services/kiln_playeranim.rs": "7eac0da0863b64eabefc7e35912fdfa01492712fd624a28b474bf3169986426a",
     "src/services/kiln_players.rs": "cb7cf824fcd1c7bb6b6d2a1b37e944d35f3d6995e83aa908d1fe42b485c2f32a",
     "src/services/kiln_playerstate.rs": "c21f22282bced2806791fa7794b130326d7331f4d36e0ef61d6ffbda74cc8515",
     "src/services/kiln_preview.rs": "f3129fcc31e06666a3f8e4563d3f02b8f32081fc870b42d600a00b78ae3b3f7c",
