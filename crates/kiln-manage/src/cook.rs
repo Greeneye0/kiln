@@ -2217,6 +2217,34 @@ pub fn package_folder(install: &GameInstall, package: &Path) -> Result<PathBuf> 
     Ok(folder)
 }
 
+/// Prepare a CLI cook of a package. Never unpack under the running game or over the author's
+/// cooked files. A read-only check calls [`package_content`] instead.
+pub fn unpack_for_cook(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
+    let stopped = || {
+        if crate::proc::find_game(install)?.is_some() {
+            return Err(Error::new(ErrorCode::GameRunning, format!(
+                "the game in {} is running: stop it before cooking {}, a cook writes the folder it reads the package's files from",
+                install.path.display(), package.display())));
+        }
+        Ok(())
+    };
+    #[cfg(feature = "zip")]
+    {
+        let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+        if let Some(data) = data_dir(install, file.as_ref())
+            && let Some(pair) = crate::mod_package::first_cook(package, &data, &stopped)?
+        {
+            return Ok(pair);
+        }
+    }
+    let (c, folder) = package_content(install, package)?;
+    if !c.ships_cooked() {
+        stopped()?;
+        c.unpack(package, &folder)?;
+    }
+    Ok((c, folder))
+}
+
 /// What [`package_folder`] reads, without unpacking anything: the package's content and the folder Kiln.Host of that
 /// game unpacks it into (`kiln cook --check` writes nothing; [`crate::mod_package::Content::complete`] says whether it
 /// is there as the package holds it).
