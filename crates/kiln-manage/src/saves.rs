@@ -715,7 +715,8 @@ pub fn backup_from(
 ) -> Result<SaveBackup> {
     let _lock = backup_lock(dirs, install)?;
     let b = backup_unpruned(dirs, install, saves, reason, note, fingerprint, None)?;
-    prune(dirs, install, None)?;
+    // the copy just made stays whatever its stamp says (a clock set back would make it the oldest)
+    prune(dirs, install, Some(&b.id))?;
     Ok(b)
 }
 
@@ -726,7 +727,7 @@ pub fn backup_before_start(
 ) -> Result<SaveBackup> {
     let _lock = backup_lock(dirs, install)?;
     let b = backup_unpruned(dirs, install, saves, BackupReason::Launch, None, fingerprint, without_mods)?;
-    prune(dirs, install, None)?;
+    prune(dirs, install, Some(&b.id))?;
     Ok(b)
 }
 
@@ -1398,7 +1399,7 @@ pub fn backup_server_before_start(backup_dir: &Path, server_id: &str, saves: &[S
         return Ok(Some(ServerStartBackup { backup: m.backup, folder, made: false, prune_error: None }));
     }
     let backup = backup_into(&store, saves, BackupReason::Launch, None, None, Some(without))?;
-    let prune_error = prune_in(&store, None).err().map(|e| e.message);
+    let prune_error = prune_in(&store, Some(&backup.id)).err().map(|e| e.message);
     let folder = store.write.join(&backup.id);
     Ok(Some(ServerStartBackup { backup, folder, made: true, prune_error }))
 }
@@ -2901,6 +2902,36 @@ mod tests {
             assert!(backup_relative(bad).is_err(), "accepted {bad:?}");
         }
         assert!(backup_relative("worlds/id/blob.json").is_ok());
+    }
+
+    /// A clock set back (a CMOS battery, a time zone fixed by hand, a Proton prefix's clock): the backup just made before a
+    /// start is older by its stamp than the KEEP before it, and the pruning that follows it deleted it at once, so the start
+    /// had no backup at all.
+    #[test]
+    fn a_backup_made_under_a_clock_set_back_is_not_pruned_at_once() {
+        let root = std::env::temp_dir().join(format!("kiln-clock-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dirs = DataDirs::at(&root);
+        let install = GameInstall {
+            id: "clock".into(), kind: GameKind::Client, path: root.join("game"), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: None, exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let remote = root.join("remote");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::write(remote.join("world0.ksd"), b"world").unwrap();
+        let saves = vec![SaveDir { label: "steam-1".into(), path: remote, steam_id: Some("1".into()), recursive: false }];
+        for _ in 0..KEEP {
+            backup_before_start(&dirs, &install, &saves, Some("kms1-x"), None).unwrap();
+        }
+        // the clock was ahead when those were made
+        for (i, (dir, mut m)) in all_backups(&dirs, &install).into_iter().enumerate() {
+            m.backup.created = format!("2999-01-01T00:{i:02}:00Z");
+            write_json(&dir.join(BACKUP_JSON), &m).unwrap();
+        }
+        let b = backup_before_start(&dirs, &install, &saves, Some("kms1-x"), None).unwrap();
+        assert!(find_backup(&dirs, &install, &b.id).is_ok(), "the backup just made is kept");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
