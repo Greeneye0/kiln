@@ -49,11 +49,10 @@ internal sealed partial class ModPackage
     private int _next;
     private bool _reused;
     internal static long? TestLarge;
-    private static bool Large(long length) => length > (TestLarge ?? Array.MaxLength);
+    private static bool Large(long length) => length > (TestLarge ?? (512L << 20));
 
-    // Only an archive the old reader could not hold may take this shortcut. Check the central and
-    // local headers as usual. Recheck both ends and a rotating eighth of the original blocks on each
-    // successful start. The entire unpacked tree still has to pass its normal SHA-256 walk.
+    // Keep the full check up to 512 MiB. Above that, still check every header, both ends and
+    // a moving 16 MiB window. Keep the sample contiguous to avoid seeks on spinning disks.
     private bool Reuse(ModPackage? saved)
     {
         if (saved == null || _stamp == null || saved._stamp != _stamp || _length != saved._length ||
@@ -62,18 +61,23 @@ internal sealed partial class ModPackage
             if (!saved._entries.TryGetValue(name, out var old) || e.Offset != old.Offset || e.Size != old.Size ||
                 e.Compressed != old.Compressed || e.Method != old.Method || e.Crc != old.Crc) return false;
         using var buffer = new OnCores.Buffer();
+        const int window = 4;
         for (int i = 0; i < saved._blocks.Length; ++i)
         {
-            if (i != 0 && i != saved._blocks.Length - 1 && i % 8 != saved._next) continue;
+            if (i != 0 && i != saved._blocks.Length - 1 && (i < saved._next || i - saved._next >= window)) continue;
             long at = (long)i * Block;
             var part = buffer.Piece[..(int)Math.Min(Block, _length - at)];
             _input.Read(at, part);
             if (!SHA256.HashData(part).AsSpan().SequenceEqual(saved._blocks[i])) return false;
         }
-        foreach (var (name, e) in _entries) e.Digest = saved._entries[name].Digest;
+        foreach (var (name, e) in _entries)
+        {
+            e.Digest = saved._entries[name].Digest;
+            e.FileStamp = saved._entries[name].FileStamp;
+        }
         Hash = saved.Hash;
         _blocks = saved._blocks;
-        _next = (saved._next + 1) % 8;
+        _next = saved._next >= _blocks.Length - window ? 0 : saved._next + window;
         _reused = true;
         return true;
     }
@@ -101,7 +105,7 @@ internal sealed partial class ModPackage
             || !string.Equals(r.Source, Path.GetFullPath(source), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
             || !Manifest.IdPattern.IsMatch(r.Id) || !ModFiles.PortablePart(r.Id) || !r.Hash.All(Uri.IsHexDigit)
             || r.Blocks.LongLength != 1 + (r.Length - 1) / Block || r.Blocks.Any(b => b is not { Length: 32 })
-            || r.Next is < 0 or >= 8 || !r.Entries.ContainsKey(Manifest.FileName)) return null;
+            || r.Next < 0 || r.Next >= r.Blocks.Length || !r.Entries.ContainsKey(Manifest.FileName)) return null;
         var package = new ModPackage(r.Length, null, null)
             { _source = r.Source, _stamp = r.Stamp, _next = r.Next, _blocks = r.Blocks, Hash = r.Hash, Recovered = true };
         long total = 0;

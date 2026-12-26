@@ -105,6 +105,7 @@ internal static class ModPackageCache
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) package.Extract(name, target);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            package.Remember(name, path);
         });
     }
 

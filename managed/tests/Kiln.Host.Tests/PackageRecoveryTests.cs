@@ -69,8 +69,19 @@ public sealed class PackageRecoveryTests : ModsFixture
             }
             var item = Start("1.0.0");
             Assert.Equal(1, whole);
+            var receipt = ModPackage.ReceiptPath(Path.Combine(Root, "state"), path, DataDir);
+            var saved = ModPackage.Read(path, receipt: receipt);
+            saved.ReadFrom(Path.GetDirectoryName(item)!);
+            using (var buffer = new OnCores.Buffer())
+            using (var file = File.OpenRead(item))
+            {
+                Assert.True(saved.Matches("large", file, buffer));
+                Assert.Equal(0, file.Position); // unchanged identity, no payload read
+            }
+            var originalTime = File.GetLastWriteTimeUtc(item);
             File.SetAttributes(item, FileAttributes.Normal);
             using (var f = File.OpenWrite(item)) { f.Position = 200; f.WriteByte(7); }
+            File.SetLastWriteTimeUtc(item, originalTime);
             File.SetAttributes(item, FileAttributes.ReadOnly);
             Start("1.0.0");
             using (var f = File.OpenRead(item)) { f.Position = 200; Assert.Equal(0, f.ReadByte()); }

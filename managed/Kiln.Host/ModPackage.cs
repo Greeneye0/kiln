@@ -31,6 +31,8 @@ internal sealed partial class ModPackage
     private sealed record Entry(long Offset, long Compressed, long Size, ushort Method, uint Crc)
     {
         public byte[] Digest { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? FileStamp { get; set; }
     }
     public IEnumerable<string> Names => _entries.Keys;
     public string Hash { get; private set; } = "";
@@ -119,8 +121,29 @@ internal sealed partial class ModPackage
 
     internal long Size(string name) => _entries.TryGetValue(name, out var e) ? e.Size : 0;
 
-    internal bool Matches(string name, FileStream file, OnCores.Buffer buffer) => _entries.TryGetValue(name, out var e) &&
-        file.Length == e.Size && OnCores.Hash(file, buffer).Sha256.AsSpan().SequenceEqual(e.Digest);
+    // Only large data files of a large package qualify. Recovery and DLLs always get a full check.
+    private bool Track(string name, Entry e) => Large(_length) && e.Size > Block &&
+        !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
+
+    internal void Remember(string name, string path)
+    {
+        var entry = Find(name);
+        if (!Track(name, entry)) return;
+        using var file = File.OpenRead(path);
+        entry.FileStamp = PackageStamp.Of(file);
+    }
+
+    internal bool Matches(string name, FileStream file, OnCores.Buffer buffer)
+    {
+        if (!_entries.TryGetValue(name, out var e) || file.Length != e.Size) return false;
+        var stamp = !Recovered && Track(name, e) ? PackageStamp.Of(file) : null;
+        if (stamp != null && stamp == e.FileStamp) return true;
+        var (sha, length) = OnCores.Hash(file, buffer);
+        if (length != e.Size || !sha.AsSpan().SequenceEqual(e.Digest) ||
+            (stamp != null && stamp != PackageStamp.Of(file))) return false;
+        e.FileStamp = stamp;
+        return true;
+    }
 
     public ModFiles CreateFiles(string path, string name) => new(path, name, Open, Exists, () => Names, Recorded);
 
