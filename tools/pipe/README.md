@@ -502,7 +502,8 @@ and only looks while a go runs. A new step also needs its line in a target of `p
 
 The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, before_freeze, pc-checks, files, inputs}`. `before_freeze` names the two checks of the commit
 that a release asks for before it is built: `pipe check --full`, and `pipe check --base vLAST`, which brings the tier `touched` for everything since the release before (`--full` takes no
-`--base`). When no `touched` check was touched, the green full run counts for both. They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
+`--base`). A green full run counts for both when it includes every check that `--base vLAST` would select at that commit.
+They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
 `pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
 `unchecked = "…"`; that line is in the receipt. A run on this machine counts only with `PIPE_TRUST=release`. What was red in such a run and accepted
 (by a person, the quarantine, or an `[[accept]]` that the data file still has) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:
