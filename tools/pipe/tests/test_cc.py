@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 """The compiler launcher: what it takes from its cache, and above all what it must not take. Truth is the compiler itself."""
 import concurrent.futures
+import contextlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -374,6 +376,74 @@ class Gnu(Folder):
             r, own = self.call(*args), subprocess.run(args, capture_output=True, text=True)
             self.assertEqual((own.returncode, own.stdout), (r.returncode, r.stdout))
             self.assertEqual("passed", self.did()["did"])
+
+    def test_the_same_source_at_the_same_time_is_compiled_once(self):
+        self.program("g++", f"""#!/bin/sh
+case " $* " in *" -c "*) echo + >> {self.home}/count; sleep 0.3 ;; esac
+exec {shutil.which("g++")} "$@"
+""")
+        self.settle()
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            for r in pool.map(lambda n: self.call("g++", "-O1", "-c", "b.cpp", "-o", f"{self.home}/out/{n}.o"), range(4)):
+                self.assertEqual(0, r.returncode, r.stderr)
+        with open(f"{self.home}/count", encoding="utf-8") as f:
+            self.assertEqual(1, len(f.readlines()))
+        self.assertEqual(3, json.loads(self.call("--sum", self.log).stdout)["taken"])
+        # one that cannot be kept: nobody waits for the next of its kind, and each makes its own
+        self.write("b.cpp", "const char* g() { return __DATE__; }\n")
+        self.settle()
+        self.call("g++", "-O1", "-c", "b.cpp", "-o", f"{self.home}/out/first.o")
+        began = time.monotonic()
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda n: self.call("g++", "-O1", "-c", "b.cpp", "-o", f"{self.home}/out/{n}.o"), range(8)))
+        self.assertLess(time.monotonic() - began, 8 * 0.3 + 0.5)
+        with open(f"{self.home}/count", encoding="utf-8") as f:
+            self.assertEqual(1 + 1 + 8, len(f.readlines()))
+
+    def test_whoever_holds_the_turn_and_stands_still_stops_nobody_for_good(self):
+        unit = f"{self.home}/ab/cdef"
+        with contextlib.closing(cc.Once(self.home, unit).turn()) as first, mock.patch.object(cc, "WAIT_S", 0.3):
+            began = time.monotonic()
+            with contextlib.closing(cc.Once(self.home, unit).turn()) as second:
+                self.assertTrue(second.waited)
+            self.assertLess(0.25, time.monotonic() - began)
+            self.assertFalse(first.waited)
+
+    def test_a_folder_of_its_own_counts_only_for_who_asks_for_it(self):
+        """-DWHERE="/tmp/this test's folder/data" in a call with several sources: only the one that names WHERE is another object."""
+        self.write("a.cpp", '#include "a.h"\nextern const char* where();\nint main() { return A + !where()[0] - 1; }\n')
+        self.write("b.cpp", '#include "b.h"\nconst char* where() { return PLACE; }\n')
+        self.write("b.h", "#define PLACE WHERE\n")
+
+        def build(at, *more, **env):
+            self.settle()
+            r = self.call("g++", "-O1", f'-DWHERE="{self.home}/{at}/data"', *more, "a.cpp", "b.cpp", "-o", f"{self.home}/out/x", CC_LOOSE=f"{self.home}/{at}", **env)
+            self.assertEqual(0, r.returncode, r.stderr)
+            with open(f"{self.home}/out/x", "rb") as f:
+                self.assertIn(f"{self.home}/{at}/data\0".encode(), f.read())
+            return self.rows()
+
+        both = [("compiled", "a.cpp"), ("compiled", "b.cpp")]
+        self.assertEqual(both, build("one"))
+        self.assertEqual([("compiled", "b.cpp"), ("taken", "a.cpp")], build("two"))
+        self.assertEqual([("taken", "a.cpp"), ("taken", "b.cpp")], build("one"))
+        self.assertEqual([("taken", "a.cpp"), ("taken", "b.cpp")], build("two"))
+        # a header that begins to ask for it
+        self.write("a.h", "#ifdef WHERE\n#define A 1\n#else\n#define A 2\n#endif\n")
+        self.assertEqual([("compiled", "a.cpp"), ("taken", "b.cpp")], build("one"))
+        self.assertEqual([("compiled", "a.cpp"), ("taken", "b.cpp")], build("two"))
+        # the name put together out of two parts
+        self.write("a.h", "#define JOIN(a, b) a##b\n#define PUT(x) JOIN(WHE, x)\n#define A (sizeof PUT(RE) > 0)\n#define B2 WHE ## RE\n")
+        self.assertEqual([("compiled", "a.cpp"), ("taken", "b.cpp")], build("one"))
+        self.assertEqual([("compiled", "a.cpp"), ("taken", "b.cpp")], build("two"))
+        # another value that is no folder of the test's, and one that is said twice, always count
+        self.write("a.h", "#define A 1\n")
+        for more in (["-DN=1"], ["-DN=2"], [f'-DN="{self.home}/three/n"', "-UN"], [f'-DN="{self.home}/three/m"', "-UN"]):
+            self.assertEqual(both, build("three", *more))
+        self.assertEqual(both, build("four", CC_CACHE=f"{self.home}/cache2"))
+        self.settle()
+        self.call("g++", "-O1", f'-DWHERE="{self.home}/five/data"', "-c", "a.cpp", "-o", f"{self.home}/out/a.o", CC_CACHE=f"{self.home}/cache2")
+        self.assertEqual([("compiled", "a.cpp")], self.rows(), "without CC_LOOSE every option counts")
 
     def test_never_more_compilers_than_the_share(self):
         self.program("g++", f'''#!/bin/sh

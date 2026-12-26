@@ -12,6 +12,8 @@
                build image: a step's cache lies under the image's digest)
     CC_LINKED  folders, with ":" between them, that hold links to files which others link to as well (what pipe lays out for a step). A
                link more or less changes such a file's inode, so only the time of its content says whether it changed
+    CC_LOOSE   a folder of this test alone. An option -DNAME=… that names something in it counts only for a source that knows NAME
+    CC_MEMO    a folder for what is known of files (their SHA-256, what they include) that all tests of this user share. Else each TMPDIR has its own
     CC_LOG     a file that gets a line for each call
     PIPE_CORES or CMAKE_BUILD_PARALLEL_LEVEL: no more compilers than that at once, whoever starts them, as far as they share TMPDIR
     CC_PLACES  FOLDER:N, no more than N at once of all that name this folder: of all steps that run side by side, each with its own TMPDIR
@@ -34,7 +36,13 @@ environment (ENV_PASS), and a file that changed or came while it was compiled. A
 bytes and what is noted about it are checked before they are used. Trouble with the cache itself (a full disk, a damaged file) never stops a
 compile: it is done without the cache, and CC_LOG says why.
 
+Two calls that want the same unit at the same time: the second one waits for the first one's object (Once).
+
+An option -DNAME=… with a path below CC_LOOSE is left out of the unit's name if none of the files that were read knows NAME: it is not written
+in them, nor a beginning or an end of it beside a ##. The result says for which names that was looked up. Else the unit has all its options.
+
 What is trusted: that nothing changes below CC_FIXED as long as the cache's name stays, and that clang-cl lies there."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -84,6 +92,9 @@ OTHERWISE = re.compile(rb"(?m)\.incbin\b|\.include\s*\\?\"|\binclude_alias\b|\bp
 # comments, and what only looks like one: strings, characters, numbers with a ' in them
 COMMENTS = re.compile(rb'''R"([^()\\\s"]{0,16})\((?s:.*?)\)\1"|"(?:\\.|[^"\\\n])*"|\b\d(?:'?[\w.])*|'(?:\\.|[^'\\\n])*'|//[^\n]*|/\*(?s:.*?)\*/''')
 CLOCK = re.compile(rb"\b(?:__DATE__|__TIME__|__TIMESTAMP__)\b")
+LOOSE = re.compile(r"-D([A-Za-z_]\w*)=(.*)", re.S)
+PASTED = re.compile(rb"(\w+)[ \t]*##|##[ \t]*(\w+)")
+WAIT_S = 300         # for the object that another call is making; then this one makes its own
 DEFINED = re.compile(r"(?:[-/]clang:)?[-/]D([A-Za-z_]\w*)=(\"[^\"\\]+)\"")   # not <x.h>: x may be a macro itself
 EMBED = re.compile(rb"(?m)^\s*#\s*embed\b|\b__has_embed\b")
 
@@ -98,6 +109,14 @@ class Call:
         self.unit, self.own = unit or cmd, own
         self.why = self.why or next((f"{n} is set" for n in ENV_PASS if os.environ.get(n)), "") or \
             next((f"option {a}" for a in cmd[1:] if a != source and (PASS.match(a) or CLOCK.search(os.fsencode(a)))), "")
+
+    def loose(self):
+        """{option: name} of the options that count only for a source that knows the name (CC_LOOSE)."""
+        at = os.environ.get("CC_LOOSE", "").rstrip("/")
+        found = {a: m[1] for a in self.unit for m in [LOOSE.fullmatch(a)] if m and f"{at}/" in m[2] + "/"} if at else {}
+        # said twice, or taken back: the order of the options would count
+        once = lambda name: sum(re.match(rf"-[DU]{name}(?:=|$)", a) is not None for a in self.unit) == 1
+        return {a: n for a, n in found.items() if once(n)}
 
     def forced(self):
         """The headers that options include before the first line."""
@@ -190,7 +209,7 @@ class Files:
     """What is in a file, asked once per change of it: kept below TMPDIR for the other calls of the same build."""
 
     def __init__(self, tmp):
-        self.tmp, self.memo, self.me = tmp, f"{tmp}/files", own_sha()  # what an older cc.py thought of a file does not count
+        self.tmp, self.memo, self.me = tmp, os.environ.get("CC_MEMO") or f"{tmp}/files", own_sha()  # what an older cc.py thought of a file does not count
         os.makedirs(self.memo, exist_ok=True)
         self.fixed = tuple(p.rstrip("/") + "/" for p in os.environ.get("CC_FIXED", "").split(":") if p)
         self.lists = {}
@@ -500,7 +519,8 @@ class Cache:
     def __init__(self, root, files):
         self.root, self.files = root, files
 
-    def unit(self, call):
+    def unit(self, call, without=()):
+        """The folder of this unit's results. without: options that are left out of it, with their names."""
         real = os.path.realpath(shutil.which(call.cmd[0]) or call.cmd[0])
         # the compilers believe PWD if it leads to the same folder, and write that path into the debug information. The other one is in no
         # object then: a link with one name may lead to another folder in every run
@@ -509,7 +529,8 @@ class Cache:
         settings = []
         if call.own is None:
             call.own, settings = self.files.own(call, real)
-        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], call.unit, call.own, settings, here, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
+        args = [f"without {without[a]}" if a in without else a for a in call.unit]
+        what = [FORMAT, self.files.me, self.files.compiler(real), call.cmd[0], args, call.own, settings, here, {n: os.environ.get(n) for n in ENV}, self.files.fixed]
         key = hashlib.sha256(json.dumps(what, sort_keys=True).encode("utf-8", "surrogateescape")).hexdigest()
         return f"{self.root}/{key[:2]}/{key[2:]}"
 
@@ -568,6 +589,20 @@ class Cache:
             return False
         write(call.obj, obj)
         write(call.dep, said["list"].encode("utf-8", "surrogateescape"))
+        return True
+
+    @staticmethod
+    def unknown(call, names):
+        """Does none of the files that the compiler just read know one of these names?"""
+        names = [n.encode() for n in names]
+        for p in read_list(call.dep):
+            with open(p, "rb") as f:
+                data = re.sub(rb"(?:\\|\?\?/)\r?\n", b"", f.read())
+            if any(n in data for n in names):
+                return False
+            parts = [x for m in PASTED.finditer(data) for x in m.groups() if x] if b"##" in data else ()
+            if any(n.startswith(x) or n.endswith(x) for x in parts for n in names):
+                return False
         return True
 
     def keep(self, unit, call, began, out, err):
@@ -712,31 +747,93 @@ def log(**what):
             print(f"cc.py: no line in {os.environ['CC_LOG']}: {e.strerror}", file=sys.stderr)
 
 
+class Once:
+    """One compile of a unit at a time on this machine: whoever comes second waits, and finds the object. The locks are files that many units
+    share. "-" in one says that the last object made under it could not be kept, so nobody waits for the next one. The system gives a lock
+    back when its process ends; if that one stands still, the others go on after WAIT_S."""
+
+    def __init__(self, root, unit):
+        self.path, self.fd, self.waited = f"{root}/.busy/{unit[len(root):].replace('/', '')[:3]}", -1, False
+
+    def turn(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        fd, end, pause = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + WAIT_S, 0.01
+        while os.pread(fd, 1, 0) != b"-" and time.monotonic() < end:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                self.waited = True
+                time.sleep(pause)
+                pause = min(pause * 1.5, 0.2)
+        self.fd = fd
+        return self
+
+    def kept(self, yes):
+        mark = b"" if yes else b"-"
+        if os.pread(self.fd, 1, 0) != mark:
+            os.ftruncate(self.fd, 0)
+            os.pwrite(self.fd, mark, 0)
+
+    def close(self):
+        os.close(self.fd)
+
+
+def seek(cache, units, call):
+    """(what is noted about the object that was put in its place, or None, why there is none)"""
+    why = ""
+    for unit in units:
+        result, said, no = cache.find(unit)
+        if result and cache.take(result, said, call):
+            return said, ""
+        why = why if result is None and why else "the kept object is damaged" if result else no
+    return None, why
+
+
 def compile_one(call, cache, tmp, began, tell_failure=True):
-    unit, why, said = "", call.why, None
+    units, why, said, loose, had = [], call.why, None, {}, None
     if not call.why:
         try:
-            unit = cache.unit(call)
-            result, said, why = cache.find(unit)
-            if result and not cache.take(result, said, call):
-                said, why = None, "the kept object is damaged"
+            loose = call.loose()
+            units = [cache.unit(call, loose), cache.unit(call)] if loose else [cache.unit(call)]
+            had = [cache.results(u) for u in units]
+            said, why = seek(cache, units, call)
         except Exception as e:  # noqa: BLE001  whatever is wrong with the cache: the compiler is there
             said, why = None, f"the cache cannot be read: {type(e).__name__}: {e}"
+    if said or not units:
+        return finish(call, cache, tmp, began, tell_failure, units, why, said, loose)
+    try:
+        once = Once(cache.root, units[0]).turn()
+    except OSError:
+        return finish(call, cache, tmp, began, tell_failure, units, why, said, loose)
+    with contextlib.closing(once):
+        try:
+            if once.waited or [cache.results(u) for u in units] != had:
+                said, why = seek(cache, units, call)
+        except Exception:  # noqa: BLE001  as above
+            said = None
+        return finish(call, cache, tmp, began, tell_failure, units, why, said, loose, once)
+
+
+def finish(call, cache, tmp, began, tell_failure, units, why, said, loose, once=None):
+    """Compiles the source and keeps the object, if there was none (said)."""
     if said:
         say(said["out"].encode("utf-8", "surrogateescape"), said["err"].encode("utf-8", "surrogateescape"))
-        log(did="taken", source=call.source, cpu=0.0, own=own(), wall=time.time() - began)
+        log(did="taken", source=call.source, cpu=0.0, own=own(), wall=time.time() - began, waited=bool(once))
         return 0
     start = time.time_ns()
     rc, out, err, cpu = run(call.cmd, tmp)
     if rc == 0 or tell_failure:
         say(out, err)
     kept = call.why
-    if unit and rc == 0:
+    if units and rc == 0:
         try:
-            kept = cache.keep(unit, call, start, out, err)
+            kept = cache.keep(units[0] if not loose or cache.unknown(call, loose.values()) else units[1], call, start, out, err)
         except Exception as e:  # noqa: BLE001  the object is made; that it could not be kept is no fault of it
             kept = f"{type(e).__name__}: {e}"
-    log(did="compiled", source=call.source, cpu=cpu, own=own(), wall=time.time() - began, rc=rc, why=why, unkept=kept or ("" if unit or rc else why))
+        if once:
+            once.kept(not kept)
+    log(did="compiled", source=call.source, cpu=cpu, own=own(), wall=time.time() - began, rc=rc, why=why, unkept=kept or ("" if units or rc else why))
     return rc
 
 
@@ -801,7 +898,7 @@ def total(path):
     made = [r for r in rows if r["did"] != "taken" and r["did"] != "linked"]
     print(json.dumps({"taken": sum(r["did"] == "taken" for r in rows), "compiled": len(made),
                       "compiler_cpu_s": round(sum(r["cpu"] for r in rows), 1), "launcher_cpu_s": round(sum(r["own"] for r in rows), 1),
-                      "not_kept": sum(bool(r.get("unkept")) for r in made), "not_kept_why": sorted({f"{r['source']}: {r['unkept']}" for r in made if r.get("unkept")})[:20],
+                      "waited": sum(bool(r.get("waited")) for r in rows), "not_kept": sum(bool(r.get("unkept")) for r in made), "not_kept_why": sorted({f"{r['source']}: {r['unkept']}" for r in made if r.get("unkept")})[:20],
                       "which": sorted({r["source"] for r in made})[:80], "why": sorted({r.get("why", "") for r in made})[:20]}))
     return 0
 
