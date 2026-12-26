@@ -1216,9 +1216,11 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
         Register("find." + Guid.NewGuid().ToString("N"), "F6", "Find item", name);
         var page = new PageKeys();
         var (_, info, _, _, _) = Draw(page, "##kiln.keys." + map.Id + ".k");
-        var owner = Assert.Single(info.Where(t => t.Text.StartsWith("Storage ", StringComparison.Ordinal)));
-        Assert.NotEqual(name, owner.Text);
-        Assert.Contains(info, t => t.Text == "Find item");
+        var owner = Assert.Single(info, t => t.Text == "Storage");
+        var rest = Assert.Single(info, t => t.Text.StartsWith("WWW", StringComparison.Ordinal));
+        Assert.EndsWith("…", rest.Text);
+        var action = Assert.Single(info, t => t.Text == "Find item");
+        Assert.True(owner.Y < rest.Y && rest.Y < action.Y);
         Assert.Contains(info, t => t.Text == "F6");
     }
 
@@ -1275,8 +1277,8 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
             var page = new PageKeys();
             var cell = "##kiln.keys." + map.Id + ".k";
             var (_, info, _, _, _) = Draw(page, cell);
-            var owner = Assert.Single(info.Where(t => t.Text.StartsWith("Storage ", StringComparison.Ordinal)));
-            Assert.NotEqual(name, owner.Text);
+            var owner = Assert.Single(info, t => t.Text == "Storage");
+            Assert.Contains(info, t => t.Text.StartsWith("WWW", StringComparison.Ordinal) && t.Text.EndsWith('…'));
 
             drag->PointerFn = &FakePointer;
             UiNative.DragOverride = drag;

@@ -520,7 +520,7 @@ public sealed partial class KeysPageClashTests
         KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
         KilnText.Configure(language);
         using var hud = HudMouseKey.Register();
-        Register("journal.open", "F2", "Open notes", "Journal");
+        var journal = Register("journal.open", "F2", "Open notes", "Journal");
         var page = new PageKeys();
         WithRows(page, () =>
         {
@@ -529,17 +529,39 @@ public sealed partial class KeysPageClashTests
             var labels = new[] { HudMouseKey.ModeLabel, KilnText.T("keyspage.unbind_keyboard"),
                 KilnText.T("keyspage.add_key"), KilnText.T("keyspage.show_raw") };
             foreach (var (w, h) in new[] { (1280, 800), (1920, 1080), (3440, 1440) })
-            foreach (var scale in new[] { 1f, 1.25f, 1.5f })
-            foreach (var text in new[] { 1f, 1.2f, 1.4f })
+            for (var percent = 150; percent >= 75; percent -= 5) // Settings > Kiln, including intermediate steps
+            foreach (var text in LookSettings.TextScales)
             {
                 Calls.Clear();
-                DrawPageAt(page, w, h, scale * Math.Min(w / 1920f, h / 1080f), text, 0, navVisible: true);
+                DrawPageAt(page, w, h, percent / 100f * Math.Min(w / 1920f, h / 1080f), text, 0, navVisible: true);
                 Assert.Equal(labels.Select(Joined), Enumerable.Range(0, ButtonPlaces.Count).Select(i => Joined(ButtonText(i))));
                 Assert.Contains(_searchHint, new[] { KilnText.T("keyspage.search"), KilnText.T("shell.hints.search") });
                 var letters = _searchHint!.EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : .6f);
                 var needed = letters * UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size * text + 55;
                 Assert.True(needed * _scale <= _searchField.X1 - _searchField.X0 + .5f, $"'{_searchHint}' overlaps the selector");
             }
+
+            // Also check the buttons that replace those four during a change, a capture and both confirmations.
+            void Check(params string[] keys)
+            {
+                DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0, navVisible: true);
+                var expected = keys.Select(k => Joined(KilnText.T("keyspage." + k, ("owner", "Journal"))));
+                Assert.Equal(expected, Enumerable.Range(0, ButtonPlaces.Count).Select(i => Joined(ButtonText(i))));
+            }
+            Assert.True(KeyBindings.Rebind(journal.Id, "F8"));
+            page.RefreshForTests();
+            Look(page, journal);
+            Check("reset", "unbind_keyboard", "add_key", "reset_owner", "show_raw");
+            Click(page, "kiln.keys.raw");
+            Check("reset", "unbind_keyboard", "add_key", "reset_owner", "hide_raw");
+            Click(page, "kiln.keys.resetowner");
+            Check("keep", "reset_group");
+            Click(page, "kiln.keys.keep");
+            page.AskForTests(page.Action(journal.Id)!, KeyDevice.Keyboard, KeyChord.Parse("K"));
+            Check("keep_key", "confirm");
+            Click(page, "kiln.keys.keepkey");
+            page.StartCapture(page.Action(journal.Id)!, KeyDevice.Controller);
+            Check("add_button", "cancel", "unbind_controller");
         });
     }
 
