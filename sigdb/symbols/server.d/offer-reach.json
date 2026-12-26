@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "interaction_query_new on server and prediction. CheckRangeAndAngle calls the collider distance routine with the candidate root in r8d and a pointer to the player's feet in r9. Only this call's answer is eligible. See docs/re/gameplay.md and native/services/gameplay/tests/offer_reach_sigdb_test.py.",
+  "symbols": {
+    "gameplay/OfferDistanceRet": {
+      "find": [
+        {
+          "pattern": "4C 8D 4C 24 20 F3 0F 11 4C 24 24 F3 0F 59 C7 F3 0F 11 44 24 28 E8 {gameplay/OfferDistance:rel32} F3 0F 10 8C 24 30 01 00 00 44 0F 28 E8 F3 0F 59 C9 44 0F 2F E9 76 11",
+          "offset": 26
+        }
+      ]
+    }
+  },
+  "features": {
+    "gameplay.offer_reach": {
+      "symbols": [
+        "gameplay/OfferDistance",
+        "gameplay/OfferDistanceRet"
+      ]
+    }
+  }
+}

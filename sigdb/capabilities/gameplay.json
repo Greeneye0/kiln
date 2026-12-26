@@ -692,6 +692,30 @@
       "confidence": "checked",
       "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
     },
+    "gameplay.offer_reach": {
+      "kind": "sigdb-feature",
+      "sides": ["server", "client"],
+      "producer": "kiln.gameplay",
+      "class": 3,
+      "hooks": [
+        {
+          "symbol": "gameplay/OfferDistance",
+          "mode": "steer",
+          "at": "native/services/gameplay/offer_reach.cpp#publish"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the squared distance result in interaction_query_new for an offer with a Reach",
+          "via": ["gameplay/OfferDistance", "gameplay/OfferDistanceRet"],
+          "at": "native/services/gameplay/offer_reach.cpp#after_distance"
+        }
+      ],
+      "api": ["OfferOptions.Reach", "OfferOptions.From"],
+      "confidence": "checked",
+      "evidence": ["native/services/gameplay/tests/offer_reach_sigdb_test.py#check"],
+      "note": "Since mod API 0.2.80 (0.2.0-dev.33.37). The server supplies shapes to prediction. No link until an offer opts in."
+    },
     "gameplay.grapple_pull_check": {
       "kind": "sigdb-feature",
       "sides": [

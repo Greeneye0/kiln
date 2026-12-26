@@ -73,6 +73,21 @@ class NpcBodies(unittest.TestCase):
         self.assertEqual(json.loads((self.mod / "assets/assets.json").read_text())["entries"], run.entries)
         self.assertFalse((self.mod / "assets/cooked/npc-bodies.v1.json").exists())
 
+    def test_the_graph_says_where_every_joint_rests_also_one_without_a_slot(self):
+        self.doc["creatures"] = self.doc.pop("npcs")
+        del self.doc["creatures"]["tobin"]["motions"]
+        del self.doc["creatures"]["tobin"]["body"]["slots"]
+        self.write()
+        self.assertTrue(R.Run(self.recipe, TYPES).run(update_manifest=True)["ok"])
+        file, = [f for f in (self.mod / "assets/cooked").glob("*.graph.json") if json.loads(f.read_text()).get("jointCount")]
+        cooked = json.loads(file.read_text())
+        self.assertEqual(cooked["slots"], {})
+        self.assertIn("head", cooked["joints"])
+        self.assertEqual((len(cooked["joints"]), len(cooked["jointRest"])), (cooked["jointCount"], cooked["jointCount"]))
+        self.assertTrue(all(len(at) == 3 and len(turn) == 4 for at, turn in cooked["jointRest"]))
+        root, head = (cooked["jointRest"][cooked["joints"].index(n)][0] for n in ("root", "head"))
+        self.assertGreater(head[1], root[1] + 0.5, "a joint's place is in the model's own space, not beside its parent")
+
     def test_commented_manifest_does_not_break_a_creature_only_cook(self):
         self.doc["creatures"] = self.doc.pop("npcs")
         del self.doc["creatures"]["tobin"]["motions"]

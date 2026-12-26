@@ -200,6 +200,12 @@
       "std::memcpy(&ev.target",
       "tp[L.tp_applied] = 1"
     ],
+    "native/services/gameplay/offer_reach.cpp#after_distance": [
+      "void after_distance("
+    ],
+    "native/services/gameplay/offer_reach.cpp#publish": [
+      "KilnResult KILN_CALL"
+    ],
     "native/services/gameplay/program.cpp#each": [
       "? g_world_api->queue_add"
     ],
@@ -275,6 +281,9 @@
     ],
     "native/services/gameplay/tests/grapple_sigdb_test.py#side_check": [
       "def side_check(label"
+    ],
+    "native/services/gameplay/tests/offer_reach_sigdb_test.py#check": [
+      "def check(path):"
     ],
     "native/services/gameplay/zones.cpp#mask_for": [
       "const bool allowed ="

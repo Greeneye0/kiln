@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.51",
+  "version": "0.1.52",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -25700,6 +25700,43 @@
           "notes": "At PlayStateUi's outer opacity scope push (movaps xmm1, xmm0; lea rcx, [rbp+0x228]; call OpacityPush): overwrites xmm0.f32[0] with 0.0f while a play-display hold is active and hud_screen == InGame."
         }
       ]
+    },
+    {
+      "id": "gameplay.offerDistance",
+      "displayName": "Interaction Offer Distance",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gameplay/OfferDistance",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "capability": "gameplay.offer_reach",
+      "doc": "Squared collider distance in the game's interaction picker. Only the call from its range and angle check takes an offer's own reach.",
+      "params": [
+        {
+          "name": "query",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "hits",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "root",
+          "type": "u32",
+          "reg": "r8"
+        },
+        {
+          "name": "feet",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "f32"
     }
   ]
 }

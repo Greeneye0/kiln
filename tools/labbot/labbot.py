@@ -30,7 +30,7 @@ CLI (one op per call, JSON out):
     python3 -I tools/labbot/labbot.py --port P spawn NAME [--group admin|least|index] [--index N] [--timeout S]
     python3 -I tools/labbot/labbot.py --port P join NAME | info ID | wait ID | leave ID [--drop]
     python3 -I tools/labbot/labbot.py --port P say ID TEXT | command ID LINE | move ID X Y Z | position ID | character ID
-    python3 -I tools/labbot/labbot.py --port P drive ID X Y [jump sprint sneak glider] | motion ID | accept ID TARGET [OFFER]
+    python3 -I tools/labbot/labbot.py --port P drive ID X Y [jump sprint sneak glider] | motion ID | pick ID | accept ID TARGET [OFFER] [--bypass-pick]
     python3 -I tools/labbot/labbot.py --port P give ID ITEM [COUNT] | inventory ID | use ID ITEM [X Y Z] | buffs ID
 Exit 0 = ok, 1 = the server answered an error (printed), 2 = no answer (is the lab up with labPort and labbot-test?).
 """
@@ -400,10 +400,18 @@ class Bot:
         """Server position, HP, synthetic producer step and observed movement consumer step."""
         return self.lab.call("motion", id=self.id)
 
-    def accept(self, target, *, offer=None):
-        """Queue the game's interaction request using its current offer ID (or an explicit ID for testing)."""
+    def pick(self):
+        """Return the interaction target selected by the server for this bot (zero for none)."""
+        return self.lab.call("pick", id=self.id)
+
+    def accept(self, target, *, offer=None, bypass_pick=False):
+        """Press the selected prompt. Only stale or invalid request tests should bypass the pick."""
+        if not isinstance(bypass_pick, bool):
+            raise ValueError("bypass_pick must be a boolean")
         _check_accept(target.entity if isinstance(target, Fixture) else target, offer)
         args = {"offer": offer} if offer is not None else {}
+        if bypass_pick:
+            args["bypassPick"] = True
         return self.lab.call("accept", id=self.id, target=target, **args)
 
     def use(self, item=None, slot=None, at=None, yaw=None, pitch=None, eye=None, distance=None, wait=None, timeout=None):
@@ -479,14 +487,17 @@ def _ride_arguments(op, args):
         _check_axes(x, y)
         return dict(x=x, y=y, **dict.fromkeys(args[3:], True))
     if op == "accept":
+        bypass = args[-1] == "--bypass-pick"
+        if bypass:
+            args = args[:-1]
         if len(args) not in (2, 3):
-            raise ValueError("accept takes ID TARGET [OFFER]")
+            raise ValueError("accept takes ID TARGET [OFFER] [--bypass-pick]")
         target = int(args[1])
         offer = int(args[2], 0) if len(args) == 3 else None
         _check_accept(target, offer)
-        return dict(target=target, offer=offer)
+        return dict(target=target, offer=offer, bypass_pick=bypass)
     if len(args) != 1:
-        raise ValueError("motion takes ID")
+        raise ValueError(f"{op} takes ID")
     return {}
 
 
@@ -497,6 +508,7 @@ def main(argv=None):
     ap.add_argument("--group", default="admin")
     ap.add_argument("--index", type=int, default=0)
     ap.add_argument("--drop", action="store_true")
+    ap.add_argument("--bypass-pick", action="store_true", help="accept only, inject an invalid or stale request")
     ap.add_argument("op")
     ap.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
@@ -536,6 +548,8 @@ def main(argv=None):
                 out = b.drive(**ride)
             elif op == "motion":
                 out = b.motion()
+            elif op == "pick":
+                out = b.pick()
             elif op == "accept":
                 out = b.accept(**ride)
             elif op == "position":
