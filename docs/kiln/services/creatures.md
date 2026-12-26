@@ -145,7 +145,7 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 | Feet and hooves on uneven ground | Yes |
 | A rider on a named point (`AttachmentTarget.Point`, `InheritScale: false`) | The point moves with the body and the rider keeps their own size. The seat offset is in metres: convert it once with `point.OffsetMetres(scale)` |
 | A rider on the root (`AttachmentTarget.Root`, `InheritScale: true`) | The rider is resized with the creature, and the offset is not: multiply it yourself |
-| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes |
+| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes. [Hit shapes of your own](../modding/npc-blocks.md#joint-attached-hit-shapes-since-10) (`BodyBlock.HitShapes`, since 1.0) do go with it |
 | The shape it walks and climbs steps with | No: the creature type's |
 | Name plate and health bar | No: at the usual height |
 | A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
@@ -962,7 +962,7 @@ It spawns transient Vukahs 60 m from the base and destroys them; it unloads and 
 
 Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
 values' reader, `anim_time_test.cpp` where in its clip a creature is; `anim_time_sigdb_test.py --exe <copy> ...` its
-signatures) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+signatures, `hit_shapes_sigdb_test.py --server <copy> --client <copy>` those of the hit shapes) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
 exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the
