@@ -2,6 +2,7 @@
 // The kit's render textures (Fakes/Render/RenderTextureFake.cs, 1.0, GitHub issue #440): a mod's test sets a picture, sees it
 // after the next step and reads it back, on Kiln.Ui's own RenderTexture.
 using TkFakes;
+using System.Numerics;
 using Xunit;
 
 namespace Kiln.TestKit.Tests;
@@ -9,6 +10,33 @@ namespace Kiln.TestKit.Tests;
 [Collection("RenderFake")]
 public sealed class RenderTextureFakeTests
 {
+    [Fact]
+    public void SceneMeshReplacementIsIndependentAndOwned()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        MeshVertex[] vertices = [new(Vector3.Zero, Vector2.Zero, Vector4.One),
+            new(Vector3.UnitX, Vector2.UnitX, Vector4.One), new(Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+        SceneMesh Draw() => Render.DrawMesh(vertices, [0, 1, 2], Matrix4x4.Identity);
+        var one = kiln.As(mod, Draw);
+        var two = kiln.As(mod, Draw);
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        kiln.Step();
+        Assert.True(kiln.As(mod, one.Read).Drawn);
+        Assert.False(kiln.Run(() => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity)));
+        Assert.False(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, [1, 2, 3])));
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity, Png(2, 2, 10))));
+        Assert.False(kiln.As(mod, one.Read).Drawn);
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(1ul, kiln.As(mod, two.Read).Generation);
+        Assert.True(kiln.As(mod, two.Read).Drawn);
+        kiln.As(mod, one.Dispose);
+        kiln.As(mod, one.Dispose);
+        Assert.Equal(0ul, kiln.As(mod, one.Read).Generation);
+        kiln.As(mod, two.Dispose);
+    }
+
     private static byte[] Rgba(int w, int h, byte value) =>
         [.. Enumerable.Range(0, w * h * 4).Select(i => (byte)(i % 4 == 3 ? 128 : value + i % 4))];
 

@@ -21,7 +21,7 @@ public sealed unsafe class RenderFakeTests
         // three for a mod's own picture); the rest of the table is null
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((480u, 6u), (t[0], t[1]));
+        Assert.Equal((528u, 6u), (t[0], t[1]));
     }
 
     [Fact]

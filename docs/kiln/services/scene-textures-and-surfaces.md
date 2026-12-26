@@ -236,3 +236,25 @@ non-null pointers; the version stays 9.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.
+
+## Retained meshes in scene colour (since 1.0)
+
+The [mesh example](../modding/scene-textures-and-surfaces.md#draw-your-model-before-the-hud-since-10)
+uses the v9 tail at 512 and 520. Check the size through `mesh_read` and both
+function pointers. Pass zero to `mesh_draw` for a new handle or the owning
+handle for a full replacement. Read with that owner and a sized
+`KilnRenderMeshState`. A null result pointer ends the draw. The native vertex
+has three position, two UV and four tint floats. Indices are unsigned 32-bit
+triangle lists. The caller retains its input buffers.
+
+Kiln borrows a graph image each frame. The CPU projects indexed vertices through
+the current view, removes symmetric temporal jitter for completed colour and
+checks the mapped range before copying. The pass loads single-sample RGBA16F and
+blends premultiplied source over it. It never writes history. The recorder leaves
+the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
+failure skips that frame. A graph close releases the last private references
+through the game's deferred GPU queue. The overlay and the native UI registry
+have no part in this draw.
+
+A Vulkan test exercised the stock shaders and replacement on a private image.
+The game, visible HUD ordering and upscaler combinations still need observation.

@@ -165,6 +165,42 @@ there is no estimate. The camera sees a darker wall at night, so the picture dar
 person walking in front can have the same effect. This estimate gives the whole picture one brightness.
 It adds no game material, shadows or highlights.
 
+## Draw your model before the HUD (since 1.0)
+
+Use `Render.DrawMesh` for triangles in the player's finished world picture. At
+`MeshStage.AfterScene` the model is unlit and visible through walls. Local positions
+are in metres. Use a row-vector model matrix and UV coordinates from zero at the
+top left to one at the bottom right. Kiln copies the vertices, indices and picture.
+Keep the handle and dispose it when done. A change of world ends the draw.
+
+```csharp
+using System.Numerics;
+
+static MeshVertex[] Flag() => [
+    new(Vector3.Zero, Vector2.Zero, Vector4.One),
+    new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
+    new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
+public SceneMesh FlagAt(Vector3 point, byte[] png) =>
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png, displayName: "Flag");
+public bool Repaint(SceneMesh flag, Vector3 point) =>
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1);
+```
+
+Call `FlagAt` twice and pass just the first handle to `Repaint`. Only its picture
+changes. A PNG has no width or height arguments. Raw pixels are tightly packed
+RGBA8 with sRGB colour and straight alpha, up to 4096 pixels on a side. Without a
+picture you get white multiplied by each vertex's linear tint. Kiln draws lower
+priorities first, then older models. An invalid update returns false and preserves
+the previous revision. After a valid update the new picture can take several frames
+to upload. Read `flag.Read().Detail` for a skipped draw. A drawn triangle may be
+outside the camera. The GPU test checked one triangle and two pictures. More
+triangles can take more upload space and defer a frame. Kiln warns above 131,072
+triangles, 16 models for one mod or 64 overall. Those are warning levels. A draw
+still needs room for every triangle in one upload chunk.
+
+This is local to each client. Either side can run an older Kiln. A dedicated server
+or a client without the mesh calls returns an inert handle and sends nothing.
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.

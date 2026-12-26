@@ -521,6 +521,48 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, ProbeResult*, int> ProbeRead;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Mesh
+    {
+        public uint Size, Stage;
+        public int Priority;
+        public uint Png;
+        public System.Numerics.Matrix4x4 Transform;
+        public MeshVertex* Vertices;
+        public uint* Indices;
+        public uint VertexCount, IndexCount;
+        public byte* Picture;
+        public nuint Bytes;
+        public uint Width, Height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MeshResult
+    {
+        public uint Size, Requested, Effective, Drawn;
+        public ulong Generation, Frame;
+        public fixed byte Detail[128];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableMeshes
+    {
+        public TableProbes Base;
+        public nint StagesWatch, StagesRead;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Mesh*, ulong*, int> MeshDraw;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, MeshResult*, int> MeshRead;
+    }
+
+    public static TableMeshes* TM
+    {
+        get
+        {
+            var t = (TableMeshes*)T;
+            return t != null && ((Table*)t)->Header.Size >= (uint)sizeof(TableMeshes) &&
+                t->MeshDraw != null && t->MeshRead != null ? t : null;
+        }
+    }
+
     public static TableProbes* TP
     {
         get

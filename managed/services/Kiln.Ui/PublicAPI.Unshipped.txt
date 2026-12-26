@@ -2515,3 +2515,25 @@ static Kiln.Render.ProbeSurface(Kiln.SceneSurface! area) -> Kiln.SurfaceProbe!
 Kiln.SurfacePass.LightFrom.get -> Kiln.RenderTexture?
 Kiln.SurfacePass.LightFrom.init -> void
 Kiln.SurfaceDraw.Brightness.get -> float?
+Kiln.MeshVertex
+Kiln.MeshVertex.MeshVertex() -> void
+Kiln.MeshVertex.MeshVertex(System.Numerics.Vector3 position, System.Numerics.Vector2 uv, System.Numerics.Vector4 tint) -> void
+Kiln.MeshVertex.Position.get -> System.Numerics.Vector3
+Kiln.MeshVertex.Uv.get -> System.Numerics.Vector2
+Kiln.MeshVertex.Tint.get -> System.Numerics.Vector4
+Kiln.MeshStage
+Kiln.MeshStage.None = 0 -> Kiln.MeshStage
+Kiln.MeshStage.AfterScene = 16 -> Kiln.MeshStage
+Kiln.MeshReading
+Kiln.MeshReading.Generation.get -> ulong
+Kiln.MeshReading.Frame.get -> ulong
+Kiln.MeshReading.Requested.get -> Kiln.MeshStage
+Kiln.MeshReading.Effective.get -> Kiln.MeshStage
+Kiln.MeshReading.Drawn.get -> bool
+Kiln.MeshReading.Detail.get -> string!
+Kiln.SceneMesh
+Kiln.SceneMesh.DisplayName.get -> string!
+Kiln.SceneMesh.Dispose() -> void
+Kiln.SceneMesh.Read() -> Kiln.MeshReading!
+Kiln.SceneMesh.Update(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0) -> bool
+static Kiln.Render.DrawMesh(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null) -> Kiln.SceneMesh!
