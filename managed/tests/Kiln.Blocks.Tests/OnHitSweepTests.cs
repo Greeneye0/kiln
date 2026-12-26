@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+// A weapon's OnHit program entity, kept with its serial: when the weapon is put away only that program goes (its id can be
+// another entity's by then: the program dies with its area or its wielder, and the game hands ids out again), and a
+// program gone while the weapon is held is started again (it stayed known and never restarted).
+using Kiln;
+using Xunit;
+
+namespace Kiln.BlockTests;
+
+public sealed class OnHitSweepTests
+{
+    private static readonly (uint, uint) Held = (1, 0xabc), PutAway = (2, 0xabc), HeldGone = (3, 0xabc), PutAwayGone = (4, 0xabc);
+
+    [Fact]
+    public void Only_live_programs_of_weapons_put_away_are_destroyed_and_gone_ones_are_forgotten()
+    {
+        var live = new EntityRef(new EntityId(5000), 7);
+        var running = new Dictionary<(uint, uint), EntityRef>
+        {
+            [Held] = new EntityRef(new EntityId(5001), 8),
+            [PutAway] = live,
+            [HeldGone] = new EntityRef(new EntityId(5002), 9),
+            [PutAwayGone] = new EntityRef(new EntityId(5003), 10),  // its id is a chest's now
+        };
+        var alive = new HashSet<EntityRef> { running[Held], live };
+        var destroyed = new List<EntityRef>();
+        BlockRuntime.Sweep(running, new HashSet<(uint, uint)> { Held, HeldGone }, alive.Contains, destroyed.Add);
+        Assert.Equal([live], destroyed);
+        Assert.Equal([Held], running.Keys);  // the held weapon whose program went starts it again (not known any more)
+    }
+}
