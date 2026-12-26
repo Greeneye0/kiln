@@ -345,6 +345,32 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         Assert.Throws<ArgumentOutOfRangeException>(() => Attach(double.NaN));
     }
 
+    [Theory]
+    // The body flies from x 0 to 1.2 during the step. Where the feet are after it, how near counts, and whether they arrived.
+    [InlineData(0, 0, 1, true)]        // where the game puts the player: the body has gone on more than a metre
+    [InlineData(1.2, 0, 1, true)]
+    [InlineData(-1.1, 0, 1, false)]
+    [InlineData(2.3, 0, 1, false)]
+    [InlineData(1.2, .6, .25, false)]
+    [InlineData(-2, 0, 2.5, true)]
+    public void ArrivedIsNearTheWayTheBodyWentInTheStep(double x, double y, double within, bool arrived)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        EntityRef body = new(new(4200), 23);
+        kiln.Grapple.Body(body, new(0, 0, 14), "Belly");
+        var events = new List<GrappleChangeKind>();
+        var hook = kiln.As(mod, () => GrappleAnchors.Attach(body, e => events.Add(e.Kind),
+            new() { From = OfferOrigin.Joint("Belly"), ArrivalDistance = within }));
+        Assert.True(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step();
+        kiln.Grapple.Body(body, new(1.2, 0, 14), "Belly");
+        kiln.Grapple.Pull(Host, new(x, y, 14));
+        kiln.Step();
+        Assert.Equal(arrived ? [GrappleChangeKind.Held, GrappleChangeKind.Arrived] : [GrappleChangeKind.Held], events);
+    }
+
     [Fact]
     public void ASlotThatCannotBeReadSaysSoAndNeverAnswersWithTheRestPose()
     {
