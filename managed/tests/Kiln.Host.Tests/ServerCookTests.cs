@@ -629,7 +629,7 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal(0, s2.DueCount);
         Assert.False(s2.RanCook);
 
-        // Break the recipe -> Start 3 fails cleanly, rolls back prior assets/cooked, and marks mod failed!
+        // Start 3 reports the broken recipe and keeps the previous outputs.
         var brokenPath = Path.Combine(modDir, "assets", "cook.json");
         File.WriteAllText(brokenPath, "{ broken json");
         var s3 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
@@ -1261,6 +1261,61 @@ public sealed class ServerCookTests : IDisposable
             }
             Assert.Equal(before, Snapshot());
         }
+    }
+
+    [Fact]
+    public void Busy_Server_Keeps_Reading_One_Complete_Generation_Until_Shutdown()
+    {
+        var (game, _, mods, data, config, _) = MakeServer("busy-reader");
+        var mod = WriteMod(mods, "furniture");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        File.WriteAllText(recipe, """{"tool":"impact"}""");
+        var manifest = Path.Combine(assets, "assets.json");
+        File.WriteAllText(manifest, "old manifest");
+        var old = Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "old.bin");
+        File.WriteAllText(old, "old");
+        var job = new ServerCookJob("furniture", "Furniture", mod, null, ServerCookHash.ModIdentity(mod), null,
+            ServerCookReason.NotCooked, null, false, false, false, [recipe]);
+        using var writer = ServerCookPool.PlacesLock.TryAcquireFolder(mod);
+        Assert.NotNull(writer);
+        void Publish()
+        {
+            using var stage = new ServerCookTransaction(game, mod);
+            stage.Begin(job, TestContext.Current.CancellationToken);
+            var cooked = Directory.CreateDirectory(Path.Combine(stage.Work, "assets", "cooked")).FullName;
+            File.WriteAllText(Path.Combine(cooked, "new.bin"), "new");
+            File.WriteAllText(Path.Combine(stage.Work, "assets", "assets.json"), "new manifest");
+            File.WriteAllText(Path.Combine(stage.Receipts, "111111111111111111111111.json"), JsonSerializer.Serialize(new {
+                format = 1, mod, tool = "impact", recipe = "assets/cook.json", files = new Dictionary<string,string> {
+                    ["cooked/new.bin"] = ServerCookHash.Sha256Hex("new"u8) }
+            }));
+            stage.Commit(job, () => { });
+        }
+
+        // The second server enters during the long cook, before the first server swaps any files.
+        var host = new TestHost();
+        var options = new ModManagerOptions { Side = ManifestSide.Server };
+        using (var runtime = new ModManager(host, mods, data, options))
+        {
+            using (var pre = new ModManager(host, mods, data, options))
+            {
+                var result = ServerCookPreflight.Run(game, data, config, "1.0.0", pre, host.Log,
+                    new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
+                Assert.Contains("Restart", Assert.Single(result.CookWarnings).Value);
+                runtime.AdoptPrepared(pre.TakePackages());
+            }
+            runtime.LoadAll();
+            Assert.NotNull(runtime.Find("furniture"));
+            Assert.Equal("old manifest", File.ReadAllText(manifest));
+            Assert.Throws<IOException>(Publish);
+            Assert.Equal("old", File.ReadAllText(old));
+            Assert.Equal("old manifest", File.ReadAllText(manifest));
+        }
+        Publish();
+        Assert.Equal("new manifest", File.ReadAllText(manifest));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(assets, "cooked", "new.bin")));
+        Assert.False(File.Exists(old));
     }
 
     [Fact]

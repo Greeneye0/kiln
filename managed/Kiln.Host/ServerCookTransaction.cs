@@ -13,6 +13,10 @@ internal sealed class ServerCookTransaction : IDisposable
     private readonly string _game;
     private readonly string _mod;
     private readonly string _journal;
+    private FileStream? _publishing;
+    internal const string PublicationBusy = "another server is reading these cooked files or the publication lock is unavailable";
+    private FileStream StartPublication() => ServerCookPool.PlacesLock.OpenPublication(_mod, writer: true)
+        ?? throw new IOException(PublicationBusy);
     public string Work => Path.Combine(_root, "mod");
     internal string Receipts => Path.Combine(_root, "receipts");
     internal string Replaced => Path.Combine(_root, "replaced");
@@ -145,6 +149,7 @@ internal sealed class ServerCookTransaction : IDisposable
             JsonSerializer.Serialize(stream, changes);
             stream.Flush(true);
         }
+        _publishing = StartPublication();
         File.Move(_journal + ".tmp", _journal);
         foreach (var change in changes)
         {
@@ -197,6 +202,7 @@ internal sealed class ServerCookTransaction : IDisposable
         RequirePlain(_game, _journal);
         if (File.Exists(_journal))
         {
+            using var recovering = _publishing is null ? StartPublication() : null;
             var changes = JsonSerializer.Deserialize<List<Change>>(File.ReadAllBytes(_journal))
                 ?? throw new InvalidDataException("unreadable cook recovery journal");
             // A locked receipt must not prevent restoration of the assets and generated metadata.
@@ -218,5 +224,9 @@ internal sealed class ServerCookTransaction : IDisposable
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
     }
 
-    public void Dispose() => Recover();
+    public void Dispose()
+    {
+        try { Recover(); }
+        finally { _publishing?.Dispose(); }
+    }
 }

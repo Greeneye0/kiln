@@ -660,6 +660,23 @@ internal sealed class ServerCookPool
             return TryOpenAndLock(path, true, out var fs) == LockState.Ok && fs is not null ? new PlacesLock(fs) : null;
         }
 
+        // A competing server can load the old files while this owner is cooking privately.
+        // Only the final replacement and recovery need exclusive access to that generation.
+        internal static FileStream? OpenPublication(string folder, bool writer)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "kiln-cook-locks" + GetUnixUid());
+            if (!PrepareDir(dir)) return null;
+            var path = Path.Combine(dir, ServerCookTransaction.Key(RealFolder(folder)) + ".publish");
+            var until = Environment.TickCount64 + 5000;
+            do
+            {
+                if (TryOpenAndLock(path, writer, out var fs) == LockState.Ok) return fs;
+                if (writer) break;
+                Thread.Sleep(25);
+            } while (Environment.TickCount64 < until);
+            return null;
+        }
+
         private static bool PrepareDir(string dir)
         {
             try

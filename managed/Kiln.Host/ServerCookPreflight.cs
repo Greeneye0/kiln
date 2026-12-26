@@ -116,7 +116,7 @@ internal static unsafe class ServerCookPreflight
 
         var gameBuild = ServerCookHash.GameBuild(gameDir);
         var cookedState = ServerCookHash.ReadCookedState(gameDir);
-        using var locks = new FolderLocks();
+        using var locks = new FolderLocks(manager);
         foreach (var c in candidates)
         {
             if (c.Manifest is not { } m || m.Side == ManifestSide.Client) continue;
@@ -219,8 +219,9 @@ internal static unsafe class ServerCookPreflight
             spawnForbidden |= outcome.SpawnForbidden;
             if (Optional(jobs[i])) continue;
             var reason = $"Server cook failed. {outcome.Error ?? "Unknown error"}";
-            var transient = outcome.Error is "no cook slot available" or "not enough free memory to cook safely" or "cook did not run";
+            var transient = outcome.Error is ServerCookTransaction.PublicationBusy or "no cook slot available" or "not enough free memory to cook safely" or "cook did not run";
             var action = outcome.SpawnForbidden ? "Ask the host to allow Kiln to start Python."
+                : outcome.Error == ServerCookTransaction.PublicationBusy ? "Stop other servers using this mod and restart to retry."
                 : transient ? "Restart when the server has enough free resources to retry."
                 : "Fix the problem and save kiln/config/cook.json to retry.";
             ReportDue(jobs[i], $"{reason}. {action}");
@@ -243,18 +244,34 @@ internal static unsafe class ServerCookPreflight
         return ServerCookHash.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', stamps)));
     }
 
-    private sealed class FolderLocks : IDisposable
+    private sealed class FolderLocks(ModManager manager) : IDisposable
     {
         private readonly Dictionary<string, ServerCookPool.PlacesLock> _held = new();
         public void Acquire(string folder)
         {
             if (_held.ContainsKey(folder)) return;
-            _held.Add(folder, ServerCookPool.PlacesLock.TryAcquireFolder(folder) ??
-                throw new IOException("Another cook is using this folder or its lock is unavailable. Restart after it finishes."));
+            var held = ServerCookPool.PlacesLock.TryAcquireFolder(folder);
+            if (held is null)
+            {
+                manager.PinCookedFiles(folder);
+                throw new IOException("Another cook is using this folder or its lock is unavailable. Restart after it finishes.");
+            }
+            _held.Add(folder, held);
         }
         public void Dispose()
         {
             foreach (var held in _held.Values) held.Dispose();
         }
+    }
+}
+
+internal sealed partial class ModManager
+{
+    // The same handoff as the package leases keeps this read lock alive through native and managed use.
+    internal void PinCookedFiles(string folder)
+    {
+        var reader = ServerCookPool.PlacesLock.OpenPublication(folder, writer: false)
+            ?? throw new IOException("Could not secure the current cooked files. Check other servers using this folder.");
+        if (!_packages.Leases.TryAdd(reader.Name, reader)) reader.Dispose();
     }
 }
