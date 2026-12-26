@@ -90,6 +90,12 @@ Mods on the server
     {"schemaVersion":1,"launcher":"EML","enabled":true,"targets":["client","server"],"settings":{}}
   kiln/logs/kiln.log names the EML mods ShroudForge has off.
 - Restart the server after adding or removing a mod.
+- Mods with a cook recipe (assets/cook.json, impact/cook.json): Kiln checks due server cooks at start. The server
+  ships the cook tools (kiln/cooktools) and never downloads anything unless you opt in. To cook automatically at start,
+  either set {"download": true} in kiln/config/cook.json (fetches the pinned Windows embeddable Python from python.org
+  and checks its SHA-256 once), upload python-3.14.10-embed-amd64.zip as kiln/cook/python.zip (no .exe upload needed),
+  or provide Python 3.10+ with zstd on PATH / KILN_PYTHON. Set {"enabled": false} in kiln/config/cook.json to turn
+  server cooking off. A mod whose cook fails is switched off with the reason and never stops the server from starting.
 What players need depends on the mod (the "clients" value in its kiln.mod.json):
   none   anyone can join, with or without Kiln
   kiln   players need Kiln; the server sends them what the mod adds

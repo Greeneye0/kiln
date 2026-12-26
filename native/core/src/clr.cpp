@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "clr.h"
 
+#include <fstream>
+
 #include "api.h"
 #include "clr_apc.h"
 #include "clr_diag.h"
@@ -44,7 +46,7 @@ const wchar_t* const kUnmanagedCallersOnly = reinterpret_cast<const wchar_t*>(-1
 using HostInitFn = int(__cdecl*)(const KilnApi* api);
 
 bool g_running = false;
-HostInitFn g_host_init = nullptr, g_prepare_files = nullptr;
+HostInitFn g_host_init = nullptr, g_prepare_files = nullptr, g_prepare_server_cook = nullptr;
 double g_load_ms = 0;
 
 void __cdecl error_writer(const wchar_t* message) {
@@ -170,8 +172,12 @@ static bool load_host() {
         if (rc == 0) {
             rc = get_fn(L"Kiln.Host.Entry, Kiln.Host", L"Init", kUnmanagedCallersOnly, nullptr, nullptr,
                         reinterpret_cast<void**>(&host_init));
-            if (host_init) get_fn(L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr, nullptr,
-                                 reinterpret_cast<void**>(&g_prepare_files));
+            if (host_init) {
+                get_fn(L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr, nullptr,
+                       reinterpret_cast<void**>(&g_prepare_files));
+                get_fn(L"Kiln.Host.Entry, Kiln.Host", L"PrepareServerCook", kUnmanagedCallersOnly, nullptr, nullptr,
+                       reinterpret_cast<void**>(&g_prepare_server_cook));
+            }
         }
     }
     if (!host_init && load_isolated) {
@@ -179,8 +185,12 @@ static bool load_host() {
         const auto assembly = host_dir / L"Kiln.Host.dll";
         rc = load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"Init", kUnmanagedCallersOnly, nullptr,
                            reinterpret_cast<void**>(&host_init));
-        if (host_init) load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr,
-                                    reinterpret_cast<void**>(&g_prepare_files));
+        if (host_init) {
+            load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"PrepareModFiles", kUnmanagedCallersOnly, nullptr,
+                          reinterpret_cast<void**>(&g_prepare_files));
+            load_isolated(assembly.c_str(), L"Kiln.Host.Entry, Kiln.Host", L"PrepareServerCook", kUnmanagedCallersOnly, nullptr,
+                          reinterpret_cast<void**>(&g_prepare_server_cook));
+        }
     }
     if (!host_init) {
         KLOG_E("clr: loading Kiln.Host.Entry.Init failed (0x%08x)", rc);
@@ -207,6 +217,67 @@ bool prepare_mod_files(const KilnApi* api) {
     if (!load_host() || !g_prepare_files) { KLOG_E("clr: package file preflight is unavailable; packages need a matching Kiln.Host"); return false; }
     const int rc = g_prepare_files(api);
     if (rc != 0) KLOG_E("clr: package file preflight returned %d", rc);
+    return rc == 0;
+}
+
+static bool dir_may_need_server_cook(const std::filesystem::path& mod_dir) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::is_directory(mod_dir, ec)) return false;
+    for (auto it = fs::directory_iterator(mod_dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto name = it->path().filename().wstring();
+        if (name.empty() || name[0] == L'.') continue;
+        if (it->is_directory(ec) && fs::is_regular_file(it->path() / L"cook.json", ec)) return true;
+    }
+    const auto blocks = mod_dir / L"blocks";
+    if (!fs::is_directory(blocks, ec)) return false;
+    for (auto it = fs::directory_iterator(blocks, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const auto p = it->path();
+        const auto name = p.filename().wstring();
+        if (name.empty() || name[0] == L'.' || !it->is_regular_file(ec)) continue;
+        if (p.extension() != L".json" && p.extension() != L".JSON") continue;
+        const auto sz = it->file_size(ec);
+        if (ec || sz > 256u * 1024u) return true;
+        std::ifstream in(p, std::ios::binary);
+        if (!in) continue;
+        std::string text(static_cast<size_t>(sz), '\0');
+        if (!in.read(text.data(), static_cast<std::streamsize>(sz))) continue;
+        if (text.find("\"animations\"") != std::string::npos || text.find("\"bodies\"") != std::string::npos ||
+            text.find("\"sounds\"") != std::string::npos || text.find("\"creatures\"") != std::string::npos ||
+            text.find("\"npcs\"") != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+bool server_cook_candidates_present() {
+    namespace fs = std::filesystem;
+    const auto& state = profile::state();
+    if (state.mode == KILN_PROFILE_NO_MODS || state.mode == KILN_PROFILE_INVALID) return false;
+    std::vector<fs::path> dirs;
+    if (mod_files::read(paths().state, dirs)) {
+        for (const auto& dir : dirs)
+            if (dir_may_need_server_cook(dir)) return true;
+        return false;
+    }
+    for (const auto& entry : state.mods[KILN_PROFILE_KIND_KILN])
+        if (entry.enabled) dirs.emplace_back(to_wide(entry.path));
+    if (profile::dropins(KILN_PROFILE_KIND_KILN)) {
+        std::error_code ec;
+        for (auto it = fs::directory_iterator(paths().mods, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+            if (it->is_directory(ec) && !fs::exists(it->path() / L".disabled", ec))
+                dirs.push_back(it->path());
+        }
+    }
+    for (const auto& dir : dirs)
+        if (dir_may_need_server_cook(dir)) return true;
+    return false;
+}
+
+bool prepare_server_cook(const KilnApi* api) {
+    if (!load_host() || !g_prepare_server_cook) { KLOG_E("clr: server cook preflight is unavailable; need a matching Kiln.Host"); return false; }
+    const int rc = g_prepare_server_cook(api);
+    if (rc != 0) KLOG_E("clr: server cook preflight returned %d", rc);
     return rc == 0;
 }
 

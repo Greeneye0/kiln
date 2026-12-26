@@ -108,8 +108,18 @@ what it says.
   that can run when no game is found. Cooking against an installed game requires a decoder. Use Python 3.14
   or newer, the `zstandard` package or the system's libzstd. Set `KILN_PYTHON` to the interpreter's path to
   have Kiln check it first.
-- **A dedicated server's operator** runs `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
-  package) for each mod with a recipe,
+- **A dedicated server itself (since 1.0)** checks due server cooks at start before plugins and the world load, using
+  the cook tools shipped in `kiln/cooktools/` (no `.exe` files). Purely client-only recipes (meshes, worn looks, body
+  regions, bone sets/clips) are skipped and never cause the server to refuse a mod. To cook due server mods, Kiln looks
+  for Python 3.10+ with zstd via `KILN_PYTHON`, `kiln/config/cook.json` `"python"`, `kiln/python/python.exe`, a
+  pre-uploaded pinned `kiln/cook/python.zip` (checked against the pinned SHA-256 and unpacked offline, avoiding `.exe`
+  FTP uploads), or `PATH`. Nothing is downloaded unless the server owner explicitly sets `"download": true` in
+  `kiln/config/cook.json`. Several mods cook in parallel through the shared `kiln-cook-slots` pool with bounded memory
+  and time limits; a failed cook never stops the server from starting (the mod is switched off with the failure reason).
+  On hosts that forbid starting another program (or with `"enabled": false` in `kiln/config/cook.json`), Kiln logs one
+  clear line per due mod saying what is due and what to do.
+- **A dedicated server's operator** can also run `kiln cook <server>/kiln/mods/<mod> --game <server>` (`<mod>.kiln` for a
+  package) by hand for each mod with a recipe,
   after installing or updating the mod and after a game update, and **once after updating Kiln to 0.2.0-dev.27 or
   newer**: with the default `"warn"` the server keeps loading files cooked by an older Kiln (they have no receipt) and
   warns about each; the default may change to `local` in a later release. The plain command writes their receipts.
@@ -164,6 +174,14 @@ While it works, a cook with several models or clips prints a line before each: `
 
 - Ship the recipe, the sources and the manifest the cook writes (`assets/assets.json`, with `--update-manifest`, which
   `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out.
+- **Client-only assets on dedicated servers (since 1.0):** `model` (non-body), `worn`, `region`, `boneSet`, `boneClip`,
+  `icon`, `texture`, `sound`, and `cue` entries are skipped on dedicated servers without refusing the mod (`kiln.assets`
+  skips `RenderModel`, `RenderMaterialResource`, `RenderTextureResource`, `UiTextureResource`, `SoundResource`,
+  `SoundContainerResource`, and blobs used only by them). Non-48 kHz WAV, FLAC, OGG, and MP3 sources cook cleanly on
+  servers without `kiln-soundcook.exe` (skipping client-only `.sound.bin`/`.qoa`/`.cue.bin` while still writing
+  `audio.json` and any `voiceover` `.vo.bin`, with WAV/FLAC/OGG duration probed for narration). Pure mod-authored
+  binaries that contain no game data can be placed outside `assets/cooked/` (for example `assets/prebuilt/`) and listed
+  in `assets/assets.json` (which works under `"cooked": "local"` too).
 - A file of your own for the same resource goes after the cook's entry in `assets/assets.json`: the later entry wins, the
   cook keeps that order, and `kiln lint` names the second entry (KL309).
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to

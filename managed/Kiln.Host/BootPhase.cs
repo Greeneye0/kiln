@@ -544,9 +544,9 @@ internal sealed partial class ModManager
         bool Conflict(ModCandidate c) => c.Package is not null && folderIds.Contains(c.Id);
         var listed = profiles.Where(p => p.Folder.Id != p.Candidate.Id || !Conflict(p.Candidate)).Select(p => p.Folder.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var (f, c) in profiles)
-            if (f.Enabled && (c.Manifest is null || c.Id == f.Id) && !Conflict(c)) list.Add(c);
+            if (f.Enabled && (c.Manifest is null || c.Id == f.Id) && !Conflict(c) && !_packages.FailedCooks.ContainsKey(c.Id)) list.Add(c);
         foreach (var c in dropins)
-            if (!listed.Contains(c.Id) && !Conflict(c) && !File.Exists(Path.Combine(c.Directory, ".disabled"))) list.Add(c);
+            if (!listed.Contains(c.Id) && !Conflict(c) && !File.Exists(Path.Combine(c.Directory, ".disabled")) && !_packages.FailedCooks.ContainsKey(c.Id)) list.Add(c);
         return list;
     }
 

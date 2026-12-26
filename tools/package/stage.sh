@@ -496,6 +496,9 @@ if [[ -f $hello/Hello.dll ]]; then
   install -m 644 "$hello/Hello.dll" "$hello/Hello.pdb" "$hello/kiln.mod.json" "$stage/samples/kiln/mods/hello/"
   [[ -f $bin/kiln-native-hello.dll ]] && install -m 644 "$bin/kiln-native-hello.dll" "$stage/samples/kiln/plugins/"
 fi
+# cooktools (server-only default component, zero .exe files): Python cook tools for cooking mod recipes on a dedicated server
+python3 -I "$repo/tools/package/stage-cooktools.py" "$repo" "$stage/cooktools/kiln/cooktools" >/dev/null \
+  || die "cooktools: failed to stage Python cook tools"
 # kiln-runtime.json without files[]
 python3 - "$repo" "$stage" "$dotnet_root" <<'PY'
 import glob, json, os, re, subprocess, sys
@@ -546,6 +549,8 @@ known = {
     # kiln-sfi (Kiln's interpreter, MIT); kiln-eml's archive inspector it needs is the eml component's
     "sfi": {"sides": ["server", "client"], "default": True, "requires": ["core", "eml"],
             "description": "kiln-sfi (MIT): runs ShroudForge mods in Kiln itself when Settings chooses it; ShroudForge's runtime stays the default"},
+    "cooktools": {"sides": ["server"], "default": True, "requires": ["core"],
+                  "description": "cook tools (modelcook, animcook, impact, soundcook, kfc) for cooking mod recipes on a dedicated server"},
 }
 present = {d for d in os.listdir(stage) if os.path.isdir(os.path.join(stage, d))}
 unknown = present - set(known)

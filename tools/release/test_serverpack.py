@@ -401,6 +401,39 @@ class NoExeTests(Base):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_staged_cooktools_component_joins_server_pack_with_no_exes(self):
+        repo = HERE.parents[1]
+        staged = self.dir / "cooktools-stage"
+        r = subprocess.run([sys.executable, "-I", str(repo / "tools/package/stage-cooktools.py"),
+                            str(repo), str(staged), "--version", "9.9.9-test"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        extra = {}
+        for p in sorted(staged.rglob("*")):
+            if p.is_file():
+                rel = "kiln/cooktools/" + p.relative_to(staged).as_posix()
+                self.assertFalse(sp.is_exe(rel), rel)
+                extra[rel] = ("cooktools", p.read_bytes())
+        self.assertIn("kiln/cooktools/VERSION", extra)
+        self.assertIn("kiln/cooktools/tools/modelcook/modelcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/animcook/animcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/impact/impact.py", extra)
+        self.assertIn("kiln/cooktools/tools/soundcook/soundcook.py", extra)
+        self.assertIn("kiln/cooktools/tools/kfc/kfc/archive.py", extra)
+        rt, _ = self.runtime()
+        with zipfile.ZipFile(rt) as z:
+            comps = json.loads(z.read(sp.MANIFEST))["components"]
+        comps["cooktools"] = {"sides": ["server"], "default": True, "requires": ["core"]}
+        with zipfile.ZipFile(rt) as z:
+            base = {f["path"]: (f["component"], z.read(f["path"])) for f in json.loads(z.read(sp.MANIFEST))["files"]}
+        rt2 = runtime_fixture(self.dir / "rt-cook.zip", {**base, **extra}, components=comps)
+        out, res = self.build(rt2, "pack-cook.zip")
+        self.assertIn("cooktools", res["components"])
+        with zipfile.ZipFile(out) as z:
+            names = set(z.namelist())
+            for rel in extra:
+                self.assertIn(rel, names)
+        self.assertEqual(sp.check(str(out), str(rt2), TEMPLATE, "9.9.9-test", EPOCH), [])
+
     def test_the_readme_and_the_guide_say_so(self):
         for text in (TEMPLATE, (HERE.parent.parent / "docs/kiln/dedicated-servers.md").read_text()):
             self.assertIn("no .exe files", text)

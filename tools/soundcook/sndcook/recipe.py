@@ -564,7 +564,10 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
                          "lang_cues": lang_cues, "subtitles": subs, "base": base}
             rec["voiceovers"].append(name)
 
-    # 2. decode, resample, encode every source (native helper in parallel, or the Python path)
+    # 2. decode, resample, encode every source (native helper in parallel, or the Python path).
+    # On a dedicated server without kiln-soundcook, client-only audio formats (OGG/FLAC/MP3/non-48kHz WAV) are not
+    # served by kiln.assets: probe duration for audio.json / narration voice-overs and skip client binary encoding.
+    server_no_native = game is not None and game.side == "server" and native is None
     jobs = list(sounds.values())
     workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
@@ -573,13 +576,31 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             try:
                 j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = futs[j["name"]].result()
             except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
-                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
+                if server_no_native:
+                    o = j["opts"]
+                    frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
+                    j["skipped"] = "skipped on a dedicated server: only a game client plays audio (no native sound helper on this server)"
+                    j["pcm"] = j["qoa"] = j["encoder"] = j["cross"] = None
+                    j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
+                else:
+                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
 
     # 3. sound resources
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
     for j in jobs:
+        if j.get("skipped"):
+            mode = j["mode"] or "new"
+            j["mode"] = mode
+            j["streamed"] = None
+            skipped_files.add(sub / f"{j['name']}.sound.bin")
+            skipped_files.add(sub / f"{j['name']}.qoa")
+            reports[("sound", j["name"])] = {
+                "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": mode, "src": j["src_rel"],
+                "source": j["stats"]["source"], "frames": j["stats"]["frames"], "channels": j["stats"]["channels"],
+                "skipped": j["skipped"], "checks": {}, "warnings": [], "ok": True}
+            continue
         frames, ch = j["stats"]["frames"], j["stats"]["channels"]
         if ch not in R.CHANNEL_CONFIG:
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
@@ -694,18 +715,28 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         elif cu["mode"] == "override":
             warns.append("override not checked against the game (no installed client)")
         if desc["hasPosition"]:
-            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] != 1]
+            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] not in (None, 1)]
             if stereo:
                 warns.append(f"positional cue with non-mono takes ({', '.join(stereo)}): 3D sounds should be mono")
         fc = sub / f"{name}.cue.bin"
-        files[fc] = data
+        skip_cue_bin = server_no_native and any(by_guid.get(e["value"]["sound"], {}).get("skipped") for e in desc["entries"])
+        if skip_cue_bin:
+            skipped_files.add(fc)
+            cu["skipped_bin"] = True
+        else:
+            files[fc] = data
         frames = [take_frames(e["value"]["sound"]) for e in desc["entries"]]
         cu.update(desc=back, bin=fc, durationMs=(max(frames) * 1000 // R.RATE) if frames and None not in frames else None,
                   playScene=cu["fields"].get("playScene") or _default_play_scene(back["scene"]))
-        reports[("cue", name)] = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
-                                  "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
-                                  "takes": [e["value"]["sound"] for e in back["entries"]], "bin": c.rel_recipe(fc),
-                                  "bin_size": len(data), "checks": checks, "warnings": warns, "ok": all(checks.values())}
+        cue_rep = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
+                   "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
+                   "takes": [e["value"]["sound"] for e in back["entries"]], "checks": checks, "warnings": warns,
+                   "ok": all(checks.values())}
+        if skip_cue_bin:
+            cue_rep["skipped"] = "skipped on a dedicated server: only a game client plays audio"
+        else:
+            cue_rep.update(bin=c.rel_recipe(fc), bin_size=len(data))
+        reports[("cue", name)] = cue_rep
 
     # 5. voice-overs
     cue_guids = {cu["guid"] for cu in cues.values()}
@@ -727,9 +758,16 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             slots[si] = cues[cn]["guid"]
             ms = cues[cn]["durationMs"]
             lang_ms[lk] = ms
-            longest_ns = max(R.duration_ns(by_guid[g]["stats"]["frames"]) for g in
-                             (e["value"]["sound"] for e in cues[cn]["desc"]["entries"]))
-            durs[si] = longest_ns // 10_000_000 if vo["narration"] else 0
+            if vo["narration"]:
+                take_fr = [by_guid[g]["stats"]["frames"] for g in
+                           (e["value"]["sound"] for e in cues[cn]["desc"]["entries"])]
+                if any(fr is None for fr in take_fr):
+                    raise RecipeError(f"{what}: narration duration for {lk} cannot be read without kiln-soundcook "
+                                      "(use WAV, FLAC or OGG, or cook with kiln cook)")
+                longest_ns = max(R.duration_ns(fr) for fr in take_fr)
+                durs[si] = longest_ns // 10_000_000
+            else:
+                durs[si] = 0
         if vo["fallback"] is not None:
             fi = R.LANGS.index(vo["fallback"])
             if slots[fi] == R.NULL_GUID:
@@ -761,6 +799,8 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     for rec in steps:
         for sn in rec["sounds"]:
             j = sounds[sn]
+            if j.get("skipped"):
+                continue
             res_e = {"kind": "resource", "guid": j["guid"], "type": R.SOUND, "part": 0, "file": c.rel_manifest(j["bin"]),
                      "mode": j["mode"], "side": "client"}
             if j["streamed"]:
@@ -770,7 +810,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             entries.append(res_e)
         for cn in rec["cues"]:
             cu = cues[cn]
-            if cu.get("skipped"):
+            if cu.get("skipped") or cu.get("skipped_bin"):
                 continue
             entries.append({"kind": "resource", "guid": cu["guid"], "type": R.CUE, "part": 0,
                             "file": c.rel_manifest(cu["bin"]), "mode": cu["mode"], "side": "client"})
@@ -783,9 +823,10 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     index = {"format": 1, "tool": TOOL, "mod": mod_id, "guidNamespace": doc.get("guidNamespace"), "sounds": {},
              "cues": {}, "voiceovers": {}}
     for j in jobs:
-        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": j["stats"]["frames"],
+        fr = j["stats"]["frames"]
+        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": fr,
                                       "channels": j["stats"]["channels"], "streamed": j["streamed"],
-                                      "durationMs": j["stats"]["frames"] * 1000 // R.RATE}
+                                      "durationMs": (fr * 1000 // R.RATE) if fr is not None else None}
     for name, cu in cues.items():
         if cu.get("skipped"):
             continue

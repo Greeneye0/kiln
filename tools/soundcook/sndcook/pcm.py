@@ -196,3 +196,133 @@ def to_bytes(pcm):
 
 def from_bytes(b):
     return list(struct.unpack(f"<{len(b) // 2}h", b))
+
+
+def _trim_frames(frames, rate, start, end):
+    if frames is None or rate <= 0:
+        return None
+    if start > 0 or end > 0:
+        s0 = math.floor(start * rate + 0.5)
+        s1 = min(math.floor(end * rate + 0.5), frames) if end > 0 else frames
+        if s0 >= s1:
+            raise PcmError("start/end leave no audio")
+        frames = s1 - s0
+    return int(round(frames * RATE / rate))
+
+
+def _probe_wav(path, start, end):
+    with open(path, "rb") as f:
+        head = f.read(12)
+        if len(head) < 12 or head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+            return None
+        rate = ch = align = None
+        data_size = None
+        rf64_data = None
+        while True:
+            chdr = f.read(8)
+            if len(chdr) < 8:
+                break
+            cid, size = chdr[:4], struct.unpack_from("<I", chdr, 4)[0]
+            if cid == b"ds64" and size >= 24:
+                body = f.read(size)
+                if len(body) >= 24:
+                    rf64_data = struct.unpack_from("<Q", body, 8)[0]
+                if size & 1:
+                    f.seek(1, 1)
+            elif cid == b"fmt " and size >= 16:
+                body = f.read(size)
+                if len(body) >= 16:
+                    _, ch, rate, _, align, _ = struct.unpack_from("<HHIIHH", body, 0)
+                if size & 1:
+                    f.seek(1, 1)
+            elif cid == b"data":
+                data_size = rf64_data if (head[:4] == b"RF64" and size == 0xFFFFFFFF and rf64_data is not None) else size
+                break
+            else:
+                f.seek(size + (size & 1), 1)
+        if not rate or not ch or not align or data_size is None:
+            return None
+        frames = data_size // align
+        if frames <= 0:
+            return None
+        return _trim_frames(frames, rate, start, end), ch, {"format": "wav", "rate": rate, "channels": ch, "frames": frames}
+
+
+def _probe_flac(path, start, end):
+    with open(path, "rb") as f:
+        hdr = f.read(42)
+    if len(hdr) < 42 or hdr[:4] != b"fLaC" or (hdr[4] & 0x7F) != 0:
+        return None
+    # STREAMINFO: bytes 8..42 (34 bytes); offset +10 has 20-bit sample rate, 3-bit channels-1, 5-bit bps-1, 36-bit total samples
+    val = int.from_bytes(hdr[18:26], "big")
+    rate = (val >> 44) & 0xFFFFF
+    ch = ((val >> 41) & 0x7) + 1
+    frames = val & 0xFFFFFFFFF
+    if rate <= 0 or frames <= 0:
+        return None
+    return _trim_frames(frames, rate, start, end), ch, {"format": "flac", "rate": rate, "channels": ch, "frames": frames}
+
+
+def _probe_ogg(path, start, end):
+    p = Path(path)
+    size = p.stat().st_size
+    with open(p, "rb") as f:
+        head = f.read(min(size, 4096))
+        if len(head) < 28 or head[:4] != b"OggS":
+            return None
+        nsegs = head[26]
+        body_off = 27 + nsegs
+        if len(head) < body_off + 16:
+            return None
+        payload = head[body_off:]
+        rate = ch = None
+        pre_skip = 0
+        fmt = "ogg"
+        if payload[:7] == b"\x01vorbis" and len(payload) >= 16:
+            ch = payload[11]
+            rate = struct.unpack_from("<I", payload, 12)[0]
+            fmt = "ogg-vorbis"
+        elif payload[:8] == b"\x4f\x70\x75\x73Head" and len(payload) >= 16:
+            # RFC 7845 Ogg audio header (48 kHz granule clock)
+            ch = payload[9]
+            pre_skip = struct.unpack_from("<H", payload, 10)[0]
+            rate = 48000
+            fmt = "ogg-48k"
+        else:
+            return None
+        tail_off = max(0, size - 65536)
+        f.seek(tail_off)
+        tail = f.read(size - tail_off)
+    granule = None
+    pos = tail.rfind(b"OggS")
+    while pos >= 0:
+        if pos + 14 <= len(tail) and tail[pos + 4] == 0:
+            g = struct.unpack_from("<q", tail, pos + 6)[0]
+            if g >= 0:
+                granule = g
+                break
+        pos = tail.rfind(b"OggS", 0, pos)
+    if granule is None or rate <= 0:
+        return None
+    frames = max(0, granule - pre_skip)
+    if frames <= 0:
+        return None
+    return _trim_frames(frames, rate, start, end), ch, {"format": fmt, "rate": rate, "channels": ch, "frames": frames}
+
+
+def probe_duration_frames(path, start=0.0, end=0.0):
+    """Best-effort pure-Python duration probe (48 kHz frames, channels, source dict) for dedicated servers without
+    kiln-soundcook. Reads headers only; returns (None, None, source) when format duration cannot be determined."""
+    p = Path(path)
+    for fn in (_probe_wav, _probe_flac, _probe_ogg):
+        try:
+            got = fn(p, start, end)
+            if got is not None:
+                return got
+        except PcmError:
+            raise
+        except OSError:
+            break
+        except (ValueError, struct.error):
+            continue
+    return None, None, {"format": p.suffix.lstrip(".").lower() or "audio"}

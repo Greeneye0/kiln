@@ -470,7 +470,8 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         // "side": "client" (soundcook's sounds and cues): a dedicated server has no sound system: not an error
         if (!g_client && e.value("side", "") == "client") {
             ++icons_server;
-            if (kind == "resource" && clients_only[i]) ++marked_models;
+            bool ok = false;
+            if (kind == "resource" && client_only_render_type(type_hash(e.value("type", "0x0"), &ok))) ++marked_models;
             continue;
         }
         if (!g_client && clients_only[i]) { ++icons_server; continue; }
