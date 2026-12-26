@@ -229,9 +229,12 @@ internal static unsafe class ShellScenes
         ["mods-page-800"] = new(1280, 800, r => ModsSizes(r)),
         ["mods-page-wide"] = new(3440, 1440, r => ModsSizes(r)),
         ["mods-page-large"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.25f, TextScale = 1.2f },
-        ["mods-page-max-800"] = new(1280, 800, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // PlateSpec.UiScale is pixels per unit, including the display's min(w/1920, h/1080) factor.
+        ["mods-page-max-800"] = new(1280, 800, r => ModsSizes(r)) { UiScale = 1f, TextScale = 1.4f },
         ["mods-page-max"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
-        ["mods-page-max-wide"] = new(3440, 1440, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-wide"] = new(3440, 1440, r => ModsSizes(r)) { UiScale = 2f, TextScale = 1.4f },
+        ["mods-detail-max"] = new(1920, 1080, r => ModsSizes(r, detail: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-detail-max-800"] = new(1280, 800, r => ModsSizes(r, detail: true)) { UiScale = 1f, TextScale = 1.4f },
         ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
@@ -243,7 +246,7 @@ internal static unsafe class ShellScenes
     };
 
     // The Mods page as plate 01 has it (the review profile's mods, Flame Altars chosen), Kiln's own words in a language
-    private static void ModsSizes(PlateRun r, string? language = null)
+    private static void ModsSizes(PlateRun r, string? language = null, bool detail = false)
     {
         if (language is not null)
         {
@@ -257,6 +260,7 @@ internal static unsafe class ShellScenes
             }));
         }
         Sections(r, 0, null, null);
+        if (detail) PlatesShell.Open(r, ShellSection.Mods, "mod:flame-altars");
     }
 
     private const int ImGuiKeyRight = 514;

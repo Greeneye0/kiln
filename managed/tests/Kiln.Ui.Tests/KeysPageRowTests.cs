@@ -426,6 +426,40 @@ public sealed partial class KeysPageClashTests
 
     // ---- the keyboard's and the controller's way ----
 
+    [Fact]
+    public void Left_from_shared_bindings_with_an_empty_list_returns_to_the_filter()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var a = Register("row.a." + id, "F6", "Open altar ledger", "Row Flame Altars");
+        Register("row.b." + id, "F6", "Open settlement ledger", "Row Hearth Home");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.FilterForTests(true, true);
+            _focusSelectableId = NameTarget(a);
+            Frame(page);
+            Assert.Null(page.SelectedForTests.Id);
+            Frame(page, UiKey.Left);
+            var calls = Frame(page);
+            Assert.Equal("focus", CallBefore(calls, c => c.StartsWith("check ", StringComparison.Ordinal) && c.Contains(ConflictsBox)));
+        });
+    }
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(1920, 1080)]
+    public void Five_buttons_never_crowd_out_the_clash_controls(int w, int h) => Clashing((page, a, b) =>
+    {
+        Assert.True(KeyBindings.Rebind(a.Id, "Pad:Y"));
+        page.RefreshForTests();
+        Look(page, a);
+        Calls.Clear();
+        DrawPageAt(page, w, h, 1.5f, 1.4f, 0);
+        Assert.Equal(5, ButtonPlaces.Count);
+        Assert.Contains("cell " + NameTarget(b), Calls);
+        Assert.Contains("cell " + CapTarget(b), Calls);
+    });
+
     // ImGui restores the current item's child on submission, cancelling any focus request in another child that
     // came before it. Keep the name focused on the return frame, as in the preview (the move lands one frame later).
     [Theory]
