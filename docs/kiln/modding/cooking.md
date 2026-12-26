@@ -98,10 +98,9 @@ what it says.
   "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
   [../launcher/app.md](../launcher/app.md), "Cooking mods".
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
-  cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
-  cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
-  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+  cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
+  cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
+  Kiln or cook-tool version; `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
   system. `--check` works without a zstd decoder, as do sound and animation steps

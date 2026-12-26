@@ -213,6 +213,8 @@ def needs_cook(path):
         return True
     if not isinstance(r, dict) or r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
         return True
+    if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", []) if isinstance(st, dict)}:
+        return True
     had = r.get("sources", {})
     if not isinstance(had, dict):
         return True
@@ -754,6 +756,10 @@ class Run:
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
                "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        if v := CP.kiln_version():
+            rep["kiln"] = v
+        if tid := CP.tool_id():
+            rep["tool_id"] = tid
         rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:
