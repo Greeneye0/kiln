@@ -208,7 +208,8 @@ class ContentHashAgrees(Base):
 
     def test_the_starter_modules(self):
         mods = json.loads(run("modules").stdout)
-        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model", "kiln_decal", "kiln_decal_grass"])
+        self.assertEqual([m["name"] for m in mods], ["kiln_emitter", "kiln_sprite", "kiln_light", "kiln_model", "kiln_decal", "kiln_decal_grass",
+                                                     "kiln_sprite_local", "kiln_model_local"])
         for m in mods:
             code = (SHADERS / "build" / f"{m['name']}.spv").read_bytes()
             self.assertEqual(m["size"], len(code), "embedded as committed")
@@ -1052,12 +1053,20 @@ class ParticleSpace(Base):
 
     def test_world_bytes_and_budget(self):
         plain = self.layers("plain", None, None)
-        self.assertEqual(served_digest(plain), "BASELINE")
+        # All resources and blobs of the same model and sprite before space was added, including the modules' hashes.
+        self.assertEqual(served_digest(plain), "1a46168ee773a1964c165e10752bbc6e177e81b67d175e989bbcff6c7fb834db")
         world = self.layers("world", "world", "world")
         self.assertEqual(served_digest(plain), served_digest(world))
         local = self.layers("local", "local", "local")
         self.assertEqual(plain.report["budget"], local.report["budget"])
         self.assertEqual(plain.blocks()["x"]["guid"], local.blocks()["x"]["guid"])
+        def resource(c):
+            return c.decoded(c.blocks()["x"]["guid"], "keen::VfxResource")
+        before, after = resource(plain), resource(local)
+        for i in (1, 3):
+            self.assertNotEqual(before["particles"][i]["strippedCode"], after["particles"][i]["strippedCode"])
+            del before["particles"][i]["strippedCode"], after["particles"][i]["strippedCode"]
+        self.assertEqual(before, after, "the two child shader references are the only differences")
 
     def test_only_the_selected_children_change_module(self):
         for i, (m, s) in enumerate((("local", None), (None, "local"), ("local", "local"))):
@@ -1067,6 +1076,9 @@ class ParticleSpace(Base):
             self.assertEqual(len(v["particles"]), 4)
             for entry, name in zip(v["particles"], names):
                 self.assertEqual(c.blob(entry["strippedCode"]["hash"]), (SHADERS / "build" / (name + ".spv")).read_bytes())
+            blobs = {b["what"] for b in c.report["served"]["blobs"]}
+            for name in ("kiln_sprite_local", "kiln_model_local"):
+                self.assertEqual(name in blobs, name in names, "only requested local variants are served")
             self.assertEqual(checks.check_vfx(v, strict=True), [])
 
     def test_bad_space_and_unsupported_layers(self):

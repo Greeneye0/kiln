@@ -150,8 +150,11 @@ private:
 // Model (since 33.x): a ParticleBlock with a Model draws one game RenderModel per particle (shaders/kiln_model.hlsl).
 // Decal (since 1.0): a DecalBlock appends one ground decal to the game's decal list (shaders/kiln_decal.hlsl).
 // DecalGrass (since 1.0): the same for a decal with flattenGrass above 0: it also appends to the list the game's grass pass reads.
-enum class Module { Emitter, Sprite, Light, Model, Decal, DecalGrass };
-constexpr int kModuleCount = 6;
+// Local variants use the same state, parameter and binding layouts. World layers keep their old shader hashes.
+enum class Module { Emitter, Sprite, Light, Model, Decal, DecalGrass, SpriteLocal, ModelLocal };
+inline constexpr std::array kModules = {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass,
+                                        Module::SpriteLocal, Module::ModelLocal};
+constexpr int kModuleCount = kModules.size();
 struct ModuleInfo {
     const char* name;
     const uint8_t* data;
@@ -303,6 +306,7 @@ struct ParticleDef {
     float rate = 0, duration = 0, delay = 0;
     bool has_duration = false, loop = false;
     bool speed_time = false; // "time": "speed": the emitter's clock runs at the play's speed (KE_FLAG_SPEED_TIME)
+    bool local_space = false;  // "space": "local": particle state in the effect's own axes
     uint32_t max_count = 0;  // 0: derived
     Rangef life{1, 1}, speed{1, 1}, spin, roll;  // spin and roll in radians
     uint32_t spread = 0;     // KS_SPREAD_*
@@ -343,6 +347,10 @@ struct ParticleDef {
     Rangef orbit_rate;                  // radians per second
     float orbit_phase = 0;              // radians
     bool is_model() const { return !model.empty() && !draw_fallback; }  // drawn by kiln_model, not the sprite
+    Module module() const {
+        if (is_model()) return local_space ? Module::ModelLocal : Module::Model;
+        return local_space ? Module::SpriteLocal : Module::Sprite;
+    }
     ParticleDef();
 };
 struct LightDef {
