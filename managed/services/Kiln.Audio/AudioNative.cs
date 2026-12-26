@@ -229,9 +229,11 @@ internal static unsafe class AudioNative
                                                 sizeof(GameSound) == 64);
     }
 
-    /// <summary>Tests: a fake kiln.audio (null: look the service up again).</summary>
+    /// <summary>Tests: a fake kiln.audio (null: look the service up again). Its handles are its own: what the last table's
+    /// sounds came to is forgotten.</summary>
     internal static void SetForTests(Table* table)
     {
+        Lengths.ForgetForTests();
         _table = table;
         Volatile.Write(ref _looked, table != null ? 1 : 0);
     }
