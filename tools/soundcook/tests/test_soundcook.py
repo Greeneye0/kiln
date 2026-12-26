@@ -425,6 +425,39 @@ class RecipeTests(unittest.TestCase):
         sb = {o["file"]: o["sha256"] for o in b["outputs"] if not o["file"].endswith("audio.json")}
         self.assertEqual(sa, sb)
 
+    def test_validation_failure_names_the_sound_and_closes_workers_before_returning(self):
+        import threading
+        tones.write_wav(self.root / "audio" / "tick.wav", 48000, [tones.tone(997, 0.01, 48000)])
+        steps = [{"op": "sound", "name": f"s{i}", "src": "../audio/tick.wav"} for i in range(5)]
+        p = _mod(self.root, steps, sources=False)
+        recipe.run(p, None, None, update_manifest=True, log=lambda m: None)
+        files = lambda: {f: f.read_bytes() for f in self.root.rglob("*") if f.is_file()}
+        before = files()
+        cook, check = recipe._cook_pcm, recipe.V.sound
+        for error in (ValueError("broken decoder"), KeyboardInterrupt()):
+            with self.subTest(type(error).__name__):
+                workers, checked = set(), []
+
+                def cooking(*args):
+                    workers.add(threading.current_thread())
+                    return cook(*args)
+
+                def checking(*args):
+                    if checked:
+                        raise error
+                    checked.append(True)
+                    return check(*args)
+
+                with mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking):
+                    if isinstance(error, KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
+                    else:
+                        with self.assertRaisesRegex(recipe.RecipeError, r"step .*sound s1 .*tick.wav.*broken decoder"):
+                            recipe.run(p, None, NATIVE, update_manifest=True, log=lambda m: None)
+                self.assertTrue(workers and not any(t.is_alive() for t in workers))
+                self.assertEqual(files(), before)
+
     def test_a_mods_sounds_are_not_in_memory_all_at_once(self):
         """Each sound is checked as soon as it is cooked and its samples go: 21 minutes of music took 5 GB before."""
         tones.write_wav(self.root / "audio" / "tick.wav", 48000, [tones.tone(997, 0.02, 48000)])

@@ -20,6 +20,7 @@ A step whose "tool" (or the file's default "tool") is another cooker is left to 
 """
 import collections
 import concurrent.futures
+import contextlib
 import hashlib
 import json
 import math
@@ -588,43 +589,49 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
-    for j, pcm in _cooked(jobs, native, cross_check):
-        frames, ch = j["stats"]["frames"], j["stats"]["channels"]
-        if ch not in R.CHANNEL_CONFIG:
-            raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
-        desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
-        data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, pcm, frames, ch, j["stats"], native)
-        del pcm
-        if j["opts"].get("warnings"):
-            warns = list(j["opts"]["warnings"]) + warns
-        if j["cross"] is not None:
-            checks["native_equals_python_encoder"] = j["cross"]
-        mode = j["mode"] or ("override" if j["explicit"] and game is not None and game.has(t, j["guid"], R.SOUND) else "new")
-        j["mode"] = mode
-        if game is not None and game.side == "client":
-            exists = game.has(t, j["guid"], R.SOUND)
-            checks["mode_" + mode] = exists if mode == "override" else not game.kfc.by_guid(j["guid"])
-        elif mode == "override":
-            warns.append("override not checked against the game (no installed client)")
-        j["streamed"] = blob is not None
-        fb = sub / f"{j['name']}.sound.bin"
-        files[fb] = data
-        j["bin"] = fb
-        if blob is not None:
-            fq = sub / f"{j['name']}.qoa"
-            files[fq] = blob
-            j["blob"] = fq
-        st = j["stats"]
-        reports[("sound", j["name"])] = {
-            "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": mode, "src": j["src_rel"],
-            "source": st["source"], "frames": frames, "channels": ch, "seconds": round(frames / R.RATE, 4),
-            "streamed": j["streamed"], "resampled": st["resampled"], "dithered": not st["exact"],
-            "gain_db": st["gain_db"], "peak_dbfs": st["peak_dbfs"], "rms_active_dbfs": st["rms_active_dbfs"],
-            "clipped": st["clipped"], "encoder": j["encoder"], "bin": c.rel_recipe(fb), "bin_size": len(data),
-            "blob": c.rel_recipe(j["blob"]) if blob is not None else None, "blob_size": len(blob) if blob else 0,
-            "content_hash": desc["streamedData"]["hash"] if blob is not None else None,
-            **info, "checks": checks, "warnings": warns, "ok": all(checks.values())}
+    with contextlib.closing(_cooked(jobs, native, cross_check)) as cooked:
+        for j, pcm in cooked:
+            try:
+                frames, ch = j["stats"]["frames"], j["stats"]["channels"]
+                if ch not in R.CHANNEL_CONFIG:
+                    raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
+                desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
+                data = R.encode(t, R.SOUND, desc)
+                checks, warns, info, _ = V.sound(t, data, blob, pcm, frames, ch, j["stats"], native)
+            except RecipeError:
+                raise
+            except Exception as e:
+                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+            del pcm
+            if j["opts"].get("warnings"):
+                warns = list(j["opts"]["warnings"]) + warns
+            if j["cross"] is not None:
+                checks["native_equals_python_encoder"] = j["cross"]
+            mode = j["mode"] or ("override" if j["explicit"] and game is not None and game.has(t, j["guid"], R.SOUND) else "new")
+            j["mode"] = mode
+            if game is not None and game.side == "client":
+                exists = game.has(t, j["guid"], R.SOUND)
+                checks["mode_" + mode] = exists if mode == "override" else not game.kfc.by_guid(j["guid"])
+            elif mode == "override":
+                warns.append("override not checked against the game (no installed client)")
+            j["streamed"] = blob is not None
+            fb = sub / f"{j['name']}.sound.bin"
+            files[fb] = data
+            j["bin"] = fb
+            if blob is not None:
+                fq = sub / f"{j['name']}.qoa"
+                files[fq] = blob
+                j["blob"] = fq
+            st = j["stats"]
+            reports[("sound", j["name"])] = {
+                "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": mode, "src": j["src_rel"],
+                "source": st["source"], "frames": frames, "channels": ch, "seconds": round(frames / R.RATE, 4),
+                "streamed": j["streamed"], "resampled": st["resampled"], "dithered": not st["exact"],
+                "gain_db": st["gain_db"], "peak_dbfs": st["peak_dbfs"], "rms_active_dbfs": st["rms_active_dbfs"],
+                "clipped": st["clipped"], "encoder": j["encoder"], "bin": c.rel_recipe(fb), "bin_size": len(data),
+                "blob": c.rel_recipe(j["blob"]) if blob is not None else None, "blob_size": len(blob) if blob else 0,
+                "content_hash": desc["streamedData"]["hash"] if blob is not None else None,
+                **info, "checks": checks, "warnings": warns, "ok": all(checks.values())}
 
     # 4. cues
     by_guid = {j["guid"]: j for j in jobs}
