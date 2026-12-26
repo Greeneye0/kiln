@@ -294,8 +294,11 @@ inline int run_scenario(const std::string& name, const std::string& sigdb, KilnN
         common_run_checks(r, sc, o, "keen::ecs::ClientFishing", 2, "write");
         const size_t changes = rows_where(o, [](const auto& w) { return w[1] == "change" && written(w); });
         check(changes >= 90, k + "at least 90 of the 150 pairs due changed the byte (" + std::to_string(changes) + ")");
-        check(o.run.value("post_delay_ns", 0ull) >= 2'000'000ull,
-              k + "the wait after a Post edge was learned: " + std::to_string(o.run.value("post_delay_ns", 0ull)) + " ns");
+        // the largest wait it learned, not the one it ended with: that one shrinks by 1/32 with every success and halves
+        // when an update answers a try, so what it is at the run's end depends on the machine's load
+        check(o.run.value("post_delay_max_ns", 0ull) >= 2'000'000ull,
+              k + "the wait after a Post edge was learned: " + std::to_string(o.run.value("post_delay_max_ns", 0ull)) +
+                  " ns at most, " + std::to_string(o.run.value("post_delay_ns", 0ull)) + " ns at the end");
     } else if (name == "hang") {
         const std::string end = o.run.value("end", "?");
         check(o.has_run && o.run.value("final", false) && end.rfind("the restore stayed busy: ", 0) == 0 &&
