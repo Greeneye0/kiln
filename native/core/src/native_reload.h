@@ -168,10 +168,20 @@ public:
     static bool KILN_CALL c_enter(void* token) noexcept {
         auto* gen = static_cast<Generation*>(token);
         ModRecord* mod = gen ? gen->mod : nullptr;
-        return thread_leases().enter(
+        auto& leases = thread_leases();
+        // Late detours can spend an arbitrary time in the next mod. Keep the matching leave
+        // on the stack, but never let a rejected call hold the gate while forwarding.
+        const bool inactive = !mod || mod->active.load(std::memory_order_acquire) != gen;
+        const bool entered = leases.enter(
             gen, mod,
             [](ModRecord& m) noexcept { m.gate.lock_shared(); },
-            [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); });
+            [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); }, inactive);
+        if (!entered && !inactive && !leases.overflow) {
+            // Admission closed between the fast check and taking the shared gate.
+            c_leave();
+            leases.stack[leases.depth++] = nullptr;
+        }
+        return entered;
     }
 
     static void KILN_CALL c_leave(void) noexcept {
@@ -288,7 +298,6 @@ public:
         m->active.store(gen1, std::memory_order_release);
         {
             std::lock_guard lock(meta_mu_);
-            m->loaded = true;
             m->generation = gen1->number;
             m->active_owner = gen1->owner;
         }
@@ -299,6 +308,10 @@ public:
                                          ") on initial generation 1");
             }
         }
+        // Initial activation does not own the reload slot. Prevent a nested or concurrent swap
+        // from retiring this generation until the initial ready callback returns.
+        std::lock_guard lock(meta_mu_);
+        m->loaded = true;
     }
 
     // Cleans up status when generation 1's init failed/faulted (DLL remains mapped and counted).
@@ -446,6 +459,8 @@ public:
                         true, false);
         }
         Generation* gen1 = mod->active.load(std::memory_order_acquire);
+        if (!loaded && gen1)
+            return done(mod, KILN_NATIVE_RELOAD_BUSY, "reload busy: initial startup is still running", true, false);
         if (!loaded || !gen1) {
             return done(mod, KILN_NATIVE_RELOAD_NOT_FOUND,
                         "native mod '" + mod->id + "' is not loaded and cannot be reloaded", true, false);

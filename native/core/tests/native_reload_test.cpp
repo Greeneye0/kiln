@@ -704,6 +704,38 @@ void test_refusals_and_leases() {
           "the read counts both attempts even when the second requested the same mod");
 }
 
+void test_nested_ready_and_late_forwarder() {
+    FakeWorld w;
+    g_world = &w;
+    Env env = make_env(w);
+    static Engine* engine;
+    static int nested;
+    env.call_ready = [](void*, KilnNativeReadyFn, const KilnNativeContext* ctx, unsigned long*) {
+        if (ctx->generation == 1) {
+            std::string answer;
+            nested = engine->reload("mod-a", &answer);
+        }
+        return true;
+    };
+    Engine eng(env);
+    engine = &eng;
+    auto* first = start_mod_a(eng, w, false);
+    check(nested == KILN_NATIVE_RELOAD_BUSY, "initial ready cannot retire its own generation mid-call");
+    std::string answer;
+    check(eng.reload("mod-a", &answer) == KILN_NATIVE_RELOAD_OK, "a later reload still succeeds");
+    std::atomic<bool> entered{}, release{};
+    std::thread late([&] {
+        kiln::NativeLease stale(&first->ctx);
+        entered = true;
+        while (!release) std::this_thread::yield();  // forwarding to another mod, no old state in use
+    });
+    while (!entered) std::this_thread::yield();
+    auto result = eng.reload("mod-a", &answer);
+    release = true;
+    late.join();
+    check(result == KILN_NATIVE_RELOAD_OK, "a rejected late call holds no gate while forwarding");
+}
+
 void test_safe_handover() {
     FakeWorld w;
     g_world = &w;
@@ -844,6 +876,7 @@ int main() {
     test_decline_failures_rollback_and_forgotten();
     test_refusals_and_leases();
     test_safe_handover();
+    test_nested_ready_and_late_forwarder();
     test_100_reloads_and_two_mods_under_load();
     std::printf("native_reload_test: %d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;
