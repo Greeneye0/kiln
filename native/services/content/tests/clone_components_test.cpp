@@ -1837,6 +1837,19 @@ void test_span_arena_runtime_clone_refusal() {
     check(fake::tstorage.count == reg_before + 1, "RegisterTemplateInfo runs once headroom is restored");
 }
 
+using ResKey = std::pair<std::array<uint8_t, 16>, uint32_t>;
+ResKey res_key(const char* guid, const TType& t) {
+    ResKey k{{}, t.hash};
+    kc::guid_parse(guid, k.first.data());
+    return k;
+}
+KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr) {
+    std::string rep;
+    const KilnResult rc = clones_define(10, section, def.dump(), false, "content/test.json", &rep);
+    if (error) *error = kc::gjson::parse(rep, nullptr, false).value("error", "");
+    return rc;
+}
+
 // "stripCombatColliders": true clears only the Combat bit from combinedFlags.isA and dataArray[*].flags.isA across
 // every collider mode, disables Combat-only shapes (isA -> 0), and keeps Interaction/Steering shapes intact.
 void test_strip_combat_colliders() {
