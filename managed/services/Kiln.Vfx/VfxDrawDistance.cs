@@ -6,10 +6,16 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>Distances in metres where an effect starts fading and disappears. Since 1.0.</summary>
+/// <param name="Min">From this distance in metres on, the effect fades.</param>
+/// <param name="Max">From this distance in metres on, the effect isn't drawn.</param>
 public readonly record struct VfxDistance(float Min, float Max);
 
 /// <summary>A loaded effect's distances on this client. Wanted is the newest hold, OwnHold is this mod's.
 /// Either can be null. Shown changes at the next render stage. Since 1.0.</summary>
+/// <param name="Game">The game's own distances for this effect.</param>
+/// <param name="Shown">The distances the effect is drawn with now.</param>
+/// <param name="Wanted">The distances of the newest hold of any mod, or null without one.</param>
+/// <param name="OwnHold">The distances your mod holds, or null without a hold of its own.</param>
 public readonly record struct VfxDrawDistance(VfxDistance Game, VfxDistance Shown, VfxDistance? Wanted, VfxDistance? OwnHold);
 
 public static unsafe partial class Vfx

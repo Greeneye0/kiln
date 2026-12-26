@@ -9801,7 +9801,7 @@
   "upcoming": [
     {
       "version": "1.0.0",
-      "status": "planned",
+      "status": "next",
       "title": "A mod API that stays",
       "summary": "Kiln 1.0 ends early access and freezes the C# mod API: a mod built for 1.0 keeps working on every later 1.x. New for players: item data that travels with a character, mod updates from the launcher with undo, and villagers that walk to places and work.",
       "note": "Test builds come to the beta channel first. No date yet.",
