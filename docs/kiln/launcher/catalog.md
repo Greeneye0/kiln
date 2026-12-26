@@ -351,8 +351,8 @@ restarts a server for an update.
 - A server that does not answer, is too old, refuses, has no room or may not write its folder gets one sentence with
   what to do.
 
-Code: `crates/kiln-manage/src/updates/` (`apply`, `before`, `history`, `choice`, `auto`), built only with the
-launcher's self-update; the screens are `launcher/src/modInstall/`.
+The direct launcher links `crates/kiln-mod-updates/src/` (`apply`, `before`, `history`, `choice`, `auto`) through
+`launcher/src-tauri/src/selfupdate/mod_updates.rs`. The screens are in `launcher/src/modInstall/`.
 
 ## Rolling back an update (since 0.2.0-dev.29)
 When you update a mod (drop its new version on the launcher, add it from the Catalog, or pick another version with

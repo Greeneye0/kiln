@@ -433,8 +433,9 @@ pub(crate) async fn start_game(
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
         // the pass that updates mods by itself never holds up Play
-        #[cfg(feature = "mod-updates")]
-        crate::commands::mod_updates::stop_automatic();
+        if let Some(u) = crate::program::get().mod_updates {
+            u.stop_automatic();
+        }
         // the start's own steps: the profile is checked now, Steam is asked when the opener runs
         track(&id, |t| t.begin("profile", now_ms()));
         let dirs = dirs()?;
@@ -662,8 +663,7 @@ pub(crate) fn refuse_pending(game_id: &str, now: i64) -> Result<(), Error> {
 
 /// This launcher is starting `game_id`: a start is pending ([`refuse_pending`]), so its mods may be read before its
 /// process can be seen (the installing of mod updates leaves such a game alone).
-#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
-pub(crate) fn busy_starting(game_id: &str) -> bool {
+pub fn busy_starting(game_id: &str) -> bool {
     refuse_pending(game_id, now_ms()).is_err()
 }
 

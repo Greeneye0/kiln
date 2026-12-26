@@ -548,15 +548,13 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
 }
 
 /// Whether a task runs, other than one of `kind`. The background cook is left out, as in [`begin_alone`].
-#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
-pub(crate) fn busy_besides(kind: &str) -> bool {
+pub fn busy_besides(kind: &str) -> bool {
     let beside = |k: &str| k == kind || k == kiln_manage::cook_ahead::TASK_KIND;
     TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && !beside(&e.task.kind))
 }
 
 /// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
-#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
-pub(crate) fn cancel_tasks(kind: &str) {
+pub fn cancel_tasks(kind: &str) {
     for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
         e.cancel.store(true, Ordering::Relaxed);
     }

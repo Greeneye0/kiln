@@ -1,5 +1,5 @@
 //! Fetching one pinned file into a folder: what every download of a file whose size and SHA-256 Kiln knows beforehand
-//! shares ([`crate::vendor::download`]; `crate::runtime_fetch`, feature `runtime-fetch`).
+//! shares ([`crate::vendor::download`] and `kiln_runtime_fetch::runtime_fetch`).
 //!
 //! - The file goes to `<name>.part`, never more than the pinned size, and is hashed as it arrives. It becomes `<name>`
 //!   only when its size and SHA-256 are the pinned ones.

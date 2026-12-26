@@ -1166,7 +1166,7 @@ if stage_run cli; then
   (cd "$src" && quiet linux cargo build --release --locked -p kilnctl -p kiln-cli)
   # the tool that makes the runtime's download and its pin (4. below; not shipped): built alone, so that its cargo
   # features never reach kilnctl and kiln
-  (cd "$src" && quiet linux cargo build --release --locked -p kiln-manage --features runtime-pack --example runtime-pack)
+  (cd "$src" && quiet linux cargo build --release --locked -p kiln-runtime-fetch --example runtime-pack)
   (cd "$src" && quiet low cargo xwin build --release --locked -p kilnctl -p kiln-cli --target $win)
   rm -rf "$linux_bin" "$win_bin" && mkdir -p "$linux_bin" "$win_bin"
   install -m 755 "$lin_target/release/examples/runtime-pack" "$linux_bin/runtime-pack"
@@ -1321,7 +1321,7 @@ if ! python3 -I "$lib/plugins.py" check --src "$src" "$runtime_zip" 2>&1 | tee -
   die "the runtime misses plugins (see above)"
 fi
 # what the direct launchers download: the same runtime as a .tar.zst, proven to give this very zip back, and the pin of
-# both (kiln_manage::runtime_pack) that is baked into those launchers
+# both (kiln_runtime_fetch::runtime_pack) that is baked into those launchers
 step "runtime download (.tar.zst) and its pin"
 quiet "$linux_bin/runtime-pack" make "$runtime_zip" --release "$name" --out "$work/dist"
 install -m 644 "$notices" "$runtime_notices"

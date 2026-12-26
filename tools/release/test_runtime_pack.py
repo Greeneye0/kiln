@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """The runtime a direct launcher downloads: lib/runtimepack.py (the second reader of the .tar.zst, the zip and the pin),
 what release.py's scans make of it, and which launcher build gets the pin and which the runtime in release.sh. No build,
-network, signing or launcher: the shared fixture (crates/kiln-manage/tests/fixtures/runtime-pack, made by
-kiln_manage::runtime_pack) and made-up files.
+network, signing or launcher: the shared fixture (crates/kiln-runtime-fetch/tests/fixtures/runtime-pack, made by
+kiln_runtime_fetch::runtime_pack) and made-up files.
   python3 -I tools/release/test_runtime_pack.py
 """
 import hashlib
@@ -22,7 +22,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-FIXTURE = REPO / "crates/kiln-manage/tests/fixtures/runtime-pack"
+FIXTURE = REPO / "crates/kiln-runtime-fetch/tests/fixtures/runtime-pack"
 VERSION = "0.2.0-dev.99.1"
 PIN, ZIP, PACK = "kiln-runtime-pin.json", f"kiln-runtime-{VERSION}.zip", f"kiln-runtime-{VERSION}.tar.zst"
 

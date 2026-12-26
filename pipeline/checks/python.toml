@@ -367,7 +367,7 @@ why      = "the release tools: {name}"
 [check.py-release-linux]
 discover = ["tools/release/test_linux_release.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
-src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
+src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "crates/kiln-mod-updates/src/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
 needs    = ["python3.14", "git", "7z", "7z-with-zstd"]
 tier     = "nightly"
 class    = "pure"

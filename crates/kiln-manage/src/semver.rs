@@ -484,7 +484,8 @@ impl ApiRequirement {
 /// Of a mod that names `range` and that `loads` refuses on `has`: an update of Kiln would bring one that loads it. An
 /// update brings this launcher's own version, `own`, or a later one, so it is no help to a mod whose range ends before
 /// that: "0.2.x" on 1.0, and also "~0.2.70" on 0.2.60 once the launcher brings 1.0.
-pub(crate) fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
+#[doc(hidden)]
+pub fn update_helps(range: &VersionRange, has: &SemVersion, own: &str, loads: impl Fn(&SemVersion) -> bool) -> bool {
     if loads(has) {
         return false;
     }

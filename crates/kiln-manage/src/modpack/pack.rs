@@ -2000,7 +2000,7 @@ fn managed_key(kind: ModKind, id: &str) -> String {
 }
 
 /// What a modpack brings to one profile, read once for all of its mods. Empty: the profile is no pack's.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 #[derive(Debug, Clone, Default)]
 pub struct Pins {
     pack: String,
@@ -2010,7 +2010,6 @@ pub struct Pins {
     managed: BTreeSet<String>,
 }
 
-#[cfg(feature = "mod-updates")]
 impl Pins {
     pub fn of(dirs: &DataDirs, pid: &str) -> Result<Pins> {
         // (a server stands in an update's plan as `@server.<id>`, no profile's id: it has no pack of its own)
@@ -2038,7 +2037,7 @@ impl Pins {
 
 /// "Manage it myself": from now on the player updates this mod, and updates of the pack leave it alone. `false` gives
 /// it back to the pack, whose next update puts the pack's version in again.
-#[cfg(feature = "mod-updates")]
+#[doc(hidden)]
 pub fn set_managed(dirs: &DataDirs, pid: &str, kind: ModKind, id: &str, managed: bool) -> Result<()> {
     let _lock = crate::quick::hold(dirs)?;
     let mut inst = instance(dirs, pid)?.ok_or_else(|| Error::not_found(format!("profile {pid} is not a Crucible instance")))?;

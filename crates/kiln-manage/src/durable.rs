@@ -108,7 +108,7 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<()> {
 }
 
 /// Makes copied bytes and their directory tree durable before an import/placement record can name them.
-pub(crate) fn flush_contents(root: &Path) -> Result<()> {
+pub fn flush_contents(root: &Path) -> Result<()> {
     crate::engine_mods::refuse_symlink_path(root, root)?;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -131,7 +131,7 @@ pub(crate) fn json<T: serde::Serialize>(path: &Path, value: &T, names: &[PathBuf
 
 /// Renames a folder durably: Unix `rename` and a flush of the folder that holds the new name; Windows `MoveFileExW`
 /// with `MOVEFILE_WRITE_THROUGH`.
-pub(crate) fn rename_dir(from: &Path, to: &Path) -> Result<()> {
+pub fn rename_dir(from: &Path, to: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};

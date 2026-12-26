@@ -2651,6 +2651,7 @@ version = "1.0.0-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
+ "kiln-launcher-runtime",
  "kiln-launcher-update",
  "kiln-manage",
  "kiln-stamp",
@@ -2692,12 +2693,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-launcher-runtime"
+version = "1.0.0-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "kiln-runtime-fetch",
+ "serde_json",
+ "tauri",
+]
+
+[[package]]
 name = "kiln-launcher-update"
 version = "1.0.0-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
  "kiln-manage",
+ "kiln-mod-updates",
  "serde",
  "serde_json",
  "tauri",
@@ -2739,7 +2753,6 @@ dependencies = [
  "sha1",
  "sha2 0.11.1",
  "shlex",
- "tar",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -2749,6 +2762,29 @@ dependencies = [
  "ureq",
  "webpki-roots",
  "windows-sys 0.61.2",
+ "zip",
+ "zstd",
+]
+
+[[package]]
+name = "kiln-mod-updates"
+version = "1.0.0-dev"
+dependencies = [
+ "kiln-manage",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
+name = "kiln-runtime-fetch"
+version = "1.0.0-dev"
+dependencies = [
+ "kiln-manage",
+ "kiln-stamp",
+ "serde",
+ "serde_json",
+ "tar",
  "zip",
  "zstd",
 ]

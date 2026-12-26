@@ -36,16 +36,8 @@ pub fn missing_next_to(exe: &Path, nsis: bool) -> Vec<String> {
 }
 
 /// This launcher was installed by the NSIS installer on Windows.
-fn nsis() -> bool {
+pub fn nsis() -> bool {
     cfg!(windows) && matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Nsis))
-}
-
-/// The runtime zip beside a launcher the Windows setup installed (an earlier one carried it; crate::pair removes it when
-/// this one does not).
-#[cfg(feature = "runtime-fetch")]
-pub fn carried_runtime() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok().filter(|_| nsis())?;
-    Some(exe.parent()?.join(crate::commands::runtime::SHIPPED_RUNTIME)).filter(|p| p.is_file())
 }
 
 /// What [`missing_next_to`] found at this start (looked at once; later calls answer the same).

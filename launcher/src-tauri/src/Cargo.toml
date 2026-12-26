@@ -17,12 +17,6 @@ path = "lib.rs"
 crate-type = ["rlib"]
 
 [features]
-# Two capabilities only some programs have, features of this library until each is a crate of its own (a trait in
-# program.rs, as the self-update). The direct program turns both on, so the library is built once per kind of program.
-# Updating installed mods (commands/mod_updates, kiln_manage::updates::apply).
-mod-updates = ["kiln-manage/mod-updates"]
-# Downloading the Kiln runtime the launcher is paired with (pair.rs, kiln_manage::runtime_fetch).
-runtime-fetch = ["mod-updates", "kiln-manage/runtime-fetch"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
 dev-eval = []
 # QA builds only: KILN_CRUCIBLE_DEV may point Crucible at a local service and add its signing key (always on in debug

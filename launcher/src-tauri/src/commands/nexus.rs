@@ -96,7 +96,7 @@ fn auth_session() -> Result<Option<Arc<Session>>, Error> {
     Ok(Some(session))
 }
 
-pub(crate) fn the_catalog() -> Result<Arc<Catalog>, Error> {
+pub fn the_catalog() -> Result<Arc<Catalog>, Error> {
     let auth = auth_session()?;
     let mut catalog = CATALOG.lock().unwrap();
     if let Some(catalog) = catalog.as_ref() { return Ok(catalog.clone()); }

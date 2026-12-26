@@ -52,7 +52,7 @@ fn bake_channel() {
 }
 
 /// The pin of the runtime this launcher downloads (feature `runtime-fetch`): `KILN_LAUNCHER_RUNTIME_PIN` is the path of
-/// the release's `kiln-runtime-pin.json` (tools/release, kiln_manage::runtime_pack), baked as it is for src/pair.rs. It
+/// the release's `kiln-runtime-pin.json` (tools/release, kiln_runtime_fetch::runtime_pack), baked as it is for src/this_program.rs. It
 /// must be this very build's: the same Kiln version, and the same test build. Without it the launcher has no runtime of
 /// its own to download (a developer's build); a release build stops, so a launcher never ships without knowing its
 /// runtime. A build without the feature takes no pin.

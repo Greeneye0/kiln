@@ -20,4 +20,5 @@ rm -f "$made"/*.{d,rlib,exe,pdb} "$made/kiln-launcher"
 python3 pipeline/run/rust-stubs.py left "$CARGO_TARGET_DIR" kiln-launcher
 give
 mapfile -t names < <(python3 pipeline/run/rust-stubs.py names)
-compiled "${names[@]/%/=+}"
+# Both programs must use the very same build of the launcher library.
+compiled "${names[@]/%/=+}" kiln-launcher-lib=1

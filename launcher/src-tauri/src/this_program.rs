@@ -2,7 +2,7 @@
 //! links. The self-update is in the direct program only (feature `self-update`); without the feature nothing of it is in
 //! here, not even its crate. main.rs and the tests of the program (tests/) use this file.
 
-use kiln_launcher_lib::program::{Program, SelfUpdate};
+use kiln_launcher_lib::program::{ModUpdates, PairedRuntime, Program, SelfUpdate};
 
 // The release check requires exactly one of these in every launcher program (tools/release/lib/release.py BUILD_MARKERS).
 #[cfg(feature = "self-update")]
@@ -15,14 +15,26 @@ const SELF_UPDATE: Option<&dyn SelfUpdate> = Some(&kiln_launcher_update::DirectU
 #[cfg(not(feature = "self-update"))]
 const SELF_UPDATE: Option<&dyn SelfUpdate> = None;
 
-// The pin of the runtime this launcher downloads, as build.rs wrote it; empty in a developer's build and in a build
-// that carries its runtime.
+#[cfg(feature = "self-update")]
+const MOD_UPDATES: Option<&dyn ModUpdates> = Some(&kiln_launcher_update::DirectUpdate);
+#[cfg(not(feature = "self-update"))]
+const MOD_UPDATES: Option<&dyn ModUpdates> = None;
+
+// build.rs checks that the pin belongs to this program. A developer's direct build can have an empty pin.
 #[cfg(feature = "runtime-fetch")]
-const RUNTIME_PIN: &str = include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json"));
+fn runtime() -> (&'static str, Option<&'static dyn PairedRuntime>) {
+    static PINNED: kiln_launcher_runtime::Pinned =
+        kiln_launcher_runtime::Pinned::new(include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json")));
+    ("KILN-LAUNCHER-RUNTIME:fetch", Some(&PINNED))
+}
+
 #[cfg(not(feature = "runtime-fetch"))]
-const RUNTIME_PIN: &str = "";
+fn runtime() -> (&'static str, Option<&'static dyn PairedRuntime>) {
+    ("KILN-LAUNCHER-RUNTIME:carried", None)
+}
 
 pub fn this_program() -> Program {
+    let (runtime_marker, runtime) = runtime();
     Program {
         version: kiln_stamp::version!(),
         commit: env!("KILN_GIT_COMMIT"),
@@ -30,8 +42,10 @@ pub fn this_program() -> Program {
         beta: env!("KILN_LAUNCHER_BUILD_BETA"),
         base_release: env!("KILN_LAUNCHER_BUILD_BASE_RELEASE"),
         distribution_marker: DISTRIBUTION_MARKER,
-        runtime_pin: RUNTIME_PIN,
+        runtime_marker,
+        runtime,
         self_update: SELF_UPDATE,
+        mod_updates: MOD_UPDATES,
         context: || tauri::generate_context!(),
     }
 }

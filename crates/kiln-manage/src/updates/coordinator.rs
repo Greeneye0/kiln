@@ -125,7 +125,8 @@ fn is_generated_manifest(root: &crate::jsonc::Node) -> bool {
 /// for a linked or non-directory folder, a linked, non-regular or larger than `max_bytes` file, text that is no JSON
 /// object, and a manifest Kiln synthesized ([`is_generated_manifest`]), which is never the author's word. Shared by the
 /// update check (`updates`) and foreign_overlap (`kilnSharedFunctions` and the DLL a Greeneye mod.json names, #343).
-pub(crate) fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes: u64) -> Option<(Vec<u8>, crate::jsonc::Node)> {
+#[doc(hidden)]
+pub fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes: u64) -> Option<(Vec<u8>, crate::jsonc::Node)> {
     use std::io::Read;
     let dir_meta = std::fs::symlink_metadata(folder).ok()?;
     if !dir_meta.is_dir() || dir_meta.file_type().is_symlink() || crate::hash::is_reparse_point(&dir_meta) {
@@ -149,7 +150,8 @@ pub(crate) fn authored_manifest(folder: &std::path::Path, file: &str, max_bytes:
     Some((bytes, root))
 }
 
-pub(crate) fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
+#[doc(hidden)]
+pub fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> {
     let file = match kind {
         ModKind::Kiln => crate::manifest::KILN_MANIFEST,
         ModKind::Native => crate::manifest::NATIVE_MANIFEST,

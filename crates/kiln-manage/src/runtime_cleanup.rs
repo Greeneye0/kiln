@@ -138,7 +138,7 @@ fn files_in(dir: &Path) -> Option<Vec<PathBuf>> {
 }
 
 /// The server records and kilnctl instances that cannot be read ([`Users::add_unread_servers`]). While there is one, the
-/// automatic cleaning removes nothing ([`crate::runtime_fetch::unread_server`]).
+/// automatic cleaning removes nothing (`kiln_runtime_fetch::runtime_fetch::unread_server`).
 pub fn unread_servers(dirs: &DataDirs) -> Vec<User> {
     let mut users = Users::default();
     users.add_unread_servers(dirs);
@@ -281,7 +281,8 @@ pub struct Cleaned {
 
 /// The newest two versions for each side, of runtimes listed newest first: a second file of one version (a copy under
 /// another name, the version in other capitals) is that version, not the next one.
-pub(crate) fn newest_two<'a>(list: impl Iterator<Item = (&'a str, &'a [RunSide])> + Clone) -> BTreeSet<&'a str> {
+#[doc(hidden)]
+pub fn newest_two<'a>(list: impl Iterator<Item = (&'a str, &'a [RunSide])> + Clone) -> BTreeSet<&'a str> {
     let mut out = BTreeSet::new();
     for side in [RunSide::Client, RunSide::Server] {
         let mut two: Vec<&str> = Vec::new();

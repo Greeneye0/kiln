@@ -20,7 +20,8 @@ pub fn use_launcher_log(log: fn(&str, &str)) {
     let _ = LAUNCHER_LOG.set(log);
 }
 
-pub(crate) fn launcher_note(area: &str, message: &str) {
+#[doc(hidden)]
+pub fn launcher_note(area: &str, message: &str) {
     if let Some(log) = LAUNCHER_LOG.get() {
         log(area, message);
     }

@@ -101,7 +101,7 @@ fn capped(text: String, max: usize) -> String {
 }
 
 /// A name somebody else chose, as one line that cannot change the words around it.
-pub(in crate::updates) fn shown(name: &str) -> String {
+pub(crate) fn shown(name: &str) -> String {
     let line: String = name.chars().filter(|c| !unreadable(*c)).collect();
     capped(line.split_whitespace().collect::<Vec<_>>().join(" "), MAX_SHOWN)
 }
@@ -121,19 +121,19 @@ pub(super) fn version_of(v: &str) -> Option<SemVersion> {
 }
 
 /// `a` is a higher version than `b` (false when either is no version).
-pub(in crate::updates) fn newer(a: &str, b: &str) -> bool {
+pub(crate) fn newer(a: &str, b: &str) -> bool {
     version_of(a).zip(version_of(b)).is_some_and(|(a, b)| a.compare(&b) == std::cmp::Ordering::Greater)
 }
 
-pub(in crate::updates) fn is(m: &ProfileMod, r: &LibraryRef) -> bool {
+pub(crate) fn is(m: &ProfileMod, r: &LibraryRef) -> bool {
     m.version == r.version && m.hash == r.hash
 }
 
-pub(in crate::updates) fn in_library(dirs: &DataDirs, r: &LibraryRef) -> bool {
+pub(crate) fn in_library(dirs: &DataDirs, r: &LibraryRef) -> bool {
     crate::library::record(dirs, r).is_ok() && crate::library::path_of(dirs, r).is_ok_and(|p| p.exists())
 }
 
-pub(in crate::updates) fn name_of(dirs: &DataDirs, r: &LibraryRef) -> String {
+pub(crate) fn name_of(dirs: &DataDirs, r: &LibraryRef) -> String {
     crate::library::record(dirs, r).ok().and_then(|x| x.name).map(|n| shown(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| r.id.clone())
 }
 
@@ -147,7 +147,7 @@ pub(super) fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> 
 }
 
 /// The mods a Library entry needs: (id, versions).
-pub(in crate::updates) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
+pub(crate) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
     manifest(dirs, r)
         .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
         .unwrap_or_default()
@@ -197,13 +197,13 @@ fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&V
 }
 
 /// A server and its players need the same version of this mod.
-pub(in crate::updates) fn shared_with_server(dirs: &DataDirs, r: &LibraryRef) -> bool {
+pub(crate) fn shared_with_server(dirs: &DataDirs, r: &LibraryRef) -> bool {
     manifest(dirs, r).is_some_and(|m| m.side != Side::Client && m.players_clients() != Clients::None)
 }
 
 /// The authors an entry's own manifest names, for comparing. None: it names nobody, or there is no manifest of the
 /// author's to read.
-pub(in crate::updates) fn authors(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<String>> {
+pub(crate) fn authors(dirs: &DataDirs, r: &LibraryRef) -> Option<Vec<String>> {
     let file = match r.kind {
         ModKind::Kiln => KILN_MANIFEST,
         ModKind::Native => NATIVE_MANIFEST,

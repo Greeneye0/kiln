@@ -1,4 +1,4 @@
-//! The release's tool for the runtime pack (tools/release/release.sh, checks.sh; kiln_manage::runtime_pack). Not shipped.
+//! The release's tool for the runtime pack (tools/release/release.sh, checks.sh; kiln_runtime_fetch::runtime_pack). Not shipped.
 //!
 //! ```text
 //! runtime-pack make <kiln-runtime-<version>.zip> --release NAME --out DIR
@@ -7,12 +7,13 @@
 //!     the published files are the pinned ones, and the pack gives the zip back, byte for byte
 //! ```
 
-use kiln_manage::runtime_pack::{self, RuntimePin, PIN_FILE};
+use kiln_runtime_fetch::runtime_pack::{self, RuntimePin, PIN_FILE};
 use kiln_manage::task::NoProgress;
 use kiln_manage::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
 
 fn main() {
+    kiln_manage::buildinfo::set(kiln_stamp::version!());
     if let Err(e) = run(&std::env::args().skip(1).collect::<Vec<_>>()) {
         eprintln!("runtime-pack: {}", e.message);
         std::process::exit(1);

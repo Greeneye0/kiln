@@ -327,7 +327,8 @@ pub fn check_zip(_path: &Path, _manifest: &[ManifestEntry]) -> Result<CheckRepor
 }
 
 /// A Nexus Mods file that was downloaded and checked, and is not in the Library yet.
-pub(crate) struct Downloaded {
+#[doc(hidden)]
+pub struct Downloaded {
     pub version: FileVersion,
     /// The mod page's title.
     pub name: String,
@@ -338,8 +339,9 @@ pub(crate) struct Downloaded {
 /// Downloads one file of a mod page into `dir` and checks it: the file belongs to the page, its files match Nexus's
 /// manifest, and it holds something Kiln can load.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option<&str>, expires: Option<i64>, dir: &Path,
-                            progress: &mut dyn Progress) -> Result<Downloaded> {
+#[doc(hidden)]
+pub fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key: Option<&str>, expires: Option<i64>, dir: &Path,
+                     progress: &mut dyn Progress) -> Result<Downloaded> {
     super::require_enabled()?;
     let valid_id = |id: &str| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u64>().is_ok_and(|n| n > 0);
     if !valid_id(mod_id) || !valid_id(file_id) {
@@ -391,8 +393,9 @@ pub(crate) fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key:
 }
 
 /// What Kiln remembers of a Nexus Mods install: the catalog's record, and the same facts as update-check receipts.
-pub(crate) fn record(catalog: &Catalog, dirs: &DataDirs, mod_id: &str, name: &str, version: &FileVersion,
-                     refs: Vec<crate::library::LibraryRef>, source: &str) -> Result<()> {
+#[doc(hidden)]
+pub fn record(catalog: &Catalog, dirs: &DataDirs, mod_id: &str, name: &str, version: &FileVersion,
+              refs: Vec<crate::library::LibraryRef>, source: &str) -> Result<()> {
     let record = InstallRecord {
         mod_id: mod_id.to_string(),
         name: name.to_string(),

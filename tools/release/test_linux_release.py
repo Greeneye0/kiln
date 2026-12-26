@@ -196,14 +196,14 @@ class LinuxReleaseTests(unittest.TestCase):
     def test_each_mod_update_mark_is_still_in_the_code_it_stands_for(self):
         # a file or a command as written, a serde key by its field: renaming either must change the list with it
         repo = HERE.parent.parent
-        engine = repo / "crates/kiln-manage/src/updates"
+        engine = repo / "crates/kiln-mod-updates/src"
         sources = {
             b"switching.json": (engine / "apply/switching.rs", '"switching.json"'),
             b"dataSwapped": (engine / "before/store.rs", "data_swapped:"),
             b"switchedOn": (engine / "history.rs", "switched_on:"),
             b"sharedToo": (engine / "choice.rs", "shared_too:"),
             b"kiln-update-stage": (engine / "apply/server/put.rs", '"kiln-update-stage"'),
-            b"mod_updates_apply_queued": (repo / "launcher/src-tauri/src/commands/mod_updates.rs", "fn mod_updates_apply_queued("),
+            b"mod_updates_apply_queued": (repo / "launcher/src-tauri/src/selfupdate/mod_updates.rs", "fn mod_updates_apply_queued("),
         }
         self.assertEqual(sorted(sources), sorted(text for _, text in release.MOD_UPDATES))
         for mark, (path, written) in sources.items():

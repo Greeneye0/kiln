@@ -708,7 +708,7 @@ mod imp {
 
     /// The one writer of bundle zips: deflate at level 6, every entry's time the commit's, the modes of a Unix zip. The
     /// same entries in the same order give the same bytes, so a bundle made again from its files is the published one
-    /// (`crate::runtime_pack`).
+    /// (`kiln_runtime_fetch::runtime_pack`).
     ///
     /// A disk that is full or cannot be written is an I/O error here at every step, never "this is no zip": its caller
     /// decides by that whether another download would help.
@@ -764,8 +764,9 @@ mod imp {
     }
 }
 
-#[cfg(feature = "runtime-pack")]
-pub(crate) use imp::ZipOut;
+#[cfg(feature = "zip")]
+#[doc(hidden)]
+pub use imp::ZipOut;
 
 /// Staging folder layout for [`create`]: `<stage>/kiln-runtime.json` = the manifest without `files` (plus
 /// `"config": ["kiln/kiln.json", ...]`, the user-editable files) and one folder per component holding its files at
@@ -992,7 +993,8 @@ fn describe(zip: &Path, m: &RuntimeManifest) -> Result<RuntimeBundle> {
 }
 
 /// What the launcher lists of the bundle at `file` with this manifest, SHA-256 and build time.
-pub(crate) fn describe_as(file: &Path, m: &RuntimeManifest, sha256: String, created: Option<String>) -> RuntimeBundle {
+#[doc(hidden)]
+pub fn describe_as(file: &Path, m: &RuntimeManifest, sha256: String, created: Option<String>) -> RuntimeBundle {
     RuntimeBundle {
         version: m.version.clone(),
         kiln: m.kiln.clone(),

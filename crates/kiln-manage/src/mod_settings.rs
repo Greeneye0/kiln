@@ -37,7 +37,8 @@ pub const BACKUP_DIR: &str = "mod-settings";
 /// The record in each backup folder.
 pub const BACKUP_RECORD: &str = "removed.json";
 /// Kiln's own files in a config folder: never a mod's, whatever its id.
-pub(crate) const KILN_OWN: [&str; 13] = ["native", "kiln", "network", "chat", "permissions", "keybinds", "rules", "compat-rules", "tk-boot",
+#[doc(hidden)]
+pub const KILN_OWN: [&str; 13] = ["native", "kiln", "network", "chat", "permissions", "keybinds", "rules", "compat-rules", "tk-boot",
     "tk-config", "menus-client", "menus-server", "config-sync"];
 /// The kinds whose mods write Kiln's config files (`<configDir>/<id>.json`): Kiln.Api, native mods through
 /// KILN_PATH_CONFIG, plugins, and Shroudtopia's host config API.

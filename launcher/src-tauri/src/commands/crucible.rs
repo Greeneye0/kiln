@@ -31,7 +31,7 @@ static SEEN: LazyLock<Mutex<BTreeMap<String, CruciblePack>>> = LazyLock::new(|| 
 static UPDATES: LazyLock<Mutex<BTreeMap<String, (std::time::Instant, Vec<crucible::UpdateAvailable>)>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// The launcher's version as Crucible's User-Agent names it (Pack Studio's publish too).
-pub(crate) fn launcher_version() -> String {
+pub fn launcher_version() -> String {
     version()
 }
 
@@ -40,7 +40,7 @@ fn version() -> String {
 }
 
 /// Where Crucible is, and the transport that reaches it.
-pub(crate) fn service() -> Result<(Endpoints, Box<dyn Transport>), Error> {
+pub fn service() -> Result<(Endpoints, Box<dyn Transport>), Error> {
     #[cfg(any(debug_assertions, feature = "crucible-dev"))]
     if let Ok(spec) = std::env::var("KILN_CRUCIBLE_DEV")
         && !spec.trim().is_empty()

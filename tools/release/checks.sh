@@ -117,7 +117,7 @@ check_direct_updater() {
   python3 "$lib/release.py" updater --present --pubkey "$ck/embedded.pub" --runtime-pin "$runtime_pin" --tmp "$ck" "${files[@]}"
 }
 
-# What the direct launchers download (kiln_manage::runtime_pack): the pin baked into them names this folder's zip and
+# What the direct launchers download (kiln_runtime_fetch::runtime_pack): the pin baked into them names this folder's zip and
 # .tar.zst and where they are published, and the .tar.zst gives the zip back byte for byte. Checked by the tool that
 # made it and, knowing nothing of it, by lib/runtimepack.py.
 check_runtime_pack() {

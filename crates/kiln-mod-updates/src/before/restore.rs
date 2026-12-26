@@ -165,6 +165,20 @@ impl Follow {
     }
 }
 
+impl kiln_manage::updates::Follow for Follow {
+    fn failure(&self) -> Option<&Error> {
+        Follow::failure(self)
+    }
+
+    fn commit(self: Box<Self>) -> Vec<String> {
+        Follow::commit(*self)
+    }
+
+    fn abort(self: Box<Self>) {
+        Follow::abort(*self)
+    }
+}
+
 /// Before `after` is saved, for the entries whose version `changes` (before, after): every version that comes back to a
 /// set of its own gets it queued, after the set in use is copied. `data_from_before`: mods (`<kind>/<id>`) whose data
 /// comes back too.

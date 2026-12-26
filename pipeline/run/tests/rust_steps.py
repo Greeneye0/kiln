@@ -55,6 +55,9 @@ PLANTS = {
     "Cargo.lock": EVERY,
     "Cargo.toml": CRATES | LIBS,
     "crates/kiln-manage/Cargo.toml": CRATES | LIBS,
+    "crates/kiln-mod-updates/Cargo.toml": CRATES | LIBS,
+    "crates/kiln-runtime-fetch/Cargo.toml": CRATES | LIBS,
+    "launcher/src-tauri/src/runtime/Cargo.toml": CRATES | LIBS,
     "launcher/src-tauri/Cargo.toml": CRATES | LIBS,
     "launcher/src-tauri/src/Cargo.toml": CRATES | LIBS,
     "launcher/src-tauri/src/selfupdate/Cargo.toml": CRATES | LIBS,
@@ -62,6 +65,10 @@ PLANTS = {
     "tools/launcher/shipped-runtime.sh": CRATES | LIBS,
     # sources of the libraries
     "crates/kiln-manage/src/lib.rs": LIBS,
+    "crates/kiln-mod-updates/src/lib.rs": LIBS,
+    "crates/kiln-runtime-fetch/src/lib.rs": LIBS,
+    "crates/kiln-runtime-fetch/examples/runtime-pack.rs": LIBS,
+    "launcher/src-tauri/src/runtime/mod.rs": LIBS,
     "crates/kiln-manage/build.rs": LIBS,
     "crates/kiln-stamp/src/lib.rs": LIBS,
     "launcher/src-tauri/src/lib.rs": LIBS,
@@ -101,7 +108,8 @@ PLANTS = {
     "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "rust-direct", "check-programs")},
 }
 # what no program holds: nothing runs again
-NOTHING = ("crates/kiln-manage/tests/a.rs", "schema/tests/a.mjs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
+NOTHING = ("crates/kiln-manage/tests/a.rs", "crates/kiln-mod-updates/tests/a.rs", "crates/kiln-runtime-fetch/tests/a.rs",
+           "schema/tests/a.mjs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
            "tools/kfc/tests/a.py", "launcher/src-tauri/nsis/hooks.nsh", "launcher/src-tauri/linux/kiln-launcher.desktop.hbs", "native/core/src/a.cpp", "managed/Kiln.Host/Program.cs", "README.md")
 
 

@@ -20,7 +20,7 @@ the same runtime and notices. It carries its runtime and never downloads one:
 | Updater key (`plugins.updater` in the config) | `tauri.conf.json` | removed by `tauri.nexus.conf.json` (`"updater": null`) |
 | `.sig` files, `latest.json` | yes | none |
 | `app_info.distribution`, `--selftest` | `direct` | `nexus` |
-| Installing mod updates (kiln-manage's feature `mod-updates`, on with `self-update`; [catalog.md](catalog.md#updating-your-mods)) | Update, Update all, Undo, updates that install themselves, a server's mods | not compiled in: the notice that a mod has an update, and a link to its page |
+| Installing mod updates (crate `kiln-mod-updates`, on with `self-update`; [catalog.md](catalog.md#updating-your-mods)) | Update, Update all, Undo, updates that install themselves, a server's mods | not compiled in: the notice that a mod has an update, and a link to its page |
 | `update_*` commands | the self-update | phase `disabled`; `update_install`/`update_restart` reject `unsupported`; no network |
 | Game-start count (0.2.0-dev.32.3: one `GET https://frostdev.io/kiln/game-start/<channel>`, agent `kiln-launcher`, per game start; [app.md](app.md), "What the launcher sends") | yes | yes, the same request (nothing in it tells the builds apart; not an update feed: no `/kiln/updates/`, no updater agent) |
 | UI | the Update word and notice, Settings > Updates, About's Check now, Deck Settings' Launcher updates | none of it: Settings, About and Deck Settings show one line, "New versions: Nexus Mods", a link to the Kiln page (opened in the browser, nothing fetched) |
@@ -34,17 +34,16 @@ the same runtime and notices. It carries its runtime and never downloads one:
   Plain Cargo builds without `self-update` also remove `plugins.updater` and disable updater artifacts in
   `build.rs`, including any updater config supplied through `TAURI_CONFIG`. Building the Nexus overlay with
   `self-update` enabled is refused. Packaging wrappers clear old bundle output before each build.
-- **One library for both** (`src/`, package `kiln-launcher-lib`): the same build in both programs and for every version. It
-  has no feature for the self-update and knows it only as a trait (`src/program.rs`, `SelfUpdate`) that the program may
-  fill in; the version, the channel, the beta number and the commit come from the program too. For now it still has the
-  features `mod-updates` and `runtime-fetch`, which the program's `self-update` and `runtime-fetch` turn on, so it is built
-  once per kind of program until those two are crates of their own. So the Nexus Mods program
-  cannot hold a line of the self-update: nothing links it. Another capability that only one build may have goes the same
-  way: a trait in `src/program.rs`, a crate of its own, an optional dependency of the program.
-  `python3 -I tools/launcher/test_one_library.py` checks that both programs ask Cargo for the same build of the library and
-  that only the direct one has the self-update.
+- **One library for both.** Cargo builds `kiln-launcher-lib` once. The program supplies its version, channel, beta
+  number, commit and capabilities through `src/program.rs`. The direct program links `kiln-launcher-update` for
+  `SelfUpdate` and `ModUpdates`, with `kiln-mod-updates` handling installs and Undo. It also links
+  `kiln-launcher-runtime` for `PairedRuntime`, with `kiln-runtime-fetch` checking the pin and downloading the bundle.
+  The Nexus Mods program links none of these four crates. The shared library can still check for mod updates,
+  use a runtime on disk and remove old runtimes.
+  `python3 -I tools/launcher/test_one_library.py` compares the library's dependencies and features in both programs
+  for Linux and Windows. It also checks which crates only the direct program links.
 - **Nothing else updates the launcher:** the only code that downloads or replaces the launcher is `src/selfupdate/`.
-  The direct build's runtime download (`kiln_manage::runtime_fetch`) fetches the runtime it was built with, never the
+  The direct build's runtime download (`kiln_runtime_fetch::runtime_fetch`) fetches the runtime it was built with, never the
   launcher.
   The other network use, the server modpack download (`kiln_manage::modpack::download`, after the player's explicit
   consent), fetches mods, never the launcher. So does the Nexus Mods catalog (`kiln_manage::nexus`, [catalog.md](catalog.md)):

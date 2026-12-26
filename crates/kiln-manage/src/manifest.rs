@@ -1419,7 +1419,8 @@ pub(crate) fn read_text(path: &Path) -> Result<String> {
     Ok(decode_text(&b))
 }
 
-pub(crate) fn decode_text(b: &[u8]) -> String {
+#[doc(hidden)]
+pub fn decode_text(b: &[u8]) -> String {
     let utf16 = |data: &[u8], le: bool| {
         let units: Vec<u16> = data
             .chunks(2)

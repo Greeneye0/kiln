@@ -1139,7 +1139,8 @@ pub fn delete(dirs: &DataDirs, id: &str) -> Result<()> {
 
 /// A native.json as the resolver's manifest (same rules: requires = dependency, after/before, incompatible, the
 /// `kiln` range as a `kiln` dependency).
-pub(crate) fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
+#[doc(hidden)]
+pub fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
     let mut deps: Vec<Dependency> = n.requires.iter().map(|r| Dependency { id: r.clone(), range: "*".into(), optional: false }).collect();
     if let Some(k) = &n.kiln {
         deps.push(Dependency { id: crate::manifest::KILN_ID.into(), range: k.clone(), optional: false });
@@ -1305,9 +1306,9 @@ pub fn resolve_preview_for(dirs: &DataDirs, profile: &Profile, side: RunSide, ho
 
 /// [`resolve_preview_in`] against the Kiln `(version, mod API)` installed in that game, not this launcher's (None: the
 /// launcher's, when the game's cannot be told).
-#[cfg(feature = "mod-updates")]
-pub(crate) fn resolve_against(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>,
-                              runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
+#[doc(hidden)]
+pub fn resolve_against(dirs: &DataDirs, profile: &Profile, side: RunSide, game: Option<&Path>,
+                       runtime: Option<(&str, &str)>) -> Result<ResolvePreview> {
     preview_env(dirs, profile, side, game.is_none_or(hosted_server_mods), game, runtime)
 }
 
@@ -1880,7 +1881,8 @@ pub fn read_game_profile(game_dir: &std::path::Path) -> Result<Option<ProfileFil
     Ok(p)
 }
 
-pub(crate) fn running_process_with(
+#[doc(hidden)]
+pub fn running_process_with(
     dir: &Path,
     selected: &str,
     mut find: impl FnMut(&Path, &str) -> Result<Option<crate::proc::ProcessInfo>>,

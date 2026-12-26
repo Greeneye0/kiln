@@ -477,12 +477,9 @@ fn a_check_prunes_old_and_surplus_indexes() {
     assert!(r.is_ok(), "{r:?}");
 }
 
-/// The same candidate through [`crate::updates::apply`]: planned, fetched by [`mod_updates::install`] and switched in
-/// the player's own profile.
-#[cfg(feature = "mod-updates")]
-#[test]
-fn an_update_from_a_pack_goes_into_the_profile() {
-    use crate::updates::apply::{self, Ctx, Outcome, Source, Wanted};
+/// The installer test in kiln-mod-updates uses this same fake service and signed pack.
+#[cfg(feature = "test-version")]
+pub fn with_pack_update(check_update: impl FnOnce(&DataDirs, &str, &dyn crate::net::Transport, &Crucible, ModUpdateStatus)) {
     let t = tmp("mu-apply");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -501,16 +498,5 @@ fn an_update_from_a_pack_goes_into_the_profile() {
 
     let provider = CrucibleProvider::new(&b, Crucible::new(&ep, &fake, "0"));
     let checked = check(&b, &provider, &CheckOptions { now: crate::util::now_unix(), ..opts() });
-    let ctx = Ctx { dirs: &b, game: None, github: &fake, nexus: None, crucible: Some(&cb), running: &|_| Ok(false) };
-    let wanted = [Wanted { status: of(&checked, "alpha").clone(), confirmed: false }];
-    let plan = apply::plan(&ctx, &main, &wanted, &mut NoProgress).unwrap();
-    assert!(plan.blocked.is_empty(), "{:?}", plan.blocked);
-    assert!(matches!(plan.groups[0].mods[0].source, Source::Crucible { .. }), "{plan:?}");
-    assert!(!has_version(&b, "alpha", "1.1.0"), "a plan downloads nothing");
-
-    let out = apply::update(&ctx, &plan, None, &mut NoProgress).unwrap();
-    assert!(matches!(&out[..], [Outcome::Updated(_)]), "{out:?}");
-    let alpha = crate::profile::get(&b, &main).unwrap().mods.kiln.into_iter().find(|m| m.id == "alpha").unwrap();
-    assert_eq!(alpha.version, "1.1.0");
-    assert!(has_version(&b, "alpha", "1.0.0"), "the old version stays");
+    check_update(&b, &main, &fake, &cb, of(&checked, "alpha").clone());
 }

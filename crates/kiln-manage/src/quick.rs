@@ -25,7 +25,8 @@ pub const MAX_IMPORT_FILE: u64 = crate::mod_size::FILE;
 pub const MAX_IMPORT_ENTRIES: usize = 10_000;
 pub const MAX_IMPORT_DEPTH: usize = 32;
 
-pub(crate) fn import_is_link(meta: &std::fs::Metadata) -> bool {
+#[doc(hidden)]
+pub fn import_is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)] {
         use std::os::windows::fs::MetadataExt;
         // Junctions and other reparse points must not bypass the symlink rule.

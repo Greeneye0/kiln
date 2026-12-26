@@ -27,7 +27,7 @@ mod scope;
 mod store;
 mod undo;
 
-pub(crate) use restore::{after_place, follow, Follow};
+pub(crate) use restore::{after_place, follow};
 pub use undo::{latest_for, preview, recover, stop_undo_for_tests, undo, DataState, PreviewMod, UndoPreview, UndoStep, Undone, UndoneMod};
 
 use crate::library::LibraryRef;

@@ -1,4 +1,4 @@
-//! kiln_manage::runtime_pack and runtime_fetch: the paired runtime's pin, pack and download. No test touches the
+//! kiln_runtime_fetch::runtime_pack and runtime_fetch: the paired runtime's pin, pack and download. No test touches the
 //! network: the transport is a table in the test, behind the real client's host, URL and redirect rules.
 //!
 //! tests/fixtures/runtime-pack is one small release (an odd-second build time, build metadata, the one executable
@@ -8,8 +8,8 @@
 use kiln_manage::bundle::{self, CreateOptions};
 use kiln_manage::net::{self, Client, Response, Transport, WireRequest};
 use kiln_manage::paths::DataDirs;
-use kiln_manage::runtime_fetch::{self as rf, PairState, Source};
-use kiln_manage::runtime_pack::{self as rp, RuntimePin, PIN_FILE};
+use kiln_runtime_fetch::runtime_fetch::{self as rf, PairState, Source};
+use kiln_runtime_fetch::runtime_pack::{self as rp, RuntimePin, PIN_FILE};
 use kiln_manage::task::{NoProgress, Progress};
 use kiln_manage::{fetch, hash, ErrorCode};
 use std::collections::{BTreeSet, HashMap, VecDeque};

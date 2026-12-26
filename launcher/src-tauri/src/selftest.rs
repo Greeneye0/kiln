@@ -390,22 +390,9 @@ fn self_update(_: &Path) -> R {
     }
 }
 
-/// Where Kiln's runtime comes from: the pin a direct release was built with can be read (src/pair.rs), and is this
-/// launcher's.
-#[cfg(feature = "runtime-fetch")]
+/// Where Kiln's runtime comes from and, for a download, whether its pin matches this launcher.
 fn runtime_source(_: &Path) -> R {
-    let Some(pin) = crate::pair::pin() else {
-        ensure(crate::pair::pin_text().is_empty() && option_env!("KILN_RELEASE_BUILD").is_none(), "the pin of this launcher's Kiln runtime cannot be read")?;
-        return Ok("no paired runtime (not a release build): this launcher uses the runtime zips the player adds".into());
-    };
-    let beta = crate::distribution::beta().map(|n| format!("-beta.{n}")).unwrap_or_default();
-    ensure(pin.release == format!("{}{beta}", pin.kiln()), format!("release {} with Kiln {}", pin.release, pin.version))?;
-    Ok(format!("{}: {} ({} bytes), or {}", pin.version, pin.pack.urls[0], pin.pack.size, pin.zip.name))
-}
-
-#[cfg(not(feature = "runtime-fetch"))]
-fn runtime_source(_: &Path) -> R {
-    Ok("ships its Kiln runtime".into())
+    crate::pair::runtime().selftest()
 }
 
 pub fn run(args: &[String]) -> i32 {

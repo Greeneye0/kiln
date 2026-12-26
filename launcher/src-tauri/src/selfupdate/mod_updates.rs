@@ -1,4 +1,4 @@
-//! Tauri commands: installing mod updates (kiln_manage::updates::{apply, before, choice, auto, history}; contracts.md
+//! Tauri commands: installing mod updates (kiln_mod_updates::{apply, before, choice, auto, history}; contracts.md
 //! section 9, catalog.md "Updating mods"). Direct builds only: a build without the self-update (Nexus Mods) has neither
 //! this module nor its commands (lib.rs, `generate_handler!`).
 //!
@@ -10,7 +10,7 @@
 //! - a game that runs *or is being started* counts as running for everything else, so nothing is written under a start;
 //! - the automatic pass is a task of its own that Play cancels ([`stop_automatic`]).
 
-use super::TaskId;
+use kiln_launcher_lib::commands::TaskId;
 use kiln_manage::Error;
 use serde_json::Value;
 use tauri::AppHandle;
@@ -18,13 +18,66 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
+/// Tauri command names implemented by this module.
+pub(crate) const COMMANDS: &[&str] = &[
+    "mod_updates_rows",
+    "mod_updates_plan",
+    "mod_updates_update",
+    "mod_updates_switch",
+    "mod_updates_apply_queued",
+    "mod_updates_cancel",
+    "mod_updates_history",
+    "mod_updates_undo_preview",
+    "mod_updates_undo",
+    "mod_updates_settings",
+    "mod_updates_set",
+    "mod_updates_told",
+    "mod_updates_manage",
+    "mod_updates_auto",
+    "mod_updates_news",
+    "mod_updates_server_told",
+    "mod_updates_server_preview",
+    "mod_updates_server_back",
+    "mod_updates_server_written",
+    "mod_updates_server_went_back",
+];
+
+/// Dispatches a Tauri invoke for one of [`COMMANDS`].
+pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+    fn call(handler: impl FnOnce(tauri::ipc::Invoke<tauri::Wry>) -> bool, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        handler(invoke)
+    }
+    call(tauri::generate_handler![
+        mod_updates_rows,
+        mod_updates_plan,
+        mod_updates_update,
+        mod_updates_switch,
+        mod_updates_apply_queued,
+        mod_updates_cancel,
+        mod_updates_history,
+        mod_updates_undo_preview,
+        mod_updates_undo,
+        mod_updates_settings,
+        mod_updates_set,
+        mod_updates_told,
+        mod_updates_manage,
+        mod_updates_auto,
+        mod_updates_news,
+        mod_updates_server_told,
+        mod_updates_server_preview,
+        mod_updates_server_back,
+        mod_updates_server_written,
+        mod_updates_server_went_back,
+    ], invoke)
+}
+
 mod servers;
 
 mod imp {
     use super::*;
-    use crate::commands::app::{launcher_log, spawn_task, to_value};
-    use crate::state::{blocking, dirs, game};
-    use kiln_manage::updates::apply::server::{server_of, SettingsChoice};
+    use kiln_launcher_lib::commands::app::{launcher_log, spawn_task, to_value};
+    use kiln_launcher_lib::state::{blocking, dirs, game};
+    use kiln_mod_updates::apply::server::{server_of, SettingsChoice};
     use kiln_manage::crucible::Crucible;
     use kiln_manage::game::GameInstall;
     use kiln_manage::manifest::ModKind;
@@ -34,9 +87,10 @@ mod imp {
     use kiln_manage::profile::Profile;
     use kiln_manage::semver::{ApiRequirement, SemVersion, VersionRange};
     use kiln_manage::task::{NoProgress, Progress};
-    use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
-    use kiln_manage::updates::choice::{self, Choice};
-    use kiln_manage::updates::{auto, before, history, ModUpdateStatus};
+    use kiln_mod_updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
+    use kiln_mod_updates::choice::{self, Choice};
+    use kiln_mod_updates::{auto, before, history};
+    use kiln_manage::updates::ModUpdateStatus;
     use serde::{Deserialize, Serialize};
     use std::sync::Mutex;
     use tauri::Emitter;
@@ -61,13 +115,13 @@ mod imp {
     fn for_preview(g: &GameInstall) -> kiln_manage::Result<bool> {
         match kiln_manage::proc::find_game(g) {
             Err(e) if kiln_manage::proc::table_unavailable(&e) => Ok(true),
-            result => Ok(result?.is_some() || crate::commands::launch::busy_starting(&g.id)),
+            result => Ok(result?.is_some() || kiln_launcher_lib::commands::launch::busy_starting(&g.id)),
         }
     }
 
     /// The game runs, or this launcher is starting it: its mods are read before its process can be seen.
     fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
-        Ok(kiln_manage::proc::check_game(g)?.is_some() || crate::commands::launch::busy_starting(&g.id))
+        Ok(kiln_manage::proc::check_game(g)?.is_some() || kiln_launcher_lib::commands::launch::busy_starting(&g.id))
     }
 
     /// The process alone: Play's own first step, taken inside the start it belongs to.
@@ -81,9 +135,9 @@ mod imp {
         let game = game_id.and_then(|id| game(id).ok());
         // (not the check's connection: that one has a deadline for the whole request, and a download takes longer)
         let github = net::UreqTransport::new();
-        let catalog = crate::commands::nexus::the_catalog().ok();
-        let service = crate::commands::crucible::service().ok();
-        let version = crate::commands::crucible::launcher_version();
+        let catalog = kiln_launcher_lib::commands::nexus::the_catalog().ok();
+        let service = kiln_launcher_lib::commands::crucible::service().ok();
+        let version = kiln_launcher_lib::commands::crucible::launcher_version();
         let crucible = service.as_ref().map(|(endpoints, t)| Crucible::new(endpoints, t.as_ref() as &dyn Transport, &version));
         f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running })
     }
@@ -111,7 +165,7 @@ mod imp {
     /// `kiln` beside every entry of `list` that needs a newer Kiln, by its mod API (`api`) or by its `kiln` range
     /// (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null: nowhere yet).
     pub(super) fn say_kiln(list: &mut Value) {
-        let offered = crate::program::get().self_update.and_then(|u| u.offered());
+        let offered = crate::launcher().self_update.and_then(|u| u.offered());
         let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
         let own = Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) };
         for item in list.as_array_mut().into_iter().flatten() {
@@ -127,7 +181,7 @@ mod imp {
 
     /// The statuses of the last check, without a request to any source.
     fn statuses() -> Result<Vec<ModUpdateStatus>, Error> {
-        Ok(crate::commands::updates::last_report()?.mods)
+        Ok(kiln_launcher_lib::commands::updates::last_report()?.mods)
     }
 
     fn log_outcomes(outcomes: &[Outcome]) {
@@ -350,7 +404,7 @@ mod imp {
 
     pub(crate) fn after_close(app: AppHandle) {
         std::thread::spawn(move || {
-            let _writing = crate::state::writing();
+            let _writing = kiln_launcher_lib::state::writing();
             match dirs().and_then(|d| apply_queued(&d, None, &running_or_starting)) {
                 Ok(outcomes) => {
                     let ended: Vec<Outcome> = outcomes.into_iter().filter(|o| !matches!(o, Outcome::Waiting(_))).collect();
@@ -461,9 +515,9 @@ mod imp {
         let dirs = blocking(dirs).await?;
         Ok(spawn_task(&app, AUTO_TASK, "Updating mods by themselves".into(), move |p| {
             let statuses = statuses()?;
-            let game = game_id.as_deref().and_then(|id| crate::state::game(id).ok());
+            let game = game_id.as_deref().and_then(|id| kiln_launcher_lib::state::game(id).ok());
             let busy = || {
-                crate::commands::app::busy_besides(AUTO_TASK)
+                kiln_launcher_lib::commands::app::busy_besides(AUTO_TASK)
                     || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
             };
             with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
@@ -611,7 +665,7 @@ pub(crate) use imp::{after_close, startup};
 
 /// Play does not wait for the pass that updates by itself.
 pub(crate) fn stop_automatic() {
-    crate::commands::app::cancel_tasks(AUTO_TASK);
+    kiln_launcher_lib::commands::app::cancel_tasks(AUTO_TASK);
 }
 
 /// What the mod list says about updates for `profile`: what each row may do, what waits, what can be taken back.
@@ -703,7 +757,7 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
 /// when the window opens and at every `kiln://mod-updates-news`.
 #[tauri::command]
 pub async fn mod_updates_news() -> Result<Value, Error> {
-    crate::commands::app::to_value(imp::news())
+    kiln_launcher_lib::commands::app::to_value(imp::news())
 }
 
 /// The player read how these updates of the server went.
@@ -722,7 +776,7 @@ pub async fn mod_updates_server_preview(game_id: Option<String>, server_id: Stri
 /// (`"keep"`) or the ones from before (`"before"`).
 #[tauri::command]
 pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String, history: u64,
-                                     settings: Option<kiln_manage::updates::apply::server::SettingsChoice>) -> Result<Value, Error> {
+                                     settings: Option<kiln_mod_updates::apply::server::SettingsChoice>) -> Result<Value, Error> {
     imp::server_back(game_id, server_id, history, settings).await
 }
 

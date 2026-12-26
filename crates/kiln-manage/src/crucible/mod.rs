@@ -1828,5 +1828,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
 }
 
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-version"))]
+#[cfg_attr(not(test), allow(dead_code, unused_imports))]
 mod tests;
+#[cfg(feature = "test-version")]
+#[doc(hidden)]
+pub use tests::mod_updates::with_pack_update;

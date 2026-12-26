@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Updating a server's mods (kiln_manage::updates::apply::server) over a fake GitHub and a stand-in Kiln.Admin that
+//! Updating a server's mods (kiln_mod_updates::apply::server) over a fake GitHub and a stand-in Kiln.Admin that
 //! stages, restarts, rolls back and cancels on a real folder, as the server's own does.
 
 use kiln_manage::bundle::{self, CreateOptions};
@@ -12,10 +12,10 @@ use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
 use kiln_manage::server::{add, control, instance::ServerInstance};
 use kiln_manage::task::NoProgress;
-use kiln_manage::updates::apply::server::{self, Admin, Host, Reach, SettingsBack, SettingsChoice, State};
-use kiln_manage::updates::apply::{Ctx, Outcome, Plan, Wanted, Why};
-use kiln_manage::updates::auto::{Pass, Rule, Waiting};
-use kiln_manage::updates::choice::{self, Choice};
+use kiln_mod_updates::apply::server::{self, Admin, Host, Reach, SettingsBack, SettingsChoice, State};
+use kiln_mod_updates::apply::{Ctx, Outcome, Plan, Wanted, Why};
+use kiln_mod_updates::auto::{Pass, Rule, Waiting};
+use kiln_mod_updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
 use kiln_manage::updates::status::{ModUpdateStatus, UpdateState};
@@ -531,6 +531,7 @@ fn instance(folder: &Path, remote: bool) -> ServerInstance {
 
 /// A stopped server on this PC with Kiln (mod API 0.2.20) and no mods.
 fn world(tag: &str) -> World {
+    kiln_mod_updates::register();
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("server-updates-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -1326,14 +1327,14 @@ fn a_new_server_of_the_same_name_gets_nothing_of_the_old_ones() {
 
 impl World {
     /// The server's switch on, the mod set to Automatic, then one pass after a check.
-    fn automatic(&self, ids: &[&str]) -> kiln_manage::updates::auto::Report {
+    fn automatic(&self, ids: &[&str]) -> kiln_mod_updates::auto::Report {
         for id in ids {
             choice::set_mod(&self.dirs, ModKind::Kiln, id, Choice::Automatic).unwrap();
         }
         self.pass(&|| false)
     }
 
-    fn pass(&self, busy: &dyn Fn() -> bool) -> kiln_manage::updates::auto::Report {
+    fn pass(&self, busy: &dyn Fn() -> bool) -> kiln_mod_updates::auto::Report {
         let statuses = self.statuses();
         let profile = server::profile_id("t");
         server::auto(&self.ctx(), &self.server, &statuses, &Pass { profile: &profile, busy, now: kiln_manage::util::now_unix() }, &mut NoProgress)

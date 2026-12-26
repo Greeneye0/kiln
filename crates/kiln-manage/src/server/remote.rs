@@ -248,8 +248,8 @@ pub fn write_incoming(remote: &RemoteSpec, relative: &str, data: &[u8]) -> Resul
 }
 
 /// Send a staged mod without keeping either a package or a large asset in memory.
-#[cfg(feature = "mod-updates")]
-pub(crate) fn send_file(remote: &RemoteSpec, relative: &str, path: &std::path::Path) -> Result<()> {
+#[doc(hidden)]
+pub fn send_file(remote: &RemoteSpec, relative: &str, path: &std::path::Path) -> Result<()> {
     let (folder, name) = parts(INCOMING, relative)?;
     let file = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
     let size = file.metadata()?.len();

@@ -1,4 +1,4 @@
-//! Mod updates on a server (kiln_manage::updates::apply::server): a server stands where a profile does, as
+//! Mod updates on a server (kiln_mod_updates::apply::server): a server stands where a profile does, as
 //! `@server.<id>`, so the window and its words are the profile's. Kiln never starts or stops a server for an update.
 
 use super::imp::{say_kiln, wanted};
@@ -6,9 +6,10 @@ use kiln_manage::manifest::ModKind;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::server::instance::{self, ServerInstance, ServerRunner};
 use kiln_manage::task::{NoProgress, Progress};
-use kiln_manage::updates::apply::server::{self, Entry, Host, Live, Reach, SettingsChoice, State};
-use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready};
-use kiln_manage::updates::{auto, before, choice, history, ModUpdateStatus};
+use kiln_mod_updates::apply::server::{self, Entry, Host, Live, Reach, SettingsChoice, State};
+use kiln_mod_updates::apply::{self, Ctx, Outcome, Plan, Ready};
+use kiln_mod_updates::{auto, before, choice, history};
+use kiln_manage::updates::ModUpdateStatus;
 use kiln_manage::Error;
 use serde_json::{json, Value};
 
@@ -17,7 +18,7 @@ fn live(server: &str) -> Result<Live, Error> {
 }
 
 fn value<T: serde::Serialize>(v: T) -> Result<Value, Error> {
-    crate::commands::app::to_value(v)
+    kiln_launcher_lib::commands::app::to_value(v)
 }
 
 /// Why the server cannot take updates as it is, for the interface's own sentence. `said`: the server's own words.
@@ -180,7 +181,7 @@ pub(super) fn automatic(ctx: &Ctx, statuses: &[ModUpdateStatus], busy: &dyn Fn()
         }
         for s in &report.updated {
             let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
-            crate::commands::app::launcher_log("updates", &format!("{name}: updated by itself: {}", mods.join(", ")));
+            kiln_launcher_lib::commands::app::launcher_log("updates", &format!("{name}: updated by itself: {}", mods.join(", ")));
         }
         out.push(json!({ "id": id, "name": name, "count": report.updated.iter().map(|s| s.mods.len()).sum::<usize>() }));
     }
@@ -203,7 +204,7 @@ pub(super) fn back(ctx: &Ctx, server: &str, history: u64, settings: Option<Setti
         None => server::take_back(ctx, &host, history, &mut NoProgress)?,
         Some(choice) => server::go_back(ctx, &host, history, choice, &mut NoProgress)?,
     };
-    crate::commands::app::launcher_log("updates", &format!("{}: went back: {}", host.instance().name,
+    kiln_launcher_lib::commands::app::launcher_log("updates", &format!("{}: went back: {}", host.instance().name,
         entry.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")));
     value(entry)
 }

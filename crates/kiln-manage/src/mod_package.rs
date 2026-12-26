@@ -13,7 +13,8 @@ pub const MIME: &str = "application/vnd.kiln.mod+zip";
 /// A profile path, direct deployment and a server copy all name the single package, never its metadata folder.
 pub(crate) fn filename(id: &str) -> String { format!("{id}.kiln") }
 
-pub(crate) fn payload(rec: &crate::library::ImportRecord) -> Option<&str> {
+#[doc(hidden)]
+pub fn payload(rec: &crate::library::ImportRecord) -> Option<&str> {
     rec.file.as_deref().filter(|name| rec.kind == crate::manifest::ModKind::Kiln && *name == filename(&rec.id))
 }
 
