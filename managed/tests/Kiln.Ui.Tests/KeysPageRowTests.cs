@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: MIT
+// The Keys page's clash rows in the side panel as controls (HadToRegister, Kiln 1.0): each row has two targets, the key cap,
+// which changes that key right there (the panel stays), and the name, which takes the player to that action's cell. The
+// harness is KeysPageClashTests' (this is its second part): no game, fake kiln.ui, theme and widgets tables.
+using Kiln.FakeUi;
+using Xunit;
+
+#pragma warning disable KILNX033 // the redesign's experimental surface
+
+namespace Kiln.KeysPageClashTests;
+
+public sealed partial class KeysPageClashTests
+{
+    private static string NameTarget(KeyBinding b, string cell = "k") => "##kiln.clash." + b.Id + "." + cell + ".name";
+    private static string CapTarget(KeyBinding b, string cell = "k") => "##kiln.clash." + b.Id + "." + cell + ".cap";
+    private static string ListCell(KeyBinding b, string cell = "k") => "##kiln.keys." + b.Id + "." + cell;
+
+    // two mods on one keyboard key (and one third on its own); the page open with a cell of the first one focused, as the
+    // player has it when the panel shows that action's clash
+    private void Clashing(Action<PageKeys, KeyBinding, KeyBinding> test, ShellDevice device = ShellDevice.Keyboard,
+        string key = "F6", bool nav = true)
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("row.a." + n, key, "Open altar ledger", "Row Flame Altars");
+        var b = Register("row.b." + n, key, "Open settlement ledger", "Row Hearth Home");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row ");
+            Look(page, a, device: device, nav: nav);
+            test(page, a, b);
+        });
+    }
+
+    private void WithRows(PageKeys page, Action test)
+    {
+        FakeUiTable.MenuOpen = true;
+        _recording = true;
+        try { test(); }
+        finally
+        {
+            _recording = false;
+            _clickButton = null;
+            _clickSelectable = null;
+            _tick = null;
+            _focusSelectableId = null;
+            _focusButton = null;
+            FakeUiTable.Pressed.Clear();
+            UiEngine.ResetCaptureForTests();
+            FakeUiTable.MenuOpen = false;
+        }
+    }
+
+    // the player looks at a cell: it has the focus for a frame, and the panel shows its action
+    private void Look(PageKeys page, KeyBinding b, string cell = "k", ShellDevice device = ShellDevice.Keyboard, bool nav = true)
+    {
+        _focusSelectableId = ListCell(b, cell);
+        Frame(page, device: device, nav: nav);
+        _focusSelectableId = null;
+        Frame(page, device: device, nav: nav);
+    }
+
+    private static List<string> Frame(PageKeys page, UiKey? pressed = null, ShellDevice device = ShellDevice.Keyboard, bool nav = true)
+    {
+        Calls.Clear();
+        FakeUiTable.Pressed.Clear();
+        if (pressed is { } k) FakeUiTable.Pressed.Add(k);
+        DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: nav, device: device);
+        FakeUiTable.Pressed.Clear();
+        return [.. Calls];
+    }
+
+    // the player activates a target (a click, Enter or A), and the page draws the frame after
+    private static List<string> Activate(PageKeys page, string target, ShellDevice device = ShellDevice.Keyboard)
+    {
+        _clickSelectable = target;
+        Frame(page, device: device);
+        Assert.True(_clickSelectable is null, "not there to activate: " + target);
+        return Frame(page, device: device);
+    }
+
+    private static bool Drawn(List<string> calls, string target) => calls.Contains("cell " + target);
+
+    private static void Focused(List<string> calls, string target) =>
+        Assert.Equal("focus", CallBefore(calls, c => c == "cell " + target));
+
+    private static bool ClashTarget(string call) => call.StartsWith("cell ##kiln.clash.", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(ShellDevice.Keyboard)]
+    [InlineData(ShellDevice.Gamepad)]
+    public void A_clash_rows_name_selects_the_action_at_its_clashing_cell(ShellDevice device)
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("row.a." + n, "F6", "Open altar ledger", "Row Flame Altars");
+        // the clashing key is its second one: the right slot of the right column
+        var b = KeyBindings.RegisterSlots("row.b." + n, "F7", new Dictionary<string, string> { ["keyboard.num"] = "F6" }, null,
+            "Open settlement ledger", "Row Hearth Home");
+        _bindings.Add(b);
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row ");
+            Look(page, a, device: device);
+            var calls = Activate(page, NameTarget(b, "k.1"), device);
+            Focused(calls, ListCell(b, "k.1"));
+            Assert.Equal((b.Id, KeyDevice.Keyboard, 1), page.SelectedForTests);
+            Assert.False(page.Capture.Armed);
+            // the panel shows that action now, and its own clash list leads back
+            calls = Frame(page, device: device);
+            Assert.True(Drawn(calls, NameTarget(a)));
+            Assert.False(Drawn(calls, NameTarget(b, "k.1")));  // the row of the action shown is no button
+            calls = Activate(page, NameTarget(a), device);
+            Focused(calls, ListCell(a));
+            Assert.Equal((a.Id, KeyDevice.Keyboard, 0), page.SelectedForTests);
+        });
+    }
+
+    [Fact]
+    public void A_clash_on_a_controller_button_leads_to_the_controller_cell()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("row.a." + n, "F6", "Open altar ledger", "Row Flame Altars");
+        var b = Register("row.b." + n, "F7", "Open settlement ledger", "Row Hearth Home");
+        Assert.True(KeyBindings.Rebind(a.Id, "Pad:Y"));
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row ");
+            Look(page, a, "c", ShellDevice.Gamepad);
+            var calls = Activate(page, NameTarget(b, "c"), ShellDevice.Gamepad);
+            Focused(calls, ListCell(b, "c"));
+            Assert.Equal((b.Id, KeyDevice.Controller, 0), page.SelectedForTests);
+        });
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("changed")]
+    public void A_row_reaches_an_action_the_search_or_a_filter_hides(string hiding) => Clashing((page, a, b) =>
+    {
+        if (hiding == "search") page.SearchForTests("Row Flame");
+        else
+        {
+            // the first one changed (so it stays under the filter), the second one as it came
+            Assert.True(KeyBindings.Rebind(a.Id, "F8"));
+            Assert.True(KeyBindings.Rebind(a.Id, "F6"));
+            Assert.True(KeyBindings.Rebind(a.Id, "Pad:Y"));
+            page.FilterForTests(false, true);
+        }
+        Look(page, a);
+        Assert.DoesNotContain(page.ShownForTests.SelectMany(g => g.Actions), x => x.Id == b.Id);
+        var calls = Activate(page, NameTarget(b));
+        Assert.Contains(page.ShownForTests.SelectMany(g => g.Actions), x => x.Id == b.Id);
+        Focused(calls, ListCell(b));
+        Assert.Equal(b.Id, page.SelectedForTests.Id);
+        Assert.Contains(Checks, c => c.Key.Contains(ChangedBox) && !c.Value.On);
+    });
+
+    [Fact]
+    public void Only_what_hides_the_action_goes_off() => Clashing((page, a, b) =>
+    {
+        page.FilterForTests(true, false);  // both clash: this filter hides neither
+        page.SearchForTests("Row Flame");
+        Look(page, a);
+        Activate(page, NameTarget(b));
+        Assert.Contains(Checks, c => c.Key.Contains(ConflictsBox) && c.Value.On);
+        Assert.Contains(page.ShownForTests.SelectMany(g => g.Actions), x => x.Id == b.Id);
+    });
+
+    [Fact]
+    public void Rows_do_nothing_while_a_key_is_captured() => Clashing((page, a, b) =>
+    {
+        page.StartCapture(page.Action(a.Id)!, KeyDevice.Keyboard);
+        Frame(page);
+        Activate(page, NameTarget(b));
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(a.Id, page.Capture.Id);
+        Assert.Equal(a.Id, page.SelectedForTests.Id);
+        Activate(page, CapTarget(b));
+        Assert.Equal(a.Id, page.Capture.Id);
+    });
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("cap")]
+    public void A_row_answers_the_question_with_Cancel_and_goes_there(string target) => Clashing((page, a, b) =>
+    {
+        var c = Register("row.c." + Guid.NewGuid().ToString("N"), "K", "Open the trade post", "Row Trade Post");
+        page.RefreshForTests();
+        page.StartCapture(page.Action(a.Id)!, KeyDevice.Keyboard);
+        Frame(page);
+        Assert.True(PressKey(0x4B));  // K, which the third mod has
+        Frame(page);
+        Assert.NotNull(page.AskedForTests);
+        var calls = Activate(page, target == "name" ? NameTarget(c) : CapTarget(c));
+        Assert.Null(page.AskedForTests);
+        Assert.False(page.Capture.Armed);
+        Assert.Equal("F6", a.Key.ToString());
+        Assert.Equal("K", c.Key.ToString());
+        Assert.Equal(c.Id, page.SelectedForTests.Id);
+        Focused(calls, ListCell(c));
+    });
+
+    [Fact]
+    public void A_rows_key_cap_changes_that_key_and_the_panel_stays() => Clashing((page, a, b) =>
+    {
+        Activate(page, CapTarget(b));
+        Assert.True(page.Capture.Armed);
+        Assert.Equal(b.Id, page.Capture.Id);
+        Assert.Equal(KeyDevice.Keyboard, page.Capture.Device);
+        var calls = Frame(page);
+        Assert.True(Drawn(calls, CapTarget(b)));  // the panel still lists the first action's clash
+        Assert.True(Drawn(calls, CapTarget(a)));
+        Assert.Contains(DrawPageAt(page, 1920, 1080, 1, 1, 0, navVisible: true).Texts, t => t.Text == "Listening…" && t.X > 1300);
+        Assert.True(PressKey(0x4B));  // K
+        Frame(page);
+        Assert.Equal(b.Id, page.AskedForTests!.Action.Id);
+        Assert.Equal("F6", b.Key.ToString());
+        _clickButton = "kiln.keys.confirm";
+        Frame(page);
+        Assert.Null(_clickButton);
+        calls = Frame(page);
+        Assert.Equal("K", b.Key.ToString());
+        Assert.Equal((a.Id, KeyDevice.Keyboard, 0), page.SelectedForTests);
+        Assert.DoesNotContain(calls, ClashTarget);  // solved: no row is left
+    });
+
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("cancel")]
+    [InlineData("keep")]
+    [InlineData("again")]
+    public void Leaving_a_rows_change_leaves_all_as_it_was(string how) => Clashing((page, a, b) =>
+    {
+        Activate(page, CapTarget(b));
+        Assert.Equal(b.Id, page.Capture.Id);
+        switch (how)
+        {
+            case "escape":
+                Assert.True(PressKey(0x1B));
+                break;
+            case "cancel":
+                _clickButton = "kiln.keys.cancel";
+                Frame(page);
+                break;
+            case "keep":
+                Assert.True(PressKey(0x4B));
+                Frame(page);
+                _clickButton = "kiln.keys.keepkey";
+                Frame(page);
+                break;
+            default:  // the listening cap pressed again, as a listening cell is
+                Activate(page, CapTarget(b));
+                break;
+        }
+        Assert.Null(_clickButton);
+        Frame(page);
+        var calls = Frame(page);
+        Assert.False(page.Capture.Armed);
+        Assert.Null(page.AskedForTests);
+        Assert.Equal("F6", b.Key.ToString());
+        Assert.False(b.Assignments.Any(s => s.IsOverridden));
+        Assert.Equal((a.Id, KeyDevice.Keyboard, 0), page.SelectedForTests);
+        Assert.True(Drawn(calls, CapTarget(b)));
+    });
+
+    // Back to the row it came from: the keyboard's or the controller's focus is on that cap again, or, the clash solved, on
+    // the cell the panel shows
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void After_a_rows_change_the_focus_is_not_lost(bool solved) => Clashing((page, a, b) =>
+    {
+        Activate(page, CapTarget(b), ShellDevice.Gamepad);
+        Assert.True(PressKey(0x4B));
+        Frame(page, device: ShellDevice.Gamepad);
+        _clickButton = solved ? "kiln.keys.confirm" : "kiln.keys.keepkey";
+        Frame(page, device: ShellDevice.Gamepad);
+        var calls = Frame(page, device: ShellDevice.Gamepad);
+        Focused(calls, solved ? ListCell(a) : CapTarget(b));
+    });
+
+    [Fact]
+    public void A_rows_new_key_that_clashes_again_shows_the_new_clash() => Clashing((page, a, b) =>
+    {
+        var c = Register("row.c." + Guid.NewGuid().ToString("N"), "K", "Open the trade post", "Row Trade Post");
+        page.RefreshForTests();
+        Look(page, a);
+        Activate(page, CapTarget(b));
+        Assert.True(PressKey(0x4B));
+        Frame(page);
+        _clickButton = "kiln.keys.confirm";
+        Frame(page);
+        var calls = Frame(page);
+        Assert.Equal("K", b.Key.ToString());
+        Assert.Equal(a.Id, page.SelectedForTests.Id);  // the panel is still the first action's
+        Assert.True(Drawn(calls, CapTarget(b)), "the changed row is gone though its new key clashes");
+        Assert.True(Drawn(calls, CapTarget(c)));
+        Assert.False(Drawn(calls, CapTarget(a)));
+        // ... and once the player looks elsewhere it is that action's own list again
+        Look(page, c);
+        Look(page, a);
+        Assert.DoesNotContain(Frame(page), ClashTarget);
+    });
+
+    [Fact]
+    public void The_action_goes_away_while_its_row_waits() => Clashing((page, a, b) =>
+    {
+        Activate(page, CapTarget(b));
+        Assert.Equal(b.Id, page.Capture.Id);
+        b.Dispose();
+        Frame(page);
+        var calls = Frame(page);
+        Assert.False(page.Capture.Armed);
+        Assert.Null(UiEngine.CaptureId);
+        Assert.Equal(a.Id, page.SelectedForTests.Id);
+        Assert.DoesNotContain(calls, ClashTarget);
+    });
+
+    [Fact]
+    public void A_cell_chosen_while_a_row_listens_takes_over() => Clashing((page, a, b) =>
+    {
+        Activate(page, CapTarget(b));
+        _focusSelectableId = ListCell(a);
+        Activate(page, ListCell(a));
+        _focusSelectableId = null;
+        Assert.Equal(a.Id, page.Capture.Id);
+        Assert.True(PressKey(0x4B));
+        Frame(page);
+        _clickButton = "kiln.keys.confirm";
+        Frame(page);
+        Frame(page);
+        Assert.Equal("K", a.Key.ToString());
+        Assert.Equal("F6", b.Key.ToString());
+        Assert.Equal(a.Id, page.SelectedForTests.Id);
+    });
+
+    [Fact]
+    public void A_controller_button_is_taken_from_a_row() => Clashing((page, a, b) =>
+    {
+        Assert.True(KeyBindings.Rebind(a.Id, "Pad:Y"));
+        Assert.True(KeyBindings.Rebind(b.Id, "Pad:Y"));
+        page.RefreshForTests();
+        Look(page, a, "c", ShellDevice.Gamepad);
+        Activate(page, CapTarget(b, "c"), ShellDevice.Gamepad);
+        Assert.Equal(b.Id, page.Capture.Id);
+        Assert.Equal(KeyDevice.Controller, page.Capture.Device);
+        Box().Take(0x20E, 0, KeyMods.None, true, 0, false);  // X
+        Frame(page, device: ShellDevice.Gamepad);
+        Assert.Equal(b.Id, page.AskedForTests!.Action.Id);
+        _clickButton = "kiln.keys.confirm";
+        Frame(page, device: ShellDevice.Gamepad);
+        Frame(page, device: ShellDevice.Gamepad);
+        Assert.Equal("Pad:X", b.PadKey.ToString());
+        Assert.Equal((a.Id, KeyDevice.Controller, 0), page.SelectedForTests);
+        Assert.DoesNotContain(Frame(page, device: ShellDevice.Gamepad), ClashTarget);
+    });
+
+    [Fact]
+    public void The_shown_actions_own_row_is_no_button_but_its_cap_changes_its_key() => Clashing((page, a, b) =>
+    {
+        var calls = Frame(page);
+        Assert.False(Drawn(calls, NameTarget(a)));
+        Assert.True(Drawn(calls, NameTarget(b)));
+        Activate(page, CapTarget(a));
+        Assert.Equal(a.Id, page.Capture.Id);
+        Assert.True(PressKey(0x4B));
+        Frame(page);
+        _clickButton = "kiln.keys.confirm";
+        Frame(page);
+        Frame(page);
+        Assert.Equal("K", a.Key.ToString());
+        Assert.Equal(a.Id, page.SelectedForTests.Id);
+    });
+
+    // a mod's key from another loader that can't be changed now: its cap is no control, and the pointer on it says why; its
+    // name still leads to its row
+    [Fact]
+    public void A_locked_keys_cap_is_plain()
+    {
+        var config = Path.Combine(_tempRoot, "config");
+        var schema = Directory.CreateDirectory(Path.Combine(config, ".schema", "emf"));
+        File.WriteAllText(Path.Combine(schema.FullName, "demo.json"),
+            """{"id":"demo","entries":[{"path":"demo.toggle","emfType":"keybind","default":"F6","label":"Toggle overlay"}]}""");
+        var mod = new EmfSettingsStore.ModRef("demo", "Row Emf Demo", config);
+        var a = Register("row.a." + Guid.NewGuid().ToString("N"), "F6", "Open altar ledger", "Row Flame Altars");
+        EmfSettingsStore.ResetForTests();
+        try
+        {
+            EmfSettingsStore.Mods = () => [mod];
+            EmfSettingsStore.Hosting = () => false;
+            EmfSettingsStore.Read(mod);
+            var page = new PageKeys();
+            WithRows(page, () =>
+            {
+                page.SearchForTests("Row ");
+                Look(page, a);
+                var calls = Frame(page);
+                Assert.True(Drawn(calls, "##kiln.clash.emf/demo/toggle.k.name"));
+                Assert.False(Drawn(calls, "##kiln.clash.emf/demo/toggle.k.cap"));
+                Assert.True(Drawn(calls, CapTarget(a)));
+                calls = Activate(page, "##kiln.clash.emf/demo/toggle.k.name");
+                Focused(calls, "##kiln.keys.emf/demo/toggle.k");
+                Assert.False(page.Capture.Armed);
+            });
+        }
+        finally { EmfSettingsStore.ResetForTests(); }
+    }
+
+    // ---- the keyboard's and the controller's way ----
+
+    [Theory]
+    [InlineData(ShellDevice.Gamepad, UiKey.GamepadDpadRight, UiKey.GamepadDpadLeft)]
+    [InlineData(ShellDevice.Keyboard, UiKey.Right, UiKey.Left)]
+    public void Right_from_a_rows_last_cell_reaches_the_clash_rows_and_Left_goes_back(ShellDevice device, UiKey right, UiKey left)
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var a = Register("row.a." + n, "F6", "Open altar ledger", "Row Flame Altars");
+        var b = Register("row.b." + n, "F6", "Open settlement ledger", "Row Hearth Home");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row ");
+            Look(page, a, "c", device);
+            _focusSelectableId = ListCell(a, "c");
+            Frame(page, device: device);
+            var calls = Frame(page, right, device);
+            Focused(calls, CapTarget(a));  // the first row's first target: the shown action's row has its cap only
+            _focusSelectableId = CapTarget(a);
+            Frame(page, device: device);
+            Frame(page, left, device);
+            _focusSelectableId = null;
+            Focused(Frame(page, device: device), ListCell(a, "c"));
+
+            _focusSelectableId = NameTarget(b);
+            Frame(page, device: device);
+            Frame(page, left, device);
+            _focusSelectableId = null;
+            Focused(Frame(page, device: device), ListCell(a, "c"));
+
+            // on a cap with a name beside it, Left is the name's (ImGui's own move): the page does not take it to the list
+            _focusSelectableId = CapTarget(b);
+            Frame(page, device: device);
+            Frame(page, left, device);
+            _focusSelectableId = null;
+            Assert.NotEqual("focus", CallBefore(Frame(page, device: device), c => c == "cell " + ListCell(a, "c")));
+        });
+    }
+
+    [Theory]
+    [InlineData(ShellDevice.Gamepad, UiKey.GamepadDpadRight)]
+    [InlineData(ShellDevice.Keyboard, UiKey.Right)]
+    public void A_page_without_clashes_moves_as_before(ShellDevice device, UiKey right)
+    {
+        var a = Register("row.a." + Guid.NewGuid().ToString("N"), "F6", "Open altar ledger", "Row Alone");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row Alone");
+            Look(page, a, "c", device);
+            _focusSelectableId = ListCell(a, "c");
+            Frame(page, device: device);
+            var calls = Frame(page, right, device);
+            Assert.DoesNotContain(calls, ClashTarget);
+            var first = CallBefore(calls, c => c.StartsWith("button ", StringComparison.Ordinal));
+            // the controller's Right goes to the first button as before; the keyboard's is ImGui's own, as before
+            Assert.Equal(device == ShellDevice.Gamepad, first == "focus");
+        });
+    }
+
+    // Six actions on one key at the largest Kiln size and text scale: every one is in the panel's list (it scrolls), none is
+    // left out in silence
+    [Fact]
+    public void More_clashes_than_fit_are_all_in_the_list()
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var all = Enumerable.Range(0, 6).Select(i => Register($"row.{i}.{n}", "F6", "Open ledger " + i, "Row Mod " + i)).ToArray();
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row Mod");
+            _focusSelectableId = ListCell(all[0]);
+            var children = new List<string>();
+            FakeUiTable.OnBeginChild = (id, _, _) => children.Add(id);
+            try
+            {
+                DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0, navVisible: true);
+                _focusSelectableId = null;
+                Calls.Clear();
+                children.Clear();
+                DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0, navVisible: true);
+            }
+            finally { FakeUiTable.OnBeginChild = null; }
+            foreach (var b in all)
+                Assert.True(Drawn([.. Calls], CapTarget(b)), "not in the list: " + b.Id);
+            Assert.Contains("##kiln.keys.clashes", children);
+        });
+    }
+}

@@ -15,7 +15,7 @@ using Xunit;
 namespace Kiln.KeysPageClashTests;
 
 [Collection(UiSerial.Name)]
-public sealed unsafe class KeysPageClashTests : IDisposable
+public sealed unsafe partial class KeysPageClashTests : IDisposable
 {
     private const System.Reflection.BindingFlags Static =
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
@@ -152,6 +152,7 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _focusSelectableId = null;
         _hoverSelectableId = null;
         _clickButton = null;
+        _clickSelectable = null;
         _lastSelectableFocused = false;
         _lastSelectableHovered = false;
     }
@@ -245,7 +246,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         if (_recording) Calls.Add("cell " + id);
         _lastSelectableFocused = _focusSelectableId is not null && id == _focusSelectableId && (flags & (uint)UiSelectableFlags.Disabled) == 0;
         _lastSelectableHovered = _hoverSelectableId is not null && id == _hoverSelectableId;
-        return 0;
+        if (_clickSelectable is null || id != _clickSelectable || (flags & (uint)UiSelectableFlags.Disabled) != 0) return 0;
+        _clickSelectable = null;
+        return 1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -422,6 +425,9 @@ public sealed unsafe class KeysPageClashTests : IDisposable
         _clickButton = null;
         return WidgetsNative.Clicked;
     }
+
+    // the selectable the player activates on its next draw (a click, Enter, or A: ImGui's answer is one and the same)
+    private static string? _clickSelectable;
 
     // text measured by its letters, about as wide as a bold serif's (a CJK one is a square), instead of by its bytes
     private static bool _letters;

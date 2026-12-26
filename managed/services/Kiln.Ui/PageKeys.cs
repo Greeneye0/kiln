@@ -318,6 +318,9 @@ internal sealed class PageKeys : IKilnPage
     /// <summary>Tests: the captured key the page asks about.</summary>
     internal KeyChange? AskedForTests => _asked;
 
+    /// <summary>Tests: the action the side panel shows, with the column and slot of its cell.</summary>
+    internal (string? Id, KeyDevice Column, int Index) SelectedForTests => (_selected, _column, _index);
+
     /// <summary>The preview: the filters as their check boxes would have them.</summary>
     internal void FilterForTests(bool conflictsOnly, bool changedOnly)
     {
