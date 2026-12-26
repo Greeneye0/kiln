@@ -95,6 +95,26 @@ public sealed class EntityRefIncarnationTests : KilnTest
     }
 
     [Fact]
+    public void A_loaded_chest_and_a_visible_page_have_independent_lives()
+    {
+        EntityId chest = new(5001), page = new(5002);
+        Prop(chest, 41);
+        Prop(page, 7);
+        var owner = EntityRef.Of(chest);
+        var inventory = EntityRef.Of(page);
+        Assert.Equal(IdentitySources.IncarnationStamp(7, 41), owner.Serial);
+        Assert.Equal(IdentitySources.IncarnationStamp(7, 7), inventory.Serial);
+        Gone(page);
+        Prop(page, 8);
+        Assert.True(owner.IsAlive);
+        Assert.False(inventory.IsAlive);
+        Gone(chest);
+        Prop(chest, 42);
+        Assert.False(owner.IsAlive);
+        Assert.NotEqual(owner, EntityRef.Of(chest));
+    }
+
+    [Fact]
     public void A_placed_prop_ref_goes_dead_once_its_id_is_reused()
     {
         Prop(Table, 41);
