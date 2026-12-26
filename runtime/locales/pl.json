@@ -1291,7 +1291,8 @@
     "hide_raw": "Ukryj surowe ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: przywrócono domyślne klawisze"
+      "reset": "{owner}: przywrócono domyślne klawisze",
+      "unhidden": "{action}: wyłączono wyszukiwanie lub filtr, które ukrywały tę akcję"
     },
     "pad": {
       "up": "Krzyżak w górę",

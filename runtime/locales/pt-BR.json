@@ -1135,7 +1135,8 @@
     "hide_raw": "Ocultar ID bruto",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: teclas de volta ao padrão"
+      "reset": "{owner}: teclas de volta ao padrão",
+      "unhidden": "{action}: a busca ou o filtro que ocultava a ação foi desativado"
     },
     "pad": {
       "up": "Direcional para cima",

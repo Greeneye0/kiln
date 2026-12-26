@@ -1123,7 +1123,8 @@
     "hide_raw": "원시 ID 숨기기",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: 키를 기본값으로 되돌렸습니다"
+      "reset": "{owner}: 키를 기본값으로 되돌렸습니다",
+      "unhidden": "{action}: 가리고 있던 검색이나 필터를 껐습니다"
     },
     "pad": {
       "up": "방향 패드 위",

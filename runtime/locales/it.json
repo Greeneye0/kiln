@@ -1259,7 +1259,8 @@
     "hide_raw": "Nascondi l'ID grezzo",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: tasti riportati ai predefiniti"
+      "reset": "{owner}: tasti riportati ai predefiniti",
+      "unhidden": "{action}: disattivata la ricerca o il filtro che nascondeva l'azione"
     },
     "pad": {
       "up": "Croce su",

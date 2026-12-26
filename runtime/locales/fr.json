@@ -1135,7 +1135,8 @@
     "hide_raw": "Masquer l'ID brut",
     "toast": {
       "bound": "{action} : {key}",
-      "reset": "{owner} : touches remises par défaut"
+      "reset": "{owner} : touches remises par défaut",
+      "unhidden": "{action} : la recherche ou le filtre qui masquait l'action est désactivé"
     },
     "pad": {
       "up": "Croix haut",

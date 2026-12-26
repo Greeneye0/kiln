@@ -1135,7 +1135,8 @@
     "hide_raw": "Ocultar el ID interno",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: teclas restablecidas"
+      "reset": "{owner}: teclas restablecidas",
+      "unhidden": "{action}: se desactivó la búsqueda o el filtro que la ocultaba"
     },
     "pad": {
       "up": "Cruceta arriba",

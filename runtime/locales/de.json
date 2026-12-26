@@ -1135,7 +1135,8 @@
     "hide_raw": "Rohe ID ausblenden",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: Tasten auf Standard zurückgesetzt"
+      "reset": "{owner}: Tasten auf Standard zurückgesetzt",
+      "unhidden": "{action}: Suche oder Filter ausgeschaltet, damit die Aktion zu sehen ist"
     },
     "pad": {
       "up": "Steuerkreuz oben",

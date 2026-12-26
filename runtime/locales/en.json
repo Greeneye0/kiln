@@ -1318,7 +1318,8 @@
     "hide_raw": "Hide raw ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: keys back to their defaults"
+      "reset": "{owner}: keys back to their defaults",
+      "unhidden": "{action}: turned off the search or filter that hid it"
     },
     "pad": {
       "up": "D-pad up",

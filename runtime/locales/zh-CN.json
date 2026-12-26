@@ -1123,7 +1123,8 @@
     "hide_raw": "隐藏原始 ID",
     "toast": {
       "bound": "{action}：{key}",
-      "reset": "{owner}：按键已恢复默认"
+      "reset": "{owner}：按键已恢复默认",
+      "unhidden": "{action}：已关闭隐藏它的搜索或筛选条件"
     },
     "pad": {
       "up": "十字键上",

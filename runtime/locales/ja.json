@@ -1123,7 +1123,8 @@
     "hide_raw": "内部 ID を隠す",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: キーを既定に戻しました"
+      "reset": "{owner}: キーを既定に戻しました",
+      "unhidden": "{action}: 隠していた検索やフィルターを解除しました"
     },
     "pad": {
       "up": "十字キー上",
