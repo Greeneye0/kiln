@@ -142,16 +142,16 @@ fn a_complete_proof_writes_a_verified_record_outside_the_tree() {
     assert!(!t.join(format!("store/server/ids-server-{OLD}.json")).exists());
     assert!(t.join(format!("store/server/values-server-{NEW}.json")).is_file());
     // nothing was written into the Kiln tree
-    let mut files: Vec<String> = Vec::new();
+    // paths, not strings: on Windows tree.join("a/b") keeps the '/' that read_dir gives back as '\\'
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
     let mut todo = vec![tree.clone()];
     while let Some(d) = todo.pop() {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
-            if e.file_type().unwrap().is_dir() { todo.push(e.path()) } else { files.push(e.path().to_string_lossy().into_owned()) }
+            if e.file_type().unwrap().is_dir() { todo.push(e.path()) } else { files.push(e.path()) }
         }
     }
     files.sort();
-    assert_eq!(files, [tree.join("regmap/common/gadgets.json").to_string_lossy().into_owned(),
-                       tree.join(format!("regmap/server/{OLD}.json")).to_string_lossy().into_owned()]);
+    assert_eq!(files, [tree.join("regmap/common/gadgets.json"), tree.join(format!("regmap/server/{OLD}.json"))]);
     let _ = std::fs::remove_dir_all(&t);
 }
 
