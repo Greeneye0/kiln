@@ -63,6 +63,7 @@ public static partial class Skills
     {
         public required TalentEffect Effect;
         public EntityId Impact;
+        public ulong ImpactSerial;  // 0: not known (the id alone counts, as before)
         public long NextRefresh;
         public TalentContext? Context;
     }
@@ -80,6 +81,24 @@ public static partial class Skills
     private static readonly Dictionary<uint, ulong> SteamOf = new();
     private static readonly HashSet<(string Tree, uint Entity)> BudgetPending = new();
     private static bool _started;
+    private static long _world = -1;
+
+    /// <summary>The talent effects running are the world's: at the first look in another server world of this process (a host
+    /// back in the menu, then another world) the last world's are forgotten, with nothing of that world left to touch. Kept,
+    /// the host's entity id counted as already applied there and an old effect id another entity had was destroyed later.
+    /// True when it forgot them. Under <see cref="Gate"/> or on the tick thread.</summary>
+    internal static bool NewWorld(long session)
+    {
+        if (session == _world) return false;
+        var first = _world < 0;
+        _world = session;
+        if (first) return false;
+        Active.Clear();
+        Ephemeral.Clear();
+        SteamOf.Clear();
+        BudgetPending.Clear();
+        return true;
+    }
 
     /// <summary>Always true: Kiln talent trees run in managed code and need no native service. For the nodes in the
     /// game's own tree see <see cref="GameTree.Available"/>.</summary>
@@ -701,6 +720,7 @@ public static partial class Skills
     internal static void ApplyLevel(Entry e, TalentHolder h, TalentNode n, int level)
     {
         if (h.Entity.IsNone) return;  // offline: applied at the next join
+        if (TalentNet.ServerSide) NewWorld(Lifecycle.ServerSession);
         var key = (h.Entity.Value, e.Tree.Id, n.Id);
         if (Active.TryGetValue(key, out var cur))
         {
@@ -725,7 +745,27 @@ public static partial class Skills
         Active[key] = a;
     }
 
+    private static bool ImpactAlive(ActiveEffect ae)
+    {
+        if (ae.ImpactSerial == 0) return World.Exists(ae.Impact);
+        try { return new EntityRef(ae.Impact, ae.ImpactSerial).IsAlive; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return World.Exists(ae.Impact); }
+    }
+
+    private static ulong SerialOf(EntityId e)
+    {
+        if (e.IsNone) return 0;
+        try { return EntityRef.Of(e).Serial; }
+        catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return 0; }
+    }
+
     private static void Start(Entry e, TalentHolder h, TalentNode n, int level, ActiveEffect ae)
+    {
+        StartEffect(e, h, n, level, ae);
+        ae.ImpactSerial = SerialOf(ae.Impact);
+    }
+
+    private static void StartEffect(Entry e, TalentHolder h, TalentNode n, int level, ActiveEffect ae)
     {
         var pos = World.Position(h.Entity);
         switch (ae.Effect)
@@ -790,7 +830,12 @@ public static partial class Skills
         {
             try
             {
-                if (!ae.Impact.IsNone) Spawn.Destroy(ae.Impact);
+                // only the effect's own entity: its id may be another's by now (the effect went with its area)
+                if (!ae.Impact.IsNone)
+                {
+                    if (ae.ImpactSerial != 0) Spawn.DestroyIfAlive(new EntityRef(ae.Impact, ae.ImpactSerial));
+                    else Spawn.Destroy(ae.Impact);
+                }
                 if (ae.Effect is CallbackEffect { RemoveFn: { } rm } && ae.Context is { } c) SkillsInternals.RunAs(e.Owner, () => rm(c));
             }
             catch (Exception ex)
@@ -805,6 +850,7 @@ public static partial class Skills
     internal static void Maintain(Entry e)
     {
         if (!Players.Available || !TalentNet.ServerSide) return;
+        NewWorld(Lifecycle.ServerSession);
         var now = Environment.TickCount64;
         // players that left: their effect entities go (DespawnLink takes most with the player anyway)
         var present = Players.All.Where(p => p.InGame).Select(p => p.Entity.Value).ToHashSet();
@@ -846,7 +892,7 @@ public static partial class Skills
                         _ = Abilities.ApplyBuff(p.Entity, g, TimeSpan.FromSeconds(b.Refresh + 5), p.Entity);
                         ae.NextRefresh = now + (long)(b.Refresh * 1000);
                     }
-                    else if (!ae.Impact.IsNone && !World.Exists(ae.Impact))
+                    else if (!ae.Impact.IsNone && !ImpactAlive(ae))
                     {
                         try
                         {
