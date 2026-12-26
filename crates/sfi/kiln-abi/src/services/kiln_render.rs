@@ -55,6 +55,10 @@ pub const KILN_RENDER_OUTLINE_THROUGH_WALLS: i32 = 2;
 pub const KILN_RENDER_OUTLINE_WAITING: i32 = 0;
 pub const KILN_RENDER_OUTLINE_WORLD: i32 = 18;
 pub const KILN_RENDER_OVERLAY_FADE: i32 = 1;
+pub const KILN_RENDER_PROBE_HIT: i32 = 1;
+pub const KILN_RENDER_PROBE_MISS: i32 = 2;
+pub const KILN_RENDER_PROBE_PENDING: i32 = 0;
+pub const KILN_RENDER_PROBE_UNKNOWN: i32 = 3;
 pub const KILN_RENDER_SERVICE: &[u8] = b"kiln.render\0";
 pub const KILN_RENDER_SHAPE_NONE: i32 = 1;
 pub const KILN_RENDER_SHAPE_OFF: i32 = 2;
@@ -62,6 +66,7 @@ pub const KILN_RENDER_SHAPE_OK: i32 = 0;
 pub const KILN_RENDER_SHAPE_UNREADABLE: i32 = 3;
 pub const KILN_RENDER_SURFACE_ENDED: i32 = 1;
 pub const KILN_RENDER_SURFACE_HIDDEN: i32 = 1;
+pub const KILN_RENDER_SURFACE_LIGHT: i32 = 2;
 pub const KILN_RENDER_SURFACE_LIVE: i32 = 0;
 pub const KILN_RENDER_SURFACE_NO_BACKEND: i32 = 1;
 pub const KILN_RENDER_SURFACE_OK: i32 = 0;
@@ -401,6 +406,27 @@ pub struct KilnRenderSurface {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderLitSurface {
+    pub base: KilnRenderSurface,
+    pub light: KilnHandle,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderProbe {
+    pub size: u32,
+    pub state: u32,
+    pub frame: u64,
+    pub position: [f64; 3],
+    pub normal: [f32; 3],
+    pub distance: f32,
+    pub protrusion: f32,
+    pub bias: f32,
+    pub detail: [core::ffi::c_char; 104],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderSurfaceInfo {
     pub size: u32,
     pub state: u32,
@@ -591,4 +617,6 @@ pub struct KilnRenderApi {
     pub texture_set_pixels: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
     pub texture_set_png: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
     pub texture_reads: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderTextureReads) -> KilnResult>,
+    pub surface_probe: Option<unsafe extern "C" fn(KilnOwner, *const KilnRenderSurface, *mut KilnHandle) -> KilnResult>,
+    pub surface_probe_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderProbe) -> KilnResult>,
 }
