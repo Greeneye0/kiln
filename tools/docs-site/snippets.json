@@ -5,8 +5,10 @@
     "docs/kiln/services/queries.md": {
       "cover": "listed",
       "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
-        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
+        "3": {"wrap": "method"},
+        "5": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
+        "6": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]},
+        "8": {"wrap": "method", "stubs": ["WorldPosition center"]}
       }
     },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
@@ -207,10 +209,6 @@
       "5": { "wrap": "method" },
       "6": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
       "7": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
-    } },
-    "docs/kiln/services/queries.md": { "cover": "listed", "fences": {
-      "3": { "wrap": "method" },
-      "8": { "wrap": "method", "stubs": ["WorldPosition center"] }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },

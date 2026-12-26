@@ -82,13 +82,22 @@ pub const KILN_FLIGHT_READING_PIVOT: i32 = 16;
 pub const KILN_FLIGHT_READING_PLACE: i32 = 64;
 pub const KILN_FLIGHT_READING_PROFILE: i32 = 2;
 pub const KILN_FLIGHT_READING_VELOCITY_ORDER: i32 = 1;
+pub const KILN_FLIGHT_SUSPENDED: i32 = 7;
 pub const KILN_FLIGHT_TAKING_OFF: i32 = 1;
 pub const KILN_FLIGHT_TIMED_OUT: i32 = 4;
 pub const KILN_FLIGHT_UNAVAILABLE: i32 = 1;
 pub const KILN_FLIGHT_UNSUPPORTED_BODY: i32 = 3;
 pub const KILN_FLIGHT_VELOCITY_ATTITUDE: i32 = 1;
+pub const KILN_FLIGHT_VELOCITY_ON_GROUND: i32 = 8;
 pub const KILN_FLIGHT_VELOCITY_PIVOT: i32 = 2;
 pub const KILN_FLIGHT_VELOCITY_PLACE: i32 = 4;
+pub const KILN_FLIGHT_WALK_COMING_DOWN: i32 = 2;
+pub const KILN_FLIGHT_WALK_LEDGE: i32 = 3;
+pub const KILN_FLIGHT_WALK_NONE: i32 = 0;
+pub const KILN_FLIGHT_WALK_ON_GROUND: i32 = 1;
+pub const KILN_FLIGHT_WALK_STEEP: i32 = 4;
+pub const KILN_FLIGHT_WALK_UNKNOWN: i32 = 6;
+pub const KILN_FLIGHT_WALK_WATER: i32 = 5;
 pub const KILN_GROUND_JUMP_UNAVAILABLE: i32 = 4;
 pub const KILN_GROUND_NO_AUTHORITY: i32 = 2;
 pub const KILN_GROUND_PIVOT_UNAVAILABLE: i32 = 5;
@@ -340,7 +349,7 @@ pub struct KilnFlightReading {
     pub reserved3: u32,
     pub place: KilnVec3,
     pub max_mps: f32,
-    pub reserved4: u32,
+    pub walk: u32,
 }
 
 #[repr(C)]

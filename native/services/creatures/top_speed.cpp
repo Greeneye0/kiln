@@ -20,10 +20,10 @@ namespace kcr {
 namespace {
 
 constexpr std::string_view kMover = "locomotion_execution", kVelocity = "Velocity", kVelocityType = "keen::ecs::Velocity";
-// keen::actor::StateFlag, on Actor
-constexpr uint64_t kGrounded = 1ull << 0, kJumping = 1ull << 1;
-// something else carries the body, or it is no longer up to a jump: dead, climbing, attached, gliding, hooked, flying, in water
-constexpr uint64_t kCarried = 1ull << 7 | 1ull << 34 | 1ull << 36 | 1ull << 37 | 1ull << 38 | 1ull << 39 | 1ull << 43 | 1ull << 44;
+constexpr std::string_view kActorType = "keen::ecs::Actor", kState = "currentState";
+// something else carries the body, or it is no longer up to a jump
+constexpr std::string_view kCarriers[] = {"Dead",           "Climbing", "Attached",        "HangGliding",
+                                          "AttachedToHook", "Flying",   "FloatingOnWater", "UnderWater"};
 constexpr float kStill = 0.1f;  // metres a second: below it a velocity has no direction worth keeping
 
 struct Body {
@@ -43,6 +43,7 @@ KilnHandle g_wrap = 0;
 bool g_refused = false;
 int32_t g_list = 0, g_slot = -1;
 int64_t g_velocity = -1;  // Velocity.velocity, in the component
+uint64_t g_grounded = 0, g_jumping = 0, g_carried = 0;  // bits of Actor.currentState, by the names in the running game
 // the stage reads these on worker threads
 std::mutex g_mu;
 std::unordered_map<KilnEntity, Hold> g_holds;
@@ -104,6 +105,24 @@ bool refuse(const char* why) {
     return false;
 }
 
+bool state_flags(std::string* error) {
+    TypeInfo actor;
+    FieldRef state;
+    if (!type_info(kActorType, &actor, error) || !resolve_path(actor, kState, &state, error) || !state.enum_type) return false;
+    auto bit = [&](std::string_view name, uint64_t* out) {
+        int64_t v = -1;
+        if (!enum_value(state.enum_type, name, &v) || v < 0 || v > 63) return false;
+        *out |= uint64_t{1} << v;
+        return true;
+    };
+    uint64_t grounded = 0, jumping = 0, carried = 0;
+    if (!bit("Grounded", &grounded) || !bit("Jumping", &jumping)) return false;
+    for (const std::string_view name : kCarriers)
+        if (!bit(name, &carried)) return false;
+    g_grounded = grounded, g_jumping = jumping, g_carried = carried;
+    return true;
+}
+
 // The stage is there and can work. False without a word while no server world has the game's step yet.
 bool ready() {
     if (g_refused || !W) return false;
@@ -127,6 +146,7 @@ bool ready() {
     std::string error;
     if (!type_info(kVelocityType, &type, &error) || !resolve_path(type, "velocity.x", &field, &error))
         return refuse("Kiln can't read where a body keeps its velocity");
+    if (!state_flags(&error)) return refuse("Kiln can't read a body's state flags");
     for (const int32_t list : {int32_t{KILN_GAME_LIST_WRITE}, int32_t{KILN_GAME_LIST_WRITE_OPT}}) {
         KilnStr names[64]{};
         const int32_t count = W->game_program_list(KILN_WORLD_SERVER, mover, list, names, 64);
@@ -167,12 +187,12 @@ void top_speed_pre() {
                 continue;
             const auto before = g_bodies.find(t.entity);
             Body body = before == g_bodies.end() ? Body{} : before->second;
-            if (flags & kCarried) {
+            if (flags & g_carried) {
                 body = Body{};
             } else {
-                if (flags & kJumping) body.jumping = true;
-                else if (flags & kGrounded) body.jumping = false;
-                if (!body.jumping && (flags & kGrounded)) body.x = v[0], body.z = v[2];
+                if (flags & g_jumping) body.jumping = true;
+                else if (flags & g_grounded) body.jumping = false;
+                if (!body.jumping && (flags & g_grounded)) body.x = v[0], body.z = v[2];
             }
             bodies.emplace(t.entity, body);
             if (!body.jumping) continue;
@@ -198,6 +218,7 @@ void top_speed_reset_for_test() {
     g_refused = false;
     g_slot = -1;
     g_velocity = -1;
+    g_grounded = g_jumping = g_carried = 0;
     g_bodies.clear();
     std::lock_guard lock(g_mu);
     g_holds.clear();

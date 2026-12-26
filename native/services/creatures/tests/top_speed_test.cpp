@@ -49,10 +49,12 @@ struct World {
     std::vector<Wrap> wraps;
     KilnHandle next = 100;
     bool has_mover = true, writes_velocity = true, has_type = true;
+    std::string_view no_flag;  // a state flag this game doesn't have
     uint32_t disabled = 0;
     int finds = 0, warnings = 0, components = 0;
 } *g = nullptr;
 
+constexpr uintptr_t kStateFlags = 0x51;  // the enum's record in the fake reflection
 constexpr uint32_t kVelocityAt = 12;  // where the fake reflection puts velocity.x
 
 void flags(Body& b, uint64_t v) { std::memcpy(b.actor.data() + 8, &v, 8); }
@@ -90,13 +92,28 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
 }
 bool seh_read(const void* p, void* out, size_t n) { std::memcpy(out, p, n); return true; }
 bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
-    if (!g->has_type || qname != "keen::ecs::Velocity") return false;
+    if (qname == "keen::ecs::Velocity" ? !g->has_type : qname != "keen::ecs::Actor") return false;
     out->qname = std::string(qname);
     return true;
 }
-bool resolve_path(const TypeInfo&, std::string_view path, FieldRef* out, std::string*) {
+bool resolve_path(const TypeInfo& type, std::string_view path, FieldRef* out, std::string*) {
+    if (type.qname == "keen::ecs::Actor") {
+        if (path != "currentState") return false;
+        out->offset = 8, out->bytes = 8, out->enum_type = kStateFlags;
+        return true;
+    }
     if (path != "velocity.x") return false;
     out->offset = kVelocityAt, out->bytes = 4, out->kind = VKind::Float;
+    return true;
+}
+bool enum_value(uintptr_t enum_type, std::string_view name, int64_t* out) {
+    CHECK(enum_type == kStateFlags);
+    static const std::map<std::string_view, int64_t> flags{
+        {"Grounded", 0},        {"Jumping", 1},         {"Dead", 7},    {"Climbing", 34},        {"Attached", 36},
+        {"HangGliding", 37},    {"AttachedToHook", 38}, {"Flying", 39}, {"FloatingOnWater", 43}, {"UnderWater", 44}};
+    const auto it = flags.find(name);
+    if (it == flags.end() || name == g->no_flag) return false;
+    *out = it->second;
     return true;
 }
 void layers_top_speeds(std::vector<TopSpeed>* out) {
@@ -322,11 +339,12 @@ void test_a_game_without_the_step_keeps_its_own_jump() {
         gallop_and_jump(h, b, 12);
         CHECK(near(velocity(b)[0], 12) && h.wraps.size() == 1);
     }
-    for (const int which : {0, 1, 2}) {
+    for (const int which : {0, 1, 2, 3}) {
         Harness h;
         if (which == 0) h.writes_velocity = false;
         if (which == 1) h.has_type = false;
         if (which == 2) kcr::L.actor_state = -1;
+        if (which == 3) h.no_flag = "AttachedToHook";
         Body& b = h.body(1, 15);
         for (int i = 0; i < 3; ++i) gallop_and_jump(h, b, 12);
         CHECK(near(velocity(b)[0], 5) && h.wraps.empty() && h.warnings == 1);

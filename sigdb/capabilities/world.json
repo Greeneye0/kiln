@@ -571,7 +571,7 @@
       "evidence": [
         "sigdb/symbols/server.d/world.json#world.find",
         "native/services/world/world.cpp#resolve",
-        "native/services/queries/queries.cpp#t_entities"
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "Walks the storage's entity map and the components registry for a component hash; read only."

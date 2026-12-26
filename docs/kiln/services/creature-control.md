@@ -382,7 +382,7 @@ while it moves it, and the orders count again after it.
 Since mod API 0.2.80, `new FlightVelocity(metresPerSecond, look) { StayOnGround = true }` walks a flying creature: a big flyer
 can cross a meadow without ever rising or landing. It goes over the ground at the order's X and Z (with a `Place`, to
 that place over X and Z), and Kiln takes the height from the ground, so that the feet ride 10 cm above the terrain and
-what players have built. `MetresPerSecond.Y` and `Place.Y` count for nothing.
+what players have built. The Y of either counts for nothing.
 
 - **To the game it flies.** The flight's clips play unless your mod plays its own, `Creatures.FootingOf` says `InAir`,
   and `Look`, `Attitude` and `Pivot` work as in any flight order. It holds for one step, like every flight order.
