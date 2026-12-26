@@ -40,6 +40,26 @@ pub(super) fn owned(files: Vec<String>, mods: &[String], others: &[String]) -> V
     }).collect()
 }
 
+/// The ids besides `mods` that can own a settings file: `others` (the server's mods now), and the mods that are gone from
+/// it but whose settings stay: the Library's, those this server's updates named, and those its schema snapshots name. A
+/// removed `lamp-post` keeps `lamp-post.json` from `lamp`.
+fn owners(dirs: &DataDirs, host: &dyn Host, files: &[String], others: &[String]) -> Vec<String> {
+    let mut out: std::collections::BTreeSet<String> = others.iter().map(|s| s.to_ascii_lowercase()).collect();
+    for kind in crate::manifest::ModKind::ALL {
+        out.extend(crate::library::records(dirs, kind).into_iter().map(|(_, r)| r.id.to_ascii_lowercase()));
+    }
+    for entry in super::record::entries(dirs, host.instance()).unwrap_or_default() {
+        out.extend(entry.mods.iter().map(|m| m.id.to_ascii_lowercase()));
+    }
+    for rel in files.iter().filter(|rel| rel.to_ascii_lowercase().starts_with(".schema/")) {
+        let named = host.read_config(rel).ok().filter(|data| data.len() <= MAX_CONFIG)
+            .and_then(|data| serde_json::from_str::<serde_json::Value>(&crate::manifest::decode_text(&data)).ok())
+            .and_then(|v| v.get("mod")?.as_str().map(str::to_ascii_lowercase));
+        out.extend(named.filter(|id| crate::manifest::is_mod_id(id)));
+    }
+    out.into_iter().collect()
+}
+
 /// Where the settings from before the update `entry` are.
 pub(super) fn kept_in(dirs: &DataDirs, instance: &ServerInstance, entry: u64) -> Result<PathBuf> {
     Ok(folder(dirs, instance, entry)?.join("before"))
@@ -58,7 +78,9 @@ fn now(host: &dyn Host, rel: &str) -> Result<Option<Vec<u8>>> {
 pub(super) fn keep(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others: &[String]) -> Result<()> {
     let to = kept_in(dirs, host.instance(), entry)?;
     std::fs::create_dir_all(&to).map_err(io_at(&to, "creating"))?;
-    for rel in owned(host.config_files().map_err(refused)?, mods, others) {
+    let files = host.config_files().map_err(refused)?;
+    let others = owners(dirs, host, &files, others);
+    for rel in owned(files, mods, &others) {
         // (one that went away since the list was read is none any more)
         let Some(data) = now(host, &rel)? else { continue };
         let file = inside(&to, &rel)?;
@@ -87,7 +109,9 @@ fn changes(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others
         }
     }
     // a file the new version made
-    out.extend(owned(host.config_files().map_err(refused)?, mods, others).into_iter()
+    let files = host.config_files().map_err(refused)?;
+    let others = owners(dirs, host, &files, others);
+    out.extend(owned(files, mods, &others).into_iter()
         .filter(|rel| !before.iter().any(|(old, _)| old.eq_ignore_ascii_case(rel))).map(|rel| (rel, None)));
     Ok(out)
 }
