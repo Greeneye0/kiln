@@ -27,6 +27,9 @@
  *  - managed_host(owner): 1 when the managed host made the owner, also after its revocation (owner ids are never reused,
  *    so the answer never changes for an owner); 0 for every other owner, owner 0 (the core) and one never made. A native
  *    owner never gets 1, whatever its id says ("mod:<id>" too): only the managed host's owner_create marks one.
+ * v4 (offset 40): a Kiln service stores its event handlers outside the core. watch_reload registers its
+ * process-lifetime handler for reversible withdrawal of those handlers on native reload. The core calls it
+ * outside registry locks on pause, rollback or permanent discard (also on failed startup).
  * Any thread; each call takes the owner registry's lock for a lookup and never calls out.
  */
 #pragma once
@@ -36,7 +39,7 @@
 #include "kiln_api.h"
 
 #define KILN_OWNERS_INTERNAL_SERVICE "kiln.internal.owners"
-#define KILN_OWNERS_INTERNAL_VERSION 3u
+#define KILN_OWNERS_INTERNAL_VERSION 4u
 
 extern "C" {
 
@@ -44,6 +47,9 @@ enum {
     KILN_OWNER_GRANT_STEAM_MESSAGES = 1, /* kiln.mod.json "steamMessages": true: kiln.net's steam_open admits the owner */
     KILN_OWNER_GRANTS_KNOWN = 1,         /* every bit this core knows */
 };
+
+enum { KILN_OWNER_PAUSE = 1, KILN_OWNER_RESUME = 2, KILN_OWNER_DISCARD = 3 };
+typedef void(KILN_CALL* KilnOwnerReloadFn)(KilnOwner owner, uint32_t event, void* user);
 
 typedef struct KilnOwnersInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnOwnersInternalApi), KILN_OWNERS_INTERNAL_VERSION } */
@@ -53,6 +59,8 @@ typedef struct KilnOwnersInternalApi {
     KilnResult(KILN_CALL* owner_id)(KilnOwner owner, char* buf, size_t cap, size_t* out_len);
     /* ---- v3 ---- */
     uint32_t(KILN_CALL* managed_host)(KilnOwner owner);
+    /* ---- v4 ---- */
+    KilnResult(KILN_CALL* watch_reload)(KilnOwner observer, KilnOwnerReloadFn fn, void* user) = nullptr;
 } KilnOwnersInternalApi;
 
 }  // extern "C"
@@ -61,5 +69,7 @@ static_assert(offsetof(KilnOwnersInternalApi, grant) == 8 && offsetof(KilnOwners
               "kiln.internal.owners v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");
 static_assert(offsetof(KilnOwnersInternalApi, owner_id) == 24,
               "kiln.internal.owners v2: owner_id appended at 24");
-static_assert(offsetof(KilnOwnersInternalApi, managed_host) == 32 && sizeof(KilnOwnersInternalApi) == 40,
+static_assert(offsetof(KilnOwnersInternalApi, managed_host) == 32,
               "kiln.internal.owners v3: managed_host appended at 32");
+static_assert(offsetof(KilnOwnersInternalApi, watch_reload) == 40 && sizeof(KilnOwnersInternalApi) == 48,
+              "kiln.internal.owners v4: watch_reload appended at 40");

@@ -25,6 +25,7 @@ struct RetiringSub {
     OwnerRetiringFn fn;
     void* user;
     std::atomic<bool> live{true};
+    bool suspended = false;  // under g_mutex
 };
 
 struct Task {
@@ -46,6 +47,31 @@ std::vector<std::shared_ptr<LogSub>> g_log;
 std::atomic<uint64_t> g_version{1};
 std::atomic<size_t> g_log_count{0};
 std::vector<std::shared_ptr<RetiringSub>> g_retiring;  // under g_mutex
+
+struct ReloadWatch {
+    KilnOwner observer;
+    KilnOwnerReloadFn fn;
+    void* user;
+};
+std::vector<ReloadWatch> g_reload_watches;
+
+KilnResult KILN_CALL watch_reload(KilnOwner observer, KilnOwnerReloadFn fn, void* user) {
+    if (!observer || !fn) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mutex);
+    if (!g_owners.count(observer)) return KILN_ERR_REVOKED;
+    g_reload_watches.push_back({observer, fn, user});
+    return KILN_OK;
+}
+
+void notify_reload(KilnOwner owner, uint32_t event) {
+    std::vector<ReloadWatch> watches;
+    {
+        std::lock_guard lock(g_mutex);
+        watches = g_reload_watches;
+    }
+    for (const auto& w : watches)
+        if (owner_alive(w.observer)) w.fn(owner, event, w.user);
+}
 
 std::mutex g_task_mutex;
 std::vector<Task> g_tasks;
@@ -131,6 +157,7 @@ void owner_revoke(KilnOwner owner) {
         g_host_owners.erase(owner);
         g_external_owners.erase(owner);
         g_grants.erase(owner);  // grants go with the owner
+        std::erase_if(g_reload_watches, [owner](const auto& w) { return w.observer == owner; });
         std::erase_if(g_retiring, [&](const std::shared_ptr<RetiringSub>& s) {
             if (s->owner != owner) return false;
             s->live.store(false, std::memory_order_release);
@@ -191,12 +218,19 @@ size_t suspend_owner(KilnOwner owner) {
                 ++paused;
             }
         }
+        for (const auto& s : g_retiring) {
+            if (s->owner == owner && s->live.exchange(false, std::memory_order_acq_rel)) {
+                s->suspended = true;
+                ++paused;
+            }
+        }
         if (paused) bump();
     }
     {
         std::lock_guard lock(g_task_mutex);
         g_suspended_task_owners.insert(owner);
     }
+    notify_reload(owner, KILN_OWNER_PAUSE);
     return paused;
 }
 
@@ -221,19 +255,31 @@ size_t resume_owner(KilnOwner owner) {
                 ++restored;
             }
         }
+        for (const auto& s : g_retiring) {
+            if (s->owner == owner && s->suspended) {
+                s->suspended = false;
+                s->live.store(true, std::memory_order_release);
+                ++restored;
+            }
+        }
         if (restored) bump();
     }
     {
         std::lock_guard lock(g_task_mutex);
         g_suspended_task_owners.erase(owner);
     }
+    notify_reload(owner, KILN_OWNER_RESUME);
     return restored;
 }
 
 void commit_suspended_owner(KilnOwner owner) {
     if (owner == 0) return;
-    std::lock_guard lock(g_task_mutex);
-    g_suspended_task_owners.erase(owner);
+    {
+        std::lock_guard lock(g_task_mutex);
+        std::erase_if(g_tasks, [owner](const Task& task) { return task.owner == owner; });
+        g_suspended_task_owners.erase(owner);
+    }
+    notify_reload(owner, KILN_OWNER_DISCARD);
 }
 
 KilnResult owner_grant(KilnOwner owner, uint32_t grants) {
@@ -279,7 +325,7 @@ KilnResult KILN_CALL api_owner_id(KilnOwner owner, char* buf, size_t cap, size_t
 uint32_t KILN_CALL api_owner_managed_host(KilnOwner owner) { return owner_made_by_managed_host(owner) ? 1u : 0u; }
 const KilnOwnersInternalApi g_owners_internal = {
     {sizeof(KilnOwnersInternalApi), KILN_OWNERS_INTERNAL_VERSION}, &api_owner_grant, &api_owner_grants, &api_owner_id,
-    &api_owner_managed_host};
+    &api_owner_managed_host, &watch_reload};
 }  // namespace
 
 const KilnOwnersInternalApi* owners_internal_table() { return &g_owners_internal; }

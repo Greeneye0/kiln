@@ -38,7 +38,7 @@
 #include "gate_players_live.h"
 #include "services/kiln_players.h"
 #include "services/kiln_caps.h"
-#include "services/kiln_hooks.h"
+#include "../../core/src/reload_subscriptions.h"
 #include "services/kiln_world.h"
 
 namespace {
@@ -264,10 +264,10 @@ std::mutex g_sub_mutex;
 std::vector<Sub> g_subs;
 uint64_t g_next_handle = 1;
 
-void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
-    if (owner == 0) return;
+void KILN_CALL on_native_reload(KilnOwner owner, uint32_t event, void*) {
+    static std::vector<Sub> paused;
     std::lock_guard lock(g_sub_mutex);
-    std::erase_if(g_subs, [owner](const Sub& s) { return s.owner == owner; });
+    kiln::reload_subscriptions(g_subs, paused, owner, event);
 }
 
 double to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
@@ -1116,13 +1116,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logf(KILN_LOG_WARN, "players: no tick on this build; service unavailable");
         return KILN_ERR_UNAVAILABLE;
     }
-    if (const auto* hooks = static_cast<const KilnHooksApi*>(
-            api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
-        hooks && hooks->header.size >= offsetof(KilnHooksApi, subscribe_owner_retiring) + sizeof(void*) &&
-        hooks->subscribe_owner_retiring) {
-        KilnHandle obs = 0;
-        (void)hooks->subscribe_owner_retiring(owner, &on_owner_retiring, nullptr, &obs);
-    }
+    if (const auto* owners = static_cast<const KilnOwnersInternalApi*>(api->service(
+            KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, KILN_OWNERS_INTERNAL_VERSION));
+        owners && owners->header.size >= sizeof *owners && owners->watch_reload)
+        (void)owners->watch_reload(owner, &on_native_reload, nullptr);
     if (!L.records && !g_log_ok && !g_sim) {
         logf(KILN_LOG_WARN, "players: neither the player records nor the game log work on this build; unavailable");
         return KILN_ERR_UNAVAILABLE;

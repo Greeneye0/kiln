@@ -631,7 +631,10 @@ void internal_owners_views() {
         check(api_service_services(name, 3) == &reg::owners_internal_own && api_service_managed_host(name, 3) == &reg::owners_internal_own &&
                   api_service(name, 3) == nullptr,
               std::string("v3 (managed_host, kiln.world's min_version) resolves the same table in both views, never the plugins'").append(mode).c_str());
-        check(api_service_services(name, 4) == nullptr && api_service_managed_host(name, 4) == nullptr,
+        check(api_service_services(name, 4) == &reg::owners_internal_own && api_service_managed_host(name, 4) == &reg::owners_internal_own &&
+                  api_service(name, 4) == nullptr,
+              std::string("v4 reload observers are internal only").append(mode).c_str());
+        check(api_service_services(name, 5) == nullptr && api_service_managed_host(name, 5) == nullptr,
               std::string("...not a later version").append(mode).c_str());
     }
     g_hooks = true;

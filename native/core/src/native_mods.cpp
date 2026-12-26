@@ -402,6 +402,9 @@ void drain_deferred_retires_idle() {
 
 void retire_owner_safe(KilnOwner owner) {
     if (!owner) return;
+    // Includes partial starts. Their init may already have published handlers or queued work.
+    reg::commit_suspended_owner(owner);
+    tick::commit_suspended_owner(owner);
     if (!tick::installed() || tick::typed_install_pre()) {
         revoke_one_owner_now(owner);
         return;
@@ -628,15 +631,9 @@ void env_resume_owner(void*, KilnOwner owner) {
 
 void env_commit_suspended_owner(void*, KilnOwner owner) {
     hooks::commit_suspended_owner(owner);
-    reg::commit_suspended_owner(owner);
-    tick::commit_suspended_owner(owner);
 }
 
-void env_retire_owner(void*, KilnOwner owner) {
-    retire_owner_safe(owner);
-    // A failed candidate may have posted client work before its init returned.
-    tick::commit_suspended_owner(owner);
-}
+void env_retire_owner(void*, KilnOwner owner) { retire_owner_safe(owner); }
 
 uint32_t KILN_CALL nr_poll_triggers();
 void env_drain_deferred_retires(void*) {
