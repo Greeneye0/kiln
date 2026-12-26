@@ -143,8 +143,12 @@ export function estimate(plan: string[], steps: StepNow[], now: number, h: KeptS
       if (u) {
         const each = s.keys.length ? s.keys.map((k) => median(partHistory(h, id, k).times)) : null;
         if (each && each.every((x) => x !== null)) {
-          const ended = s.parts.filter((p) => p.ms > 0).length;
-          byUsual = Math.max(0, (each[ended] ?? 0) - (now - s.partMs)) + (each as number[]).slice(ended + 1).reduce((a, b) => a + b, 0);
+          const running = [...s.parts].reverse().find((p) => p.ms === 0)?.key ?? s.keys[0];
+          byUsual = (each as number[]).reduce((left, ms, i) => {
+            const key = s.keys[i];
+            if (s.parts.some((p) => p.key === key && p.ms > 0)) return left;
+            return left + Math.max(0, ms - (key === running ? Math.max(0, now - s.partMs) : 0));
+          }, 0);
         } else byUsual = Math.max(0, u.ms - elapsed);
       }
       const byRate = s.done && s.total != null && elapsed >= 2000 ? Math.floor((elapsed * Math.max(0, s.total - s.done)) / s.done) : null;

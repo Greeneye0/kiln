@@ -969,9 +969,13 @@ fn running_left(s: &StepNow, usual_ms: u64, now: u64, history: &[KeptStart], id:
     if !s.keys.is_empty() {
         let each: Option<Vec<u64>> = s.keys.iter().map(|k| median(piece_times(history, id, k).0)).collect();
         if let Some(each) = each {
-            let ended = s.parts.iter().filter(|p| p.ms > 0).count();
-            let running = each.get(ended).map_or(0, |u| u.saturating_sub(now.saturating_sub(s.part_ms)));
-            return each.iter().skip(ended + 1).fold(running, |a, b| a.saturating_add(*b));
+            // Parallel cooks need not finish in plan order. Only a running mod spends the current time slice.
+            let running = s.parts.iter().rev().find(|p| p.ms == 0).map(|p| &p.key).or_else(|| s.keys.first());
+            return s.keys.iter().zip(each).fold(0u64, |left, (key, ms)| {
+                if s.parts.iter().any(|p| &p.key == key && p.ms > 0) { return left; }
+                let spent = if Some(key) == running { now.saturating_sub(s.part_ms) } else { 0 };
+                left.saturating_add(ms.saturating_sub(spent))
+            });
         }
     }
     usual_ms.saturating_sub(now.saturating_sub(s.ms))

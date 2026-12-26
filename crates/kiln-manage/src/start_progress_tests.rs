@@ -345,14 +345,19 @@ fn a_mods_cook_has_its_own_history_so_the_second_start_says_how_long_it_still_co
     assert_eq!((cook.label.as_str(), cook.usual_ms), ("Cooking Kiln Equipment", Some(26_000)));
     assert_eq!(tl.estimate.left_ms, Some(16_000 + 1_000 + 5_000 + 61_600), "the rest of its cook, then the usual times");
     assert!(tl.estimate.same);
-    // the mod changed (another identity, so another set of mods): its cook has no history of its own; the cook step's
-    // history of this install counts, scaled from three mods to one, and every other step's too
+    // A new identity falls back to this mod's earlier builds. The other two mods' cook times do not count.
     let mut new = Owner::start();
     new.cook = vec![("kiln-equipment@kdh1:changed", "Kiln Equipment", 30_000)];
     new.fp = "kms1:changed";
     let (tl, _, _) = new.at(10_000, std::slice::from_ref(&first));
-    assert_eq!(tl.estimate.left_ms, Some(79_000 / 3 - 10_000 + 1_000 + 5_000 + 61_600));
+    assert_eq!(tl.steps[tl.running.unwrap()].usual_ms, Some(26_000));
+    assert_eq!(tl.estimate.left_ms, Some(16_000 + 1_000 + 5_000 + 61_600));
     assert!(!tl.estimate.same && tl.estimate.starts == 1);
+    // No build of this mod has cooked here. An earlier start with other mods cannot supply its time.
+    new.cook = vec![("unseen@1", "Unseen", 30_000)];
+    let (tl, _, _) = new.at(10_000, std::slice::from_ref(&first));
+    assert_eq!(tl.steps[tl.running.unwrap()].usual_ms, None);
+    assert_eq!(tl.estimate.left_ms, None);
     // no history at all for a step still to come: no number
     let (tl, _, _) = new.at(10_000, &[]);
     assert_eq!(tl.estimate.left_ms, None);
