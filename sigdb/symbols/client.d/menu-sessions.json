@@ -124,6 +124,11 @@
     "menu/tile.background": { "min_votes": 1 }
   },
   "features": {
+    "ui.play_tiles": {
+      "comment": "The Play screen's tile dimensions and default picture must both match the current client.",
+      "symbols": ["@menu/TileRow"],
+      "constants": ["menu/tile.size", "menu/tile.background"]
+    },
     "ui.menu_sessions": {
       "comment": "Main menu requests also require the qualified save and selection layout in menu-start.json.",
       "symbols": ["@menu/StartFlags", "@menu/ListCommand", "@menu/BrowserQueue", "@menu/PasswordText", "@menu/JoinPoster", "menu/JoinPoster", "@menu/ServerCommand", "@menu/SessionError"],

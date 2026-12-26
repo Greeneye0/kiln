@@ -34,7 +34,16 @@ def verify(path):
     r = Resolver(image, subset)
     resolved, _, features = r.run()
     missing = [k for k in part["symbols"] if not resolved[k]["ok"]]
-    assert not missing, (path.parent.name, missing)
+    if missing:
+        # A changed tile layout cannot enable even if one of the two offsets still matched.
+        assert path.parent.name in {"client-27054636", "client-26430625"}, (path, missing)
+        if "@menu/TileRow" in missing:
+            assert not features["ui.play_tiles"]
+        if set(missing) & set(part["features"]["ui.menu_sessions"]["symbols"]):
+            assert not features["ui.menu_sessions"]
+        print(path.parent.name, "unavailable:", ", ".join(missing), features)
+        return
+    assert features["ui.play_tiles"]
     assert features["ui.menu_sessions"]
     values = {k: {n for n, _ in r.const_votes[k]} for k in part["constants"]}
     assert all(len(v) == 1 for v in values.values()), values

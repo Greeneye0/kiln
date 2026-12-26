@@ -53,7 +53,9 @@ struct Layout {
             return g_api->symbol({name, std::strlen(name)}, &value) == KILN_OK && value;
         };
         if (!anchor("ui/UiApp", root)) return false;
-        tiles = field("ui/ui.config", config) && field("ui/scope.node", node) && node <= 248 &&
+        constexpr char tile_layout[] = "ui.play_tiles";
+        tiles = g_api->feature({tile_layout, sizeof(tile_layout) - 1}) &&
+                field("ui/ui.config", config) && field("ui/scope.node", node) && node <= 248 &&
                 field("menu/tile.size", size) && field("menu/tile.background", background);
         constexpr char checked[] = "qualified/devbridge.load_world";
         constexpr char feature[] = "ui.menu_sessions";
