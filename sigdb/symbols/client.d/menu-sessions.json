@@ -33,7 +33,7 @@
       "find": [
         {
           "scope": { "symbol": "ui/StartWorld", "size": 128 },
-          "pattern": "48 83 38 00 48 8D 90 {menu/ui.start_option:d32} 0F B6 41 ?? 4C 0F 45 C2 41 88 00"
+          "pattern": "48 83 38 00 48 8D 90 {menu/ui.start_option:d32} 0F B6 41 {menu/start.option:d8} 4C 0F 45 C2 41 88 00"
         },
         {
           "scope": { "symbol": "ui/StartWorld", "size": 128 },
@@ -72,7 +72,7 @@
       "find": [
         {
           "scope": { "symbol": "ui/JoinServer", "size": 12288 },
-          "pattern": "88 43 22 41 8D 40 23 66 C7 03 2A 00 89 47 40 48 8B 57 10 48 FF C2"
+          "pattern": "88 43 22 41 8D 40 23 66 C7 03 {menu/cmd.join:d8} 00 89 47 40 48 8B 57 10 48 FF C2"
         }
       ]
     },
@@ -104,7 +104,8 @@
     "menu/queue.entries": { "min_votes": 1 },
     "menu/queue.used": { "min_votes": 1 },
     "menu/cmd.close_browser": { "min_votes": 1 },
-    "menu/cmd.join": { "value": 42, "comment": "The 35-byte server command identified by @menu/ServerCommand. The menu dispatcher stores its 34-byte target in the game app." },
+    "menu/cmd.join": { "min_votes": 1 },
+    "menu/start.option": { "min_votes": 1 },
     "menu/cmd.list": { "min_votes": 1 },
     "menu/world.page": { "min_votes": 1 },
     "menu/cmd.text": { "min_votes": 1 },
@@ -114,5 +115,13 @@
     "menu/tile.size": { "min_votes": 1 },
     "menu/tile.background": { "min_votes": 1 }
   },
-  "features": {}
+  "features": {
+    "ui.menu_sessions": {
+      "comment": "Main menu requests also require the qualified save and selection layout in menu-start.json.",
+      "symbols": ["@menu/StartFlags", "@menu/ListCommand", "@menu/BrowserQueue", "@menu/PasswordText", "@menu/ServerCommand", "@menu/SessionError"],
+      "constants": ["menu/ui.start_option", "menu/start.option", "menu/ui.starting", "menu/cmd.list", "menu/world.page",
+                    "menu/queue.capacity", "menu/queue.used", "menu/queue.entries", "menu/cmd.close_browser",
+                    "menu/cmd.text", "menu/text.length", "menu/cmd.password", "menu/cmd.join", "menu/error.visible"]
+    }
+  }
 }

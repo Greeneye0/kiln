@@ -43,6 +43,7 @@
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "native_pass.h"
+#include "sessions.h"
 #include "overlay_store.h"
 #include "load_hook.h"
 #include "slider.h"
@@ -1133,6 +1134,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             chat_input_exit();
             chat_rich_exit();
             rumble_exit();  // kiln#251: no controller motor left running
+            sessions_unload();
             native_pass_unload();
         };
     // the cursor import slots are patched once vulkan-1.dll loads (vk_install), long after the exe's own start-up code
@@ -1171,6 +1173,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->register_service(owner, KilnStr{KILN_UI_ACTIVITY_SERVICE, sizeof(KILN_UI_ACTIVITY_SERVICE) - 1}, activity_table());
     // drawing inside the game's own UI (kiln_ui_native.h, native_pass.cpp): idle until a mod subscribes or records a list
     api->register_service(owner, KilnStr{KILN_UI_NATIVE_SERVICE, sizeof(KILN_UI_NATIVE_SERVICE) - 1}, native_pass_table());
+    api->register_service(owner, KilnStr{KILN_UI_SESSIONS_SERVICE, sizeof(KILN_UI_SESSIONS_SERVICE) - 1}, sessions_table());
     // the game-look UI's foundation: tokens, scale, the game's art and sounds (kiln_ui_theme.h, theme.cpp)
     api->register_service(owner, KilnStr{KILN_UI_THEME_SERVICE, sizeof(KILN_UI_THEME_SERVICE) - 1}, theme_table());
     // the game look's window frame, notices and HUD lines (kiln_ui_chrome.h, window_skin.cpp)
