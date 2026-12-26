@@ -168,7 +168,8 @@ class Compiled(M.Base):
             files.append(dict(model=(([str(path)], None), kw, i), blocks=None))
 
         def make(jobs):
-            return [made for _, made in recipe._make_models(self.k, self.t, files, jobs, None, set())]
+            return [(blobs, json.dumps(entries), json.dumps(report))
+                    for _, (blobs, entries, report) in recipe._make_models(self.k, self.t, files, jobs, None, set())]
 
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = make(1)
