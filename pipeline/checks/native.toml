@@ -63,6 +63,8 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/content/tests/registry_live_test.sh", "!native/services/content/tests/registry_proof_test.sh",
             "!native/services/content/tests/registry_stage_review_test.sh", "!native/services/content/tests/registry_stage_test.sh",
             "!native/services/assets/tests/run.sh",
+            "!native/services/world/tests/run.sh", "!native/services/world/tests/world_host_test.sh",
+            "!native/services/world/tests/world_ecs_test.sh", "!native/services/world/tests/lifetime_test.sh",
             # they measure time: native-timing
             "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/timing_test.sh",
             "!native/plugins/emf/tests/run.sh",                        # for a person: it starts the parts (native-heavy covers it)
@@ -97,6 +99,9 @@ discover = [
     "native/plugins/emf/tests/conformance_more_test.sh",
     "native/services/quests/tests/packs_test.sh",                              # the quest service: two parts of one suite of 13
     "native/services/quests/tests/host_test.sh",                               # minutes; its run.sh starts them all
+    "native/services/world/tests/world_host_test.sh",                         # kiln.world's own programs, which were 16 minutes of run.sh; the rider and other
+    "native/services/world/tests/world_ecs_test.sh",                          # tests that run.sh also started are steps of native-suites
+    "native/services/world/tests/lifetime_test.sh",
     "native/services/assets/tests/run.sh",                                     # the store, the registry and the hooks: 11 minutes, on four cores
     "native/services/content/tests/boot_writers_test.sh",                     # the content registry's long ones: mostly one compile of many sources
     "native/services/content/tests/bootpatch_test.sh",
@@ -117,7 +122,7 @@ name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp",
             "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
-covers   = ["native/plugins/emf/tests/run.sh", "native/services/quests/tests/run.sh"]
+covers   = ["native/plugins/emf/tests/run.sh", "native/services/quests/tests/run.sh", "native/services/world/tests/run.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
