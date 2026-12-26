@@ -341,7 +341,6 @@ public readonly unsafe struct CreatureRef
         {
             if (value is { } speed && !(speed >= 0 && speed <= float.MaxValue))
                 throw new ArgumentOutOfRangeException(nameof(value), value, "a top speed is 0 m/s or more");
-            if (Creatures.IsLate(_owner, "CreatureRef.TopSpeed", static () => Creatures.Tick("CreatureRef"))) return;
             var t = Creatures.Tick("CreatureRef");
             var o = Creatures.RequireOwner(_owner, "TopSpeed");
             if (value is not { } top)
