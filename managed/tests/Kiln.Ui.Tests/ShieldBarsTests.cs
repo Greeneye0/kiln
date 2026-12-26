@@ -125,6 +125,28 @@ public sealed unsafe class ShieldBarsTests : IDisposable
         return PlayerBarsNative.Ok;
     }
 
+    // A mod that shields creatures and does not clear the shields of those that died fills its source's MaxEntities on a
+    // long-running server; every later shield then showed nothing, without a word in the log to say why.
+    [Fact]
+    public void A_shield_past_the_limit_says_so_in_the_log_once()
+    {
+        var previous = Backend.Current;
+        var backend = new FakeUiTable.Backend();
+        Backend.Current = backend;
+        try
+        {
+            const string source = "mod:shields-test:owner";
+            for (uint id = 1; id <= ShieldBarsRuntime.MaxEntities + 2; id++) ShieldBarsRuntime.SetSource(source, null, id, 5, 1);
+            Assert.False(ShieldBarsRuntime.TryShown(ShieldBarsRuntime.MaxEntities + 1, out _, out _));
+            string[] notes;
+            lock (backend.Logs) notes = backend.Logs.Where(l => l.Contains("shields-test", StringComparison.Ordinal)).ToArray();
+            var note = Assert.Single(notes);
+            Assert.Contains($"{ShieldBarsRuntime.MaxEntities}", note);
+            Assert.Contains("Clear", note);
+        }
+        finally { Backend.Current = previous; }
+    }
+
     [Fact]
     public void A_hosts_own_pool_retries_failed_updates_and_clears_before_the_periodic_refresh()
     {
