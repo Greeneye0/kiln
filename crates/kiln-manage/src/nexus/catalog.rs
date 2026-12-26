@@ -417,10 +417,12 @@ impl Catalog {
     pub fn verify(&self, m: &ModSummary) -> Result<Verdict> {
         super::require_enabled()?;
         let files = self.files(&m.id)?;
-        self.verdict_from_files(&m.id, &m.updated_at, &files)
+        self.verdict_from_files(&m.id, Some(&m.updated_at), &files)
     }
 
-    fn verdict_from_files(&self, uid: &str, updated: &str, files: &[(ModFile, FileVersion)]) -> Result<Verdict> {
+    /// What the files say the mod is, kept for the mod's `updated` time; without that time (a page opened before the list)
+    /// it is not kept: it would replace a good answer and make the next list ask Nexus again.
+    fn verdict_from_files(&self, uid: &str, updated: Option<&str>, files: &[(ModFile, FileVersion)]) -> Result<Verdict> {
         let mut best: Option<(ModType, CatalogFile)> = None;
         for (f, v) in files.iter().take(FILES_CHECKED) {
             let kind = match v.manifest_url.as_deref() {
@@ -437,9 +439,16 @@ impl Catalog {
                 break;
             }
         }
-        let verdict = Verdict { kind: best.as_ref().map_or(ModType::Other, |b| b.0), updated: updated.to_string(), checked: crate::util::now_rfc3339(), file: best.map(|b| b.1) };
-        self.with_verdicts(|all| all.insert(uid.to_string(), verdict.clone()));
-        self.save_verdicts();
+        let verdict = Verdict {
+            kind: best.as_ref().map_or(ModType::Other, |b| b.0),
+            updated: updated.unwrap_or("?").to_string(),
+            checked: crate::util::now_rfc3339(),
+            file: best.map(|b| b.1),
+        };
+        if updated.is_some() {
+            self.with_verdicts(|all| all.insert(uid.to_string(), verdict.clone()));
+            self.save_verdicts();
+        }
         Ok(verdict)
     }
 
@@ -527,7 +536,7 @@ impl Catalog {
         if !needs_sign_in {
             let fv = self.files(&d.id)?;
             let primary = d.primary_file_version.as_ref().map(|p| p.id.clone());
-            let v = self.verdict_from_files(&d.id, if updated.is_empty() { "?" } else { &updated }, &fv)?;
+            let v = self.verdict_from_files(&d.id, (!updated.is_empty()).then_some(updated.as_str()), &fv)?;
             kind = Some(v.kind);
             for (f, ver) in &fv {
                 let mut cf = catalog_file(f, ver, if v.file.as_ref().is_some_and(|x| x.file_id == f.id) { v.kind } else { ModType::Other });

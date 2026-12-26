@@ -321,6 +321,25 @@ fn details_have_text_images_files_and_requirements() {
     assert_eq!(d.requirements[1].url, "https://www.nexusmods.com/enshrouded/mods/313");
 }
 
+/// A mod's page opened before the list is loaded (a new process, a link) does not know the mod's updated time: what it
+/// finds is not kept as the mod's answer, which would replace a good one and make the next list ask Nexus again.
+#[test]
+fn details_without_the_list_keep_the_cached_verdict() {
+    let (m, cat, t) = setup(Some(KEY));
+    cat.search(&dirs(&t), &Query::default()).unwrap();
+    assert_eq!(cat.cached_verdict(&uid("310"), "2026-11-05T00:00:00Z").map(|v| v.kind), Some(ModType::Kiln));
+    m.json("GET", &format!("{API}/v3/games/enshrouded/mods/310"), json!({"data": {
+        "id": uid("310"), "game_scoped_id": "310", "game_id": "5811", "name": "Lantern Glow", "description": "",
+        "version": "1.2.0", "author": "frost", "adult_content": false, "uploader": {"id": "7", "name": "frost"}, "category": {"id": "2", "name": "Gameplay"},
+        "stats": {"downloads": 1, "unique_downloads": 1, "views": 0, "endorsements": 1}, "tags": [], "status": "published",
+        "primary_image": null, "gallery_images": [], "primary_file_version": null
+    }}));
+    let cat2 = Catalog::new(cat.root().to_path_buf(), Client::with_origin(API, m.clone(), Some(KEY.into()), AppId::kiln_launcher("x")).without_gap());
+    let d = cat2.details(&dirs(&t), "310").unwrap();
+    assert_eq!(d.summary.kind, Some(ModType::Kiln));
+    assert_eq!(cat2.cached_verdict(&uid("310"), "2026-11-05T00:00:00Z").map(|v| v.kind), Some(ModType::Kiln));
+}
+
 #[test]
 fn bbcode_and_manifest_shapes() {
     assert_eq!(bbcode_to_text("a[b]b[/b] [x c"), "ab [x c");
