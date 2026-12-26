@@ -1635,7 +1635,7 @@ internal sealed class PageKeys : IKilnPage
         if (rawId is not null) afterY += rawSection;
 
         var dividerH = ConflictsHead(d);
-        var clashRowH = FirstRow(d, width);
+        var clashRowH = clashRows > 0 ? FirstRow(d, width) : d.U(ClashRowUnits);
         // Optional help must leave the first control even when the pad instructions would consume
         // that space. The instructions themselves take only the lines left above the clash list.
         var conflictsNeeded = clashRows > 0 ? dividerH + clashRowH : 0f;
@@ -1723,7 +1723,10 @@ internal sealed class PageKeys : IKilnPage
         var subtitle = listening is null ? a?.Subtitle : null;
         var subtitleHeight = subtitle == null ? 0 : d.Measure(subtitle, GameTextStyle.UiSecondary, 19).H + d.U(5);
         var foot = FootOf(d, r, caption, heading, buttons.Count, ask, keep + subtitleHeight, reserve);
-        var y = d.InfoBodyTop(r, foot.Caption ? caption : null, heading, foot.Motif) + subtitleHeight;  // drawn below
+        // Only a clash can force a different heading below. Otherwise draw it once in the usual order.
+        var top = rows.Count == 0 ? d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif)
+            : d.InfoBodyTop(r, foot.Caption ? caption : null, heading, foot.Motif);
+        var y = top + subtitleHeight;
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
@@ -1755,7 +1758,8 @@ internal sealed class PageKeys : IKilnPage
                 heading = d.Fit(heading, GameTextStyle.UiWindowTitle, 43, width);
             rows = [.. rows.OrderBy(t => t.Name is null)];
         }
-        if (tight && subtitle is not null)
+        if (rows.Count == 0) y = top;
+        else if (tight && subtitle is not null)
         {
             // The HUD shortcut also has a second line. Fit its heading to one line above it.
             var size = TextFit.SizeFor(d.Measure(heading, GameTextStyle.UiWindowTitle, 43).W, width, 43, 18);
