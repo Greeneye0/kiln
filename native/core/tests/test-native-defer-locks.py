@@ -63,7 +63,6 @@ std::wstring to_wide(const std::string& s){return {s.begin(),s.end()};}
 std::string u8(const fs::path& p){return p.string();}
 std::wstring final_path(const fs::path& p){return p.wstring();}
 namespace profile {struct State {std::string data_dir;} test_state;const State& state(){return test_state;}}
-void declare_gate(const Mod&){}
 namespace reg {KilnOwner owner_create(const std::string&){return 1;}void owner_revoke(KilnOwner){}}
 double now_ms(){return 100;}
 const KilnApi* api(){return nullptr;}
