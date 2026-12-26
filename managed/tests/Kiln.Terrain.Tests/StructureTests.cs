@@ -294,6 +294,23 @@ public sealed class StructureTests : IDisposable
         }
     }
 
+    // A pack's schematics are kept by path so that a re-application reads only changed files. A file renamed or removed
+    // while the pack was edited (castle_v1 .. castle_v20, a few MB each) stayed held for the rest of the game.
+    [Fact]
+    public void A_schematic_whose_file_was_renamed_is_not_kept()
+    {
+        var dir = Path.Combine(_root, "pack-mod", "structures");
+        var first = Path.Combine(dir, "castle_v1.kschem");
+        var second = Path.Combine(dir, "castle_v2.kschem");
+        File.Copy(Path.Combine(dir, "tower.kschem"), first);
+        BuildStructures.LoadSchematic(first);
+        Assert.True(BuildStructures.HoldsSchematic(first));
+        File.Move(first, second);
+        BuildStructures.LoadSchematic(second);
+        Assert.True(BuildStructures.HoldsSchematic(second));
+        Assert.False(BuildStructures.HoldsSchematic(first));
+    }
+
     [Fact]
     public void A_structure_of_a_mod_that_is_not_loaded_waits()
     {

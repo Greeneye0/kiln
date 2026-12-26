@@ -405,14 +405,23 @@ internal static class BuildStructures
     // their file changed.
     private static readonly Dictionary<string, (long Length, DateTime Written, Schematic Schematic)> Read = new(StringComparer.Ordinal);
 
-    private static Schematic LoadSchematic(string path)
+    /// <summary>Tests: whether the schematic of <paramref name="path"/> is held.</summary>
+    internal static bool HoldsSchematic(string path) { lock (Read) return Read.ContainsKey(path); }
+
+    internal static Schematic LoadSchematic(string path)
     {
         var info = new FileInfo(path);
         lock (Read)
             if (Read.TryGetValue(path, out var was) && was.Length == info.Length && was.Written == info.LastWriteTimeUtc)
                 return was.Schematic;
         var s = Schematic.Load(path);
-        lock (Read) Read[path] = (info.Length, info.LastWriteTimeUtc, s);
+        lock (Read)
+        {
+            // a file renamed or removed while its pack was edited is never asked for again (castle_v1 .. castle_v20, a few MB
+            // each, stayed held for the rest of the game): looked at when another file is read, which is rare
+            foreach (var gone in Read.Keys.Where(p => !File.Exists(p)).ToList()) Read.Remove(gone);
+            Read[path] = (info.Length, info.LastWriteTimeUtc, s);
+        }
         return s;
     }
 
