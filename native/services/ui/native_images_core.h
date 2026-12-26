@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -128,6 +129,16 @@ public:
     // kiln.ui.native_image v1's slots (kiln_native_image.h)
     KilnResult pool_create(KilnOwner owner, KilnHandle* out);
     KilnResult pool_destroy(KilnHandle pool);
+    // One mutable picture per private pool. Keep the last complete copy through renderer/world changes.
+    struct Pixels {
+        uint32_t w, h;
+        std::vector<uint8_t> rgba;
+    };
+    KilnResult picture_create(KilnOwner owner, uint32_t w, uint32_t h, const uint8_t* data, size_t bytes, KilnHandle* out);
+    KilnResult picture_update(KilnOwner owner, KilnHandle pool, const uint8_t* data, size_t bytes);
+    KilnResult picture_release(KilnOwner owner, KilnHandle pool);
+    std::shared_ptr<const Pixels> picture_read(KilnOwner owner, KilnHandle pool);
+    uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget);
     KilnResult supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8, uint32_t stride,
                       uint32_t* status, uint32_t* why);
     KilnResult release(KilnHandle pool, uint64_t key);
@@ -196,6 +207,8 @@ private:
         bool idle = false;
         std::unordered_map<uint64_t, Key> keys;
         uint64_t uploaded = 0, evicted = 0;
+        std::shared_ptr<const Pixels> picture;
+        uint64_t latest = 0, pending = 0, front = 0;
     };
     struct Job {
         uint64_t image = 0;        // 0: ImageAllocate first

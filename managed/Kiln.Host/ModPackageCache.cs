@@ -21,28 +21,74 @@ internal static class ModPackageCache
         public void Dispose() { _mutex.ReleaseMutex(); _mutex.Dispose(); }
     }
 
+    private static void RequireSpace(ModPackage package, string parent)
+    {
+        long bytes = 0, count = 0;
+        foreach (var name in package.Names)
+        {
+            if (name.EndsWith('/')) continue;
+            ++count;
+            bytes += package.Size(name); // sum checked at validation
+        }
+        // The download is already here. Loading needs one tree. A possible later cook
+        // and the installer's reserve must not cause an installed mod to disappear.
+        PackageSpace.Require(parent, bytes, count, reserve: false);
+    }
+
+    internal static FileStream? TryExisting(ModPackage package, string root)
+    {
+        var parent = Path.GetDirectoryName(root)!;
+        using var gate = new CacheLock(parent);
+        NoLinks(parent, parent);
+        NoLinks(root + ".use", parent);
+        return Complete(package, root) ? new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read) : null;
+    }
+
     public static FileStream Materialize(ModPackage package, string root)
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
         NoLinks(parent, parent);
-        Directory.CreateDirectory(parent);
         NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
+            RequireSpace(package, parent);
+            Directory.CreateDirectory(parent);
+            NoLinks(parent, parent);
             // Unpacked before, the package has no bytes left (ModPackage.ReadFrom): they are read from its file again.
             var from = package.Released ? package.Reread() : package;
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
             try
             {
-                Populate(from, staging);
+                try { Populate(from, staging); }
+                catch (IOException e) when (PackageInput.WasChanged(e))
+                {
+                    // A writer may already have finished. Retry once from a fresh handle, only if
+                    // the entire archive still matches the hash which admission and this root used.
+                    Delete(staging);
+                    ModPackage fresh;
+                    try { fresh = package.Reread(); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    { throw PackageInput.Changed(error); }
+                    try
+                    {
+                        Directory.CreateDirectory(staging);
+                        Populate(fresh, staging);
+                    }
+                    finally { fresh.ReadFrom(root); }
+                }
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
+                NoLinks(staging, parent);
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
                 else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
-                NoLinks(staging, parent);
-                Directory.Move(staging, root);
+                try { Directory.Move(staging, root); }
+                catch
+                {
+                    if (Directory.Exists(damaged) && !Directory.Exists(root)) Directory.Move(damaged, root);
+                    throw;
+                }
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
             finally
@@ -66,9 +112,9 @@ internal static class ModPackageCache
             NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
             if (name.EndsWith('/')) { Directory.CreateDirectory(path); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var source = package.Open(name))
-            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) package.Extract(name, target);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
+            package.Remember(name, path);
         });
     }
 
@@ -164,7 +210,7 @@ internal static class ModPackageCache
         File.Delete(old + ".use");
     }
 
-    private static void NoLinks(string path, string cacheFolder)
+    internal static void NoLinks(string path, string cacheFolder)
     {
         var boundary = Path.GetFullPath(cacheFolder);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

@@ -447,7 +447,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_item_costs.h `KilnItemCostsApi.import_settled` @48 `0.2.54` — A world's saved list comes back: it replaces every entry this owner restored before (count 0: none is kept).
 
 ## services/kiln_items.h — service `kiln.items`
-### KilnItemsApi — 528 bytes
+### KilnItemsApi — 576 bytes
 - kiln_items.h `KilnItemsApi.give` @8 — Queues a give / take. *out_ticket (optional) = the request's ticket (never 0).
 - kiln_items.h `KilnItemsApi.take` @16
 - kiln_items.h `KilnItemsApi.cancel` @24 — Drops a request's callback (the transaction may still run if it already started).
@@ -513,3 +513,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items.h `KilnItemsApi.salvage_status` @504 `1.0.0` — Since 1.0, after the loot members: salvage (check header.size first).
 - kiln_items.h `KilnItemsApi.salvage` @512 `1.0.0` — Queues the salvage of the gear in 'slot' (inventory entity in the low 32 bits, index 0-7 from bit 32) of...
 - kiln_items.h `KilnItemsApi.salvage_take` @520 `1.0.0` — The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the...
+- kiln_items.h `KilnItemsApi.transfer_kept_amount` @528 `1.0.0` — Since 1.0.
+- kiln_items.h `KilnItemsApi.deposit_targets` @536 `1.0.0` — Tick thread, server world.
+- kiln_items.h `KilnItemsApi.deposit_area` @544 `1.0.0`
+- kiln_items.h `KilnItemsApi.deposit_take` @552 `1.0.0` — A short buffer leaves the answer in place.
+- kiln_items.h `KilnItemsApi.station_listen` @560 `1.0.0` — Since 1.0.
+- kiln_items.h `KilnItemsApi.station_listening` @568 `1.0.0`

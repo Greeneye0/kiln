@@ -9,12 +9,12 @@ internal static partial class HudPanels
 {
     private const string GameMod = "@kiln";
     private const string GamePrefix = "game-";
-    private static readonly HudPanelKey[] GameKeys = Enum.GetValues<GameHudPart>().Select(p => new HudPanelKey(GameMod, GamePrefix + GameHudPartsPlan.Name(p))).ToArray();
+    private static readonly HudPanelKey[] GameKeys = Enum.GetValues<GameHudPart>().Where(GameHudPartsPlan.IsPlayPart).Select(p => new HudPanelKey(GameMod, GamePrefix + GameHudPartsPlan.Name(p))).ToArray();
     private static float _gameW = 1920, _gameH = 1080;
     private static bool _gameMeasured;  // the last read of the parts gave a measured space of the 1080-high canvas (under Gate)
     // ComputeGameLocked's buffers (under Gate): the tick and the frame plan every frame while the parts are wanted
-    private static readonly List<GameHudPartsPlan.Input> GameInputs = new(GameHudNative.PartCount);
-    private static readonly GameHudPartsPlan.Result?[] GamePlans = new GameHudPartsPlan.Result?[GameHudNative.PartCount];
+    private static readonly List<GameHudPartsPlan.Input> GameInputs = new(GameHudNative.PlayPartCount);
+    private static readonly GameHudPartsPlan.Result?[] GamePlans = new GameHudPartsPlan.Result?[GameHudNative.PlayPartCount];
 
     /// <summary>One part's plan as the tick needs it: the edit and the rectangle on screen in UI units.</summary>
     internal readonly record struct GameSnapshot(bool HasEntry, bool Hidden, float Dx, float Dy, float Scale, UiRect ScreenUnits);
@@ -42,6 +42,7 @@ internal static partial class HudPanels
             for (var i = 0; i < reads.Count; i++)
             {
                 var read = reads[i];
+                if (!GameHudPartsPlan.IsPlayPart(read.Part)) continue;
                 var key = GameKeys[(int)read.Part];
                 Entries.TryGetValue(key, out var p);
                 if (!(usable && read.Seen && GameHudPartsPlan.InSpace(read.Rect, spaceW, spaceH)))

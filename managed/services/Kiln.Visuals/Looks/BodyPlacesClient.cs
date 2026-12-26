@@ -39,6 +39,7 @@ internal static class BodyPlacesClient
     {
         lock (Gate)
         {
+            VisualsRuntime.ResetLocalVisuals(turns: false);
             Server.Clear();
             Tried.Clear();
             Shown.Clear();
@@ -205,6 +206,7 @@ internal static class BodyPlacesClient
         {
             Shown.TryGetValue(entity, out var was);
             tryOn = Tried.ContainsKey(entity);
+            VisualsRuntime.WatchLocalVisual(entity, turns: false, active: tryOn);
             if (PlacedDraws.Same(was, now)) return;
             if (now is null) Shown.Remove(entity);
             else Shown[entity] = now;

@@ -1340,7 +1340,8 @@ bool part_by_amount(bool gear, uint32_t max_stack) {
 }
 
 uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
-                         uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo, const MoveJob* checked = nullptr) {
+                         uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* mo, const MoveJob* checked = nullptr,
+                         uint32_t rule_kind = 0) {
     *mo = MoveOutcome{};
     if (!E.move_ok) return move_why(mo, KILN_ITEMS_UNAVAILABLE, "the game's slot transfer is not available"), 0;
     std::vector<PageSet> sets(2);
@@ -1375,8 +1376,28 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
         return move_why(mo, KILN_ITEMS_REFUSED, "the selected gear has no item identity"), 0;
     if (!storage_accepts(to, first.item, gear, to_slot))
         return move_why(mo, KILN_ITEMS_FILTERED, "the player storage filter refuses this stack"), 0;
-    const uint32_t want = count ? count : first.count;
+    uint32_t want = count ? count : first.count;
     if (want > first.count) return move_why(mo, KILN_ITEMS_NOT_ENOUGH, "the slot holds %u, not %u", first.count, want), 0;
+    bool limited = false;
+    if (from != to && rule_kind) {
+        const uint32_t keep = xfer_kept_amount(from, first.item, rule_kind);
+        if (keep) {
+            uint64_t total = 0;
+            bool bag = false;
+            for (uint32_t i = 0; i < fp.n; ++i) {
+                if (fp.cat[i] != kLinkGeneric || fp.p[i].entity == gf.actionbar[0] || fp.p[i].entity == gf.actionbar[1]) continue;
+                if (fp.p[i].entity == inv) bag = true;
+                for (const auto& s : fp.p[i].s)
+                    if (s.item == first.item) total += s.count;
+            }
+            if (bag && total < uint64_t(keep) + want) {
+                if (total <= keep || (checked && to_slot))
+                    return move_why(mo, KILN_ITEMS_REFUSED, "a transfer rule keeps %u of this item", keep), 0;
+                want = static_cast<uint32_t>(total - keep);
+                limited = true;
+            }
+        }
+    }
     // where it may land (issue #109): a person's Generic pages, the worn backpack's included, never an equipment,
     // currency or customization page nor the action bar unless named and allowed (moves.h choose_destination)
     DestRules rules;
@@ -1439,6 +1460,8 @@ uint32_t move_stack_impl(const Access& a, void* tx, KilnEntity from, uint64_t sl
         moved += n;
         placed_first = true;
     }
+    if (moved >= want && limited)
+        return move_why(mo, KILN_ITEMS_PARTIAL, "a transfer rule kept the rest of this item"), moved;
     if (moved >= want) return mo->status = KILN_ITEMS_DONE, moved;
     // the transaction's limit, not a lack of room: never say that nothing more fits
     if (moved > 0 && mo->error == kTxFull) {
@@ -1619,7 +1642,8 @@ void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMo
         MoveOutcome mo;
         const uint32_t moved = move_stack_impl(a, tx, r.from, r.slot, r.to, r.count, r.to_slot,
                                                (r.flags & KILN_ITEMS_MOVE_EQUIPPED) != 0,
-                                               (r.flags & KILN_ITEMS_MOVE_ACTIONBAR) != 0, &mo, checked);
+                                               (r.flags & KILN_ITEMS_MOVE_ACTIONBAR) != 0, &mo, checked,
+                                               (r.flags & KILN_ITEMS_MOVE_SILENT) ? 0u : uint32_t(KILN_TRANSFER_MOVE_ALL));
         if (t_gf_faulted) return;
         res->status = mo.status;
         res->game_error = mo.error;
@@ -2194,13 +2218,13 @@ void player_guard(const Access& a, KilnEntity e, PlayerGuard* g) {
 }
 
 uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
-                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out) {
+                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out, uint32_t rule_kind) {
     const bool prev = t_gf_faulted;
     t_gf_faulted = false;
     bool seh_ok = false;
     uint32_t moved = 0;
     __try {
-        moved = move_stack_impl(a, tx, from, slot, to, count, to_slot, allow_equipped, actionbar, out);
+        moved = move_stack_impl(a, tx, from, slot, to, count, to_slot, allow_equipped, actionbar, out, nullptr, rule_kind);
         seh_ok = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }

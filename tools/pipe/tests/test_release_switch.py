@@ -113,6 +113,7 @@ class TheCatalogue(Catalogue):
             if why not in lines:
                 lines.append(why)
         old = self.old_lines()
+        # Includes both the runtime download check and the .NET import table check.
         self.assertEqual(32, len(old))
         self.assertLessEqual(self.NOT_YET.keys(), set(old))
         self.assertEqual([x for x in (self.NOT_YET.get(x, x) for x in old) if x] + NEW, lines)

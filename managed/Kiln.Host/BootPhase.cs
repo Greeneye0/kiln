@@ -607,7 +607,11 @@ internal sealed partial class ModManager
     private readonly Dictionary<string, IReadOnlyList<Kiln.Config.BootValues>> _bootConfigs = new(StringComparer.Ordinal);
 
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
-    internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
+    internal BootInputs ReadBootInputs(string directory)
+    {
+        var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
+        return BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
+    }
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
     /// with the configs its OnBoot read.</summary>
@@ -766,7 +770,7 @@ internal sealed partial class ModManager
                 return $"RestartRequiredBoot: mod {m.Id}'s files changed while this process's boot phase ran, so its boot content matches no version " +
                        "of it; restart the game (or the server) to load it";
             var physical = CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory);
-            var now = BootInputs.Read(physical, _dataDirectory, KilnPaths.Config);
+            var now = BootInputs.ReadPackage(physical, _packages.Sources.GetValueOrDefault(physical)?.Package, _dataDirectory, KilnPaths.Config);
             if (now.Error != null)
                 return $"RestartRequiredBoot: mod {m.Id}'s files cannot be read to compare them with its boot content ({now.Error}); " +
                        "restart the game (or the server) to load it";

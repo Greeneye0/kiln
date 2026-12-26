@@ -65,7 +65,7 @@ public sealed class ConvertTests
     [Fact]
     public void Each_of_the_14_scopes_is_its_game_part_and_names_are_read_in_any_case()
     {
-        var ids = Enum.GetValues<GameHudPart>().Select(GameHudPartsPlan.Name).ToArray();
+        var ids = Enum.GetValues<GameHudPart>().Where(GameHudPartsPlan.IsPlayPart).Select(GameHudPartsPlan.Name).ToArray();
         Assert.Equal(14, EmfHudImport.PartScopes.Length);
         var elements = string.Join(",", EmfHudImport.PartScopes.Select((s, i) => $"\"{(i % 2 == 0 ? s.ToUpperInvariant() : s)}\":{{\"x\":{i + 1},\"y\":0}}"));
         var r = EmfHudImport.Convert("{\"format\":1,\"elements\":{" + elements + "}}", 1000);

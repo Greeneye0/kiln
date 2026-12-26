@@ -248,6 +248,37 @@ struct Rig {
     }
 };
 
+void test_panel_picture() {
+    Rig r;
+    r.c.world(0);
+    CHECK(!r.c.busy());
+    KilnHandle p = 0;
+    uint8_t pixels[16]{1};
+    CHECK(r.c.picture_create(5, 2, 2, pixels, 15, &p) == KILN_ERR_INVALID_ARGUMENT && !p);
+    CHECK(r.c.picture_create(5, 2, 2, pixels, sizeof pixels, &p) == KILN_OK && p);
+    pixels[0] = 2;
+    CHECK(r.c.picture_update(6, p, pixels, sizeof pixels) == KILN_ERR_NOT_FOUND);
+    CHECK(r.c.picture_resolve(6, p, &r.w) == 0 && r.c.picture_resolve(5, p, &r.w) == 0);
+    r.step(2);
+    auto first = r.c.picture_resolve(5, p, &r.w);
+    CHECK(first && r.f.pixel(1, 0, 0) == 1);
+    CHECK(r.c.picture_update(5, p, pixels, sizeof pixels) == KILN_OK);
+    CHECK(r.c.picture_resolve(5, p, &r.w) == first);
+    pixels[0] = 3;
+    CHECK(r.c.picture_update(5, p, pixels, sizeof pixels) == KILN_OK);
+    r.step(2);
+    CHECK(r.c.picture_resolve(5, p, &r.w) != first);
+    r.c.world(77);
+    CHECK(!r.c.picture_resolve(5, p, &r.w));
+    r.step(2);
+    CHECK(r.c.picture_resolve(5, p, &r.w));
+    CHECK(r.c.picture_release(6, p) == KILN_ERR_NOT_FOUND);
+    r.c.owner_retiring(5);
+    CHECK(!r.c.picture_resolve(5, p, &r.w));
+    CHECK(r.c.picture_update(5, p, pixels, sizeof pixels) == KILN_ERR_NOT_FOUND);
+    CHECK(r.c.picture_create(5, 2, 2, pixels, sizeof pixels, &p) == KILN_ERR_REVOKED);
+}
+
 // 1. missing -> pending -> uploaded -> ready (from the next render frame) -> released
 void test_state_machine() {
     Rig r;
@@ -1042,6 +1073,7 @@ void test_upload_room() {
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_state_machine();
+    test_panel_picture();
     test_immutable_keys();
     test_clock_rule();
     test_pacing();

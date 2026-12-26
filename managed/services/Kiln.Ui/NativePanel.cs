@@ -193,6 +193,8 @@ public readonly record struct NativeUiTextStyle
     /// <summary>Game label variant (0 = normal, 3 = bold value text).</summary>
     public int Variant { get; init; }
 
+    internal uint BundleStyle { get; init; }
+
     /// <summary>Creates a default left-aligned white text style.</summary>
     public NativeUiTextStyle() { }
 }
@@ -295,7 +297,7 @@ public readonly record struct NativeUiStatus(
 /// object and calling it from another thread or after the callback returns throws
 /// <see cref="InvalidOperationException"/>. Since Kiln 1.0.</summary>
 [ClientOnly, ClientMainThread]
-public sealed unsafe class NativeUiDraw
+public sealed unsafe partial class NativeUiDraw
 {
     private readonly NativeUiNative.Table* _table;
     private readonly int _threadId;
@@ -461,6 +463,7 @@ public sealed unsafe class NativeUiDraw
             Alpha = s.Alpha,
             Align = (uint)s.Align,
             Variant = (uint)s.Variant,
+            Flags = s.BundleStyle,
         };
         var bytes = Encoding.UTF8.GetBytes(text);
         fixed (byte* p = bytes)
@@ -782,7 +785,7 @@ public sealed unsafe class NativeUiDraw
 /// <see cref="NativeUiList.Update"/>). Safe on any thread; once uploaded, the list replays directly in native C++
 /// with zero C# callbacks per frame. Since Kiln 1.0.</summary>
 [ClientOnly, AnyThread]
-public sealed class NativeUiListBuilder
+public sealed partial class NativeUiListBuilder
 {
     internal NativeUiListBuilder() { }
     internal readonly List<(NativeUiNative.Cmd Cmd, byte[]? Text)> Commands = [];
@@ -889,6 +892,7 @@ public sealed class NativeUiListBuilder
             Brightness = s.Alpha,
             Style = (uint)s.Align,
             Flags = (uint)s.Variant,
+            ImageId = s.BundleStyle,
         }, Encoding.UTF8.GetBytes(text)));
         return this;
     }
@@ -1104,7 +1108,7 @@ public static partial class Ui
     /// unused: nothing is hooked until a mod registers a pass or recorded list. Client only; capability
     /// <c>ui.native_pass</c>. Since Kiln 1.0.</summary>
     [ClientOnly]
-    public static class NativePanel
+    public static partial class NativePanel
     {
         /// <summary>The capability row for native game-UI drawing: <c>ui.native_pass</c>.</summary>
         public const string Capability = "ui.native_pass";
@@ -1181,6 +1185,14 @@ internal static unsafe class NativeUiNative
 
     public static uint PackColor(Color c) =>
         (uint)c.R | ((uint)c.G << 8) | ((uint)c.B << 16) | ((uint)c.A << 24);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BundleValue
+    {
+        public uint Style, Rgba;
+        public float X, Y;
+        public ImageRef Image;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ImageRef
@@ -1294,6 +1306,12 @@ internal static unsafe class NativeUiNative
         public delegate* unmanaged[Cdecl]<DrawOrderDesc*, int> PushDrawOrder;
         public delegate* unmanaged[Cdecl]<int> PopDrawOrder;
         public delegate* unmanaged[Cdecl]<uint, uint, NativeStr, byte, int> DrawKeyHint;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, byte*, nuint, ulong*, int> PictureCreate;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, byte*, nuint, int> PictureUpdate;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> PictureRelease;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ulong> PictureOverlay;
+        public delegate* unmanaged[Cdecl]<float, float, float, float, ulong, uint, float, int> DrawPicture;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, BundleValue*, int> ReadBundle;
     }
 
     private static Table* _override;
@@ -1310,7 +1328,7 @@ internal static unsafe class NativeUiNative
                 Table* t = null;
                 try { t = Services.Get<Table>(Service, 1); }
                 catch (Exception e) when (e is InvalidOperationException or TypeLoadException or DllNotFoundException) { }
-                if (t != null && t->Header.Size >= (uint)sizeof(Table) && t->Status != null && t->Subscribe != null)
+                if (t != null && t->Header.Size >= 248 && t->Status != null && t->Subscribe != null)
                     _cached = t;
             }
             return _cached;
@@ -1449,9 +1467,9 @@ internal static unsafe class NativeUiRuntime
             Reason: reason);
     }
 
-    internal static NativeUiPass AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase, int order)
+    internal static NativeUiPass AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase, int order, Delegate? source = null)
     {
-        if (!UiModCalls.TryCaller("Ui.NativePanel.AddPass", draw, out var mod))
+        if (!UiModCalls.TryCaller("Ui.NativePanel.AddPass", source ?? draw, out var mod))
             return new NativeUiPass(part, phase, order, 0, static () => { });
         UiModCalls.RequireAlive(mod);
         var t = NativeUiNative.T;
@@ -1607,6 +1625,7 @@ internal static unsafe class NativeUiRuntime
     internal static void RemoveOwnedBy(ModContext? mod)
     {
         if (mod is null) return;
+        NativeUiPicture.Retire(mod);
         foreach (var (token, pass) in LivePasses)
         {
             if (!ReferenceEquals(pass.Mod, mod)) continue;

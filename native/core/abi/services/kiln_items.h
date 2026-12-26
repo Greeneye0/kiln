@@ -702,6 +702,7 @@ enum {
     KILN_TRANSFER_KEEP_ITEM = 2, /* stacks of `item` stay in the source inventory; `entity` 0 = any source, else only
                                     when that entity's inventory is the source */
     KILN_TRANSFER_DENY = 3,      /* a transfer into or out of `entity` does not run */
+    KILN_TRANSFER_KEEP_AMOUNT = 4, /* retain at least reserved units of item across the source's bag pages (1.0) */
 };
 
 typedef struct KilnItemsTransferRule {
@@ -709,8 +710,8 @@ typedef struct KilnItemsTransferRule {
     uint32_t type;      /* KILN_TRANSFER_* above */
     uint32_t kinds;     /* mask of KILN_TRANSFER_* kinds it applies to (0 = every kind, the sort included) */
     KilnEntity entity;  /* see type */
-    KilnItemId item;    /* KEEP_ITEM */
-    uint32_t reserved;  /* 0 */
+    KilnItemId item;    /* KEEP_ITEM or KEEP_AMOUNT */
+    uint32_t reserved;  /* KEEP_AMOUNT: positive count. Otherwise 0. */
     KilnSlotId slot;    /* KEEP_SLOT: KILN_SLOT_ID(inventory entity, index) */
 } KilnItemsTransferRule;
 
@@ -1679,6 +1680,27 @@ typedef struct KilnSalvageResult {
     KilnSalvageGot got[KILN_SALVAGE_GOT];
 } KilnSalvageResult;
 
+/* Whole-base deposits (1.0). One receipt per item and destination, then one per item left in the bags. */
+#define KILN_DEPOSIT_PENDING 0u
+#define KILN_DEPOSIT_DONE 1u
+#define KILN_DEPOSIT_REFUSED 2u
+#define KILN_DEPOSIT_NOT_RUN 3u
+#define KILN_DEPOSIT_MOVED 0u
+#define KILN_DEPOSIT_KEPT 1u
+#define KILN_DEPOSIT_NO_MATCH 2u
+#define KILN_DEPOSIT_NO_ROOM 3u
+#define KILN_DEPOSIT_PROTECTED 4u
+typedef struct KilnDepositRow {
+    KilnItemId item;
+    KilnEntity chest;  /* zero for an item left in the bags */
+    uint64_t count;
+    uint32_t reason;   /* MOVED, KEPT, NO_MATCH, NO_ROOM or PROTECTED */
+    uint32_t reserved;
+} KilnDepositRow;
+
+/* The permanent managed service dispatches this synchronous client worker callback. A nonzero answer
+ * suppresses the game's interaction. The template UUID is a 16-byte copy valid only during the call. */
+typedef uint8_t(KILN_CALL* KilnStationUseFn)(KilnEntity player, KilnEntity station, const uint8_t* template_uuid);
 typedef struct KilnItemsApi {
     KilnServiceHeader header; /* { sizeof(KilnItemsApi), KILN_ITEMS_VERSION } */
 
@@ -2020,6 +2042,22 @@ typedef struct KilnItemsApi {
     /* The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the ticket.
      * KILN_ERR_NOT_FOUND: no such ticket. Tick thread. */
     KilnResult(KILN_CALL* salvage_take)(uint64_t ticket, KilnSalvageResult* out);
+    /* Since 1.0. Largest KEEP_AMOUNT for this source (0 for global rules only), item and kind.
+     * Any thread. Does not include whole-slot and whole-item rules. */
+    uint32_t(KILN_CALL* transfer_kept_amount)(KilnEntity source, KilnItemId item, uint32_t kind);
+    /* Tick thread, server world. A base index (station=0) or the station's base (index=-1).
+     * The player must be in that base. A zero chest limit means the whole base. cancel(ticket) withdraws
+     * a waiting request. A worker that has started checks for cancellation before returning for commit. */
+    KilnResult(KILN_CALL* deposit_targets)(KilnEntity player, int32_t index, KilnEntity station,
+                                          KilnEntity* out, uint32_t capacity, uint32_t* count);
+    KilnResult(KILN_CALL* deposit_area)(KilnOwner owner, KilnEntity player, int32_t index, KilnEntity station,
+                                       uint32_t limit, uint64_t* ticket);
+    /* A short buffer leaves the answer in place. A successful read of a final answer consumes it. */
+    KilnResult(KILN_CALL* deposit_take)(uint64_t ticket, uint32_t* state, KilnDepositRow* rows,
+                                       uint32_t capacity, uint32_t* count);
+    /* Since 1.0. Service bridge only. Tick thread to change the listener. Null detaches it. */
+    KilnResult(KILN_CALL* station_listen)(KilnStationUseFn listener);
+    uint8_t(KILN_CALL* station_listening)(void);
 } KilnItemsApi;
 
 #ifdef __cplusplus

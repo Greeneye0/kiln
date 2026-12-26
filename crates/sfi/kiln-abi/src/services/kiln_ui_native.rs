@@ -18,15 +18,19 @@ pub const KILN_UI_NATIVE_CMD_IMAGE: i32 = 9;
 pub const KILN_UI_NATIVE_CMD_IMAGE_REF: i32 = 10;
 pub const KILN_UI_NATIVE_CMD_KEY_HINT: i32 = 13;
 pub const KILN_UI_NATIVE_CMD_NINE_SLICE: i32 = 7;
+pub const KILN_UI_NATIVE_CMD_PICTURE: i32 = 14;
 pub const KILN_UI_NATIVE_CMD_POP_DRAW_ORDER: i32 = 12;
 pub const KILN_UI_NATIVE_CMD_PUSH_DRAW_ORDER: i32 = 11;
 pub const KILN_UI_NATIVE_CMD_RECT: i32 = 5;
 pub const KILN_UI_NATIVE_CMD_TEXT: i32 = 8;
+pub const KILN_UI_NATIVE_COLOR: i32 = 2;
 pub const KILN_UI_NATIVE_ERR_HINTS_FULL: i32 = 102;
 pub const KILN_UI_NATIVE_ERR_NESTING: i32 = 101;
 pub const KILN_UI_NATIVE_ERR_OUTSIDE_PASS: i32 = 100;
+pub const KILN_UI_NATIVE_IMAGE: i32 = 5;
 pub const KILN_UI_NATIVE_LAYER_NAME_LEN: u32 = 64;
 pub const KILN_UI_NATIVE_MAX_NESTING: u32 = 64;
+pub const KILN_UI_NATIVE_METRIC: i32 = 3;
 pub const KILN_UI_NATIVE_ORDER_KEY: i32 = 1;
 pub const KILN_UI_NATIVE_ORDER_SUB_LAYER: i32 = 0;
 pub const KILN_UI_NATIVE_ORDER_UNDER_LAYER: i32 = 2;
@@ -44,12 +48,14 @@ pub const KILN_UI_NATIVE_PASS_DRAWING: i32 = 1;
 pub const KILN_UI_NATIVE_PASS_TEXT_DIALOG: i32 = 2;
 pub const KILN_UI_NATIVE_REASON_LEN: u32 = 160;
 pub const KILN_UI_NATIVE_SERVICE: &[u8] = b"kiln.ui.native\0";
+pub const KILN_UI_NATIVE_SIZE: i32 = 4;
 pub const KILN_UI_NATIVE_STATUS_AVAILABLE: i32 = 1;
 pub const KILN_UI_NATIVE_STATUS_DRAW_ORDER: i32 = 8;
 pub const KILN_UI_NATIVE_STATUS_HINT_GUARD: i32 = 4;
 pub const KILN_UI_NATIVE_STATUS_HOOKED: i32 = 2;
 pub const KILN_UI_NATIVE_STATUS_OPTION: i32 = 32;
 pub const KILN_UI_NATIVE_STATUS_TEXT_FIELD: i32 = 16;
+pub const KILN_UI_NATIVE_STYLE: i32 = 1;
 pub const KILN_UI_NATIVE_TEXT_CANCELLED: i32 = 1;
 pub const KILN_UI_NATIVE_TEXT_CHANGED: i32 = 3;
 pub const KILN_UI_NATIVE_TEXT_CONFIRMED: i32 = 2;
@@ -65,6 +71,16 @@ pub const KILN_UI_NATIVE_WIDGET_HIGHLIGHTED: i32 = 1;
 #[derive(Clone, Copy)]
 pub struct KilnUiNativeImageRef {
     pub bytes: [u8; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiNativeBundleValue {
+    pub style: u32,
+    pub rgba: u32,
+    pub x: f32,
+    pub y: f32,
+    pub image: KilnUiNativeImageRef,
 }
 
 #[repr(C)]
@@ -213,4 +229,10 @@ pub struct KilnUiNativeApi {
     pub push_draw_order: Option<unsafe extern "C" fn(*const KilnUiNativeDrawOrder) -> KilnResult>,
     pub pop_draw_order: Option<unsafe extern "C" fn() -> KilnResult>,
     pub draw_key_hint: Option<unsafe extern "C" fn(u32, u32, KilnStr, u8) -> KilnResult>,
+    pub picture_create: Option<unsafe extern "C" fn(KilnOwner, u32, u32, *const u8, usize, *mut KilnHandle) -> KilnResult>,
+    pub picture_update: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const u8, usize) -> KilnResult>,
+    pub picture_release: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub picture_overlay: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnHandle>,
+    pub draw_picture: Option<unsafe extern "C" fn(f32, f32, f32, f32, KilnHandle, u32, f32) -> KilnResult>,
+    pub read_bundle: Option<unsafe extern "C" fn(u32, KilnStr, *mut KilnUiNativeBundleValue) -> KilnResult>,
 }

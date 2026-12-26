@@ -23,7 +23,7 @@ internal static unsafe class NightLightNative
         public uint Size;
         public byte Available, FogAvailable, Hooked, Drawing;
         public float Moon, Sky, Ambient, FogGlow, EyeLimit, EyeShare, Night, EyeBrightness, EyeExposure, EyeUsed, EyeBlack;
-        public byte EyeKnown, Reserved0, Reserved1, Reserved2;
+        public byte EyeKnown, LimitSource, SkyPercent, Reserved;
         public fixed byte Reason[160];
     }
 

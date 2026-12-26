@@ -112,7 +112,8 @@ int main(int argc, char** argv) {
             for (const auto& [name, s] : set.slots) slots.emplace(number, s.binding);
         const ModuleInfo& hooked = linkable_sprite();
         for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
-                                    &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &hooked}) {
+                                    &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &starter_module(Module::SpriteLocal),
+                                    &starter_module(Module::ModelLocal), &hooked}) {
             for (const auto& sb : module_bindings(m->data, m->size)) {
                 require(slots.count(sb), std::string(m->name) + " binds only declared slots");
                 used.insert(sb);
@@ -146,7 +147,7 @@ int main(int argc, char** argv) {
         std::string why;
         require(module_set_for(all, L, &set, &why) && why.empty(), "a module set for each layout: " + why);
         require(set.layout == L.hash && set.moves.empty(), "no slot moves on a real layout");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass})
+        for (Module m : kModules)
             require(set.starter(m).data == starter_module(m).data && set.starter(m).hash == starter_module(m).hash, "the committed module itself");
         require(set.decals_off.empty() && set.grass_off.empty(), "both real layouts hold the decal and grass slots");
         Bytes linked(linkable_sprite().data, linkable_sprite().data + linkable_sprite().size);
@@ -244,7 +245,7 @@ int main(int argc, char** argv) {
         const std::map<uint32_t, uint32_t> want = {{9, 10},  {10, 11}, {11, 12}, {12, 13}, {13, 14}, {17, 18}, {24, 25}, {25, 26}, {26, 27}, {37, 38},
                                                    {35, 36}, {36, 37}, {39, 40}, {40, 41}, {41, 42}, {42, 43}, {43, 44}, {44, 45}, {45, 46}};
         require(set.moves == want, "the slots at 9..45 move by one; 0..4 stay");
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
+        for (Module m : kModules) {
             const ModuleInfo a = starter_module(m), b = set.starter(m);
             require(b.size == a.size && !(b.hash == a.hash) && check_module(b.data, b.size).empty(), std::string(a.name) + ": rebuilt, same shape");
             std::vector<uint32_t> expect;
@@ -385,7 +386,7 @@ int main(int argc, char** argv) {
                 std::string why;
                 require(module_set_for(changed, target, &set, &why), "the other modules are still built: " + what + ": " + why);
                 require(set.decals_off.find(name) != std::string::npos, "and decals are off, naming the slot: " + what + ": " + set.decals_off);
-                for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model})
+                for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::SpriteLocal, Module::ModelLocal})
                     require(set.starter(m).data == starter_module(m).data, "the particle modules are the committed ones: " + what);
                 if (field == 2) continue;   // the late check walks the listed slots; bindings.json's check keeps every slot listed
                 const BindingCheck c = check_bindings(changed, 0, now.data(), now.size());

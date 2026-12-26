@@ -2345,8 +2345,79 @@ Kiln.Items followed [the API contract](../modding/contract.md) since dev.26; dev
 10-equipment-sets. The set model (`EquipmentSet`, `EquipmentSetEntry`, `EquipmentSetSelection`, `InventorySnapshotToken`)
 is declared here as chapter 10 has it. Capability `events.equip`. [decisions.md](decisions.md#equipment).
 
+## Keeping part of a stack (since 1.0.0)
+
+`Items.Transfers.KeepAmount` keeps a minimum across the source's bag pages. If you have 23 wood in two stacks and
+keep 10, up to 13 can move. The largest matching amount wins. Wood in a locked bag slot counts toward the 10.
+Equipment and action bars do not count. Quick stack includes a station's area deposit. Move all includes Kiln's
+individual stack moves. A silent move bypasses rules. Sorting does not change the total.
+
+```csharp
+if (!Capabilities.Is("items.transfer")) return;
+if (!Capabilities.Is("items.move")) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+uint minimum = Items.Transfers.KeptAmount(wood, player);
+var moved = await Items.QuickStack(player, chest);
+Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+```
+
+The read reports amount rules only. Leave out the player to read rules that apply to everyone. Disposing a rule or
+unloading its mod releases that rule. An older server without amount rules returns zero and refuses to register one.
+
+## Deposit into a base
+
+Since 1.0.0, a server mod can quick-stack a player's bags into the chests of the base they stand in.
+Choose `DepositTarget.ForBase(index)` or name a Quick Stack Station there. Both cover the entire base.
+The player needs inventory access. Only storage that accepts deposits participates. The game tries matching
+items in base storage order. `MaxChests` limits the number tried. Zero means all of them.
+
+```csharp
+if (!Capabilities.Is("items.deposit")) return;
+if (!Capabilities.Is("items.transfer")) return;
+var target = DepositTarget.ForStation(station);
+if (!Items.DepositAreaAvailable || Items.DepositTargets(player, target).Count == 0) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+var result = await Items.DepositArea(player, target, new DepositOptions { MaxChests = 0 });
+foreach (var row in result.Entries)
+    Log.Info($"{row.Count} {row.DisplayName} {row.Reason} {row.Chest}");
+```
+
+Ask on the server tick. Only one request per player can wait. An invalid location or missing rights gives
+`ArgumentException`. A missing capability (`items.deposit`), an older Kiln or a second pending request gives
+`KilnUnavailableException`. A player's own station use gets priority. After five seconds without a suitable
+pass the result is `NotRun`. A failed transaction gives `Refused` with no committed amounts.
+
+After a commit, `AreaDepositedEvent` and the task give the same result. Each moved amount names its chest.
+A row with no chest stayed in the bags because of a minimum, no matching stack, a canceled transfer, or
+no room in an eligible stack. `Done` can mean nothing fit. A joined player without Kiln sees the game's
+ordinary inventory changes. The receipt is for server mods.
+
+## When the local player uses a Quick Stack Station
+
+Since 1.0.0, a client mod can handle `StationUsedEvent` before the game accepts a station interaction.
+Subscribe to this exact type. The callback may run on a game worker. Decide from copied values and
+thread-safe mod state. Schedule any later game work on a tick. The local event sends no network message.
+Only cancel if your mod can handle the use. Cancellation suppresses the ordinary station action.
+
+```csharp
+if (!Capabilities.Is("items.station_use")) return;
+var blocked = station;
+Events.On<StationUsedEvent>(use =>
+{
+    if (use.Station == blocked) use.Cancel();
+});
+```
+
+`use.DisplayName` is the station's name for the player. `Items.StationUseListening` tells you whether the client
+bridge is listening. A client without Kiln keeps the ordinary station action.
+The server needs its own deposit mod to accept a request. An older server still handles normal station use.
+Tests cover transfers and cancellation with simulated inventories and interactions. Live multiplayer and
+save and reload during a deposit still need an in-game check.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Items.DepositArea(player, target)` → `Items.DepositTargets(player, target)` and the committed amounts on the task.
 
 - `Items.SetBuffDuration(item, seconds)` → `Items.GearOf(item)?.BuffDuration` (new): the stamped seconds, or null for the default (`GearOf` is null when the item is gone).

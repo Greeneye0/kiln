@@ -20,6 +20,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <unordered_set>
 #include <vector>
 
 #include "api.h"
@@ -258,6 +259,7 @@ struct Sub {
     KilnWorldEventFn event = nullptr;
     void* user = nullptr;
     std::atomic<bool> live{true};
+    bool suspended = false;  // under g_sub_mutex: paused during native-mod reload
 };
 std::mutex g_sub_mutex;
 std::vector<std::shared_ptr<Sub>> g_subs;
@@ -272,6 +274,7 @@ struct Task {
 std::mutex g_task_mutex;
 std::vector<Task> g_tasks[KILN_WORLD_KINDS];  // [0] unused: the server world uses the registry's queue
 std::atomic<size_t> g_task_count[KILN_WORLD_KINDS]{};
+std::unordered_set<KilnOwner> g_suspended_task_owners;  // under g_task_mutex
 
 // Per client-side kind, touched only on that world's thread.
 struct KindState {
@@ -1107,9 +1110,20 @@ void drain_tasks(uint32_t kind) {
     std::vector<Task> tasks;
     {
         std::lock_guard lock(g_task_mutex);
-        tasks.swap(g_tasks[kind]);
-        g_task_count[kind].store(0, std::memory_order_release);
+        if (g_suspended_task_owners.empty()) {
+            tasks.swap(g_tasks[kind]);
+            g_task_count[kind].store(0, std::memory_order_release);
+        } else {
+            std::vector<Task> kept;
+            for (Task& t : g_tasks[kind]) {
+                if (g_suspended_task_owners.count(t.owner) != 0) kept.push_back(t);
+                else tasks.push_back(t);
+            }
+            g_tasks[kind].swap(kept);
+            g_task_count[kind].store(g_tasks[kind].size(), std::memory_order_release);
+        }
     }
+    if (tasks.empty()) return;
     for (const Task& t : tasks) {
         if (!reg::owner_alive(t.owner)) continue;
         unsigned long code = 0;
@@ -1492,6 +1506,72 @@ KilnResult remove(KilnHandle handle) {
     }
     if (found) g_sub_version.fetch_add(1, std::memory_order_acq_rel);
     return found ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+size_t suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    size_t paused = 0;
+    {
+        std::lock_guard lock(g_sub_mutex);
+        for (const auto& s : g_subs) {
+            if (s->owner == owner && s->live.load(std::memory_order_acquire)) {
+                s->suspended = true;
+                s->live.store(false, std::memory_order_release);
+                ++paused;
+            }
+        }
+    }
+    if (paused) g_sub_version.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.insert(owner);
+    }
+    return paused;
+}
+
+size_t resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    size_t restored = 0;
+    {
+        std::lock_guard lock(g_sub_mutex);
+        for (const auto& s : g_subs) {
+            if (s->owner == owner && s->suspended) {
+                s->suspended = false;
+                s->live.store(true, std::memory_order_release);
+                ++restored;
+            }
+        }
+    }
+    if (restored) g_sub_version.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.erase(owner);
+    }
+    return restored;
+}
+
+void commit_suspended_owner(KilnOwner owner) {
+    if (owner == 0) return;
+    bool removed = false;
+    {
+        std::lock_guard lock(g_sub_mutex);
+        const size_t before = g_subs.size();
+        std::erase_if(g_subs, [owner](const std::shared_ptr<Sub>& s) {
+            if (s->owner != owner) return false;
+            s->live.store(false, std::memory_order_release);
+            return true;
+        });
+        removed = g_subs.size() != before;
+    }
+    if (removed) g_sub_version.fetch_add(1, std::memory_order_acq_rel);
+    {
+        std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.erase(owner);
+        for (uint32_t k = 1; k < KILN_WORLD_KINDS; ++k) {
+            std::erase_if(g_tasks[k], [owner](const Task& t) { return t.owner == owner; });
+            g_task_count[k].store(g_tasks[k].size(), std::memory_order_release);
+        }
+    }
 }
 
 KilnResult session(KilnSessionInfo* out) {

@@ -198,3 +198,58 @@ The following require a live game client and have not yet been verified in-game:
 4. `PushUnderLayer("minimapHudLayer")` drawing world markers cleanly underneath a live minimap layer and restoring
    the game's draw key afterwards.
 5. `AddList` replaying a static HUD panel in a real client with zero C# callbacks per frame.
+
+## Mod pictures since 1.0
+
+Call `Ui.NativePanel.CreatePicture(width, height, rgba)` with tightly packed RGBA8 pixels.
+Both dimensions must be between 1 and 4096. A missing owner or unavailable native image
+service returns null. Keep the result and pass it to `Image` in a callback or list.
+`picture.Update(rgba)` copies a new frame of the same dimensions. Multiple updates can
+coalesce. The old game image stays visible until the next upload completes. The first
+upload or a renderer change can leave the rectangle empty for a few frames.
+
+The same picture's `Overlay` returns a Kiln `UiImage` on demand. Get it again after an
+update. Dispose the picture to release both copies. A list keeps the handle and skips
+a released image. Native callers check the table size for the picture tail and use
+`picture_create`, `picture_update`, `draw_picture`, `picture_overlay` and `picture_release`.
+Free a native overlay snapshot separately with `kiln.ui`'s `image_free`.
+
+For the client’s game texture budget at startup, request a minimum through
+[`limits.uiTextureBytes`](../modding/registries/limits.md). The default is 128 MiB.
+The setting applies at restart and stays local to that client.
+
+## Use the game's styles and measurements
+
+In a draw callback, use a field name from the current game's `keen::FbUiBundle`. A missing
+field, a different type or an older provider returns false. Read only what your panel needs.
+The following callback uses the game’s menu heading and the border of its menu frame.
+
+```csharp
+using Kiln;
+
+public static class MenuTitle
+{
+    public static void Draw(NativeUiDraw ui)
+    {
+        if (!ui.TryStyle("namedStyles.menu.header1", out var heading)) return;
+        if (ui.TryColor("menu.basicWidgetColorHighlighted", out var tint))
+            heading = heading with { Color = tint };
+        if (!ui.TryMetric("menu.fancyBox.frame.border.left", out var pad)) pad = 8;
+        if (!ui.TrySize("preGame.playSelectTopRowTileSize", out var tile)) return;
+        ui.Text(pad, pad, tile.X, 40, GameLanguage.Current, heading);
+        if (ui.TryImage("primitives.separatorLineHorizontal.image", out var line))
+            ui.Image(pad, pad + 40, tile.X, 2, line);
+    }
+}
+```
+
+Other styles include `namedStyles.defaultStyle` and `namedStyles.defaultStyleOutline`.
+Read the font size with `TryMetric("namedStyles.defaultStyle.fontSize", out var size)`.
+Use `GameLanguage.Current` for the game’s language tag, or `Ui.Screens.Current.LanguageId`
+for its numeric ID. These follow the client even if Kiln's own menus use another language.
+
+You can keep a returned style or image reference in a recorded list. A style retains its
+chosen game font and a copy of its colour. Read again after changing themes. C callers
+check for a 296-byte table before using `read_bundle`. Pass the returned style token in
+`KilnUiNativeTextStyle.flags` or the text command’s `image_id`. It is valid for this process.
+Live rendering, language switching and the timing of the startup heap still need a client check.

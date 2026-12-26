@@ -88,6 +88,7 @@ struct QueueIdleFlags {
 #include "scale.h"
 #include "item_configs.h"
 #include "loot.h"
+#include "deposit.h"
 #include "salvage.h"
 #include "perks.h"
 #include "gems.h"
@@ -189,7 +190,7 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
               offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
-              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 528);
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 576);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -1321,6 +1322,7 @@ void drop_world(const char* why) {
     perks_world_reset();
     item_configs_world_reset();
     loot_game::world_reset();  // loot rules and asks named entities of the world that went
+    deposit::world_reset();
     salvage::world_reset();
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
@@ -1790,6 +1792,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
 }
 
 KilnResult KILN_CALL t_cancel(uint64_t ticket) {
+    if (deposit::cancel_ticket(ticket)) return KILN_OK;
     if (equip_cancel(ticket)) return KILN_OK;
     if (gear_cancel(ticket)) return KILN_OK;  // v8
     if (rename_cancel(ticket)) return KILN_OK;  // v9
@@ -1819,6 +1822,7 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     // Draining a running transfer callback must not hold the request mutex: that callback may queue a request.
     xfer_end_owner(owner);
     loot_game::end_owner(owner);
+    deposit::end_owner(owner);
     salvage::end_owner(owner);
     craft_sources_cancel_owner(owner);
     storage_cancel_owner(owner);
@@ -2196,6 +2200,9 @@ const KilnItemsApi kTable = {
     &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
     &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
     &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
+    &xfer_kept_amount,
+    &deposit::targets, &deposit::area, &deposit::take,
+    &deposit::station_listen, &deposit::station_listening,
 };
 
 // ============================================================================================= self-test =======

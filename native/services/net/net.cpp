@@ -71,7 +71,7 @@
 #include "services/kiln_net_holds.h"
 // Steam peer-to-peer messages (kiln_net.h, steam_messages.h)
 #include "../../core/src/launch_internal.h"  // kiln.internal.launch (Kiln-internal, the core's own)
-#include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal, the core's own)
+#include "../../core/src/reload_subscriptions.h"
 #include "../../core/src/tickstats_internal.h"  // kiln.internal.tickstats (Kiln-internal, the core's own)
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"  // subscribe_owner_retiring: an owner's Steam leases close when it is revoked
@@ -2507,6 +2507,12 @@ void KILN_CALL steam_row_tick(const KilnTickInfo*, void*) {
 // The core's owner-retiring notification: the retiring owner's leases close (no Steam call, never waits).
 void KILN_CALL on_steam_owner_retiring(KilnOwner owner, void*) { knet::steam::owner_retired(owner); }
 
+void KILN_CALL on_native_reload(KilnOwner owner, uint32_t event, void*) {
+    static std::vector<Sub> paused;
+    std::lock_guard<std::mutex> lk(g_mu);
+    kiln::reload_subscriptions(g_subs, paused, owner, event);
+}
+
 struct SteamShutdownCtx {
     const KilnHooksApi* hooks;
     const char* label;
@@ -2557,6 +2563,8 @@ void init_steam_messages() {
     if (owners && owners->header.version == KILN_OWNERS_INTERNAL_VERSION &&
         owners->header.size >= offsetof(KilnOwnersInternalApi, grants) + sizeof owners->grants)
         config.owner_grants = owners->grants;
+    if (owners && owners->header.size >= sizeof *owners && owners->watch_reload)
+        (void)owners->watch_reload(g_owner, &on_native_reload, nullptr);
     // A lease never outlives its owner: the core tells kiln.net when an owner is revoked (a mod unloading). Leases can
     // be opened whatever the exports say (open calls no Steam function), so this comes first; without the notification
     // steam_open opens nothing (Config::owners_watched).

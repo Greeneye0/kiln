@@ -82,6 +82,7 @@
 
 #include "bridge.h"
 #include "greeneye_internal.h"
+#include "hot_reload_core.h"
 #include "original_code.h"
 #include "rare_byte.h"
 #include "start_notes.h"
@@ -155,14 +156,12 @@ std::wstring g_gameDir;
 SRWLOCK g_pollLock = SRWLOCK_INIT;  // one Poll at a time (the UI frame and a mod's host->poll)
 SRWLOCK g_slotsLock = SRWLOCK_INIT; // g_slots changing (a reload) vs. host->read from any thread
 // This thread's leases, innermost last (leases are scoped, so they end in order). A mod's gate is
-// taken by its outermost lease on the thread only.
+// taken by its outermost lease on the thread only (shared kiln::hot_core::ThreadLeases).
 constexpr unsigned kMaxNest = 64;
-thread_local Mod* t_leases[kMaxNest];
-thread_local unsigned t_depth = 0, t_overflow = 0;
+thread_local kiln::hot_core::ThreadLeases<Mod, Generation, kMaxNest> t_lease_state;
 thread_local Mod* t_swapping = nullptr; // this thread already owns the exclusive gate for these callbacks
 constexpr ULONGLONG kWaitReport = 10000; // ms before a waiting reload says why in hotload.status
 CRITICAL_SECTION g_pendingLock;
-CRITICAL_SECTION g_keepLock;
 std::vector<std::unique_ptr<Slot>> g_slots;      // in creation order
 std::vector<std::unique_ptr<Mod>> g_mods;
 thread_local Generation* g_staging = nullptr;                // the generation starting right now
@@ -171,7 +170,7 @@ Generation* g_committing = nullptr;             // started; its new hook sites w
 unsigned g_commitTries = 0;
 std::string g_unopenedNote;                     // WriteStaged: threads it could not open, for Commit to log
 constexpr unsigned kCommitTries = 100;          // safe points to wait for them, then the reload fails
-std::map<std::string, void*> g_keep;
+kiln::hot_core::KeepStore g_keep;
 std::atomic<bool> g_initialized{false}, g_starting{true}, g_stopping{false};
 HANDLE g_watcherStop = nullptr;
 std::vector<std::unique_ptr<Slot>> g_retiredSlots; // mod threads may retain returned trampolines after failed starts
@@ -186,41 +185,26 @@ RetryFn g_retry = nullptr;                      // SetRetry: plugin.cpp's main-m
 
 bool Holds(const Mod* mod)
 {
-    for (unsigned i = 0; i < t_depth; ++i)
-        if (t_leases[i] == mod)
-            return true;
-    return false;
+    return t_lease_state.holds(mod);
 }
 
 bool Enter(void* token)
 {
     auto* g = static_cast<Generation*>(token);
     Mod* mod = g ? g->mod : nullptr;
-    if (t_depth == kMaxNest) {
-        ++t_overflow; // absurdly deep: the detour calls straight on, untouched by any swap
-        return false;
-    }
     // The swapping thread already owns this gate exclusively while starting the new generation.
     // Its lease is inactive, just as at the initial start, and must not recursively acquire the gate.
-    if (g == g_staging || mod == t_swapping)
-        mod = nullptr;
-    if (mod && !Holds(mod))
-        AcquireSRWLockShared(&mod->gate);
-    t_leases[t_depth++] = mod;
-    return mod && mod->active.load() == g;
+    const bool suppress = g == g_staging || mod == t_swapping;
+    return t_lease_state.enter(
+        g, mod,
+        [](Mod& m) { AcquireSRWLockShared(&m.gate); },
+        [](const Mod& m) { return m.active.load(std::memory_order_acquire); },
+        suppress);
 }
 
 void Leave()
 {
-    if (t_overflow) {
-        --t_overflow;
-        return;
-    }
-    if (!t_depth)
-        return;
-    Mod* mod = t_leases[--t_depth];
-    if (mod && !Holds(mod))
-        ReleaseSRWLockShared(&mod->gate);
+    t_lease_state.leave([](Mod& m) { ReleaseSRWLockShared(&m.gate); });
 }
 
 // --- the code as it was before our hooks ----------------------------------------------------
@@ -626,13 +610,7 @@ void* RedirectCall(uint8_t* call, void* detour)
 
 void* Keep(const char* key, size_t size)
 {
-    EnterCriticalSection(&g_keepLock);
-    void*& p = g_keep[key];
-    if (!p)
-        p = VirtualAlloc(nullptr, size ? size : 1, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    void* result = p;
-    LeaveCriticalSection(&g_keepLock);
-    return result;
+    return g_keep.get_or_create_compat(key, size);
 }
 
 // host->log has no context argument, so every mod gets its own function: HostLogAt<N> logs under the tag of the mod
@@ -695,11 +673,7 @@ Generation* Load(Mod& mod, std::string& why)
             return nullptr;
         }
         SetFileAttributesW(shadowDir.c_str(), FILE_ATTRIBUTE_HIDDEN);
-        const wchar_t* file = wcsrchr(mod.info.dll.c_str(), L'\\');
-        std::wstring stem = file ? file + 1 : mod.info.dll;
-        if (stem.size() > 4)
-            stem.resize(stem.size() - 4);
-        path = shadowDir + stem + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(number) + L".dll";
+        path = shadowDir + kiln::hot_core::shadow_copy_name(mod.info.dll, GetCurrentProcessId(), number);
         // No number comes twice in one process, so a file of this name is an earlier run's: under Wine a server that starts
         // again often gets the same process id. It goes; deleting, not writing over it, never follows a link.
         const auto copy = [&] { return CopyFileW(mod.info.dll.c_str(), path.c_str(), TRUE) != FALSE; };
@@ -1254,7 +1228,7 @@ void RetireDue()
     // Start/prepare/resume can reenter one too, while this thread owns the swap gate. Poll returning does not release
     // any of those caller-owned locks. Keep the queue for the next genuinely lock-free point, and ignore late calls
     // after Stop (the pinned UI hook and an already-admitted tick callback can still reach us during exit).
-    if (g_stopping || t_depth || t_overflow || g_staging || t_swapping) return;
+    if (g_stopping || t_lease_state.any_held() || g_staging || t_swapping) return;
     // on_ready (StartMod, before StartWatcher): the main thread before the game's entry point, so before the first tick
     const bool direct = g_starting.load();
     g_retiring.drain(g_tokens, [direct](const void* token, KilnOwner owner, bool superseded) {
@@ -1333,7 +1307,6 @@ void Init(int side, const std::wstring& gameDir, bool hotReload, bool (*kilnCode
     g_gameDir = gameDir;
     g_hotReload = hotReload;
     InitializeCriticalSection(&g_pendingLock);
-    InitializeCriticalSection(&g_keepLock);
     g_initialized = true;
 }
 

@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1593,
+    "symbols": 1599,
     "constants": 1614,
-    "features": 371
+    "features": 373
   },
   "features": {
     "abilities.attributes": true,
@@ -175,6 +175,7 @@
     "gameplay.grapple_pull_check": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
+    "gameplay.offer_reach": true,
     "gameplay.queues": true,
     "gameplay.recipes": true,
     "gameplay.spawn": true,
@@ -190,6 +191,7 @@
     "impact.end": true,
     "impact.pool": true,
     "items.catalog": true,
+    "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
     "items.fuel": true,
@@ -712,6 +714,8 @@
     "gameplay/JobEventBuffer": "0x664fc0",
     "gameplay/JobProgramId": "0x663290",
     "gameplay/LookupBuildingBlock": "0x658b10",
+    "gameplay/OfferDistance": "0xa44a0",
+    "gameplay/OfferDistanceRet": "0xa5258",
     "gameplay/PickUpProp": "0x22b810",
     "gameplay/PlaceBlueprint": "0x2294d0",
     "gameplay/PlaceBlueprintMaterial": "0x229835",
@@ -787,6 +791,10 @@
     "items/ComponentMapFind": "0x651c70",
     "items/CreateEntity": "0x624920",
     "items/CreatePide": "0x1b4ba0",
+    "items/DepositCopy": "0x89db4",
+    "items/DepositIterator": "0x899af",
+    "items/DepositPassSite": "0x89a83",
+    "items/DepositRecord": "0x89ad3",
     "items/EnableDurability": "0x95ba80",
     "items/EquipImpactSlot": "0x1483bf",
     "items/EquipInPlaceOwned": "0x1ba170",
@@ -5248,6 +5256,21 @@
         "items.volume": "static"
       }
     },
+    "items-deposit": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/DepositCopy": "static",
+        "items/DepositIterator": "static",
+        "items/DepositPassSite": "static",
+        "items/DepositRecord": "static"
+      },
+      "constants": {},
+      "features": {
+        "items.deposit": "static"
+      }
+    },
     "items-loot": {
       "level": "static",
       "date": "2026-12-25",
@@ -5576,6 +5599,19 @@
       },
       "unresolved": {
         "@npcai/SightRange.context": "no match"
+      }
+    },
+    "offer-reach": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "gameplay/OfferDistance": "static",
+        "gameplay/OfferDistanceRet": "static"
+      },
+      "constants": {},
+      "features": {
+        "gameplay.offer_reach": "static"
       }
     },
     "pacing": {

@@ -3,6 +3,16 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
 enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
+## AreaDepositedEvent `1.0.0` — One completed area deposit, after the game commits, including when nothing fit.
+- `Involves(EntityId entity) -> bool`
+- `Player { get; } -> EntityId`
+- `Result { get; } -> AreaDepositResult`
+- `Target { get; } -> DepositTarget`
+
+## AreaDepositResult `1.0.0` — The committed amounts, or an empty list for a refusal or a request that did not run.
+- `Entries { get; } -> IReadOnlyList<DepositEntry>`
+- `Outcome { get; } -> DepositOutcome`
+
 ## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
 enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
 
@@ -152,6 +162,28 @@ enum: None, StaleSelection, NotAStack, NotGear, WouldBreak, Broken, GameRefused,
 
 ## CostState `0.2.33` — Where a cost ended.
 enum: Refused, Committed, Uncertain
+
+## DepositEntry `1.0.0` — One item at one destination, or an amount left in the bags with its reason.
+- `Chest { get; } -> EntityId` — None means this amount stayed with the player.
+- `Count { get; } -> ulong`
+- `DisplayName { get; } -> string`
+- `Item { get; } -> ItemId`
+- `Reason { get; } -> DepositReason`
+
+## DepositOptions `1.0.0` — Limit a deposit to the first MaxChests eligible chests.
+- `MaxChests { get; init; } -> int`
+
+## DepositOutcome `1.0.0` — Committed (possibly zero items), rolled back, or unable to run in the player's own pass.
+enum: Done, Refused, NotRun
+
+## DepositReason `1.0.0` — Why this amount moved or stayed.
+enum: Moved, Kept, NoMatch, NoRoom, Protected
+
+## DepositTarget `1.0.0` — The base the player stands in, named by its index or by a Quick Stack Station there.
+- `BaseIndex { get; } -> int` — The base index, or -1 when the station chooses the base.
+- `static ForBase(int index) -> DepositTarget`
+- `static ForStation(EntityId station) -> DepositTarget`
+- `Station { get; } -> EntityId` — The station, or None for a base index.
 
 ## DurabilityRule `0.2.12` — What happens to an item's durability when its rarity, enhancements or level change.
 enum: KeepRatio, Keep, Repair
@@ -516,17 +548,3 @@ enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dro
 ## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
 - `From { get; } -> ItemRarity` — The rarity before.
 - `To { get; } -> ItemRarity` — The rarity now.
-
-## GearResult `0.2.12` — The result of a gear write.
-- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
-- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
-- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
-- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
-- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
-- `Item { get; init; } -> ItemInstanceRef` — The item.
-- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
-- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
-- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
-- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
-- `Status { get; init; } -> GearStatus` — The outcome.
-- `Steps { get; init; } -> int` — Sim steps between the call and the write.

@@ -64,6 +64,10 @@ public sealed record ParticleBlock
     /// <summary>What the emitter's clock follows. <see cref="ParticleTime.Speed"/>: the play's <c>speed</c> parameter, so <see cref="Delay"/>, <see cref="Duration"/>, <see cref="Rate"/>,
     /// bursts and loops run at half pace at speed 0.5. How long a particle lives doesn't change. Default <see cref="ParticleTime.Real"/>. Since 1.0.</summary>
     public ParticleTime? Time { get; init; }
+    /// <summary>Where a model or sprite moves after it spawns. <see cref="ParticleSpace.Local"/> keeps it with the effect's
+    /// current position, rotation and scale, including a joint chosen with <see cref="Vfx.PlayOn"/>. Default <see cref="ParticleSpace.World"/>.
+    /// A local layer cannot use <see cref="Shader"/>. Since 1.0.</summary>
+    public ParticleSpace? Space { get; init; }
     /// <summary>Particles alive at once. Derived when left out, at most 4096 then. More than 4096 warns, and 798914 is the most the game has room for.</summary>
     public int? MaxCount { get; init; }
     /// <summary>Seconds a particle lives: a number, or <c>(min, max)</c>. Default 1.</summary>
@@ -88,9 +92,9 @@ public sealed record ParticleBlock
     /// <summary>Advanced: this mod's own particle hooks, a hook module built from HLSL with <c>kiln-vfxcook shader build</c> and linked into Kiln's sprite at start (docs/kiln/modding/shaders.md). If it can't be
     /// used (missing, built for another Kiln, refused by a check, shaders turned off) Kiln's own sprite draws the particle, so the effect still shows.</summary>
     public ParticleShader? Shader { get; init; }
-    /// <summary>Metres per second squared on world y: negative falls.</summary>
+    /// <summary>Metres per second squared on the y axis of <see cref="Space"/>. Negative pulls down, along the effect's own down in local space.</summary>
     public float? Gravity { get; init; }
-    /// <summary>Metres per second squared in world space, added to <see cref="Gravity"/>.</summary>
+    /// <summary>Metres per second squared in <see cref="Space"/>, added to <see cref="Gravity"/>.</summary>
     public Vector3? Acceleration { get; init; }
     /// <summary>Per second: velocity *= exp(-drag * dt).</summary>
     public float? Drag { get; init; }
@@ -379,6 +383,15 @@ public enum ParticleTime
     Real,
     /// <summary>The game's time times the play's <c>speed</c>. At 0 it stands still.</summary>
     Speed,
+}
+
+/// <summary>The axes a particle moves in after it spawns (<see cref="ParticleBlock.Space"/>). Since 1.0.</summary>
+public enum ParticleSpace
+{
+    /// <summary>The particle continues from its place in the world, leaving a trail when the effect moves.</summary>
+    World,
+    /// <summary>The particle moves with the effect. Position, velocity, gravity and acceleration are relative to it.</summary>
+    Local,
 }
 
 /// <summary>Which way a quad turns.</summary>

@@ -1,4 +1,46 @@
 #nullable enable
+Kiln.StationUsedEvent
+Kiln.StationUsedEvent.DisplayName.get -> string!
+Kiln.StationUsedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.StationUsedEvent.Player.get -> Kiln.EntityId
+Kiln.StationUsedEvent.Station.get -> Kiln.EntityId
+static Kiln.Items.StationUseListening.get -> bool
+Kiln.AreaDepositResult
+Kiln.AreaDepositResult.Entries.get -> System.Collections.Generic.IReadOnlyList<Kiln.DepositEntry!>!
+Kiln.AreaDepositResult.Outcome.get -> Kiln.DepositOutcome
+Kiln.AreaDepositedEvent
+Kiln.AreaDepositedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.AreaDepositedEvent.Player.get -> Kiln.EntityId
+Kiln.AreaDepositedEvent.Result.get -> Kiln.AreaDepositResult!
+Kiln.AreaDepositedEvent.Target.get -> Kiln.DepositTarget!
+Kiln.DepositEntry
+Kiln.DepositEntry.Chest.get -> Kiln.EntityId
+Kiln.DepositEntry.Count.get -> ulong
+Kiln.DepositEntry.DisplayName.get -> string!
+Kiln.DepositEntry.Item.get -> Kiln.ItemId
+Kiln.DepositEntry.Reason.get -> Kiln.DepositReason
+Kiln.DepositOptions
+Kiln.DepositOptions.DepositOptions() -> void
+Kiln.DepositOptions.MaxChests.get -> int
+Kiln.DepositOptions.MaxChests.init -> void
+Kiln.DepositOutcome
+Kiln.DepositOutcome.Done = 1 -> Kiln.DepositOutcome
+Kiln.DepositOutcome.NotRun = 3 -> Kiln.DepositOutcome
+Kiln.DepositOutcome.Refused = 2 -> Kiln.DepositOutcome
+Kiln.DepositReason
+Kiln.DepositReason.Kept = 1 -> Kiln.DepositReason
+Kiln.DepositReason.Moved = 0 -> Kiln.DepositReason
+Kiln.DepositReason.NoMatch = 2 -> Kiln.DepositReason
+Kiln.DepositReason.NoRoom = 3 -> Kiln.DepositReason
+Kiln.DepositReason.Protected = 4 -> Kiln.DepositReason
+Kiln.DepositTarget
+Kiln.DepositTarget.BaseIndex.get -> int
+Kiln.DepositTarget.Station.get -> Kiln.EntityId
+static Kiln.DepositTarget.ForBase(int index) -> Kiln.DepositTarget!
+static Kiln.DepositTarget.ForStation(Kiln.EntityId station) -> Kiln.DepositTarget!
+static Kiln.Items.DepositArea(Kiln.EntityId player, Kiln.DepositTarget! target, Kiln.DepositOptions? options = null) -> System.Threading.Tasks.Task<Kiln.AreaDepositResult!>!
+static Kiln.Items.DepositAreaAvailable.get -> bool
+static Kiln.Items.DepositTargets(Kiln.EntityId player, Kiln.DepositTarget! target) -> System.Collections.Generic.IReadOnlyList<Kiln.EntityId>!
 const Kiln.Loot.MaxFilters = 64 -> int
 Kiln.ChestAccessAnswer
 Kiln.ChestAccessAnswer.Allowed = 1 -> Kiln.ChestAccessAnswer
@@ -292,3 +334,5 @@ static Kiln.SalvageGot.operator !=(Kiln.SalvageGot? left, Kiln.SalvageGot? right
 static Kiln.SalvageGot.operator ==(Kiln.SalvageGot? left, Kiln.SalvageGot? right) -> bool
 static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
+static Kiln.Items.Transfers.KeepAmount(Kiln.ItemId item, int amount, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> Kiln.TransferRule!
+static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> uint

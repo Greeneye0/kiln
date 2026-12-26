@@ -320,6 +320,16 @@ TYPES = [
 
 
 class ReflectionTests(unittest.TestCase):
+    def test_reuse_resolved_fields_only_within_one_type_database(self):
+        a = refl.TypeDb(self.dump)
+        b = refl.TypeDb(self.dump)
+        t = a.get("keen::Derived")
+        self.assertIs(a.field_types(t), a.field_types(t))
+        self.assertIsNot(a.field_types(t), b.field_types(t))
+        self.assertEqual([name for name, _, _ in a.field_types(t)], ["id", "name"])
+        self.assertEqual([name for name, _, _ in a.field_types(dict(t, fields=[]))], ["id"])
+        self.assertEqual([name for name, _, _ in a.field_types(t)], ["id", "name"])
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -416,6 +426,17 @@ class ContentHashTextTests(unittest.TestCase):
 
 
 class UtilTests(unittest.TestCase):
+    def test_name_shortcuts_respect_changed_bytes_and_seed(self):
+        raw = bytearray(range(16))
+        first = guid_text(raw)
+        old_hash = fnv1a32(raw)
+        raw[2] += 1
+        self.assertNotEqual(guid_text(raw), first)
+        self.assertEqual(guid_bytes(guid_text(raw)), bytes(raw))
+        self.assertNotEqual(fnv1a32(raw), old_hash)
+        for seed in (0, 1, 0xffffffff):
+            self.assertEqual(fnv1a32(raw, seed), fnv1a32(bytes(raw), seed))
+
     def test_fnv_and_guid(self):
         self.assertEqual(fnv1a32("keen::RenderModel"), 0x177394C7)
         self.assertEqual(fnv1a32("keen::ecs::GameSettings"), 0x89039810)

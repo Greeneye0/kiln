@@ -281,6 +281,7 @@ public static unsafe partial class Client
         lock (Lock)
         {
             _handlers = Array.FindAll(_handlers, h => !ReferenceEquals(h.Mod, mod));
+            RemoveRanged(h => ReferenceEquals(h.Mod, mod));
             // its posted work too: the queue may never be read (a server, the menu)
             foreach (var item in Queue)
                 if (ReferenceEquals(item.Mod, mod)) item.Drop();

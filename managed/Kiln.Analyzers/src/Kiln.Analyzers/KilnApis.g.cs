@@ -732,6 +732,8 @@ internal static partial class KilnApis
         "M:Kiln.ItemInstanceRef.get_IsAlive", // ItemInstanceRef.IsAlive.get: via EntityRef.IsAlive.get
         "M:Kiln.Items.CaptureSet(Kiln.EntityId)", // Items.CaptureSet(EntityId): Services.RequireTickThread
         "M:Kiln.Items.ContainerName(Kiln.EntityId)", // Items.ContainerName(EntityId): via Items.Require3(string, string)
+        "M:Kiln.Items.DepositArea(Kiln.EntityId,Kiln.DepositTarget,Kiln.DepositOptions)", // Items.DepositArea(EntityId, DepositTarget, DepositOptions?): via Items.CheckDeposit(EntityId, DepositTarget)
+        "M:Kiln.Items.DepositTargets(Kiln.EntityId,Kiln.DepositTarget)", // Items.DepositTargets(EntityId, DepositTarget): via Items.CheckDeposit(EntityId, DepositTarget)
         "M:Kiln.Items.Equip(Kiln.EntityId,Kiln.SlotId,System.Nullable{Kiln.EquipmentSlot},Kiln.EquipOptions,Kiln.EntityId)", // Items.Equip(EntityId, SlotId, EquipmentSlot?, EquipOptions, EntityId): Services.RequireTickThread
         "M:Kiln.Items.EquipLayout(Kiln.EntityId,Kiln.GearLayout,Kiln.EquipOptions)", // Items.EquipLayout(EntityId, GearLayout, EquipOptions): Services.RequireTickThread
         "M:Kiln.Items.EquipSet(Kiln.EntityId,Kiln.EquipmentSet,Kiln.EquipOptions)", // Items.EquipSet(EntityId, EquipmentSet, EquipOptions): via Items.ApplySet(EntityId, EquipmentSet, EquipOptions, LabSetFault, int, string)
@@ -902,8 +904,10 @@ internal static partial class KilnApis
         "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
         "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
         "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.Get(Kiln.EntityId)", // Offers.Get(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
+        "M:Kiln.Offers.PickOf(Kiln.EntityId)", // Offers.PickOf(EntityId): Services.RequireTickThread
         "M:Kiln.Offers.Remove(Kiln.EntityId)", // Offers.Remove(EntityId): Services.RequireTickThread
         "M:Kiln.Offers.Replace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Replace(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
@@ -1537,6 +1541,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.ConfigWriteAvailable=items.gear,items.gear.read,kiln.items", // table != null: Services.Get("kiln.items"); Can("items.gear"); via Kiln.Items.GearReadAvailable
         "P:Kiln.Items.ContainerNamesAvailable=items.names", // Can("items.names")
         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
+        "P:Kiln.Items.DepositAreaAvailable=items.deposit,kiln.items", // DepositTable != null: Services.Get("kiln.items"); Is("items.deposit")
         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")
         "P:Kiln.Items.GearOptionsAvailable=items.pide_options,kiln.items", // Can("items.pide_options"); via Kiln.Items.Available
         "P:Kiln.Items.GearReadAvailable=items.gear.read,kiln.items", // Can("items.gear.read"); V8 != null: Services.Get("kiln.items")
@@ -1555,6 +1560,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.SalvageAvailable=items.salvage", // SalvageCapabilityOn("items.salvage")
         "P:Kiln.Items.SourceOriginsAvailable=items.received", // via Kiln.Items.ReceivedEventsAvailable
         "P:Kiln.Items.StackReplacesAvailable=kiln.items", // Can("kiln.items")
+        "P:Kiln.Items.StationUseListening=kiln.items", // StationTable != null: Services.Get("kiln.items")
         "P:Kiln.Items.Transfers.Available=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.Transfers.SortKeepsAvailable=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.UpgradeAvailable=items.gear.upgrade", // Can("items.gear.upgrade")

@@ -4211,9 +4211,8 @@ Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.
 
 ## The game's own HUD parts
 
-Since 0.2.0-dev.33.1, a client mod can read where the game draws its own HUD pieces and hide one. The player can move,
-hide and scale them in a HUD editor. This is `Ui.GameHud`, on top of kiln-core's `kiln.ui.gamehud`
-([services/game-hud.md](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev331)).
+Since 0.2.0-dev.33.1, client mods use `Ui.GameHud` to read and hide parts of the game's HUD. Players can move,
+hide and scale play HUD parts in the editor. See [kiln.ui.gamehud](services/game-hud.md#hud-parts-uigame_hud_parts-uigame_hud_scale-since-020-dev331).
 It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hud_scale` (scale).
 
 | `GameHudPart` | The piece | Notes |
@@ -4232,6 +4231,7 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 | `Notifications` | The notifications | |
 | `Multitool` | The multitool | Probably never seen on the current build |
 | `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since 1.0) |
+| `MapEdge` | World map border art | Hide only, with no rectangle or layout entry (since 1.0) |
 
 ### Read where a part is
 
@@ -4276,13 +4276,13 @@ hooks are in.
 
 Since 1.0, `Ui.GameHud.HidePlayDisplay(PlayDisplayHoldOptions? options = null)` (capability `ui.game_hud_play_hide`,
 checked with `Ui.GameHud.PlayDisplayAvailable`) returns a disposable hold that hides **everything** the game draws in
-play — all HUD parts, the floating stamina ring, interaction prompts, world names and health bars, damage numbers,
+play — all 14 play HUD parts including the floating stamina ring, interaction prompts, world names and health bars, damage numbers,
 tips, banners and vignettes — through the game's single outer opacity scope in `PlayStateUi`.
 
 - Multiple mods' holds are reference-counted; the display stays hidden until the last hold releases.
 - Holds release automatically on `Dispose()`, optional `Timeout`, mod unload, a callback fault in the
   holding mod, or leaving the world.
-- Menus, dialogs, the pause menu, chat being typed and the death screen always remain visible and reachable.
+- Menus, dialogs, the pause menu, chat being typed and the death screen remain accessible. Map edge hides are independent.
 - By default `HideKilnOverlay` is `false` so a mod's subtitles or skip hints stay visible; pass `HideKilnOverlay = true`
   to hide Kiln's play-time overlays as well (keeping interactive windows, screens, confirmations, safety notices and the
   Kiln menu visible).
@@ -4357,7 +4357,7 @@ one edit set for kiln-core, and calls it only when the set changed.
 Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod). This was before the saved layout became
 the difference from the game's own place: the layout then held the moved place itself.
 
-- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 14 parts, and `Hud.Panels`
+- The first read of `Ui.GameHud.Parts` installed the hooks. A later read listed the original 13 parts, and `Hud.Panels`
   has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
 - In an arrangement, `MoveTo` put the vitals at 400, 300 pixels and the buffs (inside them) at 900, 500, and `Resize`
   scaled the hotbar to 1.4. A picture showed each where its reported rectangle says. A compass hidden in the draft stayed

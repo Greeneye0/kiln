@@ -37,6 +37,7 @@
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_native_reload.h"
 #include "services/kiln_start_guard.h"
 #include "services/service.h"
 #include "tasks_host.h"
@@ -331,6 +332,9 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     if (sv(name) == KILN_LAUNCH_SERVICE) return min_version <= KILN_LAUNCH_VERSION ? launch::table() : nullptr;
     // kiln.start_guard too: early native mods and plugins write their mods' starts down, before hooks are decided.
     if (sv(name) == KILN_START_GUARD_SERVICE) return min_version <= KILN_START_GUARD_VERSION ? start_guard::table() : nullptr;
+    // kiln.native.reload: live read and hot reload for native mods (available in safe idle for status reads too).
+    if (sv(name) == KILN_NATIVE_RELOAD_SERVICE)
+        return min_version <= KILN_NATIVE_RELOAD_VERSION ? native_mods::reload_table() : nullptr;
     // kiln.hooks is the one service early plugins may use before hooks are decided (hooks::serve_early; its `available`
     // flag says whether it is on, and boot clears it again in safe idle).
     // Only the core's own table, never a published one of the same name.
@@ -373,6 +377,7 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
     // services/gate_service.cpp) are the core's own: nobody publishes those names, not even a Kiln service.
     if (managed_host_name(sv(name)) || sv(name) == boot_svc::author_service ||
         sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE || sv(name) == KILN_START_GUARD_SERVICE ||
+        sv(name) == KILN_NATIVE_RELOAD_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
         sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_CLIENT_AIM_INTERNAL_SERVICE) {
@@ -496,6 +501,9 @@ constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_l
 constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
+// kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
+// (services/gameplay/offer_reach.cpp, since 1.0): without it every OfferOptions.Reach keeps the game's own distance.
+constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -513,7 +521,8 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
-        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService)
+        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
+        sv(name) == kOfferReachService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

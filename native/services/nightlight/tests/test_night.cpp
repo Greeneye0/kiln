@@ -272,6 +272,24 @@ knl::Frame picture(const knl::Values& v, float night) {
     return frame;
 }
 
+void shelter() {
+    const auto dim = values(0, 0, 1, 0), named = values(0, 0, 1, 0, knl::kDefaultEyeLimit);
+    CHECK(!knl::same(dim, named));  // same numbers outdoors, different requests under a roof
+    CHECK(knl::limit_for(dim, -1) == knl::kDefaultEyeLimit);
+    CHECK(knl::limit_for(dim, 1) == knl::kDefaultEyeLimit);
+    CHECK(near(knl::limit_for(dim, 0), 12.4f));
+    CHECK(knl::limit_for(named, 0) == knl::kDefaultEyeLimit);
+    knl::Ease ease;
+    ease.set(dim, 0, 2);
+    CHECK(near(knl::limit_for(ease.at(1), 0), 12.4f));
+    ease.set({}, 2, 2);
+    CHECK(near(knl::limit_for(ease.at(3), 0), 12.4f));
+    ease.set(dim, 4, 0);
+    ease.set(named, 5, 2);
+    CHECK(near(knl::limit_for(ease.at(6), 0), (12.4f + knl::kDefaultEyeLimit) / 2));
+    CHECK(near(knl::limit_for(ease.at(7), 0), knl::kDefaultEyeLimit));
+}
+
 void histogram() {
     const knl::Offsets o = offsets();
     auto eye = [] {
@@ -288,6 +306,18 @@ void histogram() {
         CHECK(near(black, 1000.0f / 36190.0f));  // as the game counted it
         CHECK(m.u(0x60) == 0 && m.u(0x64) == 1011);
         CHECK(same_but(before, m, {{0x60, 8}}));
+    }
+    {  // A vault keeps the game's bins even during a fade. A mod's own limit keeps its old behaviour.
+        knl::Ease ease;
+        ease.set(values(0, 0, 1, 0), 0, 2);
+        for (const auto& v : {ease.at(1), ease.at(2), values(0, 0, 1, 0, 5)}) {
+            Memory m = eye();
+            float black = -1;
+            auto frame = picture(v, 1);
+            frame.open_sky = 0;
+            CHECK(knl::on_eye_histogram(m, Memory::kBase, o, frame, &black) == knl::Result::Ok);
+            CHECK(m.u(0x60) == (v.by_sky > 0 ? 1000u : 0u));
+        }
     }
     {  // part of the way with the night and with the darkening
         Memory m = eye();
@@ -474,6 +504,7 @@ int main() {
     easing();
     moon_light();
     sky_light();
+    shelter();
     histogram();
     eye_done();
     fog();

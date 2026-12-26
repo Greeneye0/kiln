@@ -178,6 +178,9 @@ pub fn main(version: &'static str, sdk_version: Option<&'static str>) {
     if kiln_manage::cookmodels::is_cli_arg_os(&raw_args) {
         std::process::exit(kiln_manage::cookmodels::run_stdio());
     }
+    if kiln_manage::cooksounds::is_cli_arg_os(&raw_args) {
+        std::process::exit(kiln_manage::cooksounds::run_stdio());
+    }
     if let Ok(exe) = std::env::current_exe() {
         kiln_manage::cookclips::set_helper(exe);
     }

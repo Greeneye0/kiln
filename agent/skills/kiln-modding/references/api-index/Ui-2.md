@@ -241,6 +241,7 @@ enum: MainMenu, PauseMenu
 - `Frame { get; } -> ulong` — The current UI frame counter.
 - `Image(float x, float y, float width, float height, NativeUiImageRef image, Color? tint = null, float brightness = 1) -> void` — Draws an existing game UI picture by its 16-byte asset reference.
 - `Image(float x, float y, float width, float height, NativeUiImageRef image, float u0, float v0, float u1, float v1, Color? tint = null, float brightness = 1) -> void` — Draws a cropped sub-UV region of an existing game UI picture.
+- `Image(float x, float y, float width, float height, NativeUiPicture image, Color? tint = null, float brightness = 1) -> void` — Draws your picture's newest fully uploaded frame.
 - `Image(float x, float y, float width, float height, uint imageId, Color? tint = null, float brightness = 1) -> void` — Draws an existing game UI picture by its resolved UI image id.
 - `IsDrawingPass { get; } -> bool` — True when the game UI context is currently in its drawing pass (as opposed to a layout/input pass).
 - `IsTextDialog { get; } -> bool` — True when executing inside the game's text input dialog.
@@ -260,7 +261,12 @@ enum: MainMenu, PauseMenu
 - `Text(float x, float y, float width, float height, string text, NativeUiTextStyle? style = null) -> void` — Draws styled text inside the given rectangle using the game's label renderer.
 - `TextField(NativeUiTextFieldOptions options, ref string text) -> NativeUiTextEvent` — Draws a native text field with the game's keyboard and gamepad virtual-keyboard handling, updating `text` and...
 - `Toggle(float x, float y, float width, float height, string label, ref bool value, string offLabel = "Off", string onLabel = "On", NativeUiWidgetFlags flags = NativeUiWidgetFlags.None) -> bool` — Draws a Settings-style two-choice toggle row; returns true when `value` changed.
+- `TryColor(string path, out Color color) -> bool` — Reads a UI colour such as `menu.fancyBox.frameColor`.
+- `TryImage(string path, out NativeUiImageRef image) -> bool` — Copies a game image reference such as `primitives.separatorLineHorizontal.image`.
+- `TryMetric(string path, out float units) -> bool` — Reads a floating-point UI measurement such as `menu.fancyBox.frame.border.left` or `fontSizes.small`.
 - `TryResolveImage(NativeUiImageRef image, out uint imageId) -> bool` — Resolves an existing 16-byte game UI image reference to its numeric UI image id.
+- `TrySize(string path, out Vector2 size) -> bool` — Reads two dimensions in game UI units, for example `preGame.playSelectTopRowTileSize`.
+- `TryStyle(string path, out NativeUiTextStyle style) -> bool` — Reads a game text style such as `namedStyles.defaultStyleOutline` from this frame's UI bundle.
 
 ## NativeUiImageRef `1.0.0` — An existing 16-byte game UI image asset reference (`UiImageReference`).
 - `NativeUiImageRef()` — Creates an image reference from 16 raw asset-id bytes.
@@ -289,6 +295,7 @@ enum: MainMenu, PauseMenu
 - `EndLayer() -> NativeUiListBuilder` — Records closing the innermost layer.
 - `FancyBox(float x, float y, float width, float height, int style = 8, float alpha = 1) -> NativeUiListBuilder` — Records a game dialog frame box (`ui.fancyBox`).
 - `Image(float x, float y, float width, float height, NativeUiImageRef image, Color? tint = null, float brightness = 1, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0) -> NativeUiListBuilder` — Records drawing an existing game UI image by its 16-byte reference (with optional sub-UVs).
+- `Image(float x, float y, float width, float height, NativeUiPicture image, Color? tint = null, float brightness = 1) -> NativeUiListBuilder` — Records a reference to the live picture.
 - `Image(float x, float y, float width, float height, uint imageId, Color? tint = null, float brightness = 1) -> NativeUiListBuilder` — Records drawing an existing game UI image by its numeric id.
 - `KeyHint(KeyChord key, string label, bool dividerBefore = false) -> NativeUiListBuilder` — Records a key-hint row.
 - `NineSlice(float x, float y, float width, float height, NativeUiImageRef image, float left, float top, float right, float bottom, Color color, float brightness = 1) -> NativeUiListBuilder` — Records a nine-slice game picture.
@@ -324,6 +331,15 @@ enum: Play, SpatialHud, Map, MapFilter, Skills, TextDialog, MainMenu, Loading, A
 
 ## NativeUiPhase `1.0.0` — When a pass or recorded list runs relative to the game's own content in a `NativeUiPart`.
 enum: Before, After
+
+## NativeUiPicture `1.0.0` — An owned, updatable RGBA8 picture for the game UI and Kiln's overlay.
+- `Active { get; } -> bool` — True until disposal or owner retirement.
+- `DisplayName { get; } -> string` — Image dimensions for diagnostics.
+- `Dispose() -> void` — Forgets the pixels.
+- `Height { get; } -> int` — Height in pixels.
+- `Overlay { get; } -> UiImage?` — The current overlay image, made on first access.
+- `Update(ReadOnlySpan<byte> rgba) -> bool` — Copies the latest tightly packed RGBA8 frame.
+- `Width { get; } -> int` — Width in pixels.
 
 ## NativeUiStatus `1.0.0` — Live status and timing counters for `NativePanel` (`kiln.ui.native`).
 - `NativeUiStatus()`
@@ -513,7 +529,7 @@ enum: None, Resistance, Weapon, Vibration
 - `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
 - `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
 
-## PlayDisplayHoldOptions `1.0.0` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all HUD parts, floating stamina ring, prompts, world names and...
+## PlayDisplayHoldOptions `1.0.0` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
 - `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
@@ -539,6 +555,3 @@ enum: None, Resistance, Weapon, Vibration
 - `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
 - `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
 - `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
-
-## PlayerBar `0.2.56` — One of the local player's own HUD bars.
-enum: Health, Mana, Stamina, Focus

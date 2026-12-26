@@ -284,6 +284,31 @@ fn block_generated_items_keep_profile_dependency_checks() {
 
 // ------------------------------------------------------------------------------------------- cross-checks ----
 
+#[test]
+fn particle_space_belongs_to_a_sprite_or_model() {
+    let dir = tmp("particle-space");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    let path = dir.join("blocks/vfx.json");
+    let lint = |body: &str| {
+        let doc = format!(r#"{{"format":1,"vfx":{{"spark":{{{body}}}}}}}"#);
+        std::fs::write(&path, &doc).unwrap();
+        lint::lint_text(&path, &doc, &opts())
+    };
+    let r = lint(r#""particles":[{"burst":1,"space":"world"},{"burst":1,"space":"local","model":"prop:Lantern"}]"#);
+    assert!(refuses(&r, &[]).is_empty(), "{}", r.to_text());
+    for (bad, field) in [
+        (r#""particles":[{"burst":1,"space":"other"}]"#, "particles/0"),
+        (r#""particles":[{"burst":1,"space":"local","shader":"hook.spv"}]"#, "particles/0"),
+        (r#""gameSpriteModule":true,"particles":[{"burst":1,"space":"local"}]"#, "particles/0"),
+        (r#""light":{"space":"local"}"#, "light"),
+        (r#""decals":[{"texture":"t.png","space":"local"}]"#, "decals/0"),
+    ] {
+        let r = lint(bad);
+        let pointer = format!("/vfx/spark/{field}/space");
+        assert!(r.diagnostics.iter().any(|d| d.pointer.as_deref() == Some(pointer.as_str())), "{bad}: {}", r.to_text());
+    }
+}
+
 /// A decal's "flattenGrass" (1.0) is a number from 0 to 1; anything else is refused at the field.
 #[test]
 fn a_decals_flatten_grass_is_zero_to_one() {

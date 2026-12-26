@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "native_pass_core.h"
+#include "native_bundle.h"
 
 #define CHECK(expr)                                                               \
     do {                                                                          \
@@ -165,7 +166,14 @@ struct FakeBackend final : Backend {
         emit("nine_slice");
         return KILN_OK;
     }
-    KilnResult draw_text(float, float, float, float, std::string_view text, const KilnUiNativeTextStyle&) override {
+    uint32_t last_style = 0;
+    KilnResult read_bundle(uint32_t kind, std::string_view path, KilnUiNativeBundleValue& out) override {
+        if (kind != KILN_UI_NATIVE_STYLE || path != "namedStyles.defaultStyle") return KILN_ERR_UNAVAILABLE;
+        out.style = 17;
+        return KILN_OK;
+    }
+    KilnResult draw_text(float, float, float, float, std::string_view text, const KilnUiNativeTextStyle& style) override {
+        last_style = style.flags;
         ++draw_ops;
         emit("text:" + std::string(text));
         return KILN_OK;
@@ -174,6 +182,9 @@ struct FakeBackend final : Backend {
         ++draw_ops;
         emit("image:" + std::to_string(image_id));
         return KILN_OK;
+    }
+    KilnResult draw_picture(KilnOwner owner, KilnHandle picture, float, float, float, float, uint32_t, float) override {
+        return owner && picture == 123 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
     }
     KilnResult draw_image_ref(float, float, float, float, const KilnUiNativeImageRef&, const float*, uint32_t,
                               float) override {
@@ -330,6 +341,76 @@ void test_ordering_and_two_owners() {
 }
 
 // ---- Test 3: All widgets inside a callback ----
+// Fake reflection with a nested style, a base class, two malformed fields and a reference.
+void test_bundle() {
+    struct Type {
+        const char* name;
+        uint32_t size;
+        uint8_t kind;
+        std::vector<KilnTypeField> fields;
+        const KilnType* base = nullptr;
+        const KilnType* token() const { return reinterpret_cast<const KilnType*>(this); }
+    };
+    static const Type scalar{"keen::float32", 4, KILN_TYPE_F32, {}};
+    static const Type color{"keen::Color", 4, KILN_TYPE_TYPEDEF, {}};
+    static const Type tint{"keen::UiColor", 8, KILN_TYPE_STRUCT, {{ks("value"), color.token(), 0}}};
+    static const Type style{"keen::UiCharacterStyle", 16, KILN_TYPE_STRUCT, {{ks("color"), tint.token(), 4}}};
+    static const Type vec{"keen::float2", 8, KILN_TYPE_STRUCT, {}};
+    static const Type ref{"keen::UiImageReference", 16, KILN_TYPE_TYPEDEF, {}, style.token()};
+    static const Type base{"base", 4, KILN_TYPE_STRUCT, {{ks("left"), scalar.token(), 0}}};
+    static const Type root{"keen::FbUiBundle", 48, KILN_TYPE_STRUCT,
+        {{ks("label"), style.token(), 4}, {ks("tile"), vec.token(), 20}, {ks("icon"), ref.token(), 28},
+         {ks("over"), scalar.token(), UINT64_MAX}, {ks("short"), style.token(), 40}}, base.token()};
+    KilnTypesApi tp{};
+    tp.type_by_name = [](KilnStr name) { return sv(name) == root.name ? root.token() : nullptr; };
+    tp.type_info = [](const KilnType* token, KilnTypeInfo* info) -> KilnResult {
+        const auto& t = *reinterpret_cast<const Type*>(token);
+        info->qualified_name = ks(t.name);
+        info->type_size = t.size;
+        info->kind = t.kind;
+        info->inner = t.base;
+        info->field_count = static_cast<uint32_t>(t.fields.size());
+        return KILN_OK;
+    };
+    tp.type_field = [](const KilnType* token, uint32_t i, KilnTypeField* f) -> KilnResult {
+        *f = reinterpret_cast<const Type*>(token)->fields.at(i);
+        return KILN_OK;
+    };
+    BundleFields fields;
+    uint8_t bytes[48]{};
+    const uint32_t paint = 0x88442211;
+    const float tile[] = {51.0f, 19.5f};
+    std::memcpy(bytes + 8, &paint, 4);
+    std::memcpy(bytes + 20, tile, 8);
+    bytes[28] = 37;
+    KilnUiNativeBundleValue v{};
+    auto read = [&](uint32_t kind, const char* name) {
+        return fields.read(tp, reinterpret_cast<uintptr_t>(bytes), kind, name, v, [&](uintptr_t at, auto& value) {
+            std::memcpy(&value, reinterpret_cast<const void*>(at), sizeof value);
+            return true;
+        });
+    };
+    uint32_t at = 0;
+    CHECK(!fields.style_offset(UINT32_MAX, at));
+    CHECK(read(KILN_UI_NATIVE_STYLE, "label") && v.rgba == paint && fields.style_offset(v.style, at) && at == 4);
+    const auto id = v.style;
+    bytes[8] = 0x23;
+    CHECK(read(KILN_UI_NATIVE_STYLE, "label") && v.style == id && v.rgba == 0x88442223);
+    CHECK(read(KILN_UI_NATIVE_COLOR, "label.color") && v.rgba == 0x88442223 && !fields.style_offset(2, at));
+    CHECK(read(KILN_UI_NATIVE_IMAGE, "icon") && v.image.bytes[0] == 37);
+    CHECK(read(KILN_UI_NATIVE_METRIC, "left") && v.x == 0);
+    CHECK(read(KILN_UI_NATIVE_SIZE, "tile") && v.x == 51 && v.y == 19.5f);
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::memcpy(bytes + 20, &nan, 4);
+    CHECK(!read(KILN_UI_NATIVE_SIZE, "tile"));
+    CHECK(!read(KILN_UI_NATIVE_SIZE, "label.color"));
+    CHECK(!read(KILN_UI_NATIVE_COLOR, "icon.color"));
+    CHECK(!read(KILN_UI_NATIVE_COLOR, "label..color"));
+    CHECK(!read(KILN_UI_NATIVE_METRIC, "over"));
+    CHECK(!read(KILN_UI_NATIVE_STYLE, "short"));
+    std::puts("PASS test_bundle");
+}
+
 void test_all_widgets() {
     FakeBackend b;
     Core c(b);
@@ -359,8 +440,12 @@ void test_all_widgets() {
         CHECK(c.draw_image(0, 0, 32, 32, img_id, 0xffffffffu, 1.0f) == KILN_OK);
         float uv[4] = {0.0f, 0.0f, 0.5f, 0.5f};
         CHECK(c.draw_image_ref(0, 0, 32, 32, &ref, uv, 0xffffffffu, 1.0f) == KILN_OK);
+        CHECK(c.draw_picture(0, 0, 32, 32, 123, 0xffffffffu, 1.0f) == KILN_OK);
 
         KilnUiNativeTextStyle ts{sizeof(ts), 0xffffffffu, 1.0f, KILN_UI_NATIVE_ALIGN_CENTER, 0, 0};
+        KilnUiNativeBundleValue v{};
+        CHECK(c.read_bundle(KILN_UI_NATIVE_STYLE, ks("namedStyles.defaultStyle"), &v) == KILN_OK && v.style == 17);
+        ts.flags = v.style;
         CHECK(c.draw_text(10, 10, 200, 30, ks("Hello"), &ts) == KILN_OK);
 
         uint8_t clicked = 0;
@@ -632,6 +717,8 @@ void test_thread_discipline() {
     Core c(b);
 
     // Outside any pass before first dispatch.
+    KilnUiNativeBundleValue v{};
+    CHECK(c.read_bundle(KILN_UI_NATIVE_STYLE, ks("label"), &v) == KILN_UI_NATIVE_ERR_OUTSIDE_PASS);
     CHECK(c.draw_rect(0, 0, 10, 10, 0xffffffffu, 1.0f) == KILN_UI_NATIVE_ERR_OUTSIDE_PASS);
 
     std::mutex m;
@@ -669,6 +756,7 @@ void test_thread_discipline() {
             std::unique_lock lk(m);
             cv.wait(lk, [&] { return in_pass; });
         }
+        CHECK(c.read_bundle(KILN_UI_NATIVE_STYLE, ks("label"), &v) == KILN_ERR_WRONG_THREAD);
         worker_during = c.draw_rect(0, 0, 10, 10, 0xffffffffu, 1.0f);
         {
             std::lock_guard lk(m);
@@ -722,6 +810,7 @@ void test_recorded_list_and_concurrency() {
         c3.x = 10; c3.y = 10; c3.width = 180; c3.height = 30;
         c3.rgba = 0xffffffffu; c3.brightness = 1.0f; c3.style = KILN_UI_NATIVE_ALIGN_CENTER;
         c3.text = ks("Retained");
+        c3.image_id = 19;
         cmds.push_back(c3);
         // Intentionally leave box & layer unclosed in first version to prove auto-unwind guards recorded lists too!
     }
@@ -734,6 +823,7 @@ void test_recorded_list_and_concurrency() {
 
     c.dispatch(KILN_UI_NATIVE_PART_SPATIAL_HUD, KILN_UI_NATIVE_AFTER, FrameInfo{});
     CHECK(b.open_layers == 0 && b.open_boxes == 0 && b.draw_ops == 2);
+    CHECK(b.last_style == 19);
 
     // Concurrent updates & status reads from worker thread while UI thread replays 2,000 frames (TSan stress).
     std::vector<KilnUiNativeCmd> balanced = cmds;
@@ -896,6 +986,7 @@ int main() {
     test_dispatch_boundaries();
     test_zero_cost_when_unused();
     test_ordering_and_two_owners();
+    test_bundle();
     test_all_widgets();
     test_thrown_exception_cleanup();
     test_unclosed_box_auto_closed();
@@ -904,6 +995,6 @@ int main() {
     test_thread_discipline();
     test_recorded_list_and_concurrency();
     bench_callback_vs_recorded_list();
-    std::printf("PASS native_pass_test: all 11 suites passed\n");
+    std::printf("PASS native_pass_test: all 12 suites passed\n");
     return 0;
 }

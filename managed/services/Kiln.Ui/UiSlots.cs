@@ -200,11 +200,11 @@ internal static unsafe class UiSlotsBridge
             new EntityId(f->LocalPlayer), screen, vp, ppu, f->TransformFlags, list));
     }
 
-    internal static UiValueRegistration Subscribe(Action<VisibleSlotsResult> onFrame)
+    internal static UiValueRegistration Subscribe(Action<VisibleSlotsResult> onFrame, Delegate? source = null)
     {
         ArgumentNullException.ThrowIfNull(onFrame);
         // a late call: a refused registration, never one filed as Kiln's own
-        if (!UiModCalls.TryCaller("Ui.Values.SubscribeSlots", onFrame, out var mod))
+        if (!UiModCalls.TryCaller("Ui.Values.SubscribeSlots", source ?? onFrame, out var mod))
             return new UiValueRegistration(false, UiModCalls.Unloaded, 0, null);
         UiValueBridge.RequireCapability(Ui.Values.SlotsCapability);
         var t = UiValuesNative.T;

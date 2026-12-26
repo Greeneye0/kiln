@@ -914,6 +914,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | `triggers/AdaptiveTriggers` | picked |
 | `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
 | `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
+| `gameplay.offerDistance` | Interaction Offer Distance | both | jobWorker | internal | after | `gameplay.offer_reach` | `gameplay/OfferDistance` | - |
 
 ## Signatures and taps
 
@@ -10932,4 +10933,14 @@ Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HideP
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `opacity` | `ui/PlayStateUiOpacity` | modify | no | `ui.game_hud_play_hide` | - | opacity:f32 (xmm0) |
+
+### `gameplay.offerDistance`
+
+Squared collider distance in the game's interaction picker. Only the call from its range and angle check takes an offer's own reach.
+
+- Stable id: `0x00360493`
+- Symbol: `gameplay/OfferDistance` (both, jobWorker, win64)
+- Stability: internal; capability: `gameplay.offer_reach`
+- Parameters: query: opaquePtr (rcx), hits: opaquePtr (rdx), root: u32 (r8), feet: opaquePtr (r9)
+- Returns: `f32`
 

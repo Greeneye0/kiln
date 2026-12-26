@@ -203,6 +203,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_native_image.h `KilnNativeImageApi.set_idle` @56 `0.2.49` — 56 hint: hidden layer, evict first
 - kiln_native_image.h `KilnNativeImageApi.status` @64 `0.2.49` — 64 any thread
 
+## services/kiln_native_reload.h — service `kiln.native.reload`
+### KilnNativeReloadApi — 56 bytes
+- kiln_native_reload.h `KilnNativeReloadApi.count` @8 `1.0.0` — Number of discovered native mods (reloadable and non-reloadable).
+- kiln_native_reload.h `KilnNativeReloadApi.get` @16 `1.0.0` — Snapshot of native mod 'index' (0..count-1).
+- kiln_native_reload.h `KilnNativeReloadApi.find` @24 `1.0.0` — Snapshot of native mod 'id'.
+- kiln_native_reload.h `KilnNativeReloadApi.reload` @32 `1.0.0` — Attempts a hot reload of native mod 'id' now.
+- kiln_native_reload.h `KilnNativeReloadApi.poll_triggers` @40 `1.0.0` — Checks '\<mod folder>/reload' trigger files for reloadable native mods, deleting each found trigger and...
+- kiln_native_reload.h `KilnNativeReloadApi.trigger_folder` @48 `1.0.0` — The discovered directory of an enabled, opt-in mod at get() index, including pending world starts.
+
 ## services/kiln_net.h — service `kiln.net`
 ### KilnNetApi — 184 bytes
 - kiln_net.h `KilnNetApi.status` @8

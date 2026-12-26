@@ -12,6 +12,7 @@ recipe cooks with its override.
     python3 -m unittest discover -s tools/soundcook/tests -v
 The native helper is built on first use (tools/soundcook/native/build.sh, needs cc); its tests skip without it.
 """
+import array
 import contextlib
 import io
 import json
@@ -25,6 +26,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -434,6 +436,35 @@ class RecipeTests(unittest.TestCase):
         sa = {o["file"]: o["sha256"] for o in a["outputs"] if not o["file"].endswith("audio.json")}
         sb = {o["file"]: o["sha256"] for o in b["outputs"] if not o["file"].endswith("audio.json")}
         self.assertEqual(sa, sb)
+
+    def test_a_mods_sounds_are_not_in_memory_all_at_once(self):
+        """Each sound is checked as soon as it is cooked and its samples go: 21 minutes of music took 5 GB before."""
+        tones.write_wav(self.root / "audio" / "tick.wav", 48000, [tones.tone(997, 0.02, 48000)])
+        steps = [{"op": "sound", "name": f"s{i}", "src": "../audio/tick.wav"} for i in range(40)]
+        p = _mod(self.root, steps, sources=False)
+        for native in (NATIVE, None) if NATIVE else (None,):
+            with self.subTest("native" if native else "Python"):
+                samples, most, cooked, checked = [], [0], [0], [0]
+                cook, check = recipe._cook_pcm, recipe.V.sound
+
+                def cooking(*a):
+                    cooked[0] += 1
+                    r = cook(*a)
+                    samples.append(weakref.ref(r[0]) if isinstance(r[0], array.array) else lambda: True)
+                    return r
+
+                def checking(*a):
+                    most[0] = max(most[0], cooked[0] - checked[0], sum(s() is not None for s in samples))
+                    checked[0] += 1
+                    return check(*a)
+
+                with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=""), \
+                        mock.patch.object(recipe, "_cook_pcm", cooking), mock.patch.object(recipe.V, "sound", checking), \
+                        mock.patch.object(recipe.os, "cpu_count", lambda: 4):
+                    r = recipe.run(p, None, native, update_manifest=True, log=lambda m: None)
+                self.assertTrue(r["ok"])
+                self.assertEqual((cooked[0], checked[0]), (40, 40))
+                self.assertLessEqual(most[0], 4 if native else 1)
 
     def test_errors(self):
         bad = [

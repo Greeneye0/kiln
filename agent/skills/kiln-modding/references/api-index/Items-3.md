@@ -4,7 +4,9 @@
 - `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
 - `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
 - `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
+- `static KeepAmount(ItemId item, int amount, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` `1.0.0` — Since 1.0.0.
 - `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
+- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> uint` `1.0.0` — Since 1.0.0.
 - `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
 - `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
 - `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
@@ -414,6 +416,12 @@ enum: Unknown, Game, Mod
 - `ExpectedCount { get; init; } -> int` — The count read in Pre.
 - `Item { get; init; } -> ItemId` — The item type.
 - `Source { get; init; } -> SlotId` — The inventory slot of the stack.
+
+## StationUsedEvent `1.0.0` — The local player is about to use a Quick Stack Station.
+- `DisplayName { get; } -> string`
+- `Involves(EntityId entity) -> bool`
+- `Player { get; } -> EntityId`
+- `Station { get; } -> EntityId`
 
 ## StorageDeath `0.2.16` — What happens to a storage's items when its player dies.
 enum: Keep, Grave, FollowGame

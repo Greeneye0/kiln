@@ -356,6 +356,9 @@ KilnResult KILN_CALL map_zoom_steps(KilnOwner owner, const float* scales, uint32
 // plans from plan_map, the hooks from install_map and the retire/reset from its own; the slots fill the v5 tail.
 void map_canvas_plan();             // plan_map: map.canvas' sites and values (inst_mu; nothing patched)
 void map_canvas_hook();             // install_map: the mid on the play HUD's root close
+KilnResult map_edge_prepare();
+void map_edge_hide(bool hide);
+bool map_edge_hidden();
 void map_canvas_turn_tick();        // each UI tick once installed: a turned canvas's mids, when the first one is asked for
 void map_canvas_frame_end(bool aborted);  // account for frames that skip PlayStateUi or its HUD path
 void map_canvas_owner_retired(KilnOwner owner);

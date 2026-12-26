@@ -21,6 +21,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
 | `maxAltars` | int 1..255 | restart | number | 0.1.0 | mapped | restart | The most Flame Altars the game allows at any Flame level: its altar check answers the smaller of balance.altarsPerFlameLevel at the world's Flame level and this. The game's own is 16, so raise both to allow more. The two are apart on purpose: the table is the progression (how many at each level), this is one ceiling over every level, and raising it past 16 is the choice to take what that costs, so a table edit (a relative one, add 5, too) never crosses 16 by itself; kiln.log says when the table asks for more than this allows. Past 16 the game's bases still count 16: altars past the 16th give build zones without the base features (comfort, base chests, survivor beds, animals, the journal), the network message of a world's zones counts them in one byte, and a player's game draws at most 32 zone borders at once. |
+| `uiTextureBytes` | int bytes 134217728..2147483647 | restart | number | 1.0.0 | mapped | localOnly | Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0. Read by game clients only. |
 | `giftingRange` | float m 0..1000000 | restart | number | 0.1.0 | mapped | restart | How far apart two players may be for one to give the other an item, in metres. The game's own is 50 m. The host checks the gift; a player's game uses it to offer the gift. |
 
 ## Entries
@@ -32,7 +33,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 ## Edit it from a data pack
 
 One entry, `game:limits`: numbers the game keeps **in its code** (not in its data) which Kiln answers through hooks of its own,
-installed only for a value that is not the game's. Both fields apply at the next start (`restart`), for the whole process.
+installed only for a value that is not the game's. These limits apply at the next start (`restart`), for the whole process.
 
 - `"field": "maxAltars", "op": 20`: the most Flame Altars at any Flame level. The game's own is 16, and its altar check answers the
   smaller of `balance.altarsPerFlameLevel` at the world's flame level and this, so raise both to allow more (`balance.altarsPerFlameLevel[n]`).
@@ -45,6 +46,10 @@ installed only for a value that is not the game's. Both fields apply at the next
   `Capabilities.Is("limits.altar_ui_guard")` for the installed guard and
   `Capabilities.Why("limits.altar_ui_guard")` for its state. A dedicated server has no base menus.
 - `"field": "giftingRange", "op": 500`: how far apart two players may be to give each other an item, in metres (the game's own is 50).
+
+- `"field": "uiTextureBytes", "op": { "min": 268435456 }` requests at least 256 MiB for the client's UI picture heap at startup.
+  The game reserves 128 MiB by default. With several minimum requests the largest wins. Only request more memory when
+  your images need it. A large allocation can fail on computers with less video memory.
 
 ## Edit it from C#
 
@@ -66,7 +71,7 @@ public sealed class MoreAltars : Mod
 }
 ```
 
-`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`).
+`stage.Limits` is a `LimitsEntry` (`MaxAltars`, `GiftingRange`, `UiTextureBytes`).
 
 ## Views
 
@@ -96,7 +101,9 @@ The first two are `mods/tests/registry-world-test`'s edits. A mod's own hook of 
 
 ## In multiplayer
 
-Both fields are `restart`: **every player needs the mod** (`side: both`, `clients: mod`) and the join compares the resolved boot
+`uiTextureBytes` is local to each client. It has no server value and the join ignores it.
+
+`maxAltars` and `giftingRange` are `restart`: **every player needs the mod** (`side: both`, `clients: mod`) and the join compares the resolved boot
 values. The host checks a gift; a player's game uses `giftingRange` to offer it. The hook answers on whatever thread the game
 asks.
 

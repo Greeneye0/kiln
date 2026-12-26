@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
+enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize
+
 ## UiTableColumn `0.2.60` — A column of a table (`UiDraw.BeginTableWith`).
 - `UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch, TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false)`
 - `HeaderAlign { get; init; } -> TextAlign` — Where the header sits in its column: left (the default), centre or right.

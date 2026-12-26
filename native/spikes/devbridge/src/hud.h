@@ -12,7 +12,7 @@
 
 namespace kiln::devbridge {
 
-// "vitals" .. "multitool" for an id below KILN_UI_GAMEHUD_PART_COUNT, "" above.
+// The play scope names followed by "mapEdge" (hide only), or "" for an unknown id.
 const char* hud_part_name(uint32_t id);
 // A part by name (ignoring case) or by number (a JSON number or a string of digits).
 std::optional<uint32_t> hud_part_id(const json::Value& v);

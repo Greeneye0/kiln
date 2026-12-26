@@ -8,5 +8,6 @@
   "dlls": ["KilnNative1.dll"],
   "phase": "boot",
   "init": "kiln_native_init",
+  "reload": false,  // set true to opt into hot reload (docs/kiln/native-mods.md "Hot reload")
   "kiln": ">=0.2.0-dev"
 }

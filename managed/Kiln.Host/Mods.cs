@@ -83,6 +83,9 @@ internal sealed class ModManagerOptions
 
     /// <summary>The crash guard around a mod's start (kiln.start_guard); null: the core's service.</summary>
     internal IStartGuard? StartGuard { get; init; }
+
+    /// <summary>Native mod hot reload (kiln.native.reload); null: the core's service.</summary>
+    internal INativeReload? NativeReload { get; init; }
 }
 
 /// <summary>One collectible context per loaded mod instance. Assemblies load from bytes, so the files on disk stay
@@ -254,6 +257,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     public const int MaxFaults = 5;
     private readonly IHostServices _host;
     private readonly IStartGuard _startGuard;
+    private readonly INativeReload _nativeReload;
     private readonly string _modsDirectory, _dataDirectory;
     private readonly ModManagerOptions _options;
     private readonly List<LoadedMod> _mods = [];
@@ -289,6 +293,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         _host = host;
         _startGuard = options?.StartGuard ?? new NativeStartGuard(host);
+        _nativeReload = options?.NativeReload ?? new NativeModReloader(host);
         _modsDirectory = modsDirectory;
         _dataDirectory = dataDirectory;
         _options = options ?? new ModManagerOptions();
@@ -445,6 +450,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         PublishContentSources();
+        if (_packages.Recovery.Count != 0)
+            for (int i = 0; i < candidates.Count; i++)
+                if (_packages.Recovery.ContainsKey(candidates[i].Directory)) candidates[i] = ReadCandidate(candidates[i].Directory);
         step.Dispose();  // from here the mods' code runs
         reading.Dispose();
         using var loading = StartTimes.Measure(_host.Log, "loading the mods (their assemblies and OnLoad)");
@@ -593,7 +601,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             SetRecord(r.Candidate, r.State, reason, blockedBy: r.BlockedBy);
             PublishSnapshot(writeFile: false);
             if (r.State == ModState.Skipped) LogLifecycle(r.Candidate.Manifest, LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
-            else LogLifecycle(r.Candidate.Manifest, LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
+            else if (!_packages.Recovery.ContainsKey(r.Candidate.Directory))
+                LogLifecycle(r.Candidate.Manifest, LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
             if (r.State == ModState.Failed)
             {
                 _options.Probation?.Failed(r.Candidate.Directory, reason);
@@ -677,7 +686,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                                                "after Try again on the Mods page or in the launcher");
                 continue;
             }
-            _options.Probation?.Loading(c.Directory);
+            if (c.Package?.RecoveryReason is { } failure) _options.Probation?.Failed(c.Directory, failure);
+            else _options.Probation?.Loading(c.Directory);
             var provisional = publications is { Count: > 0 } &&
                 (m.Libraries is not null || closure.Any(publications.ContainsKey));
             bool started;
@@ -1547,11 +1557,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // hold it now
             var folder = ReloadSource(id, _options.Profile.Folders.FirstOrDefault(f => f.Id == id && f.Enabled)?.Directory ?? Path.Combine(_modsDirectory, id));
             if (!Manifest.IdPattern.IsMatch(id) || !(File.Exists(Path.Combine(folder, Manifest.FileName)) || (ModPackage.IsPackage(folder) && File.Exists(folder))))
+            {
+                if (TryReloadNativeMod(id) is { } nativeReload) return nativeReload;
                 return NativeModNamed(id)
-                    // a native mod (native.json): kiln-core loaded its DLLs at start and never unloads them
+                    // a native mod (native.json) without "reload": true: kiln-core loaded its DLLs at start and never unloads them
                     ? new ModOperationResult(false, $"RestartRequired: {id} is a native mod (native.json): Kiln loads its DLLs at start and never unloads them, " +
                                                     "so a reload cannot change it; restart the game (or the server) to load a new version", [])
                     : new ModOperationResult(false, $"mod {id} is not loaded", []);
+            }
             var first = TryLoad(folder, out var loadError, out var loadedNow);
             return new ModOperationResult(first, first ? $"loaded {string.Join(", ", loadedNow)} (it was not loaded)" : loadError, loadedNow);
         }
@@ -1809,6 +1822,21 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         static string? Refusal(ModCandidate c, ResolveEnvironment env) =>
             Resolver.OwnRefusal(c, env) ?? (c.Manifest is { } m ? Resolver.KilnRefusal(m, env) : null);
     }
+
+    /// <summary>Reloads an opt-in (<c>"reload": true</c>) native mod through <c>kiln.native.reload</c>. Returns null
+    /// when <paramref name="id"/> is not a reloadable native mod (falling through to RestartRequired or not loaded).</summary>
+    internal ModOperationResult? TryReloadNativeMod(string id)
+    {
+        if (!Manifest.IdPattern.IsMatch(id)) return null;
+        if (_nativeReload.Find(id) is not { ReloadEnabled: true }) return null;
+        var reply = _nativeReload.Reload(id);
+        if (reply.Result == NativeReloadResult.NotReloadable) return null;
+        var ok = reply.Result == NativeReloadResult.Ok;
+        return new ModOperationResult(ok, reply.Answer, ok ? [id] : []);
+    }
+
+    internal bool IsReloadableNativeMod(string id) =>
+        Manifest.IdPattern.IsMatch(id) && _nativeReload.Find(id) is { ReloadEnabled: true, Generation: > 0 };
 
     /// <summary>Whether <paramref name="id"/> names a native mod (kiln_native.h): its drop-in folder <c>kiln/native/&lt;id&gt;</c>, or
     /// kiln-core's <c>kiln/state/native.json</c> lists it (a profile's native mod).</summary>

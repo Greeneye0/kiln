@@ -5,6 +5,8 @@
 // as the hooked ones do.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -115,7 +117,7 @@ stage::BootField field(const std::string& f, const std::string& path, Op op) {
     g_reg.registry = "limits";
     g_reg.entries.kind = map::EntryKind::Hooks;
     map::Row row;
-    row.field = f, row.paths = {path}, row.conv = f == "maxAltars" ? "int" : "float", row.backend = map::Backend::Hook;
+    row.field = f, row.paths = {path}, row.conv = f == "giftingRange" ? "float" : "int", row.backend = map::Backend::Hook;
     g_reg.rows[f] = row;
     ChainRow c;
     c.kind = WriterKind::Registry, c.mod = c.who = "limits-mod", c.op = op;
@@ -131,6 +133,67 @@ Op set(Value v) {
 }  // namespace
 
 int main() {
+    // The optional input is an offline copy of the sigdb instruction, never a live client.
+    {
+        setup();
+        uint8_t instruction[] = {0x48,0xc7,0x85,0xa8,0,0,0,0,0,0,8};
+        if (const auto* path = std::getenv("KILN_UI_BUDGET_SAMPLE")) {
+            std::ifstream input(path, std::ios::binary);
+            if (!input.read(reinterpret_cast<char*>(instruction), sizeof instruction) || input.peek() != EOF) return 1;
+        }
+        uint8_t original[sizeof instruction];
+        std::memcpy(original, instruction, sizeof instruction);
+        g_symbols["limits/UiTextureBudget"] = reinterpret_cast<uintptr_t>(instruction);
+        auto e = env();
+        int writes = 0;
+        e.patch_budget = [&](uintptr_t at, uint32_t bytes) {
+            if (at != reinterpret_cast<uintptr_t>(instruction + 7)) return false;
+            ++writes;
+            std::memcpy(instruction + 7, &bytes, sizeof bytes);
+            return true;
+        };
+        lm::bind(e);
+        json base;
+        std::string why;
+        CHECK(lm::base_value("uiTextureBytes", &base, &why) && base == 134217728, "UI heap base in bytes");
+        stage::BootResource rb;
+        rb.type = model::kHooksType;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        auto apply = [&](int64_t bytes) {
+            out.clear();
+            rb.fields = {field("uiTextureBytes", "uiTextureBytes", set(Value::integer(bytes)))};
+            return lm::apply(rb, &out, &notes);
+        };
+        CHECK(apply(134217728) == 1 && !writes, "unchanged budget is idle");
+        instruction[0] = 0x90;
+        CHECK(!apply(268435456) && !writes, "verify live instruction even after reading the base");
+        instruction[0] = 0x48;
+        CHECK(!apply(2147483648LL) && !writes, "a sign-extended negative size is refused");
+        Op larger, smaller;
+        larger.min = 268435456;
+        smaller.min = 201326592;
+        rb.fields = {field("uiTextureBytes", "uiTextureBytes", larger)};
+        auto& rows = rb.fields.front().rows;
+        auto second = rows.front();
+        second.mod = second.who = "another-owner";
+        second.op = smaller;
+        rows.push_back(second);
+        out.clear();
+        CHECK(lm::apply(rb, &out, &notes) == 1 && writes == 1, "two owners request at least 256 and 192 MiB");
+        uint32_t after = 0;
+        std::memcpy(&after, instruction + 7, sizeof after);
+        CHECK(after == 268435456 && std::memcmp(original, instruction, 7) == 0, "only the immediate changes");
+        CHECK(apply(268435456) == 1 && writes == 1, "no second write to an active budget");
+        CHECK(!apply(536870912) && writes == 1, "do not apply a later edit over an existing patch");
+        CHECK(!lm::probe_set("uiTextureBytes", 536870912, &why), "no mid-session probe on a boot allocation");
+        // Model the patch handle's release, then check the complete original again.
+        const uint32_t old = static_cast<uint32_t>(base.get<int64_t>());
+        std::memcpy(instruction + 7, &old, sizeof old);
+        CHECK(!std::memcmp(original, instruction, sizeof original), "budget restored exactly");
+        setup();
+        CHECK(!lm::base_value("uiTextureBytes", &base, &why), "no budget on a server");
+    }
     // ---- the answers
     CHECK(lm::altar_answer(16, 16, 0, std::nullopt) == 16, "no cap: the game's own answer");
     CHECK(lm::altar_answer(16, 16, 10, std::nullopt) == 10 && lm::altar_answer(7, 16, 10, std::nullopt) == 7, "a lower cap: min(the game's, cap)");

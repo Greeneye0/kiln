@@ -65,7 +65,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiGameHudApi — 56 bytes
 - kiln_ui_gamehud.h `KilnUiGameHudApi.prepare` @8 `0.2.41` — Installs what 'kinds' (KILN_UI_GAMEHUD_*) need that is not in yet, once each (call it on the tick or UI...
 - kiln_ui_gamehud.h `KilnUiGameHudApi.set_hints` @16 `0.2.41` — The entries the bar shows from the next frame on, in order (count 0: none), replacing the last set....
-- kiln_ui_gamehud.h `KilnUiGameHudApi.parts` @24 `0.2.59` — KILN_UI_GAMEHUD_PARTS: all KILN_UI_GAMEHUD_PART_COUNT parts, in id order, into out[0..min(cap, 14)) (each...
+- kiln_ui_gamehud.h `KilnUiGameHudApi.parts` @24 `0.2.59` — KILN_UI_GAMEHUD_PARTS: the original 13 parts, stamina ring if cap >= 14, then the map edge if cap >= 15.
 - kiln_ui_gamehud.h `KilnUiGameHudApi.set_part_edits` @32 `0.2.59` — The edits the game's HUD shows from the next frame, replacing the last set (count 0: none, every part as...
 - kiln_ui_gamehud.h `KilnUiGameHudApi.set_play_hidden` @40 `1.0.0` — KILN_UI_GAMEHUD_PLAY_HIDE: sets whether the whole in-game play display is hidden (hide_game 0/1) and...
 - kiln_ui_gamehud.h `KilnUiGameHudApi.play_hidden` @48 `1.0.0` — Reads the current play-display hide flags (any thread; either pointer may be NULL; both report 0 while...
@@ -125,7 +125,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
 
 ## services/kiln_ui_native.h — service `kiln.ui.native`
-### KilnUiNativeApi — 248 bytes
+### KilnUiNativeApi — 296 bytes
 - kiln_ui_native.h `KilnUiNativeApi.status` @8 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.subscribe` @16 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.unsubscribe` @24 `1.0.0`
@@ -156,6 +156,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_native.h `KilnUiNativeApi.push_draw_order` @224 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.pop_draw_order` @232 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.draw_key_hint` @240 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.picture_create` @248 `1.0.0` — v1 tail.
+- kiln_ui_native.h `KilnUiNativeApi.picture_update` @256 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.picture_release` @264 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.picture_overlay` @272 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_picture` @280 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.read_bundle` @288 `1.0.0` — Appended in 1.0.
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
 ### KilnUiPlayerBarsApi — 88 bytes

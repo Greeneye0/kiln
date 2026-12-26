@@ -7950,6 +7950,59 @@ bool craft_source_access(void* bases, uint32_t player, uint32_t container) { ret
 bool craft_source_access(uint32_t player, uint32_t container) { return !storage_contains(container)&&source_access(g_srv_bases.load(std::memory_order_acquire),player,container); }
 void craft_sources_cancel_owner(KilnOwner owner) { g_registered.cancel_owner(owner); }
 
+bool deposit_access(KilnEntity player, uint32_t session) {
+    void* bases = g_srv_bases.load(std::memory_order_acquire);
+    uint32_t now = 0;
+    if (!source_player(bases, player, &now) || now != session) return false;
+    __try {
+        return player_may_access_impl(bases, player);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool deposit_accepts(KilnEntity player, KilnEntity chest) {
+    if (!craft_source_access(player, chest)) return false;
+    DepositRead d;
+    d.template_known = template_deposit(chest, &d.template_on);
+    if (!d.template_known || !d.template_on) return false;
+    PtrSize setting{};
+    const auto got = gf::world::getComponent::call(g_owner, &setting, reinterpret_cast<void*>(items_server_world()),
+                                                  comp_hash("DynamicInventoryCraftingStock"), chest);
+    if (!got.ok()) return false;
+    if (setting.ptr) {
+        if (setting.size < 2) return false;
+        uint8_t bytes[2];
+        if (!comp_read(items_server_world(), comp_hash("DynamicInventoryCraftingStock"), chest, 2, bytes)) return false;
+        d.component = true;
+        d.override_set = bytes[0] != 0;
+        d.override_on = bytes[1] != 0;
+    }
+    return takes_deposits(d);
+}
+
+bool deposit_base(KilnEntity player, KilnEntity station, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests) {
+    RawBases rb{};
+    rb.sys = g_srv_bases.load(std::memory_order_acquire);
+    unsigned long code = 0;
+    if (!G.read || !source_player(rb.sys, player, session) || !deposit_access(player, *session) ||
+        !guard(&read_bases_impl, &rb, &code) || !rb.ok) return false;
+    const auto base = [&](KilnEntity e) -> int32_t {
+        uint8_t tr[kw::kTransformMinSize];
+        KilnVec3 at{};
+        if (!comp_read(items_server_world(), H_TRANSFORM, e, sizeof tr, tr) ||
+            !kw::transform_position(tr, sizeof tr, &at)) return -1;
+        return base_index_at(rb.sys, at);
+    };
+    const auto here = base(player);
+    if (here < 0 || static_cast<uint32_t>(here) >= rb.count || (*index >= 0 && here != *index) ||
+        (station && base(station) != here)) return false;
+    *index = here;
+    if (!base_list(rb, here, false, chests)) return false;
+    std::erase_if(*chests, [&](KilnEntity e) { return !deposit_accepts(player, e); });
+    return true;
+}
+
 KilnResult stations_publish(const KilnApi* api, KilnOwner owner) {
     return api->register_service(owner, str(KILN_STATIONS_SERVICE), &kTable);
 }

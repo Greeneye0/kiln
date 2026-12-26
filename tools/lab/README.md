@@ -124,7 +124,8 @@ bot.look(yaw=90, pitch=0)           # set the synthetic camera direction
 command = bot.drive(y=1, sprint=True)
 print(bot.motion())                 # position, HP, simulation steps and observed local movement
 bot.drive()                         # zero axes and release all held actions
-bot.accept(target_entity)           # queue the game's interaction event with the target's current ID
+bot.pick()["target"]                # interaction root the game selected, or zero
+bot.accept(target_entity)           # press this target only if the game picked it
 ```
 
 `drive(x, y, *, jump=False, sprint=False, sneak=False, glider=False)` replaces both local axes and the complete held mask. Axes are
@@ -134,9 +135,14 @@ and provides the command sequence, first and latest producer steps, and the late
 `ActorInput` movement. It also reports HP and world position. If the server has yet to apply a command, the previous
 applied sequence can still appear. Join and receive counters in `info()` use a different clock.
 
-`accept(target, *, offer=None)` queues `Gameplay.Inject.Interact` and returns the synthetic request details. The game and
-Kiln process the request normally. An explicit offer ID can exercise stale-target cases. The reply acknowledges queueing;
-it does not report the game's result. Run `python3 tools/labbot/verify_ride_inputs.py <labPort>` in a disposable lab for
+`accept(target, *, offer=None, bypass_pick=False)` checks the server's current interaction pick
+(`Offers.PickOf`) before queuing `Gameplay.Inject.Interact`. A miss raises `LabBotError` with
+“out of reach” and the distance to the entity position in metres when available. Aim and visibility
+can also cause a miss. A successful reply confirms queueing. Observe the offer handler for acceptance.
+
+Use `bot.accept(target, offer=old_id, bypass_pick=True)` for a deliberately stale request.
+The command line equivalents are `pick ID` and `accept ID TARGET [OFFER] [--bypass-pick]`.
+An explicit offer ID alone still checks the pick. Run `python3 tools/labbot/verify_ride_inputs.py <labPort>` in a disposable lab for
 the two-bot movement and stock-creature offer scenario. It spawns and destroys a stock body and displaces the bots when
 setting up the offer range check. A real client still needs to display and activate the native affordance.
 

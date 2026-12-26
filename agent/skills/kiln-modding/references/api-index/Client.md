@@ -43,6 +43,7 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static ClipboardAvailable { get; } -> bool` `0.2.40` — `Client.CopyToClipboard` can copy here: a game client on a system with a clipboard Kiln writes (Windows, and Proton...
 - `const ClipboardMaxBytes = 4096 -> int` `0.2.40` — The most UTF-8 bytes `Client.CopyToClipboard` takes (the limit of a chat line's Copy action).
 - `static CopyToClipboard(string text) -> ClipboardResult` `0.2.40` — Puts `text` on the player's system clipboard, as Kiln's own Copy buttons do.
+- `static GetRangedWeapon(EntityId player) -> RangedWeapon` `1.0.0` — Reads a loaded player's ranged weapon now, including your own predicted hand.
 - `static HasLocalPlayer { get; } -> bool` — Whether `Client.LocalPlayer` can be known on this game build.
 - `static InGame { get; } -> bool` — In game (hosting or joined).
 - `static IsClient { get; } -> bool` — True in the game client (enshrouded.exe), false on a dedicated server.
@@ -55,6 +56,8 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `static OpenUrl(string url) -> Task<UrlOpenResult>` `0.2.30` — Asks the player (a Kiln dialog showing the full host and "Open" / "Copy" / "Cancel") and opens `url` in the system...
 - `const PlayersCapability = "characters.client_players" -> string` `1.0.0` — The capability row: the other players of the world can be listed on a game client (a measured build; off on a...
 - `static Post(Action work) -> void` — Runs `work` on the game's main thread before the client world's next step.
+- `const RangedWeaponCapability = "characters.ranged" -> string` `1.0.0` — The game client can read ranged weapons.
+- `static RangedWeaponChanged -> Action<EntityId, RangedWeapon>?` `1.0.0` — A loaded player's hand, item or ranged action changed.
 - `static ServerWorldSession { get; } -> uint` — Server worlds since the game started (one per hosted game).
 - `static State { get; } -> ClientState` — What runs right now.
 - `static Tick -> TickHandler?` — One client-world step (about 60 a second while in game; nothing in the menu), on the game's main thread.
@@ -210,6 +213,21 @@ enum: Tap, Hold
 - `DisplayName { get; } -> string` — What to show: `LocalCharacter.Name`, or "Character" when there is none; never null.
 - `Id { get; init; } -> Guid` — The game's CharacterId: the same for this character on every server and world, across restarts and a rename, so it...
 - `Name { get; init; } -> string` — Its name as the game's character list shows it (not the platform's user name); "" when the game has none.
+
+## RangedWeapon `1.0.0` — One player's hand as this client sees it.
+- `RangedWeapon()`
+- `RangedWeapon(RangedWeaponStep Step, RangedWeaponKind Kind, ItemId Item)`
+- `InHand { get; } -> bool` — True while the player holds a bow, staff or wand, even before aiming.
+- `Item { get; init; } -> ItemId` — The item type in hand, or `ItemId.None`.
+- `Kind { get; init; } -> RangedWeaponKind` — Which kind is in hand, or None.
+- `Known { get; } -> bool` — False while unloaded, unreadable or outside a client world.
+- `Step { get; init; } -> RangedWeaponStep` — The ranged action, independent of a weapon selected on the bar.
+
+## RangedWeaponKind `1.0.0` — The ranged weapon in a player's hand on this client.
+enum: None, Bow, Staff, Wand
+
+## RangedWeaponStep `1.0.0` — The game's ranged action on this client.
+enum: Unknown, Holster, Aim, AimAndCharge, Fire, FireEaseOut
 
 ## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
 enum: Opened, Declined, Refused, Unavailable

@@ -3,6 +3,14 @@
  "side": "client",
  "comment": "kiln.content's limits registry (dev.32 registry-r3b): limits the game's code holds as fixed numbers, answered by Kiln's own hooks behind registry fields (regmap/common/limits.json). limits/AltarLimit is the game's altar-limit function: min(BalancingTable.altarsPerFlameLevel[flameLevel], 16), BalancingRegistry* in rcx, the Flame level in edx, the limit in eax (0xe96c80 on this build; the same bytes on both sides); limits/altars.cap is its 16 (an immediate, in both of the function's paths) limits/altars.table the table's offset of altarsPerFlameLevel and (since 0.2.0-dev.32.16) limits/altars.registry where the BalancingRegistry keeps its table pointer (mov rax,[rcx+0x20]: kiln.content builds its scratch registry for the game's answer and reads the table in its hook there). limits/GiftRange is the gifting distance getter (0xe96c50): movss xmm0,[rip+d]; ret, the squared distance (2500 = 50 m), pinned at the host's gift check (0x3fd719: mulss, addss, call, comiss, ja), as XHL's Unlimited Gifting Range finds it. Evidence: docs/re/build.md section 13.",
  "symbols": {
+  "limits/UiTextureBudget": {
+   "comment": "The Worst Map Mod 1.4.7, Copyright (c) 2026 Greeneye0. Client boot UI texture heap. MOV qword ptr [rbp+0xa8], sign-extended imm32, vanilla 128 MiB. The writer rechecks all eleven live bytes before patching just the immediate.",
+   "find": [
+    {
+     "pattern": "48 C7 85 A8 00 00 00 00 00 00 08"
+    }
+   ]
+  },
   "limits/AltarLimit": {
    "find": [
     {

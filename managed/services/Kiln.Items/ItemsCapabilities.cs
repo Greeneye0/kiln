@@ -163,6 +163,9 @@ public static unsafe partial class Items
         ReportCatchCount();                         // and kiln.fishing (1.0)
         ReportLoot();                               // and the loot members of kiln.items v9 (1.0)
         ReportSalvage();                            // and the salvage members after them (1.0)
+        if (DepositTable == null)
+            Lower(AreaCapability, T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
+                "this kiln-items.dll has no area deposit table");
         ItemCosts.Runtime.ReportCapabilities();     // and kiln.item_costs (0.2.0-dev.32): items.costs.exact, items.costs.wear
         RefreshGiveEquip();
         var t = T;  // Services.Get puts the reason on kiln.items when the table is missing or older

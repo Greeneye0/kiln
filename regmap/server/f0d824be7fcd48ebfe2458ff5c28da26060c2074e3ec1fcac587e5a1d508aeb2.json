@@ -1109,7 +1109,7 @@
     "items.placedTemplate": "no lab round trip of its write on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "1b48996603c4b1ed8262a928d2541508f93e30d8c6363b69463501ba80fd053e",
+  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",

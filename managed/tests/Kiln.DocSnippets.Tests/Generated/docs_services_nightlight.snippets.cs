@@ -23,7 +23,13 @@ NightLight.Release();                                          // this mod's hol
 ClientNightLight.Hold(0.25f);                                  // client mod: this screen only
 NightLightState now = ClientNightLight.State;                  // what is in force here, and whose it is
 NightLightDrawn drawn = ClientNightLight.Drawn;                // what this screen draws right now
-NightLightEye eye = ClientNightLight.Eye;                      // the game's automatic exposure in the last picture
+NightLightEye eye = ClientNightLight.Eye;                      // read on a later frame
+if (eye.Drawing && eye.Known)
+{
+    string limit = $"{eye.Limit:F2} ({eye.LimitSource})";
+    if (eye.OpenSky is float sky) limit += $" with {sky:P0} open sky";
+    Log.Info($"Exposure {eye.Exposure:F2} became {eye.Used:F2}, limit {limit}");
+}
 #line default
         }
     }

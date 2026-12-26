@@ -24,6 +24,7 @@
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
 #include "night.h"
+#include "sky.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_nightlight.h"
 
@@ -47,7 +48,17 @@ std::atomic<bool> g_dead{false}, g_fog_dead{false};  // a fault or a strange val
 
 std::mutex g_mutex;  // g_ease, g_reason
 knl::Ease g_ease;
+bool g_held = false;  // under g_mutex. A neutral hold still asks for the eye readings.
+std::atomic<bool> g_active{false};  // a hold or its last fade out
+std::atomic<uint64_t> g_session{0};
+const KilnCameraApi* g_camera = nullptr;
+const KilnQueriesCellsApi* g_cells = nullptr;
 char g_reason[160];
+
+// One sky for this screen, whichever thread draws the next picture. A lock of its own: a sample asks two other services.
+std::mutex g_sky_mutex;  // g_sky, g_sky_session
+knl::Sky g_sky;
+uint64_t g_sky_session = 0;
 
 std::mutex g_place_mutex;  // g_placed, g_fog_placed
 size_t g_placed = 0;
@@ -56,7 +67,9 @@ bool g_fog_placed = false;
 std::atomic<float> g_night{-1}, g_average{0}, g_exposure{0}, g_used{0}, g_black{0};
 std::atomic<uint64_t> g_drawn_ms{0};
 std::atomic<bool> g_eye_known{false};
+std::atomic<float> g_open_sky{-1};
 thread_local knl::Frame t_frame;
+thread_local uint64_t t_session = 0;
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 
@@ -78,9 +91,12 @@ double now_seconds() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-knl::Values values_now() {
+knl::Values values_now(uint64_t* session = nullptr) {
     std::lock_guard lock(g_mutex);
-    return g_ease.at(now_seconds());
+    if (session) *session = g_session.load(std::memory_order_relaxed);
+    const auto v = g_ease.at(now_seconds());
+    if (!g_held && knl::changes_nothing(v)) g_active.store(false, std::memory_order_release);
+    return v;
 }
 
 // ---- the game's memory: no frame here holds a C++ object with a destructor, as __try requires ----
@@ -109,30 +125,55 @@ void fail(knl::Result result, const char* where, std::atomic<bool>& dead) {
 }
 
 // ---- the links ----
-bool acting() { return g_live.load(std::memory_order_acquire) && !g_dead.load(std::memory_order_relaxed); }
+bool acting() {
+    return g_active.load(std::memory_order_acquire) && g_live.load(std::memory_order_acquire) && !g_dead.load(std::memory_order_relaxed);
+}
 
 void KILN_CALL on_light_done(KilnRegisters* r, void*) {
     if (!acting()) return;
     Guarded memory;
     float night = -1;
-    const knl::Result result = knl::on_light(memory, r->rdi, g_off, values_now(), &t_frame, &night);
+    uint64_t session = 0;
+    const auto values = values_now(&session);
+    if (!acting() || session != g_session.load(std::memory_order_acquire)) return;
+    const knl::Result result = knl::on_light(memory, r->rdi, g_off, values, &t_frame, &night);
     if (result != knl::Result::Ok) {
         t_frame = knl::Frame{};
         fail(result, "the moon light", g_dead);
         return;
     }
+    t_session = session;
+    const bool by_sky = night > 0 && values.by_sky > 0;
+    float open = -1;
+    uint64_t now = 0;
+    {
+        std::lock_guard lock(g_sky_mutex);
+        now = GetTickCount64();  // under the lock, so that it never runs backwards for g_sky
+        if (session != g_sky_session || !by_sky) {
+            g_sky_session = session;
+            g_sky = {};
+        }
+        if (by_sky) open = g_sky.sample(g_camera, g_cells, g_owner, now);
+    }
+    t_frame.open_sky = open;
+    t_frame.v.eye_limit = knl::limit_for(values, open);
+    g_open_sky.store(open, std::memory_order_relaxed);
     g_night.store(night, std::memory_order_relaxed);
-    g_drawn_ms.store(GetTickCount64(), std::memory_order_release);
+    g_drawn_ms.store(now, std::memory_order_release);
 }
 
+// A picture can be left unfinished when the last hold is released. Do not apply any
+// remaining sky or eye work from that picture to a later, unrelated hold.
+bool current_picture() { return acting() && t_session == g_session.load(std::memory_order_acquire); }
+
 void KILN_CALL on_sky_done(KilnRegisters* r, void*) {
-    if (!acting()) return;
+    if (!current_picture()) return;
     Guarded memory;
     fail(knl::on_sky(memory, r->rdx, g_off, &t_frame), "the sky light", g_dead);
 }
 
 void KILN_CALL on_eye_histogram(KilnRegisters* r, void*) {
-    if (!acting()) return;
+    if (!current_picture()) return;
     Guarded memory;
     float black = -1;
     fail(knl::on_eye_histogram(memory, r->rdi, g_off, t_frame, &black), "the automatic exposure's histogram", g_dead);
@@ -140,7 +181,7 @@ void KILN_CALL on_eye_histogram(KilnRegisters* r, void*) {
 }
 
 void KILN_CALL on_eye_done(KilnRegisters* r, void*) {
-    if (!acting()) return;
+    if (!current_picture()) return;
     Guarded memory;
     knl::EyeSeen seen;
     fail(knl::on_eye_done(memory, r->rdi, g_off, &t_frame, &seen), "the automatic exposure", g_dead);
@@ -152,8 +193,7 @@ void KILN_CALL on_eye_done(KilnRegisters* r, void*) {
 }
 
 void KILN_CALL on_fog_glow(KilnRegisters* r, void*) {
-    if (!g_fog_live.load(std::memory_order_acquire) || g_fog_dead.load(std::memory_order_relaxed) ||
-        g_dead.load(std::memory_order_relaxed))
+    if (!acting() || !g_fog_live.load(std::memory_order_acquire) || g_fog_dead.load(std::memory_order_relaxed))
         return;
     const uint64_t drawn = g_drawn_ms.load(std::memory_order_acquire);
     if (!drawn || GetTickCount64() - drawn > kWorldPictureMs) return;  // a menu keeps its fog
@@ -214,8 +254,18 @@ void place_links() {
         }
         ++g_placed;
     }
-    if (!g_live.exchange(true, std::memory_order_acq_rel))
+    if (!g_live.load(std::memory_order_acquire)) {
+        // All service DLLs have loaded by the first hold. Publish the immutable tables with g_live.
+        const auto* camera = static_cast<const KilnCameraApi*>(g_api->service(ks(KILN_CAMERA_SERVICE), KILN_CAMERA_VERSION));
+        const auto* cells = static_cast<const KilnQueriesCellsApi*>(g_api->service(ks(KILN_QUERIES_CELLS_SERVICE), KILN_QUERIES_CELLS_VERSION));
+        if (camera && camera->header.size >= offsetof(KilnCameraApi, get_visual) + sizeof(void*) && camera->get_visual &&
+            cells && cells->header.size >= offsetof(KilnQueriesCellsApi, cast) + sizeof(void*) && cells->cast) {
+            g_camera = camera;
+            g_cells = cells;
+        }
+        g_live.store(true, std::memory_order_release);
         logf(KILN_LOG_INFO, "night light: hooked the moon light, the sky light and the automatic exposure");
+    }
     if (!g_fog_available || g_fog_placed || g_fog_dead.load(std::memory_order_relaxed)) return;
     const Placed p = place(kFogSite, &why);
     if (p == Placed::Yes) {
@@ -237,7 +287,19 @@ KilnResult KILN_CALL nl_set(const KilnNightLight* values, float fade_seconds) {
     const double seconds = std::isfinite(fade_seconds) ? std::clamp(fade_seconds, 0.0f, 3600.0f) : 0.0f;
     {
         std::lock_guard lock(g_mutex);
-        g_ease.set(next, now_seconds(), seconds);
+        const double now = now_seconds();
+        const bool beginning = values && !g_held && knl::changes_nothing(g_ease.at(now));
+        g_ease.set(next, now, seconds);
+        g_held = values != nullptr;
+        if (beginning) {
+            g_session.fetch_add(1, std::memory_order_release);
+            g_drawn_ms.store(0, std::memory_order_release);
+            g_open_sky.store(-1, std::memory_order_relaxed);
+            g_night.store(-1, std::memory_order_relaxed);
+            g_black.store(0, std::memory_order_relaxed);
+            g_eye_known.store(false, std::memory_order_relaxed);
+        }
+        g_active.store(g_held || !knl::changes_nothing(g_ease.at(now)), std::memory_order_release);
     }
     if (values) place_links();  // nothing is hooked for a player nobody has darkened
     return g_dead.load(std::memory_order_relaxed) ? KILN_ERR_UNAVAILABLE : KILN_OK;
@@ -250,18 +312,23 @@ KilnResult KILN_CALL nl_status(KilnNightLightStatus* out) {
     s.available = g_available && !g_dead.load(std::memory_order_relaxed);
     s.fog_available = s.available && g_fog_available && !g_fog_dead.load(std::memory_order_relaxed);
     s.hooked = g_live.load(std::memory_order_acquire);
-    const uint64_t drawn = g_drawn_ms.load(std::memory_order_acquire);
-    s.drawing = s.available && s.hooked && drawn && GetTickCount64() - drawn <= 1000;
-    // what is drawn, not what was asked for: the game's own night while a part of the levers is off or not placed yet
+    // Reading the fade first lets a completed release clear g_active.
     knl::Values v = s.available && s.hooked ? values_now() : knl::Values{};
+    const uint64_t drawn = g_drawn_ms.load(std::memory_order_acquire);
+    s.drawing = s.available && acting() && drawn && GetTickCount64() - drawn <= 1000;
     if (!s.fog_available || !g_fog_live.load(std::memory_order_acquire)) v.fog_glow = 1;
     s.moon = v.moon;
     s.sky = v.sky;
     s.ambient = v.ambient;
     s.fog_glow = v.fog_glow;
-    s.eye_limit = v.eye_limit;
+    const float open = s.drawing && v.by_sky > 0 ? g_open_sky.load(std::memory_order_relaxed) : -1;
+    s.eye_limit = knl::limit_for(v, open);
     s.eye_share = v.eye_share;
     s.night = g_night.load(std::memory_order_relaxed);
+    if (s.drawing && s.night > 0 && v.eye_share > 0) {
+        s.reserved[0] = v.by_sky <= 0 ? KILN_NIGHT_LIMIT_MOD : open >= 0 ? KILN_NIGHT_LIMIT_SKY : KILN_NIGHT_LIMIT_DEFAULT;
+        if (open >= 0) s.reserved[1] = static_cast<uint8_t>(std::lround(open * 100));
+    }
     if (g_eye_known.load(std::memory_order_acquire)) {
         s.eye_known = 1;
         s.eye_brightness = g_average.load(std::memory_order_relaxed);

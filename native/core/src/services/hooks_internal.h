@@ -18,6 +18,14 @@ namespace kiln::hooks {
 // A snapshot of every hooked address with its links and the foreign hooks found on it (what hooks.json lists).
 inline std::vector<chain::TargetInfo> hooked_targets() { return chain::targets(); }
 
+// Reversible pause for hot-reloading native mods: detours, wrapped calls, byte patches and patch groups of `owner`.
+// suspend_owner never waits for in-flight hook calls; resume_owner restores on rollback; commit_suspended_owner finalises.
+size_t suspend_owner(KilnOwner owner);
+// Lend paused patch bytes to this candidate only, once all the old groups are off.
+bool allow_replacement(KilnOwner owner, KilnOwner candidate);
+size_t resume_owner(KilnOwner owner);
+size_t commit_suspended_owner(KilnOwner owner);
+
 
 // Makes the registry usable now (idempotent). The service's init() calls it; core code that hooks before services start
 // (tick.cpp) calls it first, then places links with chain::install_raw / install_mid / install_structured (owner 0 is

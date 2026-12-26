@@ -766,6 +766,7 @@ internal static partial class NpcCompiler
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
             States = stateInputs, Gaits = gaits, HitShapeGroups = hitShapeGroups,
+            PromptBody = own ? new OfferGeometry(body, graph, box) : null,
         };
 
         // the behaviour: an arsenal of its own when it adds anything; written now on the tick thread of a server world, else when one runs

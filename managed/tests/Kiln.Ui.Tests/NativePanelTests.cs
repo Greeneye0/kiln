@@ -34,6 +34,7 @@ public sealed unsafe class NativePanelTests : IDisposable
         public ulong CallbackRuns, ListReplays, CallbackNs, ListNs, AutoClosed, HintsRestored;
         public ulong Faults = 0;
         public int DrawOps, TextReleases;
+        public uint LastStyle;
         public int ActiveThreadId;
         public bool InPass;
         public string LastEditText = "";
@@ -327,6 +328,7 @@ public sealed unsafe class NativePanelTests : IDisposable
     private static int F_DrawText(float x, float y, float w, float h, NativeStr text, NativeUiNative.TextStyle* st)
     {
         var g = GuardPass(); if (g != 0) return g;
+        S.LastStyle = st->Flags;
         S.DrawOps++; S.Emit($"text:{ReadStr(text)}"); return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -510,7 +512,104 @@ public sealed unsafe class NativePanelTests : IDisposable
         Assert.Equal(112, sizeof(NativeUiNative.Cmd));
         Assert.Equal(48, sizeof(NativeUiNative.PassRecord));
         Assert.Equal(240, sizeof(NativeUiNative.StatusStruct));
-        Assert.Equal(248, sizeof(NativeUiNative.Table));
+        Assert.Equal(296, sizeof(NativeUiNative.Table));
+        Assert.Equal(32, sizeof(NativeUiNative.BundleValue));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureCreate(ulong owner, uint w, uint h, byte* p, nuint len, ulong* handle)
+    {
+        *handle = 901;
+        return owner == 303 && w == 2 && h == 1 && len == 8 && p[0] == 1 ? 0 : 1;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureUpdate(ulong owner, ulong handle, byte* p, nuint len) =>
+        handle == 901 && owner == 303 && len == 8 && p[0] == 2 ? 0 : 1;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureRelease(ulong owner, ulong handle) { ++S.DrawOps; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureDraw(float x, float y, float w, float h, ulong picture, uint color, float brightness)
+    {
+        if (picture == 901) ++S.DrawOps;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int BundleRead(uint kind, NativeStr path, NativeUiNative.BundleValue* value)
+    {
+        if (ReadStr(path) == "missing") return NativeUiNative.ErrUnavailable;
+        value->Style = 17;
+        value->Rgba = 0xffaabbccu;
+        value->X = 19;
+        value->Y = 31;
+        value->Image.B0 = 7;
+        return 0;
+    }
+
+    [Fact]
+    public void LiveStyleColorSizeAndImageHaveScopedReadsAndReplay()
+    {
+        NativeUiDraw? saved = null;
+        NativeUiTextStyle style = default;
+        bool old = true, seen = false;
+        _table.ReadBundle = &BundleRead;
+        using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+        {
+            saved = ui;
+            if (old)
+            {
+                seen = !ui.TryStyle("namedStyles.defaultStyle", out _);
+                return;
+            }
+            seen = ui.TryStyle("namedStyles.defaultStyle", out style)
+                && ui.TryColor("menu.tileBackgroundColor", out var c) && style.Color == c
+                && NativeUiNative.PackColor(c) == 0xffaabbccu
+                && ui.TryMetric("fontSizes.small", out var units) && units == 19
+                && ui.TrySize("menu.playSelectTopRowTileSize", out var size) && size.X == 19 && size.Y == 31
+                && ui.TryImage("menu.sample.image", out var image) && !image.IsEmpty
+                && !ui.TryImage("missing", out _) && !ui.TryMetric("a..b", out _);
+            ui.Text(0, 0, 100, 40, "sample", style);
+        });
+        _table.Header.Size = 288;
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.True(seen);
+        seen = old = false;
+        _table.Header.Size = (uint)sizeof(NativeUiNative.Table);
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.True(seen);
+        Assert.Equal(17u, S.LastStyle);
+        Assert.Throws<InvalidOperationException>(() => saved!.TryMetric("fontSizes.small", out _));
+        using var list = Ui.NativePanel.AddList(NativeUiPart.Play, b => b.Text(0, 0, 100, 40, "sample", style));
+        Assert.Equal(17u, S.Entries.Single(e => e.IsList).Cmds[0].Cmd.ImageId);
+    }
+
+    [Fact]
+    public void PictureUpdatesReplayAndRetirement()
+    {
+        var prior = HostAccess.Current;
+        try
+        {
+            HostAccess.Current = MakeMod("pictures", 303);
+            _table.PictureCreate = &PictureCreate;
+            _table.PictureUpdate = &PictureUpdate;
+            _table.PictureRelease = &PictureRelease;
+            _table.DrawPicture = &PictureDraw;
+            Assert.Throws<ArgumentException>(() => Ui.NativePanel.CreatePicture(2, 1, new byte[7]));
+            using var picture = Ui.NativePanel.CreatePicture(2, 1, [1, 0, 0, 255, 3, 4, 5, 255]);
+            Assert.NotNull(picture);
+            Assert.Equal(0, S.HookCalls);
+            Assert.Throws<ArgumentException>(() => picture.Update(new byte[9]));
+            Assert.True(picture.Update([2, 0, 0, 255, 3, 4, 5, 255]));
+            using var pass = Ui.NativePanel.AddPass(NativeUiPart.Loading, ui => ui.Image(1, 1, 2, 1, picture));
+            Dispatch(NativeUiPart.Loading, NativeUiPhase.After);
+            Assert.Equal(1, S.DrawOps);
+            using var list = Ui.NativePanel.AddList(NativeUiPart.Play, b => b.Image(1, 1, 2, 1, picture));
+            NativeUiRuntime.RemoveOwnedBy(HostAccess.Current);
+            Assert.False(picture.Active);
+            picture.Dispose();
+            Assert.Equal(2, S.DrawOps);
+        }
+        finally { HostAccess.Current = prior; }
     }
 
     [Fact]
@@ -618,6 +717,33 @@ public sealed unsafe class NativePanelTests : IDisposable
             m1.Retire();
             m2.Retire();
         }
+    }
+
+    [Fact]
+    public void SlotRuleStopsWhenOwnerRetiresBetweenItems()
+    {
+        var prior = HostAccess.Current;
+        var owner = MakeMod("slot-owner", 405);
+        var slot = new VisibleSlot(0, new EntityId(88), 0, new ItemId(1), 1, EntityId.None, EntityId.None,
+            4, new UiRect(0, 0, 80, 80), null, [], UiValuesNative.OuterRect, null, null);
+        var calls = 0;
+        NativeUiPass? pass = null;
+        try
+        {
+            HostAccess.Current = owner;
+            pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+                SlotSigns.DrawSlots(ui, pass!, _ =>
+                {
+                    ++calls;
+                    if (calls == 2) owner.Retire();
+                    return new SlotSign(NativeUiImageRef.FromGuid(Guid.NewGuid()));
+                }, [slot, slot, slot], null));
+            Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+            Assert.Equal(2, calls);
+            Assert.False(pass.Active);
+            Assert.Empty(S.OpenScopes);
+        }
+        finally { pass?.Dispose(); HostAccess.Current = prior; }
     }
 
     [Fact]
