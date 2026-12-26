@@ -3,6 +3,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:?set KILN_OUT}/gameplay-host-test
 mkdir -p "$out"
+g++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined "$here/offer_reach_test.cpp" -o "$out/offer_reach_test"
+"$out/offer_reach_test"
+if python3 -I -c 'import capstone' 2>/dev/null; then
+    python3 -I "$here/offer_reach_sigdb_test.py" --if-present
+fi
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/component_change_test.cpp" -o "$out/component_change_test"
 "$out/component_change_test"
@@ -21,7 +26,7 @@ for mode in missing-body missing-false missing-done missing-done-false; do
     "$out/build_hooks_test" "$mode"
 done
 g++ -std=c++20 -D__fastcall= -O1 -g -pthread -ffunction-sections -fdata-sections -Wall -Wextra -fsanitize=address,undefined \
-    -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" "$here/remaining_hooks_test.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
+    -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../third_party" "$here/remaining_hooks_test.cpp" "$here/../offer_reach.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
     "$here/../entities.cpp" "$here/../zones.cpp" "$here/../protect.cpp" -Wl,--gc-sections -o "$out/remaining_hooks_test"
 for mode in r4-fallback-noworld r4-fallback-play r4-fallback-server r4-fallback-other r4-build-inject-noworld r4-late-timing r4-legacy-retry r4-legacy-retry-noworld r4-legacy-status r4-aware-status r4-build-inject-0 r4-build-inject-2 r4-build-unmarked r4-all-pace r4-all-retry r4-build-subscribe r4-build-late r4-build-immediate r4-old-host r4-native-only r4-client-menu r4-aware-host idle craft craft-threads craft-late craft-refuse craft-sigrefuse craft-tick spawn spawn-threads spawn-late spawn-refuse spawn-tick spawn-replace spawn-replace-late spawn-replace-refuse spawn-replace-sigrefuse spawn-zone spawn-zone-late spawn-update spawn-update-late \
     terraform terraform-subscribe terraform-tick terraform-threads terraform-late terraform-refuse terraform-zone terraform-zone-sphere terraform-zone-late terraform-update terraform-update-late terraform-owner \
@@ -62,7 +67,7 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
 # kiln.gameplay.protect's held client actions (since 0.2.0-dev.32.18): this service's Pre, kiln.playerstate's hold point
 # and Kiln.Players' reader end to end on a made-up world; then a build whose sigdb and kiln.types disagree on one input
 g++ -std=c++20 -D__fastcall= -O1 -g -pthread -ffunction-sections -fdata-sections -Wall -Wextra -fsanitize=address,undefined \
-    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/held_test.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
+    -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/held_test.cpp" "$here/../offer_reach.cpp" "$here/../hooks.cpp" "$here/../demand_hooks.cpp" \
     "$here/../entities.cpp" "$here/../zones.cpp" "$here/../protect.cpp" "$here/../intercept.cpp" -Wl,--gc-sections -o "$out/held_test"
 "$out/held_test"
 "$out/held_test" mismatch

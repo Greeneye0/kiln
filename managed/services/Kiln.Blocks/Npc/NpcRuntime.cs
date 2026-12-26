@@ -394,6 +394,7 @@ internal sealed class NpcCreature
     public ModContext? Context;
     public Dictionary<string, uint> States = new(StringComparer.Ordinal);
     public GaitProfile? Gaits;
+    internal OfferGeometry? PromptBody;
     public Dictionary<string, Guid> AttackSequences = new(StringComparer.Ordinal);
     public Dictionary<string, (Guid Program, NpcEffectOn On)> Effects = new(StringComparer.Ordinal);
 }
@@ -541,6 +542,7 @@ internal static class NpcRuntime
     internal static void Register(NpcCreature c)
     {
         lock (Gate) ByVariant[c.Variant] = c;
+        if (c.PromptBody != null) OfferReach.Geometry = OfferGeometry.Read;
         if (c.Brain == null) return;
         EnsureTick();
         PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)

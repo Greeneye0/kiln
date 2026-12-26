@@ -246,6 +246,9 @@ a fake does not model it answers as the service does when that part is off: the 
 capability row says offline, never "ok". A test switches a faked row off with `kiln.Capabilities.Override(name,
 false)`; the fake then answers as the native service does without it. The table below has each fake's row.
 
+The kit has no game picker for `Offers.PickOf`. Creature prompt reach needs the game. Test
+your handlers in isolation and use a live lab to check which prompt a player can press.
+
 - **Spawn** (`kiln.Spawned`). `Spawn.Entity`, `TryEntity`, `Group`, `Item` make an entity in the fake world at once
   (`kiln.Entities`), at the position asked, turned by the yaw, with a `SpawnTime`; `EntitySpawnedEvent` and
   `EntityDestroyedEvent` are Kiln.Spawn's own. Spawning works from the step the server started (`spawn.world` is

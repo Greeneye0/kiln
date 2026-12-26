@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.gamehud v1 whole play-display hold (feature ui.game_hud_play_hide; docs/kiln/services/game-hud.md): hides everything the game draws in play (all HUD parts, floating stamina ring, interaction prompts, world nameplates/health bars, damage numbers, tips, banners, vignettes) at the single outer opacity scope of PlayStateUi ([rbp+0x228]), right before movaps xmm1, xmm0; lea rcx, [rbp+0x228]; call OpacityPush. Because PlayStateUi's outer opacity scope wraps every in-game HUD and world-HUD piece, future HUD additions are covered automatically; and because the tap zeroes xmm0 only when ui_state == Play and hud_screen == InGame, menus, dialogs, pause menu, chat and the death screen (drawn outside PlayStateUi in GameUiFrame) always remain visible. Verified statically (unique global=1 match) on clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447; not yet run in a live game.",
+  "symbols": {
+    "ui/PlayStateUiOpacity": {
+      "comment": "Inside PlayStateUi, directly on movaps xmm1, xmm0 (offset +18 after the branch that chooses xmm0 = 1.0f or the fade value) before lea rcx, [rbp+0x228]; call OpacityPush. Both branches merge at offset +18 (jmp +8 lands here).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/PlayStateUi",
+            "size": 4096
+          },
+          "pattern": "F3 0F 10 05 ?? ?? ?? ?? EB 08 48 8B CB E8 ?? ?? ?? ?? 0F 28 C8 48 8D 8D ?? ?? 00 00 E8",
+          "offset": 18
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "ui.game_hud_play_hide": {
+      "symbols": [
+        "ui/PlayStateUi",
+        "ui/PlayStateUiOpacity",
+        "ui/UiApp"
+      ],
+      "constants": [
+        "ui/ui.data",
+        "ui/state.ui_state",
+        "ui/state.play",
+        "ui/play.hud_screen"
+      ]
+    }
+  }
+}

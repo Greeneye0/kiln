@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.51",
+      "version": "0.1.53",
       "since": "0.1.0",
       "history": [
         {
@@ -9096,6 +9096,12 @@
         },
         {
           "version": "0.1.51"
+        },
+        {
+          "version": "0.1.52"
+        },
+        {
+          "version": "0.1.53"
         }
       ],
       "fields": {
@@ -26862,9 +26868,60 @@
           "stackArgs": 0,
           "tapMasks": []
         },
+        "ui.playStateUiOpacity": {
+          "id": 1170,
+          "since": "0.1.51",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlayStateUiOpacity",
+          "modes": [],
+          "taps": [
+            "opacity"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "opacity",
+              "mode": "modify",
+              "checked": false,
+              "reads": [],
+              "writes": [
+                "opacity:f32@xmm0"
+              ]
+            }
+          ]
+        },
+        "gameplay.offerDistance": {
+          "id": 1171,
+          "since": "0.1.52",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/OfferDistance",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "query:opaquePtr@rcx",
+            "hits:opaquePtr@rdx",
+            "root:u32@r8",
+            "feet:opaquePtr@r9"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
         "audio.mixVoice": {
           "id": 1190,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26891,7 +26948,7 @@
         },
         "audio.updateLoads": {
           "id": 1191,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26911,7 +26968,7 @@
         },
         "audio.queueAudio": {
           "id": 1192,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26933,7 +26990,7 @@
         },
         "audio.sceneLookup": {
           "id": 1193,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26954,7 +27011,7 @@
         },
         "audio.busLookup": {
           "id": 1194,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26975,7 +27032,7 @@
         },
         "audio.cacheIndex": {
           "id": 1195,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -26996,7 +27053,7 @@
         },
         "audio.retainSample": {
           "id": 1196,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -27017,7 +27074,7 @@
         },
         "audio.releaseSample": {
           "id": 1197,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",
@@ -27038,7 +27095,7 @@
         },
         "audio.soundClock": {
           "id": 1198,
-          "since": "0.1.51",
+          "since": "0.1.53",
           "kind": "function",
           "side": "client",
           "stability": "internal",

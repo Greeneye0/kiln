@@ -12,7 +12,7 @@ pub const KILN_UI_GAMEHUD_PART_BOSS: u32 = 8;
 pub const KILN_UI_GAMEHUD_PART_BUFFS: u32 = 1;
 pub const KILN_UI_GAMEHUD_PART_CHAT: u32 = 10;
 pub const KILN_UI_GAMEHUD_PART_COMPASS: u32 = 3;
-pub const KILN_UI_GAMEHUD_PART_COUNT: u32 = 13;
+pub const KILN_UI_GAMEHUD_PART_COUNT: u32 = 14;
 pub const KILN_UI_GAMEHUD_PART_CROSSHAIR: u32 = 9;
 pub const KILN_UI_GAMEHUD_PART_DRAWN: u32 = 2;
 pub const KILN_UI_GAMEHUD_PART_EDITED: u32 = 4;
@@ -28,7 +28,9 @@ pub const KILN_UI_GAMEHUD_PART_QUESTS: u32 = 5;
 pub const KILN_UI_GAMEHUD_PART_SCALE: u32 = 8;
 pub const KILN_UI_GAMEHUD_PART_SEEN: u32 = 1;
 pub const KILN_UI_GAMEHUD_PART_SHROUD: u32 = 4;
+pub const KILN_UI_GAMEHUD_PART_STAMINA_RING: u32 = 13;
 pub const KILN_UI_GAMEHUD_PART_VITALS: u32 = 0;
+pub const KILN_UI_GAMEHUD_PLAY_HIDE: u32 = 16;
 pub const KILN_UI_GAMEHUD_SERVICE: &[u8] = b"kiln.ui.gamehud\0";
 pub const KILN_UI_GAMEHUD_VERSION: u32 = 1;
 
@@ -91,4 +93,6 @@ pub struct KilnUiGameHudApi {
     pub set_hints: Option<unsafe extern "C" fn(*const KilnUiGameHint, u32) -> KilnResult>,
     pub parts: Option<unsafe extern "C" fn(*mut KilnUiGameHudPart, u32, *mut u32, *mut f32, *mut f32) -> KilnResult>,
     pub set_part_edits: Option<unsafe extern "C" fn(*const KilnUiGameHudPartEdit, u32) -> KilnResult>,
+    pub set_play_hidden: Option<unsafe extern "C" fn(u8, u8) -> KilnResult>,
+    pub play_hidden: Option<unsafe extern "C" fn(*mut u8, *mut u8) -> KilnResult>,
 }
