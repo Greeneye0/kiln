@@ -76,11 +76,15 @@ internal sealed partial class PageMods
                 return;
             }
             var row = _lib.Selected;
-            Art(ui, r, row?.Mod);
+            // no picture where the detail has the page to itself (its back line is there) or the page is low
+            var art = !_shape.Folded && !_shape.Short;
+            if (art) Art(ui, r, row?.Mod);
+            var top = art ? ArtH + BodyTop : _shape.Folded ? BackLineFoot : BodyTop;
             if (row is null)
             {
+                if (_shape.Folded) BackLine(ui, ctx, r, _focusPrimary);
                 var x = r.X + U(BodyX);
-                var y = r.Y + U(ArtH + BodyTop);
+                var y = r.Y + U(top);
                 Text(ui, x, y, KilnText.T("modspage.detail.caption"), GameTextStyle.UiCaption, 0, UiToken.CaptionGold);
                 y += LineHeight(ui, GameTextStyle.UiCaption, 0) + U(9);
                 Paragraph(ui, x, y, r.Width - U(2 * BodyX), KilnText.T("modspage.detail.pick"), GameTextStyle.UiSubsection, 0, UiToken.Ink);
@@ -88,8 +92,9 @@ internal sealed partial class PageMods
             }
             var d = DetailOf(row, snap);
             var actionsH = U(ActionsTop + _t.Metric(UiMetric.ButtonHeight) + ActionsBottom);
-            var body = new PageRect(r.X + U(BodyX), r.Y + U(ArtH + BodyTop), r.Width - U(2 * BodyX),
-                Math.Max(0, r.Height - U(ArtH + BodyTop) - actionsH));
+            var body = new PageRect(r.X + U(BodyX), r.Y + U(top), r.Width - U(2 * BodyX), Math.Max(0, r.Height - U(top) - actionsH));
+            // (nothing below to take the focus: the back line does)
+            if (_shape.Folded) BackLine(ui, ctx, r, _focusPrimary && d.PrimaryDisabled && !d.InstallationAction);
             Place(ui, body.X, body.Y);
             if (ui.BeginChild("##kiln.mods.body", body.Width, body.Height, UiChildFlags.NavFlattened, UiWindowFlags.NoBackground))
                 Body(ui, ctx, row, d);
@@ -100,6 +105,28 @@ internal sealed partial class PageMods
         {
             ui.EndGamePanel();
         }
+    }
+
+    // The back line's middle and foot, units from the panel's top
+    private const float BackLineMid = 36, BackLineFoot = 66;
+
+    // Where the detail has the page to itself: "‹  Mods" at its top goes back to the list, as Back does
+    private void BackLine(UiDraw ui, ShellPageContext ctx, PageRect r, bool focus)
+    {
+        var back = "‹  " + KilnText.T("shell.sections.mods");
+        var (bw, bh) = Measure(ui, back, GameTextStyle.UiControl);
+        var (x, y) = (r.X + U(BodyX), r.Y + U(BackLineMid) - bh / 2);
+        if (focus) ui.FocusKeyboardHere();
+        Place(ui, x - U(8), y - U(4));
+        if (ui.Selectable("##kiln.mods.back", false, bw + U(16), bh + U(8)))
+        {
+            ctx.PopToRoot();
+            _focusRow = true;
+            UiGameLook.PlaySound(UiSound.Back);
+        }
+        var item = ui.LastItem;
+        if (item.Focused) DetailFocused(ctx);
+        Text(ui, x, y, back, GameTextStyle.UiControl, 0, item.Hovered ? UiToken.Ink : UiToken.CaptionGold);
     }
 
     // The detail of the selected row, made again only when something it says changed.
