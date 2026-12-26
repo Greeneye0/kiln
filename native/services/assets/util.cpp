@@ -57,16 +57,22 @@ static const Named kTypes[] = {
     named("keen::anim_graph::runtime_graph::AnimationGraphResource2_0"),
 };
 
-bool client_only_type(uint32_t type) {
-    static const uint32_t kClientOnly[] = {
+bool client_only_render_type(uint32_t type) {
+    static const uint32_t kRenderOnly[] = {
         0x177394c7u,  // keen::RenderModel (a type's hash is the FNV-1a of its name)
         0xaee1894bu,  // keen::RenderMaterialResource
         0x3002d39du,  // keen::RenderTextureResource
         0xf9e86997u,  // keen::UiTextureResource
     };
-    for (const uint32_t t : kClientOnly)
+    for (const uint32_t t : kRenderOnly)
         if (t == type) return true;
     return false;
+}
+
+bool client_only_type(uint32_t type) {
+    if (client_only_render_type(type)) return true;
+    // keen::SoundResource and keen::SoundContainerResource are absent from enshrouded_server.kfc (VoiceoverResource is served).
+    return type == 0xdf74e485u || type == 0xf257640cu;
 }
 
 std::vector<bool> client_only_entries(const std::vector<ManifestItem>& items) {

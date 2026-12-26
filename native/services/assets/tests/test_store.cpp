@@ -2191,12 +2191,17 @@ int main(int argc, char** argv) {
     // 10. What a dedicated server skips of an assets.json, by what the entry is (no mark in the file needed).
     std::puts("-- 10: the manifest entries only a game client uses");
     const uint32_t model = type_hash("keen::RenderModel", &ok), tmpl = type_hash("keen::ecs::TemplateResource", &ok), clip = type_hash("keen::JointAnimation", &ok);
-    check(model == 0x177394c7u && client_only_type(model) && client_only_type(type_hash("0x177394C7", &ok)), "a RenderModel, by name and by hex");
+    const uint32_t snd = type_hash("keen::SoundResource", &ok), cue = type_hash("keen::SoundContainerResource", &ok),
+                   vo = type_hash("keen::VoiceoverResource", &ok);
+    check(model == 0x177394c7u && client_only_type(model) && client_only_render_type(model) && client_only_type(type_hash("0x177394C7", &ok)),
+          "a RenderModel, by name and by hex");
     check(client_only_type(type_hash("keen::RenderMaterialResource", &ok)) && client_only_type(type_hash("keen::RenderTextureResource", &ok)) &&
               client_only_type(type_hash("keen::UiTextureResource", &ok)) && client_only_type(KILN_ASSET_TYPE_UI_TEXTURE),
           "materials, textures and UI textures, each by its name's hash");
+    check(client_only_type(snd) && client_only_type(cue) && !client_only_render_type(snd) && !client_only_render_type(cue),
+          "SoundResource and SoundContainerResource are client-only, and not render-only model marks");
     check(!client_only_type(tmpl) && !client_only_type(clip) && !client_only_type(type_hash("keen::ImpactProgram", &ok)) &&
-              !client_only_type(type_hash("keen::ModelHierarchyResource", &ok)) && !client_only_type(type_hash("keen::SoundResource", &ok)) &&
+              !client_only_type(type_hash("keen::ModelHierarchyResource", &ok)) && !client_only_type(vo) &&
               !client_only_type(kPlayerGraphType) && !client_only_type(0),
           "what a server serves is not client-only");
     const std::vector<ManifestItem> entries = {
@@ -2211,9 +2216,13 @@ int main(int argc, char** argv) {
         {"blob", "", 0, {}},                                          // 8 a hash-only blob
         {"icon", "icons/a.png", 0, {}},                               // 9 the loader skips an icon by its kind
         {"resource", "cooked/Blade.bin", model, {"cooked/Blade.blob"}},  // 10 another spelling is another file here
+        {"blob", "cooked/sound/chime.qoa", 0, {}},                    // 11 a sound's QOA blob
+        {"resource", "cooked/sound/chime.sound.bin", snd, {"cooked/sound/chime.qoa"}},  // 12 client-only sound
+        {"resource", "cooked/sound/chime.cue.bin", cue, {}},          // 13 client-only cue
+        {"resource", "cooked/sound/hello.vo.bin", vo, {}},            // 14 voice-over: served on both sides
     };
-    check(client_only_entries(entries) == std::vector<bool>{true, true, false, false, false, true, false, false, false, false, true},
-          "a model and the blob only it patches in; a template, a clip, a shared blob and a blob of its own are loaded");
+    check(client_only_entries(entries) == std::vector<bool>{true, true, false, false, false, true, false, false, false, false, true, true, true, true, false},
+          "models, sounds, cues and blobs only they patch in are skipped; templates, clips, voice-overs and shared blobs are loaded");
     check(client_only_entries({}).empty(), "an empty manifest");
     // a blob that overrides the game's content of a fixed hash: a server mod may read that hash, so the server keeps the override even
     // when a model patches the same file in (only "side": "client" in the manifest keeps it from a server)
