@@ -320,7 +320,7 @@ fn remove_journal(dirs: &DataDirs, game_id: &str) -> Result<()> {
 }
 
 fn game_is_running(install: &GameInstall) -> Result<bool> {
-    Ok(crate::proc::find_game(install)?.is_some())
+    Ok(crate::proc::check_game(install)?.is_some())
 }
 
 fn compute_set_sha256(entries: &[SaveSetEntry]) -> String {
@@ -3448,4 +3448,13 @@ mod tests {
         assert!(outcome.world_files_aside.is_empty(), "live worldFiles must not be moved aside");
         assert_eq!(std::fs::read(tr.join("3ad85aea.bin")).unwrap(), b"live-transient");
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = game_is_running(g).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

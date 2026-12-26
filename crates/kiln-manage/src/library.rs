@@ -2573,7 +2573,7 @@ fn commit(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut Impo
 /// folder changed since its import gets these files back ([`restore_changed`]).
 pub fn commit_folder(dirs: &DataDirs, prepared: &Path, rec: ImportRecord, report: &mut ImportReport) -> Result<()> {
     let mut finder = crate::proc::Finder::default();
-    commit_folder_with(dirs, prepared, rec, report, &mut |dir, exe| finder.find(dir, exe))
+    commit_folder_with(dirs, prepared, rec, report, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`commit_folder`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -2859,7 +2859,7 @@ fn taken_over_leftover(folder: &Path, rec: &ImportRecord) -> bool {
 /// -> the entries moved by this run.
 pub fn migrate_identities(dirs: &DataDirs) -> Result<Vec<MigratedEntry>> {
     let mut finder = crate::proc::Finder::default();
-    migrate_identities_with(dirs, &mut |dir, exe| finder.find(dir, exe))
+    migrate_identities_with(dirs, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`migrate_identities`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -3280,7 +3280,7 @@ fn only_logs_newer(folder: &Path) -> bool {
 /// The player's choice, never made on its own: the launcher offers it ("Use the changed files").
 pub fn take_over(dirs: &DataDirs, r: &LibraryRef) -> Result<TakenOver> {
     let mut finder = crate::proc::Finder::default();
-    take_over_with(dirs, r, &mut |dir, exe| finder.find(dir, exe))
+    take_over_with(dirs, r, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`take_over`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -4715,7 +4715,7 @@ impl From<bool> for Force {
 /// user; [`Force::Past`]: only the users named).
 pub fn remove(dirs: &DataDirs, r: &LibraryRef, force: impl Into<Force>) -> Result<()> {
     let mut finder = crate::proc::Finder::default();
-    remove_with(dirs, r, force, &mut |dir, exe| finder.find(dir, exe))
+    remove_with(dirs, r, force, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove`] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -4738,7 +4738,7 @@ pub fn remove_with(
 pub fn remove_and_settings(dirs: &DataDirs, r: &LibraryRef, force: impl Into<Force>, settings: bool)
     -> Result<Option<crate::mod_settings::SettingsRemoval>> {
     let mut finder = crate::proc::Finder::default();
-    remove_and_settings_with(dirs, r, force, settings, &mut |dir, exe| finder.find(dir, exe))
+    remove_and_settings_with(dirs, r, force, settings, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove_and_settings`] with the process lookup given, for tests.
@@ -4787,7 +4787,7 @@ pub struct RemoveFailure {
 /// reported and the others still go.
 pub fn remove_many(dirs: &DataDirs, refs: &[LibraryRef], force: bool) -> Result<RemoveReport> {
     let mut finder = crate::proc::Finder::default();
-    remove_many_with(dirs, refs, force, &mut |dir, exe| finder.find(dir, exe))
+    remove_many_with(dirs, refs, force, &mut |dir, exe| finder.check(dir, exe))
 }
 
 /// [`remove_many`] with the process lookup given, for tests.

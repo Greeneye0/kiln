@@ -2542,9 +2542,9 @@ pub fn cook_due_after(dirs: &crate::paths::DataDirs, install: &GameInstall, only
 pub fn cook_due_after_events(dirs: &crate::paths::DataDirs, install: &GameInstall, only: Option<&str>, before: &[(ModCook, String)],
                              locate: &crate::cooktools::Locate, on_event: &mut dyn FnMut(CookProgress<'_>),
                              stop: &dyn Fn() -> bool) -> Result<CookRun> {
-    refuse_running(crate::proc::find_game(install)?.is_some())?;
+    refuse_running(crate::proc::check_game(install)?.is_some())?;
     let _game = crate::state::lock_game(&install.path, Duration::from_secs(10), stop)?;
-    refuse_running(crate::proc::find_game(install)?.is_some())?;
+    refuse_running(crate::proc::check_game(install)?.is_some())?;
     // Play's cook too: a second launcher (or a second press) while Steam still starts the game would write its files
     if crate::launch::started_within(dirs, install, AFTER_START) {
         return Err(Error::new(ErrorCode::GameRunning, "The game was just started: a cook now would write the files it is reading. Cook again once it runs no more."));
@@ -2620,7 +2620,7 @@ pub(crate) fn used_elsewhere(dirs: &crate::paths::DataDirs, install: &GameInstal
         if !loads {
             continue;
         }
-        let running = crate::proc::find_game(&other).ok().flatten().is_some();
+        let running = crate::proc::check_game(&other).map_or_else(|e| crate::proc::table_unavailable(&e) || e.code == crate::ErrorCode::Canceled, |p| p.is_some());
         if running || crate::launch::started_within(dirs, &other, AFTER_START) {
             return Some(format!("the game in {} loads this mod's folder too and {}: it is cooked once that game runs no more",
                 other.path.display(), if running { "is running" } else { "was just started" }));
@@ -3888,4 +3888,13 @@ mod tests {
         assert!(!asks_newer_kiln_than(">=0.2.0-dev.33.28", None, None));
         assert!(asks_newer_kiln_than(">=0.2.0-dev.33.28", None, Some("0.2.0-dev.33.30")));
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = cook_due_after_events(&crate::paths::DataDirs::at(&g.path), g, None, &[], &Default::default(), &mut |_| {}, &|| false).map(|_| ()).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

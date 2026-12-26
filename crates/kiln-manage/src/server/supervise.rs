@@ -800,7 +800,7 @@ pub fn systemd_owner(instance: &super::instance::ServerInstance) -> Option<Strin
 /// ([`Supervised::begin_run`]) and records the result ([`Watch::restarted`]). `update_done` gets the update's outcome.
 pub fn restart_run(instance: &super::instance::ServerInstance, update: bool, progress: &mut dyn crate::task::Progress,
                    update_done: &mut dyn FnMut(Outcome)) -> Result<super::ServerStatus> {
-    if super::run::pid(instance).is_some() {
+    if super::run::pid_for_change(instance)?.is_some() {
         return Err(Error::new(crate::ErrorCode::Conflict, format!("{} runs already", instance.id)));
     }
     if update {

@@ -54,7 +54,7 @@ pub(super) fn runs(dirs: &DataDirs, game: &Path) -> bool {
     let known = crate::game::known(dirs).unwrap_or_default();
     let exe = known.iter().find(|g| same(&g.path, game)).map(|g| g.exe.clone()).unwrap_or_else(|| crate::game::CLIENT_EXE.into());
     let mut finder = crate::proc::Finder::default();
-    crate::profile::running_process_with(game, &exe, |dir, exe| finder.find(dir, exe)).is_ok_and(|p| p.is_some())
+    crate::profile::running_process_with(game, &exe, |dir, exe| finder.check(dir, exe)).map_or_else(|e| crate::proc::table_unavailable(&e) || e.code == crate::ErrorCode::Canceled, |p| p.is_some())
 }
 
 // ------------------------------------------------------------------------------------------------ config folders
@@ -433,4 +433,10 @@ mod tests {
             assert!(!data_reserved(id), "{id}");
         }
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_defers_data_restore() {
+    crate::proc::without_table(|g| assert!(runs(&DataDirs::at(&g.path), &g.path)));
 }

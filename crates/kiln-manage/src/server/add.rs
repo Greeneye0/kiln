@@ -634,7 +634,7 @@ pub fn add(dirs: &DataDirs, instance: &ServerInstance, refs: &[LibraryRef], prog
 /// ([`super::manage::set_aside`]; the result names the backup). A copy that was off leaves the new one off.
 pub fn add_with(dirs: &DataDirs, instance: &ServerInstance, refs: &[LibraryRef], opts: AddOptions, progress: &mut dyn Progress) -> Result<ServerAddResult> {
     let server = instance.local_dir()?.to_path_buf();
-    let running = super::run::pid(instance).is_some();
+    let running = super::run::pid_for_change(instance)?.is_some();
     let items = checked_with(dirs, &server, refs, running, opts)?;
     let todo: Vec<LibraryRef> = items.iter().filter(|i| matches!(i.action, AddAction::New | AddAction::Update)).map(|i| i.entry.clone()).collect();
     if todo.is_empty() {

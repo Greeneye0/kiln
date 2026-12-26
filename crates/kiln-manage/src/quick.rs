@@ -685,7 +685,7 @@ fn resume(dirs: &DataDirs, install: &GameInstall, p: Profile) -> std::result::Re
 /// again. None when profiles exist but none is active here and none is remembered, or the game's profile.json names a
 /// profile of another data folder: those players chose that, and are left alone.
 pub fn ensure_default(dirs: &DataDirs, install: &GameInstall) -> Result<Option<Target>> {
-    let running = crate::proc::find_game(install)?.is_some();
+    let running = crate::proc::check_game(install)?.is_some();
     ensure_default_with(dirs, install, running)
 }
 
@@ -947,7 +947,7 @@ fn missing_for(dirs: &DataDirs, profile: &Profile, added: &[ProfileChange]) -> R
 /// undone (and a profile made for it removed) before the error returns; rollback failures are included in the
 /// error, and the library keeps what it imported.
 pub fn add(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, paths, &|| Ok(crate::proc::find_game(install)?.is_some()), |_, _| Ok(()), progress)
+    add_impl(dirs, install, paths, &|| Ok(crate::proc::check_game(install)?.is_some()), |_, _| Ok(()), progress)
 }
 
 /// [`add`] with the game's running state given (tests).
@@ -957,7 +957,7 @@ pub fn add_with(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], runni
 
 #[cfg(feature = "datapack-links")]
 pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf, id: &str, expected: &DatapackTarget, progress: &mut dyn Progress) -> Result<AddReport> {
-    add_impl(dirs, install, &[path], &|| Ok(crate::proc::find_game(install)?.is_some()), |dirs, dest| {
+    add_impl(dirs, install, &[path], &|| Ok(crate::proc::check_game(install)?.is_some()), |dirs, dest| {
         if DatapackTarget::of(dest, id) != *expected {
             return Err(Error::new(ErrorCode::Conflict, "The profile or its copy of this pack changed. Review the updated details before trying again."));
         }
@@ -1217,7 +1217,7 @@ fn put_in_profile(dirs: &DataDirs, install: &GameInstall, target: &Target, refs:
 /// again when that profile is the game's active one and the game is not running. A profile that is not active stays
 /// as it is: the result says which profile took the mods, and the player turns it on.
 pub fn add_to_profile(dirs: &DataDirs, install: &GameInstall, profile_id: &str, refs: &[LibraryRef], progress: &mut dyn Progress) -> Result<AddReport> {
-    let running = crate::proc::find_game(install)?.is_some();
+    let running = crate::proc::check_game(install)?.is_some();
     add_to_profile_with(dirs, install, profile_id, refs, running, progress)
 }
 

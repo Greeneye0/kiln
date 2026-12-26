@@ -26,7 +26,7 @@ fn changed() -> Error {
 }
 
 pub(super) fn idle(install: &GameInstall) -> Result<()> {
-    if let Some(p) = crate::proc::find_game(install)? {
+    if let Some(p) = crate::proc::check_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("Close {} (pid {}) first.", install.exe, p.pid)));
     }
     if steam_state(install)? {
@@ -462,4 +462,13 @@ fn replace_record(game: &Path, rec: &RepairRecord, state: RecordState) -> Result
     let slot = h.records.iter_mut().find(|r| r.id == rec.id && r.state == state).ok_or_else(changed)?;
     *slot = rec.clone();
     write_history(game, &h)
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = idle(g).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

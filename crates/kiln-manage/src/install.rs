@@ -947,7 +947,7 @@ pub fn standard_dirs(side: RunSide) -> Vec<String> {
 }
 
 fn refuse_busy(install: &GameInstall) -> Result<()> {
-    if let Some(p) = crate::proc::find_game(install)? {
+    if let Some(p) = crate::proc::check_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is running (pid {}); quit it first", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
     }
@@ -2674,4 +2674,13 @@ mod changing_tests {
         assert!(half_refusal(&g).is_some());
         let _ = std::fs::remove_dir_all(&g);
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = refuse_busy(g).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

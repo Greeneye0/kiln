@@ -51,7 +51,7 @@ fn game_running(root: &Path) -> Result<bool> {
         return Ok(running);
     }
     for exe in ["enshrouded.exe", "enshrouded_server.exe"] {
-        if crate::proc::find_exe(root, exe)?.is_some() {
+        if crate::proc::check_exe(root, exe)?.is_some() {
             return Ok(true);
         }
     }
@@ -888,4 +888,13 @@ fn read_base_origin(root: &Path) -> Result<Option<BaseOrigin>> {
     }
     Ok(Some(BaseOrigin { state: "recorded".into(), token: Some(token.into()), label: Some(label.into()),
         baseline_sha256: baseline[BASELINE[0]]["sha256"].as_str().map(str::to_owned), reason: None }))
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = game_running(&g.path).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

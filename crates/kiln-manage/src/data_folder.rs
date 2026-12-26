@@ -1264,7 +1264,7 @@ impl SystemFacts for RealFacts<'_> {
                 }
             }
             for exe in exes {
-                if let Some(p) = finder.find(&i.path, exe)? {
+                if let Some(p) = finder.check(&i.path, exe)? {
                     return Ok(Some(format!("{} is running (pid {})", p.name, p.pid)));
                 }
             }
@@ -1274,7 +1274,7 @@ impl SystemFacts for RealFacts<'_> {
 
     fn server_running(&self) -> Result<Option<String>> {
         for s in known_servers(self.dirs) {
-            if crate::server::run::pid(&s).is_some() {
+            if crate::server::run::pid_for_change(&s)?.is_some() {
                 return Ok(Some(s.name));
             }
         }
