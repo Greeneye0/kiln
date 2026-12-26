@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Aufwinde beim Gleiten prüfen",
     "steps": "Spieler {0} · Abweichende Luftströmung in {1} Schritten."
   },
   "equipment_manager": {

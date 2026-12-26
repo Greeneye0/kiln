@@ -134,9 +134,9 @@ The local capability is `rules.air_currents`. A 33.x client never advertises the
 
 On the server, `PredictedLift` is null until the corresponding report arrives. `Disagreements`
 counts matching clocks with a different first predicted contribution or winning current for that
-connection. A replay cannot inflate the count. Missing reports do not count as matches. Check it
-in server chat with `/kiln rules` or `/unlimitedflight status`. The admin `rules` operation with
-`entity` includes `airDisagreements`.
+connection. A replay cannot inflate the count. Missing reports do not count as matches. Once a
+mod has used air currents an admin reads it in server chat with `/unlimitedflight status`. The admin
+`rules` operation with `entity` includes `airDisagreements`.
 
 ## How it moves
 

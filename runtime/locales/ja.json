@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "滑空中の気流を確認",
     "steps": "プレイヤー {0} · 気流に差があったステップ数は {1} です。"
   },
   "equipment_manager": {
