@@ -109,6 +109,26 @@ internal static class CreatureDataFile
     /// <summary>The world's coordinate range the launcher's inputs allow too (±1e6).</summary>
     public const double CoordMax = 1e6;
 
+    /// <summary>The list as it is after putting <paramref name="put"/> (in the place of the one with its id, else at the end)
+    /// or removing the one with id <paramref name="removed"/>: what to save before the change is made.</summary>
+    public static List<T> With<T>(IEnumerable<T> items, T? put, string? removed, Func<T, string> id) where T : class
+    {
+        var list = new List<T>();
+        var placed = false;
+        foreach (var x in items)
+        {
+            if (removed is not null && id(x) == removed) continue;
+            if (put is not null && id(x) == id(put))
+            {
+                list.Add(put);
+                placed = true;
+            }
+            else list.Add(x);
+        }
+        if (put is not null && !placed) list.Add(put);
+        return list;
+    }
+
     public static void Write(string path, string kind, JsonArray items)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

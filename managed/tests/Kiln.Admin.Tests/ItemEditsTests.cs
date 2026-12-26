@@ -39,6 +39,10 @@ public sealed class ItemEditsTests
     }
 
     [Fact]
+    public void An_edit_or_rule_that_cannot_be_saved_fails_and_changes_nothing() =>
+        GodReleaseTests.RunIsolated(nameof(ItemEditsScenarios.Unsaved), typeof(ItemEditsScenarios));
+
+    [Fact]
     public void Kept_edits_are_read_again_at_load_and_the_pack_is_written_again_when_it_is_gone() =>
         GodReleaseTests.RunIsolated(nameof(ItemEditsScenarios.ReadAtLoad), typeof(ItemEditsScenarios));
 }
@@ -93,6 +97,32 @@ public static class ItemEditsScenarios
         Assert.Null(Pack(s));  // the last edit gone: the pack goes too
         var again = s.Kap.Call("item_edits_remove", new JsonObject { ["item"] = Logs, ["field"] = "rarity" }, () => s.K.Step());
         Assert.False(again["ok"]!.GetValue<bool>());
+    }
+
+    // the kept file can't be written (a folder has the name of its temporary file): each op fails and nothing changed
+    public static void Unsaved()
+    {
+        using var s = new Server();
+        s.Ok("item_edits_set", new JsonObject { ["item"] = Logs, ["field"] = "maxStack", ["value"] = 500 });
+        var tmp = Path.Combine(s.Data, ".registry-edits.json.tmp");
+        Directory.CreateDirectory(tmp);
+        foreach (var (op, args) in new (string, JsonObject)[]
+        {
+            ("item_edits_set", new() { ["item"] = Logs, ["field"] = "rarity", ["value"] = "rare" }),
+            ("item_edits_set", new() { ["item"] = Logs, ["field"] = "maxStack", ["value"] = 600 }),
+            ("item_edits_remove", new() { ["item"] = Logs, ["field"] = "maxStack" }),
+            ("progression_rules_set", new() { ["levelCap"] = 50 }),
+        })
+        {
+            var r = s.Kap.Call(op, args, () => s.K.Step());
+            Assert.False(r["ok"]!.GetValue<bool>(), op + ": " + r.ToJsonString());
+        }
+        var list = s.Kap.Call("item_edits_list", new JsonObject(), () => s.K.Step())["data"]!.AsArray();
+        var only = Assert.Single(list)!;
+        Assert.Equal(("maxStack", 500L), (only["field"]!.GetValue<string>(), only["value"]!.GetValue<long>()));
+        var rules = s.Kap.Call("progression_rules_get", new JsonObject(), () => s.K.Step())["data"]!;
+        Assert.Null(rules["levelCap"]);
+        Directory.Delete(tmp);
     }
 
     public static void Refused()
