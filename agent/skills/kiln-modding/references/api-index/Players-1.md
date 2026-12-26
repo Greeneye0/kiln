@@ -77,6 +77,9 @@ enum: Overview, Basics, Damage, Protection, Other
 - `static Find(ulong steamOrAccountId) -> BanEntry?` — The entry that holds now for this Steam id or account id, or null.
 - `static Remove(ulong steamOrAccountId) -> bool` — Removes every entry that names this Steam id or account id.
 
+## BodyFooting `upcoming` — What carries a body right now, by the game's own actor flags: a creature, an NPC or a player (`Creatures.FootingOf`).
+enum: Unknown, Standing, InAir, Swimming
+
 ## ExperienceSource — Where experience came from (the game's ExperienceSourceType; the client's "+XP" line may show it).
 enum: None, Exploration, Lore, Quest, Combat, Mining, ItemSetCompleted
 
@@ -573,8 +576,3 @@ enum: Unavailable, Stale, Fresh
 - `Name { get; } -> string` — The player's name, "" when unknown.
 - `Player { get; } -> PlayerRef` — The player (Steam id 0 when the connection named only an account).
 - `Reason { get; } -> string` — What the player was told.
-
-## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
-- `Player { get; } -> Player` — The player who left, as they were last seen in game.
-- `Sequence { get; } -> ulong` — kiln.players' running event number.
-- `Step { get; } -> ulong` — The server-world step of the leave.

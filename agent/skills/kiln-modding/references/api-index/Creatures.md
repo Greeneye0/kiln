@@ -320,6 +320,7 @@ enum: Ordinary, Elite, Boss
 - `Exists { get; } -> bool` — The entity exists now.
 - `Faction { get; set; } -> Faction` — Faction: who it fights.
 - `Features { get; } -> CreatureRef.FeatureAccess` — Enemy AI feature switches (per entity, on top of the template's).
+- `Footing { get; } -> BodyFooting` `upcoming` — What carries this creature right now: `Creatures.FootingOf` of it.
 - `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
 - `Inspect() -> CreatureInfo?` — A full snapshot, or null when the entity does not exist.
@@ -338,6 +339,7 @@ enum: Ordinary, Elite, Boss
 - `State { get; } -> EnemyState` — The enemy AI state (Invalid without enemy AI).
 - `Target { get; } -> EntityId` — The AI's current target (SelectedTargets[0]); None when it has none.
 - `Template { get; } -> CreatureTemplate?` — Its catalog template (null for non-creatures).
+- `TopSpeed { get; set; } -> float?` `upcoming` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.
 - `XpFactor { get; set; } -> float` — XP factor of a kill (ExperienceSource.xpMod; 1 = the template's).
 
 ## CreatureRef.FeatureAccess — The enemy AI feature switches of one creature (`CreatureRef.Features`).
@@ -363,6 +365,7 @@ enum: Ordinary, Elite, Boss
 - `static AiFields(string component = "Enemy01BehaviorState") -> string` — The JSON field list of a template component ("Enemy01BehaviorState", "Aggro", "EnemyScaling", ...) from the game's...
 - `static ApplyJson(string sectionJson, string owner, string source = "") -> CreaturesPackReport` — Applies a "creatures" section...
 - `static Available { get; } -> bool` — True when kiln.creatures is loaded on this build (capability `kiln.creatures`).
+- `static FootingOf(EntityId body) -> BodyFooting` `upcoming` — What carries a body right now: the ground, nothing, or water.
 - `static GuardOrders { get; } -> IReadOnlyList<GuardOrder>` — The guard orders Kiln keeps now (guards commanded with `CreatureCommands.Guard`).
 - `static Near(WorldPosition center, double radius, CreatureKind? kind = null) -> IReadOnlyList<EntityId>` — Creatures (enemy AI, villagers and animals of the catalog) within `radius` metres of `center`, nearest first.
 - `static Of(EntityId entity) -> CreatureRef` — A handle on one creature (any entity id; check `CreatureRef.Exists`).

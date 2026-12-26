@@ -1,5 +1,10 @@
 # Players (Kiln.Players): part 2 of 2
 
+## PlayerLeftEvent — A player left (disconnect, kick, shutdown).
+- `Player { get; } -> Player` — The player who left, as they were last seen in game.
+- `Sequence { get; } -> ulong` — kiln.players' running event number.
+- `Step { get; } -> ulong` — The server-world step of the leave.
+
 ## PlayerLevelChangedEvent — A player's level changed: a natural level-up (the game's player_level), a Kiln change (`PlayerLevelChangedEvent.Request` is its id) or anything else the game did.
 - `Entity { get; } -> EntityId` — The player's entity.
 - `NewLevel { get; } -> int` — The level after the change.
