@@ -1824,20 +1824,20 @@ internal sealed class PageKeys : IKilnPage
         }
         // ImGui cannot always move up into a scrolled child from its parent's first button. Submit
         // the button first so the request for the last available control in the child survives.
+        var last = rows.FindLast(t => t.Cap != null || t.Name != null);
         var returning = fromButton && first is not null && !Capture.Armed;
         if (returning)
         {
             DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
-            for (var i = rows.Count - 1; i >= 0; --i)
-                if ((rows[i].Cap ?? rows[i].Name) is { } last)
-                {
-                    _pendingRow = last;
-                    break;
-                }
+            _pendingRow = last.Cap ?? last.Name;
         }
         var left = false;
         var press = ClashList(d, rows, x0, x1, y, bottomRoom, listed?.Id, ref left);
         _pendingRow = null;
+        // Cross the same boundary in the other direction. A d-pad move can otherwise stop at the child edge.
+        if (!returning && buttons.Count > 0 && !Capture.Armed && !d.Ctx.ModalUp &&
+            _rowFocused is { } on && (on == last.Cap || on == last.Name))
+            _toButtons |= d.Ui.KeyPressed(UiKey.Down, claim: true) | d.Ui.KeyPressed(UiKey.GamepadDpadDown, claim: true);
         if (!returning) DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
         // while a new key is asked about, Left goes to that action's cell, as from the buttons: the question stays
         if (left)
