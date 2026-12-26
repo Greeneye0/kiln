@@ -9,6 +9,7 @@ skeleton. A mesh node named reference_* is left out: it is a body to model aroun
 import base64
 import json
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -68,7 +69,9 @@ def external_buffers(base, name):
             if head[:4] == b"glTF":
                 if len(head) < 20:
                     return []
-                raw = f.read(struct.unpack_from("<I", head, 12)[0])
+                # As with slicing the original file, never allocate past EOF on a bad length.
+                length, = struct.unpack_from("<I", head, 12)
+                raw = f.read(min(length, max(0, os.fstat(f.fileno()).st_size - len(head))))
             else:
                 raw = head + f.read()
         uris = [b.get("uri") for b in json.loads(raw).get("buffers", [])]

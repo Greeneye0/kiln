@@ -79,6 +79,22 @@ class Base(unittest.TestCase):
 
 
 class OneMeshOnce(Base):
+    def test_external_buffers_bounds_the_read_by_the_file(self):
+        from cook import gltf
+        path = self.root / "tiny.glb"
+        path.write_bytes(b"glTF" + bytes(8) + b"\xff" * 4 + b"JSON{}")
+        with path.open("rb") as source:
+            reader = mock.Mock(wraps=source)
+            reader.__enter__ = mock.Mock(return_value=reader)
+            reader.__exit__ = mock.Mock(return_value=False)
+            read = reader.read
+            def bounded(n=-1):
+                self.assertLessEqual(n, path.stat().st_size)
+                return read(n)
+            reader.read = bounded
+            with mock.patch.object(gltf, "open", return_value=reader, create=True):
+                self.assertEqual(gltf.external_buffers(self.root, path.name), [])
+
     def reads(self):
         return mock.patch.object(R.S.gltf, "read", wraps=R.S.gltf.read)
 
