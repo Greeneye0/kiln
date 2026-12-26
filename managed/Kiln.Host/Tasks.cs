@@ -268,7 +268,7 @@ internal sealed unsafe class HostTasks : TaskBackend
         if (stamp.Length == 0) return Off("the core was built without a build stamp, so Kiln.Host cannot tell that it is the same build");
         if (env.BuildStamp is not { Length: > 0 } own)
             return Off("Kiln.Api was built without a build stamp, so Kiln.Host cannot tell that the core is the same build");
-        if (!string.Equals(stamp, own, StringComparison.Ordinal))
+        if (!string.Equals(stamp, KilnBuild.Native(own), StringComparison.Ordinal))
             return new HostTasks(env, null, null, $"the core is build {stamp}, Kiln.Host is build {own}: the task table is only used within one build")
             {
                 _mismatch = (stamp, own),

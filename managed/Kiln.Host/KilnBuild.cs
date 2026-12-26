@@ -29,6 +29,11 @@ internal sealed record KilnBuild(string Version, string? Created)
     /// <summary>The test build's number when this is a beta's build (<c>1.0.0+20261222.0f0a3f6.beta.2</c>), else null.</summary>
     public int? Beta => BetaPart.Match(Version) is { Success: true } m ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
 
+    /// <summary>The stamp as Kiln's native DLLs carry it (native/cmake/kiln_build_stamp.sh): version, day and commit. A beta's number
+    /// is only in the managed stamp and the bundle's.</summary>
+    public static string Native(string version) =>
+        BetaPart.Match(version) is { Success: true } m ? version[..(m.Groups[1].Index - ".beta.".Length)] : version;
+
     /// <summary>What to say about a mod built with this beta on <paramref name="runtime"/>, a Kiln that is not that beta: an
     /// earlier or later beta of the same release, that release itself, or any Kiln after it. The mod API can change between
     /// betas, and such a mod is never refused for it. Null when this is not a beta's build, the runtime is this very beta, or the

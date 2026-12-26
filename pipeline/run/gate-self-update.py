@@ -254,13 +254,17 @@ def server(where):
 
 def installed(file, version):
     """(ok, what it says) of the --selftest report of the launcher that the setup left. Which Nexus registration it was built with is
-    check-nsis's question: that one runs in the release and knows its settings, this one runs on any folder."""
+    check-nsis's question: that one runs in the release and knows its settings, this one runs on any folder. A test build's launcher says the
+    Kiln version alone (1.0.0-beta.2 is Kiln 1.0.0); its number is in the address of the runtime that it fetches."""
+    kiln = re.sub(r"-beta\.\d+$", "", version)
     try:
         with open(file, encoding="utf-8") as f:
             r = json.load(f)
         bad = [f"{c['name']}: {c['detail']}" for c in r["checks"] if c["ok"] is not True]
-        good = r["ok"] is True and bool(r["checks"]) and not bad and (r["distribution"], r["releaseBuild"], r["kiln"]) == ("direct", True, version)
+        good = r["ok"] is True and bool(r["checks"]) and not bad and (r["distribution"], r["releaseBuild"], r["kiln"]) == ("direct", True, kiln)
         good = good and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:fetch"
+        if kiln != version and not any(c["name"] == "runtime_source" and f"/downloads/{version}/runtime/" in c["detail"] for c in r["checks"]):
+            good, bad = False, [*bad, f"runtime_source does not name {version}"]
         return good, "; ".join([f"Kiln {r['kiln']}, {r['distribution']}, {len(r['checks'])} checks", *bad])
     except (OSError, ValueError, KeyError) as e:
         return False, f"no report: {e!r}"

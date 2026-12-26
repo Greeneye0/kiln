@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """gate-self-update.py: what the last released launcher has to do with a release, and with one that is signed with a key made for a test."""
 import importlib.util
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -81,6 +82,26 @@ class Judge(unittest.TestCase):
 
     def test_nobody_pressed_the_button(self):
         self.assertEqual("UNSURE", gate.judge({**refused(), "pressed": False}, MANIFEST, "last")[0])
+
+
+class Setup(unittest.TestCase):
+    def says(self, version, kiln, address):
+        report = dict(ok=True, distribution="direct", releaseBuild=True, kiln=kiln, runtimeMarker="KILN-LAUNCHER-RUNTIME:fetch", checks=[
+            dict(name="runtime_source", ok=True, detail=f"{kiln}+20270101.abcdef0: https://frostdev.io/kiln/downloads/{address}/runtime/kiln-runtime-{kiln}.tar.zst (1 bytes)")])
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "r.json").write_text(json.dumps(report), encoding="utf-8")
+            return gate.installed(f"{d}/r.json", version)[0]
+
+    def test_a_release_says_its_version(self):
+        self.assertTrue(self.says("1.0.0", "1.0.0", "1.0.0"))
+        self.assertFalse(self.says("1.0.1", "1.0.0", "1.0.0"))
+        self.assertFalse(self.says("1.0.0", "1.0.0-beta.2", "1.0.0-beta.2"))
+
+    def test_a_test_builds_number_is_in_its_runtimes_address(self):
+        self.assertTrue(self.says("1.0.0-beta.2", "1.0.0", "1.0.0-beta.2"))
+        self.assertTrue(self.says("0.2.0-dev.33.9-beta.1", "0.2.0-dev.33.9", "0.2.0-dev.33.9-beta.1"))
+        for address in ("1.0.0", "1.0.0-beta.1"):
+            self.assertFalse(self.says("1.0.0-beta.2", "1.0.0", address))
 
 
 if __name__ == "__main__":

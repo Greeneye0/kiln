@@ -73,6 +73,16 @@ public sealed class TasksTests : HostTaskTest
     }
 
     [Fact]
+    public void A_betas_core_and_host_are_one_build()
+    {
+        Use(2, ownStamp: FakeNativeTasks.Stamp + ".beta.2");
+        Assert.Null(Tasks.UnavailableReason);
+        Use(2, coreStamp: "0.2.0-test+20260102.1234567", ownStamp: FakeNativeTasks.Stamp + ".beta.2");
+        Assert.Contains("0.2.0-test+20260102.1234567", Tasks.UnavailableReason);
+        Assert.Contains(FakeNativeTasks.Stamp + ".beta.2", Tasks.UnavailableReason);
+    }
+
+    [Fact]
     public void A_core_or_a_host_without_a_build_stamp_is_refused()
     {
         Use(2, coreStamp: "");
