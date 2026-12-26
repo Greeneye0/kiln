@@ -14,6 +14,7 @@ internal sealed class ModCandidate
     public Version? RequiredHooks { get; init; }
     public string? LibraryDigest { get; init; }
     public string? Error { get; init; }
+    internal bool ArchiveError { get; init; }
     public string Folder => System.IO.Path.GetFileName(Directory.TrimEnd('/', '\\'));
     public string Id => Manifest?.Id ?? Folder;
 
@@ -21,11 +22,13 @@ internal sealed class ModCandidate
 
     /// <param name="taken">The package as an earlier look of this same step read it (ModManager.ReadPackagesOnce): the file
     /// is not opened again.</param>
-    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false, ModPackage? taken = null)
+    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false, ModPackage? taken = null, string? receipt = null)
     {
+        var reading = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory);
         try
         {
-            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? taken ?? ModPackage.Read(directory, previous) : null;
+            var package = reading ? taken ?? ModPackage.Read(directory, previous, receipt) : null;
+            reading = false;
             var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
             var manifest = Manifest.Parse(json);
             var image = manifest.Libraries is null ? null : package is null
@@ -41,7 +44,7 @@ internal sealed class ModCandidate
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            return new ModCandidate { Directory = directory, Error = e.Message };
+            return new ModCandidate { Directory = directory, Error = e.Message, ArchiveError = reading };
         }
         catch (InvalidOperationException e)
         {

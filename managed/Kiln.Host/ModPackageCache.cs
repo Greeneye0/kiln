@@ -21,15 +21,47 @@ internal static class ModPackageCache
         public void Dispose() { _mutex.ReleaseMutex(); _mutex.Dispose(); }
     }
 
+    private static void RequireSpace(ModPackage package, string parent)
+    {
+        long bytes = 0, count = 0;
+        bool recipes = false, cooked = false;
+        foreach (var name in package.Names)
+        {
+            if (name == "assets/cooked" || name.StartsWith("assets/cooked/", StringComparison.Ordinal)) cooked = true;
+            if (name.EndsWith('/')) continue;
+            ++count;
+            bytes += package.Size(name); // sum checked at validation
+            int slash = name.IndexOf('/');
+            if (slash >= 0 && slash == name.LastIndexOf('/') &&
+                (name.AsSpan(slash + 1).SequenceEqual("cook.json") ||
+                (name.StartsWith("blocks/", StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))))
+                recipes = true;
+        }
+        // As in kiln-manage, the package is already here. A cook can stage a second whole tree.
+        int copies = recipes && !cooked ? 2 : 1;
+        PackageSpace.Require(parent, (decimal)bytes * copies, count * copies);
+    }
+
+    internal static FileStream? TryExisting(ModPackage package, string root)
+    {
+        var parent = Path.GetDirectoryName(root)!;
+        using var gate = new CacheLock(parent);
+        NoLinks(parent, parent);
+        NoLinks(root + ".use", parent);
+        return Complete(package, root) ? new FileStream(root + ".use", FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read) : null;
+    }
+
     public static FileStream Materialize(ModPackage package, string root)
     {
         var parent = Path.GetDirectoryName(root)!;
         using var gate = new CacheLock(parent);
         NoLinks(parent, parent);
-        Directory.CreateDirectory(parent);
         NoLinks(root + ".use", parent);
         if (!Complete(package, root))
         {
+            RequireSpace(package, parent);
+            Directory.CreateDirectory(parent);
+            NoLinks(parent, parent);
             // Unpacked before, the package has no bytes left (ModPackage.ReadFrom): they are read from its file again.
             var from = package.Released ? package.Reread() : package;
             var staging = Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
@@ -168,7 +200,7 @@ internal static class ModPackageCache
         File.Delete(old + ".use");
     }
 
-    private static void NoLinks(string path, string cacheFolder)
+    internal static void NoLinks(string path, string cacheFolder)
     {
         var boundary = Path.GetFullPath(cacheFolder);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

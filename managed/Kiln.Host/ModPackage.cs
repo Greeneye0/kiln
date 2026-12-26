@@ -45,25 +45,28 @@ internal sealed partial class ModPackage
     /// <summary>Tests: a package file was read whole and checked, not just compared.</summary>
     internal static Action<string>? Taken;
 
-    public static ModPackage Read(string path, ModPackage? previous = null)
+    public static ModPackage Read(string path, ModPackage? previous = null, string? receipt = null)
     {
         Looked?.Invoke(path);
         var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var package = ReadCore(input, previous, null, owns: true);
-        if (package != previous) Taken?.Invoke(path);
+        var package = ReadCore(input, previous, null, owns: true, receipt);
+        if (package != previous && !package._reused) Taken?.Invoke(path);
         return package;
     }
 
     internal static ModPackage Read(Stream input, ModPackage? previous, Action<PackageMemory>? allocated = null)
         => ReadCore(input, previous, allocated, owns: false);
 
-    private static ModPackage ReadCore(Stream input, ModPackage? previous, Action<PackageMemory>? allocated, bool owns)
+    private static ModPackage ReadCore(Stream input, ModPackage? previous, Action<PackageMemory>? allocated, bool owns, string? receipt = null)
     {
         PackageMemory? bytes = null;
         try
         {
             var length = input.Length;
-            if (previous != null && length == previous._length && previous.Holds(input)) return previous;
+            var stamp = length > Block ? PackageStamp.Of(input) : null;
+            if (previous != null && length == previous._length &&
+                ((Large(length) && stamp != null && stamp == previous._stamp && !previous.Recovered) || previous.Holds(input)))
+                return previous;
             input.Position = 0;
             if (length <= Block)
             {
@@ -73,9 +76,10 @@ internal sealed partial class ModPackage
                 if (input.ReadByte() != -1) throw Bad("package changed while reading");
             }
             var package = new ModPackage(length, bytes, bytes == null ? new PackageInput(input, owns) : null)
-                { _source = (input as FileStream)?.Name };
-            package.Validate();
-            if (bytes == null && input.Length != length) throw Bad("package changed while reading");
+                { _source = (input as FileStream)?.Name, _stamp = stamp };
+            package.Validate(Large(length) && stamp != null ? Prior(receipt, package._source) : null);
+            if (bytes == null && (input.Length != length || (stamp != null && stamp != PackageStamp.Of(input))))
+                throw Bad("package changed while reading");
             if (bytes == null) owns = false; // transferred to the package until ReadFrom
             return package;
         }
@@ -354,7 +358,7 @@ internal sealed partial class ModPackage
         return value <= long.MaxValue ? (long)value : throw Bad("unrepresentable size");
     }
 
-    private void Validate()
+    private void Validate(ModPackage? saved)
     {
         // EOCD can have a uint16-sized comment. Its declared count and directory size bound our scan, not a policy cap.
         var end = _length - 22;
@@ -467,6 +471,7 @@ internal sealed partial class ModPackage
         // first bad entry in the archive's order.
         var entries = _entries.ToArray();
         _latest = _other = null;
+        if (Reuse(saved)) return;
         var sizes = new long[entries.Length];
         OnCores.For(entries.Length + 1, i => i < entries.Length ? entries[i].Value.Size : long.MaxValue, (i, buffer) =>
         {
