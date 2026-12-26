@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.79): part 3 of 5
+# Native ABI rows (mod API 0.2.80): part 3 of 5
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -418,7 +418,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`, `kiln.queries.cells`
-### KilnQueriesApi — 216 bytes
+### KilnQueriesApi — 240 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
@@ -445,6 +445,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_queries.h `KilnQueriesApi.coverage` @192 `0.2.61` — Tick thread, between steps (as ray_voxels).
 - kiln_queries.h `KilnQueriesApi.water_lakes` @200 `0.2.63` — since 0.2.0-dev.33.7 at offset 200 (check header.size; queries.water_lakes). ---- water_lakes: tick...
 - kiln_queries.h `KilnQueriesApi.water_lake_set` @208 `0.2.63`
+- kiln_queries.h `KilnQueriesApi.ray_usage` @216 `upcoming` — ray_usage: tick thread.
+- kiln_queries.h `KilnQueriesApi.colliders_by` @224 `upcoming`
+- kiln_queries.h `KilnQueriesApi.entities_with_by` @232 `upcoming` — As entities_by, of the entities that also have the per-entity component 'component', a name as...
 ### KilnQueriesCellsApi — 24 bytes
 - kiln_queries.h `KilnQueriesCellsApi.ground` @8 `0.2.74` — 'owner': the asking mod's KilnOwner, 0: none.
 - kiln_queries.h `KilnQueriesCellsApi.cast` @16 `0.2.74`

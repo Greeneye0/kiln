@@ -377,6 +377,7 @@ public static unsafe partial class CreatureControl
         public bool Mine = mine;  // acquired here: its binding reference is dropped when it ends
         public ControlLeaseSnapshot Last = last;
         public FlightPhase? Flight;  // the last phase read for FlightPhaseChangedEvent; null: none read yet, or nobody listened
+        public bool FlightWasLanding;  // true only while Suspended after entering directly from Landing
         public readonly List<Waiter> Waiters = [];
     }
 

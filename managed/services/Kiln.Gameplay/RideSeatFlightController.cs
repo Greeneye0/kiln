@@ -240,7 +240,7 @@ internal sealed class RideSeatFlightController
         var state = _api.InspectFlight(authority);
         var failure = InspectFailure(state, came: Phase);
         if (failure != RideReason.None) return failure;
-        Phase = state.Phase;
+        Phase = reading.Step != 0 && reading.Phase == FlightPhase.Suspended ? FlightPhase.Suspended : state.Phase;
         // A ground seat has nothing to say on the ground: its ground steering does, from the next step on.
         if (_config is null && OnGround(state)) return RideReason.None;
 
@@ -265,7 +265,9 @@ internal sealed class RideSeatFlightController
 
         // The body isn't ready (nothing loaded where it is): the flight waits and goes on, or says itself when it is over.
         // The seat's own patience is for a flight that never starts to answer.
-        if (reading.Step != 0 && reading.Phase == FlightPhase.Airborne && reading.Result == FlightResult.NotReady)
+        if (reading.Step != 0 &&
+            (reading.Phase == FlightPhase.Suspended ||
+             (reading.Phase == FlightPhase.Airborne && reading.Result == FlightResult.NotReady)))
             seconds = 0;
 
         if (state.Result == FlightResult.NotReady)
@@ -323,8 +325,8 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStart.Fatal;
         }
 
-        // A knocked-down creature can't be told to land: the ride goes on.
-        if (reading.Step != 0 && reading.Phase == FlightPhase.Falling)
+        // A knocked-down or suspended creature can't be told to land: the ride goes on.
+        if (reading.Step != 0 && reading.Phase is FlightPhase.Falling or FlightPhase.Suspended)
         {
             reason = RideReason.ProtectionUnavailable;
             return VoluntaryLandingStart.Refused;
@@ -452,9 +454,9 @@ internal sealed class RideSeatFlightController
             return VoluntaryLandingStep.Fatal;
         }
 
-        if (reading.Step != 0 && reading.Phase == FlightPhase.Falling)
+        if (reading.Step != 0 && reading.Phase is FlightPhase.Falling or FlightPhase.Suspended)
         {
-            Phase = FlightPhase.Falling;
+            Phase = reading.Phase;
             reason = RideReason.None;
             return VoluntaryLandingStep.InProgress;
         }
@@ -570,8 +572,8 @@ internal sealed class RideSeatFlightController
             return RideReason.AuthorityLost;
         if (state.Phase == FlightPhase.TimedOut)
             return RideReason.TimedOut;
-        // A flying seat's creature touches down only by a landing (Kiln's or the mod's) or after a knock-down.
-        if (state.Phase == FlightPhase.Grounded && !(_landed || came is FlightPhase.Landing or FlightPhase.Falling))
+        // A flying seat's creature touches down only by a landing (Kiln's or the mod's) or after a knock-down (including through a suspended wait).
+        if (state.Phase == FlightPhase.Grounded && !(_landed || came is FlightPhase.Landing or FlightPhase.Falling or FlightPhase.Suspended))
             return RideReason.Unavailable;
         return RideReason.None;
     }

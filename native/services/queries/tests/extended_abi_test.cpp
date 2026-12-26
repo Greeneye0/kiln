@@ -20,11 +20,16 @@ int main() {
     }
     if (offsetof(KilnQueriesApi, coverage) != 192 ||
         offsetof(KilnQueriesApi, water_lakes) != 200 || offsetof(KilnQueriesApi, water_lake_set) != 208 ||
-        sizeof(KilnQueriesApi) != 216 || sizeof(KilnQueryCoverage) != 32 ||
+        sizeof(KilnQueryCoverage) != 32 ||
         sizeof(KilnQueryWaterLake) != 88 || sizeof(KilnQueryWaterLakesResult) != 40 ||
         sizeof(KilnQueryWaterLakeSetRequest) != 24 || sizeof(KilnQueryWaterLakeSetResult) != 120) {
         std::puts("FAIL: the 33.x slots (coverage, water_lakes, water_lake_set) were not appended after placement_volume_by"); ++failed;
     }
-    std::printf("extended_abi_test: 5 checks, %d failures\n", failed);
+    if (offsetof(KilnQueriesApi, ray_usage) != 216 || offsetof(KilnQueriesApi, colliders_by) != 224 ||
+        offsetof(KilnQueriesApi, entities_with_by) != 232 || sizeof(KilnQueriesApi) != 240 ||
+        sizeof(KilnQueryRayUse) != 32 || sizeof(KilnQueryRayUsage) != 64) {
+        std::puts("FAIL: the 0.2.80 slots (ray_usage, 1.0's place for colliders_by, entities_with_by) were not appended after water_lake_set"); ++failed;
+    }
+    std::printf("extended_abi_test: 6 checks, %d failures\n", failed);
     return failed ? 1 : 0;
 }

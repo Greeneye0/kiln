@@ -69,7 +69,8 @@ g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/roster_tes
 "$out/roster_test"
 # Exercise the actual client and hosted world selection without engine symbols.
 sed -n -e '/^struct Worlds {/,/^struct PtrSize {/ { /^struct PtrSize {/!p; }' \
-    -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
+    -e '/^KilnEntity KILN_CALL t_local_player(/,/^}/p' -e '/^bool seeks_ground(/,/^}/p' \
+    "$here/../playerstate.cpp" > "$out/playerstate_worlds.inc"
 g++ "${flags[@]}" -Werror -I"$here/../../../core/abi" -I"$out" "$here/playerstate_worlds_test.cpp" -o "$out/playerstate_worlds_test"
 "$out/playerstate_worlds_test"
 # Per-slot gear visibility pure logic, ABI layout and offline sigdb game-record verification (dev.33).

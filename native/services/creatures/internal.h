@@ -17,6 +17,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_creatures.h"
+#include "services/kiln_world.h"
 
 namespace kcr {
 
@@ -387,6 +388,18 @@ void motion_pre();
 void motion_ready();
 void motion_emit(const std::function<bool(const KilnNpcCommand&)>&);
 
+// ---------------------------------------------------------------------------------------------- top_speed.cpp ----
+// A body with a top speed (KILN_CF_TOP_SPEED) keeps in a jump the speed over the ground it left it with: the game's jump
+// takes most of a run away. Nothing of the game is wrapped until a creature of a server world has a top speed.
+struct TopSpeed {
+    KilnEntity entity;
+    float cap;  // metres a second: the top speed times the speed factor
+};
+void layers_top_speeds(std::vector<TopSpeed>* out);  // layers.cpp: every creature that has one now
+void top_speed_init(const KilnWorldApi* world);
+void top_speed_pre();  // after layers_pre
+void top_speed_reset_for_test();
+
 // ---------------------------------------------------------------------------------------------- stats.cpp ----
 // creatures.stats (since 0.2.0-dev.32.17): the two numbers of the game's creature formulas that are in its code, read from
 // the running exe in on_ready (stats_values.h); stats_read gives both, or 0 and 0 when they were not read (any thread).
@@ -404,7 +417,8 @@ constexpr uint32_t Faction = ecs_hash("Faction"), Level = ecs_hash("Level"), Sca
                    Targets = ecs_hash("SelectedTargets"), Actor = ecs_hash("Actor"), Health = ecs_hash("Health"),
                    Arsenal = ecs_hash("EnemyArsenalReference"), EnemyScaling = ecs_hash("EnemyScaling"),
                    Scaling = ecs_hash("DynamicEnemyScaling"), PathWalker = ecs_hash("DynamicPathWalker"),
-                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState");
+                   ServerAnimInput = ecs_hash("ServerAnimationGraphInput"), PlayerState = ecs_hash("PlayerState"),
+                   Velocity = ecs_hash("Velocity");
 }  // namespace H
 
 }  // namespace kcr

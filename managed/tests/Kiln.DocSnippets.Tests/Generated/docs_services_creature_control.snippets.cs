@@ -28,7 +28,30 @@ namespace DocSnippets.docs_services_creature_control_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 502 "docs/kiln/services/creature-control.md"
+#line 404 "docs/kiln/services/creature-control.md"
+
+
+private float _heading;   // radians
+
+// Once every server step, for a creature in flight: it walks on, and turns where it can't go.
+private void Walk(ControlLeaseSnapshot now)
+{
+    if (!Capabilities.Is("creature_control.flight")) return;
+    var walk = CreatureControl.ReadFlight(now).Walk;   // what became of the order of the step before
+    if (walk is FlightWalk.Ledge or FlightWalk.TooSteep or FlightWalk.Water) _heading += 0.1f;
+    var ahead = new Vector3(MathF.Sin(_heading), 0, MathF.Cos(_heading));
+    _ = CreatureControl.DriveFlightVelocity(now, new FlightVelocity(ahead * 5, ahead) { StayOnGround = true });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_creature_control_6
+{
+    using System.Numerics;
+    public sealed partial class Snippet : Mod
+    {
+#line 559 "docs/kiln/services/creature-control.md"
 
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s

@@ -87,7 +87,12 @@ enum {
     KILN_CF_FEATURES_ON = 11,  /* number: DynamicEnemy01BehaviorState.enabledFeatures (EnemyFeature bit mask) */
     KILN_CF_FEATURES_OFF = 12, /* number: DynamicEnemy01BehaviorState.disabledFeatures */
     KILN_CF_HOME = 13,         /* vec (metres): DynamicEnemy01BehaviorState.homeZonePosition (roaming, return home) */
-    KILN_CF_COUNT = 14,
+    /* 14 belongs to a later mod API: set and get answer KILN_ERR_UNAVAILABLE */
+    KILN_CF_TOP_SPEED = 15,    /* number (m/s, >= 0): the fastest it goes over the ground: its sprint is this, and no other
+                                  speed is above it (KILN_CF_SPEED multiplies the result). Kept in a jump. get: -1 when no
+                                  owner set one. An owner's layer only (set with owner 0: INVALID_ARGUMENT); every layer
+                                  goes when the creature dies. Older cores answer INVALID_ARGUMENT (since mod API 0.2.80) */
+    KILN_CF_COUNT = 16,
 };
 
 typedef struct KilnCreatureValue {

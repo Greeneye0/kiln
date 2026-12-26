@@ -41,6 +41,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         public FlightResult Refusal;        // the service reads nothing: gone (Unavailable), or it no longer lets the lease (NoAuthority)
         public bool ReadFails;              // read_flight answers an error
         public bool BodyWaits;              // the body isn't ready for gameplay: the flight waits, no order reaches the engine
+        public bool Suspended;              // and a service since mod API 0.2.80 says so in the reading's phase
         public LandingRefusal Below = LandingRefusal.None;  // what the reading says about the ground below
         public bool TouchingDown;           // the engine owns the touchdown: a landing can't be broken off any more
         public int Starts, Drives, VelocityDrives, GroundDrives, TakeOffs, OldLands, Lands, Cancels, Reads, Looks;
@@ -454,6 +455,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
             return 0;
         }
         var phase = S.Flight ? S.Phase : S.EngineFlies ? FlightPhase.Airborne : FlightPhase.Grounded;
+        if (S.Suspended && phase is FlightPhase.Airborne or FlightPhase.Landing) phase = FlightPhase.Suspended;
         *reply = new CreatureControlNative.FlightReadingReply
         {
             Size = (uint)sizeof(CreatureControlNative.FlightReadingReply),
@@ -1133,6 +1135,26 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         Step(2);
         Assert.Equal((RideStatus.Ended, RideReason.Voluntary), (Now(id).Status, Now(id).Reason));
         Assert.DoesNotContain(Backend.Lines, l => l.Contains("closed by Kiln", StringComparison.Ordinal));
+    }
+
+    // The seat goes by the new phase for every mod; a mod made before it existed still reads the one it knows.
+    [Theory]
+    [InlineData("0.2.79", FlightPhase.Airborne)]
+    [InlineData("0.2.80", FlightPhase.Suspended)]
+    public void AModMadeBeforeSuspendedReadsAirborneOnItsRide(string madeFor, FlightPhase reads)
+    {
+        Mod.BuiltForApi = Version.Parse(madeFor);
+        var id = Ride();
+        Fly(id);
+        S.BodyWaits = S.Suspended = true;
+        Step(60 * 5);
+        var reading = RideSeats.ReadFlight(id);
+        Assert.Equal((RideStatus.Active, reads), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal((reads, (FlightResult?)FlightResult.NotReady), (reading.Phase, reading.Result));
+        S.BodyWaits = S.Suspended = false;
+        Step(3);
+        Assert.Equal((RideStatus.Active, FlightPhase.Airborne), (Now(id).Status, Now(id).FlightPhase));
+        Assert.Equal(FlightPhase.Airborne, RideSeats.ReadFlight(id).Phase);
     }
 
     // A teleport took the rider away: the native seat ends by itself, as if they had got off. No landing is tried, nothing

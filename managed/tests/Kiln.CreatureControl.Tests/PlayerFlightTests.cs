@@ -32,7 +32,7 @@ public sealed unsafe class PlayerFlightTests
         public uint NextDriveResult = (uint)FlightResult.Accepted;
         public CreatureControlNative.FlightReadingReply NextReading;
         public CreatureControlNative.LandingCheckReply NextCheck;
-        public int ReadRc = CreatureControlNative.Ok;
+        public int ReadRc = CreatureControlNative.Ok, DriveRc = CreatureControlNative.Ok;
         public uint? PreResult, PreTakeOff, PreFlags;  // what read_flight found in the caller's struct
         public int Total => TakeOffCalls + DriveCalls + ReadCalls + CheckCalls + LandCalls + CancelCalls;
     }
@@ -51,12 +51,20 @@ public sealed unsafe class PlayerFlightTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Inspect(ulong owner, CreatureControlNative.FlightAuthority* a, CreatureControlNative.FlightState* state)
+    {
+        _stub.LastAuthority = *a;
+        *state = _stub.NextState;
+        return CreatureControlNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int DriveVelocity(ulong owner, CreatureControlNative.FlightVelocityCommand* v, uint* result)
     {
         _stub.DriveCalls++;
         _stub.LastVelocity = *v;
         *result = _stub.NextDriveResult;
-        return CreatureControlNative.Ok;
+        return _stub.DriveRc;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -127,6 +135,7 @@ public sealed unsafe class PlayerFlightTests
         t.Landing.Flight.Mover.Ground.Base.ReleaseControl = &Release;
         t.Landing.Flight.Mover.Ground.Base.ReleaseBody = &ReleaseBody;
         t.Landing.Flight.Mover.Ground.Base.QueryControl = &Query;
+        t.Landing.Flight.Inspect = &Inspect;
         t.TakeOff = &TakeOff;
         t.DriveVelocity = &DriveVelocity;
         t.ReadFlight = &ReadFlight;
@@ -200,6 +209,7 @@ public sealed unsafe class PlayerFlightTests
             (nameof(CreatureControlNative.FlightReadingReply.Ahead), 304), (nameof(CreatureControlNative.FlightReadingReply.AheadAttitude), 328),
             (nameof(CreatureControlNative.FlightReadingReply.AheadSeconds), 344),
             (nameof(CreatureControlNative.FlightReadingReply.Place), 352), (nameof(CreatureControlNative.FlightReadingReply.MaxSpeed), 376),
+            (nameof(CreatureControlNative.FlightReadingReply.Walk), 380),
         };
         foreach (var (field, at) in reading)
             Assert.Equal(at, (int)Marshal.OffsetOf<CreatureControlNative.FlightReadingReply>(field));
@@ -528,6 +538,37 @@ public sealed unsafe class PlayerFlightTests
         });
     });
 
+    [Fact]
+    public void An_order_can_stay_on_the_ground() => OnStub(kiln =>
+    {
+        kiln.Run(() =>
+        {
+            var order = new FlightVelocity(new Vector3(3, 0, 1), Vector3.UnitX) { StayOnGround = true };
+            Assert.Equal(FlightResult.Accepted, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Equal(8u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority, order with { Attitude = Quaternion.Identity });
+            Assert.Equal(9u, _stub.LastVelocity.Flags);
+            _ = CreatureControl.DriveFlightVelocity(Authority,
+                new FlightVelocity(default, Vector3.UnitX) { StayOnGround = true, Place = new WorldPosition(1, 2, 3), MaxMetresPerSecond = 4 });
+            Assert.Equal(12u, _stub.LastVelocity.Flags);
+
+            // A service from before the flag refuses it: the order isn't carried out, and nothing throws.
+            _stub.DriveRc = CreatureControlNative.InvalidArgument;
+            Assert.Equal(FlightResult.Unavailable, CreatureControl.DriveFlightVelocity(Authority, order));
+            Assert.Throws<ArgumentException>(() => CreatureControl.DriveFlightVelocity(Authority, order with { StayOnGround = false }));
+        });
+
+        foreach (var (sent, read) in new (uint, FlightWalk)[]
+                 {
+                     (0, FlightWalk.None), (1, FlightWalk.OnGround), (2, FlightWalk.ComingDown), (3, FlightWalk.Ledge),
+                     (4, FlightWalk.TooSteep), (5, FlightWalk.Water), (6, FlightWalk.Unknown), (99, FlightWalk.Unknown),
+                 })
+        {
+            _stub.NextReading = new CreatureControlNative.FlightReadingReply { Size = 384, Step = 7, Walk = sent };
+            kiln.Run(() => Assert.Equal(read, CreatureControl.ReadFlight(Authority).Walk));
+        }
+    });
+
     private static Quaternion Sent(CreatureControlNative.FlightVelocityCommand c) =>
         new(c.Attitude[0], c.Attitude[1], c.Attitude[2], c.Attitude[3]);
 
@@ -614,6 +655,8 @@ public sealed unsafe class PlayerFlightTests
     [InlineData(FlightPhase.Airborne, FlightResult.LandingAborted, 1ul, true)]
     [InlineData(FlightPhase.Landing, FlightResult.NotReady, 1ul, true)]
     [InlineData(FlightPhase.Falling, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Suspended, FlightResult.NotReady, 1ul, true)]
+    [InlineData(FlightPhase.Suspended, FlightResult.NotStarted, 1ul, false)]  // the engine flies it by itself
     [InlineData(FlightPhase.Airborne, FlightResult.NotStarted, 1ul, false)]  // the engine flies it by itself
     [InlineData(FlightPhase.Grounded, FlightResult.NotStarted, 1ul, false)]
     [InlineData(FlightPhase.TimedOut, FlightResult.NotReady, 1ul, false)]
@@ -622,6 +665,59 @@ public sealed unsafe class PlayerFlightTests
     public void A_flight_of_Kilns_is_under_way_only_between_its_take_off_and_its_touch_down(FlightPhase phase, FlightResult result,
         ulong step, bool under) =>
         Assert.Equal(under, CreatureControl.InFlight(new FlightReading { Phase = phase, Result = result, Step = step }));
+
+    [Fact]
+    public void Suspended_flight_marshals_phase_result_and_zero_velocity_and_preserves_33_28_callers() => OnStub(kiln =>
+    {
+        _stub.NextDriveResult = (uint)FlightResult.Accepted;
+        _stub.NextReading = new CreatureControlNative.FlightReadingReply
+        {
+            Phase = (uint)FlightPhase.Suspended,
+            Result = (uint)FlightResult.NotReady,
+            TakeOff = (uint)FlightResult.NotReady,
+            Step = 42,
+            CommandStep = 42,
+            Velocity = Vector3.Zero,
+            Commanded = Vector3.Zero,
+            Height = -1,
+            Flags = CreatureControlNative.ReadingVelocityDriven | CreatureControlNative.ReadingHasProfile,
+            Profile = new() { Horizontal = 20, Climb = 4, Acceleration = 12, Ceiling = float.PositiveInfinity },
+        };
+        var (drive, read) = kiln.Run(() => (
+            CreatureControl.DriveFlightVelocity(Authority, new FlightVelocity(new(20, 0, 0), Vector3.UnitX)),
+            CreatureControl.ReadFlight(Authority)));
+        // Callers made before mod API 0.2.80 compare DriveFlightVelocity with Accepted; suspension is surfaced on ReadFlight.
+        Assert.Equal(FlightResult.Accepted, drive);
+        Assert.Equal(FlightPhase.Suspended, read.Phase);
+        Assert.Equal(FlightResult.NotReady, read.Result);
+        Assert.Equal(Vector3.Zero, read.Velocity);
+        Assert.Equal(Vector3.Zero, read.CommandedVelocity);
+        Assert.True(CreatureControl.InFlight(read));
+    });
+
+    // A mod made before there was FlightPhase.Suspended would take it for a flight that is lost.
+    [Theory]
+    [InlineData("0.2.79", FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Airborne)]
+    [InlineData("0.2.79", FlightPhase.Landing, FlightResult.NotReady, FlightPhase.Landing)]
+    [InlineData("0.2.79", FlightPhase.LostAuthority, FlightResult.NotStarted, FlightPhase.Airborne)]  // the engine flies it by itself
+    [InlineData("0.2.80", FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Suspended)]
+    [InlineData("1.0.0", FlightPhase.Landing, FlightResult.NotReady, FlightPhase.Suspended)]
+    [InlineData(null, FlightPhase.Airborne, FlightResult.NotReady, FlightPhase.Suspended)]  // not known: Kiln's own code
+    public void A_mod_made_before_Suspended_reads_the_phase_under_it(string? madeFor, FlightPhase under, FlightResult result, FlightPhase reads) => OnStub(kiln =>
+    {
+        _stub.NextState = State(under, FlightResult.Accepted);
+        _stub.NextReading = new() { Phase = (uint)FlightPhase.Suspended, Result = (uint)result, Step = 42, Height = -1 };
+        var mod = HostAccess.CreateContext(new ModInfo("flight-made-for", "Flight made for", "1", ""), Backend.Current.OwnerCreate("flight-made-for"), "");
+        mod.BuiltForApi = madeFor is null ? null : Version.Parse(madeFor);
+        var read = kiln.Run(() =>
+        {
+            var before = HostAccess.Current;
+            HostAccess.Current = mod;
+            try { return CreatureControl.ReadFlight(Authority); }
+            finally { HostAccess.Current = before; }
+        });
+        Assert.Equal((reads, (FlightResult?)result, 42ul), (read.Phase, read.Result, read.Step));
+    });
 
     [Fact]
     public void A_reading_tells_the_body_and_the_last_contact() => OnStub(kiln =>

@@ -9,8 +9,10 @@
     "docs/kiln/services/queries.md": {
       "cover": "listed",
       "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
-        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
+        "3": {"wrap": "method"},
+        "5": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
+        "6": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]},
+        "8": {"wrap": "method", "stubs": ["WorldPosition center"]}
       }
     },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
@@ -27,7 +29,7 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
+    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" }, "6": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["AttachmentEntity horse", "AttachmentOffset saddle"] },
       "2": { "wrap": "members" },
