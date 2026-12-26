@@ -455,9 +455,14 @@ internal sealed unsafe class UiInputFake : IKitFake
         lock (st.Lock)
         {
             st.Generation++;
-            st.GameTriggerChanges.Clear();
-            st.GameTrigger = (0, st.GameTrigger.Setting);
-            if (listening) RecordGameTrigger(st, st.GameTrigger);
+            if (st.GameTrigger.Effect != 0)
+            {
+                st.GameTrigger = (0, st.GameTrigger.Setting);
+                if (listening) RecordGameTrigger(st, st.GameTrigger);
+            }
+            // As in GameRequests.world, retain the last state without inventing another release.
+            if (!listening) st.GameTriggerChanges.Clear();
+            else if (st.GameTriggerChanges.Count > 1) st.GameTriggerChanges.RemoveRange(0, st.GameTriggerChanges.Count - 1);
             foreach (var (id, c) in st.Claims.OrderBy(p => p.Key))
                 if (!c.Orphan && c.Gen != st.Generation)
                 {
