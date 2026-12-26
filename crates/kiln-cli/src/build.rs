@@ -376,8 +376,11 @@ fn pack_native(p: &Project, a: &PackArgs, json: bool) -> Result<i32> {
     let m = p.native_manifest()?;
     let id = m["id"].as_str().unwrap_or("native-mod").to_string();
     let version = m["version"].as_str().unwrap_or("0.0.0").to_string();
+    if [id.as_str(), version.as_str()].iter().any(|s| matches!(*s, "" | "." | "..") || s.contains(['/', '\\', ':'])) {
+        anyhow::bail!("native.json id and version must each be one file name component");
+    }
     let stage = p.dir.join("build/mod");
-    if !stage.join(&id).is_dir() {
+    if !stage.join(&id).is_dir() || stage.join(&id).is_symlink() {
         return Err(CliError::new("not_found", format!("{} was not staged by kiln_plugin(... NATIVE_JSON ...)", stage.join(&id).display())).into());
     }
     if stops(&uncookable_blocks(&stage.join(&id), &p.dir), a.allow_left_out, json) {
@@ -385,31 +388,109 @@ fn pack_native(p: &Project, a: &PackArgs, json: bool) -> Result<i32> {
     }
     let warnings = refused_at_install(&stage.join(&id), &p.dir);
     let dir = a.output.clone().unwrap_or_else(|| p.dir.join("build"));
-    std::fs::create_dir_all(&dir)?;
     let zip = std::path::absolute(dir.join(format!("{id}-{version}.zip")))?;
-    let _ = std::fs::remove_file(&zip);
-    // <id>/ inside the zip, like KilnPack; the pdb stays out
-    let ok = if cfg!(windows) {
-        Command::new("tar").arg("-a").arg("-cf").arg(&zip).arg("--exclude=*.pdb").arg(&id).current_dir(&stage).status()
-    } else {
-        tools::require("zip", "packing native mods")?;
-        Command::new("zip").arg("-q").arg("-r").arg(&zip).arg(&id).arg("-x").arg("*.pdb").current_dir(&stage).status()
-    }
-    .map(|s| s.success())
-    .unwrap_or(false);
+    let space = zip.ancestors().skip(1).find(|d| d.is_dir()).and_then(kiln_manage::data_folder::space_at);
+    write_native_archive(&stage, &id, &zip, space)?;
     for line in &warnings {
         eprintln!("{line}");
     }
     if json {
-        let mut r = json!({"ok": ok, "zip": if ok { Value::String(zip.display().to_string()) } else { Value::Null }});
+        let mut r = json!({"ok": true, "zip": zip.display().to_string()});
         if !warnings.is_empty() {
             r["warnings"] = json!(warnings);
         }
         out::print_json(&r);
-    } else if ok {
+    } else {
         println!("{}", zip.display());
     }
-    Ok(if ok { 0 } else { 1 })
+    Ok(0)
+}
+
+// Keep the native <id>/ layout. Use the same ZIP64 writer on every platform. Finish and close
+// the new file before the single replacing rename, even when an older zip already exists.
+fn write_native_archive(stage: &Path, id: &str, zip: &Path, space: Option<kiln_manage::data_folder::Space>) -> Result<()> {
+    use std::fs;
+    use std::io::{BufReader, BufWriter, Read};
+
+    let mut pending = vec![stage.join(id)];
+    let mut inputs = Vec::new();
+    let mut bytes = 0_u64;
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                pending.push(path);
+            } else if !kind.is_file() {
+                anyhow::bail!("cannot pack a link or special file: {}", path.display());
+            } else if path.extension().is_none_or(|ext| !ext.eq_ignore_ascii_case("pdb")) {
+                let rel = path.strip_prefix(stage)?.to_str().ok_or_else(|| anyhow::anyhow!("invalid file name: {}", path.display()))?;
+                let name = rel.replace(std::path::MAIN_SEPARATOR, "/");
+                if name.contains('\\') {
+                    anyhow::bail!("cannot pack a backslash in a file name: {}", path.display());
+                }
+                let info = entry.metadata()?;
+                bytes = bytes.saturating_add(info.len()).saturating_add(128 + 2 * name.len() as u64);
+                inputs.push((name, path, info));
+            }
+        }
+    }
+    if let Some(s) = space {
+        let need = kiln_manage::data_folder::needed_bytes(bytes, 1, s.unit);
+        if need > s.free {
+            anyhow::bail!("not enough disk space for {}: {need} bytes needed, {} bytes free", zip.display(), s.free);
+        }
+    }
+    inputs.sort_by(|a, b| a.0.cmp(&b.0));
+    let dir = zip.parent().expect("absolute archive path");
+    fs::create_dir_all(dir)?;
+    let temp = dir.join(format!(".kiln-{:032x}.tmp", u128::from_le_bytes(kiln_manage::util::random_bytes()?)));
+    let file = fs::File::create_new(&temp)?;
+    let result = (|| -> Result<()> {
+        let mut writer = zip::ZipWriter::new(BufWriter::new(file));
+        for (name, path, info) in inputs {
+            let size = info.len();
+            // Incompressible deflate streams can grow past the ZIP32 boundary.
+            let wide = size.saturating_add(size / 20) >= u32::MAX as u64;
+            writer.start_file(name, zip::write::SimpleFileOptions::default().large_file(wide))?;
+            let mut source = BufReader::with_capacity(128 << 10, fs::File::open(&path)?);
+            if std::io::copy(&mut source.by_ref().take(size.saturating_add(1)), &mut writer)? != size
+                || source.get_ref().metadata()?.modified().ok() != info.modified().ok()
+            {
+                anyhow::bail!("file changed while packing: {}", path.display());
+            }
+        }
+        writer.finish()?.into_inner()?.sync_all()?;
+        kiln_manage::util::rename_replace(&temp, zip)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
+
+#[test]
+fn native_archive_preflights_before_replacing_a_good_zip() {
+    use kiln_manage::data_folder::Space;
+    let root = std::env::temp_dir().join(format!("kiln-cli-native-pack-{}", std::process::id()));
+    let stage = root.join("mod");
+    std::fs::create_dir_all(stage.join("example/assets")).unwrap();
+    std::fs::write(stage.join("example/assets/data"), b"payload").unwrap();
+    std::fs::write(stage.join("example/plugin.pdb"), b"symbols").unwrap();
+    let zip = root.join("example.zip");
+    std::fs::write(&zip, b"previous").unwrap();
+    let result = write_native_archive(&stage, "example", &zip, Some(Space { free: 1, unit: 4096 }));
+    assert_eq!(std::fs::read(&zip).unwrap(), b"previous");
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("needed") && error.contains("1 bytes free"), "{error}");
+    write_native_archive(&stage, "example", &zip, None).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
+    assert_eq!(archive.len(), 1);
+    assert_eq!(archive.by_name("example/assets/data").unwrap().size(), 7);
+    drop(archive);
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 // ---- cook ----

@@ -269,11 +269,11 @@ internal sealed partial class ModManager
     /// <c>&lt;configDir&gt;/&lt;id&gt;-*.json</c> (Config.Register's named and side files) and <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). For a mod built for the Gate, equal fingerprints and equal other inputs (the
     /// stage's plan cache key) let the stage take the edits the callback made at the earlier start instead of calling it again; an older
     /// build's callback runs at every start (stage.cpp plan_bypass). Null: an input could not be read (the callback runs).</summary>
-    internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory)
+    internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory, ModPackage? package = null)
     {
         try
         {
-            var folder = BootInputs.Read(directory, new[] { dataDirectory, configDirectory }.Where(d => d is not null).Select(d => d!).ToArray());
+            var folder = BootInputs.ReadPackage(directory, package, new[] { dataDirectory, configDirectory }.Where(d => d is not null).Select(d => d!).ToArray());
             if (folder.Error is not null) return null;
             using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
             hash.AppendData(System.Text.Encoding.UTF8.GetBytes("kiln-gamestart-inputs 1\n" + folder.Hash + "\n"));
@@ -290,7 +290,8 @@ internal sealed partial class ModManager
                 foreach (var f in files.Select(f => (Rel: Path.GetRelativePath(configDirectory, f).Replace('\\', '/'), Path: f)).OrderBy(f => f.Rel, StringComparer.Ordinal))
                 {
                     hash.AppendData(System.Text.Encoding.UTF8.GetBytes("config " + f.Rel + "\n"));
-                    hash.AppendData(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)));
+                    using var input = File.OpenRead(f.Path);
+                    hash.AppendData(System.Security.Cryptography.SHA256.HashData(input));
                 }
             }
             return Convert.ToHexStringLower(hash.GetHashAndReset());
@@ -309,7 +310,8 @@ internal sealed partial class ModManager
         {
             var config = KilnPaths.Config is { Length: > 0 } c ? c : null;
             foreach (var (manifest, directory) in selected ?? RegistryCandidates())
-                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config) is { } fp)
+                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config,
+                    _packages.Sources.GetValueOrDefault(directory)?.Package) is { } fp)
                 {
                     var source = _packages.Sources.GetValueOrDefault(directory);
                     var origin = Path.GetFullPath(source?.Directory ?? directory);

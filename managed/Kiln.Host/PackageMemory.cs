@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln.Host;
 
-/// <summary>A mod package's bytes, outside the managed heap: a package can be hundreds of MB, and the heap is every mod's.
+/// <summary>A snapshot of a small mod package outside the managed heap, up to one processing block.
 /// Freed once nothing holds it (the <see cref="ModPackage"/>, or a stream it handed out, which keeps this handle alive, so
 /// a stream left open across a reload or an unload never reads freed memory), or at once by Dispose for a package that did
 /// not read. The GC is told the size (AddMemoryPressure): the small handle alone would never ask for the collection that

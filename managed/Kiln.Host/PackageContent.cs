@@ -16,6 +16,7 @@ internal sealed partial class ModManager
     // instance or load context. Its packages are unpacked: names, sizes and digests stay, not their bytes.
     internal sealed class PreparedPackages
     {
+        internal readonly Dictionary<string, ModCandidate> Recovery = new(SourceComparer);
         internal readonly Dictionary<string, ModFiles> Files = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, ModCandidate> Sources = new(StringComparer.Ordinal);
         internal readonly Dictionary<string, FileStream> Leases = new(StringComparer.Ordinal);
@@ -70,11 +71,19 @@ internal sealed partial class ModManager
     private ModCandidate ReadCandidate(string path)
     {
         var package = ModPackage.IsPackage(path);
+        if (!_startComplete && package && _packages.Recovery.TryGetValue(path, out var cached))
+            return CheckSource(cached, _packages.Preflight);
         var seen = package && _step is not null ? _step.GetValueOrDefault(path) : default;
         if (seen.Package is { Retired: true }) seen = default;  // given up in this step (a load that failed): its folder is gone
         var c = ModCandidate.Read(path, !package ? null : seen.Package ??
             _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package,
-            allowTestProvider: _options.Libraries?.AllowTestProviders == true, taken: seen.Looked ? seen.Package : null);
+            allowTestProvider: _options.Libraries?.AllowTestProviders == true, taken: seen.Looked ? seen.Package : null,
+            receipt: package && !_startComplete && seen.Package == null ? ReceiptFor(path) : null);
+        if (!_startComplete && package && c.ArchiveError && File.Exists(path))
+        {
+            var old = RecoverPackage(path, c.Error!);
+            if (old.Manifest != null) _packages.Recovery[path] = c = old;
+        }
         if (_step is not null && c.Package is not null) _step[path] = (c.Package, _once);
         // A server pack can first load long after the menu preflight. Keep the cold
         // reservation until restart, including when the replacement is a legacy DLL
@@ -111,14 +120,8 @@ internal sealed partial class ModManager
     private HashSet<string>? _provisionalRoots;
     private int _activationDepth;
 
-    private ModFiles ContentFiles(ModCandidate candidate, bool staging = false)
+    private string PrepareTree(ModCandidate candidate, ModPackage package, bool staging = false)
     {
-        if (candidate.Package is not { } package)
-        {
-            var folder = new ModFiles(candidate.Directory, candidate.Manifest!.Name);
-            if (Find(candidate.Id) is null) folder.Register();
-            return folder;
-        }
         var root = Path.Combine(_dataDirectory, candidate.Id, ModPackageCache.Folder, package.Hash);
         if (!_packages.Leases.ContainsKey(root))
         {
@@ -127,6 +130,18 @@ internal sealed partial class ModManager
         }
         package.Warn = why => _host.Log(LogLevel.Warn, why);
         package.ReadFrom(root);  // the unpacked files are what is read from now on; the package's bytes go
+        return root;
+    }
+
+    private ModFiles ContentFiles(ModCandidate candidate, bool staging = false)
+    {
+        if (candidate.Package is not { } package)
+        {
+            var folder = new ModFiles(candidate.Directory, candidate.Manifest!.Name);
+            if (Find(candidate.Id) is null) folder.Register();
+            return folder;
+        }
+        var root = PrepareTree(candidate, package, staging);
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
             _packages.Sources[root] = candidate;
@@ -182,6 +197,13 @@ internal sealed partial class ModManager
     private void RetireContent(string root)
     {
         _provisionalRoots?.Remove(root);
+        if (_packages.Sources.TryGetValue(root, out var source))
+        {
+            if (source.Package is { Recovered: false }) _packages.Recovery.Remove(source.Directory);
+            try { source.Package?.SaveReceipt(ReceiptFor(source.Directory), source.Id); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { _host.Log(LogLevel.Warn, $"mod {source.Id}: could not save the package record: {e.Message}"); }
+        }
         try
         {
             foreach (var old in _packages.Files.Keys.Where(k => Path.GetDirectoryName(k) == Path.GetDirectoryName(root) && k != root).ToArray())
@@ -208,6 +230,30 @@ internal sealed partial class ModManager
         // process index as well, otherwise native readers can independently pick a rejected author.
         var candidates = EnabledCandidates();
         var resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
+        // A failed unpack changes admission, including dependents. Resolve again before freezing pins or
+        // publishing the native file list. Hold this choice across the rest of this start only.
+        if (!_startComplete)
+        {
+            while (true)
+            {
+                ModCandidate? failed = null;
+                foreach (var candidate in resolved.Order)
+                {
+                    if (candidate.Package == null) continue;
+                    try { PrepareTree(candidate, candidate.Package); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        failed = candidate;
+                        var path = candidate.Directory;
+                        _packages.Recovery[path] = RecoverPackage(path, e.Message, candidate.Id);
+                        break;
+                    }
+                }
+                if (failed == null) break;
+                candidates = EnabledCandidates();
+                resolved = ResolveProcess(candidates, selectingLibraryFiles: preflight);
+            }
+        }
         if (!preflight && !_startComplete) _libraries?.FreezeNumbers(resolved.Order, _packages.LibraryPacks);
         if (preflight && _packages.Preflight is null)
         {
@@ -238,7 +284,10 @@ internal sealed partial class ModManager
         {
             // Disk eligibility alone cannot publish a library or its required dependents.
             if (RequiresPublication(c)) continue;
-            rows.Add(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory));
+            if (_startComplete && (Find(c.Id) != null || _packages.Recovery.ContainsKey(c.Directory))) continue;
+            try { rows.Add(new(c.Id, ContentFiles(c).PhysicalDirectory, c.Directory)); }
+            catch (Exception e) when (_startComplete && (e is IOException or UnauthorizedAccessException))
+            { ReportPackageFailure(c.Directory, $"mod package {c.Folder}: {e.Message}"); }
         }
         void Set(NativeContentRow row)
         {

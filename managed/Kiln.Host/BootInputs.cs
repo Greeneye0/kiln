@@ -70,11 +70,13 @@ internal sealed class BootInputs
     /// <summary>The inputs of the mod in <paramref name="directory"/> as they are now. <paramref name="runtime"/>: folders written
     /// while the game runs (the mod's data folder, kiln/config), left out should they lie inside it. Never throws: a reading that
     /// fails has <see cref="Error"/> set (the boot phase goes on; such a mod loads again only after a restart).</summary>
-    public static BootInputs Read(string directory, params string[] runtime)
+    public static BootInputs Read(string directory, params string[] runtime) => ReadPackage(directory, null, runtime);
+
+    internal static BootInputs ReadPackage(string directory, ModPackage? package, params string[] runtime)
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var walk = new Walker(files, runtime.Where(r => r.Length > 0).Select(Full).ToArray());
+        var walk = new Walker(files, package, runtime.Where(r => r.Length > 0).Select(Full).ToArray());
         try
         {
             var root = new DirectoryInfo(directory);
@@ -120,7 +122,7 @@ internal sealed class BootInputs
 
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
-    private sealed class Walker(SortedDictionary<string, string> files, string[] runtime)
+    private sealed class Walker(SortedDictionary<string, string> files, ModPackage? package, string[] runtime)
     {
         public HashSet<string> Own = new(StringComparer.OrdinalIgnoreCase);
         public long Bytes;
@@ -189,6 +191,21 @@ internal sealed class BootInputs
             }
             Bytes += length;
             var key = file.FullName;
+            if (package != null && length > ModPackage.Block && !Parsed(path, length) && package.HasFileStamp(path))
+            {
+                try
+                {
+                    if (package.CheckedDigest(path, key, length) is { } sha)
+                    {
+                        files[path] = sha;
+                        return;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                // Never fall back to a time-only cache hit after a failed identity check.
+                _unknown.Add((key, path, length, ticks));
+                return;
+            }
             lock (Digests)
                 if (Digests.TryGetValue(key, out var known) && known.Length == length && known.Ticks == ticks)
                 {
@@ -216,6 +233,9 @@ internal sealed class BootInputs
         private const long LargeJson = 256 * 1024;
         private static readonly object ParsingLarge = new();
 
+        private static bool Parsed(string path, long length) =>
+            length <= MaxParsed && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
         private static string? Read((string Key, string Path, long Length, long Ticks) file, OnCores.Buffer buffer)
         {
             var (key, path, length, ticks) = file;
@@ -223,11 +243,14 @@ internal sealed class BootInputs
             long read;
             try
             {
-                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                if (Parsed(path, length))
                 {
                     (string, long) Json()
                     {
-                        var bytes = System.IO.File.ReadAllBytes(key);
+                        using var input = System.IO.File.OpenRead(key);
+                        if (input.Length != length) throw new IOException("boot input changed while reading");
+                        var bytes = GC.AllocateUninitializedArray<byte>((int)length);
+                        input.ReadExactly(bytes);
                         return (Digest(JsonContent(bytes)), bytes.LongLength);
                     }
                     if (length <= LargeJson) (digest, read) = Json();

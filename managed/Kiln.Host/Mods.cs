@@ -450,6 +450,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         PublishContentSources();
+        if (_packages.Recovery.Count != 0)
+            for (int i = 0; i < candidates.Count; i++)
+                if (_packages.Recovery.ContainsKey(candidates[i].Directory)) candidates[i] = ReadCandidate(candidates[i].Directory);
         step.Dispose();  // from here the mods' code runs
         reading.Dispose();
         using var loading = StartTimes.Measure(_host.Log, "loading the mods (their assemblies and OnLoad)");
@@ -598,7 +601,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             SetRecord(r.Candidate, r.State, reason, blockedBy: r.BlockedBy);
             PublishSnapshot(writeFile: false);
             if (r.State == ModState.Skipped) LogLifecycle(r.Candidate.Manifest, LogLevel.Info, $"mod {r.Candidate} skipped: {reason}");
-            else LogLifecycle(r.Candidate.Manifest, LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
+            else if (!_packages.Recovery.ContainsKey(r.Candidate.Directory))
+                LogLifecycle(r.Candidate.Manifest, LogLevel.Error, $"mod {r.Candidate} not loaded: {reason}");
             if (r.State == ModState.Failed)
             {
                 _options.Probation?.Failed(r.Candidate.Directory, reason);
@@ -682,7 +686,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                                                "after Try again on the Mods page or in the launcher");
                 continue;
             }
-            _options.Probation?.Loading(c.Directory);
+            if (c.Package?.RecoveryReason is { } failure) _options.Probation?.Failed(c.Directory, failure);
+            else _options.Probation?.Loading(c.Directory);
             var provisional = publications is { Count: > 0 } &&
                 (m.Libraries is not null || closure.Any(publications.ContainsKey));
             bool started;
