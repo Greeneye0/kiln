@@ -158,3 +158,6 @@ if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; t
 else
     TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
 fi
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+    python3 -I "$here/hit_shapes_sigdb_test.py" --server "$KILN_SERVER_EXE" --client "$KILN_CLIENT_EXE"
+fi

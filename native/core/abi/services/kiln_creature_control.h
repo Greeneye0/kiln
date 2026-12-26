@@ -294,7 +294,7 @@ enum { KILN_FLIGHT_GROUND_UNKNOWN = 0, KILN_FLIGHT_GROUND_FOUND = 1, KILN_FLIGHT
 enum {
     KILN_FLIGHT_WALK_NONE = 0,        /* no such order was carried out; also a core before 1.0 */
     KILN_FLIGHT_WALK_ON_GROUND = 1,   /* it follows the ground */
-    KILN_FLIGHT_WALK_COMING_DOWN = 2, /* still above the ground, on its way down to it */
+    KILN_FLIGHT_WALK_COMING_DOWN = 2, /* still above the ground, on its way down to it; over deep water at its height */
     KILN_FLIGHT_WALK_LEDGE = 3,       /* stopped: the ground ahead falls away */
     KILN_FLIGHT_WALK_STEEP = 4,       /* stopped: a wall or a slope too steep ahead */
     KILN_FLIGHT_WALK_WATER = 5,       /* stopped: the water ahead is too deep */

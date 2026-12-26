@@ -51,7 +51,7 @@ namespace DocSnippets.docs_services_creature_control_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 562 "docs/kiln/services/creature-control.md"
+#line 564 "docs/kiln/services/creature-control.md"
 
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s

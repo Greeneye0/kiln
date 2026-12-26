@@ -403,7 +403,7 @@ what players have built. The Y of either counts for nothing.
 | `FlightReading.Walk` | What it means |
 |---|---|
 | `OnGround` | it follows the ground, going or standing |
-| `ComingDown` | still above the ground, on its way down |
+| `ComingDown` | still above the ground, on its way down. Over water too deep to walk in it goes on at its height |
 | `Ledge` | stopped: the ground falls away by more than the body steps down, or than a slope it can stand on |
 | `TooSteep` | stopped: a wall, or a slope too steep to stand on (45 degrees at most) |
 | `Water` | stopped: water deeper than a third of its height, at least half a metre. Already in water that deep, it may walk out |
@@ -524,7 +524,9 @@ the creature in place then. The flight stays in force: `ReadFlight` reports `Fli
 `FlightResult.NotReady` and zero `Velocity` / `CommandedVelocity` (and `FlightPhaseChangedEvent` fires
 `Airborne` → `Suspended`), while `DriveFlightVelocity` still returns `FlightResult.Accepted` (accepting each step's
 order so 0.2.0-dev.33.28–33.31 callers do not drop their flight and resume at their commanded velocity on the first ready
-step) and `InspectFlight` keeps reporting the underlying phase. It goes on by itself once the server moves the body again. After
+step) and `InspectFlight` keeps reporting the underlying phase. A mod made for mod API 0.2.79 or earlier can't know
+`Suspended`: `ReadFlight` and its rides go on telling it `Airborne` or `Landing` there, with `NotReady`; only the event says
+`Suspended` to every mod. It goes on by itself once the server moves the body again. After
 30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at once.
 
 **kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
