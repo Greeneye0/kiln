@@ -527,6 +527,22 @@ public sealed class AppearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_villagers_finished_game_only_write_is_not_kept()
+    {
+        // a game style worn by a villager goes into its bytes, with no session overlay to keep: the finished write stayed
+        // for its id for the life of the world
+        var villager = new EntityId(31);
+        var look = Preset().Look;
+        Spawn(villager, look, player: false);
+        AppearanceRuntime.Pump(1);
+        var gameBeard = CharacterCatalog.Beards.First(b => !b.Id.IsNone && b.Id != look.Beard).Id;
+        Assert.True(AppearanceRuntime.WearStyle(villager, gameBeard.Value, beard: true));
+        Assert.Equal(gameBeard, _host.GameLook(villager.Value).Beard);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(0, AppearanceRuntime.WritingCount);
+    }
+
+    [Fact]
     public void The_games_bytes_stay_drawable_for_an_unknown_body_and_no_preset()
     {
         var preset = Preset();

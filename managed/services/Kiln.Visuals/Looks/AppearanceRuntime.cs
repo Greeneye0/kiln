@@ -712,6 +712,12 @@ internal static class AppearanceRuntime
         }
     }
     private static readonly Dictionary<uint, SetupWrite> Writing = new();
+
+    /// <summary>Tests: the setup writes kept.</summary>
+    internal static int WritingCount
+    {
+        get { lock (Gate) return Writing.Count; }
+    }
     /// <summary>Characters whose CharacterLookChanging is being raised, by entity.</summary>
     private static readonly Dictionary<uint, Decision> Deciding = new();
     private static uint _session;
@@ -1644,6 +1650,22 @@ internal static class AppearanceRuntime
                     DrawPlacesLocked(new EntityId(id), null);
                     Writing.Remove(id);
                 }
+            // a write for an entity Kiln keeps nothing else for (a villager's game-only look) is read only while it is in
+            // flight (ReadSetup): finished, it goes
+            if (Writing.Count > 0)
+            {
+                List<uint>? done = null;
+                foreach (var (id, w) in Writing)
+                {
+                    if (SeenPlayers.ContainsKey(id) || Others.ContainsKey(id) || w.Latest().Pending) continue;
+                    var player = false;
+                    foreach (var p in players)
+                        if (p.Value == id) { player = true; break; }
+                    if (!player) (done ??= []).Add(id);
+                }
+                if (done is not null)
+                    foreach (var id in done) Writing.Remove(id);
+            }
             if (Others.Count > 0) others = [.. Others.Keys];
         }
         // A villager's session overlay goes with its entity (kiln.visuals drops the entity's entries itself), so a later
