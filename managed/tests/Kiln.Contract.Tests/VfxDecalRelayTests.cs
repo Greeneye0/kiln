@@ -521,6 +521,27 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void A_hosts_own_copies_of_effects_that_ended_are_not_kept()
+    {
+        // each relayed effect a hosting client plays itself was noted by token and forgotten only by a stop: every spark of a
+        // long session stayed
+        KilnVfx();
+        var field = typeof(Client).GetField("_table", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var c = Alloc<ClientTableMirror>();
+        c->Header = new ServiceHeader { Size = (uint)sizeof(ClientTableMirror), Version = 1 };
+        c->State = &FakeClientState;
+        c->OnClientThread = &FakeOnClientThread;
+        Swap(typeof(Client), "_table", Pointer.Box(c, field.FieldType));
+        _session = ClientState.Hosting;
+        for (var i = 0; i < 3000; i++)
+        {
+            Vfx.PlayAt(Spark, Here);
+            Live[(uint)_plays] = (VfxState.Stopped, false);  // it ended
+        }
+        Assert.True(VfxRelay.HostLocalCount <= VfxRelay.HostLocalPruneAt, $"{VfxRelay.HostLocalCount} kept");
+    }
+
+    [Fact]
     public void A_hosts_own_copy_follows_too()
     {
         KilnVfx();

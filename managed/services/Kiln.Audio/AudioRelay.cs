@@ -108,6 +108,26 @@ internal static class AudioRelay
     private static uint _nextToken;
     private static long _seq;
     private static readonly Dictionary<uint, SoundHandle> HostLocal = new();   // server token -> the host's own sound
+
+    /// <summary>Tests: the host's own copies noted, and the count past which the ended ones are forgotten.</summary>
+    internal static int HostLocalCount
+    {
+        get { lock (Lock) return HostLocal.Count; }
+    }
+
+    internal const int HostLocalPruneAt = 1024;
+    private static int _hostPruneAt = HostLocalPruneAt;   // under Lock: HostLocal.Count that makes a note clean up
+
+    // Under Lock: notes the host's own copy of a relayed sound. A one-shot's copy is forgotten only by a stop: past the
+    // bound, the copies that ended go (a stop or a set of one does nothing then anyway); what still plays is kept, and the
+    // bound moves to twice that.
+    private static void NoteHostLocalLocked(uint token, SoundHandle local)
+    {
+        HostLocal[token] = local;
+        if (HostLocal.Count <= _hostPruneAt) return;
+        foreach (var k in HostLocal.Where(kv => !Sound.IsPlaying(kv.Value)).Select(kv => kv.Key).ToList()) HostLocal.Remove(k);
+        _hostPruneAt = Math.Max(HostLocalPruneAt, 2 * HostLocal.Count);
+    }
     private static readonly Dictionary<uint, SoundHandle> Received = new();    // client: server token -> local sound
     private static readonly Dictionary<uint, Sent_> Tokens = new();            // server: relayed sounds (Sent_)
     private static readonly Queue<(object Message, EntityId Player)> Outbox = new();  // server: sets made off the tick thread
@@ -292,7 +312,7 @@ internal static class AudioRelay
                 _ => AudioCore.PlayLocal(cue, scene, 0, EntityId.None, default, volume, 0),
             };
             if (!local.IsNone)
-                lock (Lock) HostLocal[token] = local;
+                lock (Lock) NoteHostLocalLocked(token, local);
         }
         Remember(token, owner, kind, player, m.Volume, cue, scene);
         AudioLog.Debug($"relay {KindName(kind)} {cue} -> {n} Kiln client(s){(Client.IsHosting ? " + the host" : "")} (token {token & ~AudioCore.RemoteBit})");
@@ -597,7 +617,7 @@ internal static class AudioRelay
             lock (Lock)
             {
                 ended = !Tokens.ContainsKey(token);  // its mod unloaded on another thread since
-                if (!ended) HostLocal[token] = local;
+                if (!ended) NoteHostLocalLocked(token, local);
             }
             if (ended) Sound.Stop(local);
         }
@@ -812,7 +832,7 @@ internal static class AudioRelay
         {
             var local = kind == VoiceNarrate ? Voiceover.Narrate(line) : Voiceover.PlayLocal(line, speaker, speaker.IsNone ? at : null, null);
             if (!local.IsNone)
-                lock (Lock) HostLocal[token] = local;
+                lock (Lock) NoteHostLocalLocked(token, local);
         }
         return new SoundHandle(token);
     }

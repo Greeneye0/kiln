@@ -160,6 +160,7 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Swap(typeof(AudioRelay), nameof(AudioRelay.NowOverride), 1000.0);
         Swap(typeof(AudioRelay), "_loopsAt", 0.0);
         // the relay's records are static: a loop another test left running would be told to this test's players too
+        Swap(typeof(AudioRelay), "_hostPruneAt", AudioRelay.HostLocalPruneAt);
         foreach (var name in new[] { "Tokens", "HostLocal", "Received", "Outbox", "UnloadStops" })
         {
             var kept = typeof(AudioRelay).GetField(name, BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
@@ -390,6 +391,21 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
         Sound.Stop(h);
         Assert.Contains(Stops, s => s.H == local.Value);
         Assert.Null(Sound.VolumeOf(h));
+    }
+
+    [Fact]
+    public void A_hosts_own_copies_of_sounds_that_ended_are_not_kept()
+    {
+        // each relayed sound a hosting client plays itself was noted by token and forgotten only by a stop: every hit sound
+        // of a long session stayed
+        ClientIn(ClientState.Hosting);
+        Audio();
+        for (var i = 0; i < 3000; i++)
+        {
+            AudioRelay.Play(AudioRelay.KindAt, Cue, SoundScene.Game, new WorldPosition(1, 2, 3), EntityId.None, 0.8f, 30, 0, EntityId.None);
+            Live.Remove(_next);  // it ended
+        }
+        Assert.True(AudioRelay.HostLocalCount <= AudioRelay.HostLocalPruneAt, $"{AudioRelay.HostLocalCount} kept");
     }
 
     [Fact]
