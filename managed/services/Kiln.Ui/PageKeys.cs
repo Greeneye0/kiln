@@ -402,6 +402,10 @@ internal sealed class PageKeys : IKilnPage
         var split = SystemSplit.Of(ctx.Content, d.S);
         _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
         _inspectClick = null;
+        // As on Mods, submit the child we are leaving first. ImGui restores the current item's child when
+        // it encounters that item, cancelling a request made earlier in the other child.
+        var returning = (_onRowName || _onRowCap || _onButtons) && (_pendingFocus is not null || _toFilter || _restoreCell);
+        if (returning) DrawInfo(d, split.Info);
         DrawBook(d, split.Book);
         // Apply after all cells: the previously focused cell might be later in the book.
         if (_inspectClick is { } id)
@@ -413,7 +417,7 @@ internal sealed class PageKeys : IKilnPage
             _index = 0;
             _pendingFocus = CellKey(id, _column);
         }
-        DrawInfo(d, split.Info);
+        if (!returning) DrawInfo(d, split.Info);
         _toButtons = _toRows = false;  // a Right the panel did not take (nothing drawn for it) is not kept for a later frame
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard (its Esc and B are its own): the shell's keys wait
     }
@@ -1764,7 +1768,11 @@ internal sealed class PageKeys : IKilnPage
         _pendingRow = null;
         DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
         // while a new key is asked about, Left goes to that action's cell, as from the buttons: the question stays
-        if (left && (asked is not null ? a : listed) is { } home) BackToCell(home);
+        if (left)
+        {
+            if ((asked is not null ? a : listed) is { } home) BackToCell(home);
+            else _toFilter = true;  // Shared bindings, before a cell was selected (even an empty filtered list)
+        }
         if (press is { } pressed) Press(d.Ctx, pressed);
     }
 
