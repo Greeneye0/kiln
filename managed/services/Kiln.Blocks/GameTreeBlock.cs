@@ -135,11 +135,12 @@ public sealed record GameTreeBlock : IBlock
         foreach (var item in items)
         {
             var copy = (JsonObject)item.DeepClone();
-            if (!string.IsNullOrEmpty(modDirectory) &&
-                copy["iconFile"] is JsonValue v && v.TryGetValue<string>(out var icon) &&
-                !string.IsNullOrWhiteSpace(icon) && !Path.IsPathRooted(icon))
+            if (!string.IsNullOrEmpty(modDirectory))
             {
-                copy["iconFile"] = Path.GetFullPath(Path.Combine(modDirectory, icon));
+                foreach (var key in new[] { "iconFile", "iconInactiveFile" })
+                    if (copy[key] is JsonValue v && v.TryGetValue<string>(out var icon) &&
+                        !string.IsNullOrWhiteSpace(icon) && !Path.IsPathRooted(icon))
+                        copy[key] = Path.GetFullPath(Path.Combine(modDirectory, icon));
             }
             arr.Add(copy);
         }

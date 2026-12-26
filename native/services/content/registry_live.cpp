@@ -4339,6 +4339,12 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
     }
     if (!spec) return refuse(fr, rows, "not a field of the schema");
     if (spec->applies == registry::Applies::Restart) return;  // the boot back-end's (S10)
+    if (fr.registry == "fog" && !raw) {
+        // The renderer owns these values. Startup and pack rows have not been through fog_route yet.
+        const auto why = g_fog_live ? g_fog_live->refusal(fr.field, g.in->regmap.get()) : "no live fog renderer";
+        if (!why.empty()) refuse(fr, rows, why);
+        return;
+    }
     auto b = std::make_shared<Binding>();
     b->ref = fr;
     b->band = band;
@@ -5236,6 +5242,9 @@ void log_report_pass(uint32_t trigger, uint32_t tables, const std::string& late_
 uint32_t g_fog_session = 0;  // KILN_WORLD_CLIENT, independent of the hosted registry's world
 uint64_t g_fog_after = 0;
 bool fog_height_field(const std::string& name) { return name == "height.density" || name == "height.extinction"; }
+bool fog_render_field(const std::string& name) {
+    return name.starts_with("cameraFade.") || name.starts_with("noise.") || name.ends_with(".noiseBlend");
+}
 std::optional<float> fog_sample(const std::string& name) {
     float value = 0;
     if (g.world && g_fog_session && g_fog_live && g_fog_live->sample &&
@@ -5248,7 +5257,9 @@ void fog_report(registry::Result& r) {
     if (!g_fog_live) return;
     for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it) {
         const auto& [ref, fo] = *it;
-        if (std::none_of(fo.chain.begin(), fo.chain.end(), registry::is_live_registry_row)) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& row) {
+                return registry::is_live_registry_row(row) || (fog_render_field(ref.field) && row.kind == registry::WriterKind::Registry);
+            })) continue;
         auto& sample = r.fog_samples[ref.field];
         if (!g_transaction_active) sample.value = fog_sample(ref.field);
         sample.winner = fo.winner;
@@ -5633,11 +5644,12 @@ bool fog_live_rows(const registry::Result& r, std::string_view prefix = {}) {
     if (!g_fog_live) return false;
     for (auto it = r.fields.lower_bound({"fog", "game:fog", ""}); it != r.fields.end() && it->first.registry == "fog"; ++it)
         for (const auto& row : it->second.chain)
-            if (registry::is_live_registry_row(row) && row.source.starts_with(prefix)) return true;
+            if ((registry::is_live_registry_row(row) || (prefix.empty() && fog_render_field(it->first.field) &&
+                 row.kind == registry::WriterKind::Registry)) && row.source.starts_with(prefix)) return true;
     return false;
 }
 const ChainRow* unsupported_height_step(const std::string& name, const registry::FieldOutcome& field) {
-    if (fog_height_field(name)) for (const auto& row : field.chain)
+    if (fog_height_field(name) || fog_render_field(name)) for (const auto& row : field.chain)
         if (registry::is_live_registry_row(row) && row.op.base_game) return &row;
     return nullptr;
 }
@@ -5852,7 +5864,7 @@ bool exclude_refused_entries(const std::vector<registry::Refusal>& refused) {
         };
         for (const auto* r : rows) {
             exclude(*r);
-            if (r->registry != "fog" || !fog_height_field(r->field)) continue;
+            if (r->registry != "fog" || (!fog_height_field(r->field) && !fog_render_field(r->field))) continue;
             const auto field = g.in->result.fields.find({"fog", "game:fog", r->field});
             if (field == g.in->result.fields.end()) continue;
             if (std::none_of(field->second.chain.begin(), field->second.chain.end(), [&](const ChainRow& step) {
@@ -7270,12 +7282,13 @@ FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const reg
         }
         return FogRoute::Carried;
     }
-    if (!fog_height_field(field->name)) {
+    if (!fog_height_field(field->name) && !fog_render_field(field->name)) {
         *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
         return FogRoute::Restart;
     }
     *reason = "fog." + field->name + ": live fog is off here: " + off +
-              ". Height fog needs a fresh weather sample each frame";
+              (field->name.starts_with("height.") ? ". Height fog needs a fresh weather sample each frame"
+                                                  : ". This fog field requires live fog on a qualified client");
     return FogRoute::Refused;
 }
 bool fog_height_routed(const registry::Edit& edit, const RegistryLive& in) {
@@ -8750,7 +8763,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& ra
     if (registry::is_map_key(field) && !key_spec)  // attr-gear R2: a key an edit adds is typed as its chain is
         if (const auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end() && it->second.raw_spec) key_spec = *it->second.raw_spec;
     const FieldSpec& vspec = key_spec ? *key_spec : *spec;
-    if (own && (!g.world || spec->applies == registry::Applies::Restart || unloaded)) {
+    if (own && (!g.world || reg_name == "fog" || spec->applies == registry::Applies::Restart || unloaded)) {
         Value v = own->base;
         for (const ChainRow& r : own->chain)
             if (others(r)) {
@@ -8762,7 +8775,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& ra
         return give_value(v);
     }
     // a read-only field (items.hasDamage, creatures.kind and arsenal) has no live binding: in a world too it reads the base
-    if (!g.world || spec->applies == registry::Applies::Restart || spec->read_only || unloaded) {
+    if (!g.world || reg_name == "fog" || spec->applies == registry::Applies::Restart || spec->read_only || unloaded) {
         if (auto it = g.in->result.fields.find(ref); it != g.in->result.fields.end()) return give_value(it->second.result);
         if (const auto added = g.in->result.definitions.find({reg_name, id}); added != g.in->result.definitions.end()) {
             const auto value = added->second.values.find(field);

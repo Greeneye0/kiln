@@ -162,7 +162,7 @@
     "items.placedTemplate": "no lab round trip of its write on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "2beca8e4308ca6cb9e90b7da35950bcaed1f6b650c00a14988be86cc3410a2b6",
+  "regmapDigest": "1b48996603c4b1ed8262a928d2541508f93e30d8c6363b69463501ba80fd053e",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -750,7 +750,23 @@
     "world.playableAreas[].max.z": "ok",
     "world.playableAreas[].min.x": "ok",
     "world.playableAreas[].min.y": "ok",
-    "world.playableAreas[].min.z": "ok"
+    "world.playableAreas[].min.z": "ok",
+    "fog.cameraFade.offset": "ok",
+    "fog.cameraFade.power": "ok",
+    "fog.cameraFade.slope": "ok",
+    "fog.cloud.noiseBlend": "ok",
+    "fog.dangerous.noiseBlend": "ok",
+    "fog.deadly.noiseBlend": "ok",
+    "fog.decorative.noiseBlend": "ok",
+    "fog.noise.barrier.morphSpeed": "ok",
+    "fog.noise.barrier.scale": "ok",
+    "fog.noise.cloud.tiling": "ok",
+    "fog.noise.cloud.windScale": "ok",
+    "fog.noise.detail.morphSpeed": "ok",
+    "fog.noise.detail.scaleX": "ok",
+    "fog.noise.detail.scaleY": "ok",
+    "fog.noise.detail.scaleZ": "ok",
+    "fog.trees.noiseBlend": "ok"
   },
   "side": "client",
   "steamBuild": "27054636",

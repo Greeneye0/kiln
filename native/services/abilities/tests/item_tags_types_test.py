@@ -53,6 +53,9 @@ FIELDS = [
     # item_tags.h: the follow-up search
     ('keen::actor::ActorSequenceResource', 'subSequences', 8, 72, {0x10}),
     ('keen::actor::ActorSubSequenceResource', 'events', 8, None, {0}),
+    ('keen::actor::ActorSubSequenceResource', 'triggerRequirements.requiredActorStates', 8, None, {0x20}),
+    ('keen::actor::ActorSubSequenceResource', 'triggerRequirements.forbiddenActorStates', 8, None, {0x28}),
+    ('keen::ecs::Actor', 'currentAction.playbackContext.unsetStateMask', 8, None, {0xBD8}),
     (SO, 'triggeredBy', 2, None, {0x60}),
     (SO, 'followUp', 16, None, {0xA8}),
 ]

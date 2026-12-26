@@ -356,17 +356,22 @@
       "auto flag = [&](std::"
     ],
     "native/services/rules/glide_input.cpp#dive_body": [
+      "if (!kiln_rules_bridge::any_glide_dive",
+      "S.dives.fetch_add(1,",
       "auto* motion = *reinterpret_cast",
       "logf(KILN_LOG_INFO, \"glider diving"
     ],
     "native/services/rules/glide_input.cpp#install": [
+      "uint32_t install(const",
       "g_ready[i].store(false"
     ],
     "native/services/rules/glide_input.cpp#tick": [
+      "if (!g_hook[i].install",
       "changed = -1;"
     ],
     "native/services/rules/glide_input.cpp#turn_body": [
-      "if (!*reinterpret_cast",
+      "// actor_rotation, the",
+      "S.turns.fetch_add(1,",
       "if (!g_told[kTurn].exchange"
     ],
     "native/services/rules/glide_math.h#read_plane_stick": [
@@ -532,8 +537,7 @@
     ],
     "native/services/rules/rules.cpp#shroud_body": [
       "// fog_resistance_update,",
-      "// timer is below 1 after",
-      "if (!player_rules(entity, &s))"
+      "// timer is below 1 after"
     ],
     "native/services/rules/rules.cpp#shroud_branch": [
       "const double wanted ="
@@ -581,8 +585,8 @@
       "uint32_t install(const"
     ],
     "native/services/rules/steer.cpp#steer_body": [
-      "void steer_body(SteerTap",
-      "ev.pitchStep = step;"
+      "ev.pitchStep = step;",
+      "void steer_body(SteerTap"
     ],
     "native/services/rules/steer.cpp#tick": [
       "int tick() {",

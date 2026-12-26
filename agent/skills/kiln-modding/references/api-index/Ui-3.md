@@ -1,5 +1,43 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## Render — Render events, the game's camera and frame diagnostics (client).
+- `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
+- `static Camera { get; } -> RenderCamera` — The latest camera.
+- `static CameraAvailable { get; } -> bool` — The game's camera is found on this build (world drawing works).
+- `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
+- `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
+- `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
+- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
+- `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
+- `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
+- `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
+- `static FacesAvailable { get; } -> bool` `0.2.44` — `Render.FacesCapability` is available now.
+- `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
+- `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
+- `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
+- `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
+- `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
+- `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
+- `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
+- `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
+- `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
+- `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
+- `static Stats { get; } -> RenderStats` — Frame diagnostics.
+- `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
+- `const SurfaceDepthCapability = "render.surface_depth" -> string` `0.2.61` — Scene surfaces tested against the game's scene depth (`WorldFaceDepth.Tested`): the depth world faces read...
+- `const SurfacePassCapability = "render.surface_pass" -> string` `0.2.61` — Scene surfaces (`Render.DrawSurface`): available on a game client once Kiln's overlay draws with Vulkan on the...
+- `static SurfacesAvailable { get; } -> bool` `0.2.61` — `Render.SurfacePassCapability` is available now.
+- `static SurfaceStats { get; } -> SceneSurfaceStats?` `0.2.61` — Every mod's scene surfaces together and why they are off; null without kiln.render's scene surfaces.
+- `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
+- `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
+- `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
+- `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
+- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
+- `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
+- `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
+- `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...
+- `static WorldImagesAvailable { get; } -> bool` `0.2.42` — `Render.WorldImageCapability` is available now.
+
 ## RenderCamera — The game's camera: where it is, where it looks, its lens.
 - `RenderCamera()` — A camera for tests and tools.
 - `RenderCamera(WorldPosition position, Quaternion rotation, float fovY, float near = 0.1, float distance = 0)` — A camera for tests and tools.
@@ -458,13 +496,3 @@ enum: End, AfterStats
 - `static Show(EntityId entity) -> void` — Releases your mod's per-entity hide hold on `entity` (other mods' holds and global `EnemyBars.Hidden` stays in effect).
 - `static TryGetAnchor(EntityId entity, out EnemyBarSnapshot? snapshot) -> bool` — Looks up the latest projected screen/canvas anchor and status snapshot for `entity` without allocating a list.
 - `static UnavailableReason { get; } -> string` — Plain-word reason why `EnemyBars.Available` is false; empty when available.
-
-## Ui.GameCompass `0.2.41` — A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass strip is another thing: Markers).
-- `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
-- `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
-- `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
-- `static Get(string id) -> GameCompassMark?` `0.2.71` — Your mod's mark `id` as `GameCompass.Set` kept it, or null when there is none (never set, refused, removed, or your...
-- `static Remove(string id) -> bool` — Takes your mod's mark `id` away; false when there was none.
-- `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
-- `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
-- `static UnavailableReason { get; } -> string` — Why `GameCompass.Available` is false, in plain words; empty when it is true.

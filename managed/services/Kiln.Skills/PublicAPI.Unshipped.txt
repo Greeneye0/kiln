@@ -1,4 +1,16 @@
 #nullable enable
+Kiln.GameNodeDefinition.IconInactive.get -> System.Guid?
+Kiln.GameNodeDefinition.IconInactive.init -> void
+Kiln.GameNodeDefinition.IconInactiveFile.get -> string?
+Kiln.GameNodeDefinition.IconInactiveFile.init -> void
+Kiln.GameNodeEdit.IconInactive.get -> System.Guid?
+Kiln.GameNodeEdit.IconInactive.set -> void
+Kiln.GameNodeEdit.IconInactiveFile.get -> string?
+Kiln.GameNodeEdit.IconInactiveFile.set -> void
+Kiln.GameTreeNodeSnapshot.Icon.get -> System.Guid?
+Kiln.GameTreeNodeSnapshot.Icon.init -> void
+Kiln.GameTreeNodeSnapshot.IconInactive.get -> System.Guid?
+Kiln.GameTreeNodeSnapshot.IconInactive.init -> void
 Kiln.GameNodeDefinition.Pool.get -> string?
 Kiln.GameNodeDefinition.Pool.init -> void
 Kiln.GameNodeEdit.Pool.get -> string?

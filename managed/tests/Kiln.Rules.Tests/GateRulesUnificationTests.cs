@@ -89,7 +89,7 @@ public sealed class GateRulesUnificationTests
         unsafe
         {
             Assert.Equal(40, sizeof(RulesInternalNative.Policy));
-            Assert.Equal(160, sizeof(RulesInternalNative.External));
+            Assert.Equal(164, sizeof(RulesInternalNative.External));
             Assert.Equal(48, sizeof(RulesInternalNative.GateLayer));
             Assert.Equal(104, sizeof(RulesInternalNative.Api));
         }
@@ -166,7 +166,7 @@ public static class GateRulesUnificationScenario
         public void SetGateFloat(uint entity, uint floatBit, Action<RulesNative.Player> _unused, Func<RulesNative.Player, RulesNative.Player> edit)
         {
             var e = External.GetValueOrDefault(entity);
-            if (e.Values.Size == 0) e.Values = new RulesNative.Player { Size = 136, BuildCost = 1f, BuildRefund = 1f, DigDamage = 1f, GlideSink = 1f, FallSpeed = 1f, DigRadius = 1f, RakeRadius = 1f, OvergrowthRadius = 1f, DecayRadius = 1f, FlightVerticalSpeed = 8f, FlightVerticalSprint = 2.5f };
+            if (e.Values.Size == 0) e.Values = new RulesNative.Player { Size = 140, BuildCost = 1f, BuildRefund = 1f, DigDamage = 1f, GlideSink = 1f, FallSpeed = 1f, DigRadius = 1f, RakeRadius = 1f, OvergrowthRadius = 1f, DecayRadius = 1f, FlightVerticalSpeed = 8f, FlightVerticalSprint = 2.5f };
             e.FloatMask |= floatBit;
             e.Values = edit(e.Values);
             External[entity] = e;

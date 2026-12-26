@@ -122,6 +122,7 @@ uint32_t g_voff_code = KILN_CAP_REASON_FAULTED;
 ojson g_vreport;
 std::string g_vhash = kZeroHash;
 const char* g_vhash_kept = kZeroHash;
+const char* g_vlegacy = "";
 std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
 double g_vms = 0, g_vput = 0;
 std::string g_vover;    // the mod whose own copy of the villagers' graph Kiln's moves went into ("": the game's, or no mod's name)
@@ -768,6 +769,7 @@ std::string other_copy(const std::string& mod) {
 // mods' states added, and put once, pinned. Without either nothing is read and nothing is put. Runs before the player merge, so it
 // reads the game's own player graph, never a merged one.
 void villager_locked() {
+    g_vlegacy = "";
     g_vother = false;
     g_vover.clear();
     if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
@@ -827,6 +829,31 @@ void villager_locked() {
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
     }
+    // Use the same installed game bytes, mods and (before any clock fallback) poses.
+    // A 33.x client cannot express any state whose only neighbour is a new machine.
+    std::string legacy;
+    if (r.legacy) {
+        legacy = graph_hash(*r.legacy);
+        if (wanted) {
+            try {
+                GraphSource prior;
+                prior.bytes = &*r.legacy;
+                ServedFacts served;
+                auto old = merge(prior, *g_db, asked, [&](const std::string& id) { return served(id); }, nullptr, MergeGraph::Villagers);
+                if (old.graph) legacy = old.report.value("graphHash", std::string());
+                size_t same = 0;
+                for (const auto& st : old.states) {
+                    if (!old.graph || !st.status || *st.status != "live") continue;
+                    const auto it = g_vstates.find({st.mod, st.name});
+                    if (it == g_vstates.end() || it->second.first != KILN_PA_LIVE) legacy.clear();
+                    ++same;
+                }
+                if (same != added || old.report.value("graph", "") == "off") legacy.clear();
+            } catch (...) {
+                legacy.clear();
+            }
+        }
+    }
     g_vserved = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
     const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
@@ -844,8 +871,9 @@ void villager_locked() {
              g_vreport.contains("already") ? "in that copy already" : "merged into that copy, which is served with them");
     g_vstate.store(KILN_PA_MERGED);
     g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
+    g_vlegacy = keep(legacy);
     g_ventered = std::move(r.entered);
-    g_vrow_text = "the player's melee, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
+    g_vrow_text = "the player's melee, ranged, block, hit, stun and die machines and the tools' harvest swing are in the villager graph (" +
                   std::to_string(g_vreport["styles"].size()) + " styles)" + (added ? ", with " + std::to_string(added) + " state(s) of mods" : std::string()) +
                   (g_vother ? ", in " + (over.empty() ? std::string("another copy") : "mod " + over + "'s copy") + " of it" : std::string()) + ", hash " + g_vhash;
 }
@@ -1678,6 +1706,10 @@ KilnStr KILN_CALL t_villager_hash() {
     std::lock_guard lock(g_mu);
     return KilnStr{g_vhash_kept, std::strlen(g_vhash_kept)};
 }
+KilnStr KILN_CALL t_villager_legacy_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vlegacy, std::strlen(g_vlegacy)};
+}
 int32_t KILN_CALL t_villager_enters(uint32_t id) {
     if (g_vstate.load() != KILN_PA_MERGED) return 0;
     std::lock_guard lock(g_mu);
@@ -1711,6 +1743,7 @@ const KilnPlayerAnimApi kTable = {
     &playback::clock_now,
     &t_graph_info,
     &t_graph_enters,
+    &t_villager_legacy_hash,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.

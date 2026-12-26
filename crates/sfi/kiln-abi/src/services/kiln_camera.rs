@@ -21,6 +21,7 @@ pub const KILN_CAMERA_CAP_REMOTE: u64 = 64;
 pub const KILN_CAMERA_CAP_RENDERED_SNAPSHOT: u64 = 32;
 pub const KILN_CAMERA_CAP_RESOURCE_PROFILE: u64 = 128;
 pub const KILN_CAMERA_CAP_SERVER_MODE: u64 = 1;
+pub const KILN_CAMERA_CLIP: i32 = 32;
 pub const KILN_CAMERA_CLOSER_BALL_METRES: f32 = 0.3;
 pub const KILN_CAMERA_CLOSER_IN_MS: u32 = 50;
 pub const KILN_CAMERA_CLOSER_LEAST_METRES: f32 = 1.5;
@@ -50,6 +51,7 @@ pub const KILN_CAMERA_FOLLOW_HEADING: i32 = 1;
 pub const KILN_CAMERA_FREE_ORBIT: i32 = 0;
 pub const KILN_CAMERA_LEASE_ACTIVE: i32 = 2;
 pub const KILN_CAMERA_LEASE_ENDING: i32 = 3;
+pub const KILN_CAMERA_LEASE_INFO_V1_BYTES: u32 = 496;
 pub const KILN_CAMERA_LEASE_PENDING: i32 = 1;
 pub const KILN_CAMERA_LEASE_UPDATE_PENDING: i32 = 1;
 pub const KILN_CAMERA_LENS: i32 = 16;
@@ -221,6 +223,8 @@ pub struct KilnCameraRequest {
     pub closer: KilnCameraCloser,
     pub motion: KilnCameraMotion,
     pub tilt: KilnCameraTilt,
+    pub near_plane: f32,
+    pub far_plane: f32,
 }
 
 #[repr(C)]

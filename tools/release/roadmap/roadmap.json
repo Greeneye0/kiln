@@ -10032,6 +10032,24 @@
           "gamePending": true
         },
         {
+          "title": "Fishing and creature visibility",
+          "text": "Mods can change the wait for a bite, catch size, fishing spots, rods and bait. They can also set how far away a server sends creatures to players. Fishing changes and drawing creatures beyond 200 metres still need a game check.",
+          "area": "content",
+          "gamePending": true
+        },
+        {
+          "title": "More actions through the Gate",
+          "text": "Mods can play voice lines, queue narration, set a local marker, send a marker to a player, remove their own UI provider and choose which gear the Gem Forge shows. These requests still need a game check.",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Plugin cleanup on Windows",
+          "text": "At a normal exit on Windows, Kiln now calls a plugin’s cleanup handler by default after the task pool stops taking work. The exit sequence passed in a Windows test program. The game’s own quit still needs a check.",
+          "area": "core",
+          "gamePending": true
+        },
+        {
           "title": "The Gate from a mod's own tasks",
           "text": "Holds on game values work from a mod's own tasks and threads, say what they hold and can keep a value between two limits.",
           "area": "api",

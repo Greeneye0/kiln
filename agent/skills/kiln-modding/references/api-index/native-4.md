@@ -336,7 +336,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 176 bytes
+### KilnTimeApi — 200 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -358,6 +358,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_change_owner` @152 `1.0.0` — Who made the weather change 'seq' (KilnTimeWeatherChange.seq): the owner of the choice, of the hold a held...
 - kiln_time.h `KilnTimeApi.reset_weather_by` @160 `1.0.0` — reset_weather naming its caller, so that the changes its rolls make name it.
 - kiln_time.h `KilnTimeApi.client_weather` @168 `1.0.0` — The last sample (at most a few tenths of a second old).
+- kiln_time.h `KilnTimeApi.set_local` @176 `1.0.0` — v7, since 1.0.
+- kiln_time.h `KilnTimeApi.clear_local` @184 `1.0.0`
+- kiln_time.h `KilnTimeApi.get_local` @192 `1.0.0`
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 72 bytes

@@ -33,7 +33,7 @@ public class GlideShapeTests
             Assert.False(part.HasGlideShape);
             Assert.Equal((0f, 0f, 0f), Shape(RulesNative.Of(part)));
         }
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());
         Assert.Equal(112, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideMinSpeed)));
         Assert.Equal(116, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideDiveThrust)));
         Assert.Equal(120, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.GlideDiveMax)));

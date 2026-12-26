@@ -529,3 +529,15 @@ enum: Released, AlreadyEnding, Owned, EntityAlive, NotSetUp, NotFound
 - `Tag { get; } -> uint` — The tag the program passed (the second argument of `kiln.Signal`).
 - `Value { get; } -> byte[]` — The bytes of the value argument: a variable's bytes, or the raw 32-bit value.
 - `ValueTypeHash { get; } -> uint` — The value variable's type hash (0 = a raw u32).
+
+## ImpactSpawnEvent — spawnEntity ran (args: 0 the spawned entity (when connected), 5 template, 6 transform).
+- `Position { get; } -> WorldPosition` — Position of the transform argument (32.32 fixed point in the engine).
+- `Spawned { get; } -> EntityId` — The spawned entity (argument 0); none when it is not connected.
+- `Template { get; } -> Guid` — The template's GUID (argument 5); empty when it is not connected.
+- `TemplateName { get; } -> string?` — The template's name; null when there is no template or Kiln does not know it.
+
+## ImpactStartedEvent — An Impact instance was created and the game copied its config values in (observe only; one step later).
+- `Impact { get; } -> ImpactRef` — The instance that was created.
+- `Instance { get; } -> ImpactInstance` — The live instance, to read or write its variables while it exists.
+- `Step { get; } -> ulong` — The step the instance was created in.
+- `TemplateName { get; } -> string?` — The entity's template name (looked up now; null when the entity is gone).

@@ -270,7 +270,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_widgets.h `KilnUiWidgetsApi.dropdown_highlight` @256 `0.2.63` — dropdown_highlight: the 0-based choice currently highlighted inside an open dropdown's pop-up this frame...
 
 ## services/kiln_vfx.h — service `kiln.vfx`
-### KilnVfxApi — 168 bytes
+### KilnVfxApi — 192 bytes
 - kiln_vfx.h `KilnVfxApi.status` @8
 - kiln_vfx.h `KilnVfxApi.play` @16 — 0: unavailable, bad arguments or too many live
 - kiln_vfx.h `KilnVfxApi.stop` @24 — immediate 0: the game's stop.
@@ -291,6 +291,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_vfx.h `KilnVfxApi.get_param` @144 `0.2.74` — reading an effect's parameters back: appended since 0.2.0-dev.33.28 (version stays 1).
 - kiln_vfx.h `KilnVfxApi.get_block` @152 `0.2.74` — The whole block get_param reads (16 words, as keen::VfxUserEffectParameterDataBlock), once the effect has...
 - kiln_vfx.h `KilnVfxApi.usage` @160 `0.2.74` — how full the effect pools are: appended since 0.2.0-dev.33.28 (version stays 1).
+- kiln_vfx.h `KilnVfxApi.get_culling` @168 `1.0.0` — Since 1.0.
+- kiln_vfx.h `KilnVfxApi.set_culling` @176 `1.0.0`
+- kiln_vfx.h `KilnVfxApi.clear_culling` @184 `1.0.0`
 
 ## services/kiln_villager_guard.h — service `kiln.combat.villagers`
 ### KilnVillagerGuardApi — 40 bytes

@@ -50,7 +50,8 @@ import sides  # noqa: E402
 DOC = ROOT / "sigdb/symbols/client.d/fog-live.json"
 REGMAP = ROOT / "regmap/common/fog.json"
 ARCHIVE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")  # the archived static copies (runners get them synced)
-LIVE, HEIGHT = "render.fog_live", "render.fog_height"
+LIVE, HEIGHT, FADE, NOISE = "render.fog_live", "render.fog_height", "render.fog_fade", "render.fog_noise"
+FEATURES = (LIVE, HEIGHT, FADE, NOISE)
 UPDATE, SITE, CACHED = "fog/client.FogUpdate", "fog/client.FogUpdated", "fog/client.FogCached"
 SITE_OFFSET = 125
 MATERIALS = 5
@@ -305,7 +306,7 @@ def qualified_consumers(x):
 def check_client(x, doc, paths):
     symbols, constants, features = Resolver(x.im, doc).run()
     bad = {n: s for n, s in symbols.items() if not s.get("ok")}
-    assert not bad and features[LIVE] and features[HEIGHT], (bad, features)
+    assert not bad and all(features[f] for f in FEATURES), (bad, features)
     c = {n: r["value"] for n, r in constants.items() if r.get("ok")}
     site, update, cached = symbols[SITE]["rva"], symbols[UPDATE]["rva"], symbols[CACHED]["rva"]
 
@@ -358,14 +359,31 @@ def check_client(x, doc, paths):
         pairs.append((c[f"fog/res.{b}"], 16, c[f"fog/live.{b}"]))
     pairs.append((c["fog/res.height"], 8, c["fog/live.height"]))
     pairs.append((c["fog/res.height_density"], 4, c["fog/live.height_density"]))
+    pairs.append((c["fog/res.camera_fade_power"], 4, c["fog/live.camera_fade_power"]))
+    pairs.append((c["fog/res.detail_noise_xy"], 8, c["fog/live.detail_noise_xy"]))
+    pairs.append((c["fog/res.detail_noise_z"], 4, c["fog/live.detail_noise_z"]))
+    pairs.append((c["fog/res.detail_noise_morph"], 4, c["fog/live.detail_noise_morph"]))
+    pairs.append((c["fog/res.barrier_noise_scale"], 4, c["fog/live.barrier_noise_scale"]))
+    pairs.append((c["fog/res.barrier_noise_morph"], 4, c["fog/live.barrier_noise_morph"]))
+    derived = {
+        "cameraFade.slope": (c["fog/res.camera_fade_end"], c["fog/live.camera_fade_slope"]),
+        "cameraFade.offset": (c["fog/res.camera_fade_scale"], c["fog/live.camera_fade_offset"]),
+        "noise.cloud.tiling": (c["fog/res.cloud_noise_tiling"], c["fog/live.cloud_noise_inv_tiling"]),
+        "noise.cloud.windScale": (c["fog/res.cloud_noise_wind"], c["fog/live.cloud_noise_wind_scale"]),
+    }
     places = {}
     for field, path in paths.items():
         off, size = x.path_offset(res, path)
         assert size == 4, (path, size)
+        if field in derived:
+            want_r, live_o = derived[field]
+            assert off == want_r, (field, path, hex(off), hex(want_r))
+            places[field] = live_o
+            continue
         hit = [lo + off - r for r, n, lo in pairs if r <= off and off + 4 <= r + n]
         assert len(hit) == 1, (field, path, hex(off), hit)
         places[field] = hit[0]
-    assert len(set(places.values())) == len(places) == 17, places
+    assert len(set(places.values())) == len(places) == 33, places
     assert dirty not in places.values() and c["fog/live.generation"] not in places.values()
     sources = {c["fog/live.store1.to"]: c["fog/live.store1.from"], c["fog/live.store2.to"]: c["fog/live.store2.from"]}
     height = {f: places[f] for f in ("height.extinction", "height.density")}
@@ -399,19 +417,19 @@ def check_client(x, doc, paths):
     merged = sides.merged(ROOT / "sigdb/symbols/client.json")
     ours = set(doc["symbols"]) | set(c) | {CACHED}
     for f, d in merged["features"].items():
-        if f not in (LIVE, HEIGHT):
+        if f not in FEATURES:
             assert not ours & set(d.get("symbols", []) + d.get("constants", [])), f
     for probe in [n for n in doc["symbols"] if n.startswith("@")]:
         cut = copy.deepcopy(doc)
         del cut["symbols"][probe]
         _, _, feats = Resolver(x.im, cut).run()
-        lists = {f for f in (LIVE, HEIGHT) if probe in doc["features"][f]["symbols"]}
-        assert {f for f in (LIVE, HEIGHT) if not feats[f]} == lists, (probe, feats)
+        lists = {f for f in FEATURES if probe in doc["features"][f]["symbols"]}
+        assert {f for f in FEATURES if not feats[f]} == lists, (probe, feats)
 
     # 8. the qualification's measured values hold on the builds it lists
     sha = hashlib.sha256(Path(x.path).read_bytes()).hexdigest()
     listed = 0
-    for f in (LIVE, HEIGHT):
+    for f in FEATURES:
         for b in doc["features"][f]["qualification"]["builds"]:
             if b["exe_sha256"] == sha:
                 listed += 1
@@ -420,14 +438,14 @@ def check_client(x, doc, paths):
         qualified_consumers(x)
     print(f"{Path(x.path).parent.name}: site {site:#x} in {update:#x}, tail {cached:#x}, dirty {dirty:#x}, "
           f"materials {l0:#x}+{stride:#x}·i, height {height} from {sources}, callees {sorted(hex(t) for t in callees)} clean, "
-          f"{'qualified' if listed == 2 else 'not in the qualification'}")
-    return sha, listed == 2
+          f"{'qualified' if listed == len(FEATURES) else 'not in the qualification'}")
+    return sha, listed == len(FEATURES)
 
 
 def check_server(x, doc):
     symbols, _c, features = Resolver(x.im, doc).run()
     assert not symbols[UPDATE]["ok"] and "0 matches" in symbols[UPDATE]["error"], symbols[UPDATE]
-    assert not features[LIVE] and not features[HEIGHT]
+    assert not any(features[f] for f in FEATURES)
     print(f"{Path(x.path).parent.name}: no fog update (a server renders no fog)")
 
 
@@ -443,7 +461,7 @@ def main():
         return
     doc = json.loads(DOC.read_text())
     paths = regmap_paths()
-    assert len(paths) == 17, sorted(paths)
+    assert len(paths) == 33, sorted(paths)
     qualified = set()
     for p in clients:
         sha, q = check_client(Exe(p), doc, paths)
@@ -451,7 +469,7 @@ def main():
             qualified.add(sha)
     for p in servers:
         check_server(Exe(p), doc)
-    for f in (LIVE, HEIGHT):
+    for f in FEATURES:
         for b in doc["features"][f]["qualification"]["builds"]:
             assert a.client or b["exe_sha256"] in qualified, f"{f}: qualified build {b['exe_sha256'][:8]} was not checked"
     print(f"fog_live_sigdb_test: {len(clients)} client(s), {len(servers)} server(s): all checks passed")

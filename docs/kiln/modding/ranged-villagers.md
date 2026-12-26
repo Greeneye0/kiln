@@ -85,8 +85,17 @@ Events.On<SequenceCostEvent>(e =>
 });
 ```
 
-## Not proven in a game yet
+## What makes a shot work
 
-- The bow's spawn events need an item-sequence tag a player's weapon sets; if a villager lacks it, the shot plays with no
-  arrow (docs/re/villager-ranged.md §5).
-- The villager animation graph has the player's melee moves only: a bow or staff sequence has no pose of its own on him.
+Since 1.0, a combat body has the game's ranged weapon component set to turn towards its selected combat target.
+Give the villager a target in range. His sequence chooses when to fire. For a staff, supply the staff and its spell
+the same way as the bow and arrow above. For a wand, supply the wand. For example, the game's Firebolt cast uses
+`fede836f-b5de-40f3-9535-798fbd75417f` and FireChain uses `1dea5664-4f42-4522-9fb9-255d4ced074b`.
+A registered ability that does not play such a sequence does not acquire its pose automatically.
+
+Kiln adds the bow, staff and wand poses to the villager graph on each machine at startup.
+You can drop a private graph that only supplied those poses. The game still spawns and replicates the projectile
+and takes the ammunition. A missing or incompatible item can still prevent the shot.
+`Started` reports that Kiln gave the game the trigger. It cannot confirm a hit.
+The poses, projectile flight and impact still need a viewing test with a second player.
+See [playing across versions](../services/villager-moves.md#playing-across-versions).

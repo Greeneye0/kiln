@@ -1,12 +1,55 @@
 #nullable enable
 Kiln.HitDealtOptions.Targets.get -> Kiln.TriggerTargets
 Kiln.HitDealtOptions.Targets.init -> void
+Kiln.SequenceDroppedEvent
+Kiln.SequenceDroppedEvent.Actor.get -> Kiln.EntityId
+Kiln.SequenceDroppedEvent.DisplayName.get -> string!
+Kiln.SequenceDroppedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.SequenceDroppedEvent.Reason.get -> string!
+Kiln.SequenceDroppedEvent.Sequence.get -> System.Guid
+Kiln.SequenceDroppedEvent.SequenceId.get -> uint
+Kiln.SequenceDroppedEvent.Step.get -> ulong
+Kiln.SequenceDroppedEvent.StepsWaited.get -> int
+Kiln.SequenceDroppedEvent.TriggerTime.get -> long
+Kiln.SequencePlayRecord
+Kiln.SequencePlayRecord.<Clone>$() -> Kiln.SequencePlayRecord!
+Kiln.SequencePlayRecord.Actor.get -> Kiln.EntityId
+Kiln.SequencePlayRecord.Actor.init -> void
+Kiln.SequencePlayRecord.Deconstruct(out Kiln.EntityId Actor, out System.Guid Sequence, out uint SequenceId, out long TriggerTime, out Kiln.SequencePlayStatus Status, out string! Reason, out int StepsWaited, out ulong Step) -> void
+Kiln.SequencePlayRecord.DisplayName.get -> string!
+Kiln.SequencePlayRecord.Equals(Kiln.SequencePlayRecord? other) -> bool
+Kiln.SequencePlayRecord.Reason.get -> string!
+Kiln.SequencePlayRecord.Reason.init -> void
+Kiln.SequencePlayRecord.Sequence.get -> System.Guid
+Kiln.SequencePlayRecord.Sequence.init -> void
+Kiln.SequencePlayRecord.SequenceId.get -> uint
+Kiln.SequencePlayRecord.SequenceId.init -> void
+Kiln.SequencePlayRecord.SequencePlayRecord(Kiln.EntityId Actor, System.Guid Sequence, uint SequenceId, long TriggerTime, Kiln.SequencePlayStatus Status, string! Reason, int StepsWaited, ulong Step) -> void
+Kiln.SequencePlayRecord.Status.get -> Kiln.SequencePlayStatus
+Kiln.SequencePlayRecord.Status.init -> void
+Kiln.SequencePlayRecord.Step.get -> ulong
+Kiln.SequencePlayRecord.Step.init -> void
+Kiln.SequencePlayRecord.StepsWaited.get -> int
+Kiln.SequencePlayRecord.StepsWaited.init -> void
+Kiln.SequencePlayRecord.TriggerTime.get -> long
+Kiln.SequencePlayRecord.TriggerTime.init -> void
+Kiln.SequencePlayResult.RequirementsNotMet = 13 -> Kiln.SequencePlayResult
+Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Dropped = 2 -> Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Pending = 0 -> Kiln.SequencePlayStatus
+Kiln.SequencePlayStatus.Started = 1 -> Kiln.SequencePlayStatus
 Kiln.TriggerTargetNames
 Kiln.TriggerTargets
 Kiln.TriggerTargets.All = 0 -> Kiln.TriggerTargets
 Kiln.TriggerTargets.Creatures = 1 -> Kiln.TriggerTargets
 Kiln.TriggerTargets.Objects = 2 -> Kiln.TriggerTargets
+override Kiln.SequencePlayRecord.Equals(object? obj) -> bool
+override Kiln.SequencePlayRecord.GetHashCode() -> int
+override Kiln.SequencePlayRecord.ToString() -> string!
 static Kiln.Abilities.HeldPrograms.get -> System.Collections.Generic.IReadOnlyCollection<uint>!
+static Kiln.Abilities.LastSequencePlay(Kiln.EntityId actor) -> Kiln.SequencePlayRecord?
+static Kiln.SequencePlayRecord.operator !=(Kiln.SequencePlayRecord? left, Kiln.SequencePlayRecord? right) -> bool
+static Kiln.SequencePlayRecord.operator ==(Kiln.SequencePlayRecord? left, Kiln.SequencePlayRecord? right) -> bool
 static Kiln.TriggerTargetNames.DisplayName(this Kiln.TriggerTargets targets) -> string!
 *REMOVED*[KILNX034]Kiln.PreviewValue.HasBounds.get -> bool
 Kiln.PreviewValue.HasBounds.get -> bool

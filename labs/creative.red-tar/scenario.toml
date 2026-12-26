@@ -1,0 +1,131 @@
+schema  = 1
+id      = "creative.red-tar"
+about   = "On the server a player with Creative on lives in the deadly red ground and in tar"
+level   = "server"
+touches = ["native/services/combat/**", "native/services/rules/**", "managed/services/Kiln.Rules/**"]
+limit_s = 200
+
+[server]
+new  = true
+mods = ["lab-agent", "red-tar-lab"]
+rows = ["kiln.labbot", "labbot.join"]
+
+[[player]]
+name  = "Ona"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Pia"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[player]]
+name  = "Rue"
+kind  = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+who = "Ona"
+do  = "position"
+as  = "spot"
+
+[[step]]
+who = "Pia"
+do  = "move"
+to  = { near = "spot", by = [14, 1, 0] }
+
+[[step]]
+who = "Rue"
+do  = "move"
+to  = { near = "spot", by = [28, 1, 0] }
+
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "rt creative on"
+
+[[step]]
+who  = "Rue"
+do   = "command"
+line = "rt creative on"
+
+[[step]]
+do    = "settle"
+steps = 60
+
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "rt pit 16 3"
+
+[[step]]
+who  = "Pia"
+do   = "command"
+line = "rt pit 16 3"
+
+[[step]]
+who  = "Rue"
+do   = "command"
+line = "rt pit 51 0"
+
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "rt watch 25"
+
+[[step]]
+do       = "wait"
+line     = 'END {'
+within_s = 50
+
+# Creative off where the red ground kills: an ordinary death, as the other player's was
+[[step]]
+who  = "Ona"
+do   = "command"
+line = "rt creative off"
+
+[[step]]
+who  = "Pia"
+do   = "command"
+line = "rt deaths 15"
+
+[[step]]
+do       = "wait"
+line     = 'DEATHS {'
+within_s = 40
+
+[[fact]]
+id     = "with creative the red ground takes no health and nobody dies"
+expect = 'last(lines("red-tar-lab", "END")).creative_red.health == 100 and last(lines("red-tar-lab", "END")).creative_red.died_at == -1'
+
+[[fact]]
+id     = "with creative tar takes no health and nobody dies"
+expect = 'last(lines("red-tar-lab", "END")).creative_tar.health == 100 and last(lines("red-tar-lab", "END")).creative_tar.died_at == -1'
+
+[[fact]]
+id     = "the probe could do all it was asked for"
+expect = 'len(lines("red-tar-lab", "FAILED")) == 0'
+
+[[fact]]
+id     = "creative off there is an ordinary death"
+expect = 'last(lines("red-tar-lab", "DEATHS")).creative_red == last(lines("red-tar-lab", "DEATHS")).plain_red'
+
+[[control]]
+id     = "both are dead then"
+expect = 'last(lines("red-tar-lab", "DEATHS")).creative_red.dead and last(lines("red-tar-lab", "DEATHS")).plain_red.dead'
+
+[[control]]
+id     = "without creative the red ground kills"
+expect = 'last(lines("red-tar-lab", "END")).plain_red.health == 0 and last(lines("red-tar-lab", "END")).plain_red.died_at >= 0'
+
+[[control]]
+id     = "the two with creative stood deep in their pits, and the red ground emptied the timer"
+expect = 'last(lines("red-tar-lab", "END")).creative_tar.sunk > 1.8 and last(lines("red-tar-lab", "END")).creative_red.timer < 10'
+
+[[control]]
+id     = "both players with creative got it"
+expect = 'lines("red-tar-lab", "CREATIVE")[0].on and lines("red-tar-lab", "CREATIVE")[1].on'

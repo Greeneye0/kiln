@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "PlayerRules.GlideSteer's TurnFactor and DiveOnHeldForward (glide_input.cpp; docs/re/rules.md 7.7): one place in actor_rotation and one in player_control_locomotion, statically matched in the server build 27410843 and the client build 27410447. Greeneye0's Air Time does both in its own way (MIT, Copyright (c) 2026 Greeneye0).",
+  "comment": "PlayerRules.GlideTurn's Factor, FactorWhileBack and DiveOnHeldForward (glide_input.cpp; docs/re/rules.md 7.7): one place in actor_rotation and one in player_control_locomotion, statically matched in the server build 27410843 and the client build 27410447. Greeneye0's Air Time does both in its own way (MIT, Copyright (c) 2026 Greeneye0).",
   "symbols": {
     "rules/GlideTurnStep": {
       "comment": "actor_rotation's glider branch, right after the yaw step is held to yawAngleSpeed x dt: xmm7 = this step's yaw change in radians (the next instructions add the old yaw, xmm15). rbp = the frame of rules/GlideSteer. rules/GlideSteer's pattern starts at this very instruction; its hook sits 83 bytes further on. Server 0x827de, client 0x271c6e",
@@ -34,16 +34,23 @@
   },
   "features": {
     "rules.glide_turn": {
+      "requires": [
+        "rules.glide_stick"
+      ],
       "symbols": [
         "rules/GlideSteerInput",
         "rules/GlideTurnStep",
         "@rules/GlideSteer.ctx",
         "rules/GlideSteerEntityId",
+        "@rules/Loco.input",
+        "rules/InputStickRead",
         "rules/CurrentEntityId"
       ],
       "constants": [
         "rules/rot.ctx",
-        "rules/rot.player_input"
+        "rules/rot.player_input",
+        "rules/input.stick",
+        "rules/input.stick_mode"
       ]
     },
     "rules.glide_dive": {

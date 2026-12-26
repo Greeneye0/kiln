@@ -67,10 +67,10 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds cut, pierce, blunt, fire,
-  ice, shroud, lightning and poison for every unlocked perk of the weapon used, and the client's perk tooltip also reads
-  `damage.healing`. The game does not read `wood`, `stone`, `metal` or `explosion` from a perk on this build: Kiln accepts edits
-  of those four and logs once per field in `kiln.log`.
+- Each hit uses the current cut, pierce, blunt, fire, ice, shroud, lightning and poison bonuses from every unlocked perk
+  of the weapon used. Kiln applies `damage.healing` at world load. The client's perk tooltip reads it.
+  The game ignores `wood`, `stone`, `metal` and `explosion` on this build. Kiln accepts edits to these four and logs
+  one notice per field in `kiln.log`.
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 

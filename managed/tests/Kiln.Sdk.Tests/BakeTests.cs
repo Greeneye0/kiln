@@ -240,10 +240,14 @@ public sealed class BakeUnitTests
     {
         var dir = Path.Combine(Path.GetTempPath(), "kiln-mod-" + Guid.NewGuid().ToString("N"));
         var inside = (JsonObject)JsonNode.Parse($$"""{"guid":"{{Guid.NewGuid()}}","name":"n","iconFile":{{System.Text.Json.JsonSerializer.Serialize(Path.Combine(dir, "icons", "a.png"))}},"mod":"m"}""")!;
+        inside["iconInactiveFile"] = Path.Combine(dir, "icons", "grey.png");
         var portable = GameTree.Portable(inside, dir, Path.GetTempPath())!;
+        Assert.Equal("icons/grey.png", (string?)portable["iconInactiveFile"]);
         Assert.Equal("icons/a.png", (string?)portable["iconFile"]);
         Assert.Null(portable["mod"]);
         Assert.True(GameTree.SameAsBaked(inside, portable, dir, Path.GetTempPath()));
+        inside["iconInactiveFile"] = Path.Combine(dir, "..", "grey.png");
+        Assert.Null(GameTree.Portable(inside, dir, Path.GetTempPath()));
         var outside = (JsonObject)JsonNode.Parse($$"""{"guid":"{{Guid.NewGuid()}}","name":"n","iconFile":{{System.Text.Json.JsonSerializer.Serialize(Path.Combine(Path.GetTempPath(), "elsewhere.png"))}}}""")!;
         Assert.Null(GameTree.Portable(outside, dir, Path.GetTempPath()));
         // a relative path in a definition from code is the kiln folder's (kiln.skills resolves code definitions there)

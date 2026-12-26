@@ -22,6 +22,10 @@ public static class LocalCamera
     public static readonly global::Kiln.GateField<double> Fov = new("localCamera", "fov");
     /// <summary>kiln.camera's live leases of every endpoint in this process. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Leases = new("localCamera", "leases");
+    /// <summary>Near clip distance of the most recent rendered frame, in metres. (read-only)</summary>
+    public static readonly global::Kiln.GateField<double> Near = new("localCamera", "near");
+    /// <summary>Far clip distance of the most recent rendered frame, in metres. (read-only)</summary>
+    public static readonly global::Kiln.GateField<double> Far = new("localCamera", "far");
     /// <summary>A render-only camera lease of the calling mod for the local player (a lens, a shake or both), as Kiln.Camera's SetLocal: accepted now, decided at the client's next Pre (Kiln.Camera's events say APPLIED or why not).</summary>
     public static global::Kiln.GateAction Apply(global::Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null)
     {
@@ -42,5 +46,16 @@ public static class LocalCamera
         var a = new global::Kiln.GateArgs();
         a.Set("lease", lease);
         return global::Kiln.GateActions.Of(Name, key, "end", a);
+    }
+    /// <summary>Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.</summary>
+    public static global::Kiln.GateAction Clip(global::Kiln.GateKey key, double near, double far, long durationMs, double? fov = null, long? priority = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("near", near);
+        a.Set("far", far);
+        a.Set("durationMs", durationMs);
+        if (fov != null) a.Set("fov", fov.Value);
+        if (priority != null) a.Set("priority", priority.Value);
+        return global::Kiln.GateActions.Of(Name, key, "clip", a);
     }
 }

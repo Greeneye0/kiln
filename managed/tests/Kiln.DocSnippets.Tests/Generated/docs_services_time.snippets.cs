@@ -67,3 +67,20 @@ void Watch()
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_time_9
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 407 "docs/kiln/services/time.md"
+using var noon = Time.SetLocal(12);
+if (noon is null) return;
+await Task.Delay(2000);
+if (Time.Local is { } clock)
+    Log.Info($"Here {clock.ShownHours:F2} h, on the server {clock.TrueHours:F2} h");
+#line default
+        }
+    }
+}

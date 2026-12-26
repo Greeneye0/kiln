@@ -52,10 +52,25 @@ Kiln.GlideBoostRule.DiveMaxSpeed.get -> double
 Kiln.GlideBoostRule.DiveMaxSpeed.init -> void
 Kiln.GlideSteerRule.PullUpFactor.get -> double?
 Kiln.GlideSteerRule.PullUpFactor.init -> void
-Kiln.GlideSteerRule.TurnFactor.get -> double?
-Kiln.GlideSteerRule.TurnFactor.init -> void
-Kiln.GlideSteerRule.DiveOnHeldForward.get -> bool
-Kiln.GlideSteerRule.DiveOnHeldForward.init -> void
+Kiln.EffectiveRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.EffectiveRules.GlideTurn.init -> void
+Kiln.GlideTurnRule
+Kiln.GlideTurnRule.<Clone>$() -> Kiln.GlideTurnRule!
+Kiln.GlideTurnRule.DiveOnHeldForward.get -> bool
+Kiln.GlideTurnRule.DiveOnHeldForward.init -> void
+Kiln.GlideTurnRule.Equals(Kiln.GlideTurnRule? other) -> bool
+Kiln.GlideTurnRule.Factor.get -> double?
+Kiln.GlideTurnRule.Factor.init -> void
+Kiln.GlideTurnRule.FactorWhileBack.get -> double?
+Kiln.GlideTurnRule.FactorWhileBack.init -> void
+Kiln.GlideTurnRule.GlideTurnRule() -> void
+Kiln.PlayerRules.GlideTurn.get -> Kiln.GlideTurnRule?
+Kiln.PlayerRules.GlideTurn.init -> void
+override Kiln.GlideTurnRule.Equals(object? obj) -> bool
+override Kiln.GlideTurnRule.GetHashCode() -> int
+override Kiln.GlideTurnRule.ToString() -> string!
+static Kiln.GlideTurnRule.operator !=(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
+static Kiln.GlideTurnRule.operator ==(Kiln.GlideTurnRule? left, Kiln.GlideTurnRule? right) -> bool
 Kiln.RulesStatus.GlideTurn.get -> bool
 Kiln.RulesStatus.GlideTurn.init -> void
 Kiln.RulesStatus.GlideDive.get -> bool

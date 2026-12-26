@@ -11,7 +11,7 @@ s = Path(sys.argv[1]).read_text(); start = s.index('KilnResult KILN_CALL t_seque
 out = Path(sys.argv[2]); out.write_text(s[start:s.index('\n}\n', start) + 3])
 start = s.index('struct SeqHold {'); end = s.index('\n};', start) + 3
 (out.parent / 'sequence_hold_struct_under_test.h').write_text(s[start:end])
-parts = []
+parts = [s[s.index("void holds_clear() {"):s.index("KilnResult KILN_CALL t_sequence_play(")]]
 for name in ['void holds_pre(uintptr_t world) {', 'KilnResult KILN_CALL t_sequence_play(']:
     start = s.index(name); parts.append(s[start:s.index('\n}\n', start) + 3])
 (out.parent / 'sequence_hold_under_test.h').write_text('\n'.join(parts))

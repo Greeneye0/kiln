@@ -464,6 +464,14 @@ static kab::use::EntityTags used_item_tags(uint32_t used, uint32_t ammo, uint32_
     return g_tag_answer;
 }
 
+static bool g_assist_reqs_ok = true;
+static int g_assist_recorded = 0;
+static bool assist_check_reqs(uintptr_t, KilnEntity, const uint8_t*, uint64_t, uint32_t, uint32_t, uint64_t,
+                              uint64_t*, uint64_t*) {
+    return g_assist_reqs_ok;
+}
+static void assist_record_triggered(uintptr_t, KilnEntity, uint32_t, int64_t) { ++g_assist_recorded; }
+
 #include "item_use_under_test.h"
 
 constexpr uint32_t kPlayer = 7, kMushroom = 0x1234, kSeq = 0xabc;
@@ -502,6 +510,8 @@ static void reset_world() {
     g_use_state = 0;  // resolved again
     g_tag_calls.clear();
     g_tag_answer = kab::use::EntityTags{};
+    g_assist_reqs_ok = true;
+    g_assist_recorded = 0;
 }
 
 static KilnItemUse req(uint64_t slot = kSlot, uint32_t item = kMushroom, uint32_t seq = kSeq) {
@@ -787,7 +797,12 @@ static void test_sequence_use() {
     // the bow shot: the bow as the used item, the arrows as the ammunition, as the game's own ranged trigger writes them
     villager_world();
     KilnSequenceUse u = shot();
+    g_assist_reqs_ok = false;
+    CHECK(t_sequence_play_used(&u) == KILN_OK && u.status == KILN_ITEM_USE_REQUIREMENTS_NOT_MET);
+    CHECK(g_triggers.empty() && g_assist_recorded == 0 && g_tag_calls.empty());
+    g_assist_reqs_ok = true;
     CHECK(t_sequence_play_used(&u) == KILN_OK);
+    CHECK(g_assist_recorded == 1);
     CHECK(u.status == KILN_ITEM_USE_STARTED && u.count == 1 && u.ammo_count == 20 && u.trigger_time == 123456789);
     CHECK(g_read_entity == kVillager);
     CHECK(g_triggers.size() == 1 && g_triggers[0].entity == kVillager && g_triggers[0].sequence == kShot &&
@@ -953,7 +968,11 @@ static void test_sequence_use() {
 
 int main() {
     static_assert(sizeof(KilnSequenceUse) == 64 && offsetof(KilnSequenceUse, trigger_time) == 56);
-    static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 && sizeof(KilnAbilitiesApi) == 400);
+    static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 &&
+                  offsetof(KilnAbilitiesApi, sequence_play_ex) == 400 &&
+                  offsetof(KilnAbilitiesApi, sequence_outcomes) == 408 &&
+                  offsetof(KilnAbilitiesApi, sequence_last_play) == 416 &&
+                  sizeof(KilnAbilitiesApi) == 424);
     static_assert(sizeof(KilnItemUse) == 48 && offsetof(KilnItemUse, trigger_time) == 40);
     static_assert(offsetof(KilnAbilitiesApi, item_use) == 312 && offsetof(KilnAbilitiesApi, buff_apply_item) == 320);
     build_types();
