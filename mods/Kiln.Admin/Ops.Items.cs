@@ -5,6 +5,14 @@ namespace Kiln.Admin;
 
 internal static partial class Ops
 {
+    /// <summary>give_item's rarity: its name, in any case, or its number. Enum.TryParse alone also took a number no rarity
+    /// has ("7", which the game's item code refused with a message that named no rarity) and a list ("Rare,Epic", combined
+    /// into another rarity).</summary>
+    internal static ItemRarity ParseRarity(string text) =>
+        !text.Contains(',') && Enum.TryParse<ItemRarity>(text, ignoreCase: true, out var r) && Enum.IsDefined(r)
+            ? r
+            : throw new AdminError($"unknown rarity {text}: one of {string.Join(", ", Enum.GetNames<ItemRarity>())}");
+
     static partial void RegisterItems(Bridge bridge, Logger log)
     {
         if (!Items.Available) return;
@@ -45,9 +53,7 @@ internal static partial class Ops
             if (req["level"] is not null || req["rarity"] is not null)
             {
                 int? level = req["level"] is null ? null : (int)Number(req, "level");
-                ItemRarity? rarity = req["rarity"]?.GetValue<string>() is { } r
-                    ? Enum.TryParse<ItemRarity>(r, ignoreCase: true, out var rr) ? rr : throw new AdminError($"unknown rarity {r}")
-                    : null;
+                ItemRarity? rarity = req["rarity"]?.GetValue<string>() is { } r ? ParseRarity(r) : null;
                 gear = new Gear(level, rarity);
             }
             var result = await Items.Give(player.Entity, new ItemId(id), count, gear, GiveOptions.Notify);
