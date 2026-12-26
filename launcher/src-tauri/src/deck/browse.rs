@@ -443,6 +443,8 @@ mod tests {
         assert!(!zip.folder && zip.size > 0);
         let pack = f.mods.iter().find(|m| m.file == "Pack-1.0").unwrap();
         assert_eq!(pack.detected.items.len(), 1);
+        let release = f.mods.iter().find(|m| m.file == "release.zip").unwrap();
+        assert_eq!(release.detected.name.as_deref(), Some("night-sky-0.9.0"));
         assert_eq!(f.folders.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["Screenshots"]);
         assert_eq!(f.other, 3);
         assert!(!f.has_game);
