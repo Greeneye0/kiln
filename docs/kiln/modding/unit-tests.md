@@ -889,7 +889,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.attachment_points | unavailable | `kiln.attachment_points` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.attachments | unavailable | `kiln.attachments` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.attributes | unavailable | `kiln.attributes` | no fake: the service finds no native table, so its own Available is false and its row says offline |
-| kiln.audio | unavailable | `kiln.audio` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.audio | opt-in recording fake | `kiln.audio` | Use `using var audio = new FakeAudio()` inside the harness. Holds, loads, ordered layers, per-layer volume and stop take effect immediately. Set `Missing` or `Refused` to fail a cue. No decoding, real time or playback. Without the fake the row stays offline. |
 | kiln.base_rules | unavailable | `kiln.base_rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.bases.client | unavailable | `kiln.bases.client` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.build | unavailable | `kiln.build` | no fake: the service finds no native table, so its own Available is false and its row says offline |

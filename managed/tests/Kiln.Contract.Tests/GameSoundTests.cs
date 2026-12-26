@@ -85,7 +85,8 @@ public sealed unsafe class GameSoundTests : FakeTableTest
     {
         Assert.Equal(144, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.SubscribeGameSound)));
         Assert.Equal(152, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.UnsubscribeGameSound)));
-        Assert.Equal(160, sizeof(AudioNative.Table));
+        Assert.Equal(160, (int)Marshal.OffsetOf<AudioNative.Table>(nameof(AudioNative.Table.HoldMusic)));
+        Assert.Equal(232, sizeof(AudioNative.Table));
         Assert.Equal(64, sizeof(AudioNative.GameSound));
         Assert.True(Audio.GameSoundsAvailable);
 
