@@ -92,7 +92,13 @@ fn file_name_of(url: &str, fallback: &str) -> String {
     let pick = if decoded.contains('.') { decoded } else { fallback.to_string() };
     let clean: String = pick.chars().map(|c| if c.is_alphanumeric() || "._-+() ".contains(c) { c } else { '_' }).collect();
     let clean = clean.trim_matches(|c| c == '.' || c == ' ').chars().take(120).collect::<String>();
-    if clean.is_empty() { "download".into() } else { clean }
+    if clean.is_empty() {
+        "download".into()
+    } else if crate::modpack::pack::windows_device(&clean) {
+        format!("_{clean}")  // CON.zip, NUL, COM1.dll: on Windows the write would go to the device
+    } else {
+        clean
+    }
 }
 
 enum Format {
@@ -487,6 +493,21 @@ mod tests {
         }
         writer.finish().unwrap();
         path
+    }
+
+    /// A name the link gives that Windows keeps for a device (CON, NUL, COM1...) is never the saved file's name: the write
+    /// would go to the device, or fail, on Windows.
+    #[test]
+    fn a_download_named_as_a_windows_device_is_saved_under_another_name() {
+        for (url, want) in [
+            ("https://cdn.example/files/con.zip?md5=1", "_con.zip"),
+            ("https://cdn.example/files/AUX.dll", "_AUX.dll"),
+            ("https://cdn.example/files/com1.tar.gz", "_com1.tar.gz"),
+            ("https://cdn.example/files/console.zip", "console.zip"),
+            ("https://cdn.example/files/lantern%20glow-1.2.zip", "lantern glow-1.2.zip"),
+        ] {
+            assert_eq!(super::file_name_of(url, "fallback"), want, "{url}");
+        }
     }
 
     #[test]
