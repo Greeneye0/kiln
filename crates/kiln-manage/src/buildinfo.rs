@@ -68,10 +68,18 @@ fn unset() -> &'static str {
     })
 }
 
-/// Cargo puts test executables into `target/<profile>/deps/`, the programs they start beside that folder.
+/// Cargo puts test executables into `<profile>/deps/`, and since 1.101 into `<profile>/build/<package>/<hash>/out/` with that
+/// hash at the end of their name. The programs they start lie in `<profile>/` itself.
 #[cfg(any(test, feature = "test-version"))]
 fn in_test_executable(exe: Option<&std::path::Path>) -> bool {
-    exe.and_then(|e| e.parent()?.file_name()).is_some_and(|folder| folder == "deps")
+    let name = |p: &std::path::Path| p.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+    let Some((exe, folder)) = exe.and_then(|e| Some((e, e.parent()?))) else { return false };
+    match name(folder).as_deref() {
+        Some("deps") => true,
+        Some("out") => folder.parent().and_then(name).zip(exe.file_stem().and_then(|n| n.to_str()))
+            .is_some_and(|(hash, stem)| stem.strip_suffix(hash.as_str()).is_some_and(|s| s.ends_with('-'))),
+        _ => false,
+    }
 }
 
 #[cold]
@@ -116,8 +124,12 @@ mod tests {
     /// Only the executables `cargo test` makes read the tree's VERSION; a program a test starts must have set its own.
     #[test]
     fn only_a_test_executable_may_read_the_trees_version() {
-        assert!(in_test_executable(Some(Path::new("/w/target/debug/deps/contracts-0a1b2c3d"))));
-        for program in ["/w/target/debug/kiln", "/w/target/release/kilnctl", "/opt/kiln/kiln-launcher", "kiln"] {
+        for test in ["/w/target/debug/deps/contracts-0a1b2c3d", "/b/debug/build/kiln-manage/0a1b2c3d/out/contracts-0a1b2c3d",
+            "/b/debug/build/kiln-manage/0a1b2c3d/out/contracts-0a1b2c3d.exe"] {
+            assert!(in_test_executable(Some(Path::new(test))), "{test}");
+        }
+        for program in ["/w/target/debug/kiln", "/w/target/release/kilnctl", "/opt/kiln/kiln-launcher", "kiln",
+            "/b/debug/build/kilnctl/0a1b2c3d/out/kilnctl", "/home/me/out/kiln-launcher"] {
             assert!(!in_test_executable(Some(Path::new(program))), "{program}");
         }
         assert!(!in_test_executable(None));
