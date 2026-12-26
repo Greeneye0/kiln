@@ -81,13 +81,7 @@ public static unsafe partial class Assets
     internal static (bool Resources, string ResourcesWhy, bool Content, string ContentWhy, bool Icons, string IconsWhy) HookState(AssetsNative.Table* t)
     {
         if (t->Status == null) return (false, "it has no status function", false, "", false, "");  // a test's partial table
-        nuint n = 0;
-        t->Status(null, 0, &n);
-        var buf = new byte[(int)n + 1];
-        int rc;
-        fixed (byte* p = buf) rc = t->Status(p, (nuint)buf.Length, &n);
-        if (rc != AssetsNative.Ok) return (false, "its status could not be read", false, "", false, "");
-        var text = System.Text.Encoding.UTF8.GetString(buf, 0, (int)Math.Min(n, (nuint)buf.Length - 1));
+        if (ReadStatus(t, out var text) != AssetsNative.Ok) return (false, "its status could not be read", false, "", false, "");
         var at = text.IndexOf("\"hooks\":", StringComparison.Ordinal);
         if (at < 0) return (false, "its status names no hooks", false, "", false, "");
         var hooks = text[at..];
