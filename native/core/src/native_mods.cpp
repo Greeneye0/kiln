@@ -283,10 +283,8 @@ HMODULE guarded_load_with_dir(const wchar_t* path, const wchar_t* mod_dir, DWORD
                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_USER_DIRS | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
                 &err1);
             RemoveDllDirectory(cookie);
-            if (h) {
-                *error = 0;
-                return h;
-            }
+            *error = err1;
+            return h;  // DllMain may already have run. Never retry a fault or refusal.
         }
     }
     return guarded_load(path, error);
@@ -309,7 +307,17 @@ bool shadow_copy_dll(const fs::path& folder, const std::string& rel_file, uint32
         if (err) *err = rel_file + " is missing";
         return false;
     }
-    const fs::path hot_dir = folder / L".hot";
+    // Recheck each generation. Two different subfolders can contain a DLL of the same name.
+    fs::path part = folder;
+    for (const auto& element : fs::path(to_wide(f))) {
+        part /= element;
+        const DWORD flags = GetFileAttributesW(part.c_str());
+        if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) {
+            if (err) *err = "cannot copy a missing or linked DLL: " + rel_file;
+            return false;
+        }
+    }
+    const fs::path hot_dir = src.parent_path() / L".hot";
     CreateDirectoryW(hot_dir.c_str(), nullptr);
     const DWORD attrs = GetFileAttributesW(hot_dir.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY) ||
@@ -357,12 +365,12 @@ std::vector<KilnOwner> g_deferred_retires;
 void revoke_one_owner_now(KilnOwner owner) {
     if (!owner) return;
     if (const KilnApi* a = api()) {
+        a->owner_revoke(owner);  // close admission before the last hook sweep
         if (const auto* hk = static_cast<const KilnHooksApi*>(
                 a->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
             hk && hk->revoke_owner) {
             hk->revoke_owner(owner);
         }
-        a->owner_revoke(owner);
     } else {
         reg::owner_revoke(owner);
     }
@@ -394,15 +402,7 @@ void drain_deferred_retires_idle() {
 
 void retire_owner_safe(KilnOwner owner) {
     if (!owner) return;
-    // Always remove hooks immediately without waiting for in-flight calls.
-    if (const KilnApi* a = api()) {
-        if (const auto* hk = static_cast<const KilnHooksApi*>(
-                a->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 1));
-            hk && hk->revoke_owner) {
-            hk->revoke_owner(owner);
-        }
-    }
-    if (!tick::installed()) {
+    if (!tick::installed() || tick::typed_install_pre()) {
         revoke_one_owner_now(owner);
         return;
     }
@@ -411,7 +411,7 @@ void retire_owner_safe(KilnOwner owner) {
     const bool have_session = tick::session(&s) == KILN_OK;
     const bool server_live = have_session && s.worlds[KILN_WORLD_SERVER] != 0;
     const bool client_live = have_session && s.worlds[KILN_WORLD_CLIENT] != 0;
-    if (tick::on_tick_thread() || (!server_live && tick::on_world_thread(KILN_WORLD_CLIENT))) {
+    if (tick::on_tick_thread() || (!server_live && (tick::on_world_thread(KILN_WORLD_CLIENT) || !client_live))) {
         revoke_one_owner_now(owner);
         return;
     }
@@ -534,7 +534,7 @@ native_reload::LoadResult env_load_generation(void*, std::string_view mod_id, ui
             return out;
         }
         DWORD err = 0;
-        HMODULE h = guarded_load_with_dir(shadow_path.c_str(), folder.c_str(), &err);
+        HMODULE h = guarded_load_with_dir(shadow_path.c_str(), shadow_path.parent_path().parent_path().c_str(), &err);
         if (!h) {
             out.error = dll_files[i] + " failed to load (error " + std::to_string(err) +
                         (err == ERROR_DLL_INIT_FAILED ? ": its DllMain failed" : "") + ")";
@@ -632,9 +632,22 @@ void env_commit_suspended_owner(void*, KilnOwner owner) {
     tick::commit_suspended_owner(owner);
 }
 
-void env_retire_owner(void*, KilnOwner owner) { retire_owner_safe(owner); }
+void env_retire_owner(void*, KilnOwner owner) {
+    retire_owner_safe(owner);
+    // A failed candidate may have posted client work before its init returned.
+    tick::commit_suspended_owner(owner);
+}
 
-void env_drain_deferred_retires(void*) { drain_deferred_retires_idle(); }
+uint32_t KILN_CALL nr_poll_triggers();
+void env_drain_deferred_retires(void*) {
+    drain_deferred_retires_idle();
+    if (!tick::typed_install_pre()) return;
+    // A mod can offer a safe point even without Kiln.Host. Only look when asked, at most once a second.
+    static std::atomic<ULONGLONG> due{0};
+    const auto now = GetTickCount64();
+    auto next = due.load();
+    if (now >= next && due.compare_exchange_strong(next, now + 1000)) nr_poll_triggers();
+}
 
 void env_log(void*, int level, std::string_view message) {
     ::kiln::log::write(level, "kiln", message);
@@ -805,7 +818,7 @@ void read_manifest(Mod& m, const fs::path& folder) {
         m.init = doc["init"].get<std::string>();
         if (m.phase == KILN_NATIVE_PHASE_DLLMAIN) throw Bad{"\"init\" is not allowed with phase dllmain"};
     }
-    if (doc.contains("reload") && !doc["reload"].is_null()) {
+    if (doc.contains("reload")) {
         if (!doc["reload"].is_boolean()) throw Bad{"\"reload\" must be true or false"};
         m.reload = doc["reload"].get<bool>();
         if (m.reload && m.phase == KILN_NATIVE_PHASE_DLLMAIN)
@@ -1444,7 +1457,7 @@ void write_state() {
         }
         doc["chain"] = {{"late", std::move(late)}};
     }
-    if (!write_file_atomic(paths().state / L"native.json", doc.dump(2) + "\n"))
+    if (!write_file_atomic(paths().state / L"native.json", doc.dump(2, ' ', false, json::error_handler_t::replace) + "\n"))
         KLOG_W("native: cannot write %s", u8(paths().state / L"native.json").c_str());
 }
 
@@ -1543,7 +1556,7 @@ void load_mod(Mod& m, uint32_t phase) {
         const double t0 = now_ms();
         DWORD error = 0;
         lock.unlock();  // Foreign code may need the game thread, which also reads native state.
-        HMODULE h = m.reload ? guarded_load_with_dir(load_path.c_str(), folder.c_str(), &error)
+        HMODULE h = m.reload ? guarded_load_with_dir(load_path.c_str(), path.parent_path().c_str(), &error)
                              : guarded_load(path.c_str(), &error);
         lock.lock();
         d.ms = now_ms() - t0;
@@ -1565,6 +1578,7 @@ void load_mod(Mod& m, uint32_t phase) {
         // init: right after dlls[0] loaded
         auto fn = reinterpret_cast<KilnNativeInitFn>(GetProcAddress(h, m.init.c_str()));
         if (!fn) {
+            if (m.reload) native_note_extra_dll(m, dll_bytes);
             fail(m, St::Failed, d.file + " has no export " + m.init + " (native.json \"init\")");
             break;
         }
@@ -1599,30 +1613,33 @@ void load_mod(Mod& m, uint32_t phase) {
         m.init_ms = now_ms() - ti;
         if (!ok) {
             m.init_faulted = true;
-            native_abort_initial_gen(initial_gen);
-            reg::owner_revoke(m.owner);
+            if (!initial_gen) reg::owner_revoke(m.owner);
             char code[16];
             std::snprintf(code, sizeof code, "0x%08lx", m.init_fault);
             fail(m, St::Failed, m.init + " faulted (" + code + "); its registrations were revoked");
             break;
         }
         if (m.init_result == KILN_NATIVE_INIT_UNSUPPORTED) {
-            native_abort_initial_gen(initial_gen);
-            reg::owner_revoke(m.owner);
+            if (!initial_gen) reg::owner_revoke(m.owner);
             fail(m, St::Unsupported, unsupported_reason(m.init));
             break;
         }
         if (m.init_result != KILN_NATIVE_INIT_OK) {
-            native_abort_initial_gen(initial_gen);
-            reg::owner_revoke(m.owner);
+            if (!initial_gen) reg::owner_revoke(m.owner);
             fail(m, St::Failed, m.init + " returned " + std::to_string(m.init_result) + "; its registrations were revoked");
             break;
         }
-        if (initial_gen) {
-            lock.unlock();
-            native_commit_initial_gen(initial_gen);
-            lock.lock();
+    }
+    if (initial_gen) {
+        // A later DLL can still fail after the first one's init. Never publish a partial mod.
+        const bool complete = m.state == St::Pending;
+        lock.unlock();
+        if (complete) native_commit_initial_gen(initial_gen);
+        else {
+            native_abort_initial_gen(initial_gen);
+            retire_owner_safe(m.owner);
         }
+        lock.lock();
     }
     if (m.state == St::Pending) {
         m.state = St::Loaded;
@@ -2159,7 +2176,9 @@ KilnResult KILN_CALL nr_reload(KilnStr id, int32_t* out_result, char* answer, si
     if (!id.ptr || id.len == 0) return KILN_ERR_INVALID_ARGUMENT;
     try {
         std::string msg;
-        const int32_t rc = reload_engine().reload(sv(id), &msg);
+        int32_t rc = KILN_NATIVE_RELOAD_BUSY;
+        if (tick::typed_install_pre()) rc = reload_engine().reload(sv(id), &msg);
+        else msg = "reload busy: request it at server Pre or joined client Pre";
         if (out_result) *out_result = rc;
         if (out_len) *out_len = msg.size();
         if (answer && answer_cap > 0) {
@@ -2182,7 +2201,7 @@ void write_hotload_status(const fs::path& folder, int32_t rc, const std::string&
 
 uint32_t KILN_CALL nr_poll_triggers(void) {
     try {
-        if (!reload_engine().has_reloadable_mods()) return 0;
+        if (!tick::typed_install_pre() || !reload_engine().has_reloadable_mods()) return 0;
         std::vector<std::pair<std::string, fs::path>> targets;
         {
             std::lock_guard lock(g_mutex);
@@ -2195,7 +2214,7 @@ uint32_t KILN_CALL nr_poll_triggers(void) {
             const fs::path trigger = folder / L"reload";
             const DWORD attrs = GetFileAttributesW(trigger.c_str());
             if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) continue;
-            DeleteFileW(trigger.c_str());
+            if (!DeleteFileW(trigger.c_str())) continue;  // only the poller that claimed it can reload
             std::string answer;
             const int32_t rc = reload_engine().reload(id, &answer);
             write_hotload_status(folder, rc, answer);
