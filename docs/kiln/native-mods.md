@@ -208,7 +208,8 @@ A 33.x client or server on the other side receives no new messages and keeps its
    usable on decline. To proceed, stop your own workers, flush state and return zero.
 4. Kiln pauses the owner's hooks, wrapped calls, patches, queued work, tick, world, log and game-function
    subscriptions, and network and player handlers. The new DLL runs init with a fresh owner. Register
-   everything with that owner. Other mods on the same function keep running.
+   everything with that owner. Other mods on the same function keep running. A new patch group that
+   reuses the old generation's bytes waits to turn on until commit. Never wait for it inside init.
 5. If init fails or faults, Kiln revokes the new owner, restores the old registrations and calls the old
    optional `kiln_mod_resume(const char* reason)`. Restart your workers there. Changes to shared memory,
    files or other external state made by init cannot be undone by Kiln.

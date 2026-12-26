@@ -529,6 +529,16 @@ Switched switch_locked(Group& g, bool even_unchecked, std::vector<TierNote>& not
     notes.reserve(notes.size() + n);
 
     auto code_guard = code::registry().lock();
+    // A failed candidate must be able to release the old owner's bytes immediately. A group
+    // switched on here might have a thread inside it at rollback, preventing restoration.
+    // The outgoing reservation precedes the candidate's. Let the existing group timer retry
+    // until commit releases it. A failed start just removes the still-off group.
+    if (on && g.owner) {
+        for (const auto& place : g.places) {
+            const auto* reservation = code::registry().reserved_overlap_locked(place.address, place.installed.size());
+            if (reservation && reservation->replacement == g.owner) return Switched::busy;
+        }
+    }
     // Places that touch are written as one span, so no thread is let stand between two of them. On: only what was there
     // when the group was made is written over (a later writer's bytes are not lost). Off: the game's code gets its own
     // bytes back whatever is there now, or the group would stay half on; memory outside the exe that is gone or holds
