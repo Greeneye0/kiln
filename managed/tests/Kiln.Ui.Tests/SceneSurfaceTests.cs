@@ -20,6 +20,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     private static ulong _owner, _nextHandle;
     private static bool _notFoundOnReplace;
     private static RenderNative.Surface _last;
+    private static ulong _light;
     private static RenderNative.SurfaceInfo _info;
     private static readonly List<ulong> Replaced = new();
 
@@ -102,6 +103,32 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         Assert.Equal(1, _released);
     }
 
+    [Fact]
+    public void LightSourceIsOptionalAndReadsBlackSeparatelyFromMissing()
+    {
+        using var photo = Render.CreateTexture(32, 32);
+        using var light = Render.CreateTexture(64, 36);
+        var area = new SceneSurface(new WorldPosition(0, 2, 3), Vector3.UnitX, Vector3.UnitY, 2, 1, photo, "Wall");
+        using var draw = Render.DrawSurface(area, SurfacePass.Default with { LightFrom = light });
+        Assert.Equal(128u, _last.Size); // older host
+        var table = (RenderNative.TableProbes*)_table;
+        ((RenderNative.Table*)table)->Header.Size = (uint)sizeof(RenderNative.TableProbes);
+        table->Probe = &Probe;
+        table->ProbeRead = &ProbeRead;
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, draw.Pass));
+        Assert.Equal(136u, _last.Size);
+        Assert.Equal(light.NativeHandle, _light);
+        Assert.Same(light, draw.EffectivePass.LightFrom);
+        Assert.Null(draw.Brightness);
+        _info.Brightness = 1;
+        Assert.Equal(0f, draw.Brightness);
+        _info.Brightness = 256;
+        Assert.Equal(1f, draw.Brightness);
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, SurfacePass.Default));
+        Assert.Equal(128u, _last.Size);
+        Assert.Equal(0ul, _light);
+    }
+
     public void Dispose()
     {
         SceneSurfaces.ResetForTests();  // before the fake table goes: no draw may call into freed memory
@@ -155,6 +182,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         _created++;
         _owner = owner;
         _last = *s;
+        _light = s->Size == 136 ? ((RenderNative.LitSurface*)s)->Light : 0;
         if (s->Replaces != 0) Replaced.Add(s->Replaces);
         *handle = ++_nextHandle;
         return 0;

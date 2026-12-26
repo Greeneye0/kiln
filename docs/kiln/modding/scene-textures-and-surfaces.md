@@ -143,6 +143,28 @@ Here 1 cm gives a little room between samples. The example leaves a gap above 25
 a person or a pillar. Pick your own distance. A larger bias paints over anything closer to the picture than that.
 If you change the rectangle or view, measure again. A miss means sky. For `Unknown`, check `Detail`.
 
+## Dim a picture with the wall (since 1.0)
+
+Use one small world capture for all your pictures. Keep the capture and draws while they are on screen.
+Dispose them when done. This example takes a new reading four times a second.
+
+```csharp
+public SurfaceDraw HangWithLight(SceneSurface picture, RenderTexture light)
+{
+    if (!light.Repeating)
+    {
+        var reason = light.CaptureWorldEvery(TimeSpan.FromMilliseconds(250), readBack: true);
+        if (reason != RenderTextureReason.None) return Render.DrawSurface(picture, SurfacePass.Default);
+    }
+    return Render.DrawSurface(picture, SurfacePass.Default with { LightFrom = light });
+}
+```
+
+Make `light` with `Render.CreateTexture(128, 72)`. Check `draw.Brightness` for the multiplier, or null while
+there is no estimate. The camera sees a darker wall at night, so the picture darkens too. Dark wood or a
+person walking in front can have the same effect. This estimate gives the whole picture one brightness.
+It adds no game material, shadows or highlights.
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's

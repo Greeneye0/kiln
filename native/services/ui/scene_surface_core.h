@@ -14,13 +14,14 @@
 #include <vector>
 
 #include "faces_core.h"
+#include "render_texture.h"
 
 namespace ksurf {
 
 inline constexpr float kMaxSize = 65536.0f;  // a side's length, metres (float precision of the corners, as faces)
 inline constexpr double kMaxCenter = 1e9;
 inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering surface_info (oldest go; surface_clear forgets)
-inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN;
+inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_LIGHT;
 
 using kfaces::copy_text;
 
@@ -30,7 +31,7 @@ struct Desc {
     double center[3] = {};
     float right[3] = {1, 0, 0}, up[3] = {0, 1, 0};
     float width = 1, height = 1;
-    KilnHandle texture = 0;
+    KilnHandle texture = 0, light = 0;
     float tint[4] = {1, 1, 1, 1};
     float uv[4] = {1, 1, 0, 0};
     uint32_t depth_mode = KILN_RENDER_DEPTH_TESTED;
@@ -52,6 +53,11 @@ inline KilnResult read_surface(const KilnRenderSurface* in, Desc* out) {
     const float rl = length3(in->right), ul = length3(in->up);
     if (!(rl > 1e-6f) || !(ul > 1e-6f)) return KILN_ERR_INVALID_ARGUMENT;
     Desc d;
+    if (in->flags & KILN_RENDER_SURFACE_LIGHT) {
+        if (in->size < sizeof(KilnRenderLitSurface)) return KILN_ERR_INVALID_ARGUMENT;
+        d.light = reinterpret_cast<const KilnRenderLitSurface*>(in)->light;
+        if (!d.light) return KILN_ERR_INVALID_ARGUMENT;
+    }
     for (int k = 0; k < 3; ++k) d.right[k] = in->right[k] / rl, d.up[k] = in->up[k] / ul;
     const float cx = d.right[1] * d.up[2] - d.right[2] * d.up[1], cy = d.right[2] * d.up[0] - d.right[0] * d.up[2],
                 cz = d.right[0] * d.up[1] - d.right[1] * d.up[0];
@@ -95,6 +101,7 @@ struct Surface {
     uint64_t seq = 0;
     uint32_t state = KILN_RENDER_SURFACE_LIVE, reason = KILN_RENDER_SURFACE_OK;
     Desc d;
+    kui::rtex::SurfaceMeter meter;
     uint32_t why_not = KILN_RENDER_SURFACE_SHOWN_WAITING, tested = 0;
     uint64_t frame = 0;
     uint64_t ended = 0;
@@ -206,11 +213,16 @@ inline KilnRenderProbe fit_patch(const Patch& patch, double near_z, double far_z
     return out;
 }
 struct Draw {
-    KilnHandle handle = 0, texture = 0;
+    KilnHandle handle = 0, texture = 0, light = 0;
+    kui::rtex::SurfaceMeter meter;
     float clip[4][4] = {};  // clip-space corners (scene_surface.vert's order)
     float uv[4] = {}, tint[4] = {};
     float bias = 0, bias_rel = 0;
     bool test = false;
+    void dim() {
+        if (meter.brightness >= 0)
+            for (int i = 0; i < 3; ++i) tint[i] *= meter.brightness / 255.f;
+    }
 };
 struct Plan {
     std::vector<Draw> draws;                                // in drawing order
@@ -275,6 +287,7 @@ public:
         i.reason = s.reason;
         i.why_not = s.live() ? s.why_not : static_cast<uint32_t>(KILN_RENDER_SURFACE_SHOWN_ENDED);
         i.tested = s.tested;
+        i.brightness = static_cast<uint32_t>(s.meter.brightness + 1);
         i.frame = s.frame;
         copy_text(i.detail, sizeof i.detail, s.detail);
         *out = i;
@@ -335,6 +348,8 @@ public:
             }
             dr.handle = s->handle;
             dr.texture = d.texture;
+            dr.light = d.light;
+            if (dr.light) dr.meter = s->meter;
             std::memcpy(dr.uv, d.uv, sizeof dr.uv);
             std::memcpy(dr.tint, d.tint, sizeof dr.tint);
             dr.bias = d.bias, dr.bias_rel = d.bias_rel;
@@ -349,7 +364,7 @@ public:
         for (const Draw& d : p.draws) {
             const auto f = std::find_if(failed.begin(), failed.end(), [&](const auto& x) { return x.first == d.handle; });
             if (f != failed.end()) mark(d.handle, f->second, false, 0);
-            else mark(d.handle, KILN_RENDER_SURFACE_SHOWN, d.test, presents);
+            else mark(d.handle, KILN_RENDER_SURFACE_SHOWN, d.test, presents, d.light ? &d.meter : nullptr);
         }
     }
     // Live surfaces without HIDDEN: the overlay draws frames for them.
@@ -399,11 +414,12 @@ private:
         }
         if (n > kEndedKept && drop) s_.erase(drop);
     }
-    void mark(KilnHandle h, uint32_t why, bool tested, uint64_t presents) {
+    void mark(KilnHandle h, uint32_t why, bool tested, uint64_t presents, const kui::rtex::SurfaceMeter* meter = nullptr) {
         auto it = s_.find(h);
         if (it == s_.end() || !it->second.live()) return;
         Surface& s = it->second;
         s.why_not = why;
+        if (meter) s.meter = *meter;
         s.tested = tested ? 1 : 0;
         if (why == KILN_RENDER_SURFACE_SHOWN) s.frame = presents;
         s.detail[0] = 0;

@@ -902,11 +902,15 @@ bool plan(const kui::faces::Frame& f) {
     }
     g_frame.had_depth = depth;
     g_frame.depth = depth ? sd.set : VK_NULL_HANDLE;
-    for (const ksurf::Draw& d : g_frame.plan.draws) {
+    for (ksurf::Draw& d : g_frame.plan.draws) {
         kui::rtex::SurfaceSource src;
         if (!kui::rtex::surface_source(d.texture, &src) || !src.tex_id) {  // marks the texture's use in this frame
             g_frame.failed.push_back({d.handle, KILN_RENDER_SURFACE_SHOWN_NO_TEXTURE});
             continue;
+        }
+        if (d.light) {
+            kui::rtex::surface_light(d.light, f.presents, d.clip, d.meter);
+            d.dim();
         }
         FrameDraw fd;
         fd.tex = reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(src.tex_id));

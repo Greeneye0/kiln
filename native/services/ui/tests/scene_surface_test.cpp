@@ -357,7 +357,35 @@ static void wall_patch() {
 }
 }  // namespace
 
+static void light_pass() {
+    ksurf::Core c;
+    KilnRenderLitSurface s{surface(), 129};
+    CHECK(sizeof(s) == 136);
+    s.base.flags = KILN_RENDER_SURFACE_LIGHT;
+    CHECK(!make(c, 1, s.base));  // no tail
+    s.base.size = sizeof s;
+    const auto h = make(c, 1, s.base);
+    CHECK(h);
+    auto plan = c.plan(frame_in());
+    CHECK(plan.draws.size() == 1 && plan.draws[0].light == 129);
+    if (plan.draws.empty()) return;
+    auto& d = plan.draws[0];
+    d.meter.brightness = 128;
+    d.tint[0] = 0.5f, d.tint[3] = 0.4f;
+    d.dim();
+    CHECK(near(d.tint[0], 64.f / 255) && near(d.tint[2], 128.f / 255) && near(d.tint[3], 0.4f));
+    c.drawn(plan, 5, {});
+    CHECK(info(c, h).brightness == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
+    d.meter.brightness = 0;
+    c.drawn(plan, 6, {});
+    CHECK(info(c, h).brightness == 1);
+    d.meter = {};
+    c.drawn(plan, 7, {});
+    CHECK(info(c, h).brightness == 0);
+}
+
 int main() {
+    light_pass();
     request_checks();
     record_checks();
     world_checks();

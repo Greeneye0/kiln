@@ -2512,3 +2512,6 @@ Kiln.SurfaceReading.Position.get -> Kiln.WorldPosition
 Kiln.SurfaceReading.Protrusion.get -> float
 Kiln.SurfaceReading.State.get -> Kiln.SurfaceProbeState
 static Kiln.Render.ProbeSurface(Kiln.SceneSurface! area) -> Kiln.SurfaceProbe!
+Kiln.SurfacePass.LightFrom.get -> Kiln.RenderTexture?
+Kiln.SurfacePass.LightFrom.init -> void
+Kiln.SurfaceDraw.Brightness.get -> float?

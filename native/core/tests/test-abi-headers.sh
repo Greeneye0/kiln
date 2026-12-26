@@ -138,6 +138,7 @@ RENDER_ASSERT(KILN_RENDER_OUTLINE_PULSE == 1 && KILN_RENDER_OUTLINE_THROUGH_WALL
 RENDER_ASSERT(sizeof(KilnRenderOutline) == 24 && offsetof(KilnRenderOutline, flags) == 12, "the outline request record is unchanged");
 RENDER_ASSERT(KILN_RENDER_VERSION == 9 && offsetof(KilnRenderApi, gpu_frames) == 304, "v9 adds no table member");
 RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, surface_status) == 344, "scene surfaces are appended at 312 (0.2.0-dev.33.3)");
+RENDER_ASSERT(sizeof(KilnRenderSurface) == 128 && sizeof(KilnRenderLitSurface) == 136 && offsetof(KilnRenderSurfaceInfo, brightness) == 20 && sizeof(KilnRenderSurfaceInfo) == 160, "surface lighting keeps the 33.x prefix");
 RENDER_ASSERT(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376, "the held-weapon mesh glow is appended at 352 (0.2.0-dev.33.10)");
 RENDER_ASSERT(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416, "character overlays are appended at 384 (1.0)");
 RENDER_ASSERT(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, start_ms) == 48 && sizeof(KilnRenderOverlayStatus) == 192 && KILN_RENDER_OVERLAY_FADE == 1u, "overlay records");

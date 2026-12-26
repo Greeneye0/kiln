@@ -286,6 +286,7 @@ internal static unsafe class RenderNative
 
     // ---- scene surfaces (0.2.0-dev.33.3, appended at 312 without a version bump) ----
     public const uint SurfaceHidden = 1;
+    public const uint SurfaceLight = 2;
 
     /// <summary>KilnRenderSurface (128 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -304,11 +305,18 @@ internal static unsafe class RenderNative
         public ulong Replaces;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LitSurface
+    {
+        public Surface Base;
+        public ulong Light;
+    }
+
     /// <summary>KilnRenderSurfaceInfo (160 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct SurfaceInfo
     {
-        public uint Size, State, Reason, WhyNot, Tested, Reserved;
+        public uint Size, State, Reason, WhyNot, Tested, Brightness;
         public ulong Frame;
         public fixed byte Detail[128];
     }

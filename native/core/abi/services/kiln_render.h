@@ -594,6 +594,7 @@ typedef struct KilnRenderGpuFrames {
 /* KilnRenderSurface.flags */
 enum {
     KILN_RENDER_SURFACE_HIDDEN = 1u, /* kept but not drawn */
+    KILN_RENDER_SURFACE_LIGHT = 2u,  /* KilnRenderLitSurface, since 1.0 */
 };
 /* KilnRenderSurfaceInfo.state */
 enum {
@@ -626,7 +627,7 @@ enum {
 
 typedef struct KilnRenderSurface {
     uint32_t size;          /* sizeof(KilnRenderSurface) */
-    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN */
+    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN, KILN_RENDER_SURFACE_LIGHT */
     double center[3];       /* world metres (finite, within 1e9 m) */
     float right[3];         /* the texture's +x direction in the world (normalized by Kiln; not 0, not parallel to up) */
     float up[3];            /* the texture's -y direction (its top) in the world (normalized by Kiln) */
@@ -640,6 +641,13 @@ typedef struct KilnRenderSurface {
     int32_t priority;       /* drawn in order of priority (higher later: on top), then of creation */
     KilnHandle replaces;    /* 0, or a live surface of the same owner that ends as this one starts (REPLACED) */
 } KilnRenderSurface;        /* 128 bytes */
+
+/* 1.0. Pass &base with LIGHT and base.size = sizeof(KilnRenderLitSurface). A full-view world
+ * capture with read-back supplies an estimated brightness, shared by any number of surfaces. */
+typedef struct KilnRenderLitSurface {
+    KilnRenderSurface base;
+    KilnHandle light;
+} KilnRenderLitSurface;
 
 /* 1.0. A one-shot reading across a surface's projected rectangle. Only HIT has geometry. */
 enum {
@@ -663,7 +671,10 @@ typedef struct KilnRenderSurfaceInfo {
     uint32_t reason;        /* KILN_RENDER_SURFACE_* reason (0 while live) */
     uint32_t why_not;       /* KILN_RENDER_SURFACE_SHOWN_* */
     uint32_t tested;        /* 1: the last frame tested it against the scene depth */
-    uint32_t reserved;
+    union {
+        uint32_t reserved;
+        uint32_t brightness; /* 1.0: 0 no estimate, 1..256 multiplier (value - 1) / 255 */
+    };
     uint64_t frame;         /* the overlay frame (kiln.ui present count) that last drew it; 0: none yet */
     char detail[128];       /* why, in words, NUL-terminated; "" when nothing is wrong */
 } KilnRenderSurfaceInfo;    /* 160 bytes */
