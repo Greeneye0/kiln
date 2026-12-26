@@ -79,15 +79,24 @@ if [[ -n ${JSIGN:-} ]]; then jsign=(java -jar "$JSIGN"); else
   jsign=(jsign)
 fi
 
-# an access token for the signing service (Entra client credentials), reused for an hour across calls of one release
-cache=${XDG_RUNTIME_DIR:-/tmp}/kiln-authenticode-$(id -u).token
-if [[ ! -s $cache || $(($(date +%s) - $(stat -c %Y "$cache"))) -gt 3000 ]]; then
+# an access token for the signing service (Entra client credentials), reused for an hour across calls of one release. Kept in
+# XDG_RUNTIME_DIR, else in the user's own release cache (never the shared /tmp, where another account could make the file
+# first); each call that asks for one writes its own temporary file (two calls at once: the Tauri signCommand and the release's)
+cache_dir=${XDG_RUNTIME_DIR:-${KILN_RELEASE_CACHE:-$HOME/.cache/kiln-release}}
+cache=$cache_dir/kiln-authenticode-$(id -u).token
+if [[ -L $cache || ! -s $cache || $(($(date +%s) - $(stat -c %Y "$cache"))) -gt 3000 ]]; then
   umask 077
-  printf '%s' "$AZURE_CLIENT_SECRET" | curl -fsS "https://login.microsoftonline.com/$AZURE_TENANT_ID/oauth2/v2.0/token" \
+  mkdir -p "$cache_dir"
+  token_tmp=$(mktemp "$cache.XXXXXX")
+  if ! printf '%s' "$AZURE_CLIENT_SECRET" | curl -fsS "https://login.microsoftonline.com/$AZURE_TENANT_ID/oauth2/v2.0/token" \
     --data-urlencode "client_id=$AZURE_CLIENT_ID" --data-urlencode "client_secret@-" \
     --data-urlencode "scope=https://codesigning.azure.net/.default" --data-urlencode "grant_type=client_credentials" \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' >"$cache.tmp"
-  mv "$cache.tmp" "$cache"
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' >"$token_tmp"; then
+    rm -f "$token_tmp"
+    echo "authenticode: no access token from the signing service (see above)" >&2
+    exit 1
+  fi
+  mv -f "$token_tmp" "$cache"
 fi
 KILN_SIGNING_TOKEN=$(cat "$cache")
 export KILN_SIGNING_TOKEN
