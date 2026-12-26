@@ -5,6 +5,116 @@
 #include "fade_test.cpp"
 #undef main
 
+// Drive the production hook bodies through the generated Win64 frame wrappers. The host models the
+// game's list of admitted voices and its cache, independently of the producer's instance map.
+namespace {
+namespace gf = kiln::gate::functions;
+struct TestVoice { uint32_t id, flags, clip; int64_t since; };
+struct TestBus { TestVoice** list; uint64_t count; };
+struct Mixer { TestBus music; uint64_t capacity; int** cache; };
+int retained = 0;
+KilnResult KILN_CALL mixer_call(KilnOwner, uint32_t function, KilnCallFrame* frame) {
+    auto mixer = gf::detail::read_arg<Mixer*, 0>(frame);
+    if (function == gf::audio::busLookup::kStableId) gf::detail::write_ret(frame, &mixer->music);
+    else if (function == gf::audio::cacheIndex::kStableId)
+        gf::detail::write_ret(frame, uint64_t(*gf::detail::read_arg<uint32_t*, 1>(frame)));
+    else if (function == gf::audio::retainSample::kStableId) ++retained;
+    else if (function == gf::audio::releaseSample::kStableId) --retained;
+    else return KILN_ERR_UNAVAILABLE;
+    return KILN_OK;
+}
+
+void exercise_hooks() {
+    using namespace kau;
+    KilnGateFunctionsApi gate{};
+    gate.header.size = sizeof gate;
+    gate.call = &mixer_call;
+    gf::bind(&gate);
+    auto& l = mix::L;
+    l.clip = offsetof(TestVoice, clip);
+    l.started = offsetof(TestVoice, since);
+    l.flags = offsetof(TestVoice, flags);
+    l.list = offsetof(TestBus, list);
+    l.count = offsetof(TestBus, count);
+    l.capacity = offsetof(Mixer, capacity);
+    l.values = offsetof(Mixer, cache);
+    l.command_voice = 4;
+    l.command_bus = 8;
+    int ok = 4, loading = 1;
+    int* cache[] = {nullptr, &ok, &loading};
+    TestVoice game{1, 0, 1, 50}, later{2, 0, 1, 60}, mod{3, 0, 1, 70}, instrument{4, 0, 0, 80},
+        created{5, 0, 0x70000003, 90}, second{6, 0, 2, 100};
+    TestVoice* voices[] = {&game, &later, &mod, &instrument, &created, &second};
+    Mixer mixer{{voices, 1}, 3, cache};
+    auto plan = std::make_shared<mix::Plan>();
+    plan->music = 22;
+    plan->mods = {3};
+    mix::plan.store(plan);
+    auto render = [&] {
+        KilnCallFrame frame{};
+        KilnGameFuncCall call{};
+        call.frame = &frame;
+        gf::detail::write_arg<0>(&frame, &mixer);
+        mix::on_loads(gf::audio::updateLoads::AfterEvent{&call});
+    };
+    auto gain = [&](TestVoice& v) {
+        KilnCallFrame frame{};
+        uint64_t stack[3]{};
+        frame.stack = stack;
+        KilnGameFuncCall call{};
+        call.frame = &frame;
+        gf::detail::write_arg<2>(&frame, &v);
+        gf::detail::write_arg<6>(&frame, .8f);
+        gf::audio::mixVoice::BeforeEvent ev{&call};
+        mix::on_voice(ev);
+        ev.flush_();
+        return ev.cancelled() ? -1.f : gf::detail::read_arg<float, 6>(&frame);
+    };
+    mix::multiplier = .5f;
+    render();
+    check(near(gain(game), .4) && mix::tracks.size() == 1, "existing voice gain multiplied");
+    mixer.music.count = 5;
+    render();
+    check(near(gain(later), .4) && mix::tracks.size() == 2, "Music bus refresh picks up new track");
+    check(near(gain(mod), .8) && near(gain(instrument), .8) && near(gain(created), .8), "exclusions at the hook");
+    mix::multiplier = 0;
+    check(gain(game) == 0, "silence never cancels the game's voice");
+    auto b = std::make_shared<mix::Batch>(2);
+    auto pin = std::make_shared<mix::Pin>();
+    pin->samples = {1, 2};
+    plan->pins.push_back(pin);
+    plan->batches.push_back(b);
+    b->deadline = fade_clock() + 1'000'000'000;
+    for (auto& layer : b->layers) {
+        KilnCallFrame frame{};
+        KilnGameFuncCall call{};
+        call.frame = &frame;
+        uint32_t cmd[] = {2, &layer == &b->layers[0] ? mod.id : second.id, 22};
+        gf::detail::write_arg<1>(&frame, &cmd[0]);
+        gf::audio::queueAudio::BeforeEvent ev{&call};
+        mix::arming = &layer;
+        mix::on_queue(ev);
+        mix::arming = nullptr;
+        render();
+        check(gain(mod) == -1, "even a render between producer commands holds the first voice");
+    }
+    mixer.music.count = 6;
+    b->stage = mix::Waiting;
+    render();
+    check(gain(mod) == -1 && gain(second) == -1 && pin->state == 1 && retained == 2, "pending take holds admission");
+    loading = 4;
+    render();
+    check(gain(mod) >= 0 && gain(second) >= 0 && pin->state == 2 && retained == 2, "same pass plus retained takes");
+    pin->ending = true;
+    render();
+    check(retained == 0 && pin->released, "last release returns both references exactly once");
+    mix::multiplier = 1;
+    check(near(gain(game), .8), "normal gain restored on the same voice");
+    mix::plan.store(nullptr);
+    gf::bind(nullptr);
+}
+} // namespace
+
 int main() {
     for (int i = 0; i < KILN_AUDIO_SCENES; ++i) g_scenes[i] = i + 1;
     fade_clock = &test_clock;
@@ -77,6 +187,7 @@ int main() {
     mix::simulate({4, 4, 3});
     drain_at(g_ns + kMs);
     check(g_alive.empty() && g_entries[ids[2]].reason == KILN_AUDIO_END_NOT_FOUND, "missing sample names third layer");
+    exercise_hooks();
     std::printf("audio music_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -7,7 +7,7 @@ subtitles, through Keen's own sound system in the game client. Forge: `SoundEven
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/client.d/audio.json` (standalone client file): features `audio.play`, `audio.voiceover`, `audio.narration` |
+| Symbols | `sigdb/symbols/client.d/audio.json` (standalone client file): features `audio.mixer`, `audio.play`, `audio.voiceover`, `audio.narration` |
 | C table | `native/core/abi/services/kiln_audio.h` (`kiln.audio` v1) |
 | Native | `native/services/audio/` → `kiln/services/kiln-audio.dll` (client only; on a dedicated server it returns "unavailable" at boot and hooks nothing) |
 | Managed | `managed/services/Kiln.Audio/` → `kiln/host/Kiln.Audio.dll` (namespace `Kiln`: `Sound`, `Voiceover`, `SoundId`, `VoiceoverId`, `SoundHandle`, `Audio`, `GamepadVibrationEvent`) |
@@ -384,6 +384,58 @@ var hoofDust = Events.On<RenderFrameEvent>(_ =>
   the steps and see the dust needs the mod.
 - **The ground's colour** is the mod's own. `Queries.GroundBelow`, which names what is under a point, is server code: the
   server part reads it on its tick and sends the client what it found.
+
+## Give the game's music room to fade (since 1.0)
+
+On a client, keep a hold for as long as your music plays. Here `fight` is the task that ends with the fight.
+
+```csharp
+using var quiet = Audio.HoldGameMusic(0, TimeSpan.FromMilliseconds(300),
+    TimeSpan.FromSeconds(1), timeout: TimeSpan.FromMinutes(5), reason: "boss fight");
+var music = Audio.GameMusic;
+foreach (var track in music.Tracks)
+    Context.Log.Info($"{track.DisplayName} has played for {track.Age}");
+await fight; // disposal also runs if this task fails
+```
+
+- Volume is a multiplier from 0 to 1. At zero the track keeps advancing. The quietest hold wins, including
+  when the game changes tracks. The player's slider and the game's own fades still apply. Kiln never writes the slider.
+- Dispose to give it back. A timeout, a fault in the mod's callback, unload or reload also gives it back.
+  Leaving a world ends the hold unless you pass `throughMenu: true`. Fades use elapsed time and step on client frames.
+- `Audio.GameMusic.Held`, `Holders` and `Volume` tell you who asked, why, until when and the current multiplier.
+  `Tracks` comes from the last mixer snapshot. The first read can be empty. Read again a few frames later.
+  A track can be a direct clip with no cue. Its display name falls back to its clip ID.
+- Kiln looks for resource voices on the game's Music bus, including boss and menu tracks routed there.
+  It excludes Kiln starts and their voice IDs, including `Sound.PlayMusic`, relayed sounds and a mod playing a
+  game cue on Music. It skips mod-created resources and streams without a resource. The instrument sampler,
+  ambience, speech and effects have separate paths. Music routed elsewhere is out of reach. An override of a
+  game resource under its original ID still counts as that game track.
+- On a server tick, `Audio.HoldGameMusicFor(player, ...)` sends a request to that player only. Dispose the
+  returned handle to release it. The host handles its own player locally. A disconnect ends the request.
+  The optional `kiln:audio` message 7 carries no acknowledgement. A 33.x client ignores it and a 33.x server
+  sends none. A dedicated server has no local mixer. Local calls on a missing or older service throw
+  `KilnUnavailableException`.
+
+### Start layers together (since 1.0)
+
+See the [three-layer fight](../modding/sounds.md#give-a-fight-three-layers-since-10). `Audio.PlayGroup` submits
+the list in order. Each `SoundLayer` takes a cue and volume, an optional scene, position (`At`) or entity
+(`Entity`). With both, the position is the fallback. A plain 2D layer defaults to Ui, a positioned one to Game.
+Use Music explicitly to follow the music slider. The group uses no exclusive music slot.
+
+Kiln keeps the voices at their first sample until the mixer admits every layer and each take is ready.
+The default wait is two seconds. A zero wait fails on a still-loading take at the first mixer check.
+A missing cue, a refused voice or an expired wait cancels the other layers. Check `group.Failure` after
+the pending state ends for the handle and reason. Use `Sound.Info` and `Sound.SetVolume` on individual
+handles in `group.Layers`. `group.Stop()` or disposal stops them all. The ordinary finished-handle history lasts
+at least a minute. Keep each cue to a single simultaneous voice.
+
+`Audio.Preload(cue)` retains a cue's direct takes. Its `State` is Loading, Loaded or Missing. Keep it alive
+until you start playback. When you dispose it or the mod unloads, the game can evict the data on the first
+cache update after the last reference goes away. Nested containers can report Missing.
+
+The offline tests check the shared start decision. Nobody has listened to this feature on a running client yet.
+A common first sample does not correct delays in the files or later differences in playback speed.
 
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,
