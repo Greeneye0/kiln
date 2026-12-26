@@ -1614,7 +1614,9 @@ internal sealed class PageKeys : IKilnPage
 
         var dividerH = ConflictsHead(d);
         var clashRowH = FirstRow(d, width);
-        var conflictsNeeded = 0f;
+        // Optional help must leave the first control even when the pad instructions would consume
+        // that space. The instructions themselves take only the lines left above the clash list.
+        var conflictsNeeded = clashRows > 0 ? dividerH + clashRowH : 0f;
         if (afterY + dividerH + clashRowH <= bottomRoom)
         {
             if (clashRows == 0)

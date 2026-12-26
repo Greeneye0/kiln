@@ -494,8 +494,9 @@ public sealed partial class KeysPageClashTests
                     t.Style == (uint)GameTextStyle.UiBody && t.Y < line.Y).Select(t => t.Text)));
                 var heading = Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle && t.Size == 19);
                 Assert.True(heading.Y + 19 * text * _scale < ButtonPlaces.Min(b => b.Y));
-                Assert.Contains("cell " + NameTarget(other), Calls);
-                Assert.Contains("cell " + CapTarget(other), Calls);
+                Assert.True(Drawn(Calls, NameTarget(other)) && Drawn(Calls, CapTarget(other)),
+                    $"{language} at {w}x{h}, UI {scale}, text {text}: missing Journal controls, panel read " +
+                    string.Join(" | ", drawn.Where(t => t.X >= panel.X).Select(t => t.Text)));
             }
         });
     }
