@@ -351,6 +351,22 @@ public sealed unsafe class PadTriggersTests : IDisposable
     }
 
     [Fact]
+    public void Calls_after_boot_cannot_set_clear_or_subscribe_as_Kiln()
+    {
+        var mod = Mod("trigger.boot", 76);
+        mod.EndBoot();
+        AsMod(mod, () =>
+        {
+            Assert.False(PadTriggers.Set(0, PadTrigger.R2, Any, TimeSpan.Zero).IsValid);
+            Assert.Equal(0, PadTriggers.StopAll());
+            Assert.Same(UiModCalls.Nothing(), PadTriggers.OnGameEffect(_ => { }));
+        });
+        Assert.Empty(Calls);
+        Assert.Empty(Listeners);
+        Assert.Equal(0, _uiTick);
+    }
+
+    [Fact]
     public void A_mod_that_goes_as_it_subscribes_leaves_nothing()
     {
         var mod = Mod("trigger.booter", 74);
