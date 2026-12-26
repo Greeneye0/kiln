@@ -1115,6 +1115,44 @@ public sealed class ServerCookTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4194304)]
+    public void Animation_Blocks_Cannot_Be_Satisfied_By_An_Unrelated_Recipe(int padding)
+    {
+        var (game, _, mods, _, _, _) = MakeServer("blocks");
+        var mod = WriteMod(mods, "blocks");
+        var blocks = Directory.CreateDirectory(Path.Combine(mod, "blocks")).FullName;
+        File.WriteAllText(Path.Combine(blocks, "moves.json"), new string(' ', padding) +
+            """{"animations":{"walk":{"clips":"walk.glb"}}}""");
+        var impact = Directory.CreateDirectory(Path.Combine(mod, "impact")).FullName;
+        File.WriteAllText(Path.Combine(impact, "cook.json"), """{"tool":"impact"}""");
+        var cooked = Directory.CreateDirectory(Path.Combine(mod, "assets", "cooked")).FullName;
+        File.WriteAllText(Path.Combine(cooked, "spell"), "ok");
+        var state = new ServerCookHash.CookedStateDoc();
+        state.Mods["blocks"] = new() { Ok = true, Files = true, Identity = ServerCookHash.ModIdentity(mod), GameBuild = "test" };
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        File.WriteAllText(Path.Combine(receipts, "abcdefabcdefabcdefabcdef.json"), JsonSerializer.Serialize(new {
+            format = 1, mod, tool = "impact", recipe = "impact/cook.json", files = new Dictionary<string,string> {
+                ["cooked/spell"] = ServerCookHash.Sha256Hex("ok"u8) }
+        }));
+        var result = ServerCookAnalyzer.Inspect(game, "blocks", "blocks", mod, null, false, null, "1.0.0", "test", state);
+        Assert.Equal(ServerCookReason.FilesGone, result.DueJob?.Reason);
+    }
+
+    [Fact]
+    public void A_Recipe_That_Only_Dispatches_Uses_The_Dispatched_Receipt()
+    {
+        var (game, _, mods, _, _, _) = MakeServer("dispatch");
+        var mod = WriteMod(mods, "dispatch");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        File.WriteAllText(recipe, """{"tool":"modelcook","steps":[{"op":"clips","tool":"animcook"}]}""");
+        var receipt = new ServerCookHash.CookReceipt("test.json", "animcook", mod, "assets/cook.json", null, null,
+            new Dictionary<string, string> { ["cooked/clip.bin"] = "ok" });
+        Assert.True(ServerCookAnalyzer.RecipesCovered(mod, [recipe], [receipt]));
+    }
+
     private static string? FindSystemPython()
     {
         foreach (var p in EnumerateSystemPythons()) return p;

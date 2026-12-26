@@ -129,8 +129,8 @@ internal static class ServerCookAnalyzer
         {
             var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
             intact = receipts.Any(r => r.Files.Count > 0)
-                ? receipts.All(r => ServerCookHash.AsMade(folder, r)) && RecipesCovered(folder, recipes, receipts)
-                : !last.Files && !ServerCookHash.HasCookedFiles(folder);
+                ? receipts.All(r => ServerCookHash.AsMade(folder, r)) && RecipesCovered(folder, recipes, receipts, blocks)
+                : !hasNonSoundServer && !last.Files && !ServerCookHash.HasCookedFiles(folder);
         }
 
         var reason = NeedsCook(last, identity, gameBuild, kilnRange, runtimeKilnVersion, intact)
@@ -157,25 +157,38 @@ internal static class ServerCookAnalyzer
         return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null, null);
     }
 
-    internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts)
+    internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts) =>
+        RecipesCovered(folder, recipes, receipts, ScanBlocks(folder));
+
+    private static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts, BlocksScan blocks)
     {
+        if (blocks.HasServerAnimations && !receipts.Any(r => r.Tool == "animcook" && r.Files.Count > 0)) return false;
+        if (blocks.HasServerBodies && !receipts.Any(r => r.Tool is "modelcook" or "modelcook.looks" && r.Files.Count > 0)) return false;
         foreach (var path in recipes)
         {
             var recipe = Path.GetRelativePath(folder, path).Replace('\\', '/');
             var classification = ClassifyRecipe(folder, path);
             if (!classification.ServerNeeded) continue;
             bool Has(string tool) => receipts.Any(r => r.Recipe == recipe && r.Tool == tool && r.Files.Count > 0);
-            if (!Has(classification.TopTool) && !(classification.TopTool == "modelcook" && Has("modelcook.looks"))) return false;
             if (new FileInfo(path).Length > 4L << 20) return false;
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
                 if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-                if (!doc.RootElement.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array) continue;
+                // A top-level tool with only dispatched steps writes no report or receipt of its own.
+                if (classification.TopTool == "impact" || !doc.RootElement.TryGetProperty("steps", out var steps) ||
+                    steps.ValueKind != JsonValueKind.Array || steps.GetArrayLength() == 0)
+                {
+                    if (!Has(classification.TopTool)) return false;
+                    continue;
+                }
                 foreach (var step in steps.EnumerateArray())
-                    if (step.ValueKind == JsonValueKind.Object && step.TryGetProperty("tool", out var tool) &&
-                        tool.ValueKind == JsonValueKind.String && tool.GetString() is "animcook" or "impact" or "soundcook" &&
-                        !Has(tool.GetString()!)) return false;
+                {
+                    if (step.ValueKind != JsonValueKind.Object) return false;
+                    var tool = step.TryGetProperty("tool", out var name) && name.ValueKind == JsonValueKind.String
+                        ? name.GetString()! : classification.TopTool;
+                    if (!Has(tool)) return false;
+                }
             }
             catch (JsonException) { return false; }
         }
@@ -374,8 +387,9 @@ internal static class ServerCookAnalyzer
         return !File.Exists(Path.Combine(modDir, "blocks", stem + ".materials.json"));
     }
 
-    private readonly record struct BlocksScan(bool HasServerBlocks, bool HasServerBodies, bool HasSoundBlocks, bool HasClientOnlyLooks)
+    private readonly record struct BlocksScan(bool HasServerAnimations, bool HasServerBodies, bool HasSoundBlocks, bool HasClientOnlyLooks)
     {
+        public bool HasServerBlocks => HasServerAnimations || HasServerBodies;
         public bool HasAnyCookable => HasServerBlocks || HasSoundBlocks || HasClientOnlyLooks;
     }
 
@@ -384,68 +398,66 @@ internal static class ServerCookAnalyzer
         var blocksDir = Path.Combine(modDir, "blocks");
         if (!Directory.Exists(blocksDir)) return default;
         if (!ServerCookHash.PlainPathUnder(modDir, blocksDir)) throw new InvalidDataException("the blocks folder is a link");
-        var hasServer = false;
-        var hasBodies = false;
-        var hasSounds = false;
-        var hasClientLooks = false;
-        try
+        bool animations = false, bodies = false, sounds = false, looks = false;
+        byte[]? buffer = null;
+        foreach (var file in Directory.EnumerateFiles(blocksDir, "*.json"))
         {
-            foreach (var file in Directory.EnumerateFiles(blocksDir, "*.json"))
+            if (Path.GetFileName(file).StartsWith('.')) continue;
+            if (ServerCookHash.IsLinkOrReparse(file)) throw new InvalidDataException("a blocks file is a link");
+            try
             {
-                if (Path.GetFileName(file).StartsWith('.')) continue;
-                try
+                // Block files may be large. Carry only the unfinished token and the relevant field names.
+                using var input = File.OpenRead(file);
+                buffer ??= new byte[64 * 1024];
+                var state = new JsonReaderState(new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                string? section = null, field = null, nested = null;
+                int kept = 0;
+                while (true)
                 {
-                    if (ServerCookHash.IsLinkOrReparse(file)) throw new InvalidDataException("a blocks file is a link");
-                    if (new FileInfo(file).Length > 4L << 20) continue;
-                    using var doc = JsonDocument.Parse(File.ReadAllText(file), JsonOptions);
-                    var root = doc.RootElement;
-                    if (root.ValueKind != JsonValueKind.Object) continue;
-                    if (root.TryGetProperty("sounds", out var snd) && snd.ValueKind == JsonValueKind.Object && snd.EnumerateObject().Any())
-                        hasSounds = true;
-                    if (HasSectionWithField(root, "animations", "clips"))
-                        hasServer = true;
-                    if (HasSectionWithField(root, "bodies", "model"))
+                    var read = input.Read(buffer, kept, buffer.Length - kept);
+                    var data = buffer.AsSpan(0, kept + read);
+                    if (input.Position == data.Length && data.StartsWith("\uFEFF"u8)) data = data[3..];
+                    var reader = new Utf8JsonReader(data, read == 0, state);
+                    while (reader.Read())
                     {
-                        hasServer = true;
-                        hasBodies = true;
-                    }
-                    foreach (var inlineSec in new[] { "creatures", "npcs" })
-                    {
-                        if (!root.TryGetProperty(inlineSec, out var sec) || sec.ValueKind != JsonValueKind.Object) continue;
-                        foreach (var prop in sec.EnumerateObject())
+                        var depth = reader.CurrentDepth;
+                        if (reader.TokenType == JsonTokenType.PropertyName)
                         {
-                            if (prop.Value.ValueKind != JsonValueKind.Object) continue;
-                            if (prop.Value.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.Object &&
-                                b.TryGetProperty("model", out var bm) && bm.ValueKind == JsonValueKind.String && bm.GetString()!.Length > 0)
+                            if (depth == 1) section = reader.GetString();
+                            if (depth == 2)
                             {
-                                hasServer = true;
-                                hasBodies = true;
+                                if (section == "sounds") sounds = true;
+                                if (section is "wornLooks" or "armorLooks" or "bodyPartLooks" or "placedLooks" or "bodyRegions" or
+                                    "boneSets" or "boneClips" or "looks") looks = true;
                             }
-                            if (prop.Value.TryGetProperty("animation", out var a) && a.ValueKind == JsonValueKind.Object &&
-                                a.TryGetProperty("clips", out var ac) && ac.ValueKind == JsonValueKind.String && ac.GetString()!.Length > 0)
+                            if (depth == 3) field = reader.GetString();
+                            if (depth == 4) nested = reader.GetString();
+                        }
+                        else if (reader.TokenType == JsonTokenType.String && !reader.ValueSpan.IsEmpty)
+                        {
+                            if (depth == 3 && section == "animations" && field == "clips") animations = true;
+                            if (depth == 3 && section == "bodies" && field == "model") bodies = true;
+                            if (depth == 4 && section is "creatures" or "npcs")
                             {
-                                hasServer = true;
+                                if (field == "animation" && nested == "clips") animations = true;
+                                if (field == "body" && nested == "model") bodies = true;
                             }
                         }
                     }
-                    foreach (var clientSec in new[] { "wornLooks", "armorLooks", "bodyPartLooks", "placedLooks", "bodyRegions", "boneSets", "boneClips", "looks" })
-                        if (root.TryGetProperty(clientSec, out var cs) && cs.ValueKind == JsonValueKind.Object && cs.EnumerateObject().Any())
-                            hasClientLooks = true;
+                    if (read == 0) break;
+                    state = reader.CurrentState;
+                    var remainder = data[(int)reader.BytesConsumed..];
+                    remainder.CopyTo(buffer);
+                    kept = remainder.Length;
+                    if (kept == buffer.Length)
+                    {
+                        if (kept >= 4 << 20) throw new InvalidDataException("a block value is too large to inspect safely");
+                        Array.Resize(ref buffer, kept * 2);
+                    }
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
             }
+            catch (JsonException) { } // The block loader diagnoses malformed JSON.
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return new BlocksScan(hasServer, hasBodies, hasSounds, hasClientLooks);
-    }
-
-    private static bool HasSectionWithField(JsonElement root, string section, string field)
-    {
-        if (!root.TryGetProperty(section, out var sec) || sec.ValueKind != JsonValueKind.Object) return false;
-        foreach (var prop in sec.EnumerateObject())
-            if (prop.Value.ValueKind == JsonValueKind.Object &&
-                prop.Value.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.Length > 0)
-                return true;
-        return false;
+        return new BlocksScan(animations, bodies, sounds, looks);
     }
 }
