@@ -3,6 +3,8 @@
 #include "crash.h"
 #include "core_version.h"
 
+#include <malloc.h>  // _resetstkoflw
+
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
@@ -130,7 +132,12 @@ int filter(EXCEPTION_POINTERS* ep, Capture* cap, unsigned long* code) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+void stack_back(unsigned long code) {
+    if (code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
+}
+
 void report(const Capture& cap, const char* where, const void* callback) {
+    stack_back(cap.code);  // first, also past the report limit: the thread runs on
     if (g_reports.fetch_add(1) >= kMaxReports) return;
     try {
         SYSTEMTIME t;

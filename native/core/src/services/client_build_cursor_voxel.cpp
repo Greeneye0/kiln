@@ -140,6 +140,7 @@ bool seh_grid_ready(uintptr_t fn_addr, uintptr_t wrapper, const float* point4, b
         *out_ready = fn(reinterpret_cast<void*>(wrapper), point4);
         return true;
     } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::stack_back(code);
         if (out_code) *out_code = code;
         return false;
     }
@@ -154,6 +155,7 @@ bool seh_grid_read(uintptr_t fn_addr, const ReadRequest* req, uintptr_t wrapper,
         *out_ok = fn(req, reinterpret_cast<void*>(wrapper));
         return true;
     } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::stack_back(code);
         if (out_code) *out_code = code;
         return false;
     }
