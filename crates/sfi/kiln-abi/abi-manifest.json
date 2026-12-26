@@ -15677,11 +15677,13 @@
           "fields": {
             "header": 0,
             "parts": 24,
+            "play_hidden": 48,
             "prepare": 8,
             "set_hints": 16,
-            "set_part_edits": 32
+            "set_part_edits": 32,
+            "set_play_hidden": 40
           },
-          "size": 40
+          "size": 56
         },
         "KilnUiGameHudPart": {
           "align": 8,
@@ -15726,7 +15728,7 @@
           "size": 40
         }
       },
-      "sha256": "3e306dd43cf2103fa8ca3d7ba8359fe0d5e38fd9286777a94e0688beb5b25d28"
+      "sha256": "e7df50b2ccecdd133c98cf5a1f13ea9b7f61bda02d0ae4fb843248a1bebe7707"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -18949,7 +18951,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "7e832442e8a255bfd059dd9e2b089511d6f43c0d510ad99d129b4eb540cbac2c",
+    "src/layout.rs": "a15d2439e8bf996a10726e3deee11ceb70ca95cee23ef814d185871e7203ec29",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19084,7 +19086,7 @@
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",
     "src/services/kiln_ui_entity_check.rs": "c7f7263a2fb8aed81644f038802f4134066ba78651f406e6b23a240c9561175a",
     "src/services/kiln_ui_entity_screens.rs": "b69e113d3b7d6de1fe9f7c3f68322fd15cb9e2e1a3d14338299706ebeadb66f3",
-    "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
+    "src/services/kiln_ui_gamehud.rs": "7244c8baa7d3204e73d8346b7b029311b3a3bd1489c6dd3e5b62080b782e80e3",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
     "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",

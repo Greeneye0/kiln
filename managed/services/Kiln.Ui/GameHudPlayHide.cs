@@ -89,7 +89,8 @@ internal static unsafe class GameHudPlayHide
                 context.Unloading += static _ => Shutdown();
                 _watching = true;
             }
-            if (mod is not null)
+            // Never disconnect a live owner's fault handler between overlapping holds.
+            if (mod is not null && !Holds.Exists(h => ReferenceEquals(h.Owner, mod)))
             {
                 mod.CallbackFaulted -= RemoveOwnedBy;
                 mod.CallbackFaulted += RemoveOwnedBy;
