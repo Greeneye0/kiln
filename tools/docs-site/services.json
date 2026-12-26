@@ -2211,7 +2211,7 @@
         },
         {
           "name": "ui.native_pass",
-          "members": 2
+          "members": 3
         },
         {
           "name": "ui.player_bars",
@@ -2223,7 +2223,7 @@
         },
         {
           "name": "ui.slots.inspect",
-          "members": 4
+          "members": 5
         },
         {
           "name": "ui.slots.tint",
