@@ -33105,6 +33105,49 @@
       ]
     },
     {
+      "id": "ui.adaptiveTriggers",
+      "displayName": "Player Adaptive Triggers",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "triggers/AdaptiveTriggers",
+      "callingConvention": "win64",
+      "stability": "service",
+      "modes": [
+        "observe"
+      ],
+      "capability": "ui.pad_triggers.game",
+      "doc": "The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.",
+      "params": [
+        {
+          "name": "context",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "picked",
+          "symbol": "triggers/AdaptiveTriggersPicked",
+          "mode": "observe",
+          "capability": "ui.pad_triggers.game",
+          "reads": [
+            {
+              "name": "effect",
+              "reg": "rbx",
+              "type": "u64"
+            },
+            {
+              "name": "settings",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Mid-site where every path that picked an effect meets, before the game's empty call: bl the effect (0 none, 1 to 15; the rest of rbx is not cleared), rdi the player's settings (the byte at triggers/settings.strength: 0 off, 1 normal)."
+        }
+      ]
+    },
+    {
       "id": "ui.settingOptionBool",
       "displayName": "Setting Option Widget (Bool)",
       "side": "client",

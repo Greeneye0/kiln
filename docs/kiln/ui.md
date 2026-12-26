@@ -2364,8 +2364,8 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
   calling mod's, and they all end when the mod unloads. One mod's `StopAll` never touches another mod's effects.
 - **When the motors stop by themselves.** While the game window is not the foreground application (alt-tab: the motors
   stop, the effects' time keeps running, and the motors follow them again when the game is back in front); when the game
-  closes its window and when Kiln exits; when the game crashes with a motor running (Kiln's crash filter sets every
-  controller to 0, then hands the crash on). A process killed from outside leaves the motors to the controller's driver
+  closes its window and when Kiln exits. On a crash Kiln tries to stop the motors it ran and release its triggers,
+  then hands the crash on. A process killed from outside leaves the motors to the controller's driver
   or Steam. A controller plugged in again gets what its effects ask for at once.
 - **Threads.** Every call returns at once: Kiln writes to the controllers on a thread of its own (an XInput write is a
   device write, and through Steam Input a call into Steam), in order, so a `Play` from a vibration handler (the game's
@@ -2472,6 +2472,11 @@ var watch = GameInput.OnSample((ref GameInputSample s) =>
   `kiln.Input.EndShares(GameInputShareEnd.Escape)`, `FocusLost()` and `WorldChange()` play the game's ends, and each
   `kiln.Step()` asks every `Update`.
 - **Not checked in a real game yet.** Host and window-input tests cover the routing, the ends and the giving back.
+
+### Adaptive triggers (`PadTriggers`, since 1.0.0)
+`PadTriggers.Set` puts an effect on L2 or R2 of a wired DualSense. `PadTriggers.TryGet` reads back the request, even while
+it waits for a controller. `PadTriggers.OnGameEffect` tells a mod which effect the
+game requests. Guide: [modding/windows-content-and-controller.md](modding/windows-content-and-controller.md#adaptive-triggers).
 
 ### Tool input sessions (`ToolInput`, since 0.2.0-dev.32.16)
 A tool that takes over input while it is in use (a building wand, a terrain brush, a measuring tape) opens a session.
@@ -2801,7 +2806,8 @@ XInput library, the record still filled); `set_game_rumble(on, strength)` (the p
 `game_rumble(&strength)`. Effects on one controller mix (each motor at the strongest effect's value). Kiln calls
 `XInputSetState` at the export of the XInput library the game polls, so a hook there (Steam Input's) gets it as it gets the
 game's polls; the writes run on a thread-pool thread (no call waits for them; `rumble_state` shows the last written).
-`PadRumble` above is the managed face.
+`PadRumble` above is the managed face. The trigger slots after the touchpad's (since 1.0.0) are described in
+[services/windows-content-and-controller.md](services/windows-content-and-controller.md).
 
 The pointer and drag and drop (0.2.0-dev.30.3): `pointer(&KilnUiPointer)`, `drag_source(kind, payload, len, preview)` and
 `drop_target(kind, out, capacity, &len)`, inside a frame callback, a size-guarded tail at byte 1056

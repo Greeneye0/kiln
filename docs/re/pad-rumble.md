@@ -118,7 +118,7 @@ Every effect on a controller ended (its duration, `Stop`, its mod's `StopAll`, t
 revoke); the game window not the foreground application (`WM_ACTIVATEAPP` 0: 0 while away, the effects' own clocks keep
 running, the motors follow them again with the game in front); the game window destroyed (`WM_NCDESTROY`: at once, on
 that thread); Kiln's exit (`on_unload`, waits for the writes); a crash with a motor running (an unhandled exception:
-a filter of Kiln's, made with the first motor set above 0 and so over the game's own, writes 0 to every controller from
+a filter installed with the first motor or trigger effect tries to stop the motors and release the triggers Kiln used from
 a thread of its own, waiting at most 250 ms, then hands the crash to the filter before it). Not covered: a process
 ended from outside (TerminateProcess, a kill, `__fastfail`); what the controller then does is its driver's or Steam's.
 A controller unplugged and plugged in again gets what its effects ask for at once (it starts at 0). The writes never run
