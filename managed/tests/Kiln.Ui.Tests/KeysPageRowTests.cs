@@ -520,6 +520,32 @@ public sealed partial class KeysPageClashTests
     });
 
     [Theory]
+    [InlineData(false, UiKey.Up)]
+    [InlineData(true, UiKey.GamepadDpadUp)]
+    public void Up_from_the_first_button_focuses_the_last_scrolling_cap_after_the_button(bool pad, UiKey up) =>
+        Clashing((page, a, b) =>
+        {
+            for (var i = 0; i < 4; i++) Register("other." + i, "F6", "Ledger " + i, "Row Workshop");
+            page.RefreshForTests();
+            var device = Device(pad);
+            Look(page, a, "c", device);
+            _focusButton = "kiln.keys.addkey";
+            void Large()
+            {
+                Calls.Clear();
+                DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0, navVisible: true, device: device);
+            }
+            Large();
+            FakeUiTable.Pressed.Add(up);
+            Large();
+            FakeUiTable.Pressed.Clear();
+            Large();
+            var last = Calls.FindLastIndex(call => ClashTarget(call) && call.EndsWith(".cap", StringComparison.Ordinal));
+            var button = Calls.FindIndex(call => call.Contains("kiln.keys.addkey", StringComparison.Ordinal));
+            Assert.True(button >= 0 && last > button && Calls[last - 1] == "focus", string.Join(", ", Calls));
+        });
+
+    [Theory]
     [InlineData(true, UiKey.GamepadDpadRight, UiKey.GamepadDpadLeft)]
     [InlineData(false, UiKey.Right, UiKey.Left)]
     public void Right_from_a_rows_last_cell_reaches_the_clash_rows_and_Left_goes_back(bool pad, UiKey right, UiKey left)
