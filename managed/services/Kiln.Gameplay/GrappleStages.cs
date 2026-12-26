@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Collections.Concurrent;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -113,41 +112,44 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     {
         if (!_ready || !Lines.TryGetValue(e.Entity, out var line)) return;
         line.Offered = false;
-        var now = Unsafe.ReadUnaligned<long>(ref Unsafe.Add(ref Unsafe.AsRef(in e.Read<byte>("PlayerInput")), layout.Clock));
-        line.Aim = line.Sample(now);
-        if (line.Aim is not { } point ||
-            Unsafe.Add(ref Unsafe.AsRef(in e.Read<byte>("HookShot")), layout.State) != layout.Invalid) return;
-        ref var bars = ref Unsafe.Add(ref Unsafe.AsRef(in e.Read<byte>("SlotSelection")), layout.Bars);
-        if (Unsafe.ReadUnaligned<uint>(ref bars) != line.Page &&
-            Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref bars, sizeof(uint))) != line.Page) return;
+        var input = e.ReadBytes("PlayerInput", layout.Clock + sizeof(long));
+        line.Aim = line.Sample(MemoryMarshal.Read<long>(input[layout.Clock..]));
+        var bars = e.ReadBytes("SlotSelection", layout.Bars + 2 * sizeof(uint));
+        if (GrappleLayout.Id(bars, layout.Bars) != line.Page &&
+            GrappleLayout.Id(bars, layout.Bars + sizeof(uint)) != line.Page)
+        {
+            line.Aim = null;
+            return;
+        }
+        if (line.Aim is not { } point || e.ReadBytes("HookShot", layout.ShotSize)[layout.State] != layout.Invalid) return;
         line.Offered = layout.Offer(
-            MemoryMarshal.CreateSpan(ref e.WriteUnmarked<byte>("HookShotTargeting"), layout.OfferSize),
-            MemoryMarshal.CreateSpan(ref e.WriteUnmarked<byte>("SelectedTargets"), layout.SelectedSize), line.Page, point);
+            e.WriteBytesUnmarked("HookShotTargeting", layout.OfferSize),
+            e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, point);
     }
 
     private void Enter(ref EntityView e)
     {
         if (!_ready || !Lines.TryGetValue(e.Entity, out var line) || !line.Offered || line.Current == null) return;
         line.Offered = false;
-        var best = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in e.Read<byte>("HookShotTargeting")), layout.OfferSize);
-        var shot = MemoryMarshal.CreateSpan(ref e.WriteUnmarked<byte>("HookShot"), layout.ShotSize);
+        var best = e.ReadBytes("HookShotTargeting", layout.OfferSize);
+        var shot = e.WriteBytesUnmarked("HookShot", layout.ShotSize);
         if (layout.Take(shot, best, line.Page)) line.Taken = true;
     }
 
     private void Before(ref EntityView e)
     {
         if (!Lines.TryGetValue(e.Entity, out var line)) return;
-        var shot = MemoryMarshal.CreateSpan(ref e.WriteUnmarked<byte>("HookShot"), layout.ShotSize);
         // Prediction can restore an earlier Update without replaying its Enter.
         if (!line.Taken && world == WorldKind.Server) return;
-        var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim ?? line.Sample(0);
+        var shot = e.WriteBytesUnmarked("HookShot", layout.ShotSize);
+        var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim;
         if (layout.Refresh(shot, line.Page, point)) line.Held = true;
     }
 
     private void After(ref EntityView e)
     {
         if (!Lines.TryGetValue(e.Entity, out var line) || !(line.Taken || line.Held)) return;
-        var shot = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in e.Read<byte>("HookShot")), layout.ShotSize);
+        var shot = e.ReadBytes("HookShot", layout.ShotSize);
         line.Ended = !layout.Matches(shot, line.Page) || shot[layout.State] == layout.Invalid;
         if (line.Ended) line.Taken = false;
     }
