@@ -71,6 +71,7 @@ void ai_release_owner(KilnOwner) {}
 void rules_release_owner(KilnOwner) {}
 void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
+void hit_shapes_release_owner(KilnOwner) {}
 std::string component_qname(std::string_view c) { return std::string(c); }
 bool type_info(std::string_view qname, TypeInfo* out, std::string*) {
     if (qname != "keen::ecs::DynamicEnemy01BehaviorState") return false;

@@ -67,6 +67,7 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_creatures.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_spawn.h"
 #include "services/kiln_world.h"
 
 // kiln.content's loca texts (newcontent.cpp): `json` = "text" or {"en": "...", "de": "..."}. Linked weakly: without
@@ -1569,6 +1570,19 @@ bool hit_shapes_ready_for_strip(std::string* why) {
         if (why) *why = "creatures.hit_shapes feature is unavailable on this build";
         return false;
     }
+    if (g_api && g_api->constant) {
+        static constexpr const char* kConsts[] = {
+            "anim/instance.slots", "anim/instance.pose", "anim/pose.joint_count",
+            "anim/sys.generations", "anim/sys.instances", "anim/instance.stride",
+        };
+        for (const char* name : kConsts) {
+            int64_t val = -1;
+            if (g_api->constant(KilnStr{name, std::strlen(name)}, &val) != KILN_OK || val < 0) {
+                if (why) *why = std::string("required hit-shapes constant ") + name + " is unresolved on this build";
+                return false;
+            }
+        }
+    }
     if (!greg(KILN_GD_TEMPLATES).lookup(kHitShapeBaseColliderTemplate)) {
         if (why) *why = std::string("base collider template ") + kHitShapeBaseColliderTemplate + " is absent on this build";
         return false;
@@ -1596,6 +1610,17 @@ bool hit_shapes_ready_for_strip(std::string* why) {
             }
         } else if (server) {
             if (why) *why = "kiln.creatures service is not loaded";
+            return false;
+        }
+        const auto* sp = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{"kiln.spawn", 10}, 1));
+        if (sp) {
+            if (sp->header.size < offsetof(KilnSpawnApi, capabilities) + sizeof(sp->capabilities) ||
+                !sp->capabilities || !(sp->capabilities() & KILN_SPAWN_CAP_COMPONENTS)) {
+                if (why) *why = "kiln.spawn component spawning capability is unavailable";
+                return false;
+            }
+        } else if (server) {
+            if (why) *why = "kiln.spawn service is not loaded";
             return false;
         }
     }
