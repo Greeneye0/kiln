@@ -1754,6 +1754,10 @@
       ],
       "capabilities": [
         {
+          "name": "rules.air_currents",
+          "members": 1
+        },
+        {
           "name": "rules.altar_classes",
           "members": 4
         },

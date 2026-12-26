@@ -5,6 +5,7 @@ tools dig, and what never runs out (health, stamina, mana, water). Mods apply **
 everyone, an area) for a while or until they stop them; Kiln combines every rule set that applies to a player and
 applies the result where the game makes each decision. `/creative` is one preset of these rules; it and its command
 belong to this service, so they work wherever a world runs (a dedicated server, or a game hosting or playing offline).
+See [Air currents](air-currents.md) for timed lift in the world that open gliders can ride.
 
 | Layer | Where |
 |---|---|

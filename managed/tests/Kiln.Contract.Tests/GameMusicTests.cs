@@ -103,6 +103,21 @@ public sealed class GameMusicTests : FakeTableTest
         Assert.Equal(SoundState.Failed, Audio.PlayGroup([new(a), new(b)]).State);
     }
 
+    // CookedLengthTests ends handles 11 and 14 unheard, and Kiln remembers that for two minutes. A group that got such a
+    // number read Failed after its stop, depending on the order of the tests.
+    [Fact]
+    public void A_fake_does_not_take_over_how_another_tables_sounds_ended()
+    {
+        var unheard = (Dictionary<uint, long>)typeof(Lengths)
+            .GetField("Unheard", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        for (uint id = 1; id <= 5000; id++) unheard[id] = Environment.TickCount64;
+        using var audio = new FakeAudio();
+        using var group = Audio.PlayGroup([new(new(Guid.NewGuid())), new(new(Guid.NewGuid()))]);
+        Assert.True(group.Layers[0].Value <= 5000);
+        group.Stop();
+        Assert.Equal(SoundState.Stopped, group.State);
+    }
+
     [Fact]
     public void A_mod_that_has_unloaded_gets_a_group_that_plays_nothing()
     {

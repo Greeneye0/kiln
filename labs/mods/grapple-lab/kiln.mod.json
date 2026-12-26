@@ -1,0 +1,11 @@
+{
+  "id": "grapple-lab",
+  "name": "grapple-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GrappleLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: gives a bot's grappling hook points to pull to, flies a creature past, catches the bot into a seat, and writes down what the server says."
+}
