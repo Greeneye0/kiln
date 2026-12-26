@@ -169,16 +169,19 @@ fn push_root(out: &mut Vec<SteamRoot>, seen: &mut Vec<PathBuf>, path: PathBuf, f
     out.push(SteamRoot { path: c, flavor });
 }
 
-/// Linux candidates under `home`: native (`~/.local/share/Steam`, `~/.steam/steam`, `~/.steam/root`), Flatpak, Snap.
-/// Only folders with a `steamapps/` count; symlinked duplicates are dropped (canonical paths).
+/// Candidates under `home`: native Linux (`~/.local/share/Steam`, `~/.steam/steam`, `~/.steam/root`), macOS
+/// (`~/Library/Application Support/Steam`), Flatpak, Snap. Only folders with a `steamapps/` count; symlinked
+/// duplicates are dropped (canonical paths). Every candidate is tried on every system: one that is not there costs a
+/// look at the folder.
 pub fn roots_at(home: &Path) -> Vec<SteamRoot> {
     let mut out = Vec::new();
     let mut seen = Vec::new();
-    let candidates: [(&str, SteamFlavor); 7] = [
+    let candidates: [(&str, SteamFlavor); 8] = [
         (".local/share/Steam", SteamFlavor::Native),
         (".steam/steam", SteamFlavor::Native),
         (".steam/root", SteamFlavor::Native),
         (".steam/debian-installation", SteamFlavor::Native),
+        ("Library/Application Support/Steam", SteamFlavor::Native),
         (".var/app/com.valvesoftware.Steam/.local/share/Steam", SteamFlavor::Flatpak),
         (".var/app/com.valvesoftware.Steam/data/Steam", SteamFlavor::Flatpak),
         ("snap/steam/common/.local/share/Steam", SteamFlavor::Snap),
