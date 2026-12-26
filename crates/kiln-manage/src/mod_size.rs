@@ -4,6 +4,7 @@ use std::path::Path;
 
 pub(crate) const FILE: u64 = 64 << 30;
 pub(crate) const PACK: u64 = 2 * FILE;
+#[cfg(all(feature = "zip", feature = "http"))]
 pub(crate) const SITE_UPLOAD: u64 = 2 << 30;
 pub(crate) const INSPECT: u64 = 512 << 20;
 
