@@ -29,12 +29,12 @@ internal static class ServerCookHash
     /// <summary>Computes a Kiln mod's identity (<c>kdh1:...</c>): every regular file except dot-entries and (when
     /// <c>kiln.mod.json</c> is a plain file at the root) <c>assets/cooked</c>. Refuses symlinks/reparse points below
     /// <paramref name="root"/> and duplicate NFC keys.</summary>
-    internal static string ModIdentity(string root)
+    internal static string ModIdentity(string root, ServerCookInputs? inputs = null)
     {
         if (!Directory.Exists(root)) throw new IOException($"{root}: not a folder");
         var skipCooked = IsKilnMod(root);
         var items = new List<(byte[] Key, long Size, string Sha256)>();
-        Walk(root, "", items, skipCooked);
+        Walk(root, "", items, skipCooked, inputs);
         items.Sort(static (a, b) => a.Key.AsSpan().SequenceCompareTo(b.Key.AsSpan()));
         for (var i = 1; i < items.Count; i++)
             if (items[i - 1].Key.AsSpan().SequenceEqual(items[i].Key.AsSpan()))
@@ -49,6 +49,7 @@ internal static class ServerCookHash
             sha.AppendData(Encoding.ASCII.GetBytes(digest));
             sha.AppendData("\n"u8);
         }
+        inputs?.Save();
         return Kdh1Prefix + Convert.ToHexStringLower(sha.GetHashAndReset());
     }
 
@@ -117,8 +118,10 @@ internal static class ServerCookHash
         return string.Join('/', parts.Select(static p => p.Normalize(NormalizationForm.FormC)));
     }
 
-    private static void Walk(string dir, string prefix, List<(byte[] Key, long Size, string Sha256)> items, bool skipCooked)
+    private static void Walk(string dir, string prefix, List<(byte[] Key, long Size, string Sha256)> items, bool skipCooked,
+        ServerCookInputs? inputs)
     {
+        using var buffer = new OnCores.Buffer();
         var pending = new Stack<(string Dir, string Prefix)>();
         pending.Push((dir, prefix));
         while (pending.TryPop(out var current))
@@ -139,7 +142,7 @@ internal static class ServerCookHash
                 else
                 {
                     if (KeyOf(rel) is not { } key) continue;
-                    var (hex, size) = Sha256File(entry);
+                    var (hex, size) = inputs?.Digest(rel, entry, buffer) ?? Sha256File(entry);
                     items.Add((Encoding.UTF8.GetBytes(key), size, hex));
                 }
             }

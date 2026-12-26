@@ -1364,6 +1364,131 @@ public sealed class ServerCookTests : IDisposable
         }
     }
 
+    // Linux counts bytes returned to this process by read calls, even when the OS cache is hot.
+    private static long ReadCount() => long.Parse(File.ReadLines("/proc/self/io").First(s => s.StartsWith("rchar:"))[6..].Trim());
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Warm_Check_Uses_Validated_Large_Inputs_And_Sees_Edits(bool packed)
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/proc/self/io")) return;
+        var (game, _, mods, data, config, _) = MakeServer("warm");
+        var mod = WriteMod(mods, "large");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName, "cook.json"), """{"tool":"impact"}""");
+        var large = Path.Combine(mod, "payload");
+        const long size = 12L << 20;
+        using (var file = File.Create(large)) file.SetLength(size);
+        var expected = ServerCookHash.ModIdentity(mod);
+        if (packed)
+        {
+            ZipFile.CreateFromDirectory(mod, mod + ".kiln", CompressionLevel.NoCompression, false);
+            Directory.Delete(mod, true);
+        }
+        ModPackage.TestLarge = ModPackage.Block;
+        try
+        {
+            var host = new TestHost();
+            using var pre = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+            using var step = pre.ReadPackagesOnce();
+            pre.PreparePackageFiles();
+            var candidates = pre.ServerCookCandidates((_, why) => Assert.Fail(why));
+            var folder = Assert.Single(candidates).PhysicalDirectory;
+            var state = new ServerCookHash.CookedStateDoc();
+            string Check() => ServerCookAnalyzer.Inspect(game, "large", "Large", folder, packed ? mod + ".kiln" : null,
+                false, null, "1.0.0", "build", state).DueJob!.Identity;
+            if (!packed) Assert.Equal(expected, Check());
+            var before = ReadCount();
+            var result = ServerCookPreflight.Run(game, data, config, "1.0.0", pre, host.Log,
+                new() { PathEnv = "", EnvRepo = "" }, ct: TestContext.Current.CancellationToken);
+            var bytes = ReadCount() - before;
+            Assert.Equal(1, result.DueCount);
+            Assert.True(bytes < size / 2, $"Unchanged inputs cost {bytes} bytes (packed={packed})");
+            if (packed) return;
+            var time = File.GetLastWriteTimeUtc(large);
+            using (var file = File.OpenWrite(large)) file.WriteByte(5);
+            File.SetLastWriteTimeUtc(large, time);
+            Assert.NotEqual(expected, Check());
+            Assert.Equal(ServerCookHash.ModIdentity(mod), Check());
+            var replacement = Path.Combine(_root, "replacement");
+            using (var file = File.Create(replacement)) file.SetLength(size);
+            File.SetLastWriteTimeUtc(replacement, time);
+            File.Move(replacement, large, overwrite: true);
+            Assert.Equal(expected, Check());
+        }
+        finally { ModPackage.TestLarge = null; }
+    }
+
+    [Fact]
+    public void Staging_Reads_Large_Inputs_Once_And_Verifies_Them_Before_Publishing()
+    {
+        var (game, _, mods, _, _, _) = MakeServer("staging-reads");
+        var mod = WriteMod(mods, "large");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName, "cook.json"), """{"tool":"impact"}""");
+        var path = Path.Combine(mod, "payload");
+        const long size = 12L << 20;
+        using (var file = File.Create(path)) file.SetLength(size);
+        var job = ServerCookAnalyzer.Inspect(game, "large", "Large", mod, null, false, null, "1.0.0",
+            "build", new ServerCookHash.CookedStateDoc()).DueJob!;
+        using var stage = new ServerCookTransaction(game, mod);
+        var measure = OperatingSystem.IsLinux() && File.Exists("/proc/self/io");
+        var before = measure ? ReadCount() : 0;
+        stage.Begin(job, TestContext.Current.CancellationToken);
+        if (measure) Assert.InRange(ReadCount() - before, size, size + (2L << 20));
+        var time = File.GetLastWriteTimeUtc(path);
+        using (var file = File.OpenWrite(path)) file.WriteByte(7);
+        File.SetLastWriteTimeUtc(path, time);
+        var error = Assert.Throws<IOException>(() => stage.Commit(job, () => Assert.Fail("published changed files")));
+        Assert.Contains("mod changed", error.Message);
+        using var stale = new ServerCookTransaction(game, mod);
+        error = Assert.Throws<IOException>(() => stale.Begin(job, TestContext.Current.CancellationToken));
+        Assert.Contains("mod changed", error.Message);
+    }
+
+    [Fact]
+    public void Insufficient_Staging_Space_Reports_Both_Amounts_Before_Copy_And_Keeps_Mod()
+    {
+        var (game, kiln, mods, data, config, state) = MakeServer("space");
+        var mod = WriteMod(mods, "large");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"impact"}""");
+        var old = Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "old.bin");
+        File.WriteAllText(old, "old");
+        using (var file = File.Create(Path.Combine(mod, "payload"))) file.SetLength(8L << 20);
+        MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        var python = Directory.CreateDirectory(Path.Combine(kiln, "python")).FullName;
+        File.WriteAllText(Path.Combine(python, OperatingSystem.IsWindows() ? "python.exe" : "python3"), "fake");
+        var host = new TestHost();
+        using var manager = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+        var started = false;
+        var copied = false;
+        PackageSpace.TestSpace = (12, 4096);
+        try
+        {
+            var result = ServerCookPreflight.Run(game, data, config, "1.0.0", manager, host.Log,
+                new() { PathEnv = "", EnvRepo = "", Prober = (_, _, _) => new(true, 3, 14, "stdlib", false, null) },
+                new() { Threads = 2, FreeMemoryOverride = 8L << 30, PlacesDir = Path.Combine(_root, "places") },
+                (job, _, token) => {
+                    started = true;
+                    using var stage = new ServerCookTransaction(game, mod);
+                    try { stage.Begin(job, token); }
+                    finally { copied = Directory.Exists(stage.Work); }
+                    return new(job.Id, false, false, "unexpected copy", false);
+                }, TestContext.Current.CancellationToken);
+            Assert.True(started);
+            Assert.False(copied);
+            var reason = Assert.Single(result.CookWarnings).Value;
+            Assert.Contains("bytes needed", reason);
+            Assert.Contains("12 bytes free", reason);
+            Assert.Contains("space", reason, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { PackageSpace.TestSpace = null; }
+        Assert.False(Directory.Exists(Path.Combine(state, "server-cook", ServerCookTransaction.Key(mod))));
+        Assert.Equal("old", File.ReadAllText(old));
+        manager.LoadAll();
+        Assert.NotNull(manager.Find("large"));
+    }
+
     private static string? FindSystemPython()
     {
         foreach (var p in EnumerateSystemPythons()) return p;

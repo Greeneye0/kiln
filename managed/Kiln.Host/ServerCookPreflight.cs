@@ -142,7 +142,7 @@ internal static unsafe class ServerCookPreflight
                 var shipsCooked = c.Package is not null &&
                     c.Package.Names.Any(n => n.StartsWith("assets/cooked/", StringComparison.OrdinalIgnoreCase) && !n.EndsWith('/'));
                 var inspection = ServerCookAnalyzer.Inspect(gameDir, m.Id, m.Name, folder,
-                    c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState);
+                    c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState, c.Package);
                 if (inspection.Kind == ServerCookKind.ClientOnly) { clientOnly++; continue; }
                 if (inspection.DueJob is not { } job) continue;
                 locks.Acquire(folder);

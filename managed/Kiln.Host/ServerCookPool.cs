@@ -349,7 +349,11 @@ internal sealed class ServerCookPool
             foreach (var (k, v) in extraEnv) env[k] = v;
 
         using var stage = new ServerCookTransaction(gameDir, job.Folder);
-        stage.Begin(job, ct);
+        try { stage.Begin(job, ct); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return new(job.Id, false, false, e.Message, false);
+        }
         env["KILN_SERVER_WORK"] = stage.Work;
         env["KILN_SERVER_MOD"] = job.Folder;
         env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
@@ -446,7 +450,7 @@ internal sealed class ServerCookPool
             if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden);
             stage.Commit(job, () => ServerCookHash.RecordCookedMod(gameDir, job.Id, new()
             {
-                Identity = ServerCookHash.ModIdentity(job.Folder),
+                Identity = ServerCookHash.ModIdentity(job.Folder, job.Inputs),
                 GameBuild = gameBuild,
                 At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 Ok = true, Files = true, Kiln = tools.Version,

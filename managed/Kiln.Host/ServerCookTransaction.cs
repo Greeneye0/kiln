@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -43,9 +44,54 @@ internal sealed class ServerCookTransaction : IDisposable
     internal void Begin(ServerCookJob job, CancellationToken ct)
     {
         Recover();
+        decimal bytes = 0;
+        long files = 0;
+        foreach (var (path, _, directory) in Sources(ct))
+        {
+            if (directory) continue;
+            bytes += new FileInfo(path).Length;
+            files++;
+        }
+        PackageSpace.Require(Path.Combine(_game, "kiln", "state"), bytes, files);
         Directory.CreateDirectory(Receipts);
         Directory.CreateDirectory(Replaced);
         Directory.CreateDirectory(Work);
+        var copied = new ServerCookInputs();
+        using var buffer = new OnCores.Buffer();
+        foreach (var (path, rel, directory) in Sources(ct))
+        {
+            var dest = Path.Combine(Work, rel);
+            if (directory) { Directory.CreateDirectory(dest); continue; }
+            using var input = File.OpenRead(path);
+            var length = input.Length;
+            if (--files < 0 || (bytes -= length) < 0) throw new IOException("mod changed while preparing the cook");
+            using var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            if (length <= ModPackage.Block)
+            {
+                input.CopyTo(output);
+                continue;
+            }
+            // Hash the actual bytes being copied. The private copy's own stamp must still
+            // match before its digest can be used in the identity check below.
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var piece = buffer.Piece;
+            for (long left = length; left > 0;)
+            {
+                ct.ThrowIfCancellationRequested();
+                var n = input.Read(piece[..(int)Math.Min(left, piece.Length)]);
+                if (n == 0) throw new IOException("mod changed while preparing the cook");
+                output.Write(piece[..n]);
+                sha.AppendData(piece[..n]);
+                left -= n;
+            }
+            copied.Copied(rel, output, sha.GetHashAndReset());
+        }
+        if (ServerCookHash.ModIdentity(Work, copied) != job.Identity)
+            throw new IOException("mod changed while preparing the cook");
+    }
+
+    private IEnumerable<(string Path, string Rel, bool Directory)> Sources(CancellationToken ct)
+    {
         var pending = new Stack<string>();
         pending.Push(_mod);
         while (pending.TryPop(out var folder))
@@ -59,22 +105,11 @@ internal sealed class ServerCookTransaction : IDisposable
                 var attrs = File.GetAttributes(path);
                 if ((attrs & FileAttributes.ReparsePoint) != 0)
                     throw new IOException($"link in the mod at {rel}");
-                var dest = Path.Combine(Work, rel);
-                if ((attrs & FileAttributes.Directory) != 0)
-                {
-                    Directory.CreateDirectory(dest);
-                    pending.Push(path);
-                }
-                else
-                {
-                    using var input = File.OpenRead(path);
-                    using var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    input.CopyTo(output);
-                }
+                var directory = (attrs & FileAttributes.Directory) != 0;
+                if (directory) pending.Push(path);
+                yield return (path, rel, directory);
             }
         }
-        if (ServerCookHash.ModIdentity(Work) != job.Identity)
-            throw new IOException("mod changed while preparing the cook");
     }
 
     // All names in the journal come from this closed set. Never treat a path in a recovered file as authority.
@@ -113,7 +148,7 @@ internal sealed class ServerCookTransaction : IDisposable
 
     internal void Commit(ServerCookJob job, Action record)
     {
-        if (ServerCookHash.ModIdentity(_mod) != job.Identity)
+        if (ServerCookHash.ModIdentity(_mod, job.Inputs) != job.Identity)
             throw new IOException("mod changed during the cook");
         var fresh = ServerCookHash.ReceiptsOf(_game, _mod, Receipts);
         if (fresh.Count == 0 || !ServerCookAnalyzer.RecipesCovered(Work, ServerCookAnalyzer.FindRecipes(Work), fresh) ||

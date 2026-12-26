@@ -37,7 +37,8 @@ internal sealed record ServerCookJob(
     bool HasSoundBlocks,
     bool HasServerLooks,
     bool SoundsOnly,
-    IReadOnlyList<string> Recipes);
+    IReadOnlyList<string> Recipes,
+    ServerCookInputs? Inputs = null);
 
 internal sealed record ServerCookInspection(
     ServerCookKind Kind,
@@ -84,7 +85,8 @@ internal static class ServerCookAnalyzer
         string? kilnRange,
         string? runtimeKilnVersion,
         string gameBuild,
-        ServerCookHash.CookedStateDoc cookedState)
+        ServerCookHash.CookedStateDoc cookedState,
+        ModPackage? package = null)
     {
         if (packagePath is not null && packageShipsCooked)
             return new ServerCookInspection(ServerCookKind.None, null, "package ships assets/cooked");
@@ -117,7 +119,8 @@ internal static class ServerCookAnalyzer
                 hasClientOnly ? "only client-only visuals/meshes/looks (not needed on a dedicated server)" : null);
         }
 
-        var identity = ServerCookHash.ModIdentity(folder);
+        var inputs = new ServerCookInputs(gameDir, folder, package);
+        var identity = ServerCookHash.ModIdentity(folder, inputs);
         cookedState.Mods.TryGetValue(modId, out var last);
         var intact = true;
         if (last is { Ok: true } && last.Identity == identity && last.GameBuild == gameBuild)
@@ -147,7 +150,8 @@ internal static class ServerCookAnalyzer
             HasSoundBlocks: blocks.HasSoundBlocks || RecipeHasBlockSounds(folder),
             HasServerLooks: hasServerLooks,
             SoundsOnly: !hasNonSoundServer && (blocks.HasSoundBlocks || recipes.Count > 0),
-            Recipes: recipes);
+            Recipes: recipes,
+            Inputs: inputs);
 
         return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null);
     }
