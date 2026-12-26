@@ -250,6 +250,47 @@ public sealed class AsyncVoidTests
     }
 
     [Fact]
+    public async Task An_async_void_local_function_is_reported()
+    {
+        var d = await Run(A, """
+            public sealed class M : Mod
+            {
+                public override void OnLoad()
+                {
+                    Later();
+                    async void Later() => await Task.Delay(1);
+                }
+            }
+            """);
+        Ids(d, "KILN102");
+        Assert.Equal("Later", d[0].At());
+        Assert.False(d[0].Properties.ContainsKey(AsyncVoidAnalyzer.FixKey));
+    }
+
+    // Returning Task would break a method group of it in another class, and every override of a virtual one.
+    [Fact]
+    public async Task No_fix_when_another_class_uses_it_as_a_delegate_or_overrides_it()
+    {
+        var d = await Run(A, """
+            public class M : Mod
+            {
+                public async void Later() => await Task.Delay(1);
+                protected virtual async void Work() => await Task.Delay(1);
+            }
+            public sealed class Other
+            {
+                public Action Hook(M m) => m.Later;
+            }
+            public sealed class N : M
+            {
+                protected override async void Work() => await Task.Delay(2);
+            }
+            """);
+        Ids(d, "KILN102", "KILN102", "KILN102");
+        Assert.All(d, x => Assert.False(x.Properties.ContainsKey(AsyncVoidAnalyzer.FixKey), x.ToString()));
+    }
+
+    [Fact]
     public async Task Fix_returns_Task()
     {
         var s = await Fix(A, new AsyncVoidCodeFix(), """
