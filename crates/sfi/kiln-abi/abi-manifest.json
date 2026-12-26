@@ -979,10 +979,18 @@
           "align": 8,
           "fields": {
             "header": 0,
+            "hold_music": 160,
             "info": 56,
+            "load_state": 224,
+            "music_held": 176,
+            "music_read": 184,
             "narrate": 88,
             "pitch": 136,
             "play": 16,
+            "play_group": 192,
+            "preload": 208,
+            "release_music": 168,
+            "release_preload": 216,
             "set_pitch": 128,
             "set_position": 40,
             "set_volume": 32,
@@ -990,6 +998,7 @@
             "status": 8,
             "status_json": 96,
             "stop": 24,
+            "stop_group": 200,
             "stop_owner": 64,
             "subscribe_game_sound": 144,
             "subscribe_vibration": 104,
@@ -999,7 +1008,7 @@
             "voiceover_stop": 80,
             "volume": 120
           },
-          "size": 160
+          "size": 232
         },
         "KilnAudioGameSound": {
           "align": 8,
@@ -1054,6 +1063,16 @@
           },
           "size": 144
         },
+        "KilnAudioTrack": {
+          "align": 8,
+          "fields": {
+            "age_ns": 32,
+            "clip": 16,
+            "cue": 0,
+            "name": 40
+          },
+          "size": 104
+        },
         "KilnAudioVibration": {
           "align": 8,
           "fields": {
@@ -1092,7 +1111,7 @@
           "size": 88
         }
       },
-      "sha256": "9169bb0168826acc0e6997a2f04f3728466d325b14bc40eceb5ca1f4a9c399b2"
+      "sha256": "68c69a629e384dd4278f2230e11178a2507b803f91d7dbd2a97b5ee46bf233db"
     },
     "native/core/abi/services/kiln_base_count.h": {
       "function_macros": [],
@@ -17762,14 +17781,14 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "7b11e54bc8160c4497ca6c717c3a3082fba43d0c4ba141641c716c6fbaab1f07",
+    "src/layout.rs": "d2a3c9e83e7eca61ff2a1bff758eaf78e3ad81914b89e318ab98ada41c7ddc08",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "0bc0b6bac3b56f79f0609293a0661050fdfc1deadffc111f030ac8be44946e26",
     "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
     "src/services/kiln_attributes.rs": "a38abfd19f3ac830b3114e5a32b0b3d9c48e67e154895cc1d6ed4499cbf0e3e6",
-    "src/services/kiln_audio.rs": "beb367b8be755bda98392cee66b92bca88faff6b1c7c7711fe25a833733be64b",
+    "src/services/kiln_audio.rs": "f7218cb1deede54c07501d46b49bcc9e74d6157e6b3d7a5b627bc1b15bfc9ad7",
     "src/services/kiln_base_count.rs": "c12fe9ed109a1ac4076d3a893e770d29411ea7fbbb27b1f894b4315014513042",
     "src/services/kiln_base_rules.rs": "051981ceeb97a78f02f625d8fb573289c0b388bd10a2dd303fa99a20fd53c53a",
     "src/services/kiln_body_physics.rs": "0db3c4b230d1cd75026036dd2a51c9c3d0d20ca135ac85344a28b455783863a9",
