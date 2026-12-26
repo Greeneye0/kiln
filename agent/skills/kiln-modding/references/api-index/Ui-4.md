@@ -1,5 +1,25 @@
 # Ui (Kiln.Ui): part 4 of 6
 
+## Ui.Inventory `0.2.12` — The game's own inventory slots (backpack, chests, stations): marks and clicks; panels beside the backpack and chest screens, and which of them is open with the...
+- `static AddChestButton(string caption, Action<InventoryScreen> handler) -> IDisposable` `0.2.17` — Adds a native game entry to the storage chest's action row, not a Kiln overlay panel.
+- `static AddPanel(UiText title, Action<UiDraw, InventoryScreen> draw, InventoryPanelOptions? options = null) -> IDisposable` — A Kiln panel docked beside the game's backpack and chest screens while they are open (Kiln.Ui's widgets, the...
+- `const ChestButtonCapability = "ui.chest.buttons" -> string` `0.2.17` — A game-drawn button in the storage chest's own action row.
+- `static ClearMarks() -> void` — Removes every mark of your mod.
+- `const ClickCapability = "ui.slots.click" -> string` — The capability row of `Inventory.OnClick`.
+- `static Hovered { get; } -> VisibleSlot?` — The slot under the cursor in the game's latest UI frame (null: none, or not known).
+- `static Mark(EntityId item, SlotMark mark) -> void` — Marks the item's slot wherever the game draws it (backpack, chest, hotbar) until `Inventory.Unmark` or your mod unloads.
+- `const MarkCapability = "ui.slots.inspect" -> string` — The capability row of marks and `Inventory.Hovered` (the slot inspection).
+- `static MarkOf(EntityId item) -> SlotMark?` `0.2.71` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
+- `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
+- `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
+- `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
+- `static Screen { get; } -> InventoryScreen?` — The game's backpack or chest screen open now, or null (any thread).
+- `static ScreenChanged -> Action<InventoryScreen?, InventoryScreen?>?` — (previous, current) on the game's UI thread right after the UI frame in which a backpack or chest screen opened...
+- `static Selected { get; } -> VisibleSlot?` `0.2.14` — The slot the game's own selection is on in its latest UI frame, on a screen with a pointer (the backpack and...
+- `const TintCapability = "ui.slots.tint" -> string` `0.2.17` — Native background colour rules for the game's own inventory slots.
+- `static TintWhen(Func<UiItemView, Color?> rule, ItemId item = default(ItemId)) -> IDisposable` `0.2.17` — Changes the game's own slot background, not an overlay mark.
+- `static Unmark(EntityId item) -> void` — Removes your mod's mark from the item's slots (see `Inventory.Mark`).
+
 ## Ui.Menus — Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): `Ui.Menus.Add`.
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
@@ -541,24 +561,3 @@ enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Mov
 - `Height { get; } -> int` — The image's height in pixels.
 - `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
 - `Width { get; } -> int` — The image's width in pixels.
-
-## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
-enum: KeyboardMouse, Gamepad
-
-## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
-- `UiItem()`
-- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
-- `Activated { get; init; } -> bool` — It became active this frame.
-- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
-- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
-- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
-- `Edited { get; init; } -> bool` — Its value changed this frame.
-- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
-- `Height { get; } -> float` — The widget's height in pixels.
-- `Hovered { get; init; } -> bool` — The mouse is over it.
-- `MaxX { get; init; } -> float` — The widget's right edge.
-- `MaxY { get; init; } -> float` — The widget's bottom edge.
-- `MinX { get; init; } -> float` — The widget's left edge.
-- `MinY { get; init; } -> float` — The widget's top edge.
-- `Visible { get; init; } -> bool` — It is not clipped away.
-- `Width { get; } -> float` — The widget's width in pixels.

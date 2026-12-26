@@ -18,11 +18,13 @@
 #include "kiln_api.h"
 #include "overlay_mode.h"
 #include "pregame_diag.h"
+#include "services/kiln_client.h"
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_activity.h"
 #include "services/kiln_ui_input.h"
 #include "services/kiln_ui_widgets.h"
+#include "trigger_mix.h"
 
 namespace kui {
 
@@ -385,6 +387,7 @@ uint32_t own_hidden_mk();                       // MK_* bits of such mouse butto
 uint32_t own_pad_owned(uint32_t controller);    // a controller's owned buttons (KilnUiPadState.owned bits)
 void own_focus_lost();                          // window thread
 void own_world_poll();                          // the game's UI thread, each frame (game.cpp)
+bool client_state(KilnClientState* out);        // any thread; false: kiln.client is not registered, or it failed
 const KilnUiInputApi* input_table();
 const KilnUiActivityApi* activity_table();  // activity.cpp
 // input.cpp: the pad view for kiln.ui.input pad_state (any thread)
@@ -401,8 +404,19 @@ uint32_t rumble_stop_owner(KilnOwner owner);
 KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out);
 KilnResult rumble_set_game(uint32_t on, float strength);
 uint32_t rumble_game(float* strength);
-void rumble_owner_retired(KilnOwner owner);  // owner_retire.cpp
-void rumble_exit();                          // ui.cpp on_unload: every motor stops (waits for the writes)
+// kiln_ui_input.h trigger_play .. (kiln#401): a wired DualSense's adaptive triggers, sent with the motors. Any thread.
+KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out);
+KilnResult trigger_stop(KilnHandle h);
+uint32_t trigger_stop_owner(KilnOwner owner);
+KilnResult trigger_state(uint32_t controller, KilnUiTriggerState* out);
+// game_triggers.cpp (kiln_ui_input.h game_trigger_listen .., kiln#401): the adaptive trigger effect the game requests
+KilnResult game_trigger_listen(KilnOwner owner, KilnHandle* out);
+KilnResult game_trigger_unlisten(KilnHandle h);
+KilnResult game_trigger_read(uint64_t after, KilnUiGameTrigger* out, uint32_t item_size, uint32_t cap, uint32_t* written);
+void game_triggers_owner_retired(KilnOwner owner);  // owner_retire.cpp
+void game_triggers_after_frame();                   // own_world_poll, UI thread, each frame
+void rumble_owner_retired(KilnOwner owner);  // owner_retire.cpp: its rumble and trigger effects end
+void rumble_exit();                          // ui.cpp on_unload: motors stop, triggers released (waits for the writes)
 // input.cpp's window procedure and pad poll (rumble.cpp): the game window is the foreground application or not (the motors
 // stop while it is not and come back with it); the game window is destroyed (every motor stops, at once); controller
 // 0..3 is connected again after a poll found it missing (what it should run at is sent again). Never wait for a write.
@@ -413,23 +427,24 @@ void rumble_pad_connected(uint32_t controller);
 void rumble_flush();
 // dualsense.cpp (kiln_ui_input.h touch_status, touch_read; ui.pad_rumble.usb, ui.pad_touch; since 0.2.0-dev.33.3, kiln#271):
 // the wired DualSense backend (dualsense.h). Any thread.
-void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble or touch call
-bool dualsense_start();            // the first rumble or touch call starts it (a client with its window): true running
+void dualsense_attached();         // input.cpp input_attach: the capability rows wait for the first rumble, trigger or touch call
+bool dualsense_start();            // the first rumble, trigger or touch call starts it (a client with its window): true running
 bool dualsense_running();
 void dualsense_after_frame();      // own_world_poll, UI thread, each frame: starts it once the game reads a DualSense
 // The controller slot for the input of the game's DualSense at device path `path` (lower case), or a ds::Manager::kNo..
 // value (dualsense.h). `mine`: the slot it has (-1 none); `taken`: the slots of the game's other DirectInput pads.
 int dualsense_place(const std::string& path, int mine, uint32_t taken);
 void dualsense_devices_changed();  // input.cpp WM_DEVICECHANGE: look at the devices now
-bool dualsense_rumble(uint32_t controller, float low, float high, uint32_t* result);  // rumble.cpp: true when routed there
+// rumble.cpp: sets both motors and both triggers. False: no wired DualSense has this slot, use XInput
+bool dualsense_output(uint32_t controller, float low, float high, const trigger::Triggers& triggers, uint32_t* result);
 uint32_t dualsense_slot(uint32_t controller);  // KILN_UI_PAD_SLOT_* (ABSENT while not running)
 int dualsense_active_slot();  // the current slot of the last wired controller moved, or -1
 bool dualsense_served();  // a wired DualSense has an open port at any controller
 uint64_t dualsense_samples(uint32_t controller);
 void dualsense_focus(bool foreground);
 void dualsense_world_changed();  // client generation changed, before this frame reaches mods
-void dualsense_crash_zero();       // rumble.cpp's crash stop
-void dualsense_exit();             // rumble_exit: motors to 0, reads cancelled
+void dualsense_crash_zero();       // rumble.cpp's crash stop: motors and triggers
+void dualsense_exit();             // rumble_exit: motors to 0, triggers released, reads cancelled
 const char* dualsense_slot_name(uint32_t slot);
 KilnResult dualsense_touch_status(uint32_t controller, KilnUiTouchStatus* out);
 KilnResult dualsense_touch_read(uint64_t after, KilnUiTouchSample* out, uint32_t item_size, uint32_t cap, uint32_t* written);

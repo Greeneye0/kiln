@@ -1,13 +1,13 @@
-# Wired DualSense buttons, rumble and touchpad; mod content on Windows 11
+# Wired DualSense buttons, rumble, touchpad and adaptive triggers; mod content on Windows 11
 
 Since Kiln 0.2.0-dev.33.3 a **DualSense or DualSense Edge plugged in by USB** rumbles with `PadRumble` and its touchpad
 reaches client mods. Before, only XInput controllers rumbled: an Xbox controller, or a DualSense with Steam Input on.
 Kiln drives the wired DualSense itself and never touches one on Bluetooth. Since 1.0.0 the buttons, sticks and triggers of
-a wired DualSense reach mods as well. Reference and rules:
+a wired DualSense reach mods as well, and a mod can set effects on its adaptive triggers. Reference and rules:
 [../services/windows-content-and-controller.md](../services/windows-content-and-controller.md).
 
-> **Rumble and touchpad: not checked with a real controller yet.** Host tests with fake controller reports and C# tests
-> cover them. The buttons were tried in the game on Windows. Tell us what you see.
+> **Touchpad: not checked with a real controller yet.** Host tests with fake controller reports and C# tests cover it.
+> Rumble and the trigger effects were tried in the game with a DualSense on Windows, also through the C# API. The buttons were tried in the game on Windows. Tell us what you see.
 
 ## Buttons, sticks and triggers
 
@@ -97,6 +97,78 @@ Log.Info($"{s.Backend.DisplayName()}: {s.Reason}");   // "wired DualSense: a wir
 Effects stop when they end, on `PadRumble.Stop` or `StopAll`, when your mod unloads, while the game window is in the back,
 and when the controller is unplugged.
 
+## Adaptive triggers
+
+Since 1.0.0 a mod can set what L2 and R2 do under the player's finger. A pull has 10 zones, from 0 (released) to 9 (fully
+pulled), and a force has 8 steps.
+
+```csharp
+// R2 pushes back from zone 2 on, until you stop it
+TriggerHandle held = PadTriggers.Set(PadRumble.ActiveController, PadTrigger.R2,
+    PadTriggerEffect.Resistance(start: 2, strength: 5), TimeSpan.Zero);
+PadTriggers.Stop(held);
+
+// L2 vibrates for a quarter of a second
+PadTriggers.Set(0, PadTrigger.L2, PadTriggerEffect.Vibration(start: 0, strength: 4, hz: 25), TimeSpan.FromMilliseconds(250));
+```
+
+- **The three effects.** `Resistance` pushes back from a zone on. `Weapon` pushes back between two zones and then gives way,
+  like the trigger of a gun. `Vibration` vibrates from a zone on.
+- **More than one effect.** The newest effect on a trigger plays. When it ends, the one before it comes back if it has not
+  ended. So when you replace an effect, set the new one first and then stop the old one. In the other order the trigger goes
+  loose for a moment, which the player feels. An effect without an end that you do not stop stays below the new one.
+- **Cleanup.** Effects end with your mod. Kiln releases the triggers while the game window is in the back, and when the
+  controller is left to Steam.
+- **No controller.** An effect waits while no wired DualSense is there, and plays when one comes. So a valid handle does not mean
+  that there is a controller.
+- **Is it there?** `PadTriggers.State(c)` says whether effects reach the triggers of controller `c`, and why not.
+
+Enshrouded requests a trigger effect for its player in each step of the world, but does not play it on PC.
+`PadTriggers.OnGameEffect` tells you each change. This mod puts a resistance on R2 while the player holds a bow:
+
+```csharp
+using Kiln;
+
+public sealed class BowTrigger : Mod
+{
+    private IDisposable? _game;
+    private TriggerHandle _held;
+
+    public override void OnLoad()
+    {
+        try
+        {
+            _game = PadTriggers.OnGameEffect(c =>
+            {
+                var old = _held;
+                _held = c is { Enabled: true, Effect: GameTriggerEffect.BowCharging or GameTriggerEffect.BowChargingComplete }
+                    ? PadTriggers.Set(PadRumble.ActiveController, PadTrigger.R2, PadTriggerEffect.Resistance(2, 5), TimeSpan.Zero)
+                    : default;
+                PadTriggers.Stop(old);  // after Set: the trigger does not go loose in between
+            });
+        }
+        catch (KilnUnavailableException e)
+        {
+            Log.Info($"The game's trigger effects can't be read this start ({e.Message})");
+        }
+    }
+
+    public override void OnUnload() => _game?.Dispose();
+}
+```
+
+- **The first call** gives the last state that Kiln knows. After that there is one call for each change, on the game's
+  UI thread. At the title there is no first call before the first request of the game. Kiln watches only while a mod listens, so
+  the first call can be an old `None`; the right effect follows at the game's next step.
+- **The game gives a name only.** It does not say how strong an effect is, or which trigger it is for. Your mod decides that.
+- **The player's setting.** `Enabled` is false when adaptive triggers are off in the game's settings. Kiln still plays what
+  you set, so leave your effect out when the player does not want any.
+- **Timing.** A change can come one frame late. In the pause menu, at the title and while a world loads the effect becomes
+  `None`, about a quarter of a second late.
+- **Only with a controller in use.** While the player's last input came from mouse and keyboard, the game requests no effect and you
+  get `None`. Seen with a DualSense; an Xbox controller was not tried. You can also use the changes for something else, for
+  example a sound.
+
 ## Testing with the TestKit
 
 ```csharp
@@ -117,6 +189,15 @@ kiln.Input.PlugDualSense(0);
 kiln.Input.SetDualSense(0, PadButtons.A, leftStick: new Vector2(0, 1));   // Cross held, the left stick up
 Assert.True(kiln.Run(() => PadInput.Read(0)).IsDown(PadButtons.A));
 kiln.Input.Down(KeyChord.Parse("Pad:A").VirtualKey);                      // the press, for listeners and bindings
+```
+
+The trigger effect that the game requests (since 1.0.0). The kit has no triggers, so `PadTriggers.Set` gives the default
+handle there:
+
+```csharp
+var effects = new List<GameTriggerChange>();
+using var game = kiln.Run(() => PadTriggers.OnGameEffect(effects.Add));
+kiln.Input.SetGameTrigger(GameTriggerEffect.BowFire);   // effects[^1].Effect
 ```
 
 ## Mod content on Windows 11

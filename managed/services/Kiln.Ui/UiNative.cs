@@ -250,6 +250,14 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<ulong, int> ShareEnd;
         public delegate* unmanaged[Cdecl]<ShareInfo*, uint, uint, uint*, int> ShareList;
         public delegate* unmanaged[Cdecl]<float*, int> ShareMovement;  // kiln.client.game_input's read
+        // ---- appended in 1.0.0 (issue 401): adaptive triggers (header.size >= InputTriggerSize) ----
+        public delegate* unmanaged[Cdecl]<ulong, Trigger*, ulong*, int> TriggerPlay;
+        public delegate* unmanaged[Cdecl]<ulong, int> TriggerStop;
+        public delegate* unmanaged[Cdecl]<ulong, uint> TriggerStopOwner;
+        public delegate* unmanaged[Cdecl]<uint, TriggerState*, int> TriggerStateFn;
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> GameTriggerListen;
+        public delegate* unmanaged[Cdecl]<ulong, int> GameTriggerUnlisten;
+        public delegate* unmanaged[Cdecl]<ulong, GameTrigger*, uint, uint, uint*, int> GameTriggerRead;
     }
 
     /// <summary>kiln.ui.input with the share slots (1.0, through share_movement).</summary>
@@ -299,6 +307,9 @@ internal static unsafe class UiNative
 
     /// <summary>kiln.ui.input with the touchpad slots (0.2.0-dev.33.3, through touch_read).</summary>
     internal const uint InputTouchSize = 112;
+
+    /// <summary>kiln.ui.input with the adaptive trigger slots (1.0.0, through game_trigger_read).</summary>
+    internal const uint InputTriggerSize = 208;
 
     /// <summary>The lookup's view of kiln.ui.input: its v1 slots only, so an older Kiln's smaller table is still taken
     /// (Services.Get refuses a table smaller than the type asked for).</summary>
@@ -361,6 +372,33 @@ internal static unsafe class UiNative
         public TouchContact Contact0, Reserved;
     }
 
+    /// <summary>KilnUiTrigger (kiln_ui_input.h, 1.0.0): trigger_play's request.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Trigger
+    {
+        public uint Size, Controller, Which, Effect, Start, End, Strength, Hz, DurationMs;
+    }
+
+    /// <summary>KilnUiTriggerState (kiln_ui_input.h, 1.0.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TriggerState
+    {
+        public uint Size, Controller, Effects, Playing, Backend, Slot;
+    }
+
+    /// <summary>KilnUiGameTrigger (kiln_ui_input.h, 1.0.0).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameTrigger
+    {
+        public uint Size, Effect;
+        public ulong Seq, TimeMs;
+        public uint Setting, Flags;
+    }
+
+    // kiln_ui_input.h's trigger numbers (1.0.0)
+    public const uint TriggerResistance = 1, TriggerWeapon = 2, TriggerVibration = 3;
+    public const uint GameTriggerGap = 1;
+
     // kiln_ui_input.h's rumble numbers
     public const uint PadActive = 0xFFFFFFFFu, RumbleFade = 1;
 
@@ -377,6 +415,18 @@ internal static unsafe class UiNative
         {
             var t = Input;
             return t != null && t->Header.Size >= InputTouchSize && t->TouchStatusFn != null && t->TouchRead != null;
+        }
+    }
+
+    /// <summary>This kiln.ui.input has the adaptive trigger slots (1.0.0).</summary>
+    internal static bool InputHasTriggers
+    {
+        get
+        {
+            var t = Input;
+            return t != null && t->Header.Size >= InputTriggerSize && t->TriggerPlay != null && t->TriggerStop != null &&
+                   t->TriggerStopOwner != null && t->TriggerStateFn != null && t->GameTriggerListen != null &&
+                   t->GameTriggerUnlisten != null && t->GameTriggerRead != null;
         }
     }
 

@@ -20,19 +20,25 @@
 //
 // Motors stop: when every effect on a controller ended; while the game window is not the foreground application
 // (WM_ACTIVATEAPP 0, input.cpp; they come back with it); when the game window is destroyed and at Kiln's exit
-// (rumble_exit: both wait for the writes); and when the game crashes with a motor running (a chained unhandled-exception
-// filter, made with the first motor set above 0, sets every controller to 0 from a thread of its own, waiting at most
-// kCrashStopWaitMs, then hands the crash on). A process ended from outside (TerminateProcess, a kill, __fastfail) leaves
+// (rumble_exit: both wait for the writes); and when the game crashes while a motor runs or a trigger has an effect (a chained
+// unhandled-exception filter, made with the first of either, stops every controller from a thread of its own, waiting at
+// most kCrashStopWaitMs, then hands the crash on). A process ended from outside (TerminateProcess, a kill, __fastfail) leaves
 // the motors as they were: what the controller's driver or Steam does then is theirs (docs/re/pad-rumble.md).
 //
 // A wired DualSense (since 0.2.0-dev.33.3, ui.pad_rumble.usb; kiln#271): a slot dualsense.cpp serves gets its motors as a HID
-// output report there (dualsense_rumble) instead of XInputSetState; every other slot is XInput's as before. The same
+// output report there (dualsense_output) instead of XInputSetState; every other slot is XInput's as before. The same
 // effects, mixing, focus mute, window and exit stops and the crash stop (dualsense_crash_zero) apply to it.
+//
+// Its adaptive triggers (trigger_play .. trigger_state, kiln#401; trigger_mix.h) are sent in the same pass, because one
+// report sets both the motors and the triggers. The rules for focus, window and exit are those of the motors. An XInput
+// controller has no adaptive triggers, so on its slot the effects have no result.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <optional>
 
 #include "rumble_mix.h"
 #include "ui.h"
@@ -55,6 +61,8 @@ std::mutex g_io;  // one pass at a time (held across XInputSetState); taken befo
 std::mutex g_mu;  // the effects and what was sent; never held across XInputSetState
 rumble::Mix g_mix;    // under g_mu
 rumble::Sent g_sent;  // under g_mu
+trigger::Mix g_trigger_mix;    // under g_mu
+trigger::Sent g_trigger_sent;  // under g_mu
 uint32_t g_last_result[rumble::kControllers] = {kNeverCalled, kNeverCalled, kNeverCalled, kNeverCalled};  // under g_mu
 uint64_t g_sets[rumble::kControllers] = {};  // under g_mu
 PTP_TIMER g_timer = nullptr;                 // under g_mu
@@ -69,7 +77,7 @@ std::atomic<float> g_game_strength{1.f};
 
 // the crash stop (crash_filter): set once, read in the filter without a lock
 std::atomic<SetStateFn> g_last_fn{nullptr};  // the XInputSetState the last pass called (no loader lock in a crash)
-std::atomic<bool> g_any_running{false};      // a motor was last set above 0
+std::atomic<bool> g_any_running{false};      // a motor was last set above 0, or a trigger may play an effect
 std::atomic<bool> g_filter_made{false}, g_crash_stopped{false};
 std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_prev_filter{nullptr};  // the filter that was there before Kiln's
 
@@ -101,13 +109,13 @@ DWORD call_set(SetStateFn f, uint32_t c, rumble::Motors m) {
 DWORD WINAPI crash_stop(void*) {
     if (SetStateFn f = g_last_fn.load(std::memory_order_acquire))
         for (uint32_t c = 0; c < rumble::kControllers; ++c) call_set(f, c, {});
-    dualsense_crash_zero();  // a wired DualSense's motors too
+    dualsense_crash_zero();  // a wired DualSense's motors and triggers too
     return 0;
 }
 
-// The game crashed (an exception nobody handled): every motor to 0 when one runs, then the filter that was there before
-// (the game's crash handling, Windows' when none) decides. The writes run on a thread of their own: the crashing thread
-// may hold a lock XInput needs, so it waits for them at most kCrashStopWaitMs.
+// The game crashed (an exception nobody handled): every motor to 0 and every trigger released when one is in use, then the
+// filter that was there before (the game's crash handling, Windows' when none) decides. The writes run on a thread of their
+// own: the crashing thread may hold a lock XInput needs, so it waits for them at most kCrashStopWaitMs.
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
     if (g_any_running.load(std::memory_order_acquire) && !g_crash_stopped.exchange(true)) {
         if (HANDLE t = CreateThread(nullptr, 64 * 1024, &crash_stop, nullptr, 0, nullptr)) {
@@ -121,13 +129,23 @@ LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
 
 void make_crash_filter() {
     if (g_filter_made.exchange(true)) return;
-    // made with the first motor set above 0 (not at start-up): it then sits over the game's own filter
+    // made with the first motor set above 0 or the first trigger effect (not at start-up): it then sits over the game's own
+    // filter
     g_prev_filter.store(SetUnhandledExceptionFilter(&crash_filter), std::memory_order_release);
+}
+
+// The time of the next change that needs no call: an effect ends, or a fade continues. 0: no such change. Under g_mu.
+uint64_t next_change_locked(uint64_t now) {
+    if (g_exited) return 0;
+    const uint64_t motors = g_mix.next_change(now, kFadeStepMs), triggers = g_trigger_mix.next_end();
+    if (!motors) return triggers;
+    if (!triggers) return motors;
+    return std::min(motors, triggers);
 }
 
 // The timer for the next change by itself. Under g_mu.
 void schedule_locked(uint64_t now) {
-    const uint64_t next = g_exited ? 0 : g_mix.next_change(now, kFadeStepMs);
+    const uint64_t next = next_change_locked(now);
     if (!g_timer) {
         if (!next) return;
         g_timer = CreateThreadpoolTimer(&on_timer, nullptr, nullptr);
@@ -151,25 +169,32 @@ void schedule_locked(uint64_t now) {
     SetThreadpoolTimer(g_timer, &ft, 0, 1);
 }
 
-// One pass: ends what ended, sends what changed (each controller's motors: the strongest effect, 0 while muted), records
-// the answers, sets the timer. Never called with g_mu held.
+// One pass: ends what ended, sends what changed (each controller's motors: the strongest effect, 0 while muted; each
+// trigger: the newest effect, none while muted), records the answers, sets the timer. Never called with g_mu held.
 void pass() {
     std::lock_guard io(g_io);
     struct Send {
         uint32_t c;
         rumble::Motors m;
+        trigger::Triggers t;
+        bool motors;  // the motors changed; false: only the triggers changed, so XInput needs no call
         DWORD result;
-        uint64_t generation;
-        bool done;  // XInputSetState or a wired DualSense took it
+        uint64_t generation, trigger_generation;
+        bool done;   // XInputSetState or a wired DualSense took it
+        bool wired;  // a wired DualSense took it, so the triggers were sent too
     } todo[rumble::kControllers];
     uint32_t n = 0;
     {
         std::lock_guard lk(g_mu);
         const uint64_t now = GetTickCount64();
         g_mix.expire(now);
+        g_trigger_mix.expire(now);
         for (uint32_t c = 0; c < rumble::kControllers; ++c) {
             const rumble::Motors m = g_muted ? rumble::Motors{} : g_mix.motors(c, now);
-            if (g_sent.differs(c, m)) todo[n++] = {c, m, ERROR_GEN_FAILURE, g_sent.generation(c), false};
+            const trigger::Triggers t = g_muted ? trigger::Triggers{} : g_trigger_mix.triggers(c, now);
+            const bool motors = g_sent.differs(c, m);
+            if (motors || g_trigger_sent.differs(c, t))
+                todo[n++] = {c, m, t, motors, ERROR_GEN_FAILURE, g_sent.generation(c), g_trigger_sent.generation(c), false, false};
         }
         schedule_locked(now);
     }
@@ -178,10 +203,10 @@ void pass() {
     if (f) g_last_fn.store(f, std::memory_order_release);
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t r = 0;
-        if (dualsense_rumble(todo[i].c, todo[i].m.low, todo[i].m.high, &r)) {  // a wired DualSense has this slot
+        if (dualsense_output(todo[i].c, todo[i].m.low, todo[i].m.high, todo[i].t, &r)) {  // a wired DualSense has this slot
             todo[i].result = r;
-            todo[i].done = true;
-        } else if (f) {
+            todo[i].done = todo[i].wired = true;
+        } else if (f && todo[i].motors) {
             todo[i].result = call_set(f, todo[i].c, todo[i].m);
             todo[i].done = true;
         }
@@ -192,17 +217,24 @@ void pass() {
         for (uint32_t i = 0; i < n; ++i) {
             const Send& s = todo[i];
             if (s.done) {
-                ++g_sets[s.c];
-                g_last_result[s.c] = s.result;
+                if (s.motors) {
+                    ++g_sets[s.c];
+                    g_last_result[s.c] = s.result;
+                }
                 if (s.result != ERROR_SUCCESS && s.result != ERROR_DEVICE_NOT_CONNECTED && !g_failed_said) {
                     g_failed_said = true;
-                    logf(KILN_LOG_WARN, "ui: rumble: controller %u's motors: answered %lu (said once)", s.c,
+                    logf(KILN_LOG_WARN, "ui: rumble: controller %u's %s: answered %lu (said once)", s.c,
+                         s.motors ? "motors" : "triggers",
                          static_cast<unsigned long>(s.result));
                 }
             }
-            g_sent.complete(s.c, s.generation, s.m, s.done && s.result == ERROR_SUCCESS);
+            if (s.motors) g_sent.complete(s.c, s.generation, s.m, s.done && s.result == ERROR_SUCCESS);
+            // Without a wired DualSense on this slot nothing was sent. Record that no trigger plays, so that a crash has
+            // nothing to release here. rumble_pad_connected starts a new pass when a DualSense connects.
+            if (s.wired) g_trigger_sent.complete(s.c, s.trigger_generation, s.t, s.result == ERROR_SUCCESS);
+            else g_trigger_sent.complete(s.c, s.trigger_generation, {}, true);
         }
-        running = g_sent.any_running();
+        running = g_sent.any_running() || g_trigger_sent.any_playing();
     }
     g_any_running.store(running, std::memory_order_release);
     if (running) make_crash_filter();
@@ -279,7 +311,71 @@ uint32_t rumble_stop_owner(KilnOwner owner) {
     return static_cast<uint32_t>(n);
 }
 
-void rumble_owner_retired(KilnOwner owner) { rumble_stop_owner(owner); }
+KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!t || !out || t->size < sizeof(KilnUiTrigger)) return KILN_ERR_INVALID_ARGUMENT;
+    if (t->controller > 3 && t->controller != KILN_UI_PAD_ACTIVE) return KILN_ERR_INVALID_ARGUMENT;
+    if (t->trigger > KILN_UI_TRIGGER_R2) return KILN_ERR_INVALID_ARGUMENT;
+    std::optional<trigger::Bytes> bytes;
+    if (t->effect == KILN_UI_TRIGGER_RESISTANCE) bytes = trigger::resistance(t->start, t->strength);
+    else if (t->effect == KILN_UI_TRIGGER_WEAPON) bytes = trigger::weapon(t->start, t->end, t->strength);
+    else if (t->effect == KILN_UI_TRIGGER_VIBRATION) bytes = trigger::vibration(t->start, t->strength, t->hz);
+    if (!bytes) return KILN_ERR_INVALID_ARGUMENT;
+    const bool served = dualsense_start();  // true also without a DualSense: the effect then waits for one
+    const uint32_t c = t->controller == KILN_UI_PAD_ACTIVE ? input_rumble_active_pad() : t->controller;
+    {
+        std::lock_guard lk(g_mu);
+        // The mod can unload during the calls above. Its effects are removed under this lock, so check here.
+        if (owner_gone(owner)) return KILN_ERR_REVOKED;
+        if (!served || g_exited) return KILN_ERR_UNAVAILABLE;
+        *out = g_trigger_mix.play(owner, c, static_cast<trigger::Side>(t->trigger), *bytes, GetTickCount64(), t->duration_ms);
+    }
+    kick();
+    return KILN_OK;
+}
+
+KilnResult trigger_stop(KilnHandle h) {
+    {
+        std::lock_guard lk(g_mu);
+        g_trigger_mix.expire(GetTickCount64());  // an ended effect is NOT_FOUND, even if the timer did not remove it yet
+        if (!g_trigger_mix.stop(h)) return KILN_ERR_NOT_FOUND;
+    }
+    kick();
+    return KILN_OK;
+}
+
+uint32_t trigger_stop_owner(KilnOwner owner) {
+    if (!owner) return 0;
+    size_t n = 0;
+    {
+        std::lock_guard lk(g_mu);
+        g_trigger_mix.expire(GetTickCount64());
+        n = g_trigger_mix.stop_owner(owner);
+    }
+    if (n) kick();
+    return static_cast<uint32_t>(n);
+}
+
+KilnResult trigger_state(uint32_t controller, KilnUiTriggerState* out) {
+    if (!out || out->size < sizeof(KilnUiTriggerState) || controller > 3) return KILN_ERR_INVALID_ARGUMENT;
+    const bool served = dualsense_start();
+    const uint32_t slot = dualsense_slot(controller);
+    const bool ready = slot == KILN_UI_PAD_SLOT_READY;
+    const bool xinput = (input_xinput_connected_mask() & (1u << controller)) != 0;
+    out->controller = controller;
+    out->backend = ready ? KILN_UI_PAD_BACKEND_DUALSENSE_USB : KILN_UI_PAD_BACKEND_NONE;
+    out->slot = slot;
+    if (xinput && !ready) out->slot = KILN_UI_PAD_SLOT_OCCUPIED;
+    std::lock_guard lk(g_mu);
+    const trigger::Triggers playing = g_trigger_sent.playing(controller);
+    out->effects = g_trigger_mix.count(controller, GetTickCount64());
+    out->playing = 0;
+    for (uint32_t side = 0; side < playing.size(); ++side)
+        if (playing[side]) out->playing |= 1u << side;
+    return served ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
+void rumble_owner_retired(KilnOwner owner) { rumble_stop_owner(owner); trigger_stop_owner(owner); }
 
 KilnResult rumble_state(uint32_t controller, KilnUiRumbleState* out) {
     if (!out || out->size < KILN_UI_RUMBLE_STATE_V1_SIZE || controller > 3) return KILN_ERR_INVALID_ARGUMENT;
@@ -345,6 +441,7 @@ void rumble_pad_connected(uint32_t controller) {
     {
         std::lock_guard lk(g_mu);
         g_sent.forget(controller);
+        g_trigger_sent.forget(controller);
     }
     kick();
 }
@@ -363,10 +460,11 @@ void rumble_exit() {
         std::lock_guard lk(g_mu);
         g_exited = true;
         g_mix.stop_owner(0);
+        g_trigger_mix.stop_owner(0);
         if (g_timer) SetThreadpoolTimer(g_timer, nullptr, 0, 0);  // not waited for or closed: the process is ending
     }
     rumble_flush();  // a pass already submitted ends first
-    pass();          // every running motor to 0, here (a wired DualSense's too)
+    pass();          // every running motor to 0 and every trigger released, here
     dualsense_exit();  // then its reads are cancelled
 }
 

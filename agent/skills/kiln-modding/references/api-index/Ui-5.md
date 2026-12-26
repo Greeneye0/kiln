@@ -1,5 +1,26 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
+enum: KeyboardMouse, Gamepad
+
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.
+
 ## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
 - `UiItemDetailLine(string Text, float? Value)`
 - `Text { get; init; } -> string` — The line's text, in the language at capture time.
@@ -484,14 +505,3 @@ enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
 
 ## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
 enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
-
-## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
-- `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
-- `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.
-- `Colors { get; init; } -> Dictionary<UiColorSlot, Color>` — Single colours (with alpha), set after the roles.
-- `Font { get; init; } -> UiFontFile?` — Its windows' text (`Ui.LoadFont`; null: the base's font, the game's for the game look).
-- `Name { get; init; } -> UiText?` — Its name in Kiln's Look list (per language); null: the name given to `Themes.Define`.
-- `OfferToPlayer { get; init; } -> bool` — Lists it in Kiln's Look setting, where the player may pick it for all of Kiln's UI.
-- `Roles { get; init; } -> Dictionary<UiThemeRole, Color>` — Colours by role over the base's (the alpha is ignored: `UiThemeSpec.Background` is the windows' opacity).
-- `Rounding { get; init; } -> float?` — Every corner (windows, frames, panels, pop-ups, grabs, tabs), pixels at scale 1 (null: the base's).
-- `Vars { get; init; } -> Dictionary<UiStyleVar, (float X, float Y)>` — Spacings and sizes in pixels at UI scale 1 (Kiln applies the scale); the `Align` ones 0..1.

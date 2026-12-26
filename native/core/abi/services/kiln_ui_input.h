@@ -59,23 +59,33 @@
  * set_game_rumble is the player's "Controller rumble" setting (Kiln.Ui's call; the game's own vibration sounds driven
  * into the motors by Kiln.Audio, docs/kiln/services/audio.md); game_rumble reads it. Any thread.
  *
+ * Adaptive triggers (trigger_play .. trigger_state, since 1.0.0; kiln#401): effects on L2 and R2 of a wired DualSense
+ * (below). Other controllers have none. A trigger plays its newest effect; when that ends, the newest of the remaining
+ * effects plays. The effects of an owner end when it retires. The triggers are released on focus loss, window destruction
+ * and shutdown, and while the controller is left to Steam. An effect that has not ended then plays again. Any thread.
+ * game_trigger_read reports the effect that the game requests for bows, spells and fishing (ui.pad_triggers.game). It needs
+ * no DualSense. On PC the game does not play these effects, and gives no strength or speed for them; Kiln does not play them
+ * either. The game requests an effect only while the player's last input came from a controller: with mouse and keyboard the
+ * effect is 0. It also becomes 0, within about 250 ms, in the pause menu, at the title, while a world loads and without a
+ * player.
+ *
  * Wired DualSense (since 0.2.0-dev.33.3: ui.pad_rumble.usb, ui.pad_touch; kiln#271): a Sony DualSense or DualSense Edge on
- * USB, which the game reads through DirectInput (so XInput never sees it), is a controller slot of its own: rumble on that
- * slot goes to it (HID output report 0x02, 48 bytes; nothing else is ever written to it) and its touchpad's samples come
- * through touch_read. Kiln opens it nonexclusively (the game keeps reading it) at the first rumble or touch call,
- * or once the game reads one (since 1.0.0), on a game client with its window only, and never opens anything else: a
- * DualSense over Bluetooth is named (KILN_UI_PAD_SLOT_BLUETOOTH) and never opened or written (its report 0x31 would switch
- * the controller's mode and the game would lose it), another Sony controller is KILN_UI_PAD_SLOT_UNSUPPORTED, other
- * devices are never opened. Slots: a slot a connected XInput controller has is XInput's; each DualSense takes the lowest
- * free slot in its device path's order and keeps it while plugged in, unless an XInput controller arrives there (it
- * moves). While Steam's overlay is in the game and an XInput controller is connected, Steam Input may be presenting a
- * DualSense as that controller: Kiln then leaves every DualSense to Steam (KILN_UI_PAD_SLOT_OCCUPIED), so no controller is
- * driven twice. The touchpad: its click and its first
- * contact's X (0 left .. 1 right) are what the controller's report is known to carry; its Y and a second contact are not
- * confirmed yet, so samples have no Y and one contact (KilnUiTouchStatus.contacts). A sample is published for each change;
- * while the game window is not in front none are, and when it loses the front, at a world change, at an unplug or a
- * failed read Kiln publishes a release (KILN_UI_TOUCH_RESET). A click held through a focus or world change, or down
- * when a reader starts (every open, a replug included), stays up until released.
+ * USB, which the game reads through DirectInput (so XInput never sees it), is a controller slot of its own: rumble and
+ * trigger effects on that slot go to it (HID output report 0x02, 48 bytes; nothing else is ever written to it). Its
+ * touchpad's samples come through touch_read. Kiln opens it nonexclusively (the game keeps reading it) at the first rumble,
+ * trigger or touch call, or once the game reads one (since 1.0.0), on a game client with its window only, and never
+ * opens anything else: a DualSense over Bluetooth is named (KILN_UI_PAD_SLOT_BLUETOOTH) and never opened or written (its
+ * report 0x31 would switch the controller's mode and the game would lose it), another Sony controller is
+ * KILN_UI_PAD_SLOT_UNSUPPORTED, other devices are never opened. Slots: a slot a connected XInput controller has is
+ * XInput's; each DualSense takes the lowest free slot in its device path's order and keeps it while plugged in, unless
+ * an XInput controller arrives there (it moves). While Steam's overlay is in the game and an XInput controller is
+ * connected, Steam Input may be presenting a DualSense as that controller: Kiln then leaves every DualSense to Steam
+ * (KILN_UI_PAD_SLOT_OCCUPIED), so no controller is driven twice. The touchpad: its click and its first contact's X (0
+ * left .. 1 right) are what the controller's report is known to carry; its Y and a second contact are not confirmed yet,
+ * so samples have no Y and one contact (KilnUiTouchStatus.contacts). A sample is published for each change; while the
+ * game window is not in front none are, and when it loses the front, at a world change, at an unplug or a failed read
+ * Kiln publishes a release (KILN_UI_TOUCH_RESET). A click held through a focus or world change, or down when a reader
+ * starts (every open, a replug included), stays up until released.
  *
  * Sharing input with the game (share_take .. share_list, since 1.0.0): a subscriber takes some of what the game reads for
  * itself while a share lives, and gives it back with share_end. It names what (KILN_UI_SHARE_*):
@@ -219,7 +229,7 @@ typedef struct KilnUiRumbleState {
 } KilnUiRumbleState;        /* 40 bytes (32 before 0.2.0-dev.33.3) */
 #define KILN_UI_RUMBLE_STATE_V1_SIZE 32u
 
-/* KilnUiRumbleState.backend, KilnUiTouchStatus.backend (since 0.2.0-dev.33.3) */
+/* KilnUiRumbleState.backend, KilnUiTouchStatus.backend (since 0.2.0-dev.33.3), KilnUiTriggerState.backend */
 enum {
     KILN_UI_PAD_BACKEND_NONE = 0u,          /* nothing reaches a controller there */
     KILN_UI_PAD_BACKEND_XINPUT = 1u,        /* XInputSetState (an Xbox controller, or one Steam Input presents as one) */
@@ -264,6 +274,52 @@ enum {
                                  unplugged or failed */
     KILN_UI_TOUCH_GAP = 2u,   /* samples between `after` and this one were dropped (read at least once a frame) */
 };
+
+/* KilnUiTrigger.trigger (since 1.0.0) */
+enum { KILN_UI_TRIGGER_L2 = 0u, KILN_UI_TRIGGER_R2 = 1u };
+
+/* KilnUiTrigger.effect (since 1.0.0). The pull has 10 zones, 0 (released) to 9 (fully pulled). */
+enum {
+    KILN_UI_TRIGGER_RESISTANCE = 1u, /* pushes back from zone `start` on */
+    KILN_UI_TRIGGER_WEAPON = 2u,     /* pushes back from zone `start` (2..7) to zone `end` (start+1..8), then gives way */
+    KILN_UI_TRIGGER_VIBRATION = 3u,  /* vibrates from zone `start` on */
+};
+
+/* trigger_play (since 1.0.0) */
+typedef struct KilnUiTrigger {
+    uint32_t size;          /* sizeof(KilnUiTrigger) */
+    uint32_t controller;    /* 0..3, or KILN_UI_PAD_ACTIVE (0 when no controller moved yet) */
+    uint32_t trigger;       /* KILN_UI_TRIGGER_L2 or KILN_UI_TRIGGER_R2 */
+    uint32_t effect;        /* KILN_UI_TRIGGER_RESISTANCE, _WEAPON or _VIBRATION */
+    uint32_t start;         /* the zone it starts in, 0..9 (WEAPON: 2..7) */
+    uint32_t end;           /* WEAPON: the zone it ends in; the others do not read it */
+    uint32_t strength;      /* 1..8 */
+    uint32_t hz;            /* VIBRATION: vibrations per second, 1..255; the others do not read it */
+    uint32_t duration_ms;   /* how long; 0: until trigger_stop */
+} KilnUiTrigger;            /* 36 bytes */
+
+/* trigger_state (since 1.0.0) */
+typedef struct KilnUiTriggerState {
+    uint32_t size;          /* set by the caller: sizeof(KilnUiTriggerState) */
+    uint32_t controller;    /* 0..3 */
+    uint32_t effects;       /* number of effects on both triggers, including those that wait behind a newer one */
+    uint32_t playing;       /* bit 1 << KILN_UI_TRIGGER_*: that trigger plays an effect. 0 also when the last write failed */
+    uint32_t backend;       /* KILN_UI_PAD_BACKEND_DUALSENSE_USB, or _NONE: effects do not reach a trigger */
+    uint32_t slot;          /* KILN_UI_PAD_SLOT_*: the reason; OCCUPIED: an XInput controller is there, or Steam has the DualSense */
+} KilnUiTriggerState;       /* 24 bytes */
+
+/* KilnUiGameTrigger.flags (since 1.0.0) */
+enum { KILN_UI_GAME_TRIGGER_GAP = 1u /* changes between `after` and this one were lost */ };
+
+/* game_trigger_read (since 1.0.0): a change of the effect that the game requests, or of the player's setting */
+typedef struct KilnUiGameTrigger {
+    uint32_t size;          /* sizeof(KilnUiGameTrigger), set by kiln.ui.input */
+    uint32_t effect;        /* the game's effect, 0 (none) to 15 */
+    uint64_t seq;           /* rises with each change, never 0; pass the last one you read as `after` */
+    uint64_t time_ms;       /* GetTickCount64 when Kiln saw the change */
+    uint32_t setting;       /* the player's setting for adaptive triggers: 0 off, 1 normal */
+    uint32_t flags;         /* KILN_UI_GAME_TRIGGER_* */
+} KilnUiGameTrigger;        /* 32 bytes */
 
 /* touch_read */
 typedef struct KilnUiTouchSample {
@@ -421,6 +477,34 @@ typedef struct KilnUiInputApi {
     /* The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at each client
      * world step. NOT_FOUND: no share decides movement now (none, or a game screen is open). INVALID_ARGUMENT: NULL. */
     KilnResult(KILN_CALL* share_movement)(float* out_xy);
+
+    /* ---- since 1.0.0 (ui.pad_triggers.usb; kiln#401): adaptive triggers (above); check header.size ---- */
+    /* Starts an effect; *out is its handle. Without a wired DualSense at the controller the effect waits until one connects.
+     * INVALID_ARGUMENT: NULL, size too small, controller not 0..3 or ACTIVE, an unknown trigger or effect, a zone, strength
+     * or speed outside its range. UNAVAILABLE: no DualSense backend here (not a game client with its window, Wine/Proton,
+     * Kiln shut down). KILN_ERR_REVOKED: the owner retired. Any thread. */
+    KilnResult(KILN_CALL* trigger_play)(KilnOwner owner, const KilnUiTrigger* trigger, KilnHandle* out);
+    /* Ends an effect. The trigger plays the newest of its remaining effects, or is released. NOT_FOUND: the effect has already
+     * ended. Any thread. */
+    KilnResult(KILN_CALL* trigger_stop)(KilnHandle effect);
+    /* Ends all trigger effects of `owner`; returns their number. Any thread. */
+    uint32_t(KILN_CALL* trigger_stop_owner)(KilnOwner owner);
+    /* The state of controller 0..3's triggers (set out->size first). KILN_OK also when effects reach no trigger (see out->slot).
+     * UNAVAILABLE: as trigger_play. INVALID_ARGUMENT: NULL, size too small, controller > 3. Any thread. */
+    KilnResult(KILN_CALL* trigger_state)(uint32_t controller, KilnUiTriggerState* out);
+    /* Starts to record the effects that the game requests, for game_trigger_read. Kiln records only while there is a
+     * listener. A listener ends with game_trigger_unlisten, or when its owner retires.
+     * UNAVAILABLE: this game build lacks feature ui.pad_triggers.game, or Kiln could not install its hook (kiln.log).
+     * KILN_ERR_REVOKED: the owner retired. Any thread. */
+    KilnResult(KILN_CALL* game_trigger_listen)(KilnOwner owner, KilnHandle* out);
+    /* Ends a listener. NOT_FOUND: it has already ended. Any thread. */
+    KilnResult(KILN_CALL* game_trigger_unlisten)(KilnHandle listener);
+    /* Copies up to `cap` changes after number `after`, oldest first; *written is their number. Kiln keeps the last 64, also
+     * those from before a listener came. A new listener must read all of them with `after` 0 and use only the last one, which
+     * is the last known state. `item_size`: sizeof(KilnUiGameTrigger). INVALID_ARGUMENT: `written` or `out` is NULL, or
+     * item_size is too small. Any thread. */
+    KilnResult(KILN_CALL* game_trigger_read)(uint64_t after, KilnUiGameTrigger* out, uint32_t item_size, uint32_t cap,
+                                             uint32_t* written);
 } KilnUiInputApi;
 
 #ifdef __cplusplus

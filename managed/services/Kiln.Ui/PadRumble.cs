@@ -305,8 +305,9 @@ public static unsafe class PadRumble
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Stop the calling mod's effects on retirement, including effects started off the tick thread.</summary>
-    private static bool Watch(ModContext mod)
+    /// <summary>Makes the rumble and trigger effects of this mod end when it unloads, whatever thread started them. False: the
+    /// mod is already unloading.</summary>
+    internal static bool Watch(ModContext mod)
     {
         if (mod.Unloading || !mod.Alive) return false;
         lock (Watched)
@@ -317,6 +318,7 @@ public static unsafe class PadRumble
                 if (!mod.TryOnRetiring(() =>
                     {
                         if (UiNative.InputHasRumble) UiNative.Input->RumbleStopOwner(mod.Owner);
+                        if (UiNative.InputHasTriggers) UiNative.Input->TriggerStopOwner(mod.Owner);
                         lock (Watched) Watched.Remove(mod);
                     }))
                     return false;

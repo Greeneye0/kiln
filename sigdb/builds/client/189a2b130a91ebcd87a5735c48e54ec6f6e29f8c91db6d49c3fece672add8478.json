@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3137,
-    "constants": 3087,
-    "features": 614
+    "symbols": 3139,
+    "constants": 3088,
+    "features": 615
   },
   "features": {
     "abilities.attributes": true,
@@ -625,6 +625,7 @@
     "ui.model_overlay": true,
     "ui.native_images": true,
     "ui.pad_input.dinput": true,
+    "ui.pad_triggers.game": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
     "ui.player_bars": true,
@@ -2117,6 +2118,8 @@
     "tools/TerrainConfigLookup": "0xec02d0",
     "tools/TerrainCostBuild": "0x497a20",
     "tools/TerrainCostScale": "0x4980a0",
+    "triggers/AdaptiveTriggers": "0x2b78a0",
+    "triggers/AdaptiveTriggersPicked": "0x2b7bac",
     "types/ProgramRunner": "0x9b5e30",
     "ui/ActionHint": "0xcffd30",
     "ui/ActionHintCopied": "0xcffe6b",
@@ -5101,6 +5104,7 @@
     "tools/carve.report_total": "0x18",
     "tools/cost.cell": "0x28",
     "tools/history.materials": "0x110",
+    "triggers/settings.strength": "0xd0",
     "types/events.map": "0xe189b8",
     "types/events.streams": "0x7b9e58",
     "ui/ammo.catalog_bits": "0x8",
@@ -7591,6 +7595,21 @@
       "features": {
         "client.actionbar_input": "static",
         "client.actionbar_page": "static"
+      }
+    },
+    "client-adaptive-triggers": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "triggers/AdaptiveTriggers": "static",
+        "triggers/AdaptiveTriggersPicked": "static"
+      },
+      "constants": {
+        "triggers/settings.strength": "static"
+      },
+      "features": {
+        "ui.pad_triggers.game": "static"
       }
     },
     "client-bases": {

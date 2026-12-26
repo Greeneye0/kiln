@@ -4,6 +4,7 @@
 use crate::*;
 pub type KilnUiOwnedFn = Option<unsafe extern "C" fn(*const KilnUiOwnedInput, *mut core::ffi::c_void) -> u32>;
 pub type KilnUiShareEndFn = Option<unsafe extern "C" fn(KilnHandle, u32, *mut core::ffi::c_void)>;
+pub const KILN_UI_GAME_TRIGGER_GAP: i32 = 1;
 pub const KILN_UI_INPUT_SERVICE: &[u8] = b"kiln.ui.input\0";
 pub const KILN_UI_INPUT_VERSION: u32 = 1;
 pub const KILN_UI_OWNED_END: i32 = 4;
@@ -50,6 +51,11 @@ pub const KILN_UI_SHARE_RIGHT_TRIGGER: i32 = 8;
 pub const KILN_UI_SHARE_SUSPENDED: i32 = 1;
 pub const KILN_UI_TOUCH_GAP: i32 = 2;
 pub const KILN_UI_TOUCH_RESET: i32 = 1;
+pub const KILN_UI_TRIGGER_L2: i32 = 0;
+pub const KILN_UI_TRIGGER_R2: i32 = 1;
+pub const KILN_UI_TRIGGER_RESISTANCE: i32 = 1;
+pub const KILN_UI_TRIGGER_VIBRATION: i32 = 3;
+pub const KILN_UI_TRIGGER_WEAPON: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -151,6 +157,42 @@ pub struct KilnUiTouchContact {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnUiTrigger {
+    pub size: u32,
+    pub controller: u32,
+    pub trigger: u32,
+    pub effect: u32,
+    pub start: u32,
+    pub end: u32,
+    pub strength: u32,
+    pub hz: u32,
+    pub duration_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiTriggerState {
+    pub size: u32,
+    pub controller: u32,
+    pub effects: u32,
+    pub playing: u32,
+    pub backend: u32,
+    pub slot: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnUiGameTrigger {
+    pub size: u32,
+    pub effect: u32,
+    pub seq: u64,
+    pub time_ms: u64,
+    pub setting: u32,
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnUiTouchSample {
     pub size: u32,
     pub controller: u32,
@@ -228,4 +270,11 @@ pub struct KilnUiInputApi {
     pub share_end: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub share_list: Option<unsafe extern "C" fn(*mut KilnUiShareInfo, u32, u32, *mut u32) -> KilnResult>,
     pub share_movement: Option<unsafe extern "C" fn(*mut f32) -> KilnResult>,
+    pub trigger_play: Option<unsafe extern "C" fn(KilnOwner, *const KilnUiTrigger, *mut KilnHandle) -> KilnResult>,
+    pub trigger_stop: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub trigger_stop_owner: Option<unsafe extern "C" fn(KilnOwner) -> u32>,
+    pub trigger_state: Option<unsafe extern "C" fn(u32, *mut KilnUiTriggerState) -> KilnResult>,
+    pub game_trigger_listen: Option<unsafe extern "C" fn(KilnOwner, *mut KilnHandle) -> KilnResult>,
+    pub game_trigger_unlisten: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
+    pub game_trigger_read: Option<unsafe extern "C" fn(u64, *mut KilnUiGameTrigger, u32, u32, *mut u32) -> KilnResult>,
 }

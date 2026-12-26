@@ -2,17 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_ui_activity.h — service `kiln.ui.activity`
-### KilnUiActivityApi — 16 bytes
-- kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
-
-## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 40 bytes
-- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
-- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
-
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
 ### KilnUiBlocksApi — 56 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
@@ -107,7 +96,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
-### KilnUiInputApi — 152 bytes
+### KilnUiInputApi — 208 bytes
 - kiln_ui_input.h `KilnUiInputApi.subscribe_owned` @8 `0.2.22` — fn(input) for every new press of 'sources' (KILN_UI_OWN_*), and the repeats, release and end of the...
 - kiln_ui_input.h `KilnUiInputApi.unsubscribe` @16 `0.2.22` — Ends a subscription (KILN_OK: a call in flight has ended; from inside a kiln.ui callback it may answer...
 - kiln_ui_input.h `KilnUiInputApi.disown` @24 `0.2.22` — Gives up the subscription's press of 'vk' on 'controller' (vk 0: every press it owns) without a callback...
@@ -126,6 +115,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.share_end` @128 `1.0.0` — Gives it back, without a call to its end function.
 - kiln_ui_input.h `KilnUiInputApi.share_list` @136 `1.0.0` — The live shares, oldest first, at most 'cap' into 'out' (an array of 'item_size' bytes each, item_size >=...
 - kiln_ui_input.h `KilnUiInputApi.share_movement` @144 `1.0.0` — The movement the newest share gives the game now, into out_xy[0..1]; kiln.client.game_input reads it at...
+- kiln_ui_input.h `KilnUiInputApi.trigger_play` @152 `1.0.0` — Starts an effect; *out is its handle.
+- kiln_ui_input.h `KilnUiInputApi.trigger_stop` @160 `1.0.0` — Ends an effect.
+- kiln_ui_input.h `KilnUiInputApi.trigger_stop_owner` @168 `1.0.0` — Ends all trigger effects of 'owner'; returns their number.
+- kiln_ui_input.h `KilnUiInputApi.trigger_state` @176 `1.0.0` — The state of controller 0..3's triggers (set out->size first).
+- kiln_ui_input.h `KilnUiInputApi.game_trigger_listen` @184 `1.0.0` — Starts to record the effects that the game requests, for game_trigger_read.
+- kiln_ui_input.h `KilnUiInputApi.game_trigger_unlisten` @192 `1.0.0` — Ends a listener.
+- kiln_ui_input.h `KilnUiInputApi.game_trigger_read` @200 `1.0.0` — Copies up to 'cap' changes after number 'after', oldest first; *written is their number.
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes

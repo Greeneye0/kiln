@@ -25,7 +25,9 @@ static_assert(own::kKeys == KILN_UI_OWN_KEYS && own::kMouse == KILN_UI_OWN_MOUSE
                   own::kPad == KILN_UI_OWN_PAD && own::kRepeat == KILN_UI_OWNED_REPEAT && own::kEnd == KILN_UI_OWNED_END,
               "input_own.h's numbers are kiln_ui_input.h's");
 static_assert(sizeof(KilnUiOwnedInput) == 64 && offsetof(KilnUiOwnedInput, x) == 40 && sizeof(KilnUiPadState) == 88 &&
-                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 152 && offsetof(KilnUiInputApi, share_take) == 112 &&
+                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 208 && offsetof(KilnUiInputApi, share_take) == 112 &&
+                  offsetof(KilnUiInputApi, trigger_play) == 152 && sizeof(KilnUiTrigger) == 36 && sizeof(KilnUiTriggerState) == 24 &&
+                  offsetof(KilnUiInputApi, game_trigger_listen) == 184 && sizeof(KilnUiGameTrigger) == 32 &&
                   offsetof(KilnUiInputApi, touch_status) == 96 && sizeof(KilnUiRumble) == 24 &&
                   sizeof(KilnUiRumbleState) == 40 && offsetof(KilnUiRumbleState, sets) == 24 &&
                   offsetof(KilnUiRumbleState, backend) == KILN_UI_RUMBLE_STATE_V1_SIZE && sizeof(KilnUiTouchStatus) == 32 &&
@@ -78,23 +80,9 @@ void recount_locked() {
 }
 
 // The client world's generation (kiln.client state: it changes whenever a world starts or stops); 0 without kiln.client.
-// kiln.client may register after kiln.ui first asks: until it is found it is asked again, at most once a second.
 uint32_t generation() {
-    static std::atomic<const KilnClientApi*> client{nullptr};
-    static std::atomic<uint64_t> next_try{0};  // now_ms() of the next lookup allowed
-    const KilnClientApi* c = client.load(std::memory_order_acquire);
-    if (!c && g_api) {
-        const uint64_t now = now_ms();
-        uint64_t due = next_try.load(std::memory_order_relaxed);
-        if (now >= due && next_try.compare_exchange_strong(due, now + 1000, std::memory_order_acq_rel)) {
-            c = static_cast<const KilnClientApi*>(g_api->service(KilnStr{KILN_CLIENT_SERVICE, sizeof(KILN_CLIENT_SERVICE) - 1}, 1));
-            if (c) client.store(c, std::memory_order_release);
-        }
-    }
-    if (!c || c->header.size < offsetof(KilnClientApi, state) + sizeof(c->state) || !c->state) return 0;
     KilnClientState s{};
-    s.size = sizeof s;
-    return c->state(&s) == KILN_OK ? s.generation : 0;
+    return client_state(&s) ? s.generation : 0;
 }
 
 bool guarded(KilnUiOwnedFn fn, const KilnUiOwnedInput* in, void* user, uint32_t* answer) {
@@ -187,6 +175,24 @@ void deliver(const std::vector<own::Note>& notes, const OwnInput* e, bool leaked
 
 }  // namespace
 
+// kiln.client may register after kiln.ui first asks: until it is found it is asked again, at most once a second.
+bool client_state(KilnClientState* out) {
+    static std::atomic<const KilnClientApi*> client{nullptr};
+    static std::atomic<uint64_t> next_try{0};  // now_ms() of the next lookup allowed
+    const KilnClientApi* c = client.load(std::memory_order_acquire);
+    if (!c && g_api) {
+        const uint64_t now = now_ms();
+        uint64_t due = next_try.load(std::memory_order_relaxed);
+        if (now >= due && next_try.compare_exchange_strong(due, now + 1000, std::memory_order_acq_rel)) {
+            c = static_cast<const KilnClientApi*>(g_api->service(KilnStr{KILN_CLIENT_SERVICE, sizeof(KILN_CLIENT_SERVICE) - 1}, 1));
+            if (c) client.store(c, std::memory_order_release);
+        }
+    }
+    if (!c || c->header.size < offsetof(KilnClientApi, state) + sizeof(c->state) || !c->state) return false;
+    out->size = sizeof *out;
+    return c->state(out) == KILN_OK;
+}
+
 void pad_keep_clear() { t_pad_keep = {}; }
 void pad_keep_record(pregame_diag::PadKeepKind kind, KilnOwner owner, uint32_t vk) {
     t_pad_keep = {kind, owner, vk};
@@ -266,6 +272,7 @@ void own_focus_lost() {
 
 void own_world_poll() {
     dualsense_after_frame();  // also with no key owners: the game may read a DualSense
+    game_triggers_after_frame();
     if (g_table.empty() && !dualsense_running()) return;
     const uint32_t gen = generation();
     if (gen == g_world.exchange(gen, std::memory_order_acq_rel)) return;
@@ -373,11 +380,23 @@ KilnResult KILN_CALL t_share_movement(float* out_xy) { return share_movement(out
 KilnResult KILN_CALL t_share_list(KilnUiShareInfo* out, uint32_t item_size, uint32_t cap, uint32_t* count) {
     return share_list(out, item_size, cap, count);
 }
+// kiln#401: adaptive triggers (rumble.cpp), and the effect the game requests (game_triggers.cpp)
+KilnResult KILN_CALL t_trigger_play(KilnOwner o, const KilnUiTrigger* t, KilnHandle* out) { return trigger_play(o, t, out); }
+KilnResult KILN_CALL t_trigger_stop(KilnHandle h) { return trigger_stop(h); }
+uint32_t KILN_CALL t_trigger_stop_owner(KilnOwner o) { return trigger_stop_owner(o); }
+KilnResult KILN_CALL t_trigger_state(uint32_t controller, KilnUiTriggerState* out) { return trigger_state(controller, out); }
+KilnResult KILN_CALL t_game_trigger_listen(KilnOwner o, KilnHandle* out) { return game_trigger_listen(o, out); }
+KilnResult KILN_CALL t_game_trigger_unlisten(KilnHandle h) { return game_trigger_unlisten(h); }
+KilnResult KILN_CALL t_game_trigger_read(uint64_t after, KilnUiGameTrigger* out, uint32_t item_size, uint32_t cap, uint32_t* written) {
+    return game_trigger_read(after, out, item_size, cap, written);
+}
 
 const KilnUiInputApi kInputTable = {
     {sizeof(KilnUiInputApi), KILN_UI_INPUT_VERSION}, &t_subscribe_owned, &t_unsubscribe, &t_disown, &t_owns, &t_pad_state,
     &t_rumble_play, &t_rumble_stop, &t_rumble_stop_owner, &t_rumble_state, &t_set_game_rumble, &t_game_rumble,
     &t_touch_status, &t_touch_read, &t_share_take, &t_share_set, &t_share_end, &t_share_list, &t_share_movement,
+    &t_trigger_play, &t_trigger_stop, &t_trigger_stop_owner, &t_trigger_state,
+    &t_game_trigger_listen, &t_game_trigger_unlisten, &t_game_trigger_read,
 };
 }  // namespace
 

@@ -32,12 +32,14 @@ public sealed partial class KilnHarness
 /// <see cref="UnplugDualSense"/> play a wired DualSense's touchpad for <c>PadInput.Touchpad</c> and <c>PadInput.OnTouchpad</c>
 /// (since 0.2.0-dev.33.3). Each change delivers one <c>PadTouch</c> immediately. A press held through
 /// <see cref="FocusLost"/> or <see cref="WorldChange"/> stays up until released. Unplugging releases the old
-/// controller and the next connection starts fresh.</para>
+/// controller and the next connection starts fresh. <see cref="SetGameTrigger"/> sets the adaptive trigger
+/// effect that the game requests (since 1.0.0).</para>
 /// <para><b>Not modelled.</b> The game window, raw input records, the MK_ bits of mouse messages (<see cref="HiddenFromGame"/>
 /// says whether a button is hidden as held), XInput itself, Kiln's menu key and Escape (which come before the owners in the
 /// game), the answers of listeners without Own and of bindings, the cursor (<c>at</c> is the position the press reports),
 /// and the threads: every call runs the listeners on the caller's thread. For the touchpad: the DualSense's HID reports and
 /// its slot placement (a test names the slot), its rumble (the kit has no motors: <c>PadRumble.Available</c> is false), the
+/// trigger effects a mod sets (<c>PadTriggers.Set</c> gives the default handle), the
 /// merging of moves no one read yet and the quiet while the game window is in the back (a touch after
 /// <see cref="FocusLost"/> is published).</para>
 /// </remarks>
@@ -248,6 +250,18 @@ public sealed class HarnessInput
         }
         if (changed) PadTouchPump.Pump();
         return changed;
+    }
+
+    /// <summary>Sets the adaptive trigger effect that the game requests, and calls the <c>PadTriggers.OnGameEffect</c> handlers
+    /// at once on the caller's thread. A new subscriber gets its first call here, even if the effect is the same.
+    /// <c>Step</c> does not call the handlers. A harness starts without an effect and with the setting on. No controller is
+    /// needed. Since 1.0.0.</summary>
+    /// <param name="effect">The effect that the game requests from now on.</param>
+    /// <param name="enabled">The player's setting for adaptive triggers.</param>
+    public void SetGameTrigger(GameTriggerEffect effect, bool enabled = true)
+    {
+        UiInputFake.SetGameTrigger(State, (uint)effect, enabled ? 1u : 0u);
+        GameTriggerPump.Pump();
     }
 
     private void TouchResetAll()
