@@ -6,7 +6,9 @@ namespace KilnBody1;
 /// (admins): one creature 6 m east of you.</summary>
 public sealed class KilnBody1Mod : Mod
 {
-    private readonly List<EntityId> _spawned = [];
+    // refs, not ids: ids are handed out again when a world is set up, so an id kept across a world change can name
+    // another entity by then; DestroyIfAlive leaves that one alone
+    private readonly List<EntityRef> _spawned = [];
     private CommandRegistration? _command;
 
     public override void OnLoad() =>
@@ -18,7 +20,7 @@ public sealed class KilnBody1Mod : Mod
     {
         if (c.Count > 0 && c.Args[0] == "clear")
         {
-            c.Reply($"{_spawned.Count(Spawn.Destroy)} removed.");
+            c.Reply($"{_spawned.Count(Spawn.DestroyIfAlive)} removed.");
             _spawned.Clear();
             return;
         }
@@ -35,7 +37,7 @@ public sealed class KilnBody1Mod : Mod
         try
         {
             var e = await Blocks.Spawn("kiln-mod-id", pos, 0, new CreatureSpawnOptions { Tag = "kiln-mod-id", Flags = SpawnFlags.Transient });
-            _spawned.Add(e);
+            _spawned.Add(EntityRef.Of(e));
             Log.Info($"kiln-mod-id {e} at {pos}");
         }
         catch (Exception ex)
