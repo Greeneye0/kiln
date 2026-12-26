@@ -493,6 +493,8 @@ public sealed partial class KeysPageClashTests
                 Assert.Equal(KilnText.T("hudmouse.key"), string.Join(" ", drawn.Where(t => t.X == line.X &&
                     t.Style == (uint)GameTextStyle.UiBody && t.Y < line.Y).Select(t => t.Text)));
                 var heading = Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle && t.Size == 19);
+                Assert.Equal(KilnText.T("hudmouse.key"), string.Join(" ", drawn.Where(t => t.X >= panel.X &&
+                    t.Style == (uint)GameTextStyle.UiWindowTitle && t.Y < heading.Y).Select(t => t.Text)));
                 Assert.True(heading.Y + 19 * text * _scale < ButtonPlaces.Min(b => b.Y));
                 Assert.True(Drawn(Calls, NameTarget(other)) && Drawn(Calls, CapTarget(other)),
                     $"{language} at {w}x{h}, UI {scale}, text {text}: missing Journal controls, panel read " +
@@ -517,6 +519,19 @@ public sealed partial class KeysPageClashTests
         Focused(calls, ListCell(a, "c"));
         var name = calls.IndexOf("cell " + NameTarget(b));
         Assert.True(name >= 0 && name < calls.IndexOf("cell " + ListCell(a, "c")), "the focused name reclaimed focus after the list cell");
+    });
+
+    [Theory]
+    [InlineData(false, UiKey.Down)]
+    [InlineData(true, UiKey.GamepadDpadDown)]
+    public void Down_from_the_last_cap_focuses_the_first_button(bool pad, UiKey down) => Clashing((page, a, b) =>
+    {
+        var device = Device(pad);
+        Look(page, a, "c", device);
+        _focusSelectableId = CapTarget(b);
+        Frame(page, device: device);
+        var calls = Frame(page, down, device);
+        Assert.Equal("focus", CallBefore(calls, c => c.StartsWith("button ", StringComparison.Ordinal)));
     });
 
     [Theory]
