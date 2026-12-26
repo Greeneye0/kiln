@@ -307,8 +307,9 @@ internal static unsafe class NavigationCheck
     private static string[] KeysButtons =>
     [
         KilnText.T("keyspage.add_button") + "##kiln.keys.addkey",
-        KilnText.T("keyspage.add_button_short") + "##kiln.keys.addkey",
+        "##kiln.keys.addkey", // the page centres the lines itself when the label would be too wide
         KilnText.T("keyspage.show_raw") + "##kiln.keys.raw",
+        "##kiln.keys.raw",
     ];
 
     // A setting that holds items: its page opened, items removed until none is left and the page left again, the focus never lost.

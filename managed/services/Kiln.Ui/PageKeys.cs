@@ -1001,12 +1001,18 @@ internal sealed class PageKeys : IKilnPage
         var ctx = d.Ctx;
         var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
+        // Use the same short word as the search shortcut when the full prompt would run into the selector.
+        var hint = KilnText.T("keyspage.search");
+        var chrome = d.U(SearchHintChrome + ModListSort.Gap);
+        if (d.Measure(hint, GameTextStyle.UiPlaceholder).W + chrome > sortLeft - x0)
+        {
+            hint = KilnText.T("shell.hints.search");
+            var need = x0 + chrome + d.Measure(hint, GameTextStyle.UiPlaceholder).W;
+            sortLeft = Math.Max(sortLeft, Math.Min(need, x1 - d.U(PageMods.SelectMinW)));
+        }
         var fieldRight = sortLeft - d.U(ModListSort.Gap);
         ui.PlaceNextWidget(x0, top, fieldRight, top + d.U(SearchH));
         var term = _search;
-        // kiln.ui draws an empty field's hint whole, past the field's end: it is cut to the field (at the largest Kiln size it
-        // ran into the sort selector)
-        var hint = d.Fit(KilnText.T("keyspage.search"), GameTextStyle.UiPlaceholder, 0, fieldRight - x0 - d.U(SearchHintChrome));
         if (ui.SearchField("##kiln.keys.search", ref term, hint))
         {
             _search = term;
@@ -1946,17 +1952,49 @@ internal sealed class PageKeys : IKilnPage
         return compact with { AskLines = lines, AskHeight = lines * askLine };
     }
 
-    // A button's label (its "##id" kept) in the panel's room, and its width in UI units: 0 (the label's own) when it fits,
-    // else the room. One that does not fit is its short label, where it has one ("Add a second key" and "Add a second
-    // button" would both be cut to "Add a second…"), cut with "…" where that does not fit either; Whole is false then, and a
-    // tip says the label whole (DrawButtons).
-    private static (string Label, float Width, bool Whole) FitButton(SystemDraw d, string label, string? brief, float room)
+    // Keep the standard control wherever it fits. On a narrow stone lay out the words ourselves, like the stepper's
+    // signs, so both lines are centred and the whole stone still handles focus, feedback and activation.
+    private static bool PanelButton(SystemDraw d, string label, UiButtonKind kind, bool focus, bool compact, float x, float y,
+        float room, float height, bool owner, out string? tip)
     {
         var at = label.IndexOf("##", StringComparison.Ordinal);
-        var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
-        var text = room - d.U(2 * UiKit.ButtonPadUnits);
-        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0, true);
-        return (d.Fit(brief ?? shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1), false);
+        var words = label[..at];
+        const GameTextStyle style = GameTextStyle.UiButton;
+        var options = new UiWidgetOptions { DefaultFocus = focus, Compact = compact };
+        tip = null;
+        if (d.Measure(words, style).W <= room - d.U(2 * UiKit.ButtonPadUnits))
+            return d.Ui.ActionButton(label, kind, options);
+
+        tip = words;
+        var pressed = d.Ui.ActionButton(label[at..], kind, options with { Width = room / d.S });
+        var b = d.Ui.LastWidget;
+        var cx = b.Width > 0 ? (b.MinX + b.MaxX) / 2 : x + room / 2;
+        var cy = b.Height > 0 ? (b.MinY + b.MaxY) / 2 : y + height / 2;
+        var ink = kind == UiButtonKind.Primary ? UiToken.ButtonLabel : UiToken.Ink;
+        var (lines, size, line) = ButtonLines(d, words, room - d.U(16), height - d.U(2), owner);
+        var top = cy - lines.Length * line / 2;
+        foreach (var l in lines)
+        {
+            d.Text(cx, top, l, style, size, ink, TextAlign.Center);
+            top += line;
+        }
+        return pressed;
+    }
+
+    private static (string[] Lines, float Size, float Step) ButtonLines(SystemDraw d, string words, float width, float height, bool owner)
+    {
+        const GameTextStyle style = GameTextStyle.UiButton;
+        for (var size = 21; size >= 12; size--)
+        {
+            var lines = d.Wrap(words, style, size, width);
+            if (lines.Length > 2 || lines.Any(l => l.EndsWith('…'))) continue;
+            var step = d.Measure("Ag", style, size).H;
+            if (lines.Length * step <= height) return (lines, size, step);
+        }
+        // An arbitrary mod name may not fit even on two lines. The tip and question still name the mod.
+        if (owner) return ButtonLines(d, KilnText.T("keyspage.reset_group"), width, height, false);
+        var small = TextFit.SizeFor(d.Measure(words, style, 12).W, width, 12, 1);
+        return ([words], small, d.Measure(words, style, small).H);
     }
 
     // A press on a clash row's control: the row, on its key cap or its name, and the row's place on the screen.
@@ -2272,18 +2310,13 @@ internal sealed class PageKeys : IKilnPage
             // the next control: the safe answer, or the first button when a controller's Right came from a row
             if (focus || toButtons) ui.FocusKeyboardHere();
             toButtons = false;
-            var (fitted, width, whole) = FitButton(d, label, BriefLabel(b, a, listening), room);
-            var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
+            var pressed = PanelButton(d, label, kind, focus, foot.Compact, x0, y, room, step - foot.Gap, b == KeysButton.ResetOwner, out var tip);
             _onButtons |= ui.LastWidget.Focused;
             if (b == buttons[0] && ui.LastWidget.Focused && _panelHasRows && listening is null && !d.Ctx.ModalUp)
                 _upToRows = ui.KeyPressed(UiKey.Up, claim: true) | ui.KeyPressed(UiKey.GamepadDpadUp, claim: true);
             var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
-            // a label that is short or cut shows whole over its button, as a row's cut name does over the row
-            if (!whole && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
-            {
-                var said = label[..label.IndexOf("##", StringComparison.Ordinal)];
-                d.Tip(x0, (top + bottom - d.Measure(said, GameTextStyle.UiControl, 21).H) / 2, said, r.Right - d.U(12));
-            }
+            if (tip != null && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
+                d.Tip(x0, (top + bottom - d.Measure(tip, GameTextStyle.UiControl, 21).H) / 2, tip, r.Right - d.U(12));
             y += step;
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question,
@@ -2329,18 +2362,6 @@ internal sealed class PageKeys : IKilnPage
         }
         _pendingFocus = CellKey(a.Id, _column, _index);
     }
-
-    // The short label of the second key's buttons, for a panel their whole one does not fit (a large Kiln size and text
-    // scale); null for the other buttons, which are cut.
-    private string? BriefLabel(KeysButton b, KeyAction? a, KeyAction? listening) => b switch
-    {
-        KeysButton.AddKey => KilnText.T((listening is null ? _column : Capture.Device) == KeyDevice.Controller
-            ? "keyspage.add_button_short" : "keyspage.add_key_short"),
-        KeysButton.Unbind when (listening ?? a) is { OneKey: false } one && (listening is null ? _column : Capture.Device) is var device &&
-                               one.Slot(device, listening is null ? _index : Capture.Index) is { Second: true } =>
-            KilnText.T(device == KeyDevice.Controller ? "keyspage.remove_button_short" : "keyspage.remove_key_short"),
-        _ => null,
-    };
 
     // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus. Keep and Confirm answer
     // the question the panel shows (asked), not one asked since.
