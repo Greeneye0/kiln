@@ -109,6 +109,19 @@ TEST_CASE("lua host: the time limit follows the host's clock only: a clock that 
     CHECK(logged("longer than 1000 ms"));
 }
 
+TEST_CASE("lua host: the time limit stops a string search that backtracks for long (it runs no Lua instruction)") {
+    // ("a*"):rep(6) .. "b" against thirty a's: millions of steps inside one string.find, a few instructions around it
+    Rig r(L"patternlimit");
+    add_script(r.dir, "pattern", "local s = ('a'):rep(30)\nlocal hit = s:find(('a*'):rep(6) .. 'b')\nemf.log('find done', tostring(hit))\n");
+    uint64_t t = 0;
+    Host host(&r.api, r.dir);
+    host.set_clock([&t] { return t += 100; });  // each look counts 50 ms, as in the clock test above
+    host.load_all();
+    CHECK(host.status("pattern").find("paused") == 0);
+    CHECK_FALSE(logged("find done"));
+    CHECK(logged("pattern/main.lua:2: the script ran longer than 1000 ms"));
+}
+
 TEST_CASE("lua host: on_tick callbacks run on tick; a callback error pauses the mod") {
     Rig r(L"ticks");
     add_script(r.dir, "ticker", "count = 0\nemf.on_tick(function(w)\n  count = count + 1\n"

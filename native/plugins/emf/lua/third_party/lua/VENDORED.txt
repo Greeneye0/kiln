@@ -1,1 +1,1 @@
-Lua 5.4.9 (https://www.lua.org/ftp/lua-5.4.9.tar.gz, sha256 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6), src/ without lua.c and luac.c.
+Lua 5.4.9 (https://www.lua.org/ftp/lua-5.4.9.tar.gz, sha256 2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6), src/ without lua.c and luac.c. One change (Kiln): lstrlib.c calls the count hook every 65536 steps of a pattern search (lookhook), so a host's time limit also stops a search that backtracks for long.
