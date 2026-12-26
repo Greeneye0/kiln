@@ -1171,6 +1171,14 @@ bool boot_state_staging_tests() {
     say(once.rc == KILN_OK && timed.rc == KILN_OK && kept && both.rc == KILN_ERR_INVALID_ARGUMENT && both.reason.find("timed") != std::string::npos &&
             staged("b", "both") == g_boot_poses.end(),
         "define_json: a pose that plays once and one on the server's clock are staged, a contradiction is refused with the reader's reason");
+    const ojson part{{"from", 1}, {"to", 2}, {"speed", .5}};
+    const auto section = pose_form("section", {{"loop", false}, {"part", part}});
+    say(define_json(section).rc == KILN_OK && define_json(section).rc == KILN_OK &&
+        define_json(pose_form("section", {{"loop", false}, {"part", {{"from", 1}, {"to", 2}, {"speed", 2}}}})).rc == KILN_ERR_INVALID_ARGUMENT &&
+        define_json(pose_form("wrong", {{"loop", false}, {"part", {{"from", 1}, {"to", 1}, {"speed", .5}}}})).rc == KILN_ERR_INVALID_ARGUMENT &&
+        define_json(pose_form("untimed", {{"part", part}})).rc == KILN_ERR_INVALID_ARGUMENT,
+        "define_json: a clip part needs a clock and two different ends, and is part of the declaration");
+    g_boot_poses.erase({"b", "section"});
     // DefineTimedSequence: a creature's sequence on the server's clock.
     const auto sequence_form = [](ojson more) {
         ojson definition = {{"mod", "b"}, {"generation", 7}, {"name", "buck"}, {"state", "55555555-5555-5555-5555-555555555555"}, {"duration", 60}};
@@ -1183,6 +1191,19 @@ bool boot_state_staging_tests() {
     say(buck.rc == KILN_OK && again.rc == KILN_OK && def != g_actor_sequences.end() && def->second.timed && plain.rc == KILN_ERR_INVALID_ARGUMENT &&
             plain.reason.find("another definition") != std::string::npos && no_bool.rc == KILN_ERR_INVALID_ARGUMENT && !g_actor_sequences.contains({"b", "other"}),
         "define_json: a sequence on the server's clock is staged, and is another definition than one without");
+    g_actor_sequences.erase({"b", "buck"});
+    auto creature_part = part;
+    creature_part["clip"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    creature_part["loop"] = true;
+    say(define_json(sequence_form({{"timed", true}, {"part", creature_part}})).rc == KILN_OK &&
+        define_json(sequence_form({{"name", "other"}, {"timed", true}})).rc == KILN_ERR_INVALID_ARGUMENT,
+        "define_json: all sequences for one timed creature state agree on its part");
+    g_actor_sequences.erase({"b", "buck"});
+    creature_part.erase("to");
+    const auto open_end = define_json(sequence_form({{"timed", true}, {"part", creature_part}}));
+    const auto open_def = g_actor_sequences.find({"b", "buck"});
+    say(open_end.rc == KILN_OK && open_def != g_actor_sequences.end() && open_def->second.part.from == 1 && open_def->second.part.to < 0,
+        "define_json: a creature's clip part without a last second goes to the end of the clip");
     g_actor_sequences.erase({"b", "buck"});
     g_creature_timed = {9, 3, 9};
     use_numbers();
@@ -1428,9 +1449,9 @@ bool villager_state_tests(const std::string& cases, const std::string& types_jso
     say(kept("swing").villagers == 1 && kept("swing").villager_status == KILN_PA_LIVE && kept("run").villager_status == KILN_PA_REFUSED &&
             kept("run").villager_reason.len != 0 && kept("mine").villagers == 0 && kept("mine").villager_reason.len == 0,
         "villager states: the lookup gives each state's status in the villagers' graph");
-    // the record grew twice (112 bytes, 120 since 33.31, 144 since 33.33): a caller gets as much as it has room for, and nothing behind
-    bool sizes = sizeof(KilnPaState) == 144;
-    for (const uint32_t size : {112u, 120u, 144u, 160u}) {
+    // The record grew from 112 through 120, 144 and 160 bytes. Never write beyond a caller's size.
+    bool sizes = sizeof(KilnPaState) == 160;
+    for (const uint32_t size : {112u, 120u, 144u, 160u, 168u}) {
         alignas(8) uint8_t room[176];
         std::memset(room, 0xEE, sizeof room);
         auto* out = reinterpret_cast<KilnPaState*>(room);
@@ -1748,6 +1769,25 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     });
     const Bytes plain = merged_now();
     say(!plain.empty() && plain != pose_file && lookup("b", "walk").sync == 0, "graph fixture: without \"sync\" the same pose is another graph");
+
+    const Bytes plain_graph = player_bin;
+    player_bin = slurp(cases + "/synth4number.bin");
+    player_start([&] {
+        staged = define_text(R"({"mod":"b","generation":7,"name":"middle","pose":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","loop":false,"part":{"from":1,"to":8,"speed":0.5}}})");
+        boot_committed_mods["b"] = 7;
+    });
+    const auto middle = lookup("b", "middle");
+    const auto middle_graph = merged_now();
+    say(staged.rc == KILN_OK && !middle_graph.empty() && middle.clip_from == 1 && middle.clip_to == 47.f / 30 &&
+        middle.clip_speed == .5f && middle.playback_flags == 3 && !g_mods.empty() && !g_mods.front().states.empty() &&
+        !g_mods.front().states.front().warnings.empty(),
+        "graph fixture: a part reads back its speed and the real end of the clip, and warns when To goes past it");
+    player_start([&] {
+        define_text(R"({"mod":"b","generation":7,"name":"middle","pose":{"clip":"x","like":"SM_Main/Parry_FullBody","kind":"pose","loop":false}})");
+        boot_committed_mods["b"] = 7;
+    });
+    say(!middle_graph.empty() && middle_graph == merged_now(), "graph fixture: the same timed graph and clip bytes serve a part");
+    player_bin = plain_graph;
 
     // Not committed: an author whose generation is another (stale) or absent (its OnBoot failed): nothing is merged.
     for (const int committed : {8, 0}) {
