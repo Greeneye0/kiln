@@ -151,9 +151,9 @@ internal sealed class PageKeys : IKilnPage
                     var chord = a.On(device, i);
                     var face = device == KeyDevice.Keyboard && a.Emf is { } row ? row.Face :
                         chord.IsNone ? "" : chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
-                    var row = "##kiln.clash." + a.Id + suffix + Suffix(i);
+                    var inPanel = "##kiln.clash." + a.Id + suffix + Suffix(i);
                     result[i] = new CellText("##kiln.keys." + a.Id + suffix + Suffix(i), CellKey(a.Id, device, i),
-                        face, KeysModel.SharedOn(a, device, clashes, i), row + ".name", row + ".cap");
+                        face, KeysModel.SharedOn(a, device, clashes, i), inPanel + ".name", inPanel + ".cap");
                 }
                 return result;
             }

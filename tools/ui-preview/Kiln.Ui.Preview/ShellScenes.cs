@@ -213,23 +213,34 @@ internal static unsafe class ShellScenes
         ["mods-pair-both"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.BothFailed)),
         ["mods-pair-off"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.GameOff)),
         ["mods-pair-max"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Keys page's clash rows as controls (PlatesSystemPages.KeysClash): nothing clashing, two and five actions on one
+        // key, and a row waiting for its new key; also at the largest Kiln size and text scale
+        ["keys-noclash"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)),
+        ["keys-noclash-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-two"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)),
+        ["keys-clash-two-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-five"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)),
+        ["keys-clash-five-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-listen"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)),
+        ["keys-clash-listen-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)) { UiScale = 1.5f, TextScale = 1.4f },
     };
 
     private const int ImGuiKeyRight = 514;
     private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
 
-    /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
-    /// <paramref name="outDir"/>. 0: at least one rendered.</summary>
+    /// <summary>Renders the scenes named (<paramref name="which"/>: a name, several with commas, or "all") that have this
+    /// window size into <paramref name="outDir"/>. 0: at least one rendered.</summary>
     public static int Run(string which, string outDir, int w, int h, string? glyphs)
     {
         var mock = MockDir();
         var rendered = 0;
+        var asked = which.Split(',');
         foreach (var (name, scene) in All)
         {
-            if (which != "all" && which != name) continue;
+            if (which != "all" && !asked.Contains(name)) continue;
             if (scene.W != w || scene.H != h)
             {
-                if (which == name) Console.Error.WriteLine($"shell: {name} is drawn at {scene.W}x{scene.H} (--size {scene.W}x{scene.H})");
+                if (asked.Contains(name)) Console.Error.WriteLine($"shell: {name} is drawn at {scene.W}x{scene.H} (--size {scene.W}x{scene.H})");
                 continue;
             }
             var work = Path.Combine(outDir, "work", name);

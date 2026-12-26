@@ -145,6 +145,7 @@ internal static unsafe class PlatesSystemPages
         {
             if (KeyBindings.Find(id) is null) KeyBindings.Register(id, key, null, name, owner);
         }
+        foreach (var id in ClashExtras) KeyBindings.Find(id)?.Dispose();  // KeysClash's, of a scene drawn before this one
         Add("kiln.devtools.systems", "None", "Kiln: Systems window", null);
         Add("flame-altars.ledger", "F6", "Open altar ledger", "Flame Altars");
         Add("flame-altars.pin", "Pad:X", "Pin nearest altar", "Flame Altars");
@@ -187,6 +188,34 @@ internal static unsafe class PlatesSystemPages
         k.RefreshForTests();
         k.Open("binding:" + loop.Id, null!);
         for (var i = 0; i < 6; i++) r.Frame();
+    }
+
+    private static readonly string[] ClashExtras = ["busy-hands.board", "flamebound-ledger.quick", "dressed-to-kill.mirror"];
+
+    /// <summary>The side panel's clash rows: the altar ledger selected, with <paramref name="ways"/> actions on its F6 (1: the
+    /// settlement ledger moved away, so nothing clashes; 2; or 5). <paramref name="listen"/>: the second row's key cap is then
+    /// pressed, so that row waits for its new key.</summary>
+    public static void KeysClash(PlateRun r, int ways, bool listen = false)
+    {
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        if (ways == 1) KeyBindings.Rebind("hearth-home.ledger", "F7");
+        if (ways == 5)
+        {
+            KeyBindings.Register("busy-hands.board", "F6", null, "Open the job board", "Busy Hands");
+            KeyBindings.Register("flamebound-ledger.quick", "F6", null, "Quick stash", "Flamebound Ledger");
+            KeyBindings.Register("dressed-to-kill.mirror", "F6", null, "Open the wardrobe", "Dressed to Kill");
+        }
+        if (KilnShell.Provided(ShellSection.Keys) is not PageKeys k) return;
+        k.RefreshForTests();
+        k.Open("binding:flame-altars.ledger", null!);
+        for (var i = 0; i < 6; i++) r.Frame();
+        if (!listen) return;
+        // as the player: Right to the Controller cell, Right again to the first row's cap, Down to the second row's, Enter
+        foreach (var key in (int[])[ImGuiKeyRight, ImGuiKeyRight, ImGuiKeyDown, ImGuiKeyEnter])
+        {
+            Plates.Key(key, 1); r.Frame(); Plates.Key(key, 0);
+            for (var i = 0; i < 3; i++) r.Frame();
+        }
     }
 
     /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
@@ -241,7 +270,7 @@ internal static unsafe class PlatesSystemPages
         r.Settle(4);
     }
 
-    private const int ImGuiKeyRight = 514, ImGuiKeyUp = 515, ImGuiKeyDown = 516;
+    private const int ImGuiKeyRight = 514, ImGuiKeyUp = 515, ImGuiKeyDown = 516, ImGuiKeyEnter = 525;
 
     // ---- 05 Conflicts ----
 

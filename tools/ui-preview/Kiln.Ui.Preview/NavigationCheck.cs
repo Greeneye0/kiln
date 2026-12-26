@@ -12,6 +12,7 @@ internal static unsafe class NavigationCheck
         try
         {
             Check(work, w, h, input);
+            KeysRowsAtLargest(work, w, h, input);
             Console.WriteLine($"navigation ({input}): pass");
             return 0;
         }
@@ -137,10 +138,111 @@ internal static unsafe class NavigationCheck
             Require(Focused(level), $"lost focus when the log became {(filtered ? "fully filtered" : "empty")}");
             Press(PadButtons.Up, tabs);
         }
+        KeysRows(r, Focused, b => Press(b, activate: true), Require, input);
         ServerWindows(r, Focused, b => Press(b), Require, input);
         ItemSettings(r, Focused, b => Press(b, activate: true), Require, input);
         LuaWindow(r, Focused, b => Press(b), Require, input);
     }
+
+    // The Keys page's clash rows as controls (HadToRegister, 1.0): from a list cell to the side panel's rows, on to its
+    // buttons and back, a name's press to the other action and back again the same way.
+    private static void KeysRows(PlateRun r, Func<string, bool> focused, Action<PadButtons> move, Action<bool, string> require,
+        string input)
+    {
+        const string a = "flame-altars.ledger", b = "hearth-home.ledger";
+        PlatesSystemPages.KeysClash(r, 2);
+        void Step(PadButtons button, string expect, string what)
+        {
+            move(button);
+            require(focused(expect), $"Keys rows: {what}: {button} did not focus {expect}");
+        }
+
+        // (the first press can just reveal the navigation cursor)
+        for (var i = 0; i < 3 && !focused(KeysCell(a, "c")); i++) move(PadButtons.Right);
+        require(focused(KeysCell(a, "c")), "Keys rows: the list's Controller cell has no focus");
+        Step(PadButtons.Right, KeysCap(a), "into the rows");
+        Step(PadButtons.Down, KeysCap(b), "down the caps");
+        Step(PadButtons.Left, KeysName(b), "to the name");
+        Step(PadButtons.Left, KeysCell(a, "c"), "back to the list");
+        Step(PadButtons.Right, KeysCap(a), "into the rows again");
+        Step(PadButtons.Down, KeysCap(b), "down again");
+        move(PadButtons.Down);
+        require(KeysButtons.Any(focused), "Keys rows: Down from the last row reached no button");
+        move(PadButtons.Up);
+        require(focused(KeysCap(b)) || focused(KeysName(b)), "Keys rows: Up from the buttons did not reach the last row");
+        if (focused(KeysCap(b))) Step(PadButtons.Left, KeysName(b), "to the name");
+        Step(PadButtons.A, KeysCell(b, "k"), "the name goes there");
+        for (var i = 0; i < 2 && !focused(KeysCell(b, "c")); i++) move(PadButtons.Right);
+        Step(PadButtons.Right, KeysCap(b), "into the other action's rows");
+        Step(PadButtons.Down, KeysCap(a), "down to the first action");
+        Step(PadButtons.Left, KeysName(a), "to its name");
+        Step(PadButtons.A, KeysCell(a, "k"), "and back");
+        Console.WriteLine($"keys rows ({input}): list, rows, buttons, go there and back passed");
+    }
+
+    // Five actions on one key at the largest Kiln size and text scale: the list scrolls, and every row is reached.
+    private static void KeysRowsAtLargest(string work, int w, int h, string input)
+    {
+        var pad = input == "xbox";
+        var spec = new PlateSpec("navigation-max", "navigation-max", [w, h], []) { UiScale = 1.5f };
+        var folder = Path.Combine(work, "max");
+        Directory.CreateDirectory(folder);
+        using var r = new PlateRun(spec, folder, w, h, "");
+        Plates.Reset(spec);
+        PlayerLook.Use(PlayerLook.Current with { TextScale = 1.4f });
+        UiGameLook.SetPlayer(1.4f, false, false);
+        Plates.SetInput(Plates.Lib, input);
+        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_focused");
+        var key = (delegate* unmanaged[Cdecl]<uint, int, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_nav_key");
+        bool Focused(string id)
+        {
+            fixed (byte* p = Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
+        }
+        void Move(PadButtons button)
+        {
+            var k = key((uint)button, pad ? 1 : 0);
+            Plates.Key(k, 1);
+            r.Frame();
+            Plates.Key(k, 0);
+            for (var i = 0; i < 6; i++) r.Frame();
+        }
+        static void Require(bool ok, string what)
+        {
+            if (!ok) throw new InvalidOperationException(what);
+        }
+
+        string[] ids = ["flame-altars.ledger", "hearth-home.ledger", "busy-hands.board", "flamebound-ledger.quick", "dressed-to-kill.mirror"];
+        PlatesSystemPages.KeysClash(r, 5);
+        for (var i = 0; i < 3 && !Focused(KeysCell(ids[0], "c")); i++) Move(PadButtons.Right);
+        Move(PadButtons.Right);
+        Require(Focused(KeysCap(ids[0])), "Keys rows, largest: Right did not reach the first row");
+        var seen = new HashSet<string> { ids[0] };
+        for (var i = 1; i < ids.Length; i++)
+        {
+            Move(PadButtons.Down);
+            var now = ids.FirstOrDefault(id => Focused(KeysCap(id)));
+            Require(now is not null && seen.Add(now), $"Keys rows, largest: Down {i} reached no new row");
+        }
+        Move(PadButtons.Down);
+        Require(KeysButtons.Any(Focused), "Keys rows, largest: Down from the last row reached no button");
+        Move(PadButtons.Up);
+        Require(ids.Any(id => Focused(KeysCap(id)) || Focused(KeysName(id))), "Keys rows, largest: Up did not reach the rows");
+        if (ids.FirstOrDefault(id => Focused(KeysCap(id))) is { } last && last != ids[0]) Move(PadButtons.Left);
+        var there = ids.FirstOrDefault(id => Focused(KeysName(id)));
+        Require(there is not null, "Keys rows, largest: Left from a cap did not reach its name");
+        Move(PadButtons.A);
+        Require(Focused(KeysCell(there!, "k")), "Keys rows, largest: the name did not go there");
+        Console.WriteLine($"keys rows, largest ({input}): five rows, buttons and go there passed");
+    }
+
+    private static string KeysCell(string id, string column) => "##kiln.keys." + id + "." + column;
+    private static string KeysCap(string id) => "##kiln.clash." + id + ".k.cap";
+    private static string KeysName(string id) => "##kiln.clash." + id + ".k.name";
+
+    private static readonly string[] KeysButtons =
+    [
+        "##kiln.keys.unbind", "##kiln.keys.reset", "##kiln.keys.addkey", "##kiln.keys.resetowner", "##kiln.keys.raw",
+    ];
 
     // A setting that holds items: its page opened, items removed until none is left and the page left again, the focus never lost.
     private static void ItemSettings(PlateRun r, Func<string, bool> focused, Action<PadButtons> press, Action<bool, string> require, string input)
