@@ -1417,6 +1417,7 @@
   },
   "hudmouse": {
     "key": "操作 HUD 面板",
+    "mode": "鼠标模式",
     "hold": "按住 {key} · 鼠标",
     "press": "按下 {key} · 鼠标",
     "hold_help": "按住即可点击面板。",

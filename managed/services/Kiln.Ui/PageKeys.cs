@@ -680,7 +680,7 @@ internal sealed class PageKeys : IKilnPage
         if (slot is not null && !action.OneKey
             ? KeyBindings.EditSlot(id, slot.Id, chord, saveNow: false, action.BindingToken)
             : KeyBindings.RebindSoon(id, chord, token: action.BindingToken))
-            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.Name), ("key", shown)), ToastKind.Success, 2.5);
+            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.PromptName), ("key", shown)), ToastKind.Success, 2.5);
         else if (id == KeyBindings.MenuId)
             Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
     }
@@ -1075,10 +1075,11 @@ internal sealed class PageKeys : IKilnPage
         var rowText = TextOf(a);
         var shared = rowText.Shared;
         var clashing = shared.Count > 0;
+        var twoLines = clashing || a.Subtitle != null;
         int keys = CellsOf(a, KeyDevice.Keyboard), pads = CellsOf(a, KeyDevice.Controller);
         var count = Math.Max(keys, pads);
         var step = d.U(RowHeightUnits(false, PageSettings.Grow(d.T)));
-        var h = d.U(RowHeightUnits(clashing, PageSettings.Grow(d.T))) + (count - 1) * step;
+        var h = d.U(RowHeightUnits(twoLines, PageSettings.Grow(d.T))) + (count - 1) * step;
         var visible = y + h > view0 && y < view1;
         var cellH = d.U(CellUnits);
         var cy0 = MathF.Round(y + (h - cellH - (count - 1) * step) / 2);
@@ -1111,17 +1112,33 @@ internal sealed class PageKeys : IKilnPage
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
         var cy = y + h / 2;
         var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
-        var ny = clashing ? cy - nh + d.U(2) : cy - nh / 2;
-        var nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
+        var ny = twoLines ? cy - nh + d.U(2) : cy - nh / 2;
         var sx = x0 + d.U(26);
         var sy = cy + d.U(4);
+        bool nameWhole;
+        if (a.Subtitle is { } subtitle)
+        {
+            var title = d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom);
+            d.Text(nx, ny, title, GameTextStyle.UiBody, 23, ink);
+            var note = d.Fit(subtitle, GameTextStyle.UiSecondary, 16, clashing ? nameRoom / 2 : nameRoom);
+            d.Text(nx, sy, note, GameTextStyle.UiSecondary, 16, UiToken.Muted);
+            nameWhole = title == a.Name && note == subtitle;
+            sx = nx + d.Measure(note, GameTextStyle.UiSecondary, 16).W + d.U(16);
+        }
+        else nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
         var sharedLine = rowText.SharedLine;
         var shownShared = sharedLine;
         if (clashing)
         {
             var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
-            DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
             var sharedRoom = Math.Max(0, key0 - d.U(12) - sx);
+            if (a.Subtitle != null)
+            {
+                d.Text(sx - d.U(11), sy, "·", GameTextStyle.UiSecondary, 16, UiToken.Muted);
+                if (shared.Count == 1 && d.Measure(sharedLine, GameTextStyle.UiSecondary, 16).W > sharedRoom)
+                    sharedLine = TextOf(shared[0]).OwnerAndName;
+            }
+            else DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
             shownShared = d.Fit(sharedLine, GameTextStyle.UiSecondary, 16, sharedRoom);
             d.Text(sx, sy, shownShared, GameTextStyle.UiSecondary, 16, UiToken.Ember);
         }
@@ -1491,7 +1508,7 @@ internal sealed class PageKeys : IKilnPage
         if (listening is not null)
         {
             heading = KilnText.T("keyspage.info.rebind");
-            text = KilnText.T(listening.ClickModifier ? "keyspage.info.press_modifier" : Capture.Device == KeyDevice.Keyboard ? "keyspage.info.press_key" : "keyspage.info.press_pad", ("action", listening.Name));
+            text = KilnText.T(listening.ClickModifier ? "keyspage.info.press_modifier" : Capture.Device == KeyDevice.Keyboard ? "keyspage.info.press_key" : "keyspage.info.press_pad", ("action", listening.PromptName));
         }
         else if (a is not null)
         {
@@ -1517,6 +1534,9 @@ internal sealed class PageKeys : IKilnPage
             ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + d.U(ClashRowUnits)
             : 0;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;  // the raw ID's line, when it is asked for
+        var subtitle = listening is null ? a?.Subtitle : null;
+        var subtitleHeight = subtitle == null ? 0 : d.Measure(subtitle, GameTextStyle.UiSecondary, 19).H + d.U(5);
+        keep += subtitleHeight;
         var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep, reserve);
         var y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
@@ -1524,6 +1544,11 @@ internal sealed class PageKeys : IKilnPage
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
         var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
+        if (subtitle != null && y + subtitleHeight + reserve <= bottomRoom)
+        {
+            d.Text(x0, y - d.U(5), d.Fit(subtitle, GameTextStyle.UiSecondary, 19, width), GameTextStyle.UiSecondary, 19, UiToken.Muted);
+            y += subtitleHeight;
+        }
         int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
         // why the last press was refused, while the page listens (read once: the window thread's presses set it)
         var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
@@ -1546,7 +1571,7 @@ internal sealed class PageKeys : IKilnPage
         // (when the shortcut works, kiln#332, stands over it by the same rules)
         if (listening is null && asked is null && a is not null)
         {
-            if (a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
+            if (a.Subtitle == null && a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
             if (a.Help is { } help) Optional(help, UiToken.Ink, int.MaxValue);
         }
         void Optional(string said, UiToken ink, int most)

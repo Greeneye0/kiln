@@ -2390,7 +2390,7 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
 Hold **F2** to click any participating mod's panel while you keep walking with the keyboard.
 Release it to look around again. On a controller, hold the left stick button and press and
 hold the right stick button. The controller now navigates the panels. Release the right stick
-button to return to play. Under **Keys → Kiln → Use HUD panels**, change either binding, see
+button to return to play. Under **Keys → Kiln → Use HUD panels (Mouse mode)**, change either binding, see
 which Kiln actions share it, or choose **Switch to toggle** to press once to start and again
 to finish. A hint by each panel follows the binding and mode. With no such panel open the
 shortcut passes through to the game.

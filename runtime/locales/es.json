@@ -1432,6 +1432,7 @@
   },
   "hudmouse": {
     "key": "Usar paneles del HUD",
+    "mode": "Modo de ratón",
     "hold": "Mantén {key} · Ratón",
     "press": "Pulsa {key} · Ratón",
     "hold_help": "Mantén pulsado para usar el ratón.",

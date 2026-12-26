@@ -1571,6 +1571,57 @@ public sealed unsafe class KeysPageHelpTests : IDisposable
 
     private static bool IsLabel(DrawnText t, string label) => t.Text == label && t.ColorToken == UiToken.Muted;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Hud_mouse_has_a_searchable_second_line_and_keeps_a_shared_key_readable(bool clash)
+    {
+        using var key = HudMouseKey.Register();
+        if (clash) Register("notes.open", "F2", "Open notes", "Journal");
+        var page = new PageKeys();
+        foreach (var term in new[] { "use hud panels", "MOUSE MODE" })
+        {
+            page.SearchForTests(term);
+            Assert.Equal(key.Id, Assert.Single(page.ShownForTests.SelectMany(g => g.Actions)).Id);
+        }
+        var cell = "##kiln.keys." + key.Id + ".k";
+        var (book, info, _, _, _) = Draw(page, cell);
+        var name = Assert.Single(book, t => t.Text == "Use HUD panels");
+        var mode = Assert.Single(book, t => IsLabel(t, "Mouse mode"));
+        Assert.Equal(name.X, mode.X);
+        Assert.True(mode.Y > name.Y);
+        var heading = Assert.Single(info, t => t.Style == (uint)GameTextStyle.UiWindowTitle && t.Text == name.Text);
+        var subtitle = info.First(t => IsLabel(t, mode.Text));
+        Assert.Equal(heading.X, subtitle.X);
+        Assert.InRange(subtitle.Y, heading.Y + 1, info.First(t => t.Text.Contains("Default: F2")).Y - 1);
+        if (clash)
+        {
+            var other = Assert.Single(book, t => t.ColorToken == UiToken.Ember && t.Text.Contains("Journal: Open notes"));
+            Assert.Equal(mode.Y, other.Y);
+            Assert.True(other.X > mode.X + mode.Text.Length * 16 * 0.45f);
+            Assert.True(other.X + other.Text.Length * 16 * 0.45f < book.First(t => t.Text == "F2").X);
+        }
+    }
+
+    [Fact]
+    public void Hud_mouse_keeps_both_parts_of_its_name_in_clashes_and_controller_prompts()
+    {
+        using var key = HudMouseKey.Register();
+        var other = Register("notes.open", "F2", "Open notes", "Journal");
+        const string full = "Use HUD panels (Mouse mode)";
+        Assert.Equal(full, key.Description);
+        var page = new PageKeys();
+        var action = page.Action(key.Id)!;
+        Assert.Contains(full, KeysModel.SharedLine([action]));
+        page.SearchForTests("Journal");
+        Assert.Contains(Draw(page, "##kiln.keys." + other.Id + ".k").Book,
+            t => t.Text.Contains("Use HUD panels (Mouse mode)"));
+        page.SearchForTests("Mouse mode");
+        FakeUiTable.MenuOpen = true;
+        page.StartCapture(action, KeyDevice.Controller);
+        Assert.Contains(full, Join(Draw(page, "##kiln.keys." + key.Id + ".c").Info));
+    }
+
     private (KeyBinding Loop, KeyBinding Copy) SharedMiddleMouse(string x)
     {
         var loop = Register("ctx.loop." + x, "MouseMiddle", "Loop or corkscrew", "Air Time");

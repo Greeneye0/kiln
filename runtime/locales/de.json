@@ -1432,6 +1432,7 @@
   },
   "hudmouse": {
     "key": "HUD bedienen",
+    "mode": "Mausmodus",
     "hold": "{key} halten · Maus",
     "press": "{key} drücken · Maus",
     "hold_help": "Zum Klicken gedrückt halten.",

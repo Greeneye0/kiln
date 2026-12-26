@@ -1432,6 +1432,7 @@
   },
   "hudmouse": {
     "key": "Usar painéis do HUD",
+    "mode": "Modo do mouse",
     "hold": "Segure {key} · Mouse",
     "press": "Pressione {key} · Mouse",
     "hold_help": "Segure para clicar nos painéis.",

@@ -1560,6 +1560,7 @@
   },
   "hudmouse": {
     "key": "Use HUD panels",
+    "mode": "Mouse mode",
     "hold": "Hold {key} · Mouse",
     "press": "Press {key} · Mouse",
     "hold_help": "Hold to click panels while walking.",

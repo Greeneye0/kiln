@@ -1501,6 +1501,7 @@
   },
   "hudmouse": {
     "key": "Usa i pannelli dell’HUD",
+    "mode": "Modalità mouse",
     "hold": "Tieni premuto {key} · Mouse",
     "press": "Premi {key} · Mouse",
     "hold_help": "Tieni premuto per usare il mouse.",
