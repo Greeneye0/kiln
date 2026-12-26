@@ -1,5 +1,6 @@
 {
   "processCheck": {
+    "storageQuestion": "Kiln can’t check which programs are running. Before you return items from storage, close Enshrouded and Steam. Are they both closed?",
     "question": "Kiln can’t check which programs are running. To protect your files, close Enshrouded and any servers on this computer. Are they closed?",
     "confirm": "Yes, continue"
   },

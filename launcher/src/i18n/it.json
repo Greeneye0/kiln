@@ -1,5 +1,6 @@
 {
   "processCheck": {
+    "storageQuestion": "Kiln non può controllare quali programmi sono in esecuzione. Prima di recuperare gli oggetti dal deposito, chiudi Enshrouded e Steam. Sono entrambi chiusi?",
     "question": "Kiln non può controllare quali programmi sono in esecuzione. Per proteggere i file, chiudi Enshrouded e i server su questo computer. Sono chiusi?",
     "confirm": "Sì, continua"
   },

@@ -1639,7 +1639,7 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | editor | `editor_read_file` | path: string | ArrayBuffer |
 | editor | `editor_zstd_decompress` | data: number[] | ArrayBuffer |
 | editor | `editor_zstd_compress` | data: number[] | ArrayBuffer |
-| editor | `editor_game_running` | - | boolean |
+| editor | `editor_game_running` | - | boolean or `null` if unavailable. Only a write prompts. Returning storage also asks about Steam. |
 | editor | `editor_backup_file` | path: string | string |
 | editor | `editor_write_save` | path: string, data: number[] | null |
 | editor | `editor_list_backups` | target: string | `EditorBackup[]` |

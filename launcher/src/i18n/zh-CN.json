@@ -1,5 +1,6 @@
 {
   "processCheck": {
+    "storageQuestion": "Kiln 无法检查哪些程序正在运行。取回存放的物品前，请关闭 Enshrouded 和 Steam。两者都已关闭吗？",
     "question": "Kiln 无法检查哪些程序正在运行。为保护文件，请关闭 Enshrouded 和这台电脑上的所有服务器。都已关闭吗？",
     "confirm": "是，继续"
   },

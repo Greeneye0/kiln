@@ -1,5 +1,6 @@
 {
   "processCheck": {
+    "storageQuestion": "Kiln kann nicht prüfen, welche Programme laufen. Schließe Enshrouded und Steam, bevor du Gegenstände aus dem Lager zurückholst. Sind beide geschlossen?",
     "question": "Kiln kann nicht prüfen, welche Programme laufen. Schließe zum Schutz deiner Dateien Enshrouded und alle Server auf diesem Computer. Sind sie geschlossen?",
     "confirm": "Ja, weiter"
   },

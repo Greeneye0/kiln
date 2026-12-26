@@ -67,7 +67,8 @@ export function LanguageSync() {
   // in the system dialog, even if the web page is waiting for the command.
   useEffect(() => {
     if (api.isTauri()) void emit("kiln://process-check-words", {
-      question: t("processCheck.question"), confirm: t("processCheck.confirm"), cancel: t("common.cancel"),
+      question: t("processCheck.question"), storageQuestion: t("processCheck.storageQuestion"),
+      confirm: t("processCheck.confirm"), cancel: t("common.cancel"),
     }).catch(() => { /* without a question the worker refuses the change */ });
   }, [t]);
   const s = useSettings();

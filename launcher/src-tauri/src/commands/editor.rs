@@ -33,9 +33,31 @@ pub async fn editor_zstd_compress(data: Vec<u8>) -> Result<Response, Error> {
     blocking(move || editor::zstd_compress(&data).map(Response::new)).await
 }
 
+// The editor polls this every three seconds and asks again before preparing
+// a save. Only the actual write should ask the player for confirmation.
+fn editor_status(scan: Result<bool, Error>) -> Result<Option<bool>, Error> {
+    match scan {
+        Err(e) if kiln_manage::proc::table_unavailable(&e) => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+#[test]
+fn process_table_editor_status_leaves_confirmation_to_the_write() {
+    use kiln_manage::ErrorCode;
+    let unknown = Error::new(ErrorCode::ConsentRequired, "Cannot check")
+        .with_detail(serde_json::json!({ "kind": "processTableUnavailable" }));
+    kiln_manage::proc::with_closed_check(|| panic!("a poll must never ask"), || {
+        assert_eq!(editor_status(Err(unknown)).unwrap(), None);
+        assert_eq!(editor_status(Ok(true)).unwrap(), Some(true));
+        assert_eq!(editor_status(Ok(false)).unwrap(), Some(false));
+        assert!(editor_status(Err(Error::new(ErrorCode::Io, "scan failed"))).is_err());
+    });
+}
+
 #[tauri::command]
-pub async fn editor_game_running() -> Result<bool, Error> {
-    blocking(editor::game_running).await
+pub async fn editor_game_running() -> Result<Option<bool>, Error> {
+    blocking(|| editor_status(editor::game_running())).await
 }
 
 #[tauri::command]
@@ -71,7 +93,9 @@ pub async fn editor_storage_read(path: String, game_id: Option<String>) -> Resul
 
 #[tauri::command]
 pub async fn editor_return_storage(request: kiln_manage::saves::editor_storage::ReturnRequest) -> Result<kiln_manage::saves::editor_storage::ReturnResult, Error> {
-    blocking(move || kiln_manage::saves::editor_storage::return_for_install(&crate::state::game(&request.game_id)?, &request)).await
+    blocking(move || crate::process_check::returning_storage(|| {
+        kiln_manage::saves::editor_storage::return_for_install(&crate::state::game(&request.game_id)?, &request)
+    })).await
 }
 
 /// The save editor's Appearance tab: the edited save and a smaller Kiln look layer, written together
