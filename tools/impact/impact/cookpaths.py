@@ -120,14 +120,16 @@ def _spelled(mod, parts):
     """`parts` below the mod's folder as the disk spells them (a part that is not there yet as written); refuses a link at any of them."""
     cur, out = Path(mod), []
     for part in parts:
-        try:
-            names = os.listdir(fs_path(cur))
-        except OSError:
-            names = []
         actual = part
-        if part not in names and os.path.lexists(fs_path(cur / part)):
-            # names ignore case here: the entry is there under another spelling, and that spelling is the folder's
-            actual = next((n for n in names if n.lower() == part.lower()), part)
+        # A new output has no on-disk spelling. In particular, don't list every sibling
+        # of every new clip. lexists includes dangling links. Never reuse an earlier lookup.
+        if os.path.lexists(fs_path(cur / part)):
+            try:
+                names = os.listdir(fs_path(cur))
+            except OSError:
+                names = []
+            if part not in names:
+                actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
         if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
