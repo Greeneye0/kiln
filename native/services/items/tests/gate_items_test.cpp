@@ -150,10 +150,47 @@ struct Game {
                 if (c.flags & KILN_ITEMS_GEAR_DURABILITY_MAX) i.durability_max = c.durability_max, d.after = vi(i.durability_max);
                 if (c.flags & KILN_ITEMS_GEAR_LEVEL) i.level = c.level, d.after = vi(i.level);
                 if (c.flags & KILN_ITEMS_GEAR_AVAILABLE) i.available = c.available, d.after = vi(i.available - 1);
+                if (c.flags & KILN_ITEMS_GEAR_UNLOCKED) i.unlocked = c.unlocked, d.after = vi(i.unlocked);
                 d.ok = true;
                 done(ctx, d);
             });
             if (g->gear_done_inline) g->run();
+            return KILN_OK;
+        };
+        b.fuel_set = [](void* u, KilnEntity e, int32_t units, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            g->queue.push_back([g, e, units, done, ctx] {
+                gi::Done d;
+                auto it = g->items.find(e);
+                if (it == g->items.end() || !it->second.fuel_max) {
+                    d.message = "the item holds no water";
+                    return done(ctx, d);
+                }
+                it->second.fuel = std::clamp(units, 0, it->second.fuel_max);
+                d.ok = true;
+                d.after = vi(it->second.fuel);
+                done(ctx, d);
+            });
+            return KILN_OK;
+        };
+        b.equip = [](void* u, const KilnItemsEquipRequest& r, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            g->queue.push_back([r, done, ctx] {
+                gi::Done d;
+                d.ok = true;
+                d.receipt = "{\"status\":\"done\"}";
+                done(ctx, d);
+            });
+            return KILN_OK;
+        };
+        b.rename = [](void* u, const KilnItemsRenameRequest& r, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            g->queue.push_back([r, done, ctx] {
+                gi::Done d;
+                d.ok = true;
+                d.receipt = "{\"status\":\"done\",\"changed\":true}";
+                done(ctx, d);
+            });
             return KILN_OK;
         };
         b.scale_set = [](void* u, const KilnItemsGearScale& s) -> KilnResult {
@@ -276,9 +313,6 @@ struct Fixture {
         game.holders[300] = {};
         std::string why;
         check(gi::start(&table, &kActions, svc, game.backend(), &why), "the binder registers itemState and inventoryState (" + why + ")");
-        for (const char* n : {"durability", "durabilityMax", "level", "rarity", "powerScale"})
-            g->set_mapping(gi::field("itemState", n), KILN_REGISTRY_MAPPED, ks(""));
-        for (const char* n : {"give", "move", "take"}) g->set_mapping(gi::field("inventoryState", n), KILN_REGISTRY_MAPPED, ks(""));
     }
     ~Fixture() { gi::stop(); }
     void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
@@ -438,6 +472,19 @@ void test_item_values() {
     const uint64_t ts = f.put(m, "itemState[ie:9120.7].powerScale", vf(1.5));
     f.turn();
     check(res(*f.g, ts).outcome == KILN_GATE_APPLIED && f.game.items[9120].power == 1.5f, "a power scale is set at once (1.5)");
+    const uint64_t tl = f.put(m, "itemState[ie:9120.7].level", vi(15));
+    f.tick();
+    check(res(*f.g, tl).outcome == KILN_GATE_APPLIED && f.game.items[9120].level == 15, "level is proven and writes (15)");
+    const uint64_t te = f.put(m, "itemState[ie:9120.7].enhancements", vi(2));
+    f.tick();
+    check(res(*f.g, te).outcome == KILN_GATE_APPLIED && f.game.items[9120].unlocked == 2, "enhancements is proven and writes (2)");
+    const uint64_t ta = f.put(m, "itemState[ie:9120.7].armourScale", vf(2.0));
+    f.turn();
+    check(res(*f.g, ta).outcome == KILN_GATE_APPLIED && f.game.items[9120].armor == 2.0f, "armourScale is proven and writes (2.0)");
+    f.game.items[9120].fuel_max = 128;
+    const uint64_t tf = f.put(m, "itemState[ie:9120.7].fuel", vi(64));
+    f.tick();
+    check(res(*f.g, tf).outcome == KILN_GATE_APPLIED && f.game.items[9120].fuel == 64, "fuel is proven and writes (64)");
     // read-only and stale keys
     const KilnGateResult rgem = res(*f.g, f.put(m, "itemState[ie:9120.7].gem", vi(1)));
     check(rgem.outcome == KILN_GATE_REFUSED && (has(rgem.reason, "gate:read_only") || has(rgem.reason, "gate:unproven")), "gem is not written");
@@ -544,6 +591,15 @@ void test_inventory() {
     const uint64_t ts = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":1})");
     f.turn();
     check(res(*f.g, ts).outcome == KILN_GATE_REFUSED, "move into the same holder: refused");
+    const uint64_t teq = f.act(m, "inventoryState[h:1].equip", R"({"slot":4294967297})");
+    f.tick();
+    check(res(*f.g, teq).outcome == KILN_GATE_APPLIED, "equip is proven and runs through kiln.items");
+    const uint64_t tun = f.act(m, "inventoryState[h:1].unequip", R"({"equipmentSlot":0})");
+    f.tick();
+    check(res(*f.g, tun).outcome == KILN_GATE_APPLIED, "unequip is proven and runs through kiln.items");
+    const uint64_t trn = f.act(m, "inventoryState[h:300].rename", R"({"text":"Tools"})");
+    f.tick();
+    check(res(*f.g, trn).outcome == KILN_GATE_APPLIED, "rename is proven and runs through kiln.items");
     const KilnGateResult rs = res(*f.g, f.put(m, "inventoryState[h:1].slots", vi(1)));
     check(rs.outcome == KILN_GATE_REFUSED, std::string("the slots view is not written: ") + rs.reason);
 }

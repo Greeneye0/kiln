@@ -28,7 +28,8 @@ fn put(path: PathBuf, text: &str) {
 }
 
 /// What the stand-in's modelcook does: half a cooked file at once, then it waits while `<root>/ctl/<mod>.hold` is
-/// there, then the cooked file and its receipt (or a refusal with `<mod>.fail`). Each run is a line of `ctl/runs`.
+/// there, then the cooked file and its receipt (or a refusal with `<mod>.fail`). Each run is a file in `ctl/runs`:
+/// two that start at once would lose a line of a shared one on Windows.
 const STAND_IN: &str = r#"import hashlib, json, os, pathlib, sys, time
 args = sys.argv[1:]
 if '--check' in args:
@@ -38,8 +39,8 @@ mod = recipe.parent.parent
 game = pathlib.Path(args[args.index('--game') + 1])
 ctl = game.parent / 'ctl'
 ctl.mkdir(exist_ok=True)
-with open(ctl / 'runs', 'a') as f:
-    f.write(mod.name + '\n')
+(ctl / 'runs').mkdir(exist_ok=True)
+(ctl / 'runs' / f'{time.time_ns():020}-{os.getpid()}-{mod.name}').write_text('')
 out = mod / 'assets' / 'cooked'
 out.mkdir(parents=True, exist_ok=True)
 (out / 'horse.blob').write_bytes(b'half')
@@ -157,7 +158,10 @@ impl World {
 
     /// The mods the tool ran for, in order.
     fn runs(&self) -> Vec<String> {
-        std::fs::read_to_string(self.ctl("runs")).unwrap_or_default().lines().map(str::to_owned).collect()
+        let mut names: Vec<String> = std::fs::read_dir(self.ctl("runs")).into_iter().flatten().flatten()
+            .map(|e| e.file_name().into_string().unwrap()).collect();
+        names.sort(); // their names begin with the time
+        names.iter().map(|n| n.splitn(3, '-').nth(2).unwrap().to_owned()).collect()
     }
 
     fn pass(&self, ahead: &Ahead) -> Round {

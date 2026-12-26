@@ -221,6 +221,37 @@ int main() {
         auto d = json::parse(last);
         CHECK(d["steps"][0]["detail"] == "item 199" && d["steps"][0]["done"] == 200 && d["atMs"] == 250);
     }
+    // ---- before a call that may end the process: the running step's texts change, the file has them on disk when settle() returns, and
+    // the step's own texts come back ----
+    {
+        std::mutex m;
+        std::string file;
+        Writer w(
+            Model(who(), kClientPlan),
+            [&](const std::string& t) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));  // a slow disk
+                std::lock_guard lk(m);
+                file = t;
+                return true;
+            },
+            [] { return uint64_t{5}; }, true);  // a clock that stands: what waits for its 250 ms would never be written
+        const auto first = [&] {
+            std::lock_guard lk(m);
+            return json::parse(file)["steps"][0];
+        };
+        w.first("start", 0);
+        w.step("start", "Its own label", "its detail", 1, 4);
+        std::pair<std::string, std::string> was;
+        CHECK(w.say("Loading other.dll", "named in kiln/chain.ini [late]", &was) == Result::ok);
+        CHECK(was.first == "Its own label" && was.second == "its detail");
+        CHECK(w.settle(60000) && first()["label"] == "Loading other.dll" && first()["detail"] == "named in kiln/chain.ini [late]");
+        CHECK(w.model().running() == "start" && w.model().steps().size() == 1);
+        w.say(was.first, was.second);
+        CHECK(w.settle(60000) && first()["label"] == "Its own label" && first()["detail"] == "its detail");
+        CHECK(w.settle(0));  // nothing waits: at once
+        w.finish(State::idle, "done");
+        CHECK(w.settle(60000) && w.say("late", {}) == Result::over);
+    }
     // ---- atomic replacement: a reader never sees half a file (the sink's rule: <file>.tmp, then a rename) ----
     {
         const char* tmpdir = std::getenv("TMPDIR");

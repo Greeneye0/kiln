@@ -213,7 +213,7 @@ function GiveRow({ p }: { p: AdminPlayer }) {
     if (item.gear && level != null) args.level = level;
     if (item.gear && rarity) args.rarity = rarity;
     give.mutate(args, {
-      onSuccess: (r) => toastOk(r.given < r.requested ? t("admin.players.gavePartial", { given: r.given, item: item.name }) : t("admin.players.gave", { given: r.given, item: item.name })),
+      onSuccess: (r) => toastOk(r.given < r.requested && !r.message ? t("admin.players.gavePartial", { given: r.given, item: item.name }) : t("admin.players.gave", { given: r.given, item: item.name }), r.given < r.requested ? r.message : undefined),
       onError: (e) => toastError(e),
     });
   };

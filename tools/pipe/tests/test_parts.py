@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What a helper gets of a run: its shard as the run split it, its part of a build, and never a step that measures time."""
+"""What a helper gets of a run: its shard as the run split it, its part of a build, and a step that measures time."""
 import hashlib
 import os
 import unittest
@@ -56,13 +56,13 @@ class Parts(Several):
         there = [hashlib.sha256(x).hexdigest() for x in (b"A\n", b"B\n")]
         self.assertEqual([True, False], [os.path.exists(f"{self.home}/two/store/blob/{h[:2]}/{h}") for h in there])
 
-    def test_a_step_that_measures_time_never_goes_away(self):
-        """Nobody at home can see what runs beside it there."""
-        self.slow(0, SLOW.split("\n\n")[0] + '\nclass = "timing"\nneeds = ["big"]\n', '"slow1"')
+    def test_a_step_that_measures_time_goes_where_it_can_run(self):
+        """Home gives that helper nothing else meanwhile."""
+        one, two = SLOW.strip("\n").split("\n\n")
+        self.slow(2, "\n" + one.replace('["prog"]', '["prog", "slow2"]') + '\nclass = "timing"\nneeds = ["big"]\n\n' + two + "\n")   # slow2 first: until then the helper is there
         self.helper("two", "all", "--has", "big")
-        self.home_run(want=3)
-        self.assertIn("this machine does not offer big", self.said("one"))
-        self.assertEqual(0, self.ran(1))
+        self.home_run()
+        self.assertEqual(("two", 1), (self.where()["slow1"], self.ran(1)))
 
 
 if __name__ == "__main__":

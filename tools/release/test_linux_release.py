@@ -587,6 +587,13 @@ class LinuxReleaseTests(unittest.TestCase):
         password.write_bytes(b"short\n")
         self.assertIn(b"short", release.secrets_from_files([str(password)]))
 
+    def test_the_public_address_of_the_image_is_no_secret(self):
+        """The docs tell everybody where to pull it. What stands beside it is one."""
+        f = self.dir / "registry.env"
+        f.write_text("# made up\nREGISTRY_HOST=registry.example\nexport REGISTRY_REPO='registry.example/kiln/server'\nREGISTRY_PUSH_USER=made-up-user\n"
+                     "export REGISTRY_PUSH_TOKEN=made-up-token\n=made-up-nameless\n")
+        self.assertEqual([b"made-up-user", b"made-up-token", b"made-up-nameless"], release.secrets_from_files([str(f)]))
+
     def test_every_value_of_a_toml_file_is_a_secret(self):
         """Not the whole file as one: no file of a release would ever hold that."""
         f = self.dir / "store.toml"

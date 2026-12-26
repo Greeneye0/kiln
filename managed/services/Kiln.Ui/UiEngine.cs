@@ -733,6 +733,7 @@ internal static unsafe partial class UiEngine
         EnemyBarsRuntime.RemoveOwnedBy(mod);       // its global/per-entity enemy bar hides clear
         PlayerBarsRuntime.RemoveOwnedBy(mod);      // its player bar tick spacings clear
         ShieldBarsRuntime.RemoveOwnedBy(mod);      // its shields leave the health bars
+        NativeUiRuntime.RemoveOwnedBy(mod);        // its native UI passes and recorded lists leave the game's UI
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);

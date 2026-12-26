@@ -29,10 +29,12 @@ addresses on the six measured clients and five measured servers.
 
 ## The pose stack (`anim/PoseStackTop`, `0x93e370`)
 
-Depth at `+0x30`, joints `+0x38`, frame size `+0x28`, buffer `+0x18`; the top frame is
-`buffer + (depth - 1) * frame`, three arrays of 16-byte elements: turns, places (`16n`), sizes (`32n`). At depth 0 the
-game reads static tables instead: Kiln leaves it. A hierarchy has its joint count at `+0x30` and its parents (`u16`,
-`0xffff` for the root) at `+0x18` as a relative offset.
+Depth at `+0x30`, aligned joint stride `+0x38` (`ModelPose.alignedJointCount` from `hierarchy+0x34+0x08`, set by
+`0x920670`: `104` for the `102`-joint player skeleton, rounded up to 4 for SIMD), frame size `+0x28` (`48 * stride + 16`),
+buffer `+0x18`; the top frame is `buffer + (depth - 1) * frame`, three arrays of 16-byte elements strided by `stride`:
+turns at `0`, places at `16 * stride`, sizes at `32 * stride`. At depth 0 the game reads static tables instead: Kiln
+leaves it. A hierarchy has its unaligned joint count (`102`) at `+0x30` and its parents (`u16`, `0xffff` for the root)
+at `+0x18` as a relative offset.
 
 ## The instance of a graph handle (`anim/GraphInstance`, `0x941920`)
 

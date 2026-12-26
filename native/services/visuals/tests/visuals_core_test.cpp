@@ -583,6 +583,30 @@ void test_placed_part_masks() {
     resolve(elsewhere, &hide, &blend);
     CHECK_EQ(hide, 0x1u | 0x2u);
 
+    // As the hook does it, in two goes: whoever pictures the character in between reads the masks without the parts'.
+    const auto in_two = [&](uint32_t pictured_hide, uint32_t pictured_blend) {
+        kvis::EquipmentPending first{}, second{};
+        hide = 0x1u;
+        blend = 0x8u;
+        parts.added = 0;
+        CHECK(store.prepare_equipment_visuals(layout, mem, &span, &hide, &blend, &params, &first));
+        fake_orig_resolve(&span, &hide, &blend, &params, &world);
+        CHECK(first.take_placed(&second));
+        store.finish_equipment_visuals(layout, mem, &span, &hide, &blend, &params, first);
+        CHECK_EQ(hide, pictured_hide);
+        CHECK_EQ(blend, pictured_blend);
+        CHECK_EQ(parts.added, 0u);
+        store.finish_equipment_visuals(layout, mem, &span, &hide, &blend, &params, second);
+        CHECK_EQ(hide, pictured_hide | parts.hides);
+        CHECK_EQ(blend, pictured_blend | parts.fits);
+        CHECK_EQ(parts.added, parts.hides & ~pictured_hide);
+        CHECK(!first.take_placed(&second) && !second.active);
+    };
+    in_two(0x1u | 0x4u, 0x8u | 0x2u);  // beside the override
+    CHECK_EQ(out_buf[15].item_info, &helm_xmog);
+    CHECK_EQ(store.clear_owner(5), KILN_OK);
+    in_two(0x1u | 0x2u, 0x8u | 0x1u);  // the parts alone
+
     store.set_placed_masks(nullptr, nullptr);
     CHECK_EQ(store.clear_owner(5), KILN_OK);
     resolve(params, &hide, &blend);

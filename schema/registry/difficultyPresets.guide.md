@@ -98,5 +98,7 @@ joining, non-hosting client cannot change the host's settings.
   active settings. It cannot create a fifth preset or change `presetId`.
 - Full storage-type ranges are not a guarantee that every value makes sense in gameplay; no extra gameplay caps are imposed
   by this registry.
+- `fishingDifficulty` was removed from the game's settings block in game build 1313305 (27054986/27054636) and later; edits
+  of it are refused as unmapped on those builds.
 - Native byte-backed tests cover reordered preset identities, float/enum/time writes and read-only refusal. A real host
   using the edited preset after a restart, and a joined player receiving its settings, have not yet been checked in game.

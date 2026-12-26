@@ -269,6 +269,34 @@ public sealed class NativeTamingTests : IDisposable
     private static string Reason(NativeStepResult r) => r.Ok ? "ok" : r.Reason!.Split(':')[0];
 
     [Fact]
+    public async Task Its_own_bait_is_placed_in_front_of_it_and_nothing_else_is()
+    {
+        NativeTamingRuntime.BaitOn = () => true;
+        NativeBaitRuntime.Owner = () => "mod";
+        NativeBaitRuntime.Phase = () => ServerPhase.Running;
+        _w.YawDeg = 90;  // facing +X
+        var task = NativeTaming.PlaceBait(Dog);
+        var (template, at) = Assert.Single(_w.Spawned);
+        Assert.Equal(DogBait, template);
+        Assert.Equal(12.5, at.X, 3);
+        Assert.Equal(4.65, at.Y, 3);
+        Assert.Equal(20, at.Z, 3);
+        Assert.False(task.IsCompleted);
+        _w.Set(Dog, 14, bait: 9001);
+        NativeTamingRuntime.Tick(5);
+        Assert.Equal(new EntityId(9001), await task);
+        _w.Set(Dog, 0, bait: 0);
+        var explicitTask = NativeTaming.PlaceBait(Dog, new WorldPosition(11, 5, 20));
+        Assert.Equal(new WorldPosition(11, 5, 20), _w.Spawned[1].At);
+        _w.Set(Dog, 14, bait: 9002);
+        NativeTamingRuntime.Tick(10);
+        Assert.Equal(new EntityId(9002), await explicitTask);
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = NativeTaming.PlaceBait(Dog, distance: -1); });
+        _w.AddDog(new EntityId(7), tameable: false);
+        Assert.Throws<ArgumentException>(() => { _ = NativeTaming.PlaceBait(new EntityId(7)); });
+    }
+
+    [Fact]
     public void The_watch_reports_steps_startles_wasted_baits_and_the_tame()
     {
         NativeTamingRuntime.Tick(5);    // first look: the baseline, no event

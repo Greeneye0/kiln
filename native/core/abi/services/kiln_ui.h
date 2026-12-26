@@ -1777,9 +1777,12 @@ typedef struct KilnUiTickApi {
  *    (KILN_ERR_NOT_FOUND); before, it (and -1 after a Kiln tab) went into the game's last tab. Recipes listed in a Kiln
  *    subcategory are not also placed automatically.
  *  - tab_add: a new tab (icon copied from the game's tab `icon_from`, -1 = the game's last) holding one unnamed
- *    subcategory with `recipes` (the game heads an unnamed list "Unassorted", as the first list of its own tabs). Since
- *    0.2.0-dev.33.23 a Kiln tab gets one list per subcategory added to it, and a tab with no recipes of its own and at
- *    least one subcategory shows only its subcategories (so every list has a heading).
+ *    subcategory with `recipes`, its first. The game knows a tab's first list by its place and never reads its label:
+ *    it heads it "Unassorted", or with the tab's name alone when the tab has no other list; a list with no recipe to show
+ *    gets no heading (read in the game's code, not yet seen in a running game). Since 0.2.0-dev.33.23 a Kiln tab gets
+ *    one list per subcategory added to it. The unnamed list stays in front of them even without recipes, so that each
+ *    of them has its own heading; an empty one takes none of the menu's subcategory count, and `tabs` leaves it out
+ *    when the tab has subcategories.
  *  - set_add_to (v2): set_add into the Kiln tab `tab` (a handle tab_add gave), wherever it sits; removing that tab
  *    removes it too. KILN_ERR_NOT_FOUND: `tab` is not a tab of tab_add (or was removed).
  *  - remove(tab) takes the subcategories in that tab (set_add_to, and -1 after it) along; when one is another owner's,

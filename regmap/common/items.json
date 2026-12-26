@@ -162,11 +162,9 @@
         "fuelSetup.burnTime"
       ],
       "conv": "time",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing",
-      "evidence": "docs/re/content.md section 11: no reader of fuelSetup.burnTime in either exe; only fuelSetup.isSet is tested (server 0x7c95b, client 0x26a17b)"
+      "evidence": "docs/re/content.md section 11: no qword reader of ItemInfo.fuelSetup.burnTime (+0x6e8) in either exe (rechecked on server 27410843 and client 27410447 via notread_scan.py: same 8 unrelated +0x6e8 qword loads on server); only fuelSetup.isSet (+0x6f4) is tested (server 0x7c95b / 0x7d8cf, client 0x26a17b / 0x26c67f)"
     },
     "comfort": {
       "paths": [

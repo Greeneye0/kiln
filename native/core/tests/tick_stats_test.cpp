@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "../src/tick_corrections.h"
 #include "../src/tick_hold.h"
 #include "../src/tick_recent.h"
 #include "../src/tick_stats.h"
@@ -464,14 +465,17 @@ int main(int argc, char** argv) {
     // ---- kiln.internal.tickstats.host v2: native hold stack, last_slow across server steps, and TSan concurrency ----
     {
         using namespace kiln::tick::hold;
-        check(KILN_TICKSTATS_HOST_VERSION == 4u && sizeof(KilnTickStatsHostApi) == 72 &&
+        check(KILN_TICKSTATS_HOST_VERSION == 5u && sizeof(KilnTickStatsHostApi) == 88 &&
                   offsetof(KilnTickStatsHostApi, note_slow) == 8 && offsetof(KilnTickStatsHostApi, enter_hold) == 16 &&
                   offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 &&
                   offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
                   offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56 &&
-                  offsetof(KilnTickStatsHostApi, slow_within) == 64,
-              "tickstats.host v4 layout: v1/v2/v3 offsets unchanged, the new one appended");
+                  offsetof(KilnTickStatsHostApi, slow_within) == 64 &&
+                  offsetof(KilnTickStatsHostApi, note_step_top) == 72 &&
+                  offsetof(KilnTickStatsHostApi, prediction_corrections) == 80 &&
+                  sizeof(KilnPredictionCorrections) == 96 && offsetof(KilnPredictionCorrections, handler) == 32,
+              "tickstats.host v5 layout: v1-v4 offsets unchanged, v5 entries appended, KilnPredictionCorrections is 96 bytes");
 
         check_eq(format_sub_hold_label("service:kiln-content.dll"), "kiln service kiln-content.dll",
                  "hold label strips service: prefix");
@@ -815,6 +819,182 @@ int main(int argc, char** argv) {
         check(r.longest(0, out, sizeof out, &ms) == 1 && ms == 60, "only the last parts are kept");
     }
 
+    // ---- hosted rollback correction measurement (tick_corrections.h: tickstats.host v5) ----
+    {
+        using namespace kiln::tick::corrections;
+        auto fp = [](double m) -> int64_t { return static_cast<int64_t>(std::llround(m * 4294967296.0)); };
+
+        // TeleportCount hash matches the reflected component name.
+        check(kTeleportCountHash == 0xbffe34efu, "TeleportCount FNV-1a-32 hash matches keen::ecs::TeleportCount");
+
+        // pick_dominant: game step, world jobs, native sub, managed StepTop (even < 50 ms), host fallback, note_slow refinement.
+        {
+            StepTop empty{};
+            const Dominant d_game = pick_dominant(8.0f, 0.2f, 0.3f, "kiln service kiln-items.dll", 1.1f, empty, nullptr, 0, 0);
+            check_eq(std::string(d_game.name, d_game.len), "game step", "game step wins when largest");
+            check(d_game.ms == 8.0f, "game step carries its own ms");
+
+            const Dominant d_wait = pick_dominant(5.0f, 14.0f, 0.3f, "kiln service kiln-items.dll", 1.1f, empty, nullptr, 0, 0);
+            check_eq(std::string(d_wait.name, d_wait.len), "game world jobs", "world jobs wins when WaitWorldJobs dominated");
+
+            const Dominant d_nat = pick_dominant(5.0f, 0.2f, 33.7f, "kiln service kiln-gameplay.dll", 1.1f, empty, nullptr, 0, 0);
+            check_eq(std::string(d_nat.name, d_nat.len), "kiln service kiln-gameplay.dll", "slowest native sub wins");
+
+            StepTop top{};
+            top.note("mod foo (Post)", 14, 44.5f);
+            const Dominant d_host = pick_dominant(6.0f, 0.2f, 0.3f, "kiln service kiln-items.dll", 46.0f, top, nullptr, 0, 0);
+            check_eq(std::string(d_host.name, d_host.len), "mod foo (Post)", "managed StepTop names the winning Post handler below 50 ms");
+            check(d_host.ms == 44.5f, "managed StepTop carries its own ms");
+
+            // Host won overall (spread across many small handlers) with no single handler >= threshold.
+            const Dominant d_spread = pick_dominant(5.0f, 0.2f, 0.3f, "kiln service kiln-items.dll", 18.0f, empty, nullptr, 0, 0);
+            check_eq(std::string(d_spread.name, d_spread.len), "kiln service host", "host fallback when no single handler crossed StepTop");
+
+            // Finer native note_slow refines a native service bucket.
+            const Dominant d_ref = pick_dominant(0.1f, 0.0f, 1400.0f, "kiln service kiln-content.dll", 1.0f, empty,
+                                                 "kiln.content: ready", 19, 1200.0f);
+            check_eq(std::string(d_ref.name, d_ref.len), "kiln.content: ready", "note_slow refines winning native bucket");
+        }
+
+        // ServerStepRing: 500 ms window cutoff, max total_ms + max non-paused gap_ms across window, wraparound, clear.
+        {
+            ServerStepRing ring;
+            StepSample s{};
+            check(!ring.longest_before(1000.0, kWindowMs, &s), "empty ring reports no server step");
+            ring.record(400.0, 90.0f, 95.0f, 80.0f, "old stall", 9);   // outside 500 ms window at t=1000
+            ring.record(600.0, 48.0f, 50.0f, 44.0f, "mod a (Post)", 12);
+            ring.record(800.0, 12.0f, 120.0f, 6.0f, "game step", 9);   // huge gap (between-step stall), small step
+            ring.record(950.0, 20.0f, 21.0f, 18.0f, "mod b (Pre)", 11);
+            check(ring.longest_before(1000.0, kWindowMs, &s), "finds steps inside the 500 ms window");
+            check(s.total_ms == 48.0f && s.top_ms == 44.0f && std::string(s.name, s.name_len) == "mod a (Post)",
+                  "picks the step with the largest total_ms inside 500 ms, ignoring older 90 ms stall");
+            check(s.gap_ms == 120.0f, "carries the largest non-paused gap in the 500 ms window");
+
+            // Wraparound past kServerSteps.
+            for (int i = 0; i < 100; ++i) ring.record(2000.0 + i * 16.0, 6.0f, 16.7f, 5.0f, "game step", 9);
+            check(ring.longest_before(3584.0, kWindowMs, &s) && s.total_ms == 6.0f, "ring wraps cleanly past 64 steps");
+
+            ring.clear();
+            check(!ring.longest_before(3584.0, kWindowMs, &s), "clear empties every slot");
+        }
+
+        // PredictionTracker: exact match, sub-threshold, rollback > 0.25 m, multi-step replay (no double-count),
+        // in-place correction, teleport filter, entity switch, accumulator take-and-reset.
+        {
+            ServerStepRing srv;
+            CorrectionAccumulator acc;
+            PredictionTracker tr;
+            uint8_t live_tc = 2;
+            int tc_reads = 0;
+            auto read_tc = [&](uint8_t* out) {
+                ++tc_reads;
+                *out = live_tc;
+                return true;
+            };
+
+            srv.record(900.0, 58.0f, 60.0f, 52.0f, "mod heavy (Post)", 16);
+            int64_t p100[3] = {fp(10.0), fp(0.0), fp(0.0)};
+            int64_t p101[3] = {fp(10.1), fp(0.0), fp(0.0)};
+            int64_t p102[3] = {fp(10.2), fp(0.0), fp(0.0)};
+
+            check(!tr.wants_pre(1, 100), "no prior tick before first record_post");
+            check(!tr.has_teleports(1), "no TeleportCount baseline before first record_post");
+            tr.record_post(1, 100, p100, true, live_tc);
+            check(tr.wants_pre(1, 101) && tr.has_teleports(1), "wants_pre and has_teleports once tick 100 is recorded");
+
+            // Normal forward step: pred_storage still holds p100 (bit-for-bit identical) -> fast exit, zero tc reads.
+            tr.check_pre(1, 101, p100, read_tc, 1000.0, srv, acc);
+            check(tc_reads == 0 && acc.take().count == 0, "unchanged position takes fast path without reading TeleportCount");
+            // Steady-state Post skips GetComponent (has_tc=false) and carries the entity's baseline TeleportCount forward.
+            tr.record_post(1, 101, p101, false, 0);
+            tr.record_post(1, 102, p102, false, 0);
+
+            // Sub-threshold server correction (0.20 m <= 0.25 m) -> ignored, zero tc reads.
+            int64_t p100_small[3] = {fp(9.80), fp(0.0), fp(0.0)};
+            tr.check_pre(1, 101, p100_small, read_tc, 1010.0, srv, acc);
+            check(tc_reads == 0 && acc.take().count == 0, "correction <= 0.25 m is ignored without reading TeleportCount");
+
+            // Rollback at tick 100: server pulls player back 0.85 m -> counted, paired with 58 ms server step!
+            int64_t p100_srv[3] = {fp(9.15), fp(0.0), fp(0.0)};
+            tr.check_pre(1, 101, p100_srv, read_tc, 1020.0, srv, acc);
+            check(tc_reads == 1, "TeleportCount read once on > 0.25 m correction");
+            // Replay step 101 finishes from p100_srv -> writes re-predicted p101_repred.
+            int64_t p101_repred[3] = {fp(9.25), fp(0.0), fp(0.0)};
+            tr.record_post(1, 101, p101_repred, true, live_tc);
+            // Replay step 102 starts with p101_repred (no server update for 101) -> 0 m delta, NO double-count!
+            tr.check_pre(1, 102, p101_repred, read_tc, 1021.0, srv, acc);
+            tr.record_post(1, 102, p101_repred, true, live_tc);
+
+            CorrectionSummary sum = acc.take();
+            check(sum.count == 1 && std::fabs(sum.max_m - 0.85f) < 0.005f,
+                  "rollback correction counted once with exact Euclidean distance");
+            check(sum.server_step_ms == 58.0f && sum.handler_ms == 52.0f &&
+                      std::string(sum.handler, sum.handler_len) == "mod heavy (Post)",
+                  "correction carries the longest server step in the 500 ms before and its dominant handler");
+            check(acc.take().count == 0, "take resets accumulator");
+
+            // Intentional teleport: TeleportCount bumps 2 -> 3, moves 500 m -> ignored and clears stale ring!
+            live_tc = 3;
+            int64_t p_tp[3] = {fp(509.25), fp(0.0), fp(0.0)};
+            tr.check_pre(1, 103, p_tp, read_tc, 1050.0, srv, acc);
+            check(acc.take().count == 0 && !tr.wants_pre(1, 102),
+                  "teleport is ignored and clears pre-teleport ring entries");
+            tr.record_post(1, 103, p_tp, true, live_tc);
+
+            // Entity switch resets ring so positions of two entities are never compared.
+            check(!tr.wants_pre(2, 104), "entity switch skips comparison");
+            tr.record_post(2, 104, p100, true, 0);
+            check(tr.wants_pre(2, 105), "new entity begins tracking after first post");
+        }
+
+        // TSan concurrency stress: server thread writes ServerStepRing & drains CorrectionAccumulator while
+        // prediction thread concurrently triggers > 0.25 m corrections reading ServerStepRing & writing accumulator.
+        {
+            ServerStepRing srv;
+            CorrectionAccumulator acc;
+            std::atomic<bool> stop{false};
+            std::atomic<uint64_t> recorded{0}, drained{0};
+
+            std::thread server_thr([&] {
+                for (int i = 1; i <= 4000; ++i) {
+                    const double t = 1000.0 + i * 2.0;
+                    const char* nm = (i & 1) ? "mod alpha (Post)" : "kiln service kiln-combat.dll";
+                    srv.record(t, 20.0f + static_cast<float>(i % 45), 25.0f, 18.0f, nm, std::strlen(nm));
+                    if ((i & 31) == 0) {
+                        const CorrectionSummary s = acc.take();
+                        drained.fetch_add(s.count, std::memory_order_relaxed);
+                    }
+                }
+                stop.store(true, std::memory_order_release);
+            });
+
+            std::thread pred_thr([&] {
+                PredictionTracker tr;
+                uint32_t tick = 10;
+                int64_t a[3] = {fp(0.0), fp(0.0), fp(0.0)};
+                int64_t b[3] = {fp(0.60), fp(0.0), fp(0.0)};
+                auto tc_ok = [](uint8_t* out) {
+                    *out = 1;
+                    return true;
+                };
+                int iter = 0;
+                while (!stop.load(std::memory_order_acquire) || iter < 200) {
+                    tr.record_post(1, tick, a, true, 1);
+                    tr.check_pre(1, tick + 1, b, tc_ok, 1000.0 + (iter % 4000) * 2.0, srv, acc);
+                    recorded.fetch_add(1, std::memory_order_relaxed);
+                    ++tick;
+                    ++iter;
+                }
+            });
+
+            server_thr.join();
+            pred_thr.join();
+            drained.fetch_add(acc.take().count, std::memory_order_relaxed);
+            check(drained.load() == recorded.load() && recorded.load() >= 200,
+                  "TSan concurrent stress: zero lost corrections between prediction writer and server drainer");
+        }
+    }
+
     // ---- tick.cpp uses it as described ----
     if (argc < 2) {
         std::printf("usage: tick_stats_test <tick.cpp>\n");
@@ -924,6 +1104,23 @@ int main(int argc, char** argv) {
               enter_hold_body.find("!worldinfo::server_world()") != std::string::npos &&
               body("void KILN_CALL tickstats_leave_hold(").find("!on_tick_thread()") != std::string::npos,
           "enter_hold and leave_hold ignore calls off the server world's thread (and enter_hold requires a live server world)");
+
+    // kiln.internal.tickstats.host v5 wiring in tick.cpp: server step ring + hosted rollback correction probe
+    check(src.find("#include \"tick_corrections.h\"") != std::string::npos &&
+              src.find("&tickstats_note_step_top,") != std::string::npos &&
+              src.find("&tickstats_prediction_corrections,") != std::string::npos,
+          "tick.cpp wires v5 note_step_top and prediction_corrections into kTickStatsHost");
+    check(server.find("record_server_step_ring(") != std::string::npos &&
+              other.find("g_pred_corr.check_pre(") != std::string::npos &&
+              other.find("g_pred_corr.record_post(") != std::string::npos &&
+              other.find("worldinfo::server_world() != 0") != std::string::npos,
+          "tick.cpp feeds ServerStepRing on hosted server steps and probes prediction only while hosting");
+    check(begin_body.find("g_srv_steps.clear();") != std::string::npos &&
+              begin_body.find("g_corr_acc.clear();") != std::string::npos &&
+              begin_body.find("g_pred_corr.reset();") != std::string::npos,
+          "begin_world clears correction ring and accumulator for each new world");
+    check(body("KilnResult KILN_CALL tickstats_prediction_corrections(").find("!on_tick_thread()") != std::string::npos,
+          "prediction_corrections requires the server world's thread");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

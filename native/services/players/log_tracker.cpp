@@ -85,6 +85,33 @@ int LogTracker::slot_by_name(std::string_view name, bool in_game_only) const {
     return -1;
 }
 
+uint64_t LogTracker::take_steam() {
+    uint64_t id = 0;
+    if (joining_) {
+        joining_ = false;
+        id = peer_steam(joining_peer_);  // 0: a connection without a known steam id. Never somebody else's.
+    } else if (!authed_.empty()) {
+        id = authed_.front();
+    } else {
+        id = last_peer_steam_;
+        for (const LogSlot& o : slots_)
+            if (o.used && o.steam_id == id) return 0;  // that one is taken
+    }
+    std::erase(authed_, id);
+    return id;
+}
+
+void LogTracker::forget_peer(uint32_t peer) {
+    if (joining_ && joining_peer_ == peer) joining_ = false;
+    const uint64_t id = peer_steam(peer);
+    peers_.erase(peer);
+    if (!id) return;
+    for (const auto& [other, steam] : peers_)
+        if (steam == id) return;  // the same person is already back on another connection
+    std::erase(authed_, id);
+    if (last_peer_steam_ == id) last_peer_steam_ = 0;
+}
+
 void LogTracker::leave(uint32_t slot, std::vector<LogEvent>& out) {
     LogSlot& s = slots_[slot];
     if (!s.in_game) return;
@@ -159,17 +186,15 @@ void LogTracker::line(std::string_view raw, std::vector<LogEvent>& out) {
         ++matched_;
         return;
     }
+    if (after(l, "[session] Unable to find machine for peer ", &rest)) {
+        joining_ = parse_handle(rest, &joining_peer_);
+        ++matched_;
+        return;
+    }
     if (after(l, "[session] Remote player added. Player handle: ", &rest) && parse_handle(rest, &n)) {
         LogSlot s;
         s.used = true;
-        if (!authed_.empty()) {
-            s.steam_id = authed_.front();
-            authed_.pop_front();
-        } else {
-            s.steam_id = last_peer_steam_;
-            for (const LogSlot& o : slots_)
-                if (o.used && o.steam_id == s.steam_id) s.steam_id = 0;  // that one is taken
-        }
+        s.steam_id = take_steam();
         if (slots_[n].in_game) leave(n, out);
         slots_[n] = s;
         ++matched_;
@@ -235,13 +260,15 @@ void LogTracker::line(std::string_view raw, std::vector<LogEvent>& out) {
     }
     if (after(l, "[online] Removed peer ", &rest)) {
         uint32_t peer = 0;
-        if (parse_handle(rest, &peer)) peers_.erase(peer);
+        if (parse_handle(rest, &peer)) forget_peer(peer);
         ++matched_;
         return;
     }
     if (l == "[online] Removing all peers") {
         peers_.clear();
         authed_.clear();
+        joining_ = false;
+        last_peer_steam_ = 0;
         ++matched_;
         return;
     }

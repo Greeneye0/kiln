@@ -361,11 +361,12 @@ public sealed class HostedPauseTests
     }
 
     [Fact]
-    public unsafe void TickStatsHostApi_layout_matches_native_v3_header()
+    public unsafe void TickStatsHostApi_layout_matches_native_v5_header()
     {
         if (IntPtr.Size != 8) return;
-        Assert.Equal(64, sizeof(HostRuntime.TickStatsHostApi));
+        Assert.Equal(88, sizeof(HostRuntime.TickStatsHostApi));
         Assert.Equal(56, sizeof(PredictionStateNative));
+        Assert.Equal(96, sizeof(PredictionCorrectionsNative));
         Assert.Equal(16, sizeof(CombatHealthNative));
         HostRuntime.TickStatsHostApi s = default;
         var basePtr = (byte*)&s;
@@ -378,6 +379,19 @@ public sealed class HostedPauseTests
         Assert.Equal(40, (long)((byte*)&s.LastSlow - basePtr));
         Assert.Equal(48, (long)((byte*)&s.PredictionState - basePtr));
         Assert.Equal(56, (long)((byte*)&s.NoteGc - basePtr));
+        Assert.Equal(64, (long)((byte*)&s.SlowWithin - basePtr));
+        Assert.Equal(72, (long)((byte*)&s.NoteStepTop - basePtr));
+        Assert.Equal(80, (long)((byte*)&s.PredictionCorrections - basePtr));
+        PredictionCorrectionsNative c = default;
+        var cBase = (byte*)&c;
+        Assert.Equal(0, (long)((byte*)&c.Size - cBase));
+        Assert.Equal(4, (long)((byte*)&c.Count - cBase));
+        Assert.Equal(8, (long)((byte*)&c.MaxM - cBase));
+        Assert.Equal(12, (long)((byte*)&c.ServerStepMs - cBase));
+        Assert.Equal(16, (long)((byte*)&c.ServerGapMs - cBase));
+        Assert.Equal(20, (long)((byte*)&c.HandlerMs - cBase));
+        Assert.Equal(24, (long)((byte*)&c.HandlerLen - cBase));
+        Assert.Equal(32, (long)(c.Handler - cBase));
     }
 
     [StructLayout(LayoutKind.Sequential)]

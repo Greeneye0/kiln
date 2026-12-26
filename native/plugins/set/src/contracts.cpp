@@ -6,7 +6,8 @@
 // here): "qualified" set.combat_xp / set.hit in sigdb/builds/<side>/<exe sha256>.json (docs/kiln/set.md "Game builds").
 // Kiln qualifies combat_xp on its dedicated-server builds after a unique scan and a headless in-process probe of its
 // field/block/return rules on that build (docs/kiln/set.md "Lab tests": tests/lab/combat_xp_static.py, then
-// kiln-set-labprobe + setxplab); hit remains client-only without gameplay proof.
+// kiln-set-labprobe + setxplab); hit is also qualified statically on current client/server builds (27410447, 27410843)
+// where its third anchor shifted +0x30 from +0x94f to +0x97f after the HitEvent copy unrolled with movups.
 // Kiln's changes: an entry names the typed return-change link Kiln has for it
 // (hk::AfterThunk), and since 0.2.0-dev.32.16 its function and anchors are sigdb names (sigdb/symbols/server.d/set.json
 // holds SET's patterns and anchor bytes, unchanged; tests/set_catalog_sigdb_test.py checks every build finds what the
@@ -89,9 +90,11 @@ std::string locate(const contracts::Resolve& resolve, const contracts::Live& liv
     for (size_t i = 0; i < e.anchors.size(); ++i) {
         const auto& a = e.anchors[i];
         std::string err;
-        const bool same = resolve(a.symbol) == fn + a.offset;
+        const uintptr_t got = resolve(a.symbol);
+        const uintptr_t want = (a.altOffset && got == fn + a.altOffset) ? fn + a.altOffset : fn + a.offset;
+        const bool same = got == want;
         if (same && !live) err = "the live code cannot be checked";
-        if (!same || !live || !live(fn + a.offset, a.size, err)) {
+        if (!same || !live || !live(want, a.size, err)) {
             fn = 0;
             return "Anchor " + std::to_string(i + 1) + (err.empty() ? std::string(" differs") : ": " + err);
         }
@@ -122,9 +125,10 @@ const std::vector<contracts::Entry>& contracts::catalog() {
     // site), 27094742 (RVA 0x948b00; 27054986's code moved the same way, tests/lab/combat_xp_static.py).
     static const std::vector<Anchor> xpAnchors = {
         {0x14, 4, "set/CombatXp.is_set"}, {0x1A, 2, "set/CombatXp.level"}, {0xEC, 2, "set/CombatXp.ret"}};
-    // Anchors: the healthChange read, the HitEvent post (hash, size) and healthChange copied into it.
+    // Anchors: the healthChange read, the HitEvent post (hash, size) and healthChange copied into it (+0x94F on
+    // 26430625/26430253, +0x97F on 27054636+/27054986+ after the HitEvent copy unrolled with movups).
     static const std::vector<Anchor> hitAnchors = {
-        {0x3E7, 7, "set/Hit.health_read"}, {0x861, 11, "set/Hit.event_post"}, {0x94F, 6, "set/Hit.health_copy"}};
+        {0x3E7, 7, "set/Hit.health_read"}, {0x861, 11, "set/Hit.event_post"}, {0x94F, 6, "set/Hit.health_copy", 0x97F}};
     static const std::vector<Entry> entries = {
         // Levels and player count are u32: the function zero-extends them into a 64-bit convert, so a negative
         // level reads as about 4.29 billion and hits the XP cap. u32 rules stop at 0 instead. The return is u32 too:

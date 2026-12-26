@@ -8,6 +8,7 @@
 
 #include "body_places_core.h"
 #include "kiln_api.h"
+#include "seh.h"
 
 struct KilnCapsApi;
 
@@ -27,7 +28,9 @@ bool regions_active();
 // The stage cannot read which model a slot draws: nothing is raised.
 void regions_fail(const char* why);
 // Sets on a slot's instance the shapes of `wanted` that the model in it has, behind the game's own entries, and takes
-// Kiln's others off. True while the instance carries a shape of Kiln's.
-bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted);
+// Kiln's others off. True while the instance carries a shape of Kiln's. When a call of the game faults, `faulted` gets its
+// name and `fault` what it died of: the stage makes no other call then, and says so for both.
+bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted,
+                   const char** faulted, kvis::seh::Fault* fault);
 
 }  // namespace kbr

@@ -1,6 +1,42 @@
 #nullable enable
+Kiln.TestKit.FakeRenderTexture
+Kiln.TestKit.FakeRenderTexture.<Clone>$() -> Kiln.TestKit.FakeRenderTexture!
+Kiln.TestKit.FakeRenderTexture.Content.get -> Kiln.RenderTextureContent
+Kiln.TestKit.FakeRenderTexture.Content.init -> void
+Kiln.TestKit.FakeRenderTexture.Deconstruct(out int Width, out int Height, out Kiln.RenderTextureState State, out Kiln.RenderTextureReason Reason, out Kiln.RenderTextureContent Content, out int MipLevels, out bool Pending, out string! Owner) -> void
+Kiln.TestKit.FakeRenderTexture.Equals(Kiln.TestKit.FakeRenderTexture? other) -> bool
+Kiln.TestKit.FakeRenderTexture.FakeRenderTexture(int Width, int Height, Kiln.RenderTextureState State, Kiln.RenderTextureReason Reason, Kiln.RenderTextureContent Content, int MipLevels, bool Pending, string! Owner) -> void
+Kiln.TestKit.FakeRenderTexture.Height.get -> int
+Kiln.TestKit.FakeRenderTexture.Height.init -> void
+Kiln.TestKit.FakeRenderTexture.MipLevels.get -> int
+Kiln.TestKit.FakeRenderTexture.MipLevels.init -> void
+Kiln.TestKit.FakeRenderTexture.Owner.get -> string!
+Kiln.TestKit.FakeRenderTexture.Owner.init -> void
+Kiln.TestKit.FakeRenderTexture.Pending.get -> bool
+Kiln.TestKit.FakeRenderTexture.Pending.init -> void
+Kiln.TestKit.FakeRenderTexture.Reason.get -> Kiln.RenderTextureReason
+Kiln.TestKit.FakeRenderTexture.Reason.init -> void
+Kiln.TestKit.FakeRenderTexture.State.get -> Kiln.RenderTextureState
+Kiln.TestKit.FakeRenderTexture.State.init -> void
+Kiln.TestKit.FakeRenderTexture.Width.get -> int
+Kiln.TestKit.FakeRenderTexture.Width.init -> void
+Kiln.TestKit.HarnessRenderTextures
+Kiln.TestKit.HarnessRenderTextures.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
+Kiln.TestKit.HarnessRenderTextures.EndDevice() -> void
+Kiln.TestKit.HarnessRenderTextures.EndWorld() -> void
+Kiln.TestKit.HarnessRenderTextures.Live.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeRenderTexture!>!
+Kiln.TestKit.HarnessRenderTextures.Of(Kiln.RenderTexture! texture) -> Kiln.TestKit.FakeRenderTexture?
+Kiln.TestKit.HarnessRenderTextures.Pixels(Kiln.RenderTexture! texture) -> byte[]!
+Kiln.TestKit.HarnessRenderTextures.RefuseNext.get -> Kiln.RenderTextureReason
+Kiln.TestKit.HarnessRenderTextures.RefuseNext.set -> void
 Kiln.TestKit.HarnessInput.SetDualSense(int controller, Kiln.PadButtons held, System.Numerics.Vector2 leftStick = default(System.Numerics.Vector2), System.Numerics.Vector2 rightStick = default(System.Numerics.Vector2), float leftTrigger = 0, float rightTrigger = 0) -> void
 Kiln.TestKit.KilnHarness.AddKnownMod(Kiln.KnownModInfo! mod) -> Kiln.TestKit.KilnHarness!
 Kiln.TestKit.KilnHarness.ClearKnownMods() -> Kiln.TestKit.KilnHarness!
 Kiln.TestKit.KilnHarness.KnownMods.get -> System.Collections.Generic.IReadOnlyList<Kiln.KnownModInfo!>!
 Kiln.TestKit.HarnessInput.EndShares(Kiln.GameInputShareEnd why) -> void
+Kiln.TestKit.KilnHarness.RenderTextures.get -> Kiln.TestKit.HarnessRenderTextures!
+override Kiln.TestKit.FakeRenderTexture.Equals(object? obj) -> bool
+override Kiln.TestKit.FakeRenderTexture.GetHashCode() -> int
+override Kiln.TestKit.FakeRenderTexture.ToString() -> string!
+static Kiln.TestKit.FakeRenderTexture.operator !=(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
+static Kiln.TestKit.FakeRenderTexture.operator ==(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool

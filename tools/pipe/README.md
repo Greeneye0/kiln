@@ -131,7 +131,7 @@ entry of the same table and file that this one does not name itself: for a step 
 | `ram_gb` | hard limit: the step is ended when it uses more | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
-| `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, after everything that can run without it | |
+| `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
 | `fix`, `fixes` | the command that makes the generated files this check compares, and their patterns (repository paths) | |
 | `covers` | files that look like a test, or tools with `--check`, that this entry runs besides what it discovers and names | `[]` |
 | `only` | the kinds of release that have this step, out of `stable` (1.0.0), `dev` (0.2.0-dev.34) and `beta` (a test build, 1.0.0-beta.2). For any other it is as if nobody had written it: targets, stages, their `files` and `deps` go without it. The kind is that of the version of the newest data file, before there is one that of `VERSION` | every kind |
@@ -186,7 +186,7 @@ engine or one of the step's two watcher processes lives.
 the engine adds the shards up there. Every shard's script finds out all units (classes, files, specs) of the project and runs its
 own: `tools/pipe/shards.py {shard} "$PIPE_DEP/.times.json" <units` prints them (Python: `shards.pick`; both need `formats.py` beside it).
 `.times.json` holds the last known seconds of each unit, from the last green `ENTRY/NAME` in the store of the machine with the engine; the times are in
-the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` never goes to a helper.
+the shard's key, and go along when a helper takes the shard. A step with `class = "timing"` goes to a helper that has nothing else to do, and is alone there.
 A helper gets what has no room on the run's own machine; only a `lab` goes to one first, away from the compilers.
 A shard reports `"tests":{"run":9,"skipped":0,"units":{"A":[3,1.2]},"whole":{"A":3,"B":6}}`: what it ran (cases, seconds) and all cases there are.
 `ENTRY/NAME` is `BROKEN` when a unit ran in no shard or in two, ran fewer cases than there are, or when two shards see another whole.
@@ -353,7 +353,7 @@ carries over any connection. The connection, the door and every helper may go aw
   `docker load`); then `image.py build` compares what Docker has with `built.toml`, and builds it if it is another one or none.
 - **Helpers** (`far.py`, `work.py`): `pipe work TARGET` on another machine with the same commit. For a `pipe check` the target is `check:full`,
   another tier, `check:ID+ID`, or `check:changed` with the `--base COMMIT` of the run. It gets a step when there is no room for it at home, or
-  when home does not offer what it needs. Never: steps with input folders or `class = "timing"`, second tries of red steps, unsealed builds. It works out the
+  when home does not offer what it needs. Never: steps with input folders, second tries of red steps, unsealed builds. It works out the
   key itself and refuses another one. Silent for 60 s (`PIPE_HELPER_SILENT_S`): given up, its steps run at home, which counts as no try.
   Without a word from the run for 300 s (`PIPE_HOME_SILENT_S`) it ends itself. A step whose machine or job is being ended under it gave no answer:
   it is not red. The folder of a killed helper goes when the next `pipe work` or
@@ -450,8 +450,9 @@ pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=D
 
 0. **`pipe plan release:VERSION`** needs the commit alone. It exits 1 for a fault in the data file, the notes, a place that names another version or API number,
    or an API index that is not in the release form (`check-version-places`, which takes the version from the newest data file, so a build can have it as its first step), and shows every sign-off as there or open.
+   With the private file it also looks for the words of `check-commit-words` in the messages that the remote does not have yet and in the notes.
    Then it says in words what each step will do, what it leaves out for this release, from where on it is public, who may say go, and what nobody can take back.
-1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, lets `build.start` build them: that is the target `release`, on
+1. **`pipe run release:VERSION`** takes the folders from `build.to`/VERSION or, if they are not there, looks for those words and lets `build.start` build them: that is the target `release`, on
    this machine or, through a door, on others ("A run that makes the folder itself"). Then it asks whether a whole green run of `release-checks` and one of
    `release-gate` (the labs) saw exactly this content; a run of `release` is both (`known.py`): it works out the key of every step of that run again, from the run's commit
    and the hashes of the files as they are now. One changed byte, one file more, a check that was left out, that came later, or that is red and not accepted: refused.
@@ -501,7 +502,7 @@ and only looks while a go runs. A new step also needs its line in a target of `p
 
 The receipt: `{schema, kind, version, made, day, commit, top, tree, api, release, go, notes, ground, steps, checked, before_freeze, pc-checks, files, inputs}`. `before_freeze` names the two checks of the commit
 that a release asks for before it is built: `pipe check --full`, and `pipe check --base vLAST`, which brings the tier `touched` for everything since the release before (`--full` takes no
-`--base`). They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
+`--base`). When no `touched` check was touched, the green full run counts for both. They run on other machines, whose runs are found in the folders of `build.runs` in the private file. Without a green one on the commit that was built, or on a later one of the release,
 `pipe run release:VERSION` ends red before anything is signed, and says what the newest runs lack and how to start one (`build.check`). A release that has to go without says why in its data file:
 `unchecked = "…"`; that line is in the receipt. A run on this machine counts only with `PIPE_TRUST=release`. What was red in such a run and accepted
 (by a person, the quarantine, or an `[[accept]]` that the data file still has) is said, and is in the receipt as `excused`. `checked` is `[{run, target, commit, steps}]`:

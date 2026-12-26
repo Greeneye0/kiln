@@ -8,6 +8,9 @@ internal static unsafe class BodyPartNative
     /// <summary>The most parts, and the most regions, one character's list holds.</summary>
     internal const int MaxList = 255;
 
+    /// <summary>Sentinel returned by <see cref="WriteCode"/> when native lacks the placed-parts table.</summary>
+    internal const int NoTable = -1;
+
     private static readonly object Gate = new();
     private static ulong _owner;
     private static int _noTableLogged, _refusedLogged;
@@ -21,15 +24,51 @@ internal static unsafe class BodyPartNative
         }
     }
 
+    /// <summary>Plain-words explanation of why native kiln.visuals did not take placed parts or a character's list.</summary>
+    internal static string DescribeFailure(int code, string? capabilityReason, bool forDefs) => code switch
+    {
+        NoTable when forDefs =>
+            "native kiln.visuals has no table for parts in mods' places (an older core): they are not drawn here",
+        NoTable =>
+            "some parts in mods' places are not drawn here: native kiln.visuals has no table for them (an older core)",
+        VisualsNative.ErrUnavailable when !string.IsNullOrWhiteSpace(capabilityReason) =>
+            $"parts in mods' places are not drawn here: {BodyPlaces.Capability} is off ({capabilityReason}; see kiln/state/capabilities.json)",
+        VisualsNative.ErrUnavailable =>
+            $"parts in mods' places are not drawn here: {BodyPlaces.Capability} is unavailable on this game build or held by policy (see kiln/state/capabilities.json)",
+        VisualsNative.ErrBufferTooSmall when forDefs =>
+            "parts in mods' places are not drawn here: native kiln.visuals reached its part definition limit",
+        VisualsNative.ErrBufferTooSmall =>
+            "some parts in mods' places are not drawn here: native kiln.visuals holds lists for too many characters (1024 limit)",
+        VisualsNative.ErrInvalidArgument =>
+            "parts in mods' places could not be sent to native kiln.visuals (invalid argument)",
+        VisualsNative.ErrRevoked =>
+            "parts in mods' places could not be sent to native kiln.visuals (owner was retired)",
+        _ =>
+            $"native kiln.visuals refused the parts in mods' places (result {code})",
+    };
+
+    private static string? CapabilityReasonText()
+    {
+        try
+        {
+            var cap = Capabilities.Get(BodyPlaces.Capability);
+            return cap.State != CapabilityState.Available && !string.IsNullOrWhiteSpace(cap.ReasonText)
+                ? cap.ReasonText
+                : null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Replaces the parts native draws from (after a commit of blocks; an empty list: none).</summary>
     internal static void SetDefs(IReadOnlyList<PlacedPartDef> defs)
     {
         var t = VisualsNative.TPlaced;
         if (t == null)
         {
-            if (defs.Count != 0)
-                Once(ref _noTableLogged, "native kiln.visuals has no table for parts in mods' places (an older core): " +
-                                         "they are not drawn here");
+            if (defs.Count != 0) Once(ref _noTableLogged, DescribeFailure(NoTable, null, forDefs: true));
             return;
         }
         var models = new VisualsNative.PlacedModelData[defs.Sum(d => d.Models.Count)];
@@ -58,16 +97,20 @@ internal static unsafe class BodyPartNative
                 foreach (var shape in d.Regions) g[region++] = VisualsNative.GuidBytes.Of(shape);
             }
             var code = t->PlacedPartDefs(Owner(), r, (uint)rows.Length, (uint)sizeof(VisualsNative.PlacedPartDefData));
-            if (code != VisualsNative.Ok)
-                Once(ref _refusedLogged, $"native kiln.visuals refused the parts of the loaded mods (result {code})");
+            if (code != VisualsNative.Ok && defs.Count != 0)
+            {
+                var why = code == VisualsNative.ErrUnavailable ? CapabilityReasonText() : null;
+                Once(ref _refusedLogged, DescribeFailure(code, why, forDefs: true));
+            }
         }
     }
 
-    /// <summary>Writes one character's whole list into native's table (null: none). False when native can't take it.</summary>
-    internal static bool Write(uint entity, PlacedDraw? draw)
+    /// <summary>Writes one character's whole list into native's table (null: none). Returns <see cref="VisualsNative.Ok"/>,
+    /// <see cref="NoTable"/>, or the native error code.</summary>
+    internal static int WriteCode(uint entity, PlacedDraw? draw)
     {
         var t = VisualsNative.TPlaced;
-        if (t == null) return false;
+        if (t == null) return NoTable;
         var rows = new VisualsNative.PlacedPartData[Math.Min(draw?.Parts.Count ?? 0, MaxList)];
         for (var i = 0; i < rows.Length; i++) rows[i] = Row(draw!.Parts[i]);
         var regions = new VisualsNative.GuidBytes[Math.Min(draw?.Regions.Count ?? 0, MaxList)];
@@ -75,7 +118,24 @@ internal static unsafe class BodyPartNative
         fixed (VisualsNative.PlacedPartData* r = rows)
         fixed (VisualsNative.GuidBytes* g = regions)
             return t->PlacedParts(Owner(), entity, r, (uint)rows.Length, (uint)sizeof(VisualsNative.PlacedPartData),
-                g, (uint)regions.Length) == VisualsNative.Ok;
+                g, (uint)regions.Length);
+    }
+
+    /// <summary>Writes one character's whole list into native's table (null: none). False when native can't take it.</summary>
+    internal static bool Write(uint entity, PlacedDraw? draw) => Write(entity, draw, out _);
+
+    /// <summary>Writes one character's whole list into native's table (null: none), reporting a plain-words failure reason.</summary>
+    internal static bool Write(uint entity, PlacedDraw? draw, out string? failure)
+    {
+        var code = WriteCode(entity, draw);
+        if (code == VisualsNative.Ok)
+        {
+            failure = null;
+            return true;
+        }
+        var why = code == VisualsNative.ErrUnavailable ? CapabilityReasonText() : null;
+        failure = DescribeFailure(code, why, forDefs: false);
+        return false;
     }
 
     /// <summary>What native says about the part in one place of a character.</summary>

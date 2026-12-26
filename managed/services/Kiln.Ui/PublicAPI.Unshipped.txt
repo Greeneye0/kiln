@@ -2048,3 +2048,237 @@ Kiln.GameUserSettings
 static Kiln.GameUserSettings.OnChanged(System.Action! changed) -> System.IDisposable!
 static Kiln.GameUserSettings.TryGetBinding(Kiln.GameAction action, out Kiln.GameBinding! binding) -> bool
 static Kiln.GameUserSettings.TryGetVolumes(out Kiln.GameVolumes volumes) -> bool
+Kiln.RenderTexture.Content.get -> Kiln.RenderTextureContent
+Kiln.RenderTexture.MipLevels.get -> int
+Kiln.RenderTexture.MemoryBytes.get -> long
+Kiln.RenderTexture.SetPixels(System.ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
+Kiln.RenderTexture.SetPng(System.ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
+Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Empty = 0 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Picture = 1 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Pixels = 3 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.World = 2 -> Kiln.RenderTextureContent
+const Kiln.Render.TextureUploadCapability = "ui.render_texture_upload" -> string!
+static Kiln.Render.CreateTextureFromPng(System.ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTexture!
+static Kiln.Render.TexturesUploadAvailable.get -> bool
+Kiln.NativeUiPart
+Kiln.NativeUiPart.AirborneHints = 9 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.Loading = 8 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.MainMenu = 7 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.Map = 3 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.MapFilter = 4 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.Play = 1 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.Skills = 5 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.SpatialHud = 2 -> Kiln.NativeUiPart
+Kiln.NativeUiPart.TextDialog = 6 -> Kiln.NativeUiPart
+Kiln.NativeUiPhase
+Kiln.NativeUiPhase.After = 1 -> Kiln.NativeUiPhase
+Kiln.NativeUiPhase.Before = 0 -> Kiln.NativeUiPhase
+Kiln.NativeUiTextAlign
+Kiln.NativeUiTextAlign.Center = 1 -> Kiln.NativeUiTextAlign
+Kiln.NativeUiTextAlign.Left = 0 -> Kiln.NativeUiTextAlign
+Kiln.NativeUiTextAlign.Right = 2 -> Kiln.NativeUiTextAlign
+Kiln.NativeUiWidgetFlags
+Kiln.NativeUiWidgetFlags.Disabled = 2 -> Kiln.NativeUiWidgetFlags
+Kiln.NativeUiWidgetFlags.Highlighted = 1 -> Kiln.NativeUiWidgetFlags
+Kiln.NativeUiWidgetFlags.None = 0 -> Kiln.NativeUiWidgetFlags
+Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextFieldFlags.Inline = 2 -> Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextFieldFlags.None = 0 -> Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextFieldFlags.Password = 1 -> Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextFieldFlags.ReleaseFocus = 4 -> Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextEvent
+Kiln.NativeUiTextEvent.Cancelled = 1 -> Kiln.NativeUiTextEvent
+Kiln.NativeUiTextEvent.Changed = 3 -> Kiln.NativeUiTextEvent
+Kiln.NativeUiTextEvent.Confirmed = 2 -> Kiln.NativeUiTextEvent
+Kiln.NativeUiTextEvent.None = 0 -> Kiln.NativeUiTextEvent
+Kiln.NativeUiImageRef
+Kiln.NativeUiImageRef.CopyTo(System.Span<byte> destination) -> void
+Kiln.NativeUiImageRef.NativeUiImageRef() -> void
+Kiln.NativeUiImageRef.Equals(Kiln.NativeUiImageRef other) -> bool
+Kiln.NativeUiImageRef.IsEmpty.get -> bool
+Kiln.NativeUiImageRef.NativeUiImageRef(System.ReadOnlySpan<byte> bytes) -> void
+override Kiln.NativeUiImageRef.Equals(object? obj) -> bool
+override Kiln.NativeUiImageRef.GetHashCode() -> int
+static Kiln.NativeUiImageRef.FromGuid(System.Guid id) -> Kiln.NativeUiImageRef
+static Kiln.NativeUiImageRef.operator !=(Kiln.NativeUiImageRef left, Kiln.NativeUiImageRef right) -> bool
+static Kiln.NativeUiImageRef.operator ==(Kiln.NativeUiImageRef left, Kiln.NativeUiImageRef right) -> bool
+Kiln.NativeUiTextStyle
+Kiln.NativeUiTextStyle.Align.get -> Kiln.NativeUiTextAlign
+Kiln.NativeUiTextStyle.Align.init -> void
+Kiln.NativeUiTextStyle.Alpha.get -> float
+Kiln.NativeUiTextStyle.Alpha.init -> void
+Kiln.NativeUiTextStyle.Color.get -> Kiln.Color
+Kiln.NativeUiTextStyle.Color.init -> void
+Kiln.NativeUiTextStyle.Equals(Kiln.NativeUiTextStyle other) -> bool
+Kiln.NativeUiTextStyle.NativeUiTextStyle() -> void
+Kiln.NativeUiTextStyle.Variant.get -> int
+Kiln.NativeUiTextStyle.Variant.init -> void
+override Kiln.NativeUiTextStyle.GetHashCode() -> int
+static Kiln.NativeUiTextStyle.operator !=(Kiln.NativeUiTextStyle left, Kiln.NativeUiTextStyle right) -> bool
+static Kiln.NativeUiTextStyle.operator ==(Kiln.NativeUiTextStyle left, Kiln.NativeUiTextStyle right) -> bool
+~override Kiln.NativeUiTextStyle.Equals(object obj) -> bool
+~override Kiln.NativeUiTextStyle.ToString() -> string
+Kiln.NativeUiTextFieldOptions
+Kiln.NativeUiTextFieldOptions.CancelLabel.get -> string?
+Kiln.NativeUiTextFieldOptions.CancelLabel.init -> void
+Kiln.NativeUiTextFieldOptions.ConfirmLabel.get -> string?
+Kiln.NativeUiTextFieldOptions.ConfirmLabel.init -> void
+Kiln.NativeUiTextFieldOptions.Flags.get -> Kiln.NativeUiTextFieldFlags
+Kiln.NativeUiTextFieldOptions.Flags.init -> void
+Kiln.NativeUiTextFieldOptions.Height.get -> float
+Kiln.NativeUiTextFieldOptions.Height.init -> void
+Kiln.NativeUiTextFieldOptions.MaxChars.get -> int
+Kiln.NativeUiTextFieldOptions.MaxChars.init -> void
+Kiln.NativeUiTextFieldOptions.NativeUiTextFieldOptions() -> void
+Kiln.NativeUiTextFieldOptions.Title.get -> string!
+Kiln.NativeUiTextFieldOptions.Title.init -> void
+Kiln.NativeUiTextFieldOptions.Width.get -> float
+Kiln.NativeUiTextFieldOptions.Width.init -> void
+Kiln.NativeUiTextFieldOptions.X.get -> float
+Kiln.NativeUiTextFieldOptions.X.init -> void
+Kiln.NativeUiTextFieldOptions.Y.get -> float
+Kiln.NativeUiTextFieldOptions.Y.init -> void
+Kiln.NativeUiPassInfo
+Kiln.NativeUiPassInfo.<Clone>$() -> Kiln.NativeUiPassInfo!
+Kiln.NativeUiPassInfo.CommandCount.get -> int
+Kiln.NativeUiPassInfo.CommandCount.init -> void
+Kiln.NativeUiPassInfo.Deconstruct(out Kiln.NativeUiPart Part, out Kiln.NativeUiPhase Phase, out int Order, out ulong Handle, out ulong Owner, out bool IsRecordedList, out int CommandCount, out bool Disabled) -> void
+Kiln.NativeUiPassInfo.Disabled.get -> bool
+Kiln.NativeUiPassInfo.Disabled.init -> void
+Kiln.NativeUiPassInfo.DisplayName.get -> string!
+Kiln.NativeUiPassInfo.Equals(Kiln.NativeUiPassInfo? other) -> bool
+Kiln.NativeUiPassInfo.Handle.get -> ulong
+Kiln.NativeUiPassInfo.Handle.init -> void
+Kiln.NativeUiPassInfo.IsRecordedList.get -> bool
+Kiln.NativeUiPassInfo.IsRecordedList.init -> void
+Kiln.NativeUiPassInfo.NativeUiPassInfo(Kiln.NativeUiPart Part, Kiln.NativeUiPhase Phase, int Order, ulong Handle, ulong Owner, bool IsRecordedList, int CommandCount, bool Disabled) -> void
+Kiln.NativeUiPassInfo.Order.get -> int
+Kiln.NativeUiPassInfo.Order.init -> void
+Kiln.NativeUiPassInfo.Owner.get -> ulong
+Kiln.NativeUiPassInfo.Owner.init -> void
+Kiln.NativeUiPassInfo.Part.get -> Kiln.NativeUiPart
+Kiln.NativeUiPassInfo.Part.init -> void
+Kiln.NativeUiPassInfo.Phase.get -> Kiln.NativeUiPhase
+Kiln.NativeUiPassInfo.Phase.init -> void
+override Kiln.NativeUiPassInfo.Equals(object? obj) -> bool
+override Kiln.NativeUiPassInfo.GetHashCode() -> int
+override Kiln.NativeUiPassInfo.ToString() -> string!
+static Kiln.NativeUiPassInfo.operator !=(Kiln.NativeUiPassInfo? left, Kiln.NativeUiPassInfo? right) -> bool
+static Kiln.NativeUiPassInfo.operator ==(Kiln.NativeUiPassInfo? left, Kiln.NativeUiPassInfo? right) -> bool
+Kiln.NativeUiStatus
+Kiln.NativeUiStatus.ActiveLists.get -> int
+Kiln.NativeUiStatus.ActiveLists.init -> void
+Kiln.NativeUiStatus.ActivePasses.get -> int
+Kiln.NativeUiStatus.ActivePasses.init -> void
+Kiln.NativeUiStatus.AutoClosed.get -> ulong
+Kiln.NativeUiStatus.AutoClosed.init -> void
+Kiln.NativeUiStatus.Available.get -> bool
+Kiln.NativeUiStatus.Available.init -> void
+Kiln.NativeUiStatus.CallbackNanoseconds.get -> ulong
+Kiln.NativeUiStatus.CallbackNanoseconds.init -> void
+Kiln.NativeUiStatus.CallbackRuns.get -> ulong
+Kiln.NativeUiStatus.CallbackRuns.init -> void
+Kiln.NativeUiStatus.Deconstruct(out bool Available, out bool Hooked, out bool HintGuard, out bool DrawOrder, out bool TextField, out bool ToggleOption, out int ActivePasses, out int ActiveLists, out ulong CallbackRuns, out ulong ListReplays, out ulong CallbackNanoseconds, out ulong ListNanoseconds, out ulong Faults, out ulong AutoClosed, out ulong HintsRestored, out string! Reason) -> void
+Kiln.NativeUiStatus.DrawOrder.get -> bool
+Kiln.NativeUiStatus.DrawOrder.init -> void
+Kiln.NativeUiStatus.Equals(Kiln.NativeUiStatus other) -> bool
+Kiln.NativeUiStatus.Faults.get -> ulong
+Kiln.NativeUiStatus.Faults.init -> void
+Kiln.NativeUiStatus.HintGuard.get -> bool
+Kiln.NativeUiStatus.HintGuard.init -> void
+Kiln.NativeUiStatus.HintsRestored.get -> ulong
+Kiln.NativeUiStatus.HintsRestored.init -> void
+Kiln.NativeUiStatus.Hooked.get -> bool
+Kiln.NativeUiStatus.Hooked.init -> void
+Kiln.NativeUiStatus.ListNanoseconds.get -> ulong
+Kiln.NativeUiStatus.ListNanoseconds.init -> void
+Kiln.NativeUiStatus.ListReplays.get -> ulong
+Kiln.NativeUiStatus.ListReplays.init -> void
+Kiln.NativeUiStatus.NativeUiStatus() -> void
+Kiln.NativeUiStatus.NativeUiStatus(bool Available, bool Hooked, bool HintGuard, bool DrawOrder, bool TextField, bool ToggleOption, int ActivePasses, int ActiveLists, ulong CallbackRuns, ulong ListReplays, ulong CallbackNanoseconds, ulong ListNanoseconds, ulong Faults, ulong AutoClosed, ulong HintsRestored, string! Reason) -> void
+Kiln.NativeUiStatus.Reason.get -> string!
+Kiln.NativeUiStatus.Reason.init -> void
+Kiln.NativeUiStatus.TextField.get -> bool
+Kiln.NativeUiStatus.TextField.init -> void
+Kiln.NativeUiStatus.ToggleOption.get -> bool
+Kiln.NativeUiStatus.ToggleOption.init -> void
+override Kiln.NativeUiStatus.GetHashCode() -> int
+static Kiln.NativeUiStatus.operator !=(Kiln.NativeUiStatus left, Kiln.NativeUiStatus right) -> bool
+static Kiln.NativeUiStatus.operator ==(Kiln.NativeUiStatus left, Kiln.NativeUiStatus right) -> bool
+~override Kiln.NativeUiStatus.Equals(object obj) -> bool
+~override Kiln.NativeUiStatus.ToString() -> string
+Kiln.NativeUiDraw
+Kiln.NativeUiDraw.BeginBox(float x, float y, float width, float height, ulong key = 0) -> Kiln.UiRect
+Kiln.NativeUiDraw.BeginLayer(string! name, bool fullScreen = true, int layerOrder = 22) -> bool
+Kiln.NativeUiDraw.BeginScroll(ulong stateKey, float x, float y, float width, float height, float scrollSpeed, ref float offset) -> bool
+Kiln.NativeUiDraw.Button(float x, float y, float width, float height, string! label, Kiln.NativeUiWidgetFlags flags = Kiln.NativeUiWidgetFlags.None) -> bool
+Kiln.NativeUiDraw.CanvasHeight.get -> float
+Kiln.NativeUiDraw.CanvasWidth.get -> float
+Kiln.NativeUiDraw.EndBox() -> void
+Kiln.NativeUiDraw.EndLayer() -> void
+Kiln.NativeUiDraw.EndScroll() -> void
+Kiln.NativeUiDraw.FancyBox(float x, float y, float width, float height, int style = 8, float alpha = 1) -> void
+Kiln.NativeUiDraw.Frame.get -> ulong
+Kiln.NativeUiDraw.Image(float x, float y, float width, float height, Kiln.NativeUiImageRef image, Kiln.Color? tint = null, float brightness = 1) -> void
+Kiln.NativeUiDraw.Image(float x, float y, float width, float height, Kiln.NativeUiImageRef image, float u0, float v0, float u1, float v1, Kiln.Color? tint = null, float brightness = 1) -> void
+Kiln.NativeUiDraw.Image(float x, float y, float width, float height, uint imageId, Kiln.Color? tint = null, float brightness = 1) -> void
+Kiln.NativeUiDraw.IsDrawingPass.get -> bool
+Kiln.NativeUiDraw.IsTextDialog.get -> bool
+Kiln.NativeUiDraw.KeyHint(Kiln.KeyChord key, string! label, bool dividerBefore = false) -> bool
+Kiln.NativeUiDraw.NineSlice(float x, float y, float width, float height, Kiln.NativeUiImageRef image, float left, float top, float right, float bottom, Kiln.Color color, float brightness = 1) -> void
+Kiln.NativeUiDraw.Part.get -> Kiln.NativeUiPart
+Kiln.NativeUiDraw.Phase.get -> Kiln.NativeUiPhase
+Kiln.NativeUiDraw.PixelsPerUnit.get -> float
+Kiln.NativeUiDraw.PopDrawOrder() -> void
+Kiln.NativeUiDraw.PushDrawKey(ushort drawKey) -> bool
+Kiln.NativeUiDraw.PushSubLayer(byte subLayer) -> bool
+Kiln.NativeUiDraw.PushUnderLayer(string! targetLayer, uint windowId = 0) -> bool
+Kiln.NativeUiDraw.Rect(float x, float y, float width, float height, Kiln.Color color, float brightness = 1) -> void
+Kiln.NativeUiDraw.ReleaseTextInput() -> void
+Kiln.NativeUiDraw.SetTextFieldValue(string! text) -> bool
+Kiln.NativeUiDraw.Slider(float x, float y, float width, float height, string! label, float min, float max, ref float value, ref int state, Kiln.NativeUiWidgetFlags flags = Kiln.NativeUiWidgetFlags.None) -> bool
+Kiln.NativeUiDraw.Text(float x, float y, float width, float height, string! text, Kiln.NativeUiTextStyle? style = null) -> void
+Kiln.NativeUiDraw.TextField(Kiln.NativeUiTextFieldOptions! options, ref string! text) -> Kiln.NativeUiTextEvent
+Kiln.NativeUiDraw.Toggle(float x, float y, float width, float height, string! label, ref bool value, string! offLabel = "Off", string! onLabel = "On", Kiln.NativeUiWidgetFlags flags = Kiln.NativeUiWidgetFlags.None) -> bool
+Kiln.NativeUiDraw.TryResolveImage(Kiln.NativeUiImageRef image, out uint imageId) -> bool
+Kiln.NativeUiListBuilder
+Kiln.NativeUiListBuilder.BeginBox(float x, float y, float width, float height, ulong key = 0) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.BeginLayer(string! name, bool fullScreen = true, int layerOrder = 22) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.EndBox() -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.EndLayer() -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.FancyBox(float x, float y, float width, float height, int style = 8, float alpha = 1) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.Image(float x, float y, float width, float height, Kiln.NativeUiImageRef image, Kiln.Color? tint = null, float brightness = 1, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.Image(float x, float y, float width, float height, uint imageId, Kiln.Color? tint = null, float brightness = 1) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.KeyHint(Kiln.KeyChord key, string! label, bool dividerBefore = false) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.NineSlice(float x, float y, float width, float height, Kiln.NativeUiImageRef image, float left, float top, float right, float bottom, Kiln.Color color, float brightness = 1) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.PopDrawOrder() -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.PushDrawKey(ushort drawKey) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.PushSubLayer(byte subLayer) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.PushUnderLayer(string! targetLayer, uint windowId = 0) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.Rect(float x, float y, float width, float height, Kiln.Color color, float brightness = 1) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiListBuilder.Text(float x, float y, float width, float height, string! text, Kiln.NativeUiTextStyle? style = null) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiPass
+Kiln.NativeUiPass.Active.get -> bool
+Kiln.NativeUiPass.Dispose() -> void
+Kiln.NativeUiPass.Handle.get -> ulong
+Kiln.NativeUiPass.Order.get -> int
+Kiln.NativeUiPass.Part.get -> Kiln.NativeUiPart
+Kiln.NativeUiPass.Phase.get -> Kiln.NativeUiPhase
+Kiln.NativeUiList
+Kiln.NativeUiList.Active.get -> bool
+Kiln.NativeUiList.CommandCount.get -> int
+Kiln.NativeUiList.Dispose() -> void
+Kiln.NativeUiList.Handle.get -> ulong
+Kiln.NativeUiList.Order.get -> int
+Kiln.NativeUiList.Part.get -> Kiln.NativeUiPart
+Kiln.NativeUiList.Phase.get -> Kiln.NativeUiPhase
+Kiln.NativeUiList.Update(System.Action<Kiln.NativeUiListBuilder!>! build) -> bool
+Kiln.Ui.NativePanel
+const Kiln.Ui.NativePanel.Capability = "ui.native_pass" -> string!
+static Kiln.Ui.NativePanel.AddList(Kiln.NativeUiPart part, System.Action<Kiln.NativeUiListBuilder!>! build, Kiln.NativeUiPhase phase = Kiln.NativeUiPhase.After, int order = 0) -> Kiln.NativeUiList!
+static Kiln.Ui.NativePanel.AddPass(Kiln.NativeUiPart part, System.Action<Kiln.NativeUiDraw!>! draw, Kiln.NativeUiPhase phase = Kiln.NativeUiPhase.After, int order = 0) -> Kiln.NativeUiPass!
+static Kiln.Ui.NativePanel.Available.get -> bool
+static Kiln.Ui.NativePanel.Passes(bool ownOnly = false) -> System.Collections.Generic.IReadOnlyList<Kiln.NativeUiPassInfo!>!
+static Kiln.Ui.NativePanel.Status.get -> Kiln.NativeUiStatus
+static Kiln.Ui.NativePanel.UnavailableReason.get -> string!

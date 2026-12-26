@@ -1086,6 +1086,7 @@ struct Runner::Impl {
         next.refused.insert(next.refused.end(), s.refused.begin(), s.refused.end());
     }
     std::shared_ptr<const GameTextsSnap> game_texts_snap;
+    std::set<std::string> not_read_logged;  // "<registry>.<field>" already logged once for "read": "never"
     std::shared_ptr<const std::string> report = std::make_shared<const std::string>();
     ReportMeta meta;
     std::shared_ptr<const ReportMeta> start_meta;  // immutable start-time fields of meta (base/saves/hook_lines live separately)
@@ -2043,6 +2044,13 @@ struct Runner::Impl {
                         rm.not_read_here(reg.name, f.path, nullptr))
                         coverage = CapCoverage::NotRead;
                     if (mapping != map::Mapping::Mapped) refused = std::string(reg.name) + "." + f.path, why = rm.row_reason(reg.name, f.path);
+                    else if (rm.field_never_read(reg.name, f.path)) {
+                        if (std::string(reg.name) == "fog" &&
+                            (std::string(f.path) == "height.density" || std::string(f.path) == "height.extinction"))
+                            detail += "; resource value overwritten each frame by weather (live fog applies WorldLoad and live edits)";
+                        else
+                            detail += "; not read by this game build (edits are taken and logged once)";
+                    }
                     ++here_fields;
                 }
                 if (coverage == CapCoverage::Verified) ++verified_fields;
@@ -4305,6 +4313,18 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             const bool refusal = all[i].rfind("registry: refused ", 0) == 0, total = i + 1 == all.size();
             d.log(refusal || (total && refusal_count(start_result->refused) != 0) ? 1 : 0, all[i]);
         }
+        for (const auto& [ref, fo] : start_result->fields) {
+            if (is_raw_field(ref.field) || !has_registry_row(fo)) continue;
+            const std::string gf = generic_path(ref.field);
+            if (!d.rm.field_never_read(ref.registry, gf)) continue;
+            const std::string q = ref.registry + "." + gf;
+            if (!d.not_read_logged.insert(q).second) continue;
+            if (ref.registry == "fog" && (gf == "height.density" || gf == "height.extinction"))
+                d.log(1, "registry: " + q + ": edit accepted, but this game version does not read the startup fog resource value "
+                                            "(weather overwrites it every frame; use WorldLoad or live edits)");
+            else
+                d.log(1, "registry: " + q + ": edit accepted, but this game version does not read this field");
+        }
         d.log(0, "registry: the stage ran (" + d.meta.order_source + " order, " + std::to_string(d.meta.order.size()) + " mod(s)): " + std::to_string(d.counts.edits) +
                      " edit(s) in effect or waiting for the world, " + std::to_string(d.counts.refused) + " refused, " + std::to_string(d.counts.conflicts) +
                      " conflict line(s); restart fields are final (phase start)");
@@ -4329,6 +4349,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live.can_receive_perk_texts = d.env.side == "client" && d.game_text_reason("perks", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_buff_texts = d.env.side == "client" && d.game_text_reason("buffs", &text_why) == KILN_CAP_REASON_NONE;
         live.can_receive_lore_texts = d.env.side == "client" && d.game_text_reason("lore", &text_why) == KILN_CAP_REASON_NONE;
+        live.not_read_logged = &d.not_read_logged;
         // Reconstruct the accepted layers in compose order, including personal overlays that the
         // boot comparison omits. Each turn belongs to this process. An owner never crosses the wire.
         if (!start_result->game_texts.empty()) {

@@ -78,7 +78,7 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
 {
     /// <summary>The body's whole rotation in the world, pitch and roll included, or null: upright and facing
     /// <see cref="Look"/>. A finite quaternion of length 1. It counts only in the air: Kiln levels the body again by itself,
-    /// by at most 90 degrees a second, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a
+    /// by at most 90 degrees a second from 0.1 s after the last one, when an order comes without it, and from the touch-down on. Kiln sets no limit; with a
     /// rider it was measured as safe up to 80 degrees, for a roll and for the nose down. The body turns about its feet, or
     /// about <see cref="Pivot"/>. A <see cref="FlightTakeOff.Body"/> turns with it, the shape a creature has on foot stays
     /// upright. Without a pivot the rider swings out by the height of the seat; a rider doesn't follow a clip that leans, so

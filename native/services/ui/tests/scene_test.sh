@@ -54,7 +54,9 @@ check('(set = 2, binding = 0) uniform sampler smp' in frag and 'sampler2D(tex, s
 # the table and the texture lookup
 check('&kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene::clear, &kui::scene::status' in render,
       'kiln.render table misses the surface members')
-check('sizeof(kTable) == 456' in render, 'kiln.render table size')
+check('sizeof(kTable) == 480' in render, 'kiln.render table size')
+check('VK_SAMPLER_MIPMAP_MODE_LINEAR' in glue and 'mip_sampler_set(' in glue,
+      'the mip chain samplers are not linear with a real maxLod (1.0)')
 src = rtex[rtex.index('bool surface_source('):]
 check('g_core.find(texture)' in src and 'external_sample(ext, &tex_id)' in src, 'surface_source does not take the texture handle')
 print(f'scene surface wiring: {n} checks passed')

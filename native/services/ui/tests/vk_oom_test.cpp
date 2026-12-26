@@ -310,8 +310,11 @@ struct Gpu {
     VkFormat format; VkColorSpaceKHR colorspace; uint64_t ext;
     bool world = false;  // a world capture's texture (0.2.0-dev.33.3): it samples the shown slot's external texture
     int shown = -1;
-    struct Slot { uint64_t ext = 0; } slots[2];
-    Gpu* held = nullptr;  // the presented record a world record replaced, shown until its first copy is published
+    struct Slot { uint64_t ext = 0; } slots[2], pix[2];
+    Gpu* held = nullptr;  // the record it replaced, shown until this one has a picture
+    VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    bool pixels = false;  // a mod's own pictures (1.0)
+    int pix_shown = -1;
 };
 namespace krtex { struct Texture { uint32_t state = KILN_RENDER_TEXTURE_READY; void* gpu = nullptr; }; }
 struct Core {
@@ -368,6 +371,20 @@ void captured_output() {
           "a world texture with no copy published yet samples the presented picture it replaced");
     world.shown = 1;
     check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a world texture samples its shown slot's external texture");
+    // a mod's own pictures over the world's: that one draws until the first of them is in, and a capture over them alike
+    captured_source::Gpu pixels{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 0};
+    pixels.pixels = true;
+    pixels.pix[0].ext = 103, pixels.pix[1].ext = 104;
+    pixels.held = &world;
+    captured_source::g_core.texture.gpu = &pixels;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 101, "a mod's picture on its way leaves the old one on the screen");
+    pixels.pix_shown = 1;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 104, "a mod's picture samples the image it was last copied to");
+    captured_source::Gpu again{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, 102};
+    again.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    again.held = &pixels;
+    captured_source::g_core.texture.gpu = &again;
+    check(captured_source::texture_sample(1, &world_id) && world_id == 104, "a capture on its way leaves the mod's picture on the screen");
     ImGui_ImplVulkan_RemoveTexture(capture);
     captured_source::g_core.texture.gpu = nullptr;
     finish();

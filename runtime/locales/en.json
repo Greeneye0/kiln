@@ -2052,6 +2052,7 @@
       "empty_hint": "Try another word or category, or clear the search.",
       "clear": "Show all items",
       "looks_note": "Character looks are worn through the barber and the character screen. Taken here, one only sits in your backpack.",
+      "skill_point_note": "Grants unspent skill points directly (nothing goes into your backpack). Only as many as the game's skill-point rewards can still grant; a higher level brings more.",
       "pick": "Pick an item.",
       "take_replaced": "The game is paused: only your last take applies when you resume.",
       "previous": "Previous",

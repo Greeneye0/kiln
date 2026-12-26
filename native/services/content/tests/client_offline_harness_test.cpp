@@ -357,7 +357,7 @@ std::map<std::string, json> proves_shipped(const fs::path& dir, const std::strin
 void proves_difficulty_ui_offline(const fs::path& dir) {
     const std::vector<uint8_t> b = kc::rbtest::ui_bundle_bytes();
     const json req = look_request(dir, "difficultyUi", ui_types(), "46e14df6-fb8f-4f66-9463-e23b9e19e48e", "keen::FbUiBundle", std::string(b.begin(), b.end()));
-    const auto by = proves_shipped(dir, "difficultyUi", req, 29, {"durability", "worldRefreshTime"});
+    const auto by = proves_shipped(dir, "difficultyUi", req, 29, {});
     const json& d = by.at("difficultyUi.enemyDamage");
     check(d["read"].size() == 9 && d["read"][0] == 0.25 && d["probe"][0] != 0.25 && d["allowed"].size() == 1 && d["allowed"][0][1] == 4,
           "a list's sample: its element 0's four bytes: " + d.dump());
@@ -381,7 +381,7 @@ void proves_fog_offline(const fs::path& dir) {
     types[6]["count"] = 5;
     const std::vector<uint8_t> b = kc::rbtest::fog_bytes();
     const json req = look_request(dir, "fog", types, "55ea8659-a6c6-400f-9734-2b392524400c", "keen::VolumetricFog3Resource", std::string(b.begin(), b.end()));
-    const auto by = proves_shipped(dir, "fog", req, 17, {"height.density", "height.extinction"});
+    const auto by = proves_shipped(dir, "fog", req, 17, {});
     check(by.at("fog.deadly.density")["allowed"] == json::array({json::array({0x58, 4})}), "deadly is the array's element 2: " + by.at("fog.deadly.density").dump());
     check(by.at("fog.barrier.dangerous")["allowed"] == json::array({json::array({0xe0, 4})}), "a barrier's extinction: " + by.at("fog.barrier.dangerous").dump());
 }

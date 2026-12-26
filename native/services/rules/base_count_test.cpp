@@ -164,12 +164,13 @@ void* KILN_CALL w_slot(KilnGameSlice*, const uint64_t* iter, int32_t list, int32
 
 KilnApi api{};
 KilnWorldApi world{};
+bool world_loaded = true;
 kiln_rules_test::GfHost g_gf;
 kiln::gate::functions::ScopedFake g_fake_limit;
 
 const void* KILN_CALL f_service(KilnStr n, uint32_t) {
     const std::string_view s(n.ptr, n.len);
-    if (s == KILN_WORLD_SERVICE) return &world;
+    if (s == KILN_WORLD_SERVICE) return world_loaded ? &world : nullptr;
     if (s == KILN_GATE_FUNCTIONS_SERVICE) return g_gf.table();
     return nullptr;
 }
@@ -188,6 +189,9 @@ void reset_fake() {
     constants = {{"rules/basecount.abandoned", kAbandoned}, {"rules/basecount.count", kCount},
                  {"rules/basecount.highest", kHighest}, {"rules/basecount.level", kLevel}, {"rules/basecount.slots", 16}};
     feature_off.clear();
+    world_loaded = true;
+    world_fn = nullptr;
+    pre_fn = post_fn = nullptr;
     tick_thread = directory = true;
     count_update = 0x1000;
     reset_update = 0x2000;
@@ -203,6 +207,7 @@ void reset_fake() {
     // the service's own state, as a fresh process has it
     L = Layout{};
     g_off.clear();
+    g_ready = false;
     g_detail.clear();
     g_index = w_base = w_bal = w_sps = -1;
     g_before = g_after = g_progress = 0;
@@ -478,6 +483,37 @@ void test_off() {
     off_case("wraps off", [] { wrap_rc = KILN_ERR_UNAVAILABLE; }, "wraps are off");
     off_case("no wraps API", [] { world.header.size = 8; }, "no program wraps");
 }
+
+// kiln-rules.dll loads alphabetically before kiln-world.dll, so kiln.world is absent during kiln_plugin_main (publish)
+// and only arrives before on_ready. Looking up kiln.world too early must not latch the service OFF for the process.
+void test_world_loads_after_publish() {
+    reset_fake();
+    altars(12);
+    world_loaded = false;
+    publish(&api, 1);
+    check(world_fn == nullptr && pre_fn == nullptr && post_fn == nullptr, "publish without kiln.world waits for ready()");
+    world_loaded = true;
+    ready();
+    check(world_fn != nullptr && pre_fn != nullptr && post_fn != nullptr, "ready() subscribes once kiln.world is loaded");
+    const auto s0 = state();
+    check(s0.state == KILN_BASE_COUNT_IDLE && std::string(s0.detail).empty(),
+          std::string("world loaded after publish: idle, not OFF (got state ") + std::to_string(s0.state) + ", " + s0.detail + ")");
+    const KilnEntity two[] = {600, 601};
+    check(table_of()->set(two, 2) == KILN_OK, "world loaded after publish: set succeeds");
+    step(1);
+    check(sps.count() == 10, "world loaded after publish: leaves 2 altars out on step 1");
+    step(2);
+    check(sps.count() == 10 && state().state == KILN_BASE_COUNT_ACTIVE && state().left_out == 2,
+          "world loaded after publish: active with 2 altars left out");
+    // When kiln.world is still absent at ready(), it cleanly reports OFF.
+    reset_fake();
+    world_loaded = false;
+    publish(&api, 1);
+    ready();
+    const auto s1 = state();
+    check(s1.state == KILN_BASE_COUNT_OFF && std::string(s1.detail).find("no program wraps") != std::string::npos,
+          std::string("world still absent at ready(): OFF (") + s1.detail + ")");
+}
 }  // namespace
 
 int main() {
@@ -485,6 +521,7 @@ int main() {
     test_arguments();
     test_limit_rises();
     test_off();
+    test_world_loads_after_publish();
     std::printf("%s: %d failure(s)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;
 }

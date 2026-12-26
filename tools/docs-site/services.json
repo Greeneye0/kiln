@@ -2210,6 +2210,10 @@
           "members": 2
         },
         {
+          "name": "ui.native_pass",
+          "members": 2
+        },
+        {
           "name": "ui.player_bars",
           "members": 1
         },

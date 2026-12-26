@@ -136,7 +136,7 @@ def repo_of(start="."):
     step = os.environ.get("PIPE_SRC")
     if step and Path(start).resolve().is_relative_to(Path(step).resolve()):
         return Path(step).resolve()
-    r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", start, "rev-parse", "--show-toplevel"], capture_output=True, encoding="utf-8")
     if r.returncode:
         raise Broken(f"{Path(start).resolve()} is in no git checkout: start this inside the repository")
     return Path(r.stdout.strip())
@@ -401,7 +401,7 @@ def ask(repo, a):
 def changed_files(repo):
     """What this branch changed since it left origin/main, and what lies here uncommitted."""
     def git(*args):
-        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8")
         if r.returncode:
             raise Broken(f"--set touched: git {' '.join(args)}: {r.stderr.strip()[-200:]}")
         return r.stdout

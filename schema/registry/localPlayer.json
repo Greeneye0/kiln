@@ -243,8 +243,7 @@
         "lastSequence": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client"
+      "state": "proven"
     }
   }
 }

@@ -3,8 +3,11 @@
 // hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
 // menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.render (native/core/abi/services/kiln_render.h): drawing for mods on the overlay's background list (under Kiln's
-// own windows), and the camera the game renders with, read where the client writes the local player's
-// ClientPlayerInput.camera (sigdb client.d/render.json, docs/re/client-render.md "The camera").
+// own windows), and the camera the game renders with: read at camera/VisualFrameReady (pose, near, far, aspect and
+// field of view of the live client world's renderer, stamped with vk_presents() so this frame's present matches it;
+// sigdb client.d/camera.json, docs/re/client-render.md "Camera control and final renderer selection"), with
+// ClientPlayerInput.camera (render/client.CameraWritten, client.d/render.json) supplying third-person distance and
+// serving as the fallback whenever no matching rendered frame is present.
 #include <windows.h>
 
 #include <algorithm>
@@ -22,6 +25,7 @@
 #include "text_style.h"
 #include "theme.h"
 #include "text_glyphs.h"
+#include "game_functions/camera.g.h"
 #include "game_functions/client.g.h"
 #include "services/kiln_render.h"
 #include "render_texture.h"
@@ -48,20 +52,51 @@ struct CamLayout {
     int64_t distance = 0, fov_y = 0, aspect = 0, near_plane = 0, far_plane = 0;
 } L;
 
+struct VisualLayout {
+    int64_t client_world = 0;  // renderer -> live client world pointer (compared only, never dereferenced)
+    int64_t pose_start = 0;    // renderer -> selected WorldTransform (pos[3] 32.32, rot[4], scale[3])
+    int64_t proj_aspect = 0, proj_near = 0, proj_far = 0, proj_fov = 0;
+} V;
+
 struct CamData {
     int64_t pos[3];
     float rot[4];
     float distance, fov_y, aspect, near_plane, far_plane;
 };
 
+struct VisualPose {
+    int64_t pos[3];
+    float rot[4];
+    float scale[3];
+};
+// kiln-game-value: sigdb camera/render.pose_start..pose_tail (WorldTransform: pos[3] s64, rot[4] f32, scale[3] f32)
+static_assert(offsetof(VisualPose, rot) == 24 && offsetof(VisualPose, scale) == 40 &&
+              offsetof(VisualPose, scale) + sizeof(VisualPose::scale) == 52,
+              "WorldTransform: 52 value bytes (pos[3] 32.32, rot[4], scale[3])");
+
+struct VisualData {
+    int64_t pos[3];
+    float rot[4];
+    float aspect, near_plane, far_plane, fov_y;
+    uint64_t presents;
+};
+
 // Copy data and its metadata under the same lock. Readers never wait on the render thread.
 std::mutex g_cam_mu;
 CamData g_cam{};
+VisualData g_visual{};
+bool g_visual_valid = false;
 std::atomic<uint64_t> g_cam_frames{0}, g_cam_ms{0};
+std::atomic<uint64_t> g_visual_frames{0}, g_visual_ms{0};
+std::atomic<uint64_t> g_client_world{0};
 std::atomic<uint64_t> g_draws{0};
-std::atomic<bool> g_cam_on{false};
+std::atomic<bool> g_cam_on{false}, g_visual_on{false}, g_visual_faulted{false};
 kiln::gate::functions::Subscription& cam_sub() {
     static auto* s = new kiln::gate::functions::Subscription;  // never destroyed: static dtors must not call into kiln-core at process exit
+    return *s;
+}
+kiln::gate::functions::Subscription& visual_sub() {
+    static auto* s = new kiln::gate::functions::Subscription;
     return *s;
 }
 const KilnGateFunctionsApi* render_gf_api() noexcept {
@@ -71,7 +106,7 @@ const KilnGateFunctionsApi* render_gf_api() noexcept {
     }
     return nullptr;
 }
-std::atomic<bool> g_cam_logged{false};
+std::atomic<bool> g_cam_logged{false}, g_visual_logged{false};
 constexpr double kFixed = 1.0 / 4294967296.0;  // WorldPosition: metres in 32.32 fixed point
 constexpr uint64_t kCamFreshMs = 500;
 
@@ -84,6 +119,28 @@ bool read_cam(const uint8_t* cpi, CamData* out) {
         std::memcpy(&out->aspect, cpi + L.aspect, 4);
         std::memcpy(&out->near_plane, cpi + L.near_plane, 4);
         std::memcpy(&out->far_plane, cpi + L.far_plane, 4);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool read_visual_world(const uint8_t* renderer, uint64_t* out) {
+    __try {
+        std::memcpy(out, renderer + V.client_world, sizeof *out);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool read_visual_cam(const uint8_t* renderer, VisualPose* pose, VisualData* out) {
+    __try {
+        std::memcpy(pose, renderer + V.pose_start, offsetof(VisualPose, scale) + sizeof pose->scale);
+        std::memcpy(&out->aspect, renderer + V.proj_aspect, sizeof out->aspect);
+        std::memcpy(&out->near_plane, renderer + V.proj_near, sizeof out->near_plane);
+        std::memcpy(&out->far_plane, renderer + V.proj_far, sizeof out->far_plane);
+        std::memcpy(&out->fov_y, renderer + V.proj_fov, sizeof out->fov_y);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -107,6 +164,75 @@ bool finite_cam(const CamData& d) {
            fov > 0 && fov < 3.14159265f && std::isfinite(d.distance);
 }
 
+bool finite_visual(const VisualPose& p, const VisualData& d) {
+    for (float f : p.rot)
+        if (!std::isfinite(f)) return false;
+    for (float s : p.scale)
+        if (!std::isfinite(s) || std::fabs(s - 1.0f) > 1e-4f) return false;
+    const float len2 = p.rot[0] * p.rot[0] + p.rot[1] * p.rot[1] + p.rot[2] * p.rot[2] + p.rot[3] * p.rot[3];
+    return std::isfinite(len2) && len2 > 0.5f && len2 < 2.0f &&
+           std::isfinite(d.fov_y) && d.fov_y >= 0.01f && d.fov_y <= 3.13159265f &&
+           std::isfinite(d.aspect) && d.aspect >= 0.05f && d.aspect <= 20.0f &&
+           std::isfinite(d.near_plane) && d.near_plane > 0.0f &&
+           std::isfinite(d.far_plane) && d.far_plane > d.near_plane;
+}
+
+// Frame preparation (camera/VisualFrameReady), after the scene view was built and the projection descriptor stored:
+// renderer (rsi). Captures the live client world's rendered camera, stamped with vk_presents() before this frame's
+// present increments it. Read only.
+void on_frame_ready(const kiln::gate::functions::camera::visualFrameReady::tap_frameReady::Event& ev) {
+    const uint64_t live = g_client_world.load(std::memory_order_acquire);
+    if (!ev.renderer || !live || g_visual_faulted.load(std::memory_order_acquire)) return;
+    const auto* renderer = static_cast<const uint8_t*>(ev.renderer);
+    uint64_t world = 0;
+    if (!read_visual_world(renderer, &world)) {
+        if (!g_visual_faulted.exchange(true, std::memory_order_acq_rel))
+            logf(KILN_LOG_WARN, "render: reading the renderer's client world at VisualFrameReady faulted: falling back to the input camera until the next world");
+        return;
+    }
+    if (world != live) return;
+    VisualPose pose{};
+    VisualData d{};
+    if (!read_visual_cam(renderer, &pose, &d)) {
+        if (!g_visual_faulted.exchange(true, std::memory_order_acq_rel))
+            logf(KILN_LOG_WARN, "render: reading the rendered camera at VisualFrameReady faulted: falling back to the input camera until the next world");
+        return;
+    }
+    if (!finite_visual(pose, d)) {
+        std::lock_guard lk(g_cam_mu);
+        g_visual_valid = false;
+        return;
+    }
+    const float norm = std::sqrt(pose.rot[0] * pose.rot[0] + pose.rot[1] * pose.rot[1] + pose.rot[2] * pose.rot[2] + pose.rot[3] * pose.rot[3]);
+    for (int i = 0; i < 3; ++i) d.pos[i] = pose.pos[i];
+    for (int i = 0; i < 4; ++i) d.rot[i] = pose.rot[i] / norm;
+    d.presents = vk_presents();
+    {
+        std::lock_guard lk(g_cam_mu);
+        if (g_client_world.load(std::memory_order_acquire) != live) return;
+        g_visual = d;
+        g_visual_valid = true;
+        g_visual_frames.fetch_add(1, std::memory_order_relaxed);
+        g_visual_ms.store(GetTickCount64(), std::memory_order_relaxed);
+    }
+    if (!g_visual_logged.exchange(true, std::memory_order_relaxed))
+        logf(KILN_LOG_INFO, "render: first rendered camera at (%.1f, %.1f, %.1f) m, rotation (%.3f, %.3f, %.3f, %.3f), fov %g rad, "
+             "aspect %g, near %g, far %g (present %llu)", d.pos[0] * kFixed, d.pos[1] * kFixed, d.pos[2] * kFixed, d.rot[0],
+             d.rot[1], d.rot[2], d.rot[3], d.fov_y, d.aspect, d.near_plane, d.far_plane, static_cast<unsigned long long>(d.presents));
+}
+
+void KILN_CALL on_camera_world(const KilnWorldEvent* e, void*) {
+    if (!e || e->kind != KILN_WORLD_CLIENT) return;
+    if (e->event == KILN_WORLD_STARTED) {
+        g_visual_faulted.store(false, std::memory_order_release);
+        g_client_world.store(static_cast<uint64_t>(e->world), std::memory_order_release);
+    } else if (e->event == KILN_WORLD_STOPPING) {
+        g_client_world.store(0, std::memory_order_release);
+        std::lock_guard lk(g_cam_mu);
+        g_visual_valid = false;
+    }
+}
+
 // Main thread, after the client wrote ClientPlayerInput.camera: clientGame (rbp) = the client game,
 // playerInput (r14) = the local player's ClientPlayerInput. Read only.
 void on_camera_written(const kiln::gate::functions::client::inputWriter::tap_cameraWritten::Event& ev) {
@@ -127,14 +253,43 @@ void on_camera_written(const kiln::gate::functions::client::inputWriter::tap_cam
              d.rot[2], d.rot[3], d.fov_y, d.aspect, d.near_plane, d.far_plane, d.distance);
 }
 
+// Prefer the rendered-frame camera from VisualFrameReady when it was stamped on the immediately preceding present
+// count (stamp + 1 == vk_presents()) and is fresh; otherwise fall back to ClientPlayerInput.camera. distance always
+// comes from the input camera.
 bool snapshot(CamData* out, uint64_t* frames, uint64_t* age) {
-    if (!g_cam_on || g_cam_frames.load(std::memory_order_relaxed) == 0) return false;
+    if (!g_cam_on && !g_visual_on) return false;
     std::unique_lock lk(g_cam_mu, std::try_to_lock);
     if (!lk.owns_lock()) return false;
-    *out = g_cam;
-    *frames = g_cam_frames.load(std::memory_order_relaxed);
-    const uint64_t now = GetTickCount64(), written = g_cam_ms.load(std::memory_order_relaxed);
-    *age = now >= written ? now - written : 0;
+    const uint64_t now = GetTickCount64();
+    const uint64_t in_frames = g_cam_frames.load(std::memory_order_relaxed);
+    const uint64_t in_written = g_cam_ms.load(std::memory_order_relaxed);
+    const uint64_t in_age = now >= in_written ? now - in_written : 0;
+    const bool has_input = g_cam_on && in_frames > 0;
+    const CamData input = g_cam;
+    const uint64_t vis_frames = g_visual_frames.load(std::memory_order_relaxed);
+    const uint64_t vis_written = g_visual_ms.load(std::memory_order_relaxed);
+    const uint64_t vis_age = now >= vis_written ? now - vis_written : 0;
+    const bool has_visual = g_visual_valid && vis_frames > 0;
+    const VisualData vis = g_visual;
+    lk.unlock();
+
+    const uint64_t now_presents = vk_presents();
+    if (has_visual && now_presents > 0 && vis.presents == now_presents - 1 && vis_age <= kCamFreshMs) {
+        for (int i = 0; i < 3; ++i) out->pos[i] = vis.pos[i];
+        std::memcpy(out->rot, vis.rot, sizeof out->rot);
+        out->distance = (has_input && in_age <= kCamFreshMs) ? input.distance : 0.0f;
+        out->fov_y = vis.fov_y;
+        out->aspect = vis.aspect;
+        out->near_plane = vis.near_plane;
+        out->far_plane = vis.far_plane;
+        *frames = vis_frames;
+        *age = vis_age;
+        return true;
+    }
+    if (!has_input) return false;
+    *out = input;
+    *frames = in_frames;
+    *age = in_age;
     return true;
 }
 
@@ -175,11 +330,12 @@ KilnResult KILN_CALL t_status(KilnRenderStatus* out) {
     if (!out || out->size < sizeof(KilnRenderStatus)) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
-    out->camera = g_cam_on ? 1 : 0;
+    out->camera = (g_cam_on || g_visual_on) ? 1 : 0;
     CamData d;
     uint64_t frames = 0, age = 0;
     out->camera_valid = snapshot(&d, &frames, &age) && age <= kCamFreshMs ? 1 : 0;
-    out->camera_frames = g_cam_frames.load(std::memory_order_relaxed);
+    const uint64_t vf = g_visual_frames.load(std::memory_order_relaxed);
+    out->camera_frames = vf > 0 ? vf : g_cam_frames.load(std::memory_order_relaxed);
     out->draws = g_draws.load(std::memory_order_relaxed);
     std::lock_guard lk(g_mu);
     out->frame_holders = static_cast<uint32_t>(g_holders.size());
@@ -210,8 +366,9 @@ KilnResult KILN_CALL t_camera(KilnRenderCamera* out) {
     if (!out || out->size < sizeof(KilnRenderCamera)) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(out, 0, sizeof *out);
     out->size = sizeof *out;
-    out->available = g_cam_on ? 1 : 0;
-    if (!g_cam_on) return KILN_ERR_UNAVAILABLE;
+    const bool avail = g_cam_on || g_visual_on;
+    out->available = avail ? 1 : 0;
+    if (!avail) return KILN_ERR_UNAVAILABLE;
     CamData d;
     uint64_t frames = 0, age = 0;
     if (!snapshot(&d, &frames, &age)) return KILN_OK;  // hooked, nothing written yet (menu)
@@ -406,15 +563,47 @@ const KilnRenderApi kTable = {
     &kui::overlay::status,
     // 0.2.0-dev.33.28: colours and glow of one entity's model (model_colors.cpp)
     &kui::mcolor::set, &kui::mcolor::clear, &kui::mcolor::clear_owner, &kui::mcolor::status,
+    // 1.0, appended without a version bump: a mod's own picture on a texture (render_texture.cpp, #440)
+    &kui::rtex::set_pixels, &kui::rtex::set_png, &kui::rtex::reads,
 };
 // kiln-game-value: not a game value: the size of Kiln's own kiln.render C ABI table (kiln_render.h)
-static_assert(sizeof(kTable) == 456 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
+static_assert(sizeof(kTable) == 480 && offsetof(KilnRenderApi, gpu_frames) == 304 && offsetof(KilnRenderApi, surface_create) == 312 &&
               offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, overlay_image_create) == 384 &&
-              offsetof(KilnRenderApi, model_colors_set) == 424,
-              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0) and model colours (33.28): 456 bytes");
+              offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, texture_set_pixels) == 456,
+              "kiln.render v9 with scene surfaces (33.3), mesh glow (33.10), overlays (1.0), model colours (33.28) and the "
+              "pixel upload (1.0): 480 bytes");
 
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
+
+bool visual_layout_ok(VisualLayout* out) {
+    constexpr int64_t kMaxOff = int64_t(1) << 26;
+    int64_t client_world = 0, pose_start = 0, pose_b1 = 0, pose_b2 = 0, pose_tail = 0;
+    int64_t sel_near = 0, sel_far = 0, sel_fov = 0;
+    int64_t proj_aspect = 0, proj_near = 0, proj_far = 0, proj_fov = 0;
+    const bool resolved =
+        cst("camera/render.client_world", &client_world) && cst("camera/render.pose_start", &pose_start) &&
+        cst("camera/render.pose_block1", &pose_b1) && cst("camera/render.pose_block2", &pose_b2) &&
+        cst("camera/render.pose_tail", &pose_tail) && cst("camera/render.near", &sel_near) &&
+        cst("camera/render.far", &sel_far) && cst("camera/render.selected_fov", &sel_fov) &&
+        cst("camera/render.proj_aspect", &proj_aspect) && cst("camera/render.proj_near", &proj_near) &&
+        cst("camera/render.proj_far", &proj_far) && cst("camera/render.proj_fov", &proj_fov);
+    if (!resolved) return false;
+    for (int64_t v : {client_world, pose_start, pose_b1, pose_b2, pose_tail, sel_near, sel_far, sel_fov,
+                      proj_aspect, proj_near, proj_far, proj_fov})
+        if (v <= 0 || v >= kMaxOff) return false;
+    if (pose_b1 != pose_start + 16 || pose_b2 != pose_start + 32 || pose_tail != pose_start + 48) return false;
+    if (sel_near != pose_start + 56 || sel_far != sel_near + 4 || sel_fov != sel_near + 8) return false;
+    if (proj_near != proj_aspect + 4 || proj_far != proj_aspect + 8 || proj_fov != proj_aspect + 12) return false;
+    if (client_world + 8 > pose_start || pose_start + 56 + 12 > proj_aspect - 4) return false;
+    out->client_world = client_world;
+    out->pose_start = pose_start;
+    out->proj_aspect = proj_aspect;
+    out->proj_near = proj_near;
+    out->proj_far = proj_far;
+    out->proj_fov = proj_fov;
+    return true;
+}
 
 }  // namespace
 
@@ -431,18 +620,41 @@ bool render_install() {
     if (!ok) {
         logf(KILN_LOG_WARN, "render: the game's camera is not found on this build (feature render.camera off): screen drawing works, "
              "world positions do not");
-        return false;
-    }
-    auto sub = gf::client::inputWriter::tap_cameraWritten::observe(
-        gf_api, g_owner, &on_camera_written, /*priority=*/0, /*flags=*/0, "render/client.CameraWritten");
-    g_cam_on = static_cast<bool>(sub);
-    if (g_cam_on) {
-        cam_sub() = std::move(sub);
-        logf(KILN_LOG_INFO, "render: camera hooked (read only)");
     } else {
-        logf(KILN_LOG_ERROR, "render: hooking the camera failed (%d): world positions do not work", static_cast<int>(sub.status()));
+        auto sub = gf::client::inputWriter::tap_cameraWritten::observe(
+            gf_api, g_owner, &on_camera_written, /*priority=*/0, /*flags=*/0, "render/client.CameraWritten");
+        g_cam_on = static_cast<bool>(sub);
+        if (g_cam_on) {
+            cam_sub() = std::move(sub);
+            logf(KILN_LOG_INFO, "render: camera hooked (read only)");
+        } else {
+            logf(KILN_LOG_ERROR, "render: hooking the camera failed (%d): world positions do not work", static_cast<int>(sub.status()));
+        }
     }
-    return g_cam_on;
+    VisualLayout vl{};
+    const bool have_world = g_api->size >= offsetof(KilnApi, subscribe_world) + sizeof(g_api->subscribe_world) && g_api->subscribe_world;
+    if (have_world && feat("camera.rendered_snapshot") &&
+        gf::camera::visualFrameReady::tap_frameReady::is_resolved(gf_api) && visual_layout_ok(&vl)) {
+        V = vl;
+        if (g_api->size >= offsetof(KilnApi, world) + sizeof(g_api->world) && g_api->world) {
+            if (const uintptr_t w = g_api->world(KILN_WORLD_CLIENT))
+                g_client_world.store(static_cast<uint64_t>(w), std::memory_order_release);
+        }
+        KilnHandle wh = 0;
+        if (g_api->subscribe_world(g_owner, &on_camera_world, nullptr, &wh) == KILN_OK) {
+            auto vsub = gf::camera::visualFrameReady::tap_frameReady::observe(
+                gf_api, g_owner, &on_frame_ready, /*priority=*/0, /*flags=*/0, "render/client.VisualFrameReady");
+            if (vsub) {
+                visual_sub() = std::move(vsub);
+                g_visual_on.store(true, std::memory_order_release);
+                logf(KILN_LOG_INFO, "render: rendered-frame camera hooked at VisualFrameReady (read only)");
+            } else {
+                logf(KILN_LOG_WARN, "render: hooking VisualFrameReady failed (%d): falling back to the input camera",
+                     static_cast<int>(vsub.status()));
+            }
+        }
+    }
+    return g_cam_on || g_visual_on;
 }
 
 // Struck-through styled text: one bar per line of the plan's glyphs (blanks at a line's end left out), in the pass's colour.

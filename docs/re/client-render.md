@@ -216,11 +216,22 @@ Used by kiln.render (`sigdb/symbols/client.d/render.json`, feature `render.camer
 - **Spaces:** left-handed, x east, y up, z north ([models.md](models.md)); `kiln.rules` rotates (0, 0, 1) by the
   camera's quaternion for the view direction (its glide pitch), which fixes the forward axis.
 - **Not in it:** `player_camera_transform` (`0x2b7900`) adds camera shake (a glider wobble) to the render camera only.
-- **Threads:** written on the main thread; presents run on the render thread, typically a frame behind. kiln.render
-  copies the camera and its metadata under a mutex; readers try the mutex once and return unavailable on contention
-  rather than waiting on the render thread.
-- **Still open:** final-camera overlay alignment and lag while turning. The input snapshot is not the final
-  shaken renderer snapshot; changing a horizontal/vertical interpretation cannot fix that distinction.
+- **Frame order and threads (verified statically on client 27410447):** one thread (`0x914bf0`) runs the whole frame:
+  `BeginFrame` (`0x909d20`), app update (`0x880c20`, where input writer `0x3b3ed0` / `render/client.CameraWritten`
+  `0x3b4108` runs *before* the client world's update moves the camera, and the renderer then selects its post-update,
+  post-shake pose `0x882177`/`0x88218e` -> `0x8822aa..0x8822d4` at `renderer + 0x46a8b8`), app render (`0x866330` ->
+  `0x867a90` -> `0x868410` -> `0x866630`, which builds the scene view from `[renderer + 0x46a8b8..0x46a8ff]` at
+  `0x8666e8..0x86672d` and `0x866e44..0x866ebc` -> `0x867e50` -> `0xf7df0` -> `0x12dd40` `"render_renderView"`, then
+  stores the projection descriptor and hits `camera/VisualFrameReady` at `0x86740f`), and `EndFrame` (`0x10384e0` ->
+  `0x10383f0` -> `0x10149c0` -> `CmdExecute` -> `vkQueuePresentKHR` `0x101563a`). Because `CameraWritten` runs before
+  the client update, using it alone puts overlays one frame behind while moving or turning and uses the fixed input FOV.
+- **Final-camera overlay alignment:** `kiln.render` (`native/services/ui/render.cpp`) also observes
+  `camera/VisualFrameReady` (`camera.rendered_snapshot`) on the live client world's renderer, reading its pose, aspect,
+  near, far and vertical FOV and stamping the snapshot with `vk_presents()` before `EndFrame` presents. Inside
+  `hk_present` (`g_presents` incremented first), `render.cpp` selects the rendered snapshot when
+  `stamp + 1 == vk_presents()` and fresh, keeping `distance` from `ClientPlayerInput.camera` and falling back to it
+  otherwise. Not yet seen in a real game; covered by host tests (`render_host_test.cpp`). kiln.render copies under a
+  mutex; readers try the mutex once and never block the frame thread.
 
 ## Camera control and final renderer selection (dev.28; server 26430253 / client 26430625)
 

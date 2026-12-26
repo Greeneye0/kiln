@@ -26,6 +26,9 @@ bool step(std::string_view id, std::string_view label = {}, std::string_view det
 // ones that applied: a Kiln bug), those are taken out of the plan with a warning in kiln.log, and `id` begins.
 void step_or_skip(std::string_view id, std::string_view label = {}, std::string_view detail = {});
 void part(std::string_view label, uint64_t took_ms);  // kept from 500 ms
+// A chain.ini [late] DLL is about to be loaded: the running step names `file` until late_dll({}), and the file says so on disk before
+// this returns (at most a second): a DLL that ends the game in its start leaves its name for the launcher.
+void late_dll(std::string_view file);
 void loading();                                       // boot is complete
 void mark(uint32_t what);                             // KILN_PROGRESS_MARK_* and the core's own world_started (3)
 void idle(std::string_view why);

@@ -22,6 +22,9 @@ void writef(int level, const char* source, const char* fmt, ...);
 #define KLOG_I(...) ::kiln::log::writef(KILN_LOG_INFO, "kiln", __VA_ARGS__)
 #define KLOG_D(...) ::kiln::log::writef(KILN_LOG_DEBUG, "kiln", __VA_ARGS__)
 
+// Waits until every line queued so far is in the file, at most `ms`. Only before a call that may end the process (a foreign DLL's start).
+bool settle(unsigned ms);
+
 // Mirror of the game's own log. `install_game_listener` registers with the game's addLogListener; the listener only
 // copies the line into the queue (it runs under the game's log lock, on any thread), and the writer thread hands it
 // to subscribers (registry).

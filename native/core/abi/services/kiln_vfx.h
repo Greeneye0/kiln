@@ -163,11 +163,11 @@ typedef struct KilnVfxStatus {
  * three ends the game when full: the first two start nothing more, the third keeps what matters most to the camera. */
 typedef struct KilnVfxUsage {
     uint32_t size;          /* set by the caller: sizeof(KilnVfxUsage) */
-    /* effects and sounds game objects and mods play, in the FxController's pool; peak: the game's own, since the world loaded */
+    /* effects and sounds game objects and mods play, in the FxController's pool; peak: the most Kiln has read at an update of this world */
     uint32_t effects, effects_max, effects_peak;
-    /* VFX in the world's scene; peak: the most Kiln has read at an update of this world */
+    /* VFX in the world's scene; peak as effects_peak */
     uint32_t instances, instances_max, instances_peak;
-    /* ... of those, the ones the graphics card simulates this update; peak as instances_peak */
+    /* ... of those, the ones the graphics card simulates this update; peak as effects_peak */
     uint32_t simulating, simulating_max, simulating_peak;
 } KilnVfxUsage;
 

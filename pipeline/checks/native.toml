@@ -46,7 +46,8 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/content/tests/registry_model_test.sh",
             "!native/services/engine/tests/run.sh",
             "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
-            "!native/services/playeranim/tests/run.sh", "!native/services/ui/tests/chat_privacy_test.sh",
+            "!native/services/playeranim/tests/run.sh", "!native/services/players/tests/run.sh",
+            "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
             "!native/services/visuals/tests/run.sh",
@@ -91,6 +92,7 @@ discover = [
     "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
     "native/services/markers/tests/run.sh",                                    # tools/sigport
     "native/services/playeranim/tests/run.sh",                                 # tools/animcook
+    "native/services/players/tests/run.sh",                                    # mods/tests/players-test
     "native/services/ui/tests/chat_privacy_test.sh",                           # tools/sigport
     "native/services/ui/tests/render_harness/run.sh",                          # tools/kfc
     "native/services/vfx/tests/bindings_test.sh",                              # tools/vfxcook
@@ -209,6 +211,7 @@ discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/ser
             "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",
             "native/services/ui/tests/chat_colors_sigdb_test.py", "native/services/ui/tests/chat_offline_sigdb_test.py",
             "native/services/ui/tests/chat_pad_sigdb_test.py", "native/services/ui/tests/chat_rich_sigdb_test.py",
+            "native/services/ui/tests/native_pass_sigdb_test.py",
             "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
             "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",
             "native/services/ui/tests/ui_screen_rows_sigdb_test.py", "native/services/world/tests/entity_lifetime_sigdb_test.py",

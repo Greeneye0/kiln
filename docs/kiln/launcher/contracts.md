@@ -100,7 +100,7 @@ is not written again after `ready`, `idle` or `failed`. boot.json is unchanged.
 | `services` | the tick hook, the in-core services, every service DLL's `kiln_plugin_main` | the service; service DLLs; parts `<name>: starting` |
 | `plugins` | every plugin's `kiln_plugin_main`, then every module's `on_ready` (label "Getting Kiln's services and plugins ready"; kiln-vfx builds the mods' materials and VFX here), the exit link | the module (kiln-vfx: how many of the mods' materials are ready, then the mod and effect it builds); modules with on_ready; parts `<name>: getting ready` |
 | `native` | native mods of phase boot, world armed | - |
-| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host` |
+| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host`; while a `[late]` DLL starts the label is `Loading <file>` and the detail `named in kiln/chain.ini [late]` (since 0.2.0-dev.33.36) |
 | `mods` | from the end of boot (state `loading`; label "Waiting for the game to load the mods") until Kiln.Host has loaded the managed mods (client: the game's first menu frame; server: the world's first step) | the mod; mods |
 | `content` | Kiln.Blocks compiles the loaded mods' `blocks/*.json` (materials are checked against kiln-vfx's boot build); none: it ends at once | `<mod>: <section> <block>`; data blocks |
 | `game` | Kiln is done; the game goes on loading | - |

@@ -149,7 +149,7 @@ class World(unittest.TestCase):
         have.add("game", "1000", game, dict(exe_sha256="0" * 64))
         wine = self.tmp / "made/wine"
         put(wine / "bin/wine", '#!/bin/sh\nexec "$@"\n', 0o755)
-        put(wine / "bin/wineserver", "#!/bin/sh\nexit 0\n", 0o755)
+        put(wine / "bin/wineserver", '#!/bin/sh\nexec sleep "${FAKE_CLEARS_S:-0}"\n', 0o755)  # how long Wine takes to end what a server left
         have.add("wine", "fake-1", wine)
         have.add("prefix", "p1", put(self.tmp / "made/prefix/system.reg", "REGEDIT4\n").parent, dict(wine="fake-1"))
         kiln = self.tmp / "made/runtime"

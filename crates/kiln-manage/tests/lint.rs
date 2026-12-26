@@ -1394,6 +1394,43 @@ fn resource_patch_examples_pass_and_a_patch_needs_a_change() {
     }
 }
 
+/// docs/kiln/modding/resource-patches.md: every resourceCopies example passes the schema, a plain copy with no edits
+/// passes, and missing base/type or invalid GUIDs are refused.
+#[test]
+fn resource_copy_examples_pass_and_a_copy_needs_a_base() {
+    let doc = std::fs::read_to_string(repo().join("docs/kiln/modding/resource-patches.md")).unwrap();
+    let examples: Vec<&str> = doc.split("```json").skip(1).filter_map(|b| b.split("```").next()).filter(|b| b.contains("\"resourceCopies\"")).collect();
+    assert!(!examples.is_empty(), "expected at least one resourceCopies example in resource-patches.md");
+    let d = tmp("resource-copy-examples");
+    std::fs::create_dir_all(d.join("blocks")).unwrap();
+    std::fs::write(d.join("kiln.mod.json"), r#"{"id":"copy-docs","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+    for (i, e) in examples.iter().enumerate() {
+        std::fs::write(d.join(format!("blocks/example-{i}.json")), e).unwrap();
+    }
+    let r = run(&[d], &opts());
+    let errors: Vec<String> = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).map(|x| format!("{}:{} {} {}", x.file, x.line, x.code, x.message)).collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    let base = "129ddc47-de2b-485d-88fb-79a861718878";
+    let custom = "11111111-2222-3333-4444-555555555555";
+    let cases = [
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource"}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": custom, "set": {"particles[25].maxCount": 64}}), false),
+        (serde_json::json!({"resource": base, "type": "keen::VfxResource", "guid": "not-a-guid"}), true),
+        (serde_json::json!({"resource": "not-a-guid", "type": "keen::VfxResource"}), true),
+        (serde_json::json!({"type": "keen::VfxResource"}), true),
+        (serde_json::json!({"resource": base}), true),
+    ];
+    for (i, (copy, bad)) in cases.iter().enumerate() {
+        let e = tmp(&format!("resource-copy-case-{i}"));
+        std::fs::create_dir_all(e.join("blocks")).unwrap();
+        std::fs::write(e.join("kiln.mod.json"), r#"{"id":"copy-case","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod","boot":true,"license":"MIT"}"#).unwrap();
+        std::fs::write(e.join("blocks/c.json"), serde_json::json!({"format": 1, "resourceCopies": {"one": copy}}).to_string()).unwrap();
+        let r = run(&[e], &opts());
+        let errors = r.diagnostics.iter().filter(|x| x.severity == Severity::Error).count();
+        assert_eq!(errors > 0, *bad, "case {i}: {copy}: {}", r.to_text());
+    }
+}
+
 /// A data pack's "registry" section is checked against registry-section.schema.json (content-pack.schema.json refers to
 /// it): a well-formed section passes, an edit naming a field the registry does not have, or a stage that does not exist,
 /// is refused.

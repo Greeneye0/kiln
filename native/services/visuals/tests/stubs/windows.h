@@ -5,6 +5,13 @@
 #include <chrono>
 #include <cstdint>
 #define EXCEPTION_EXECUTE_HANDLER 1
+struct EXCEPTION_RECORD {
+    uint32_t ExceptionCode;
+    void* ExceptionAddress;
+};
+struct EXCEPTION_POINTERS {
+    EXCEPTION_RECORD* ExceptionRecord;
+};
 #define __declspec(x)
 #ifndef KILN_TEST_TICK_OFFSET
 #define KILN_TEST_TICK_OFFSET 0

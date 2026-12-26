@@ -303,6 +303,16 @@ Changes apply to animals already in the world. Enabling taming requires a creatu
 and farm animal support. The favourite must name a bait template. `PlaceBait` reads the animal's current settings on
 each call. See [the taming research](../../re/taming.md) for the field mappings.
 
+**Placement** (`taming.native_bait`, KILNX002). An explicit `at` is used exactly, ignoring `distance`. Otherwise Kiln
+probes the ground `distance` metres ahead (default 2.5) and places the bait 5 cm above the hit; where the ground ray
+finds no voxel data yet (`NotLoaded`, or the step's ray budget is spent), Kiln casts it again once a step for up to a
+second from where the animal is then, charged to the calling mod. Both paths use the animal's current favourite and
+three-dimensional sensor range. Kiln observes a pending placement for 15 seconds of simulation and returns the bait id
+only once the animal's own sensor selects that exact entity, or none with a logged reason (`NotSensed`, `OtherBait`,
+`BaitGone`, `OutOfRange`, `NoGround`). Cleanup removes only Kiln's own unclaimed pending spawn; a pickup, another
+animal's adoption, a chosen bait, and reused entity ids are left alone. Runs on the server world's thread (dedicated
+server or hosted world); throws in the main menu or a joined game.
+
 **Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
 petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new
 (`InteractionOfferRuntime.lastAcceptData`), and the player whose interaction sequence has the animal as its host

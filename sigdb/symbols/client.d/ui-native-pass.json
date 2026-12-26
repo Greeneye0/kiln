@@ -1,0 +1,129 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.ui.native v1 (native/services/ui/native_pass.{h,cpp}, Kiln 1.0): drawing inside the game's own UI passes with automatic widget/layer/draw-order unwind and UI owner key-hint cleanup. After Greeneye's MIT mods (Copyright (c) 2026 Greeneye0: Air Time 1.0.3, Radiance 1.3.2, Deshrouded 1.0.7, Find 1.2.27, Auto Loot 1.3.0, Worst Map 1.4.7). Settings rows add entries to the UI owner's 16-entry key-hint array (ui/hint.list, stride ui/hint.entry, count byte at ui/hint.count = ui/hint.list + 16 * ui/hint.entry); Kiln snapshots and restores that count byte around every pass so the game never asserts SmallDynamicArray overflow. Draw order writes ctx + ui/ctx.draw_key (0x6ce8), drawList + ui/dl.draw_key (0x35214) and resets drawList + ui/dl.xform_flag (0x352d2) to start a fresh batch; named-layer lookup reads the context's pass counter at ctx + ui/ctx.pass (0x6cec). ui/SettingOptionBool is doSettingOptionWidget<bool>, captured from a settings screen's call site.",
+  "symbols": {
+    "ui/NativeScreenBegin": {
+      "comment": "GameUiFrame's UiState switch, the same load as @ui/GameUiFrame.fields. Inside the live frame, before the selected screen runs.",
+      "find": [
+        {
+          "scope": { "symbol": "ui/GameUiFrame", "size": 4096 },
+          "pattern": "41 0F B6 47 {ui/state.ui_state:d8} FF C8 83 F8 06 0F 87"
+        }
+      ]
+    },
+    "@ui/HintList.entry": {
+      "comment": "Stride of one entry in the UI owner's settings key-hint list (16 entries before ui/hint.count).",
+      "find": [
+        {
+          "pattern": "48 FF C6 49 83 C6 {ui/hint.entry:d8} 49 3B 74 24 08"
+        }
+      ]
+    },
+    "@ui/HintList.base": {
+      "comment": "Byte offset of the settings key-hint array inside the UI owner object (*ui/Root + ui/root.owner).",
+      "find": [
+        {
+          "pattern": "8D ?? {ui/hint.list:d32} 48 05 ?? ?? 01 00 4C 89"
+        }
+      ]
+    },
+    "@ui/HintList.count": {
+      "comment": "Byte offset of the settings key-hint count byte inside the UI owner (must equal ui/hint.list + 16 * ui/hint.entry).",
+      "find": [
+        {
+          "pattern": "8D 86 {ui/hint.count:d32} 4D 85 FF 48 0F 45 C8"
+        },
+        {
+          "pattern": "8D 81 {ui/hint.count:d32} 48 0F 45 D0 44 88 2A"
+        }
+      ]
+    },
+    "@ui/SettingOptionBool.call": {
+      "comment": "Settings screen call to doSettingOptionWidget<bool>(desc, value*) -> changed; captures ui/SettingOptionBool.",
+      "find": [
+        {
+          "pattern": "48 8D 8D ?? ?? 00 00 E8 {ui/SettingOptionBool:rel32} 0F B6 8D ?? ?? 00 00 44 0A ?? 8B C1 80 E1 01 D1 E8 24 01 41 88 4E 15"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/hint.entry": {
+      "min_votes": 1
+    },
+    "ui/hint.list": {
+      "min_votes": 1
+    },
+    "ui/hint.count": {
+      "min_votes": 1
+    },
+    "ui/hint.max": {
+      "value": 16,
+      "comment": "Capacity of the UI owner's settings key-hint SmallDynamicArray (checked against (ui/hint.count - ui/hint.list) / ui/hint.entry)."
+    },
+    "ui/hint.drop_at": {
+      "value": 8,
+      "comment": "Threshold at which stale leftover entries in the UI owner's hint list are cleared before a mod pass runs."
+    },
+    "ui/ctx.draw_key": {
+      "value": 27880,
+      "comment": "0x6ce8: current 16-bit UI draw sort key ((layer_order << 8) | sub_layer) in the UI context, immediately after ui/ctx.draw_list (0x6ce0)."
+    },
+    "ui/ctx.pass": {
+      "value": 27884,
+      "comment": "0x6cec: UI pass serial counter in the UI context, compared with a layer entry's last-begun pass counter (+0x80)."
+    },
+    "ui/dl.draw_key": {
+      "value": 217620,
+      "comment": "0x35214: active 16-bit draw sort key cached in the UI draw list (checked by native_pass_sigdb_test.py against SubLayerPush / layer code)."
+    }
+  },
+  "features": {
+    "ui.native_pass": {
+      "symbols": [
+        "@ui/HintList.entry",
+        "@ui/HintList.base",
+        "@ui/HintList.count",
+        "ui/NativeScreenBegin",
+        "ui/ConfirmFrameInsert",
+        "ui/UiChildFrame",
+        "ui/UiFrameEnd",
+        "ui/FrameSetSize",
+        "ui/NativeTextLine",
+        "ui/NativeTextDraw",
+        "ui/DrawImageColour",
+        "ui/PlayStateUi",
+        "skills/UiLayerBegin",
+        "skills/UiLayerEnd"
+      ],
+      "constants": [
+        "ui/hint.entry",
+        "ui/hint.list",
+        "ui/hint.count",
+        "ui/hint.max",
+        "ui/state.ui_state",
+        "ui/root.owner",
+        "ui/scope.node",
+        "ui/node.pos",
+        "ui/node.rect",
+        "ui/node.owner",
+        "ui/owner.ctx",
+        "ui/ctx.kind",
+        "ui/ctx.kind_draw",
+        "ui/ctx.draw_list",
+        "ui/ctx.draw_key",
+        "ui/ctx.pass",
+        "ui/dl.draw_key",
+        "ui/dl.xform_flag"
+      ]
+    },
+    "ui.native_pass.option": {
+      "symbols": [
+        "@ui/SettingOptionBool.call",
+        "ui/SettingOptionBool"
+      ],
+      "constants": []
+    }
+  }
+}

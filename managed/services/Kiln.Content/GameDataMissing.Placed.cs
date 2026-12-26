@@ -93,8 +93,16 @@ internal static unsafe partial class GameDataMissing
     private static EventSubscription? _onLoaded, _onSaving;
     private static Record? _updated;                  // the record Update last brought up to date
     private static readonly HashSet<string> _live = new(StringComparer.OrdinalIgnoreCase);  // its templates that are in the game
-    private static bool _unsure;                      // a template's family was not known yet: looked at again
-    private static int _unsureTries;
+    // Templates whose IsSaved answer is not known yet (kiln.spawn has not loaded or refreshed them yet, or the build omits
+    // flags/family): deferred from rec.Placed during normal ticks, re-asked when kiln.spawn's template list changes or past
+    // its 5 s refresh cooldown, and written conservatively if a save or shutdown happens before the answer arrives.
+    internal static long UnsureCooldownMs = 5_500;
+    private static readonly Dictionary<string, GameDataDefinition> _unsure = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, GameDataDefinition> _nextUnsure = new(StringComparer.OrdinalIgnoreCase);
+    private static bool _unsureMissing, _nextUnsureMissing, _unsureGrew;
+    private static int _unsureTries, _unsureCooldownTries;
+    private static long _unsureAt;
+    private static int _lastSpawnTemplates;
     private static int _unidentified;
     private static bool _unidentifiedAsked;
     private static (string File, Task<CopyAnswer> Copy)? _blind;  // the copy of a world Kiln could not tell, until its end is told
@@ -102,6 +110,18 @@ internal static unsafe partial class GameDataMissing
     private static readonly HashSet<Guid> _standIns = [];  // the templates that are stand-ins and were in the game for the load
     private static readonly HashSet<Guid> _metStandIn = [];  // those their mod defined while a stand-in was in the game (DefinedLate)
     private static HashSet<Guid>? _firstLoad;  // mods' templates that were in the game when it had read this process's first world
+
+    private enum UnsureRetry { None, ListChanged, Quick, Cooldown }
+
+    private static void ClearUnsure()
+    {
+        _unsure.Clear();
+        _nextUnsure.Clear();
+        _unsureMissing = _nextUnsureMissing = _unsureGrew = false;
+        _unsureTries = _unsureCooldownTries = 0;
+        _unsureAt = 0;
+        _lastSpawnTemplates = 0;
+    }
 
     private static void ResetPlacedForTests()
     {
@@ -112,8 +132,8 @@ internal static unsafe partial class GameDataMissing
         _lastCopy = null;
         _updated = null;
         _live.Clear();
-        _unsure = false;
-        _unsureTries = _unidentified = 0;
+        ClearUnsure();
+        _unidentified = 0;
         _unidentifiedAsked = false;
         _blind = null;
         _shapeOf.Clear();
@@ -121,6 +141,7 @@ internal static unsafe partial class GameDataMissing
         _metStandIn.Clear();
         _firstLoad = null;
         SaveWaitLimit = TimeSpan.FromSeconds(10);
+        UnsureCooldownMs = 5_500;
     }
 
     /// <summary>The copy asked for the world that is loaded, for tests.</summary>
@@ -148,7 +169,8 @@ internal static unsafe partial class GameDataMissing
     {
         try
         {
-            _unidentified = _unsureTries = 0;
+            _unidentified = _unsureTries = _unsureCooldownTries = 0;
+            if (_unsure.Count > 0) _unsureAt = Environment.TickCount64;
             _unidentifiedAsked = false;
             _loadedWorld = new LoadedWorld(e.WorldId, e.Revision, e.WorldFile) { Checked = e.NewWorld };
             if (_firstLoad is null && HasServerWorld && Content.TryGameDataDefinitions(out var now)) _firstLoad = [.. now.Where(InGame).Select(d => d.Guid)];
@@ -255,8 +277,84 @@ internal static unsafe partial class GameDataMissing
         return t.NeverSaved == false && t.Family.Length > 0 ? true : null;
     }
 
-    // Update's part for templates: adds and refreshes what is in the game; only a save takes entries away (RecordSaved).
-    private static int UpdatePlaced(Record rec, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs, DateTime now)
+    private static int SpawnTemplateCount()
+    {
+        try { return Spawn.TemplateCount; }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return 0; }
+    }
+
+    private static bool ShouldRetryUnsure(out UnsureRetry kind)
+    {
+        kind = UnsureRetry.None;
+        if (_unsure.Count == 0) return false;
+        if (SpawnTemplateCount() != _lastSpawnTemplates)
+        {
+            kind = UnsureRetry.ListChanged;
+            return true;
+        }
+        if (!_unsureMissing) return false;
+        if (Spawn.TemplateOverride is null && !Spawn.Available) return false;
+        if (_unsureTries < 5)
+        {
+            kind = UnsureRetry.Quick;
+            return true;
+        }
+        if (_unsureCooldownTries < 2 && Environment.TickCount64 - _unsureAt >= UnsureCooldownMs)
+        {
+            kind = UnsureRetry.Cooldown;
+            return true;
+        }
+        return false;
+    }
+
+    private static void NoteUnsureRetry(UnsureRetry kind)
+    {
+        switch (kind)
+        {
+            case UnsureRetry.ListChanged:
+                _unsureTries = _unsureCooldownTries = 0;
+                _unsureAt = Environment.TickCount64;
+                break;
+            case UnsureRetry.Quick:
+                _unsureTries++;
+                break;
+            case UnsureRetry.Cooldown:
+                _unsureCooldownTries++;
+                _unsureAt = Environment.TickCount64;
+                break;
+        }
+    }
+
+    private static void BeginUnsure()
+    {
+        _nextUnsure.Clear();
+        _nextUnsureMissing = false;
+        _unsureGrew = false;
+    }
+
+    private static void FinishUnsure()
+    {
+        _unsure.Clear();
+        foreach (var kv in _nextUnsure) _unsure[kv.Key] = kv.Value;
+        _nextUnsure.Clear();
+        _unsureMissing = _nextUnsureMissing;
+        _lastSpawnTemplates = SpawnTemplateCount();
+        if (_unsure.Count == 0)
+        {
+            _unsureTries = _unsureCooldownTries = 0;
+            _unsureAt = 0;
+        }
+        else if (_unsureGrew || _unsureAt == 0)
+        {
+            _unsureTries = _unsureCooldownTries = 0;
+            _unsureAt = Environment.TickCount64;
+        }
+    }
+
+    // Update's part for templates: adds and refreshes what is known to be saved; defers unsure ones until known, unless a
+    // save is running now (saving = true, so a saved template is never missing from the record). Never-saved templates leave
+    // the record at once once known.
+    private static int UpdatePlaced(Record rec, GameDataDefinition d, IReadOnlyList<GameDataDefinition> defs, DateTime now, bool saving)
     {
         var key = d.Guid.ToString("D");
         var info = TemplateOf(d.Guid);
@@ -266,7 +364,18 @@ internal static unsafe partial class GameDataMissing
             rec.Placed.Remove(key);
             return 0;
         }
-        if (saved is null) _unsure = true;  // recorded all the same: a copy too many is better than one too few
+        if (saved is null)
+        {
+            _nextUnsure[key] = d;
+            if (!_unsure.ContainsKey(key)) _unsureGrew = true;
+            if (info is null || !info.LoadedByGame) _nextUnsureMissing = true;
+            if (!saving) return 0;  // not written as needed until known; written conservatively if a save runs first
+        }
+        return WritePlaced(rec, key, d, info, defs, now);
+    }
+
+    private static int WritePlaced(Record rec, string key, GameDataDefinition d, TemplateInfo? info, IReadOnlyList<GameDataDefinition> defs, DateTime now)
+    {
         _live.Add(key);
         var added = 0;
         if (!rec.Placed.TryGetValue(key, out var s))
@@ -284,6 +393,31 @@ internal static unsafe partial class GameDataMissing
         s.CanStandIn = s.Family is "Altar" or "Tombstone" || NoStandIn(s) is null;
         s.LastSeen = now;
         return added;
+    }
+
+    private static void FlushUnsureForSave(Record rec)
+    {
+        if (_unsure.Count == 0) return;
+        var now = DateTime.UtcNow;
+        IReadOnlyList<GameDataDefinition> pending = [.. _unsure.Values];
+        var stillMissing = false;
+        foreach (var d in pending)
+        {
+            var key = d.Guid.ToString("D");
+            var info = TemplateOf(d.Guid);
+            var saved = IsSaved(info);
+            if (saved == false)
+            {
+                rec.Placed.Remove(key);
+                _unsure.Remove(key);
+                continue;
+            }
+            WritePlaced(rec, key, d, info, pending, now);
+            if (saved == true) _unsure.Remove(key);
+            else if (info is null || !info.LoadedByGame) stillMissing = true;
+        }
+        _unsureMissing = stillMissing;
+        _lastSpawnTemplates = SpawnTemplateCount();
     }
 
     // What a stand-in needs, noted for a later Kiln: nothing in this one reads it. Read once for each definition (a mod's update
@@ -491,16 +625,26 @@ internal static unsafe partial class GameDataMissing
     {
         if (!Ensure() || !Saves.WorldDataReady) return;
         var rec = AsKiln(() => WorldData.Get<Record>(Key));
-        if (!ReferenceEquals(rec, _updated))
+        var dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
+        if (Content.TryGameDataDefinitions(out var defs))
         {
-            if (Content.TryGameDataDefinitions(out var defs)) Update(rec, defs);
-            else if (Content.GD != null) return;  // not known what the game has: the record stays as it is
-            else _live.Clear();                   // no game data service in this run: no mod's template is in the game
+            Update(rec, defs, saving: true);
+        }
+        else if (Content.GD != null)
+        {
+            if (dirty) Volatile.Write(ref _dirty, 1);
+            FlushUnsureForSave(rec);  // not known what else the game has: keep existing record plus deferred unsure templates
+            return;
+        }
+        else
+        {
+            _live.Clear();  // no game data service in this run: no mod's template is in the game
         }
         // a template the game still has stays, whatever Kiln's list says of it now (a reload refused its new definition): the save
-        // keeps its placed things. So does a stand-in's: the next start needs the record to make it again
+        // keeps its placed things unless the template is never saved. So does a stand-in's: the next start needs the record to make it again
         foreach (var key in rec.Placed.Keys.Where(k => !_live.Contains(k)).ToList())
-            if (!Guid.TryParse(key, out var g) || !_standIns.Contains(g) && TemplateOf(g) is not { LoadedByGame: true }) rec.Placed.Remove(key);
+            if (!Guid.TryParse(key, out var g) || !_standIns.Contains(g) && (TemplateOf(g) is not { LoadedByGame: true } info || IsSaved(info) == false))
+                rec.Placed.Remove(key);
         // not while this load's copy failed or is still being made: the next start asks for it again
         if (_loadedWorld?.Copy is not { } copy || copy.IsCompletedSuccessfully && copy.Result.Kept)
             foreach (var (key, seen) in rec.Placed)

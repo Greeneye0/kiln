@@ -526,7 +526,12 @@
     } },
     "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
-      "1": { "wrap": "file" }
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
+    } },
+    "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "members" },
+      "3": { "wrap": "members" }
     } },
     "docs/kiln/modding/map-views-and-pan.md": { "cover": "listed", "fences": { "2": { "wrap": "file" }, "3": { "wrap": "file" } } },
     "docs/kiln/services/map-views-and-pan.md": { "cover": "listed", "fences": { "1": { "wrap": "file" } } },
@@ -545,6 +550,10 @@
     "docs/kiln/services/world.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition far"] },
       "3": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition home", "bool Forbidden(WorldPosition to) => false"] }
+    } },
+    "docs/kiln/services/ui-native.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" },
+      "2": { "wrap": "file" }
     } }
   }
 }

@@ -693,6 +693,9 @@ With `PickAttack`, a creature's first selection answers "nothing available" unti
 
 **AI off.** The body, sequences and damage keep running. Decisions stop, any active path walk is cleared (`DynamicPathWalker.targetPosition` and `lookAtTarget`), and target upkeep stops: `enemy_combat_targets` checks the same switch and
 clears `SelectedTargets`, so a `Brain` needs its own perception. `NetworkEnemy.state` holds its last value for clients.
+The switch says nothing about moving and turning: the game's steering still writes the creature's movement input over yours, and
+`Actor.currentAbilityMask` keeps what the AI wrote last (switched off in the middle of a strike, the creature may not turn). To
+move or turn the body yourself, take a lease ([creature-control.md](creature-control.md)): it removes that steering and gives both back.
 
 ### What blocks build on
 

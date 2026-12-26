@@ -5,7 +5,10 @@
 // the overlay's external texture set (render_texture.cpp surface_source, which marks its use in this frame like an ImGui
 // draw, so its images stay until the frame completed): ImGui's texture layout, a SAMPLED_IMAGE, sampled with Kiln's own
 // immutable sampler at set 2. A surface tested against the scene depth reads the copy world faces read (faces.cpp
-// surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test. Nothing of the game is read, called or hooked here; the depth tap is faces_depth.cpp's.
+// surface_depth: the newest copy recorded before this present began, from the last two frames), with faces.frag's test,
+// and projects with render.cpp's rendered-frame camera (camera/VisualFrameReady, stamped with vk_presents() so it matches
+// the same frame as the depth copy; falling back to ClientPlayerInput.camera). Nothing of the game is read, called or
+// hooked here; the depth tap is faces_depth.cpp's.
 // Locks: vk.cpp's g_mu (draw, device going) -> g_gpu_mu here (GPU objects, the frame's draws) -> faces.cpp's g_gpu_mu,
 // render_texture.cpp's g_rt_mu; g_mu here (the records; any thread) -> render.cpp's g_mu (the overlay's demand).
 #include "scene_surface.h"
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -172,10 +176,18 @@ struct Gpu {
     Fns fn;
     // set 0: as faces.cpp's draw_dsl (R32 float storage image, FRAGMENT): faces' depth copy sets bind to it; set 1: as
     // ImGui's texture layout (SAMPLED_IMAGE, FRAGMENT): the overlay's external sets bind to it; set 2: Kiln's sampler
-    // (an immutable SAMPLER, FRAGMENT), one set for every draw
+    // (a SAMPLER, FRAGMENT; mutable since 1.0 so the mip chains' samplers bind to the same layout), the device's one
+    // set for every draw unless the picture carries a mip chain (1.0: a mod's own pixels)
     VkDescriptorSetLayout depth_dsl = VK_NULL_HANDLE, tex_dsl = VK_NULL_HANDLE, smp_dsl = VK_NULL_HANDLE;
     VkSampler sampler = VK_NULL_HANDLE;
     VkDescriptorSet smp_set = VK_NULL_HANDLE;
+    // the mip chains' samplers and their sets, by level count (1.0): linear filtering with a real maxLod (the device's
+    // sampler above has maxLod 0 for the captures' single-level pictures); a 4096 picture has 13 levels
+    struct MipS {
+        VkSampler sampler = VK_NULL_HANDLE;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+    };
+    std::unordered_map<uint32_t, MipS> mips;
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VkShaderModule vert = VK_NULL_HANDLE, frag = VK_NULL_HANDLE, frag_hdr = VK_NULL_HANDLE;
     std::vector<std::pair<std::pair<VkRenderPass, uint32_t>, VkPipeline>> pipes;  // per pass + output mode (newest last)
@@ -195,6 +207,8 @@ std::atomic<bool> g_has_retired{false};
 
 struct FrameDraw {
     VkDescriptorSet tex = VK_NULL_HANDLE;
+    VkDescriptorSet smp = VK_NULL_HANDLE;  // the sampler set: the mip chain's (1.0), or null for the device's
+    uint32_t mips = 1;                     // the picture's mip levels (prepare resolves smp from it)
     bool test = false;
     Push push{};
 };
@@ -227,7 +241,9 @@ void destroy_gpu(Gpu* g) {
         if (g->depth_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->depth_dsl, nullptr);
         if (g->tex_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->tex_dsl, nullptr);
         if (g->smp_dsl) f.vkDestroyDescriptorSetLayout(g->device, g->smp_dsl, nullptr);
-        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's and the sampler's sets
+        for (auto& [levels, m] : g->mips)  // the mip chains' samplers (1.0); their sets go with the pool
+            if (m.sampler) f.vkDestroySampler(g->device, m.sampler, nullptr);
+        if (g->pool) f.vkDestroyDescriptorPool(g->device, g->pool, nullptr);  // frees the stand-in's, the sampler's and the mip chains' sets
         if (g->sampler) f.vkDestroySampler(g->device, g->sampler, nullptr);
     }
     delete g;
@@ -332,7 +348,9 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     const VkDescriptorSetLayoutBinding depth_b{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     // as ImGui's DescriptorSetLayoutTexture (imgui_impl_vulkan.cpp): the overlay's external sets are allocated with it
     const VkDescriptorSetLayoutBinding tex_b{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-    const VkDescriptorSetLayoutBinding smp_b{0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &g->sampler};
+    // mutable since 1.0 (the device's sampler is written into its set below): the mip chains' samplers bind to the
+    // same layout, so one pipeline layout serves every draw
+    const VkDescriptorSetLayoutBinding smp_b{0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     dl.bindingCount = 1;
     dl.pBindings = &depth_b;
@@ -358,21 +376,32 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
         g->frag = make_module(g, kui::scene::kSceneSurfaceFragSpv, sizeof kui::scene::kSceneSurfaceFragSpv);
         ok = g->vert && g->frag;
     }
-    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 1}};
+    // the stand-in's set, the device sampler's set and the mip chains' sets (1.0: a 4096 picture has 13 levels)
+    const VkDescriptorPoolSize sizes[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}, {VK_DESCRIPTOR_TYPE_SAMPLER, 15}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    dp.maxSets = 2;
+    dp.maxSets = 16;
     dp.poolSizeCount = 2;
     dp.pPoolSizes = sizes;
     ok = ok && fn.vkCreateDescriptorPool(g->device, &dp, nullptr, &g->pool) == VK_SUCCESS;
     if (!ok) g->pool = VK_NULL_HANDLE;
     ok = ok && make_dummy(g);
-    if (ok) {  // the sampler's set: its one binding is immutable, nothing to write
+    if (ok) {  // the sampler's set: its one binding takes the device's sampler (mutable since 1.0, see smp_b)
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = g->pool;
         ai.descriptorSetCount = 1;
         ai.pSetLayouts = &g->smp_dsl;
         ok = fn.vkAllocateDescriptorSets(g->device, &ai, &g->smp_set) == VK_SUCCESS;
-        if (!ok) g->smp_set = VK_NULL_HANDLE;
+        if (!ok) {
+            g->smp_set = VK_NULL_HANDLE;
+        } else {
+            const VkDescriptorImageInfo info{g->sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = g->smp_set;
+            w.dstBinding = 0;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+            w.pImageInfo = &info;
+            fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
+        }
     }
     if (!ok) {
         destroy_gpu(g);
@@ -380,6 +409,39 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
     }
     *why = "";
     return g;
+}
+
+// The mip chain's sampler and its set (1.0, #440): linear filtering with a real maxLod (the device's sampler has
+// maxLod 0 for the captures' single-level pictures), cached by level count. A failure caches an empty entry: the
+// draw falls back to the device's sampler (the base level only) instead of retrying every frame.
+VkDescriptorSet mip_sampler_set(Gpu* g, uint32_t levels) {
+    auto it = g->mips.find(levels);
+    if (it != g->mips.end()) return it->second.set;
+    Gpu::MipS m;
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    si.maxLod = static_cast<float>(levels - 1);
+    if (g->fn.vkCreateSampler(g->device, &si, nullptr, &m.sampler) == VK_SUCCESS) {
+        VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        ai.descriptorPool = g->pool;
+        ai.descriptorSetCount = 1;
+        ai.pSetLayouts = &g->smp_dsl;
+        if (g->fn.vkAllocateDescriptorSets(g->device, &ai, &m.set) == VK_SUCCESS) {
+            const VkDescriptorImageInfo info{m.sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = m.set;
+            w.dstBinding = 0;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+            w.pImageInfo = &info;
+            g->fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
+        } else {
+            g->fn.vkDestroySampler(g->device, m.sampler, nullptr);
+            m.sampler = VK_NULL_HANDLE;
+        }
+    }
+    return g->mips.emplace(levels, m).first->second.set;
 }
 
 // Per overlay pass + output transfer; an older pass's pipeline goes once the frames that may draw with it completed.
@@ -621,6 +683,7 @@ bool plan(const kui::faces::Frame& f) {
         }
         FrameDraw fd;
         fd.tex = reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(src.tex_id));
+        fd.mips = src.mip_levels;  // the picture's mip chain (1.0); prepare resolves the sampler set from it
         fd.test = d.test;
         std::memcpy(fd.push.c, d.clip, sizeof fd.push.c);
         std::memcpy(fd.push.uv, d.uv, sizeof fd.push.uv);
@@ -661,6 +724,9 @@ bool prepare(const kui::faces::Frame& f) {
         return false;
     }
     g_frame.pipe = pipe;
+    // the mip chains' samplers (1.0): resolved here, where the device's objects are; a null falls back to the device's
+    for (FrameDraw& fd : g_frame.draws)
+        if (fd.mips > 1) fd.smp = mip_sampler_set(g, fd.mips);
     // the stand-in (bound by untested draws): GENERAL and cleared, each frame (a 1x1 image)
     image_barrier(g->fn, f.commands, g->dummy, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -706,7 +772,8 @@ void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
     f.vkCmdSetViewport(cb, 0, 1, &vp);
     f.vkCmdSetScissor(cb, 0, 1, &sc);
     for (const FrameDraw& d : g_frame.draws) {
-        const VkDescriptorSet sets[3] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex, g->smp_set};
+        const VkDescriptorSet sets[3] = {d.test && g_frame.depth ? g_frame.depth : g->dummy_set, d.tex,
+                                         d.smp ? d.smp : g->smp_set};  // the mip chain's sampler, or the device's (1.0)
         f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 3, sets, 0, nullptr);
         f.vkCmdPushConstants(cb, g->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push), &d.push);
         f.vkCmdDraw(cb, 6, 1, 0, 0);
