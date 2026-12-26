@@ -35,6 +35,7 @@ std::atomic<uint64_t> g_balance_revision{0};
 // host10s (0.2.0-dev.32.17): +1 per batch that changed the bytes a slot holds (store_value_revision); read without the lock
 std::atomic<uint64_t> g_value_revision{0};
 std::atomic<uint64_t> g_failed_flush_revision{0};  // invalidates definition-field memoization after a write did not land
+std::atomic<StoreTemplateFlagHook> g_template_flag_hook{nullptr};  // template_flags: mirrors changed TemplateResource flags into TemplateInfo
 std::atomic<uint64_t> g_fold_scope_seq{0};  // monotonic StoreFoldCacheScope id so cached folds never leak across scopes
 thread_local int t_fold_cache = 0;          // StoreFoldCacheScope nesting depth
 thread_local uint64_t t_fold_scope = 0;     // active StoreFoldCacheScope id on this thread (0: none)
@@ -925,6 +926,8 @@ uint32_t store_reset(bool revert, std::string* error) {
     return n;
 }
 
+void store_set_template_flag_hook(StoreTemplateFlagHook hook) { g_template_flag_hook.store(hook, std::memory_order_release); }
+
 bool store_has(uintptr_t addr) {
     std::lock_guard lock(g_mu);
     return g_slots.count(addr) != 0;
@@ -1106,6 +1109,10 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     const Registry& items = reg(KILN_CONTENT_ITEMS);
     const Field* max_stack = items.schema.find("maxStackSize");
     const Field* max_level = items.schema.find("itemLevelRange.maxLevel");
+#if KC_GAMEDATA
+    const StoreTemplateFlagHook tmpl_flag_hook = g_template_flag_hook.load(std::memory_order_acquire);
+    std::vector<StoreTemplateFlagWrite> tmpl_flag_writes;
+#endif
     for (auto& d : dirty) {
         Slot& s = d.it->second;
         uint8_t now[kSlotBytes] = {};
@@ -1123,6 +1130,9 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 balance_moved = true;
                 if (gd_balance_progression_field(s.field)) balance_changed = true;
                 if (gd_balance_items_field(s.field)) durability_changed = true;
+            }
+            if (tmpl_flag_hook && s.kind == GD_KIND_BASE + KILN_GD_TEMPLATES && s.n == 1 && std::memcmp(s.current, now, 1) != 0) {
+                tmpl_flag_writes.push_back(StoreTemplateFlagWrite{s.id, s.field, now[0]});
             }
 #endif
             if (std::memcmp(s.current, now, s.n) != 0) values_moved = true;
@@ -1146,6 +1156,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
     if (balance_moved) g_balance_revision.fetch_add(1, std::memory_order_acq_rel);  // once per batch, every leaf landed
     if (balance_changed) gd_section_written(KILN_GD_BALANCE);
     if (durability_changed) gd_balance_items_written();  // once per batch, after all of it, as above
+    if (!tmpl_flag_writes.empty()) tmpl_flag_hook(tmpl_flag_writes.data(), tmpl_flag_writes.size());
 #endif
     return done;
 }

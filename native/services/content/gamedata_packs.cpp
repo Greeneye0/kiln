@@ -32,6 +32,7 @@
 #include "gamedata_beside.h"
 #include "refs.h"
 #include "registry_entries.h"
+#include "template_flags.h"
 #include "../players/progression_internal.h"
 #include "../items/items_internal.h"
 #include "resource_read.h"
@@ -2472,11 +2473,41 @@ void changes_tick() {
     store_flush(&err);
 }
 
+namespace {
+void on_template_flag_writes(const StoreTemplateFlagWrite* writes, size_t count) {
+    if (!writes || !count || !template_flags::active()) return;
+    std::vector<template_flags::Change> changes;
+    changes.reserve(count);
+    const GRegistry& T = greg(KILN_GD_TEMPLATES);
+    for (size_t i = 0; i < count; ++i) {
+        const std::string path = lower(slot_path(writes[i].field));
+        uint8_t mask = 0;
+        if (path == "farculling") mask = template_flags::kFlagFarCulling;
+        else if (path == "omittransformreplication") mask = template_flags::kFlagOmitTransform;
+        else continue;
+        const GEntry* e = T.get(writes[i].template_id);
+        if (!e) continue;
+        template_flags::Change ch{};
+        std::memcpy(ch.guid.data(), e->guid, 16);
+        ch.mask = mask;
+        if (mask == template_flags::kFlagFarCulling) ch.far_culling = writes[i].value ? 1u : 0u;
+        else ch.omit_transform = writes[i].value ? 1u : 0u;
+        changes.push_back(ch);
+    }
+    if (changes.empty()) return;
+    if (const uintptr_t w = active_world()) {
+        template_flags::sync_world(w, changes.data(), changes.size());
+        if (active_kind() == KILN_WORLD_SERVER) template_flags::queue_client(changes.data(), changes.size());
+    }
+}
+}  // namespace
+
 void changes_boot() {
     if (!g_internal) {
         g_internal = g_api->owner_create(KilnStr{"gamedata:internal", 17});
         set_owner_label(g_internal, "gamedata (event order)");
     }
+    store_set_template_flag_hook(&on_template_flag_writes);
 }
 
 }  // namespace gd

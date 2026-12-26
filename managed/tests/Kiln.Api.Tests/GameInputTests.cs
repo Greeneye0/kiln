@@ -101,8 +101,8 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(ToolsHotbarNative.HotbarSlotOffset, Offset(&k, &k.HotbarSlot));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 }, Enum.GetValues<GameAction>().Select(a => (int)a));
-        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special" },
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10 }, Enum.GetValues<GameAction>().Select(a => (int)a));
+        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special", "SecondaryButton" },
             Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
     }
@@ -307,6 +307,8 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal((6, 7), ((int)GameAction.Sneak, (int)GameAction.Sprint));
         Assert.Equal((1u << 6, 1u << 7), (GameInputNative.Bit(GameAction.Sneak), GameInputNative.Bit(GameAction.Sprint)));
         Assert.Equal(0u, GameInputNative.Bit((GameAction)GameInputNative.ActionCount));  // the next number is no action yet
+        Assert.Equal(0u, GameInputNative.Bit((GameAction)9));  // an empty place on this version
+        Assert.Equal(1u << 10, GameInputNative.Bit(GameAction.SecondaryButton));
         var held = new List<(bool, bool)>();
         using var h = GameInput.OnSample((ref GameInputSample s) =>
         {

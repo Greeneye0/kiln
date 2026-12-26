@@ -4,3 +4,5 @@ Kiln.BodyFooting.InAir = 2 -> Kiln.BodyFooting
 Kiln.BodyFooting.Standing = 1 -> Kiln.BodyFooting
 Kiln.BodyFooting.Swimming = 3 -> Kiln.BodyFooting
 Kiln.BodyFooting.Unknown = 0 -> Kiln.BodyFooting
+Kiln.PlayerInputButtons.SecondaryButton = 32 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputFields.SecondaryButton = 32 -> Kiln.PlayerInputFields
