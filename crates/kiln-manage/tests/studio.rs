@@ -803,3 +803,27 @@ fn a_settings_part_taken_out_of_a_pack_stays_out() {
     built.index.mods.sort_by(|a, b| a.id.cmp(&b.id));
     assert_eq!(built.index.mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["alpha", "alpha-controls"]);
 }
+
+/// Two writers of one kiln-pack.json at once (a publish recording where it stands while the test instance is recorded, or
+/// the creator saves): each keeps what the other wrote, and neither fails on the other's temporary file.
+#[test]
+fn two_writers_of_one_pack_source_keep_each_others_fields() {
+    let t = tmp("two-writers");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let dir = st.dir.clone();
+    let rounds = 150;
+    std::thread::scope(|scope| {
+        let tests = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_test(&dir, Some(format!("test-{i}"))).err()).find_map(|e| e)
+        });
+        let pending = scope.spawn(|| {
+            (0..rounds).map(|i| studio::record_pending(&dir, studio::Published { pack: format!("pck_{i}"), ..Default::default() }).err()).find_map(|e| e)
+        });
+        assert_eq!(tests.join().unwrap().map(|e| e.message), None, "recording the test instance failed");
+        assert_eq!(pending.join().unwrap().map(|e| e.message), None, "recording the publish failed");
+    });
+    let s = studio::read_source(&dir).unwrap();
+    assert_eq!(s.test_profile.as_deref(), Some(format!("test-{}", rounds - 1).as_str()), "the test instance's last record was lost");
+    assert_eq!(s.published.map(|p| p.pack), Some(format!("pck_{}", rounds - 1)), "the publish's last record was lost");
+}

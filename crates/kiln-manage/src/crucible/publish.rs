@@ -256,11 +256,12 @@ pub fn set_visibility(dirs: &DataDirs, c: &Crucible, dir: &Path, visibility: Vis
     };
     let public = pack.visibility == "public";
     rec.visibility = if public { Visibility::Public } else { Visibility::Link };
-    let mut s = studio::read_source(dir)?;
-    s.published = Some(rec);
-    s.visibility = visibility;
-    s.updated = crate::util::now_rfc3339();
-    studio::write_source(dir, &s)?;
+    studio::update_source(dir, |s| {
+        s.published = Some(rec);
+        s.visibility = visibility;
+        s.updated = crate::util::now_rfc3339();
+        Ok(())
+    })?;
     Ok(VisibilityResult { pack, public, needs })
 }
 
