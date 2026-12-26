@@ -228,6 +228,21 @@ before a refusal or failed start. A late call can still reach the DLL. Each such
 `SizeOfImage` to `retainedImageBytes` (service field `retained_image_bytes`). This measures mapped image
 size. Private allocations, kept blocks and disk copies cost extra. Restart the process to release the mappings.
 
+### Publishing a service
+
+Register each public table in init with `ctx->api->register_service(ctx->owner, ...)`. Its address
+and functions must stay valid for the process. Once any successful `service` lookup has returned
+one of this owner's tables, Kiln declines reload before loading the next DLL or calling prepare.
+Even the publisher's own lookup counts. A caller can keep the pointer and the API has no release
+operation. Keeping the old DLL mapped cannot preserve the state its functions use. Restart to change
+that publisher. The reload reply and `lastAnswer` name the service. A failed version check does not count.
+
+If no caller has obtained a table, Kiln reserves the names for the swap. Lookup returns null for
+them and for any new registrations until the swap finishes. The replacement must register every
+previous name in init. On success the new tables become visible together before ready. On failure
+Kiln discards the replacement's tables and restores the old ones before resume. Other owners cannot
+take a reserved name. Kiln's internal service tables do not participate in reload.
+
 ### Protect mod state
 
 Bracket every callback and any worker access to generation state with `kiln::NativeLease lease(ctx);`

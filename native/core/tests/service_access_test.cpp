@@ -848,9 +848,10 @@ void reload_published_services() {
         struct State {
             Scenario mode;
             int loads{}, prepares{}, resumes{};
-            bool staged{}, hidden{}, reserved{}, exclusive{}, notified_early{};
+            bool staged{}, hidden{}, reserved{}, exclusive{}, notified_early{}, restored{};
         } s{scenario};
         Env env{};
+        env.services = &kServiceReload;
         env.ctx = &s;
         env.load_generation = [](void* p, std::string_view, uint32_t) {
             ++static_cast<State*>(p)->loads;
@@ -884,8 +885,10 @@ void reload_published_services() {
         };
         env.retire_owner = [](void*, KilnOwner owner) { alive.erase(owner); };
         env.call_resume = [](void* p, KilnNativeResumeFn, const char*, unsigned long*) {
-            ++static_cast<State*>(p)->resumes;
-            return api_service(name, 1) == &old;
+            auto& s = *static_cast<State*>(p);
+            ++s.resumes;
+            s.restored = api_service(name, 1) == &old;
+            return true;
         };
         Engine engine(env);
         auto* first = engine.begin_initial_generation("counter", 31, nullptr, 1, 4096, {}, nullptr,
@@ -919,7 +922,8 @@ void reload_published_services() {
                       api_service(extra, 1) == &next && caps::published == before + 2,
                   "after commit the new owner serves both replacement and new tables");
         } else {
-            check(rc == KILN_NATIVE_RELOAD_INIT_FAILED && s.resumes == 1 && alive.count(31) && !alive.count(32) &&
+            check(rc == KILN_NATIVE_RELOAD_INIT_FAILED && s.resumes == 1 && s.restored &&
+                      alive.count(31) && !alive.count(32) &&
                       api_service(name, 1) == &old && !api_service(extra, 1) && caps::published == before &&
                       api_register_service(2, extra, &old) == KILN_OK,
                   "failed or incomplete init restores the old table and releases new names without advertising them");

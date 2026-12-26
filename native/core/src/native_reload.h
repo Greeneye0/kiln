@@ -91,8 +91,18 @@ struct CallOutcome {
     unsigned long fault = 0;
 };
 
+// One reservation per reload. No publication lock is held across a call
+// into a mod. validate can still veto the change before owner retirement.
+struct ServiceReload {
+    bool (*reserve)(KilnOwner previous, std::string& why);
+    void (*stage)(KilnOwner replacement);
+    bool (*validate)(std::string& why);
+    void (*finish)(bool commit);
+};
+
 struct Env {
     void* ctx = nullptr;
+    const ServiceReload* services = nullptr;
     // Runtime refusal guards (called at M0 outside every lock; return true to refuse immediately).
     bool (*is_world_loading)(void* ctx, std::string* why) = nullptr;
     bool (*is_player_joining)(void* ctx, std::string* why) = nullptr;
@@ -394,8 +404,16 @@ public:
     // ---- Reload state machine (ORDER.md M0..M7b) ----
     int32_t reload(std::string_view id, std::string* out_answer) {
         const double t0 = now_ms();
+        struct Reservation {
+            const ServiceReload* api = nullptr;
+            void finish(bool commit) {
+                if (auto* held = std::exchange(api, nullptr)) held->finish(commit);
+            }
+            ~Reservation() { finish(false); }
+        } services;
         const auto done = [&](ModRecord* mod, int32_t rc, std::string answer, bool count_attempt,
                               bool succeeded) -> int32_t {
+            services.finish(false);  // load failure, busy barrier or prepare veto
             if (mod && count_attempt) {
                 {
                     std::lock_guard lock(meta_mu_);
@@ -507,6 +525,18 @@ public:
             ~InReloadGuard() noexcept { thread_leases().in_reload = prev; }
         } in_reload_guard;
 
+        // A name whose table escaped to a consumer must stay with this
+        // generation. Reserve the others before loading any more images.
+        if (env_.services) {
+            std::string why;
+            if (!env_.services->reserve(gen1->owner, why)) {
+                const std::string msg = "reload declined: " + why;
+                logf(KILN_LOG_WARN, "native reload " + mod->id + ": " + msg);
+                return done(mod, KILN_NATIVE_RELOAD_DECLINED, msg, true, false);
+            }
+            services.api = env_.services;
+        }
+
         // M1: copy & load new generation DLL(s) outside L_gate and L_meta.
         const uint32_t next_gen = mod->next_gen_number++;
         LoadResult lr;
@@ -571,6 +601,7 @@ public:
         CallOutcome io{true, KILN_NATIVE_INIT_FAILED, 0};
         bool threw = false;
         bool patches_busy = false;
+        std::string service_error;
         try {
             if (env_.suspend_owner) env_.suspend_owner(env_.ctx, owner_1);
             candidate = &mod->generations.emplace_back();
@@ -586,11 +617,14 @@ public:
             gen2.resume_fn = lr.resume_fn;
             patches_busy = gen2.owner && env_.allow_replacement && !env_.allow_replacement(owner_1, gen2.owner);
             if (gen2.owner && !patches_busy && env_.call_init) {
+                if (services.api) services.api->stage(gen2.owner);
                 if (env_.fill_context) env_.fill_context(env_.ctx, mod->id, gen2, &gen2.ctx);
                 gen2.ctx.owner = gen2.owner;
                 gen2.ctx.module = gen2.module_handle;
                 stamp_reload_tail(gen2, true);
                 io = env_.call_init(env_.ctx, gen2.init_fn, &gen2.ctx);
+                if (io.ok && io.rc == KILN_NATIVE_INIT_OK && services.api && !services.api->validate(service_error))
+                    io.rc = KILN_NATIVE_INIT_FAILED;
             }
         } catch (...) {
             threw = true;
@@ -608,6 +642,7 @@ public:
                 mod->generation = gen2.number;
                 mod->active_owner = gen2.owner;
             }
+            services.finish(true);
             if (gen2.ready_fn && env_.call_ready) {
                 unsigned long ready_fault = 0;
                 if (!env_.call_ready(env_.ctx, gen2.ready_fn, &gen2.ctx, &ready_fault)) {
@@ -625,6 +660,7 @@ public:
         // M7b: failure / rollback path — tear down owner_2 (no wait!), restore owner_1, reactivate gen1, call resume.
         std::string fail_reason;
         if (threw) fail_reason = "an exception interrupted the new generation's start";
+        else if (!service_error.empty()) fail_reason = std::move(service_error);
         else if (patches_busy) fail_reason = "a patch group is still in use. Try again";
         else if (!candidate || !candidate->owner) fail_reason = "could not create the new generation's owner";
         else if (!io.ok) fail_reason = "init faulted (" + hex_u32(io.fault) + ")";
@@ -634,6 +670,7 @@ public:
         if (candidate && candidate->owner && env_.retire_owner) env_.retire_owner(env_.ctx, candidate->owner);
         if (env_.resume_owner) env_.resume_owner(env_.ctx, owner_1);
         restore.activate();
+        services.finish(false);
         invoke_resume(*mod, *gen1, fail_reason);
 
         const std::string msg = "reload failed (" + fail_reason + "); generation " + std::to_string(gen1->number) +
