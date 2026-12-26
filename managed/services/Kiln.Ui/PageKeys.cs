@@ -1155,7 +1155,7 @@ internal sealed class PageKeys : IKilnPage
             d.Measure(noteText, GameTextStyle.UiSecondary, 16).W + d.U(16) +
             d.Measure(shared.Count == 1 ? TextOf(shared[0]).OwnerAndName : rowText.SharedLine,
                 GameTextStyle.UiSecondary, 16).W > nameRoom;
-        var wrapTitle = a.Subtitle != null && d.Measure(a.Name, GameTextStyle.UiBody, 23).W > nameRoom;
+        var wrapTitle = clashing && a.Subtitle != null && d.Measure(a.Name, GameTextStyle.UiBody, 23).W > nameRoom;
         var titleSize = wrapTitle ? 18 : 23;
         var titleLines = wrapTitle ? Math.Min(2, d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length) : 1;
         var noteStep = d.U(22 * PageSettings.Grow(d.T));
@@ -1212,12 +1212,22 @@ internal sealed class PageKeys : IKilnPage
             if (stacked) sy -= noteStep / 2;
             if (titleLines > 1) sy += titleStep / 2;
             if (stacked || wrapTitle) ny = sy - titleLines * titleStep;
-            d.Paragraph(nx, ny, nameRoom, a.Name, GameTextStyle.UiBody, titleSize, ink,
-                maxLines: 2, lineGap: 1.3f * PageSettings.Grow(d.T));
-            var noteSize = TextFit.SizeFor(d.Measure(subtitle, GameTextStyle.UiSecondary, 16).W, nameRoom, 16, 14);
+            if (wrapTitle)
+            {
+                d.Paragraph(nx, ny, nameRoom, a.Name, GameTextStyle.UiBody, titleSize, ink,
+                    maxLines: 2, lineGap: 1.3f * PageSettings.Grow(d.T));
+                nameWhole = d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length <= 2;
+            }
+            else
+            {
+                var title = d.Fit(a.Name, GameTextStyle.UiBody, titleSize, nameRoom);
+                d.Text(nx, ny, title, GameTextStyle.UiBody, titleSize, ink);
+                nameWhole = title == a.Name;
+            }
+            var noteSize = clashing ? TextFit.SizeFor(d.Measure(subtitle, GameTextStyle.UiSecondary, 16).W, nameRoom, 16, 14) : 16;
             var note = d.Fit(subtitle, GameTextStyle.UiSecondary, noteSize, nameRoom);
             d.Text(nx, sy, note, GameTextStyle.UiSecondary, noteSize, UiToken.Muted);
-            nameWhole = (!wrapTitle || d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length <= 2) && note == subtitle;
+            nameWhole &= note == subtitle;
             sx = stacked ? nx : nx + d.Measure(note, GameTextStyle.UiSecondary, noteSize).W + d.U(16);
             if (stacked) sy += noteStep;
         }
@@ -1706,7 +1716,8 @@ internal sealed class PageKeys : IKilnPage
         // "Add a second key" is one button more than before 1.0, and the clash rows are controls: where the full buttons
         // would push the raw ID or the conflicts' first line off the panel, they are the compact ones
         var keep = buttons.Contains(KeysButton.AddKey) || (rows.Count > 0 && ask.Lines == 0)
-            ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + FirstRow(d, width)
+            ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) +
+              (rows.Count > 0 ? FirstRow(d, width) : d.U(ClashRowUnits))
             : 0;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;  // the raw ID's line, when it is asked for
         var subtitle = listening is null ? a?.Subtitle : null;

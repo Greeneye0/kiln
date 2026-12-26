@@ -139,7 +139,7 @@ internal static unsafe class PlatesSystemPages
 
     /// <summary>The same bindings with the page's filters; <paramref name="changed"/>: four of them with a key that is not
     /// the default (the mark in the cell), one of those a cleared one and one in a slot that has no default.</summary>
-    public static void KeysFiltered(PlateRun r, bool changed, bool conflictsOnly, bool changedOnly) => Shell(r, ShellSection.Keys, _ =>
+    public static void KeysFiltered(PlateRun r, bool changed, bool conflictsOnly, bool changedOnly, bool noClash = false) => Shell(r, ShellSection.Keys, _ =>
     {
         static void Add(string id, string key, string name, string? owner)
         {
@@ -159,6 +159,12 @@ internal static unsafe class PlatesSystemPages
                      ("dressed-to-kill.holster", "None"), ("flamebound-ledger.open", "Pad:LB+X")])
             if (changed) KeyBindings.Rebind(id, key);
             else KeyBindings.Reset(id);
+        if (noClash)
+        {
+            // Even the warm-up frames must be free of clashes for the unchanged-page comparison.
+            KeyBindings.Find("frost-edge.wheel")?.Dispose();
+            KeyBindings.Rebind("hearth-home.ledger", "F7");
+        }
         if (KilnShell.Provided(ShellSection.Keys) is PageKeys k)
         {
             k.RefreshForTests();
@@ -201,9 +207,8 @@ internal static unsafe class PlatesSystemPages
     /// pressed, so that row waits for its new key.</summary>
     public static void KeysClash(PlateRun r, int ways, bool listen = false)
     {
-        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false, noClash: ways == 1);
         KeyBindings.Find("frost-edge.wheel")?.Dispose();  // the preview's own sample is on F6 too: it would be one more
-        if (ways == 1) KeyBindings.Rebind("hearth-home.ledger", "F7");
         if (ways == 5)
         {
             KeyBindings.Register("busy-hands.board", "F6", null, "Open the job board", "Busy Hands");
