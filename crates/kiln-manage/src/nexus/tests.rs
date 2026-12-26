@@ -516,11 +516,18 @@ fn a_damaged_or_unusable_download_is_refused() {
     let e = install::install(&cat, &dirs(&t), &g, &req, Some(false), &mut crate::task::NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::HashMismatch, "{e:?}");
     assert!(cat.installed(&dirs(&t)).unwrap().is_empty());
+    // a download that is refused is not kept (up to 2 GB each try, and nothing else deletes it)
+    fn files_under(p: &Path) -> Vec<PathBuf> {
+        let Ok(rd) = std::fs::read_dir(p) else { return Vec::new() };
+        rd.flatten().flat_map(|e| if e.path().is_dir() { files_under(&e.path()) } else { vec![e.path()] }).collect()
+    }
+    assert_eq!(files_under(&cat.root().join("downloads")), Vec::<PathBuf>::new());
     // a zip with nothing Kiln loads
     let (m, cat, t) = setup(Some(KEY));
     serve_download(&m, "310", "1001", zip_of(&[("readme.txt", b"hi")]), &[], false);
     let e = install::install(&cat, &dirs(&t), &game(&t.0), &req, Some(false), &mut crate::task::NoProgress).unwrap_err();
     assert_eq!(e.code, ErrorCode::Unsupported);
+    assert_eq!(files_under(&cat.root().join("downloads")), Vec::<PathBuf>::new());
     // a 7z
     let (m, cat, t) = setup(Some(KEY));
     serve_download(&m, "310", "1001", b"7z\xBC\xAF\x27\x1Cxxxx".to_vec(), &[], false);

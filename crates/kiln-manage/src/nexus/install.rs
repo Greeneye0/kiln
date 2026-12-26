@@ -355,20 +355,32 @@ pub fn install(catalog: &Catalog, dirs: &DataDirs, game: &GameInstall, req: &Ins
         }
     }
     let (path, sha, size) = got.ok_or_else(|| last_err.unwrap_or_else(|| Error::new(ErrorCode::Network, "no download link worked")))?;
-    progress.report(Some(0.82), "Checking the file");
-    let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
-        let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
-        check_zip(&path, &manifest)?
-    } else {
-        CheckReport { files: 1, no_manifest: true, ..Default::default() }
-    };
-    check.sha256 = sha;
-    check.size = size;
-    let detected = crate::library::detect_in(&path, &dir)?;
-    let loadable = |d: &crate::library::Detected| d.kind.importable();
-    if !loadable(&detected) && !detected.items.iter().any(loadable) {
-        return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
+    // a download the checks refuse is not kept: up to 4 GiB each try, and nothing else deletes it (download() made its
+    // own folder for it, download-<random>)
+    let attempt = path.parent().map(Path::to_path_buf);
+    let checked = (|| -> Result<CheckReport> {
+        progress.report(Some(0.82), "Checking the file");
+        let mut check = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
+            let manifest = version.manifest_url.as_deref().map(|u| client.manifest(u)).transpose()?.unwrap_or_default();
+            check_zip(&path, &manifest)?
+        } else {
+            CheckReport { files: 1, no_manifest: true, ..Default::default() }
+        };
+        check.sha256 = sha;
+        check.size = size;
+        let detected = crate::library::detect_in(&path, &dir)?;
+        let loadable = |d: &crate::library::Detected| d.kind.importable();
+        if !loadable(&detected) && !detected.items.iter().any(loadable) {
+            return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));
+        }
+        Ok(check)
+    })();
+    if checked.is_err()
+        && let Some(a) = attempt.filter(|a| a.starts_with(&dir) && a.file_name().is_some_and(|n| n.to_string_lossy().starts_with("download-")))
+    {
+        let _ = std::fs::remove_dir_all(a);
     }
+    let check = checked?;
     progress.report(Some(0.88), "Adding to the profile");
     // Import and profile edits are a read/modify/write transaction; different Nexus installs must serialize it.
     let mutation = super::handler::lock_state(catalog.root(), "install.lock")?;
