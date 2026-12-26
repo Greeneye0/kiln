@@ -698,6 +698,23 @@ public sealed unsafe class SoundVolumeReadTests : ManagedReflectionTest
     }
 
     [Fact]
+    public void A_servers_music_and_interface_sounds_end_when_the_client_leaves_it()
+    {
+        // the game stops world, ambience and following sounds when a client leaves; a server's music or interface loop played
+        // on in the main menu and in the next world, and the client kept its token
+        ClientIn(ClientState.Remote);
+        Audio();
+        const uint music = AudioCore.RemoteBit | 0x2001, ui = AudioCore.RemoteBit | 0x2002;
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindMusic, (byte)SoundScene.Music, Cue.Cue, default, EntityId.None, 0.5f, 0, music));
+        AudioRelay.Loopback(new AudioRelay.PlayMsg(AudioRelay.KindAll2D, (byte)SoundScene.Ui, Cue.Cue, default, EntityId.None, 0.5f, 0, ui));
+        Assert.Equal(2, Live.Count);
+        AudioRelay.ServerLinkLost();
+        Assert.Empty(Live);
+        Assert.True(AudioRelay.ReceivedFor(music).IsNone);
+        Assert.True(AudioRelay.ReceivedFor(ui).IsNone);
+    }
+
+    [Fact]
     public void A_loop_of_a_mod_that_has_unloaded_does_not_start()
     {
         ClientIn(null);

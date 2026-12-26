@@ -147,6 +147,7 @@ internal static partial class AudioRelay
                     Loops();
                 });
                 _stopping ??= WatchStop();
+                Network.Disconnected += static _ => ServerLinkLost();
             }
             catch (Exception e)
             {
@@ -870,6 +871,31 @@ internal static partial class AudioRelay
             : Voiceover.PlayLocal(line, EntityId.None, m.HasPosition ? m.At : null, null);
         lock (Lock)
             if (!h.IsNone) Received[m.Token] = h;
+    }
+
+    /// <summary>Client: the link to the server is gone. The game ends world, ambience and following sounds itself; what the
+    /// server played in another scene (its music, an interface loop, a narration) would play on in the menu and the next
+    /// world: it ends here, and its tokens are forgotten.</summary>
+    internal static void ServerLinkLost()
+    {
+        List<SoundHandle> playing;
+        lock (Lock)
+        {
+            playing = [.. Received.Values];
+            Received.Clear();
+        }
+        foreach (var h in playing)
+        {
+            try
+            {
+                Sound.Stop(h, UnloadFade);
+            }
+            catch (Exception e)
+            {
+                AudioLog.Warn($"left the server: one of its sounds could not be stopped: {e.Message}");
+            }
+        }
+        if (playing.Count > 0) AudioLog.Debug($"left the server: {playing.Count} of its sounds stopped");
     }
 
     private static void PruneReceived()
