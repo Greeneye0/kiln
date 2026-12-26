@@ -141,6 +141,23 @@ public sealed class TeamTests : AdminTest
         Assert.Contains("is in team Blue", Assert.Throws<TeamRefusal>(() => _rules.Invite(Ann, "Ann", "Cy")).Message);
     }
 
+    /// <summary>An add the full team refuses changes nothing: the player stays in, and leads, the team of their own they
+    /// were in (it was left, and deleted as empty, before the refusal).</summary>
+    [Fact]
+    public void An_add_to_a_full_team_leaves_the_player_where_they_were()
+    {
+        _rules.Create(Ann, "Ann", "Red");
+        var full = new JsonArray([.. Enumerable.Range(0, TeamStore.MembersMax).Select(i => (JsonNode)(76561198000001000UL + (ulong)i).ToString())]);
+        var staff = _teams.Set(new JsonObject { ["name"] = "Staff", ["members"] = full });
+        Assert.Contains("64 members", Assert.Throws<AdminError>(() =>
+            _teams.Member(J.O($$"""{"team":"{{staff.Id}}","steamId":"{{Ann}}","action":"add"}"""))).Message);
+        var red = _teams.ByName("Red");
+        Assert.NotNull(red);
+        Assert.Equal(red, _teams.TeamOf(Ann));
+        Assert.True(red!.Leads(Ann));
+        Assert.Equal(TeamStore.MembersMax, staff.Members.Count);
+    }
+
     [Fact]
     public void Leaving_hands_the_lead_on_and_a_players_empty_team_goes()
     {
