@@ -357,6 +357,57 @@ public sealed class QuestsLateCallTests : ContractTest
     // definition's encounter, missing it, spawned another. 33.23 kept that encounter going, so the creature was its. It goes to
     // the encounter that took the step over now, and that encounter checks its creatures once the spawn is done.
     [Fact]
+    public void A_creature_an_encounter_spawns_under_the_id_of_one_that_died_is_not_taken_as_dead()
+    {
+        // every creature death was kept by id (up to 4096): the encounter's next creature given a dead one's id counted as
+        // died at its first check, another was spawned, and the live one was left behind with nothing to remove it
+        var quest = Hunt("reused-id-hunt");
+        DefineAs(NewMod("reused-id", 925), quest);
+        var book = Quests.BookOf(QuestHolder.World);
+        var record = new QuestRecord { StepId = "only" };
+        book.Quests[quest.FullId] = record;
+        var reused = new EntityId(92501);
+        QuestPlaces.AddEncounterForTests(quest, quest.Steps[0], 0, QuestHolder.World, record, new EntityId(92502));  // owes 2, holds 1
+        QuestPlaces.NoteDeathForTests(reused);                       // a creature with that id died before
+        QuestPlaces.SpawnForTests = _ => Task.FromResult(reused);
+        try
+        {
+            var fill = QuestPlaces.FillForTests(quest, QuestHolder.World);
+            QuestTick.Drain();
+            Assert.True(fill.IsCompletedSuccessfully);
+            Assert.Contains(reused, QuestPlaces.AliveOf(quest.FullId, "only", QuestHolder.World.Key));
+            Assert.False(QuestPlaces.KnownDead(reused));
+        }
+        finally
+        {
+            QuestPlaces.SpawnForTests = null;
+            book.Quests.Remove(quest.FullId);
+            HostAccess.Current = null;
+        }
+    }
+
+    [Fact]
+    public void A_kill_of_a_creature_under_the_id_of_one_counted_before_counts()
+    {
+        // a kill counted once per entity id (up to 4096): the next creature given that id counted nothing when killed
+        ulong serial = 7;
+        QuestObjectives.SerialOverride = _ => serial;
+        try
+        {
+            var id = new EntityId(92601);
+            Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
+            Assert.False(QuestObjectives.FirstEnd(id, destroy: false));   // the same death reported twice
+            Assert.False(QuestObjectives.FirstEnd(id, destroy: true));    // and its body going: counted already
+            serial = 8;                                                   // another creature got the id
+            Assert.True(QuestObjectives.FirstEnd(id, destroy: false));
+        }
+        finally
+        {
+            QuestObjectives.SerialOverride = null;
+        }
+    }
+
+    [Fact]
     public void A_spawn_still_running_when_its_quest_is_removed_hands_its_creature_to_the_next_definition()
     {
         var first = NewMod("reload-filling", 923);
