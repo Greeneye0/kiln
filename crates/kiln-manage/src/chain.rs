@@ -215,10 +215,14 @@ pub fn read(game_dir: &Path) -> Result<ChainIni> {
 
 const HEADER: &str = "; Kiln chain-load list (docs/kiln/launcher/contracts.md 5.3): [chain] = proxies the installer moved \
 aside (kiln/chain/), [profile] = native mods with phase dllmain of the active profile, [late] = entries kiln-core loads \
-after Kiln and ShroudForge. A leading ; switches a line off.";
-/// The header written before dev.21: still recognised (and replaced) when a file is rewritten.
+after Kiln and ShroudForge. A leading ; switches a line off. Kiln writes [profile] and the [late] lines of the profile's own DLLs \
+anew each time: change those with the switch \"Load late\" on the launcher's Profiles page, not here.";
+/// The headers written before dev.21 and before dev.33.37: still recognised (and replaced) when a file is rewritten.
 const OLD_HEADERS: &[&str] = &["; Kiln chain-load list (docs/kiln/launcher/contracts.md 5.3): [chain] = proxies the installer \
-moved aside (kiln/chain/), [profile] = native mods with phase dllmain of the active profile. A leading ; switches a line off."];
+moved aside (kiln/chain/), [profile] = native mods with phase dllmain of the active profile. A leading ; switches a line off.",
+"; Kiln chain-load list (docs/kiln/launcher/contracts.md 5.3): [chain] = proxies the installer moved \
+aside (kiln/chain/), [profile] = native mods with phase dllmain of the active profile, [late] = entries kiln-core loads \
+after Kiln and ShroudForge. A leading ; switches a line off."];
 
 fn is_header(line: &str) -> bool {
     let l = line.trim_end();
@@ -841,12 +845,16 @@ mod tests {
         let t4 = std::fs::read_to_string(d2.join("kiln/chain.ini")).unwrap();
         assert!(t4.starts_with("; Kiln chain-load list"), "{t4}");
         assert!(t4.contains("[late] = "), "{t4}");
-        // a file written before dev.21: its header is replaced, not kept as a second comment
-        std::fs::write(d2.join("kiln/chain.ini"), format!("{}\r\n[chain]\r\nchain\\emf-dinput8.dll\r\n", OLD_HEADERS[0])).unwrap();
-        write_profile_section(&d2, &[]).unwrap();
-        let t5 = std::fs::read_to_string(d2.join("kiln/chain.ini")).unwrap();
-        assert_eq!(t5.matches("; Kiln chain-load list").count(), 1, "{t5}");
-        assert!(t5.starts_with(HEADER), "{t5}");
+        // it says where a player changes the lines that Kiln writes anew
+        assert!(t4.contains("\"Load late\" on the launcher's Profiles page"), "{t4}");
+        // a file with an earlier header: it is replaced, not kept as a second comment
+        for old in OLD_HEADERS {
+            std::fs::write(d2.join("kiln/chain.ini"), format!("{old}\r\n[chain]\r\nchain\\emf-dinput8.dll\r\n")).unwrap();
+            write_profile_section(&d2, &[]).unwrap();
+            let t5 = std::fs::read_to_string(d2.join("kiln/chain.ini")).unwrap();
+            assert_eq!(t5.matches("; Kiln chain-load list").count(), 1, "{t5}");
+            assert!(t5.starts_with(HEADER), "{t5}");
+        }
         // only the exact old header goes: a player's own first-line comment (even one that starts like it) stays, and the
         // old header with LF line ends and a trailing blank is still replaced
         std::fs::write(
