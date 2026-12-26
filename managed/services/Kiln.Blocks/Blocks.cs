@@ -553,6 +553,7 @@ internal sealed class ModBlocks(string id, ulong owner)
         ItemUpgrades.Forget(Id);
         MoveApplications.Forget(Id);
         ToolWearRuntime.Forget(this);
+        VisibilityRangeRuntime.Forget(this);
         UiRuntime.Forget(Id);
         ContainerRuntime.Forget(Id);
         InteractRuntime.Forget(Id);
@@ -574,6 +575,8 @@ internal sealed class ModBlocks(string id, ulong owner)
         Pending.Clear();
         ReportDirty = true;
         // Removal can call back into mod code. Finish clearing this load before publishing the change.
+        NpcRuntime.Forget(Id);
+        HitShapesRuntime.Unload(Id);
         PetsRuntime.ModUnloaded(Id, owner, dataOwner: dataOwner);
         ToolFamilyRuntime.Forget(Id, owner, dataOwner);
     }

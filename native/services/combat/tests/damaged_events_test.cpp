@@ -43,9 +43,13 @@ uint64_t make_group(uint32_t root_target, uint32_t target, uint32_t impact) {
 }
 
 void test_abi_layout() {
-    static_assert(sizeof(KilnCombatEvent) == 152, "KilnCombatEvent only grows at its end");
+    static_assert(sizeof(KilnCombatEvent) == 224, "KilnCombatEvent only grows at its end");
     static_assert(offsetof(KilnCombatEvent, program_id) == 140, "program_id must sit at offset 140");
-    CHECK(sizeof(KilnCombatEvent) == 152);
+    static_assert(offsetof(KilnCombatEvent, hit_shape_damage_factor) == 152 &&
+                      offsetof(KilnCombatEvent, hit_shape_present) == 156 &&
+                      offsetof(KilnCombatEvent, hit_shape_name) == 160,
+                  "hit-shape fields appended at end of KilnCombatEvent");
+    CHECK(sizeof(KilnCombatEvent) == 224);
     CHECK(offsetof(KilnCombatEvent, program_id) == 140);
 }
 

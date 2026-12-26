@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The native kiln.combat table (native/core/abi/services/kiln_combat.h). Field order and types must match the C header.
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -75,7 +77,30 @@ internal static unsafe class CombatNative
         public uint ProgramId;
         // since 0.2.0-dev.33.28: the hit's two keen::MaterialFeedbackId (HitMaterial)
         public uint MaterialA, MaterialB;
+        // since mod API 0.2.80: custom joint-attached hit shape (kiln.creatures hit_shapes)
+        public float HitShapeDamageFactor;
+        public byte HitShapePresent, R4, R5, R6;
+        public fixed byte HitShapeName[64];
     }
+
+    public static readonly uint MinEventSize = (uint)Marshal.OffsetOf<Event>(nameof(Event.Direction));
+
+    internal static string? ReadHitShapeName(in Event e)
+    {
+        if (e.Size != 0 && e.Size < (uint)sizeof(Event)) return null;
+        if (e.HitShapePresent == 0) return null;
+        ref var r = ref Unsafe.AsRef(in e);
+        var span = MemoryMarshal.CreateReadOnlySpan(ref r.HitShapeName[0], 64);
+        var nul = span.IndexOf((byte)0);
+        if (nul >= 0) span = span[..nul];
+        return span.Length == 0 ? null : Encoding.UTF8.GetString(span);
+    }
+
+    internal static float ReadHitShapeDamageFactor(in Event e) =>
+        (e.Size == 0 || e.Size >= (uint)sizeof(Event)) && e.HitShapePresent != 0 &&
+        float.IsFinite(e.HitShapeDamageFactor) && e.HitShapeDamageFactor >= 0f
+            ? e.HitShapeDamageFactor
+            : 1f;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Status

@@ -18,7 +18,7 @@ internal static unsafe class CreaturesCaps
     /// <summary>The sigdb features kiln.creatures serves.</summary>
     public static readonly string[] Features =
     [
-        "creatures.ai", "creatures.animation_time", "creatures.arsenal_writer", Arsenals, Attacks, "creatures.commands",
+        "creatures.ai", "creatures.animation_time", "creatures.arsenal_writer", Arsenals, Attacks, "creatures.commands", "creatures.hit_shapes",
         "creatures.ready", "creatures.reflection", "creatures.rules", "creatures.slots", "creatures.table",
     ];
 

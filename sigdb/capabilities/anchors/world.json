@@ -36,6 +36,9 @@
     "managed/services/Kiln.World/ProgramBudget.cs#ProgramBudgetNative.Capability": [
       "public const string Capability"
     ],
+    "managed/services/Kiln.World/RelevanceRange.cs#World": [
+      "public static unsafe"
+    ],
     "managed/services/Kiln.World/TransformScale.cs#TransformScale": [
       "public const string Capability"
     ],
@@ -261,6 +264,21 @@
     ],
     "native/services/world/programs.cpp#write_other": [
       "const auto tracker ="
+    ],
+    "native/services/world/relevance_range.cpp#ensure_hooked": [
+      "bool ensure_hooked()"
+    ],
+    "native/services/world/relevance_range.cpp#kRelevanceTable": [
+      "const KilnWorldRelevanceApi"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_register": [
+      "KilnResult relevance_range_register"
+    ],
+    "native/services/world/relevance_range.cpp#relevance_range_resolve": [
+      "void relevance_range_resolve"
+    ],
+    "native/services/world/relevance_range_core.h#apply_custom_range": [
+      "inline bool apply_custom_range"
     ],
     "native/services/world/rider_airborne.cpp#publish": [
       "void publish() {"

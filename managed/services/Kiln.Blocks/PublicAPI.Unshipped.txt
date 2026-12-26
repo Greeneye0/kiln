@@ -87,3 +87,77 @@ override Kiln.ResourceCopyInfo.GetHashCode() -> int
 override Kiln.ResourceCopyInfo.ToString() -> string!
 static Kiln.ResourceCopyInfo.operator !=(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
 static Kiln.ResourceCopyInfo.operator ==(Kiln.ResourceCopyInfo? left, Kiln.ResourceCopyInfo? right) -> bool
+Kiln.BodyBlock.HitShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.HitShapeBlock!>?
+Kiln.BodyBlock.HitShapes.init -> void
+Kiln.BodyHitShape
+Kiln.BodyHitShape.Center.get -> System.Numerics.Vector3
+Kiln.BodyHitShape.DamageFactor.get -> float
+Kiln.BodyHitShape.DisplayName.get -> string!
+Kiln.BodyHitShape.Enabled.get -> bool
+Kiln.BodyHitShape.HalfLength.get -> float
+Kiln.BodyHitShape.HalfSize.get -> System.Numerics.Vector3
+Kiln.BodyHitShape.Joint.get -> string!
+Kiln.BodyHitShape.JointIndex.get -> int
+Kiln.BodyHitShape.Name.get -> string?
+Kiln.BodyHitShape.Orientation.get -> System.Numerics.Quaternion
+Kiln.BodyHitShape.Radius.get -> float
+Kiln.BodyHitShape.Shape.get -> Kiln.HitShapeKind
+Kiln.CreatureHandle.HitShapes.get -> System.Collections.Generic.IReadOnlyList<Kiln.BodyHitShape!>!
+Kiln.CreatureHitShapes
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef)
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).GetHitShapes() -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).IsHitShapeEnabled(string! name) -> bool?
+Kiln.CreatureHitShapes.extension(Kiln.CreatureRef).SetHitShapeEnabled(string! name, bool enabled) -> int
+static Kiln.CreatureHitShapes.Get(Kiln.EntityId creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+static Kiln.CreatureHitShapes.GetHitShapes(this Kiln.CreatureRef creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!
+static Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId creature, string! name) -> bool?
+static Kiln.CreatureHitShapes.IsHitShapeEnabled(this Kiln.CreatureRef creature, string! name) -> bool?
+static Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId creature, string! name, bool enabled) -> int
+static Kiln.CreatureHitShapes.SetHitShapeEnabled(this Kiln.CreatureRef creature, string! name, bool enabled) -> int
+Kiln.HitShapeBlock
+Kiln.HitShapeBlock.<Clone>$() -> Kiln.HitShapeBlock!
+Kiln.HitShapeBlock.Center.get -> System.Numerics.Vector3
+Kiln.HitShapeBlock.Center.init -> void
+Kiln.HitShapeBlock.DamageFactor.get -> float
+Kiln.HitShapeBlock.DamageFactor.init -> void
+Kiln.HitShapeBlock.Enabled.get -> bool
+Kiln.HitShapeBlock.Enabled.init -> void
+Kiln.HitShapeBlock.Equals(Kiln.HitShapeBlock? other) -> bool
+Kiln.HitShapeBlock.HalfLength.get -> float?
+Kiln.HitShapeBlock.HalfLength.init -> void
+Kiln.HitShapeBlock.HalfSize.get -> System.Numerics.Vector3?
+Kiln.HitShapeBlock.HalfSize.init -> void
+Kiln.HitShapeBlock.HitShapeBlock() -> void
+Kiln.HitShapeBlock.Joint.get -> string!
+Kiln.HitShapeBlock.Joint.init -> void
+Kiln.HitShapeBlock.Name.get -> string?
+Kiln.HitShapeBlock.Name.init -> void
+Kiln.HitShapeBlock.Orientation.get -> System.Numerics.Quaternion?
+Kiln.HitShapeBlock.Orientation.init -> void
+Kiln.HitShapeBlock.Radius.get -> float?
+Kiln.HitShapeBlock.Radius.init -> void
+Kiln.HitShapeBlock.Shape.get -> Kiln.HitShapeKind
+Kiln.HitShapeBlock.Shape.init -> void
+override Kiln.HitShapeBlock.Equals(object? obj) -> bool
+override Kiln.HitShapeBlock.GetHashCode() -> int
+override Kiln.HitShapeBlock.ToString() -> string!
+static Kiln.HitShapeBlock.Box(string! joint, System.Numerics.Vector3 halfSize, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true, System.Numerics.Quaternion? orientation = null) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.Capsule(string! joint, float radius, float halfLength, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true, System.Numerics.Quaternion? orientation = null) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.Sphere(string! joint, float radius, System.Numerics.Vector3 center = default(System.Numerics.Vector3), string? name = null, float damageFactor = 1, bool enabled = true) -> Kiln.HitShapeBlock!
+static Kiln.HitShapeBlock.operator !=(Kiln.HitShapeBlock? left, Kiln.HitShapeBlock? right) -> bool
+static Kiln.HitShapeBlock.operator ==(Kiln.HitShapeBlock? left, Kiln.HitShapeBlock? right) -> bool
+Kiln.HitShapeKind
+Kiln.HitShapeKind.Box = 0 -> Kiln.HitShapeKind
+Kiln.HitShapeKind.Capsule = 1 -> Kiln.HitShapeKind
+Kiln.HitShapeKind.Sphere = 2 -> Kiln.HitShapeKind
+Kiln.LiveHitShape
+Kiln.LiveHitShape.Active.get -> bool
+Kiln.LiveHitShape.DamageFactor.get -> float
+Kiln.LiveHitShape.DisplayName.get -> string!
+Kiln.LiveHitShape.Enabled.get -> bool
+Kiln.LiveHitShape.Joint.get -> string?
+Kiln.LiveHitShape.JointIndex.get -> int
+Kiln.LiveHitShape.Name.get -> string?
+Kiln.LiveHitShape.PartEntity.get -> Kiln.EntityId
+Kiln.CreatureBlock.VisibilityRange.get -> double?
+Kiln.CreatureBlock.VisibilityRange.init -> void

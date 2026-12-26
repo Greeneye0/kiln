@@ -44,6 +44,8 @@ internal static class NpcBodyRig
             throw new BlockError(ctx.Block, "body.scale", "an authored roster body keeps scale 1 in this version");
         if (body.Colliders is { Count: > 0 })
             throw new BlockError(ctx.Block, "body.colliders", "an authored roster body uses Size, not custom colliders in this version");
+        if (body.HitShapes is { Count: > 0 })
+            throw new BlockError(ctx.Block, "body.hitShapes", "an authored roster body does not use hitShapes in this version");
         if (body.Size is not { } size) throw new BlockError(ctx.Block, "body.size", "an authored roster body needs an explicit radius and height in metres");
         if (!double.IsFinite(size.Radius) || size.Radius is < 0.05 or > 4)
             throw new BlockError(ctx.Block, "body.size.radius", "a finite radius in [0.05, 4] metres");

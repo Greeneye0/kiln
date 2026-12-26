@@ -512,6 +512,7 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `chains` | array of [modelChain](#modelchain) |  | Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1. |
 | `cloth` | array of [modelCloth](#modelcloth) |  | Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1. max items 255 |
 | `colliders` | array of [collider](#collider) |  | max items 2 |
+| `hitShapes` | array of [bodyHitShape](#bodyhitshape) |  | Joint-attached combat hit shapes (boxes, capsules, spheres) on an authored body's skeleton, without using attachment slots. |
 | `like` | `"vukah"` \| `"scavenger"` \| `"fisher"` \| `"villager"` |  |  |
 | `model` | string |  | The glTF file, its path in the mod's folder: not starting with a slash, a backslash or a drive (C:), and without two dots in a row. |
 | `scale` | number |  | 1 as modelled (known to work up to 20; more warns). |
@@ -522,6 +523,23 @@ What a creature is: a skinned glTF of the mod, or a game creature's body ("like"
 | `tool` | string |  |  |
 | `visualBounds` | [bodyVisualBounds](#bodyvisualbounds) |  |  |
 | `workshop` | string |  | Pattern `^0x[0-9a-fA-F]+$`. |
+
+## bodyHitShape
+
+One combat hit shape attached to a skeleton joint in unscaled joint-local game axes.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `center` | array of number |  | Shape centre [x, y, z] in unscaled joint-local game axes, default [0, 0, 0]. min items 3 max items 3 |
+| `damageFactor` | number |  | Damage multiplier applied before combat hooks (default 1; any finite value >= 0). min 0 |
+| `enabled` | boolean |  | Whether the shape starts enabled when the creature spawns (default true). |
+| `halfLength` | number |  | Half of the capsule cylinder length in metres (default 0; total length is 2 * halfLength + 2 * radius). min 0 |
+| `halfSize` | array of number |  | Box half-extents [hx, hy, hz] in metres (required for box). min items 3 max items 3 |
+| `joint` | string | yes | Skeleton joint name. min length 1 Pattern `\S`. |
+| `name` | string |  | Optional free shape name reported in combat events and used by runtime enable/disable toggles. Multiple shapes may share a name. min length 1 max length 63 Pattern `\S`. |
+| `orientation` | array of number |  | Optional joint-local rotation quaternion [x, y, z, w], default [0, 0, 0, 1]. min items 4 max items 4 |
+| `radius` | number |  | Capsule or sphere radius in metres (required for capsule and sphere). |
+| `shape` | `"box"` \| `"capsule"` \| `"sphere"` |  | Shape kind: box (default), capsule (along joint X), or sphere. |
 
 ## bodyPart
 
@@ -867,6 +885,7 @@ A creature: its body, animation, AI and behaviour.
 | `spawns` | array of [creatureSpawn](#creaturespawn) |  |  |
 | `stats` | [creatureStats](#creaturestats) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
+| `visibilityRange` | number |  | Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked. min 0 |
 | `was` | string |  |  |
 
 ## creatureAttack

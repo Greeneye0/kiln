@@ -396,6 +396,10 @@
           "members": 4
         },
         {
+          "name": "world.relevance_range",
+          "members": 1
+        },
+        {
           "name": "worldtables.budgets",
           "members": 2
         },
@@ -861,6 +865,10 @@
         {
           "name": "visuals.creature_model",
           "members": 1
+        },
+        {
+          "name": "world.relevance_range",
+          "members": 2
         }
       ],
       "samples": [
@@ -1746,6 +1754,10 @@
       ],
       "capabilities": [
         {
+          "name": "rules.air_currents",
+          "members": 1
+        },
+        {
           "name": "rules.altar_classes",
           "members": 4
         },
@@ -2340,6 +2352,10 @@
         },
         {
           "name": "world.program_budget",
+          "members": 1
+        },
+        {
+          "name": "world.relevance_range",
           "members": 1
         },
         {

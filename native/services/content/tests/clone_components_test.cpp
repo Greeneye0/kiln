@@ -35,6 +35,7 @@
 
 #include "../gamedata.h"
 #include "services/kiln_capacity_util.hpp"
+#include "services/kiln_spawn.h"
 #undef __try
 #define __try if (true)
 #define __except(x) else if (false)
@@ -157,6 +158,7 @@ TType t_destructible;
 TType t_logic_type_def, t_logic_type_ref, t_logic_type_ref_td, t_logic_type_id, t_logic_type_id_wrap, t_logic_entry, t_logic_entry_arr, t_logic_sys, t_logic_comp;
 TType t_logic_no_id_comp, t_logic_float_id_comp, t_logic_td_comp;
 TType t_box_shape, t_collider_data, t_box_collider, t_sphere_collider, t_unrelated;
+TType t_collider_mask, t_collider_flag_wrap;
 TType t_collider_var, t_collider_arr_raw, t_collider_arr_td;
 TType t_jolt_setup, t_jolt_arr, t_collider_res_data, t_collider_res_arr, t_collider_comp;
 TType t_unsafe_kind, t_unsafe_struct, t_unsafe_arr, t_tag_list_comp;
@@ -234,16 +236,25 @@ void init_types() {
     t_logic_td_comp.hash = kc::fnv1a(t_logic_td_comp.name), t_logic_td_comp.inner_rec = rec(t_comp_base);
     t_logic_td_comp.fields = {{"type", rec(t_logic_type_ref_td), 0}, {"typeId", rec(t_logic_type_id_wrap), 16}};
 
+    auto e_collider_mask = std::make_shared<kc::EnumInfo>();
+    e_collider_mask->type = "keen::ecs::ColliderFlags";
+    e_collider_mask->values = {{"Combat", 0}, {"Interaction", 1}, {"Steering", 2}};
+    t_collider_mask.name = "keen::Bitmask32<keen::ecs::ColliderFlags>", t_collider_mask.brief = "ColliderFlags",
+    t_collider_mask.kind = K_BM8 + 2, t_collider_mask.size = 4, t_collider_mask.en = e_collider_mask;
+    t_collider_flag_wrap.name = "keen::ecs::ColliderFlagPair", t_collider_flag_wrap.brief = "ColliderFlagPair",
+    t_collider_flag_wrap.kind = K_STRUCT, t_collider_flag_wrap.size = 4, t_collider_flag_wrap.hash = kc::fnv1a(t_collider_flag_wrap.name);
+    t_collider_flag_wrap.fields = {{"isA", rec(t_collider_mask), 0}};
+
     t_box_shape.name = "keen::BoxShape", t_box_shape.brief = "BoxShape", t_box_shape.kind = K_STRUCT, t_box_shape.size = 12, t_box_shape.hash = kc::fnv1a(t_box_shape.name);
     t_box_shape.fields = {{"halfSize", rec(t_vec3), 0}};
     t_collider_data.name = "keen::ecs::ColliderData", t_collider_data.brief = "ColliderData", t_collider_data.kind = K_STRUCT, t_collider_data.size = 28, t_collider_data.hash = kc::fnv1a(t_collider_data.name);
     t_collider_data.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}};
-    t_box_collider.name = "keen::ecs::BoxColliderData", t_box_collider.brief = "BoxColliderData", t_box_collider.kind = K_STRUCT, t_box_collider.size = 40,
+    t_box_collider.name = "keen::ecs::BoxColliderData", t_box_collider.brief = "BoxColliderData", t_box_collider.kind = K_STRUCT, t_box_collider.size = 48,
     t_box_collider.hash = kc::fnv1a(t_box_collider.name), t_box_collider.inner_rec = rec(t_collider_data);
-    t_box_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"shape", rec(t_box_shape), 28}};
-    t_sphere_collider.name = "keen::ecs::SphereColliderData", t_sphere_collider.brief = "SphereColliderData", t_sphere_collider.kind = K_STRUCT, t_sphere_collider.size = 32,
+    t_box_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"shape", rec(t_box_shape), 28}, {"flags", rec(t_collider_flag_wrap), 40}, {"enabled", rec(t_bool), 44}};
+    t_sphere_collider.name = "keen::ecs::SphereColliderData", t_sphere_collider.brief = "SphereColliderData", t_sphere_collider.kind = K_STRUCT, t_sphere_collider.size = 40,
     t_sphere_collider.hash = kc::fnv1a(t_sphere_collider.name), t_sphere_collider.inner_rec = rec(t_collider_data);
-    t_sphere_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"radius", rec(t_f32), 28}};
+    t_sphere_collider.fields = {{"offset", rec(t_vec3), 0}, {"orientation", rec(t_quat), 12}, {"radius", rec(t_f32), 28}, {"flags", rec(t_collider_flag_wrap), 32}, {"enabled", rec(t_bool), 36}};
     t_unrelated.name = "keen::ecs::UnrelatedStruct", t_unrelated.brief = "UnrelatedStruct", t_unrelated.kind = K_STRUCT, t_unrelated.size = 8, t_unrelated.hash = kc::fnv1a(t_unrelated.name);
     t_unrelated.fields = {{"x", rec(t_u32), 0}};
 
@@ -255,13 +266,13 @@ void init_types() {
     t_collider_arr_td.inner_rec = rec(t_collider_arr_raw);
 
     t_jolt_setup.name = "keen::ecs::JoltObjectSetup", t_jolt_setup.brief = "JoltObjectSetup", t_jolt_setup.kind = K_STRUCT, t_jolt_setup.size = 16, t_jolt_setup.hash = kc::fnv1a(t_jolt_setup.name);
-    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}};
+    t_jolt_setup.fields = {{"shapeIndexList", rec(t_u8_arr), 0}, {"hash", rec(t_u32), 8}, {"flags", rec(t_collider_flag_wrap), 12}};
     t_jolt_arr.name = "keen::BlobArray<keen::ecs::JoltObjectSetup>", t_jolt_arr.brief = "BlobArray<JoltObjectSetup>", t_jolt_arr.kind = K_BLOBARRAY, t_jolt_arr.size = 8,
     t_jolt_arr.inner_rec = rec(t_jolt_setup);
 
     t_collider_res_data.name = "keen::ecs::ColliderResourceData", t_collider_res_data.brief = "ColliderResourceData", t_collider_res_data.kind = K_STRUCT, t_collider_res_data.size = 24,
     t_collider_res_data.hash = kc::fnv1a(t_collider_res_data.name);
-    t_collider_res_data.fields = {{"dataArray", rec(t_collider_arr_td), 0}, {"joltObjects", rec(t_jolt_arr), 8}, {"flags", rec(t_u32), 16}};
+    t_collider_res_data.fields = {{"dataArray", rec(t_collider_arr_td), 0}, {"joltObjects", rec(t_jolt_arr), 8}, {"flags", rec(t_u32), 16}, {"combinedFlags", rec(t_collider_flag_wrap), 20}};
     t_collider_res_arr.name = "keen::BlobArray<keen::ecs::ColliderResourceData>", t_collider_res_arr.brief = "BlobArray<ColliderResourceData>",
     t_collider_res_arr.kind = K_BLOBARRAY, t_collider_res_arr.size = 8, t_collider_res_arr.inner_rec = rec(t_collider_res_data);
 
@@ -286,7 +297,7 @@ void init_types() {
                      &t_current_transform, &t_actor, &t_destructible,
                      &t_logic_type_def, &t_logic_type_ref, &t_logic_type_ref_td, &t_logic_type_id, &t_logic_type_id_wrap, &t_logic_entry, &t_logic_entry_arr, &t_logic_sys, &t_logic_comp,
                      &t_logic_no_id_comp, &t_logic_float_id_comp, &t_logic_td_comp,
-                     &t_box_shape, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
+                     &t_box_shape, &t_collider_mask, &t_collider_flag_wrap, &t_collider_data, &t_box_collider, &t_sphere_collider, &t_unrelated,
                      &t_collider_var, &t_collider_arr_raw, &t_collider_arr_td, &t_jolt_setup, &t_jolt_arr,
                      &t_collider_res_data, &t_collider_res_arr, &t_collider_comp,
                      &t_unsafe_kind, &t_unsafe_struct, &t_unsafe_arr, &t_tag_list_comp, &t_perk})
@@ -1826,6 +1837,289 @@ void test_span_arena_runtime_clone_refusal() {
     check(fake::tstorage.count == reg_before + 1, "RegisterTemplateInfo runs once headroom is restored");
 }
 
+using ResKey = std::pair<std::array<uint8_t, 16>, uint32_t>;
+ResKey res_key(const char* guid, const TType& t) {
+    ResKey k{{}, t.hash};
+    kc::guid_parse(guid, k.first.data());
+    return k;
+}
+KilnResult define_any(uint32_t section, const kc::gjson& def, std::string* error = nullptr) {
+    std::string rep;
+    const KilnResult rc = clones_define(10, section, def.dump(), false, "content/test.json", &rep);
+    if (error) *error = kc::gjson::parse(rep, nullptr, false).value("error", "");
+    return rc;
+}
+
+// "stripCombatColliders": true clears only the Combat bit from combinedFlags.isA and dataArray[*].flags.isA across
+// every collider mode, disables Combat-only shapes (isA -> 0), and keeps Interaction/Steering shapes intact.
+void test_strip_combat_colliders() {
+    std::printf("-- test_strip_combat_colliders\n");
+    const char* kBaseStripGuid = "10000000-0000-4000-8000-000000000099";
+    // Build a base creature template with 2 collider modes (Default + Death), each having 3 shapes:
+    //  [0] Combat-only (bit 0 = 1), enabled = 1 -> stripped to isA = 0, enabled = 0
+    //  [1] Combat|Interaction (bits 0|1 = 3), enabled = 1 -> stripped to isA = 2 (Interaction), enabled = 1
+    //  [2] Interaction|Steering (bits 1|2 = 6), enabled = 1 -> unchanged (isA = 6, enabled = 1)
+    add_game_template("Base_Creature_Colliders", kBaseStripGuid, fake::make_template("Base_Creature_Colliders", {
+        {&fake::t_collider_comp, {}, [](std::vector<uint8_t>& b, size_t at) {
+            const size_t cols_at = fake::align16(b.size());
+            b.resize(fake::align16(cols_at + 2 * fake::t_collider_res_data.size), 0);
+            const int32_t crel = static_cast<int32_t>(cols_at - at);
+            const uint32_t ccnt = 2;
+            std::memcpy(b.data() + at, &crel, 4);
+            std::memcpy(b.data() + at + 4, &ccnt, 4);
+            const uint32_t shape_masks[3] = {1u, 3u, 6u};
+            for (size_t mode = 0; mode < 2; ++mode) {
+                const size_t col_at = cols_at + mode * fake::t_collider_res_data.size;
+                const uint32_t combined = 7u;  // Combat | Interaction | Steering
+                std::memcpy(b.data() + col_at + 20, &combined, 4);
+                const size_t da_at = fake::align16(b.size());
+                b.resize(fake::align16(da_at + 3 * 12), 0);
+                const int32_t drel = static_cast<int32_t>(da_at - col_at);
+                const uint32_t dcnt = 3;
+                std::memcpy(b.data() + col_at, &drel, 4);
+                std::memcpy(b.data() + col_at + 4, &dcnt, 4);
+                for (size_t i = 0; i < 3; ++i) {
+                    const size_t elem = da_at + i * 12;
+                    const size_t box_at = fake::align16(b.size());
+                    b.resize(fake::align16(box_at + fake::t_box_collider.size), 0);
+                    const uint32_t bh = fake::t_box_collider.hash, bsz = fake::t_box_collider.size;
+                    const int32_t brel = static_cast<int32_t>(box_at - (elem + 4));
+                    std::memcpy(b.data() + elem, &bh, 4);
+                    std::memcpy(b.data() + elem + 4, &brel, 4);
+                    std::memcpy(b.data() + elem + 8, &bsz, 4);
+                    std::memcpy(b.data() + box_at + 40, &shape_masks[i], 4);
+                    b[box_at + 44] = 1;  // enabled = true
+                }
+                const size_t jo_at = fake::align16(b.size());
+                b.resize(fake::align16(jo_at + 3 * fake::t_jolt_setup.size), 0);
+                const int32_t jrel = static_cast<int32_t>(jo_at - (col_at + 8));
+                const uint32_t jcnt = 3;
+                std::memcpy(b.data() + col_at + 8, &jrel, 4);
+                std::memcpy(b.data() + col_at + 12, &jcnt, 4);
+                const uint32_t jolt_hashes[3] = {0x11111111u, 0x22222222u, 0x33333333u};
+                for (size_t i = 0; i < 3; ++i) {
+                    const size_t jelem = jo_at + i * fake::t_jolt_setup.size;
+                    const size_t idx_at = fake::align16(b.size());
+                    b.resize(fake::align16(idx_at + 4), 0);
+                    b[idx_at] = static_cast<uint8_t>(i);
+                    const int32_t srel = static_cast<int32_t>(idx_at - jelem);
+                    const uint32_t scnt = 1;
+                    std::memcpy(b.data() + jelem, &srel, 4);
+                    std::memcpy(b.data() + jelem + 4, &scnt, 4);
+                    std::memcpy(b.data() + jelem + 8, &jolt_hashes[i], 4);
+                    std::memcpy(b.data() + jelem + 12, &shape_masks[i], 4);
+                }
+            }
+        }},
+        {&fake::t_current_transform, {}, nullptr},
+    }));
+
+    const char* kStrippedGuid = "70000000-0000-4000-8000-000000000091";
+    const char* kKeptGuid = "70000000-0000-4000-8000-000000000092";
+    const char* kMissingBaseColliderGuid = "70000000-0000-4000-8000-000000000090";
+    std::string err;
+
+    auto read_u32_field = [&](const char* guid, const std::string& path) -> uint32_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        uint32_t v = 0;
+        std::memcpy(&v, reinterpret_cast<const void*>(rs[0].node.addr), 4);
+        return v;
+    };
+    auto read_u8_field = [&](const char* guid, const std::string& path) -> uint8_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        return *reinterpret_cast<const uint8_t*>(rs[0].node.addr);
+    };
+    auto read_arr_count = [&](const char* guid, const std::string& path) -> uint32_t {
+        const auto& bytes = *fake::served_res.at(res_key(guid, fake::t_template));
+        std::vector<Resolved> rs;
+        std::string why;
+        ResourceReadScope scope(bytes.data(), bytes.size() - kCloneRoom);
+        check(resolve(Root::Template, Node{&fake::t_template, reinterpret_cast<uintptr_t>(bytes.data())}, path, &rs, &why) && rs.size() == 1,
+              "resolve " + path + ": " + why);
+        uint32_t cnt = 0;
+        std::memcpy(&cnt, reinterpret_cast<const uint8_t*>(rs[0].node.addr) + 4, 4);
+        return cnt;
+    };
+
+    // Provide ready kiln.world (write_other), kiln.spawn (components), and kiln.creatures tables for positive cases.
+    static KilnWorldApi s_world_ok{};
+    s_world_ok.header = {sizeof(KilnWorldApi), 1};
+    s_world_ok.capabilities = []() -> uint32_t { return KILN_WORLD_CAP_WRITE_OTHER; };
+    static KilnCreaturesApi s_creatures_ok{};
+    s_creatures_ok.header = {sizeof(KilnCreaturesApi), 1};
+    s_creatures_ok.hit_shapes_bind = [](KilnOwner, KilnEntity, const KilnHitShapePartDesc*, uint32_t) -> KilnResult { return KILN_OK; };
+    s_creatures_ok.hit_shapes_status = [](KilnHitShapesStatus*) -> KilnResult { return KILN_OK; };
+    static KilnSpawnApi s_spawn_ok{};
+    s_spawn_ok.header = {sizeof(KilnSpawnApi), 1};
+    s_spawn_ok.capabilities = []() -> uint32_t { return KILN_SPAWN_CAP_COMPONENTS; };
+
+    auto prev_svc = kc::g_fake_api.service;
+    auto use_ready_services = []() {
+        kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+            if (!name.ptr) return nullptr;
+            const std::string_view sv(name.ptr, name.len);
+            if (sv == "kiln.world") return &s_world_ok;
+            if (sv == "kiln.creatures") return &s_creatures_ok;
+            if (sv == "kiln.spawn") return &s_spawn_ok;
+            return nullptr;
+        };
+    };
+    use_ready_services();
+
+    // 1. Before Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot exists in templates, stripCombatColliders MUST keep
+    // root Combat colliders so creatures never become unhittable on a build where that base template was renamed/removed.
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kMissingBaseColliderGuid}, {"name", "MissingBaseCollider_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when base collider template missing: " + err);
+    check(read_u32_field(kMissingBaseColliderGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "missing base collider template keeps Combat in combinedFlags");
+    check(read_u8_field(kMissingBaseColliderGuid, "ColliderResourceComponent.colliders[0].dataArray[0].enabled") == 1u,
+          "missing base collider template keeps combat shape enabled");
+
+    // Now register the base child collider template so normal stripping activates.
+    add_game_template("Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot", "10000000-0000-4000-8000-000000000098",
+                      fake::make_template("Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot", {
+                          {&fake::t_current_transform, {}, nullptr},
+                      }));
+
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kStrippedGuid}, {"name", "Stripped_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define stripped clone: " + err);
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kKeptGuid}, {"name", "Kept_Creature"}, {"base", "Base_Creature_Colliders"}}, &err) == KILN_OK,
+          "define unstripped clone: " + err);
+
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::string pfx = "ColliderResourceComponent.colliders[" + std::to_string(mode) + "]";
+        // Stripped clone: Combat bit (1) cleared everywhere; Interaction (2) & Steering (4) preserved
+        check(read_u32_field(kStrippedGuid, pfx + ".combinedFlags.isA") == 6u, "stripped combinedFlags keeps Interaction|Steering");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[0].flags.isA") == 0u, "stripped combat-only shape isA == 0");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[0].enabled") == 0u, "stripped combat-only shape disabled");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[1].flags.isA") == 2u, "stripped mixed shape keeps Interaction");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[1].enabled") == 1u, "stripped mixed shape stays enabled");
+        check(read_u32_field(kStrippedGuid, pfx + ".dataArray[2].flags.isA") == 6u, "stripped non-combat shape untouched");
+        check(read_u8_field(kStrippedGuid, pfx + ".dataArray[2].enabled") == 1u, "stripped non-combat shape stays enabled");
+        // JoltObjects: Combat cleared on [0] and [1], hashes rehashed; Combat-only [0] zeroes shapeIndexList; [2] untouched
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].flags.isA") == 0u, "stripped combat-only joltObject isA == 0");
+        const uint32_t h0 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[0].hash");
+        check(h0 != 0u && h0 != 0x11111111u, "stripped combat-only joltObject hash rehashed");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[0].shapeIndexList") == 0u, "stripped combat-only joltObject shapeIndexList zeroed");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].flags.isA") == 2u, "stripped mixed joltObject keeps Interaction");
+        const uint32_t h1 = read_u32_field(kStrippedGuid, pfx + ".joltObjects[1].hash");
+        check(h1 != 0u && h1 != 0x22222222u && h1 != h0, "stripped mixed joltObject hash rehashed distinctly");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[1].shapeIndexList") == 1u, "stripped mixed joltObject keeps shapeIndexList");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].flags.isA") == 6u, "stripped non-combat joltObject untouched");
+        check(read_u32_field(kStrippedGuid, pfx + ".joltObjects[2].hash") == 0x33333333u, "stripped non-combat joltObject hash untouched");
+        check(read_arr_count(kStrippedGuid, pfx + ".joltObjects[2].shapeIndexList") == 1u, "stripped non-combat joltObject shapeIndexList untouched");
+
+        // Unstripped clone: completely untouched
+        check(read_u32_field(kKeptGuid, pfx + ".combinedFlags.isA") == 7u, "unstripped combinedFlags untouched");
+        check(read_u32_field(kKeptGuid, pfx + ".dataArray[0].flags.isA") == 1u, "unstripped combat shape untouched");
+        check(read_u8_field(kKeptGuid, pfx + ".dataArray[0].enabled") == 1u, "unstripped combat shape enabled");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].flags.isA") == 1u, "unstripped joltObject untouched");
+        check(read_u32_field(kKeptGuid, pfx + ".joltObjects[0].hash") == 0x11111111u, "unstripped joltObject hash untouched");
+        check(read_arr_count(kKeptGuid, pfx + ".joltObjects[0].shapeIndexList") == 1u, "unstripped joltObject shapeIndexList untouched");
+    }
+
+    // 2. When creatures.hit_shapes feature is unavailable on a game build, stripCombatColliders must keep the parent's
+    // root Combat colliders intact so creatures stay hittable.
+    const char* kFallbackGuid = "70000000-0000-4000-8000-000000000093";
+    auto prev_feat = kc::g_fake_api.feature;
+    kc::g_fake_api.feature = [](KilnStr name) -> bool {
+        if (name.ptr && std::string_view(name.ptr, name.len) == "creatures.hit_shapes") return false;
+        return true;
+    };
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kFallbackGuid}, {"name", "Fallback_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define fallback clone when hit_shapes feature off: " + err);
+    kc::g_fake_api.feature = prev_feat;
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::string pfx = "ColliderResourceComponent.colliders[" + std::to_string(mode) + "]";
+        check(read_u32_field(kFallbackGuid, pfx + ".combinedFlags.isA") == 7u, "fallback combinedFlags keeps Combat");
+        check(read_u32_field(kFallbackGuid, pfx + ".dataArray[0].flags.isA") == 1u, "fallback combat shape kept");
+        check(read_u8_field(kFallbackGuid, pfx + ".dataArray[0].enabled") == 1u, "fallback combat shape stays enabled");
+    }
+
+    // 3. When kiln.world is absent, lacks KILN_WORLD_CAP_WRITE_OTHER, or kiln.creatures is absent / older without the
+    // hit_shapes rows, stripCombatColliders must keep parent root Combat colliders intact.
+    kc::g_fake_api.service = prev_svc;  // both kiln.world and kiln.creatures absent on server
+    const char* kNoServicesGuid = "70000000-0000-4000-8000-000000000096";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoServicesGuid}, {"name", "NoServices_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when services absent on server: " + err);
+    check(read_u32_field(kNoServicesGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "absent services on server keep root Combat colliders");
+
+    static KilnWorldApi s_world_no_write{};
+    s_world_no_write.header = {sizeof(KilnWorldApi), 1};
+    s_world_no_write.capabilities = []() -> uint32_t { return 0; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_no_write;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        return nullptr;
+    };
+    const char* kNoWriteGuid = "70000000-0000-4000-8000-000000000094";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoWriteGuid}, {"name", "NoWriteOther_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.world lacks write_other: " + err);
+    check(read_u32_field(kNoWriteGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "missing write_other keeps root Combat colliders");
+
+    static KilnCreaturesApi s_old_creatures{};
+    s_old_creatures.header = {static_cast<uint32_t>(offsetof(KilnCreaturesApi, hit_shapes_bind)), 1};
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_old_creatures;
+        return nullptr;
+    };
+    const char* kOldCreaturesGuid = "70000000-0000-4000-8000-000000000095";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kOldCreaturesGuid}, {"name", "OldCreatures_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.creatures lacks the hit shapes rows: " + err);
+    check(read_u32_field(kOldCreaturesGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "old kiln.creatures table keeps root Combat colliders");
+
+    // 4. When kiln.spawn is absent on server or lacks KILN_SPAWN_CAP_COMPONENTS, child hit shapes cannot spawn with
+    // ImpactHierarchy/DespawnLink, so root Combat colliders must be kept intact.
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        return nullptr;  // kiln.spawn absent
+    };
+    const char* kNoSpawnGuid = "70000000-0000-4000-8000-000000000097";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoSpawnGuid}, {"name", "NoSpawn_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.spawn absent on server: " + err);
+    check(read_u32_field(kNoSpawnGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "absent kiln.spawn on server keeps root Combat colliders");
+
+    static KilnSpawnApi s_spawn_no_comps{};
+    s_spawn_no_comps.header = {sizeof(KilnSpawnApi), 1};
+    s_spawn_no_comps.capabilities = []() -> uint32_t { return 0; };
+    kc::g_fake_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (!name.ptr) return nullptr;
+        const std::string_view sv(name.ptr, name.len);
+        if (sv == "kiln.world") return &s_world_ok;
+        if (sv == "kiln.creatures") return &s_creatures_ok;
+        if (sv == "kiln.spawn") return &s_spawn_no_comps;
+        return nullptr;
+    };
+    const char* kNoSpawnCompsGuid = "70000000-0000-4000-8000-00000000009a";
+    check(define_any(KILN_GD_TEMPLATES, {{"guid", kNoSpawnCompsGuid}, {"name", "NoSpawnComps_Creature"}, {"base", "Base_Creature_Colliders"}, {"stripCombatColliders", true}}, &err) == KILN_OK,
+          "define clone when kiln.spawn lacks components: " + err);
+    check(read_u32_field(kNoSpawnCompsGuid, "ColliderResourceComponent.colliders[0].combinedFlags.isA") == 7u,
+          "kiln.spawn without components keeps root Combat colliders");
+    kc::g_fake_api.service = prev_svc;
+}
+
 }  // namespace
 
 int main() {
@@ -1838,6 +2132,7 @@ int main() {
     test_placeholder_taken_over();
     test_perk_id_of_another();
     test_span_arena_runtime_clone_refusal();
+    test_strip_combat_colliders();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

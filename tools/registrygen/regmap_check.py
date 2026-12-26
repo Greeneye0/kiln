@@ -59,10 +59,10 @@ def row_live(registry, field, row):
     return registered
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks",
-         "toolWear", "knowledgeKind", "knowledgeRewards", "tooltipRow", "actionSpeed")
+         "toolWear", "knowledgeKind", "knowledgeRewards", "tooltipRow", "actionSpeed", "visibilityRange")
 # Kiln-valued rows (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items' per-use
 # debit, kiln.internal.toolwear); the conv names the one registry and the schema type it serves; the row has no paths, backend live
-KILN_VALUED = {"toolWear": ("items", "int"), "actionSpeed": ("items", "float")}  # attr-gear: items.attackSpeed (kiln.internal.actionspeed)
+KILN_VALUED = {"toolWear": ("items", "int"), "actionSpeed": ("items", "float"), "visibilityRange": ("creatures", "float")}  # attr-gear: items.attackSpeed; dev.33.37: creatures.visibilityRange (kiln.world.relevance)
 # attr-gear: an item field's tooltip row ("row": the row's loca id, "format": its number format, "signed", "rowBase"; regmap.cpp
 # load_common checks the same): on an item config field, a plain member's row (arrowSpeed) or a tooltipRow field (the row alone)
 ROW_FORMATS = ("Normal", "Percentage", "Duration", "DurationMilliseconds", "Float")

@@ -1,8 +1,32 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "The animation graph system's pool of instances, as the game's own slot lookup reads it: @anim/LookupSlots gives the handle generations, the instances, their stride and the exported slot matrices, so that a component's animationGraphHandle leads to its AnimationGraphInstance. Read by creatures.animation_time (anim-time.json). Shared by the server and the client exe.",
+  "comment": "Joint-attached creature hit shapes (since mod API 0.2.80): reads arbitrary skeleton joint model-space transforms on the server world without consuming any of the 36 AttachmentSlots. anim/ExportJoints(const Pose* rcx, const ExportDesc* rdx) is called by GraphEval after evaluating the skeleton pose to export the 36 slot matrices; kiln.creatures hooks ExportJoints After and calls the original for tracked creatures' custom joint index arrays. @anim/LookupSlots captures the AnimationGraphSystem handle-pool layout (generations, instances, stride, slots) so ServerAnimationGraphComponent2.animationGraphHandle resolves to AnimationGraphInstance + anim/instance.pose safely under SEH. Shared by server and hosted client exes; anim/ExportJoints and @anim/GraphEval.exportSlots verified uniquely (1 match each) across all 11 pinned game exes (clients 26430625..27410447, servers 26430253..27410843).",
   "symbols": {
+    "anim/ExportJoints": {
+      "comment": "Exports model-space 4x4 column-major matrices for a list of u16 joint indices from an evaluated animation Pose (server 27410843 0x763ab0, client 27410447 0x92b3f0).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 81 EC E0 00 00 00"
+        }
+      ]
+    },
+    "@anim/ExportJoints.poseLayout": {
+      "comment": "Inside anim/ExportJoints (+0x4c): reads Pose.joint_count (+0x38) after initializing scratch; used to bounds-check custom joint indices before calling ExportJoints.",
+      "find": [
+        {
+          "pattern": "F3 0F 7F 4C 24 40 F3 0F 7F 44 24 50 E8 ?? ?? ?? ?? 48 8B 4D {anim/pose.joint_count:d8} 48 8B 55 30 4C 8B C1 48 8B 44 24 50 48 FF C2 48 0F AF 55 28"
+        }
+      ]
+    },
+    "@anim/GraphEval.exportSlots": {
+      "comment": "Inside GraphEval (server 27410843 0x76e2e9, client 27410447 0x935c29): loads instance+slots (+0x640) and instance+pose (+0x5e0), builds ExportDesc for the 36 attachment slots and calls anim/ExportJoints.",
+      "find": [
+        {
+          "pattern": "45 84 E4 74 ?? 84 DB 74 ?? 48 8D 87 {anim/instance.slots:d32} 48 C7 44 24 28 24 00 00 00 48 89 44 24 20 48 8D 8F {anim/instance.pose:d32} 49 8D 46 40 48 C7 44 24 38 24 00 00 00 48 8D 54 24 20 48 89 44 24 30 C6 44 24 40 01 E8 {anim/ExportJoints:rel32}"
+        }
+      ]
+    },
     "@anim/LookupSlots": {
       "comment": "AnimationGraphSystem slot-buffer lookup by packed 24-bit index + 8-bit generation handle (server 27410843 0x771730): validates generation mod 255 in [sys+generations], indexes [sys+instances] by stride (0xfd0) and adds instance.slots (0x640).",
       "find": [
@@ -15,7 +39,16 @@
   "constants": {
     "anim/instance.slots": {
       "value": 1600,
+      "min_votes": 2,
       "comment": "AnimationGraphInstance +0x640: float4x4[36] exported slot matrices"
+    },
+    "anim/instance.pose": {
+      "value": 1504,
+      "comment": "AnimationGraphInstance +0x5e0: evaluated skeleton Pose passed to anim/ExportJoints"
+    },
+    "anim/pose.joint_count": {
+      "value": 56,
+      "comment": "Pose +0x38: uint64_t skeleton joint count read by anim/ExportJoints"
     },
     "anim/sys.generations": {
       "value": 80,
@@ -28,6 +61,25 @@
     "anim/instance.stride": {
       "value": 4048,
       "comment": "sizeof(AnimationGraphInstance) = 0xfd0"
+    }
+  },
+  "features": {
+    "creatures.hit_shapes": {
+      "comment": "Joint-attached creature hit shapes: reads arbitrary skeleton joint poses via anim/ExportJoints without consuming AttachmentSlots.",
+      "symbols": [
+        "anim/ExportJoints",
+        "@anim/ExportJoints.poseLayout",
+        "@anim/GraphEval.exportSlots",
+        "@anim/LookupSlots"
+      ],
+      "constants": [
+        "anim/instance.slots",
+        "anim/instance.pose",
+        "anim/pose.joint_count",
+        "anim/sys.generations",
+        "anim/sys.instances",
+        "anim/instance.stride"
+      ]
     }
   }
 }

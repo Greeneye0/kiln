@@ -171,6 +171,36 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `WorldRunning { get; init; } -> bool` — True when a server world is stepping.
 - `Zones { get; init; } -> int` — How many protection zones are registered.
 
+## GrappleAnchor `upcoming` — An owned pull-self point.
+- `Active { get; } -> bool` — True while this point is registered.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Dispose() -> void` — Ends this mod's point and releases everyone on it.
+- `Entity { get; } -> EntityRef` — The attached body, or none for a free point.
+- `Live { get; } -> bool` — Whether the point was read where it is now.
+- `Move(WorldPosition position) -> bool` — Moves a free point.
+- `Options { get; } -> GrappleAnchorOptions` — The settings this point was made with.
+- `Players { get; } -> IReadOnlyList<EntityId>` — Players currently on the line.
+- `Position { get; } -> WorldPosition` — Current world point in metres.
+- `Range { get; } -> double` — The starting range in metres.
+- `TimeLeft { get; } -> TimeSpan?` — Time left on the server's game clock.
+- `Velocity { get; } -> Vector3` — How fast the point went over the last step, in metres a second.
+
+## GrappleAnchorOptions `upcoming` — Settings for a collisionless pull-self point.
+- `ArrivalDistance { get; init; } -> double` — How close the player's feet must come, in metres.
+- `From { get; init; } -> OfferOrigin` — On an entity, a named joint or, by default, the entity root.
+- `GameRope { get; init; } -> bool` — On an entity, whether the game draws its own rope to that body, on every screen and also for players without Kiln.
+- `Lifetime { get; init; } -> TimeSpan?` — Time in the server's game clock.
+- `Offset { get; init; } -> Vector3` — On an entity, metres from the root, joint or slot.
+- `Players { get; init; } -> IReadOnlyList<EntityId>?` — Only these current player sessions.
+- `Range { get; init; } -> double` — Maximum distance in metres to start a shot.
+- `Slot { get; init; } -> RideSlot?` — On an entity, one slot of its body as it is animated on the server now, never at rest.
+
+## GrappleAnchors `upcoming` — Points the game's own hook can pull a player to.
+- `static Add(WorldPosition position, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) -> GrappleAnchor` — Adds a free point.
+- `static Attach(EntityRef entity, Action<GrappleChange> changed, GrappleAnchorOptions? options = null) -> GrappleAnchor` — Follows a captured entity, a joint or a slot.
+- `static CanUse(EntityId player) -> bool` — Whether this session's game supports moving points.
+- `static Own() -> IReadOnlyList<GrappleAnchor>` — A snapshot of your mod's active points, oldest first.
+
 ## GrappleCandidate `0.2.61` — One pull-target candidate, as the game's eligibility check sees it.
 - `GrappleCandidate(EntityId Player, EntityId Target, bool Original, bool HasPullAnchor, bool? FlyingEnemy, string DisplayName)`
 - `DisplayName { get; init; } -> string` — A never-empty label (a derived one when null or empty was given).
@@ -181,11 +211,38 @@ enum: None, Build, Break, Terraform, Interact, Loot, Craft, Spawn, Transfer `0.2
 - `Player { get; init; } -> EntityId` — The player the game picks a hook target for.
 - `Target { get; init; } -> EntityId` — The candidate's actor (the root of the anchor the game found).
 
+## GrappleChange `upcoming` — A change for one player at one point, on the server tick thread.
+- `AimedAt { get; } -> WorldPosition` — Where the point was when this step began, which is where the game pulled the player to.
+- `Anchor { get; } -> GrappleAnchor` — The point that owns this pull.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Kind { get; } -> GrappleChangeKind` — What happened, including the reason for an early end.
+- `Player { get; } -> EntityId` — The player in the session that took hold.
+- `Position { get; } -> WorldPosition` — The player's feet on this step, or their last known position on loss.
+- `Target { get; } -> WorldPosition` — Where the point is now, after this step's movement.
+
+## GrappleChangeKind `upcoming` — One hook taking hold, arriving or ending without arrival.
+enum: Held, Arrived, Cancelled, Died, Travel, Disconnected, TargetGone, Expired, Removed
+
 ## GrappleDecision `0.2.61` — A mod's answer about one Grounding Hook pull-target candidate (`GrappleTargets.Subscribe`).
 enum: Original, Accept, Reject
 
 ## GrappleFacts `0.2.61` — The facts a subscriber needs about a candidate.
 enum: None, FlyingEnemy
+
+## GrappleLine `upcoming` — A player on the line to a moving point, as this screen sees it.
+- `Body { get; init; } -> EntityId` — The body the point is on, or none for a free point.
+- `DisplayName { get; } -> string` — A short name for logs.
+- `Drawn { get; init; } -> bool` — True: `GrappleLine.Point` goes with the body as this screen draws it, in every frame.
+- `Equals(GrappleLine other) -> bool`
+- `GameRope { get; init; } -> bool` — Whether the game was asked to draw its own rope to the body (`GrappleAnchorOptions.GameRope`).
+- `static operator !=(GrappleLine left, GrappleLine right) -> bool`
+- `static operator ==(GrappleLine left, GrappleLine right) -> bool`
+- `Player { get; init; } -> EntityId` — The player on the line.
+- `Point { get; init; } -> WorldPosition` — Where the point is now, in metres.
+
+## GrappleLines `upcoming` — The players on a line to a moving point, on this player's screen: for a rope, a sound or a picture of your own.
+- `static All { get; } -> IReadOnlyList<GrappleLine>` — Everyone on a line now.
+- `static Of(EntityId player) -> GrappleLine?` — The line this player is on, or null.
 
 ## GrappleNames `0.2.61` — Display names of the grapple values.
 - `static DisplayName(this GrappleDecision decision) -> string` — A never-empty name of `decision`.

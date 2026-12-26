@@ -108,6 +108,7 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 | `Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
 | `Features.Enable/Disable` | `DynamicEnemy01BehaviorState.enabledFeatures` / `disabledFeatures` (EnemyFeature bits) | the template mask stays shared |
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
+| `VisibilityRange`, `VisibilityRangeInfo` (since 0.2.0-dev.33.37, read-only) | `kiln.world.relevance` (`world.relevance_range`) | from how far away the server sends it, in metres (`100`, `200`, a mod's own range, or `+∞` for `alwaysRelevant`), and where that comes from; set per template with `creatures.visibilityRange` or `CreatureBlock.VisibilityRange` ([world.md](world.md#per-template-visibility-range-since-020-dev3337)) |
 
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
 layer (nobody reverts it).
@@ -141,7 +142,7 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 | Feet and hooves on uneven ground | Yes |
 | A rider on a named point (`AttachmentTarget.Point`, `InheritScale: false`) | The point moves with the body and the rider keeps their own size. The seat offset is in metres: convert it once with `point.OffsetMetres(scale)` |
 | A rider on the root (`AttachmentTarget.Root`, `InheritScale: true`) | The rider is resized with the creature, and the offset is not: multiply it yourself |
-| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes |
+| Hit shapes (what a blow or an arrow meets) | **No.** The game builds them at the size the creature has at that moment and does not rebuild them when the scale of a living creature changes. [Hit shapes of your own](../modding/npc-blocks.md#joint-attached-hit-shapes-since-mod-api-0280) (`BodyBlock.HitShapes`, since mod API 0.2.80) do go with it |
 | The shape it walks and climbs steps with | No: the creature type's |
 | Name plate and health bar | No: at the usual height |
 | A rider's camera | No. While mounted, `CharacterBody.Set(rider, new BodyShape { Height = 1f, Camera = size })` moves it (experimental) |
@@ -806,7 +807,7 @@ It spawns transient Vukahs 60 m from the base and destroys them; it unloads and 
 
 Without a game: `native/services/creatures/tests/run.sh` (Linux, sanitizers; `stats_values_test.cpp` is the formula
 values' reader, `anim_time_test.cpp` where in its clip a creature is; `anim_time_sigdb_test.py --exe <copy> ...` its
-signatures) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
+signatures, `hit_shapes_sigdb_test.py --server <copy> --client <copy>` those of the hit shapes) and `python3 -I native/services/creatures/tests/creature_stats_sigdb_test.py --exe <copy> ...` (static
 exe copies: the probes, the values and their scope on each pinned build).
 
 `mods/tests/npc-rules-test/` and its `Companion/` build the same way (`NpcRulesTest.csproj` to `$KILN_OUT/mods/npc-rules-test`, `Companion/NpcRulesCompanion.csproj` to `$KILN_OUT/mods/npc-rules-companion`), and need the
@@ -937,5 +938,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
 - `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `creatures.visibilityRange` / `CreatureBlock.VisibilityRange` → `CreatureRef.VisibilityRange`,
+  `CreatureRef.VisibilityRangeInfo` and `World.GetTemplateVisibilityRange` (since 0.2.0-dev.33.37; server only).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).

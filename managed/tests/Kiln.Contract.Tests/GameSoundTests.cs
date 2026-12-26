@@ -18,11 +18,11 @@ public sealed unsafe class GameSoundTests : FakeTableTest
 
     public GameSoundTests()
     {
+        GameSounds.ResetForTests();  // first: it waits for the last test's unsubscribe, which writes to Calls
         lock (Calls) Calls.Clear();
         _fn = null;
         _user = null;
         _next = 41;
-        GameSounds.ResetForTests();
         _audio = Alloc<AudioNative.Table>();
         _audio->Header = new ServiceHeader { Size = AudioNative.GameSoundsSize, Version = 1 };
         _audio->SubscribeGameSound = &Subscribe;
@@ -112,6 +112,24 @@ public sealed unsafe class GameSoundTests : FakeTableTest
         Assert.Equal(["subscribe", "unsubscribe 41"], Told());
         using var again = Audio.OnGameSound(_ => { });
         Assert.Equal(["subscribe", "unsubscribe 41", "subscribe"], Told());
+    }
+
+    /// <summary>Kiln looks for kiln.audio on pool threads too. One that began before a test put its table in, and found
+    /// nothing, took that table away again: the handlers after it got no subscription.</summary>
+    [Fact]
+    public void A_lookup_that_began_earlier_leaves_a_tests_table_in_place()
+    {
+        AudioNative.SetForTests(null);
+        var during = 0;
+        Swap(typeof(Services), nameof(Services.MissedForTests), (Action)(() =>
+        {
+            if (during++ == 0) AudioNative.SetForTests(_audio);  // in the middle of the lookup below
+        }));
+        _ = AudioNative.T;
+        Assert.True(during > 0);
+        Assert.True(AudioNative.T == _audio);
+        using var heard = Audio.OnGameSound(_ => { });
+        Assert.Equal(["subscribe"], Told());
     }
 
     [Fact]

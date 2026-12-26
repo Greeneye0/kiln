@@ -14,7 +14,7 @@ internal static unsafe class WorldRows
     [
         "world.component_bits", "world.dead_check", "world.entities", "world.find", "world.names", "world.names.events",
         "world.names.singletons", "world.programs", "world.queue", "world.read_other", "world.teleport", "world.write",
-        "world.keep_area.cells", "world.keep_area.creatures", "world.keep_area.relevance",
+        "world.keep_area.cells", "world.keep_area.creatures", "world.keep_area.relevance", "world.relevance_range",
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
@@ -24,6 +24,7 @@ internal static unsafe class WorldRows
     {
         ServiceCaps.WhenFound(Service, WorldNative.LookAgain);
         ServiceCaps.WhenFound(Service, WorldWrites.LookAgain);
+        ServiceCaps.WhenFound(Service, RelevanceNative.Forget);
     }
 
     private static void Report()
@@ -37,6 +38,11 @@ internal static unsafe class WorldRows
         if (AreaNative.T == null)
             ServiceCaps.Static(AreaNative.Capability, false, WorldNative.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.ServiceOlder,
                 WorldNative.T == null ? "kiln.world is not loaded" : "this kiln.world has no kiln.world.area (update Kiln)", Service);
+        // world.relevance_range (since 0.2.0-dev.33.37): kiln-world.dll reports it with kiln.world.relevance; when kiln.world is missing
+        // LowerFeatures above lowered it with "needs kiln.world", and when an older kiln.world lacks kiln.world.relevance nobody else would
+        if (WorldNative.T != null && RelevanceNative.T == null)
+            ServiceCaps.Static(RelevanceNative.Capability, false, CapabilityReason.ServiceOlder,
+                "this kiln.world has no kiln.world.relevance (update Kiln)", Service);
         // events.component_net (since 0.2.0-dev.29): kiln-decisions.dll reports it with kiln.component_changes; without
         // that table (the DLL is not installed, an older one, no game) nobody would, and ComponentChanges.Watch names it
         if (ComponentChanges.Table() == null)

@@ -49,6 +49,29 @@ public readonly unsafe struct CreatureRef
     /// <summary>Its catalog template (null for non-creatures).</summary>
     public CreatureTemplate? Template => Spawn.Inspect(Entity)?.Template is { } g ? Creatures.Template(g) : null;
 
+    /// <summary>The live horizontal replication visibility range of this creature on the server, in metres: 100 for a
+    /// normal template, 200 with <c>farCulling</c>, a custom range set via <c>creatures.visibilityRange</c> or
+    /// <c>CreatureBlock.VisibilityRange</c>, or <see cref="float.PositiveInfinity"/> for <c>alwaysRelevant</c>. Server
+    /// tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <exception cref="KeyNotFoundException">The creature does not exist in the active server world.</exception>
+    /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("world.relevance_range")]
+    public float VisibilityRange => World.GetEntityVisibilityRange(Entity)?.EffectiveMeters
+        ?? throw new KeyNotFoundException($"entity {Entity}: visibility range: no such creature");
+
+    /// <summary>Full live visibility-range details for this creature (effective metres, custom setting, source, template
+    /// GUID, and whether the relevance hooks are active), or <c>null</c> when the creature does not exist or no server
+    /// world runs here. Server tick thread. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <exception cref="KilnUnavailableException"><c>world.relevance_range</c> is off on this build.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability("world.relevance_range")]
+    public CreatureVisibilityRange? VisibilityRangeInfo => World.GetEntityVisibilityRange(Entity);
+
     /// <summary>The model the creature is drawn with, as the server tells everyone: a mod's choice, or else its template's
     /// own (<see cref="GameModelRef.None"/> when the template has none). Setting it changes what every player with Kiln
     /// sees, on a living creature, and keeps its animations and everything else: it is a layer of the calling mod, the

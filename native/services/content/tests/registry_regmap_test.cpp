@@ -35,7 +35,8 @@ static const std::pair<const char*, const char*> kAttrGearRows[] = {
 // spells-registry-builder (32.37): a spell item's links, writable (placedTemplate was a proven read-only row) or new; unproven
 // with the stamp's reason until a lab proves them on a build, then mapped there
 static const std::pair<const char*, const char*> kSpellsRows[] = {
-    {"items", "placedTemplate"}, {"items", "ability"}, {"items", "debuff"}, {"items", "debuffDuration"}, {"items", "bonus.shroudTime"}};
+    {"items", "placedTemplate"}, {"items", "ability"}, {"items", "debuff"}, {"items", "debuffDuration"}, {"items", "bonus.shroudTime"},
+    {"creatures", "visibilityRange"}};
 
 static bool attr_gear_row(const std::string& q) {
     for (const auto& [reg, field] : kAttrGearRows)
@@ -222,6 +223,15 @@ int main(int argc, char** argv) {
             other.build.rows["items.fuel.burnTime"] = map::BuildRow::Unproven;
         }
         CHECK(!other.not_read_here("items", "fuel.burnTime", &ev));
+        // 0.2.0-dev.33.37: a creature's visibility range is Kiln's own value (kiln.world.relevance holds it), so an edit is taken on both
+        // current builds
+        for (const std::string side : {"client", "server"}) {
+            const char* sha = side == "server" ? "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427"
+                                               : "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478";
+            derrs.clear();
+            CHECK(map::load_dir(argv[1], side, sha, &rm, &derrs) && rm.verified());
+            CHECK(rm.mapping("creatures", "visibilityRange", &ev) == map::Mapping::Mapped);
+        }
         // Revision 1321983. Both records must qualify against the installed common map.
         for (const std::string side : {"client", "server"}) {
             const bool server = side == "server";

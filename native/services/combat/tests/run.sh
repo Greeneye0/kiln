@@ -210,6 +210,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 # EntityDamagedEvent program_id and post-armour type-weight capture across unheld, held, weakspot and Kiln hits
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/damaged_events_test.cpp" -o "$out/damaged-events-test"
 "$out/damaged-events-test"
+# Custom joint-attached hit shapes damage scaling and KilnCombatEvent metadata (since mod API 0.2.80)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" "$here/hit_shape_damage_test.cpp" -o "$out/hit-shape-damage-test"
+"$out/hit-shape-damage-test"
 # kiln.combat.resources (0.2.0-dev.32.37, Combat.OnCost / Combat.OnRegen): the cost reader's exit and the regeneration
 # ramp's rate site over fake frames (the payer's reads, the check's view matched to a player, the dispatch decisions, a
 # payment taking its check's answer), the kept answers and the player table under concurrent writers; ASan/UBSan, then TSan

@@ -441,3 +441,40 @@ enum: None, VeryLight, Light, Medium, Heavy, Boss `0.2.56`, LongStun `0.2.56`, T
 
 ## ITweakable — A block that lets its author go below it: game fields it does not cover, set on what it made.
 - `Tweak { get; } -> FieldValues` — The game fields to set on what the block made.
+
+## Knockback — How far a hit pushes its target: the game's push-back strength, by its number.
+enum: None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal
+
+## LeechBlock `0.2.56` — Shares of the damage a hit actually dealt (what the target lost, after armour) that the caster gets back (`EffectBlock.Leech`): 0.25 is a quarter.
+- `Health { get; init; } -> float` — Share given back as health.
+- `Mana { get; init; } -> float` — Share given back as mana.
+- `Stamina { get; init; } -> float` — Share given back as stamina.
+
+## MaxHealthPart `0.2.71` — An elite's or a boss's own share of maximum health and cap (`DamageBlock.Elite`, `DamageBlock.Boss`)...
+- `MaxHealthCap { get; init; } -> float?` — The cap, instead of the next one down's.
+- `MaxHealthShare { get; init; } -> DamageShares?` — The share of the target's maximum health per kind, instead of the next one down's.
+
+## NpcCombat `0.2.63` — A combat body for one `NpcBlock` clone.
+- `Brain { get; init; } -> string` — The tuning premade his enemy brain comes from (`AIs`): `"companion"` (the default: the game's own player-ally...
+- `Styles { get; init; } -> IReadOnlyList<VillagerFightStyle>` — The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them.
+
+## PlaceAt `0.2.56` — Where an effect's place, a zone or a summon is (`EffectBlock.At`, `ZoneBlock.At`, `SummonBlock.At`).
+enum: Here, Aim
+
+## PlayerReviveBlock `0.2.71` — A revive of a downed player (`EffectBlock.Revives`, since 0.2.0-dev.33.23).
+- `DisplayName { get; } -> string` — In words, never null or empty: "Revive at 50% health".
+- `Health { get; init; } -> double` — The share of the player's maximum health they get back: above 0, at most 1 (0.5 = half; to a thousandth).
+
+## ProjectileBlock — A projectile: it flies, and where it stops `ProjectileBlock.OnImpact` happens.
+- `Count { get; init; } -> int` `0.2.56` — How many fly at each shot, fanned out by `ProjectileBlock.Spread` around the aim: a staff spell's, a wand attack's...
+- `Gravity { get; init; } -> float` — 0 flies straight, 1 falls like a thrown stone.
+- `Homing { get; init; } -> HomingBlock?` — It turns toward what it was aimed at.
+- `Look { get; init; } -> ProjectileLook` — What the projectile and its impact look and sound like.
+- `OnHit { get; init; } -> IReadOnlyList<EffectRef>?` — What happens to the creature it strikes, if it struck one.
+- `OnImpact { get; init; } -> IReadOnlyList<EffectRef>?` — What happens at the place it stops.
+- `Pierce { get; init; } -> int` — How many creatures it flies through, each struck once (`ProjectileBlock.OnHit` on each), before the next one stops it.
+- `Range { get; init; } -> float` — Metres before it fizzles.
+- `Speed { get; init; } -> float` — Metres per second.
+- `Spread { get; init; } -> float` `0.2.56` — Degrees between the extra ones (`ProjectileBlock.Count`): the first turns by +Spread, the second by -Spread, the...
+- `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the template it flies as...
+- `Vfx { get; init; } -> VfxRef?` — A VFX on the projectile while it flies, in place of the `ProjectileBlock.Look`'s.

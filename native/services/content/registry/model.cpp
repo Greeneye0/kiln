@@ -896,6 +896,8 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     if (c == "toolWear") return Value::integer(1);
     // attr-gear: items.attackSpeed (Kiln's value, kiln.combat's per-item action speed): every item's base is the game's own speed, 1
     if (c == "actionSpeed") return Value::number(1);
+    // dev.33.37: creatures.visibilityRange (Kiln's value, kiln.world.relevance): 0 means the game's own rule
+    if (c == "visibilityRange") return Value::number(0);
     // attr-gear: a tooltip row alone (items.attackSpeedShown): the item's row with the row's loca id, its number as the value it
     // shows (Duration: ms in the row, seconds in Kiln); an item without that row has no value of it (null)
     if (c == "tooltipRow") {

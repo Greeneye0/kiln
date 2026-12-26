@@ -143,6 +143,10 @@ pub struct KilnCombatEvent {
     pub program_id: u32,
     pub material_a: u32,
     pub material_b: u32,
+    pub hit_shape_damage_factor: f32,
+    pub hit_shape_present: u8,
+    pub reserved4: [u8; 3],
+    pub hit_shape_name: [core::ffi::c_char; 64],
 }
 
 #[repr(C)]

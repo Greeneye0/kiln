@@ -4,7 +4,7 @@
 
 Every creature the game defines: enemies, wildlife, farm animals and villagers: their level, faction, size, health and damage scaling, resistances, speeds, random loot, the enemy's sight, and a wild animal's taming (tameable, steps, favourite bait). An edit is global: every creature of the entry, now or later, as the field says.
 
-Schema version 0.1.3, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.CreatureEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.4, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.CreatureEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -76,6 +76,7 @@ Groups of fields:
 | `tameable` | bool | now | set | 0.1.1 | mapped | serverOnly | Whether the game lets the creature be tamed its own way: a wild animal whose template allows taming (a dog, a cat, a goat, a bunny, a catdeer, a turkey, a yak, a capybara, a sanddigger). Null for a creature that is no wild animal. Writable since dev.32 round 3: false makes a tameable animal untameable (the game stops sensing baits and never makes it a farm animal); true is accepted only where the template has the pet interaction sequence (and the farm-animal component) the game's taming needs, which on this game build are exactly the animals that are tameable already; elsewhere it is refused: the game cannot tame it. |
 | `tamingSteps` | int 1..255 | now | number | 0.1.1 | mapped | serverOnly | How many of the game's taming steps (a petting while the animal eats its favourite bait) tame a tameable wild animal into a farm animal. Read at once by every animal of the entry, also those already in the world (the game keeps it in the template only); an animal whose progress already reaches the new number is tamed at its next update. Null for a creature that is no wild animal. |
 | `favoriteBait` | ref templates, optional | now | set | 0.1.1 | mapped | serverOnly | The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Writable since dev.32 round 3, at once for every animal of the entry: another bait template (game:foodbait_* or a mod's own); an id that is no bait is refused. |
+| `visibilityRange` | float m 0..3.4028234663852886e+38 | now | number | 0.1.4 | mapped | serverOnly | How far horizontally (X and Z, in metres) the server sends creatures of this entry to players. 0 (the default) uses the game's own rule (100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Scaled by each player's adaptive send factor, with +-2 m enter/leave hysteresis and each player's second streaming point. Works with older and unmodified game clients; hooks install only when a mod sets a non-zero range. Kiln imposes no upper limit, but logs a warning above 400 m: around 242 to 258 m the server's area sleeps (AI and flight pause; see limits.md), and volumetric fog fades contrast around 350 m. |
 
 ## Traits
 
@@ -119,6 +120,11 @@ in the world (kiln.creatures keeps its per-creature setters for that). Select by
   [storage](storage.md) registry's `loot.*`.
 - `kind`, `arsenal`, `tameable` and `favoriteBait` are read-only. The wild animals' taming: `tamingSteps`
   ([taming guide](../taming.md)).
+- `visibilityRange` (since mod API 0.2.80 (0.2.0-dev.33.37), metres, server only): from how far away the server sends creatures of this template to
+  players, with or without Kiln. It counts before `CreatureBlock.VisibilityRange`; `0` is the game's own rule (100 m,
+  200 m with `farCulling`, everywhere with `alwaysRelevant`). It reaches living and new creatures at once. Kiln has no
+  upper limit, warns above 400 m and when there are many such creatures, and does as asked. It keeps no creature alive:
+  the game still unloads far areas ([limits](../limits.md#hard-caps), [world](../../services/world.md#per-template-visibility-range-since-020-dev3337)).
 
 ## Edit it from C#
 
@@ -170,7 +176,7 @@ the white wild dog takes 3 pettings to tame:
 
 This is [`mods/samples/RegistryEdits`](../../../../mods/samples/RegistryEdits/content/creatures.json)'s pack. `level`,
 `levelMax`, `faction`, `scale`, `xp`, `damage.multiplier`, `resist.*`, `speed.*` and `loot.*` reach creatures that **spawn after**
-the edit; `health.*`, `damage.perPlayer`, `sight.*` and `tamingSteps` are read at once by every creature of the entry.
+the edit; `health.*`, `damage.perPlayer`, `sight.*`, `tamingSteps` and `visibilityRange` are read at once by every creature of the entry.
 `sight.*` (since round 3 also `coneAngle`, `nightFactor`, `waterFactor`, `knownTargetFactor` and `engageRangeMoving`) are the
 AI's sight check: how far and how wide an enemy sees, by night and in water, and when it engages at once.
 
@@ -191,5 +197,5 @@ creatures unchanged. A pack with only creature edits is `clients: none`
 - `levelMax` lower than before may load a saved creature at a lower level (a warning in `registry.json`).
 - Seen on a joined client (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): template clones made with
   kiln.gamedata spawn and behave as edited (stats, health bar, model scale).
-- Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, and the taming steps a real
-  animal takes after `tamingSteps`.
+- Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, the taming steps a real
+  animal takes after `tamingSteps`, and how a creature past 200 m (`visibilityRange`) looks on a player's screen.

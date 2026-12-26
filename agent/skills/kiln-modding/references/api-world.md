@@ -33,6 +33,15 @@ Signatures are the common ones; the XML docs and the generated API reference ([d
   one per player, radius 1-256 m; past them a refusal (`TooMany`, `OwnerLimit`, `PlayerTaken`, `PlayerSlot`,
   `NoParts`, `NoWorld`), not an exception. Guard `World.KeepAreaAvailable` (`world.keep_area`); `World.KeepAreaParts`.
   Page `docs/kiln/services/world.md` (Keeping a far area).
+- From how far away a creature is sent (since mod API 0.2.80 (0.2.0-dev.33.37), server only; players need nothing): `visibilityRange` in the
+  `creatures` registry or `CreatureBlock.VisibilityRange`, in metres; the registry's value counts first, `0` is the game's
+  own rule (100 m, 200 m with `farCulling`, everywhere with `alwaysRelevant`). Read back:
+  `World.GetTemplateVisibilityRange(guid)` (any thread), `World.GetEntityVisibilityRange(entity)` (tick thread,
+  `CreatureVisibilityRange`: `EffectiveMeters`, `CustomMeters`, `Source`, `DisplayName`), `CreatureRef.VisibilityRange`,
+  `CreatureRef.VisibilityRangeInfo`, `World.RelevanceRangeStatus`. Guard `World.RelevanceRangeAvailable`
+  (`world.relevance_range`). No upper limit: one warning per mod above 400 m, one per world from 50 such creatures or 400
+  creatures × players. It keeps no creature alive: the game still unloads areas 258 to 620 m from every player, and AI and
+  flight pause there. Page `docs/kiln/services/world.md` (Per-template visibility range), `docs/kiln/modding/limits.md`.
 - Protected teleport (dev.32.17+, Kiln.Rules, server, tick thread): `ProtectedTeleport.To(player, target, options?)` →
   `ProtectedTrip` (`Phase`, `Recovering`, `Cancel()`, `await Completion` → `ProtectedTeleportResult`: `Ok`, `Outcome`,
   `Reason`). Protects first (one rule set of your mod for that player: FallSpeed 0, NoGlider, NoFallDamage), moves with

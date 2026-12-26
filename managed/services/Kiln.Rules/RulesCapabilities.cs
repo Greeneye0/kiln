@@ -34,6 +34,7 @@ internal static unsafe class RulesCaps
     {
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
         ReportSkillCost();
+        AirRuntime.Report(OnDedicatedServer());
         // rule zones and altar classes (since 0.2.0-dev.32.16): their rows from their inputs; their runtime reports again
         // about once a second
         RuleZoneRuntime.Report();

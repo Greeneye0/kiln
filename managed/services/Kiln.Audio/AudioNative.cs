@@ -204,6 +204,8 @@ internal static unsafe class AudioNative
 
     private static Table* _table;
     private static int _looked;  // 0 not yet, 1 looked up
+    private static int _swaps;   // SetForTests so far
+    private static readonly object LookLock = new();  // what a lookup writes down (never held while it looks)
 
     /// <summary>The kiln.audio table, or null (dedicated server, unsupported build, kiln-audio.dll missing).</summary>
     public static Table* T
@@ -214,10 +216,16 @@ internal static unsafe class AudioNative
             if (Volatile.Read(ref _looked) != 0) return null;
             // looked up by its v1 size: the slots appended since (vibration 0.2.0-dev.32.37, volume 0.2.0-dev.33.28) are checked on their own
             // (HasVibration, HasVolume, HasPitch)
+            var swaps = Volatile.Read(ref _swaps);
             var t = (Table*)Services.Get<TableV1>(Name, Version);
-            _table = t != null && t->Header.Size >= V1Size ? t : null;
-            Volatile.Write(ref _looked, 1);
-            return _table;
+            lock (LookLock)
+            {
+                // another thread found it, or a test put its own in, while this one looked: that answer stands
+                if (_table != null || _swaps != swaps) return _table;
+                _table = t != null && t->Header.Size >= V1Size ? t : null;
+                Volatile.Write(ref _looked, 1);
+                return _table;
+            }
         }
     }
 
@@ -229,11 +237,17 @@ internal static unsafe class AudioNative
                                                 sizeof(GameSound) == 64);
     }
 
-    /// <summary>Tests: a fake kiln.audio (null: look the service up again).</summary>
+    /// <summary>Tests: a fake kiln.audio (null: look the service up again). Its handles are its own: what the last table's
+    /// sounds came to is forgotten.</summary>
     internal static void SetForTests(Table* table)
     {
-        _table = table;
-        Volatile.Write(ref _looked, table != null ? 1 : 0);
+        Lengths.ForgetForTests();
+        lock (LookLock)
+        {
+            _swaps++;
+            _table = table;
+            Volatile.Write(ref _looked, table != null ? 1 : 0);
+        }
     }
 
     public static void WriteGuid(Guid g, byte* dst)

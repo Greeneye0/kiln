@@ -13,6 +13,7 @@ game's program registration; every other service registers programs through it.
 | Managed | `managed/services/Kiln.World/` → `kiln/host/Kiln.World.dll` (`Kiln.World`, `Kiln.Teleport`, `Kiln.EntitySet`) |
 | Capability | `world.tracked_writes` (managed, follows the session; [caps.md](caps.md)) |
 | Far area | `native/core/abi/services/kiln_world_area.h` (`kiln.world.area` v1, since 0.2.0-dev.32.14), `sigdb/symbols/server.d/world-area.json`, row `world.keep_area` ([Keeping a far area](#keeping-a-far-area-since-020-dev3214)) |
+| Visibility range | `native/core/abi/services/kiln_world_relevance.h` (`kiln.world.relevance` v1, since 0.2.0-dev.33.37), `sigdb/symbols/server.d/world-relevance.json`, row `world.relevance_range` ([Per-template visibility range](#per-template-visibility-range-since-020-dev3337)) |
 | Test mods | `mods/tests/world-test/`, `mods/tests/world-writes-test/` (tracked writes, three boots) |
 | Evidence | `docs/re/world.md` |
 
@@ -343,6 +344,55 @@ joined player's game simply receives what the server sends.
 kiln-world.dll: `keep(owner, &req, &reply)`, `renew`, `release` (tick thread), `info`, `parts`, `status` (any thread).
 The sites are Town Portals 2.0.4's (GreeneyeDS / Greeneye0, MIT): `sigdb/symbols/server.d/world-area.json`,
 [docs/re/world.md](../../re/world.md#keeping-a-far-area-since-020-dev3214).
+
+### Per-template visibility range (since 0.2.0-dev.33.37)
+Since mod API 0.2.80 (0.2.0-dev.33.37) a mod can choose from how far away the server sends a kind of creature to players, in metres. The game has
+two fixed distances: 100 m, and 200 m for a template with `farCulling`. This works on a dedicated server and in a hosted
+game. What the server sends keeps its format, so an older or unmodified client can join as before.
+
+Set it in the [`creatures` registry](../modding/registries/creatures.md) (`visibilityRange`, in a data pack or with
+`OnRegistry` / `Registries.Change`) or on a [`CreatureBlock`](../modding/npc-blocks.md#visibility-range-visibilityrange-since-020-dev3337)
+(`VisibilityRange`, JSON `"visibilityRange"`). With both, the registry's value counts. `0`, or nothing, leaves the game's
+own rule (100 m, 200 m with `farCulling`, everywhere with `alwaysRelevant`).
+
+```csharp
+if (World.RelevanceRangeAvailable)
+{
+    float configured = World.GetTemplateVisibilityRange(templateGuid);    // any thread: 0 = game's own rule
+    CreatureVisibilityRange? live = World.GetEntityVisibilityRange(entity); // server tick thread
+    if (live is not null) Log.Info($"{live.DisplayName}, source {live.Source}");
+}
+```
+
+- **Read it back.** `World.GetTemplateVisibilityRange(Guid)` (any thread) reads a template's range (0: the game's own
+  rule). `World.GetEntityVisibilityRange(EntityId)` (server tick thread; throws
+  `KilnUnavailableException("world.relevance_range")` when it is off), `CreatureRef.VisibilityRange` and
+  `CreatureRef.VisibilityRangeInfo` read a living creature's `CreatureVisibilityRange`: `EffectiveMeters`,
+  `CustomMeters`, `Source` (`Normal`, `FarCulling`, `AlwaysRelevant`, `Custom`), `Template`, `HasTemplate`, `Hooked` and
+  `DisplayName`. `World.RelevanceRangeStatus` (any thread) has the counts and the state of the hooks.
+- **Nothing runs until a mod sets a range.** The first range above 0 puts hooks on `world/ObserverList`,
+  `world/RelevanceScalar` and `world/RelevanceAvx2`; the last one to end takes them out again (hot reload, unload, or
+  back to `0`). When a hook doesn't go in, or fails later, only `world.relevance_range` turns off, with the reason. Only
+  the server's world is changed, never the drawn world of a game that hosts.
+- **The game's other rules stay.** A player on a slow connection, whom the game sends less far, gets the same share of
+  your range. The game's second streaming point per player counts too, a creature needs 2 m more to vanish than to
+  appear, `alwaysRelevant` creatures are never limited, and every player is judged alone.
+- **It keeps no creature alive.** A creature placed in the world's scene still unloads with its 256 m square, once all of
+  the square is over 258 m from every player (258 to 620 m away, depending on where in the square it stands). One
+  with `ConditionalDespawn` still despawns past 180 m. `World.KeepAreaLoaded` without a player holds both, but not the
+  ground's 128 m tiles, which AI and flight need. A creature your mod spawned stays, but while its square is unloaded its
+  AI and flight pause.
+- **What it costs.** Kiln has no upper limit. It warns once per mod above 400 m, and once per world at 50 such creatures or
+  400 creatures × players, and does as asked. By calculation a moving creature takes 1.5 to 4.8 KB/s of the server's upload per
+  player who gets it: 50 far creatures and 16 players make 1.2 to 3.8 MB/s, and 1.5 to 4 ms of each player's
+  frame. Fog hides most of what is past 350 m ([limits](../modding/limits.md#hard-caps)).
+- **Capabilities.** `world.relevance_range` (`World.RelevanceRangeCapability`, guard `World.RelevanceRangeAvailable`), and
+  the registry's own row `registry.creatures.visibilityRange`.
+- **Native.** `kiln.world.relevance` v1 (`native/core/abi/services/kiln_world_relevance.h`) in `kiln-world.dll`:
+  `available`, `set_template`, `clear_owner`, `set_registry`, `get_template`, `get_entity`, `status`. Evidence:
+  [docs/re/world.md](../../re/world.md#per-template-visibility-range-since-020-dev3337).
+- **Not yet seen in a real game:** how a creature past 200 m looks on a player's screen, and the upload with several
+  players. Tests without the game cover the rest.
 
 ### The admin contract (Kiln.Admin)
 | Admin op | kiln.world |

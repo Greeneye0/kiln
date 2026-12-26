@@ -395,8 +395,12 @@ Fields of the hit events (`PendingHitEvent`): `Target` (the creature, not its we
 `Attacker` or resolved summon owner via internal hook; `EntityId.None` otherwise), `Flags` (`HitFlags`: Blocked, Crit,
 Weakspot, Backstab, KillingBlow, Healing, ...), `DamageTypes`, `Reaction`, `Origin`, `IsPlayer`, `ImpactId`,
 `ProgramId` (hit program hash when `kiln.combat.damage` is active; 0 for Kiln true damage or when unavailable),
-`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory`, (since 0.2.0-dev.32.37) `Attacks` and (since
-0.2.0-dev.33.28) `TargetMaterial` and `SourceMaterial`.
+`Position`, `Step`, `HealthBefore`, `HealthMax`, `AttackCategory`, (since 0.2.0-dev.32.37) `Attacks`, (since
+0.2.0-dev.33.28) `TargetMaterial` and `SourceMaterial`, and (since mod API 0.2.80) `HitShapeName` and `HitShapeDamageFactor` (the
+name and damage multiplier of a custom joint-attached hit shape from `BodyBlock.HitShapes`, applied after
+`DamageSusceptibility` and armour and before `EntityHurtEvent` runs; also carried on `EntityKnockbackEvent` and
+`EntityDamagedEvent`; `null` and `1` when none; `EntityHurtEvent` handlers can still change `Amount` or cancel,
+including when `HitShapeDamageFactor` is `0`).
 
 **Attack kinds (since 0.2.0-dev.32.37).** `Attacks` is the hit's `AttackCategory` byte typed as the `[Flags]` enum
 `AttackCategories`: the game's AttackCategoryMask, a bit per kind (`Melee` 1, `Ranged` 2, `Magic` 4, `Tool` 8, `Other`
