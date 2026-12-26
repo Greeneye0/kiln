@@ -80,7 +80,7 @@ internal static partial class HudPanels
         {
             rect = panel.Geometry.Rect;
             scale = panel.Geometry.Scale;
-            visible = panel.IsVisible;
+            visible = panel.IsVisible && !GameHudPlayHide.ShouldHideKilnOverlay(_screen, MenuHost.None);
             arranging = _editor != null;
             frame = panel.Frame;
             return panel.NativeOwner != 0 && panel.Live && scale > 0 && frame == _frame;

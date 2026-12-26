@@ -426,6 +426,10 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held-glow sync unavailable ({ex.Message})"); }
                 try { VisualsOverlayRuntime.OpenChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"overlay sync unavailable ({ex.Message})"); }
+                try { InvisibleOutlines.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"local outline sync unavailable ({ex.Message})"); }
+                try { HeldTints.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held item tint sync unavailable ({ex.Message})"); }
                 try { OpenModelColorsChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
@@ -506,6 +510,8 @@ internal static unsafe partial class VisualsRuntime
         BoneRuntime.Reset();
         ResetGlows();
         VisualsOverlayRuntime.Reset();
+        InvisibleOutlines.StopServer();
+        HeldTints.Stop();
         ResetModelColors();
     }
 
@@ -1363,6 +1369,7 @@ internal static unsafe partial class VisualsRuntime
         PurgeEntity(e.Player.Entity);
         PurgeGlowEntity(e.Player.Entity);
         VisualsOverlayRuntime.Purge(e.Player.Entity);
+        InvisibleOutlines.Purge(e.Player.Entity);
     }
 
     internal static void PurgeEntity(EntityId entity)
@@ -1443,7 +1450,10 @@ internal static unsafe partial class VisualsRuntime
     {
         ServerPump();
         if (!_host.IsClient || _host.IsHosting)
+        {
             VisualsItemColors.Pump(_host.ServerWorldSession);
+            HeldTints.Send();
+        }
         // A joined client sees session zero. Retire a previous host even if the stop event was unavailable.
         AppearanceRuntime.Pump(_host.ServerWorldSession);
         if (_host.IsClient || HasClientTrackingState())
@@ -1481,6 +1491,7 @@ internal static unsafe partial class VisualsRuntime
         PumpAttachments();
         PumpGlows();
         VisualsOverlayRuntime.ServerPump();
+        InvisibleOutlines.Pump(serverSession);
         PumpModelColors();
 
         lock (StateLock)
@@ -1528,6 +1539,8 @@ internal static unsafe partial class VisualsRuntime
             PurgeEntities(all, broadcast: false);
         OnGlowServerStopping();
         VisualsOverlayRuntime.OnServerStopping();
+        InvisibleOutlines.StopServer();
+        HeldTints.Stop();
         OnModelColorsServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
         AppearanceRuntime.Pump(0);
@@ -1540,6 +1553,7 @@ internal static unsafe partial class VisualsRuntime
             PurgeEntity(e.Peer.Player);
             PurgeGlowEntity(e.Peer.Player);
             VisualsOverlayRuntime.Purge(e.Peer.Player);
+            InvisibleOutlines.Purge(e.Peer.Player);
         }
     }
 
@@ -1552,6 +1566,8 @@ internal static unsafe partial class VisualsRuntime
         ClearAllClientLocalPreviews();
         OnGlowClientDisconnected();
         VisualsOverlayRuntime.OnClientDisconnected();
+        InvisibleOutlines.Disconnect();
+        HeldTints.Disconnect();
         OnModelColorsClientDisconnected();
     }
 
@@ -1561,6 +1577,8 @@ internal static unsafe partial class VisualsRuntime
     {
         PumpGlowClient();
         VisualsOverlayRuntime.ClientPump();
+        InvisibleOutlines.ClientPump();
+        HeldTints.ClientPump();
         PumpModelColorsClient();
         lock (StateLock)
         {

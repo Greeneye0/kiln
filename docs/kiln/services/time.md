@@ -395,3 +395,25 @@ void Watch()
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
 
 - `CreativeTools.SetTime(...)` → `Time.OfDay`; `CreativeTools.SetCycle(...)` → `Time.Cycle`.
+
+## Time on one screen (since 1.0)
+
+`Time.SetLocal` holds a time of day on this client, including while joined to a
+vanilla server. Use hours from midnight up to, but excluding, 24. It returns
+null if there is no running client clock or the game cannot show that hour.
+The server's clock, saved time and other players' displays keep running.
+
+```csharp
+using var noon = Time.SetLocal(12);
+if (noon is null) return;
+await Task.Delay(2000);
+if (Time.Local is { } clock)
+    Log.Info($"Here {clock.ShownHours:F2} h, on the server {clock.TrueHours:F2} h");
+```
+
+Keep the lease for as long as you want the view. Each mod has one hold. Its
+newest lease replaces its previous one, and the latest mod's request wins.
+Dispose it or unload the mod to reveal the earlier hold. When the last one
+ends, the display advances to the next matching time over at most one game
+cycle of extra movement. `CatchingUp` tells you when this is happening.
+The local clock keeps accepting syncs throughout. Leaving the world ends all holds.

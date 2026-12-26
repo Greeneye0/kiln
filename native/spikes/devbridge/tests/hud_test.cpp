@@ -31,20 +31,22 @@ KilnResult KILN_CALL f_prepare(uint32_t kinds, KilnUiGameHudState* out) {
     return g.prepare_result;
 }
 KilnResult KILN_CALL f_parts(KilnUiGameHudPart* out, uint32_t cap, uint32_t* count, float* w, float* h) {
-    static const char* names[13] = {"vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen",
-                                    "loot", "boss", "crosshair", "chat", "notifications", "multitool"};
-    for (uint32_t i = 0; i < cap && i < 13; ++i) {
+    static const char* names[15] = {"vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen",
+                                    "loot", "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring", "mapEdge"};
+    for (uint32_t i = 0; i < cap && i < 15; ++i) {
         out[i] = KilnUiGameHudPart{};
         out[i].size = sizeof(KilnUiGameHudPart);
         out[i].id = i;
         out[i].flags = i == 0 ? (KILN_UI_GAMEHUD_PART_SEEN | KILN_UI_GAMEHUD_PART_DRAWN | KILN_UI_GAMEHUD_PART_EDITED) : 0;
-        out[i].x = 20.5f;
-        out[i].y = 30;
-        out[i].w = 341;
-        out[i].h = 188;
+        if (i < KILN_UI_GAMEHUD_PART_COUNT) {
+            out[i].x = 20.5f;
+            out[i].y = 30;
+            out[i].w = 341;
+            out[i].h = 188;
+        }
         out[i].name = KilnStr{names[i], std::char_traits<char>::length(names[i])};
     }
-    *count = cap < 13 ? cap : 13;
+    *count = cap < 15 ? cap : 15;
     *w = 2084.2f;
     *h = 1080;
     return KILN_OK;
@@ -77,11 +79,16 @@ json::Value reply_of(const std::string& line) { return parse(line.c_str()); }
 TEST_CASE("hud: part names and numbers") {
     CHECK(std::string(hud_part_name(0)) == "vitals");
     CHECK(std::string(hud_part_name(12)) == "multitool");
-    CHECK(std::string(hud_part_name(13)) == "");
+    CHECK(std::string(hud_part_name(13)) == "stamina_ring");
+    CHECK(std::string(hud_part_name(14)) == "mapEdge");
+    CHECK(std::string(hud_part_name(15)) == "");
     CHECK(hud_part_id(parse("\"Hotbar\"")) == 2u);
+    CHECK(hud_part_id(parse("\"stamina_ring\"")) == 13u);
     CHECK(hud_part_id(parse("\"7\"")) == 7u);
-    CHECK(hud_part_id(parse("12")) == 12u);
-    CHECK_FALSE(hud_part_id(parse("13")));
+    CHECK(hud_part_id(parse("13")) == 13u);
+    CHECK(hud_part_id(parse("14")) == 14u);
+    CHECK(hud_part_id(parse("\"mapEdge\"")) == 14u);
+    CHECK_FALSE(hud_part_id(parse("15")));
     CHECK_FALSE(hud_part_id(parse("-1")));
     CHECK_FALSE(hud_part_id(parse("1.5")));
     CHECK_FALSE(hud_part_id(parse("\"nope\"")));
@@ -139,7 +146,7 @@ TEST_CASE("hud_parts: prepare with both kinds, then the parts as JSON") {
     CHECK(v.get("space")->get("w")->n == doctest::Approx(2084.2));
     CHECK(v.get("space")->get("h")->n == 1080);
     const json::Value* parts = v.get("parts");
-    REQUIRE(parts->arr.size() == 13);
+    REQUIRE(parts->arr.size() == 15);
     CHECK(parts->arr[0].get("name")->s == "vitals");
     CHECK(parts->arr[0].get("id")->n == 0);
     CHECK(parts->arr[0].get("seen")->b);
@@ -149,6 +156,9 @@ TEST_CASE("hud_parts: prepare with both kinds, then the parts as JSON") {
     CHECK(parts->arr[0].get("h")->n == 188);
     CHECK_FALSE(parts->arr[1].get("seen")->b);
     CHECK(parts->arr[12].get("name")->s == "multitool");
+    CHECK(parts->arr[13].get("name")->s == "stamina_ring");
+    CHECK(parts->arr[14].get("name")->s == "mapEdge");
+    CHECK(parts->arr[14].get("w")->n == 0);
 }
 
 TEST_CASE("hud_parts: not ready, or prepare refused, is unavailable with the reason") {
@@ -241,7 +251,7 @@ TEST_CASE("service: hud_parts and hud_edit are listed only with sources, and ans
     svc.on_line(1, R"({"id":2,"cmd":"hud_parts"})");
     REQUIRE(reply_of(out.back()).get("ok"));
     CHECK(reply_of(out.back()).get("ok")->b);
-    CHECK(reply_of(out.back()).get("parts")->arr.size() == 13);
+    CHECK(reply_of(out.back()).get("parts")->arr.size() == 15);
     svc.on_line(1, R"({"id":3,"cmd":"hud_edit","edits":[{"part":"hotbar","dy":-20,"scale":0.8}]})");
     CHECK(reply_of(out.back()).get("ok")->b);
     CHECK(reply_of(out.back()).get("result")->s == "OK");

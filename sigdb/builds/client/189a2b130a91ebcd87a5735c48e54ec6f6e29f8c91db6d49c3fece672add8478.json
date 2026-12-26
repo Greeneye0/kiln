@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3144,
-    "constants": 3095,
-    "features": 616
+    "symbols": 3152,
+    "constants": 3117,
+    "features": 621
   },
   "features": {
     "abilities.attributes": true,
@@ -312,6 +312,7 @@
     "items.lock_sources": true,
     "items.loot.filter": true,
     "items.loot.instant": true,
+    "items.loot.key": true,
     "items.loot.knowledge": true,
     "items.loot.reach": true,
     "items.move": true,
@@ -446,8 +447,10 @@
     "quests.quest_rewards": true,
     "render.camera": true,
     "render.capture_world": true,
+    "render.fog_fade": true,
     "render.fog_height": true,
     "render.fog_live": true,
+    "render.fog_noise": true,
     "render.gpu_frames": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
@@ -606,6 +609,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.game_hud_parts": true,
+    "ui.game_hud_play_hide": true,
     "ui.game_hud_scale": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
@@ -627,6 +631,7 @@
     "ui.native_pass": true,
     "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
+    "ui.pad_triggers.game": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
     "ui.player_bars": true,
@@ -1241,6 +1246,7 @@
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x279188",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x2791f2",
     "items/AreaLootBoxSite": "0x2f4be7",
+    "items/AreaLootInput": "0x2f54a7",
     "items/AreaLootKnowledge": "0x2f55a2",
     "items/AreaLootPullSite": "0x2f5506",
     "items/AreaLootRadiusSite": "0x2f4ef1",
@@ -2120,6 +2126,8 @@
     "tools/TerrainConfigLookup": "0xec02d0",
     "tools/TerrainCostBuild": "0x497a20",
     "tools/TerrainCostScale": "0x4980a0",
+    "triggers/AdaptiveTriggers": "0x2b78a0",
+    "triggers/AdaptiveTriggersPicked": "0x2b7bac",
     "types/ProgramRunner": "0x9b5e30",
     "ui/ActionHint": "0xcffd30",
     "ui/ActionHintCopied": "0xcffe6b",
@@ -2483,6 +2491,7 @@
     "ui/PlaySelectTile": "0xc6e520",
     "ui/PlaySelectTileTexts": "0xc6e160",
     "ui/PlayStateUi": "0xc70ec0",
+    "ui/PlayStateUiOpacity": "0xc715d7",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
     "ui/PopupWindowBegin": "0xb23360",
@@ -3497,7 +3506,17 @@
     "fishing/network.item": "0x38",
     "fog/live.barrier_dangerous": "0x128",
     "fog/live.barrier_deadly": "0x140",
+    "fog/live.barrier_noise_morph": "0x124",
+    "fog/live.barrier_noise_scale": "0x120",
     "fog/live.blizzard": "0xd4",
+    "fog/live.camera_fade_offset": "0x114",
+    "fog/live.camera_fade_power": "0x118",
+    "fog/live.camera_fade_slope": "0x110",
+    "fog/live.cloud_noise_inv_tiling": "0x104",
+    "fog/live.cloud_noise_wind_scale": "0x108",
+    "fog/live.detail_noise_morph": "0x64",
+    "fog/live.detail_noise_xy": "0x58",
+    "fog/live.detail_noise_z": "0x60",
     "fog/live.dirty": "0xc8",
     "fog/live.generation": "0x50",
     "fog/live.handle": "0x4c",
@@ -3514,7 +3533,17 @@
     "fog/renderer.object": "0x164a0",
     "fog/res.barrier_dangerous": "0xe0",
     "fog/res.barrier_deadly": "0xf8",
+    "fog/res.barrier_noise_morph": "0x114",
+    "fog/res.barrier_noise_scale": "0x110",
     "fog/res.blizzard": "0x88",
+    "fog/res.camera_fade_end": "0xd4",
+    "fog/res.camera_fade_power": "0xd8",
+    "fog/res.camera_fade_scale": "0xd0",
+    "fog/res.cloud_noise_tiling": "0xc4",
+    "fog/res.cloud_noise_wind": "0xc8",
+    "fog/res.detail_noise_morph": "0x1c",
+    "fog/res.detail_noise_xy": "0x10",
+    "fog/res.detail_noise_z": "0x18",
     "fog/res.height": "0x8c",
     "fog/res.height_density": "0x94",
     "fog/res.materials": "0x30",
@@ -3716,6 +3745,7 @@
     "items/item.gem_override": "0x798",
     "items/item.max_stack": "0x14",
     "items/item.pid_entity": "0x550",
+    "items/loot.ctx_input": "0x2f8",
     "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
     "items/op.emptied": "0x30",
@@ -5106,6 +5136,7 @@
     "tools/carve.report_total": "0x18",
     "tools/cost.cell": "0x28",
     "tools/history.materials": "0x110",
+    "triggers/settings.strength": "0xd0",
     "types/events.map": "0xe189b8",
     "types/events.streams": "0x7b9e58",
     "ui/ammo.catalog_bits": "0x8",
@@ -7606,6 +7637,21 @@
         "client.actionbar_page": "static"
       }
     },
+    "client-adaptive-triggers": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "triggers/AdaptiveTriggers": "static",
+        "triggers/AdaptiveTriggersPicked": "static"
+      },
+      "constants": {
+        "triggers/settings.strength": "static"
+      },
+      "features": {
+        "ui.pad_triggers.game": "static"
+      }
+    },
     "client-bases": {
       "level": "static",
       "date": "2026-12-25",
@@ -8921,7 +8967,11 @@
       "date": "2026-12-19",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@fog/client.FogBarrierNoise": "static",
         "@fog/client.FogBarriers": "static",
+        "@fog/client.FogCameraFade": "static",
+        "@fog/client.FogCloudNoise": "static",
+        "@fog/client.FogDetailNoise": "static",
         "@fog/client.FogGeneration": "static",
         "@fog/client.FogHeightCopy": "static",
         "@fog/client.FogMaterialFirst": "static",
@@ -8939,7 +8989,17 @@
       "constants": {
         "fog/live.barrier_dangerous": "static",
         "fog/live.barrier_deadly": "static",
+        "fog/live.barrier_noise_morph": "static",
+        "fog/live.barrier_noise_scale": "static",
         "fog/live.blizzard": "static",
+        "fog/live.camera_fade_offset": "static",
+        "fog/live.camera_fade_power": "static",
+        "fog/live.camera_fade_slope": "static",
+        "fog/live.cloud_noise_inv_tiling": "static",
+        "fog/live.cloud_noise_wind_scale": "static",
+        "fog/live.detail_noise_morph": "static",
+        "fog/live.detail_noise_xy": "static",
+        "fog/live.detail_noise_z": "static",
         "fog/live.dirty": "static",
         "fog/live.generation": "static",
         "fog/live.handle": "static",
@@ -8956,7 +9016,17 @@
         "fog/renderer.object": "static",
         "fog/res.barrier_dangerous": "static",
         "fog/res.barrier_deadly": "static",
+        "fog/res.barrier_noise_morph": "static",
+        "fog/res.barrier_noise_scale": "static",
         "fog/res.blizzard": "static",
+        "fog/res.camera_fade_end": "static",
+        "fog/res.camera_fade_power": "static",
+        "fog/res.camera_fade_scale": "static",
+        "fog/res.cloud_noise_tiling": "static",
+        "fog/res.cloud_noise_wind": "static",
+        "fog/res.detail_noise_morph": "static",
+        "fog/res.detail_noise_xy": "static",
+        "fog/res.detail_noise_z": "static",
         "fog/res.height": "static",
         "fog/res.height_density": "static",
         "fog/res.materials": "static",
@@ -8965,8 +9035,10 @@
         "fog/res.snow": "static"
       },
       "features": {
+        "render.fog_fade": "static",
         "render.fog_height": "static",
-        "render.fog_live": "static"
+        "render.fog_live": "static",
+        "render.fog_noise": "static"
       }
     },
     "gamedata": {
@@ -9805,16 +9877,19 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "items/AreaLootBoxSite": "static",
+        "items/AreaLootInput": "static",
         "items/AreaLootKnowledge": "static",
         "items/AreaLootPullSite": "static",
         "items/AreaLootRadiusSite": "static"
       },
       "constants": {
+        "items/loot.ctx_input": "static",
         "items/loot.ctx_knowledge": "static"
       },
       "features": {
         "items.loot.filter": "static",
         "items.loot.instant": "static",
+        "items.loot.key": "static",
         "items.loot.knowledge": "static",
         "items.loot.reach": "static",
         "items.salvage": "static"
@@ -13933,6 +14008,18 @@
       "features": {
         "ui.game_hud_parts": "static",
         "ui.game_hud_scale": "static"
+      }
+    },
+    "ui-game-hud-play-hide": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/PlayStateUiOpacity": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.game_hud_play_hide": "static"
       }
     },
     "ui-hooks": {

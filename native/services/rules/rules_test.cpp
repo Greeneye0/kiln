@@ -23,8 +23,9 @@ int main() {
               offsetof(KilnRulesPlayer, updrafts) == 108 && offsetof(KilnRulesPlayer, glide_min_speed) == 112 &&
               offsetof(KilnRulesPlayer, glide_dive_thrust) == 116 && offsetof(KilnRulesPlayer, glide_dive_max) == 120 &&
               offsetof(KilnRulesPlayer, glide_pull_up) == 124 && offsetof(KilnRulesPlayer, glide_turn) == 128 &&
-              offsetof(KilnRulesPlayer, glide_options) == 132 && sizeof(KilnRulesPlayer) == 136,
-          "ABI appends the jumps in the air, their speed, the updrafts and the glide's shape after the 100-byte layout (1.0)");
+              offsetof(KilnRulesPlayer, glide_options) == 132 && offsetof(KilnRulesPlayer, glide_turn_back) == 136 &&
+              sizeof(KilnRulesPlayer) == 140,
+          "ABI appends the jumps in the air, their speed, the updrafts and the glide's shape/turn after the 100-byte layout (1.0)");
     check(offsetof(KilnRulesPlayer, dig_radius) == 76 &&
               offsetof(KilnRulesPlayer, rake_radius) == 80 && offsetof(KilnRulesPlayer, overgrowth_radius) == 84 &&
               offsetof(KilnRulesPlayer, decay_radius) == 88,
@@ -288,85 +289,121 @@ int main() {
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
         check(after.air_jumps == 5, "layers: another owner's higher count wins over zero");
     }
-    {  // since 1.0 (136 bytes): the steered glider's turn factor and its options (GlideSteer)
+    {  // since 1.0 (140 bytes): the glider's turn factors (plain and while Back is held) and options (GlideTurn, with or without GlideSteer)
         KilnRulesPlayer older = kDefault;
-        older.flags = KILN_RULES_GLIDE_STEER;
-        older.glide_turn = 2, older.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD;
+        older.glide_turn = 2, older.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_BACK_SET;
+        older.glide_turn_back = 4;
         older.size = 128;
-        check(read_in(&older, &out) && out.glide_turn == 0 && out.glide_options == 0, "128 bytes carry no turn and no options");
+        check(read_in(&older, &out) && out.glide_turn == 0 && out.glide_options == 0 && out.glide_turn_back == 0,
+              "128 bytes carry no turn, no options, and no back factor");
         older.size = 132;
-        check(read_in(&older, &out) && out.glide_turn == 2 && out.glide_options == 0, "132 bytes carry the turn alone");
+        check(read_in(&older, &out) && out.glide_turn == 2 && out.glide_options == 0 && out.glide_turn_back == 0,
+              "132 bytes carry the turn alone");
+        older.size = 136;
+        check(read_in(&older, &out) && out.glide_turn == 2 && out.glide_options == KILN_RULES_GLIDE_DIVE_ON_HELD &&
+                  out.glide_turn_back == 0,
+              "136 bytes carry turn and options, clearing back factor and its bit");
         older.size = sizeof older;
-        check(read_in(&older, &out) && out.glide_turn == 2 && out.glide_options == KILN_RULES_GLIDE_DIVE_ON_HELD,
-              "136 bytes carry both");
+        check(read_in(&older, &out) && out.glide_turn == 2 &&
+                  out.glide_options == (KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_BACK_SET) &&
+                  out.glide_turn_back == 4,
+              "140 bytes carry all three");
 
         KilnRulesPlayer v = kDefault;
-        v.flags = KILN_RULES_GLIDE_STEER;
-        v.glide_turn = NAN, v.glide_options = 0xFFFFFFFFu;
+        v.glide_turn = NAN, v.glide_turn_back = INFINITY, v.glide_options = 0xFFFFFFFFu;
         store(g_local, &v);
         load(g_local, &out);
-        check(out.glide_turn == 0 && out.glide_options == (KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_PULL_UP_SET),
-              "a turn that is no number is none; unknown option bits are dropped");
+        check(out.glide_turn == 0 && out.glide_turn_back == 0 &&
+                  out.glide_options == (KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_PULL_UP_SET),
+              "non-finite turn factors are none; unknown option bits are dropped");
         check(!kiln_rules_bridge::any_glide_turn() && kiln_rules_bridge::any_glide_dive(), "only what is asked for is live");
-        v.glide_turn = 1.0f, v.glide_options = 0;
+        v.glide_turn = 1.0f, v.glide_turn_back = 1.0f, v.glide_options = 0;
         store(g_local, &v);
-        check(!kiln_rules_bridge::any_glide_turn() && !kiln_rules_bridge::any_glide_dive(), "a factor of 1 is the game's: not live");
-        v.glide_turn = 100000.0f;
+        check(!kiln_rules_bridge::any_glide_turn() && !kiln_rules_bridge::any_glide_dive(), "factors of 1 are the game's: not live");
+        v.glide_turn = 100000.0f, v.glide_turn_back = 0.0f;
         store(g_local, &v);
         load(g_local, &out);
         check(out.glide_turn == 100000.0f && kiln_rules_bridge::any_glide_turn(), "a large factor is taken as it is");
-        v.glide_turn = 0.0f, v.glide_options = KILN_RULES_GLIDE_TURN_SET;
+        v.glide_turn = 0.0f, v.glide_turn_back = 0.0f, v.glide_options = KILN_RULES_GLIDE_TURN_SET;
         store(g_local, &v);
-        check(kiln_rules_bridge::any_glide_turn(), "a set 0 is live");
-        v.flags = 0, v.glide_turn = 2.0f, v.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD;
+        check(kiln_rules_bridge::any_glide_turn(), "a set 0 Factor is live without GlideSteer");
+        v.glide_options = KILN_RULES_GLIDE_TURN_BACK_SET;
         store(g_local, &v);
-        check(!kiln_rules_bridge::any_glide_turn() && !kiln_rules_bridge::any_glide_dive(), "without the steering neither counts");
+        check(kiln_rules_bridge::any_glide_turn(), "a set 0 FactorWhileBack is live without GlideSteer");
+        v.flags = 0, v.glide_turn = 2.0f, v.glide_turn_back = 3.0f, v.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD;
+        store(g_local, &v);
+        check(kiln_rules_bridge::any_glide_turn() && kiln_rules_bridge::any_glide_dive() && !is_default(v),
+              "without GlideSteer, turn factors and dive still count and are not default");
         store(g_local, nullptr);
 
         kiln_rules_store::Store st;
         const uint32_t all_hooks = 0xFFFFFFFFu;
         KilnRulesPlayer managed = kDefault, one = kDefault, two = kDefault, before{}, after{};
-        managed.flags = KILN_RULES_GLIDE_STEER, managed.glide_turn = 0.5f;
+        managed.glide_turn = 0.5f, managed.glide_turn_back = 2.0f;  // NO GLIDE_STEER
         auto snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
-        check(snap.glide_turn == 0.5f && snap.glide_options == KILN_RULES_GLIDE_TURN_SET, "layers: a slower turn alone");
-        one.flags = KILN_RULES_GLIDE_STEER, one.glide_turn = 3;
-        two.flags = KILN_RULES_GLIDE_STEER, two.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD;
+        check(snap.glide_turn == 0.5f && snap.glide_turn_back == 2.0f &&
+                  snap.glide_options == (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET),
+              "layers: turn and back factors live without GlideSteer");
+        one.glide_turn = 3.0f, one.glide_turn_back = 1.5f;
+        two.glide_turn_back = 4.0f, two.glide_options = KILN_RULES_GLIDE_DIVE_ON_HELD;
         st.set_native(10, 1, &one, all_hooks, &before, &after);
         st.set_native(20, 1, &two, all_hooks, &before, &after);
-        constexpr uint32_t both = KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_SET;
-        check(after.glide_turn == 3 && after.glide_options == both,
-              "layers: the largest factor set wins, and an option any owner asks for is on");
+        constexpr uint32_t all_turn = KILN_RULES_GLIDE_DIVE_ON_HELD | KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET;
+        check(after.glide_turn == 3.0f && after.glide_turn_back == 4.0f && after.glide_options == all_turn,
+              "layers: largest plain and back factors merge separately, and dive ORs, without GlideSteer");
         const KilnRulesExternal ext = st.get_external(1);
-        check(ext.values.glide_turn == 3 && ext.values.glide_options == both,
-              "layers: get_external reports the native layers' turn and options");
+        check((ext.native_extra_mask & KILN_RULES_EXT_GLIDE_TURN) != 0 && ext.values.glide_turn == 3.0f &&
+                  ext.values.glide_turn_back == 4.0f && ext.values.glide_options == all_turn,
+              "layers: get_external sets EXT_GLIDE_TURN and reports native turn, back factor, and dive without GlideSteer");
         snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_TURN, all_hooks);
-        check(snap.glide_turn == 0 && snap.glide_options == KILN_RULES_GLIDE_DIVE_ON_HELD && (snap.flags & KILN_RULES_GLIDE_STEER),
-              "a game without the turn hook turns as the game does, and keeps the rest");
+        check(snap.glide_turn == 0 && snap.glide_turn_back == 0 && snap.glide_options == KILN_RULES_GLIDE_DIVE_ON_HELD,
+              "a game without the turn hook strips both plain and back factors and keeps dive");
         snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_GLIDE_DIVE, all_hooks);
-        check(snap.glide_turn == 3 && snap.glide_options == KILN_RULES_GLIDE_TURN_SET, "the dive hook's the same way");
+        check(snap.glide_turn == 3.0f && snap.glide_turn_back == 4.0f &&
+                  snap.glide_options == (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET),
+              "the dive hook's strip keeps both turn factors");
+        snap = st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL & ~KILN_RULES_CLIENT_STEER, all_hooks);
+        check(snap.glide_turn == 3.0f && snap.glide_turn_back == 4.0f && snap.glide_options == all_turn,
+              "without CLIENT_STEER, GlideTurn and dive stay intact");
         snap = st.set_managed(1, &managed, 0u, all_hooks);
-        check(snap.glide_turn == 0 && snap.glide_options == 0 && !(snap.flags & KILN_RULES_GLIDE_STEER),
-              "a player without Kiln has neither");
+        check(snap.glide_turn == 0 && snap.glide_turn_back == 0 && snap.glide_options == 0,
+              "a player without Kiln has none");
+        // Gate turning GLIDE_STEER off leaves GlideTurn and dive intact
+        double gate_after = 0;
+        uint32_t gate_status = 0;
+        KilnRulesPlayer gate_snap{};
+        bool gate_changed = false;
+        st.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
+        st.set_gate_field(1, KILN_RULES_FIELD_GLIDE_STEER, true, false, 0.0, 0.0, all_hooks, &gate_after, &gate_status, &gate_snap,
+                          &gate_changed);
+        check(gate_snap.glide_turn == 3.0f && gate_snap.glide_turn_back == 4.0f && gate_snap.glide_options == all_turn,
+              "Gate disabling GLIDE_STEER keeps GlideTurn factors and dive");
         // a rule set's 1 is a value: it beats an owner's slower factor, here as in the player's game
         kiln_rules_store::Store st2;
-        managed.glide_turn = 1.0f, one.glide_turn = 0.5f;
+        managed.glide_turn = 1.0f, managed.glide_turn_back = 1.0f, one.glide_turn = 0.5f, one.glide_turn_back = 0.5f;
         st2.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
-        check(after.glide_turn == 1.0f, "layers: a set factor of 1 wins over an owner's 0.5");
+        check(after.glide_turn == 1.0f && after.glide_turn_back == 1.0f, "layers: a set factor of 1 wins over an owner's 0.5");
         // so are 0 (with its bit) and a number below 0; the largest still wins
-        managed.glide_turn = -2.0f, one.glide_turn = -1.0f;
+        managed.glide_turn = -2.0f, managed.glide_turn_back = -3.0f, one.glide_turn = -1.0f, one.glide_turn_back = -1.5f;
         st2.set_managed(1, &managed, KILN_RULES_CLIENT_ALL, all_hooks);
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
-        check(after.glide_turn == -1.0f && (after.glide_options & KILN_RULES_GLIDE_TURN_SET), "layers: -1 over -2");
-        one.glide_turn = 0.0f;
+        check(after.glide_turn == -1.0f && after.glide_turn_back == -1.5f &&
+                  (after.glide_options & (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET)) ==
+                      (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET),
+              "layers: -1 over -2 and -1.5 over -3");
+        one.glide_turn = 0.0f, one.glide_turn_back = 0.0f;
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
-        check(after.glide_turn == -2.0f, "layers: a 0 without its bit says nothing");
-        one.glide_options = KILN_RULES_GLIDE_TURN_SET;
+        check(after.glide_turn == -2.0f && after.glide_turn_back == -3.0f, "layers: a 0 without its bit says nothing");
+        one.glide_options = KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET;
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
-        check(after.glide_turn == 0.0f && (after.glide_options & KILN_RULES_GLIDE_TURN_SET), "layers: a set 0 over -2");
-        one.glide_turn = NAN;
+        check(after.glide_turn == 0.0f && after.glide_turn_back == 0.0f &&
+                  (after.glide_options & (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET)) ==
+                      (KILN_RULES_GLIDE_TURN_SET | KILN_RULES_GLIDE_TURN_BACK_SET),
+              "layers: set 0s win over negative values");
+        one.glide_turn = NAN, one.glide_turn_back = NAN;
         st2.set_native(10, 1, &one, all_hooks, &before, &after);
-        check(after.glide_turn == -2.0f, "layers: what is no number is not set, with the bit too");
+        check(after.glide_turn == -2.0f && after.glide_turn_back == -3.0f, "layers: non-finite values are not set, with the bit too");
     }
     {  // since 1.0: the glide boost's shape (124 bytes): lowest speed and extra speed in a dive
         KilnRulesPlayer older = kDefault;
@@ -853,14 +890,16 @@ int main() {
             const uint64_t rev = lost.external_revision();
             check(lost.hooks_lost(kAllHooks).empty() && lost.external_revision() == rev, "store: a lost hook nobody uses is no news");
             KilnRulesPlayer steer = kDefault;
-            steer.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED, steer.glide_turn = 2, steer.glide_steer_limit = 85;
+            steer.flags = KILN_RULES_GLIDE_STEER | KILN_RULES_GLIDE_UNLIMITED, steer.glide_pull_up = 3, steer.glide_turn = 2,
+            steer.glide_steer_limit = 85;
             lost.set_managed(1, &steer, KILN_RULES_CLIENT_ALL, kAllHooks);
             const auto same = lost.hooks_lost(kAllHooks);  // a hook of the second word: the store's own rules stand
             check(lost.external_revision() == rev + 1 && same.size() == 1 && same[0].second.glide_turn == 2,
                   "store: Kiln.Rules hears of a lost hook while somebody has rules");
             const auto without = lost.hooks_lost(kAllHooks & ~KILN_RULES_HOOK_GLIDE_STEER);
             check(lost.external_revision() == rev + 2 && without.size() == 1 && without[0].first == 1 &&
-                      without[0].second.flags == KILN_RULES_GLIDE_UNLIMITED && without[0].second.glide_options == 0,
+                      without[0].second.flags == KILN_RULES_GLIDE_UNLIMITED && without[0].second.glide_pull_up == 0 &&
+                      without[0].second.glide_turn == 2 && without[0].second.glide_options == KILN_RULES_GLIDE_TURN_SET,
                   "store: without the steering hook the snapshot no longer steers, and keeps the rest");
         }
 

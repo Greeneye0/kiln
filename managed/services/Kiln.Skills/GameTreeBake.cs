@@ -76,14 +76,25 @@ public static unsafe partial class GameTree
     /// A relative path in a definition from code is the kiln folder's (as kiln.skills resolves code definitions), so it is
     /// resolved against <paramref name="kilnDirectory"/> first.</summary>
     internal static JsonObject? Portable(JsonObject node, string modDirectory, string kilnDirectory)
+        => Portable(node, modDirectory, kilnDirectory, out _);
+
+    private static JsonObject? Portable(JsonObject node, string modDirectory, string kilnDirectory, out string? outside)
     {
+        outside = null;
         var copy = (JsonObject)node.DeepClone();
         copy.Remove("mod");
-        if (copy["iconFile"]?.GetValue<string>() is not { Length: > 0 } icon) return copy;
-        var root = Path.GetFullPath(ModFiles.ContentDirectory(modDirectory)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var full = Path.GetFullPath(Path.IsPathRooted(icon) ? icon : Path.Combine(kilnDirectory, icon));
-        if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
-        copy["iconFile"] = full[root.Length..].Replace('\\', '/');
+        foreach (var key in new[] { "iconFile", "iconInactiveFile" })
+        {
+            if (copy[key]?.GetValue<string>() is not { Length: > 0 } icon) continue;
+            var root = Path.GetFullPath(ModFiles.ContentDirectory(modDirectory)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(Path.IsPathRooted(icon) ? icon : Path.Combine(kilnDirectory, icon));
+            if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                outside = $"{key} {icon}";
+                return null;
+            }
+            copy[key] = full[root.Length..].Replace('\\', '/');
+        }
         return copy;
     }
 
@@ -104,10 +115,10 @@ public static unsafe partial class GameTree
                     list.Add(new GameNodeInfo(Guid.Empty, 0, name, id, "code", "error", -1, -1, "a node needs a \"guid\""));
                     continue;
                 }
-                if (Portable(n, dir, KilnPaths.Root) is not { } file)
+                if (Portable(n, dir, KilnPaths.Root, out var outside) is not { } file)
                 {
                     if (!NotBaked.TryGetValue(id, out var p)) NotBaked[id] = p = [];
-                    p.Add($"game-tree node {name} ({g}): its iconFile {n["iconFile"]} is outside the mod's folder, so the node is not baked (it is in from the next start)");
+                    p.Add($"game-tree node {name} ({g}): its {outside} is outside the mod's folder, so the node is not baked (it is in from the next start)");
                     list.Add(new GameNodeInfo(g, GameNodeDefinition.Fnv(g.ToByteArray()), name, id, "code", "pending", -1, -1, null));
                     continue;
                 }
@@ -129,10 +140,10 @@ public static unsafe partial class GameTree
             foreach (var e in (doc["edits"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 var node = ParseHex(e["node"]?.GetValue<string>());
-                if (Portable(e, dir, KilnPaths.Root) is not { } file)
+                if (Portable(e, dir, KilnPaths.Root, out var outside) is not { } file)
                 {
                     if (!NotBaked.TryGetValue(id, out var p)) NotBaked[id] = p = [];
-                    p.Add($"edit of game node 0x{node:x8}: its iconFile {e["iconFile"]} is outside the mod's folder, so the edit is not baked (it is in from the next start)");
+                    p.Add($"edit of game node 0x{node:x8}: its {outside} is outside the mod's folder, so the edit is not baked (it is in from the next start)");
                     list.Add(new GameNodeEditInfo(node, id, "code", "pending", null, [], e["hidden"]?.GetValue<bool>() ?? false));
                     continue;
                 }

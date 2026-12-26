@@ -2328,8 +2328,9 @@
       "crosshair": "准星",
       "chat": "聊天",
       "notifications": "通知",
-      "mapEdge": "地图边缘",
-      "multitool": "多功能工具"
+      "map_edge": "地图边缘",
+      "multitool": "多功能工具",
+      "stamina_ring": "体力环"
     }
   },
   "settingspage": {

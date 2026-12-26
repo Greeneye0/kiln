@@ -15,8 +15,8 @@ namespace Kiln;
 internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
-    // the schema's fields: the rules that are one value except SkillCost, which the schema does not have yet (the struct rules
-    // GlideBoost, GlideSteer, Water and LootReach stay the preset's)
+    // the schema's fields: the rules that are one value except SkillCost, which the schema does not have yet, plus the
+    // glideTurn struct below (the other struct rules GlideBoost, GlideSteer, Water and LootReach stay the preset's)
     internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
@@ -33,6 +33,7 @@ internal static class PlayerRulesRegistry
         "travelFromShroud", "travelWhileFalling", "travelWhileGliding", "travelUnderWater", "travelWaitForGround",  // since 1.0
     ];
     private const string AltarFlags = "activeAltarPlacement";
+    private static readonly string[] GlideTurnFields = ["factor", "factorWhileBack", "diveOnHeldForward"];  // since 1.0 (struct glideTurn)
 
     // The enum fields. The registry's names are the C# enum's in lowerCamel (off, unlimited, buildingArea; jump, flightKey;
     // superman, hover, none, levitate); PlayerRules' JSON writes the enum's own names (BuildingArea, FlightKey, Levitate).
@@ -97,6 +98,16 @@ internal static class PlayerRulesRegistry
                 json[f] = now.DeepClone();
                 changed = true;
             }
+            foreach (var sub in GlideTurnFields)
+            {
+                var now = v.Value(id, "glideTurn." + sub);
+                if (now is null) continue;
+                var gt = json["glideTurn"] as JsonObject;
+                if (gt is not null && JsonNode.DeepEquals(gt[sub], now)) continue;
+                gt ??= (JsonObject)(json["glideTurn"] = new JsonObject());
+                gt[sub] = now.DeepClone();
+                changed = true;
+            }
             if (!changed) return rules;
             var resolved = PlayerRules.FromJson(json.ToJsonString());
             return resolved.Problems().Count == 0 ? resolved : rules;  // values the rules refuse keep the preset's
@@ -135,6 +146,9 @@ internal static class PlayerRulesRegistry
                 }
                 else e[f] = x.DeepClone();
             }
+            if (j["glideTurn"] is JsonObject gt)
+                foreach (var sub in GlideTurnFields)
+                    if (gt[sub] is { } gx) e["glideTurn." + sub] = gx.DeepClone();
             var id = IdOf(n, sourceOf(n));
             if (id.Length <= 256 && id.Split(':')[1].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')) entries[id] = e;
         }

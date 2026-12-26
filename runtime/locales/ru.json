@@ -2418,8 +2418,9 @@
       "crosshair": "Прицел",
       "chat": "Чат",
       "notifications": "Уведомления",
-      "mapEdge": "Край карты",
-      "multitool": "Универсальный инструмент"
+      "map_edge": "Край карты",
+      "multitool": "Универсальный инструмент",
+      "stamina_ring": "Кольцо выносливости"
     }
   },
   "settingspage": {

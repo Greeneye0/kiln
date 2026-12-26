@@ -2578,8 +2578,9 @@
       "crosshair": "Crosshair",
       "chat": "Chat",
       "notifications": "Notifications",
-      "mapEdge": "Map edge",
-      "multitool": "Multitool"
+      "map_edge": "Map edge",
+      "multitool": "Multitool",
+      "stamina_ring": "Stamina ring"
     }
   },
   "map_pins": {

@@ -70,6 +70,16 @@
 ## KilnWindForce `0.2.79` — Kiln's word for its own wind number (`KilnWind.Force`).
 enum: Calm, Breezy, Strong, Storm
 
+## LocalTimeLease `1.0.0` — A local clock hold.
+- `Dispose() -> void` — Release just this request.
+
+## LocalTimeState `1.0.0` — The last client step's clock and the active local request, in hours from midnight.
+- `CatchingUp { get; } -> bool` — The display is advancing to the true time after the last hold ended.
+- `IsMine { get; } -> bool` — Whether the calling mod holds the newest request.
+- `ShownHours { get; } -> double` — The time the game shows here.
+- `TrueHours { get; } -> double` — The time the client's clock would show from the server's latest sync without a hold.
+- `WantedHours { get; } -> double?` — The newest request, or null during catch-up and when no mod has a hold.
+
 ## LocalWeather `1.0.0` — What the game's client shows at the local player (`ClientWeather.State`): four shares of 0 to 1 that add up to 1.
 - `LocalWeather()`
 - `LocalWeather(float Clear, float Rain, float Snow, float Blizzard, uint Revision)`
@@ -99,7 +109,7 @@ enum: Calm, Breezy, Strong, Storm
 ## PlaceWeatherKind `0.2.79` — One of the game's four weathers (its `WeatherState`).
 enum: Clear, Rain, Snow, Blizzard
 
-## Time — The server world's time of day (service `kiln.time`).
+## Time — The server world's time of day and this screen's local clock (service `kiln.time`).
 - `static Available { get; } -> bool` — True when the native service is loaded and usable on this game build (capability `kiln.time`).
 - `static CanSetSpeed { get; } -> bool` — True when this build can hold the clock's speed (`Time.SetSpeed`, `Time.SetCycle`; capability `time.speed`).
 - `static CloudDrift { get; } -> CloudDrift?` `0.2.79` — The drift of the cloud layer over the whole world: the game's own numbers, a new heading and speed with each cloud...
@@ -111,6 +121,7 @@ enum: Clear, Rain, Snow, Blizzard
 - `static HeldSpeed { get; } -> double?` — The clock speed Kiln holds (0 = stopped, 1 = the game's normal speed), or null when the game decides (1, faster...
 - `static IsDay { get; } -> bool` — True in the day phase, as of the last step (`DayTimeState.IsDay`).
 - `static KilnWindAt(WorldPosition position) -> KilnWind?` `0.2.79` — Kiln's OWN "how windy is it here".
+- `static Local { get; } -> LocalTimeState?` `1.0.0` — The shown and true client clocks, or null without a sample of the current world.
 - `static readonly MaxWeatherDuration -> TimeSpan` `0.2.2` — The longest duration `Time.SetWeather` takes (game time).
 - `static NightLength { get; } -> TimeSpan` — Real time the night phase lasts (game setting `nightTimeDuration`; `DayTimeState.NightLength`).
 - `static OfDay { get; set; } -> double` — Time of day in hours, 0..24 (e.g. 13.5 = 13:30).
@@ -124,6 +135,7 @@ enum: Clear, Rain, Snow, Blizzard
 - `static Set(double hours, TimeSetMode mode = TimeSetMode.Forward) -> void` — Sets the time of day (hours; wrapped into 0..24).
 - `static Set(string text, TimeSetMode mode = TimeSetMode.Forward) -> void` — Sets the time from text: "7", "7.5", "07:30", "19:45", "7:30pm", "noon", "midnight", "dawn", "dusk".
 - `static SetCycle(TimeCycle cycle) -> void` — Normal (the game's), Stopped (the sun stands still) or Fast (a whole day and night in about 90 s).
+- `static SetLocal(double hour) -> LocalTimeLease?` `1.0.0` — Hold this client's displayed hour from 0 up to but excluding 24.
 - `static SetSpeed(double? speed) -> void` — Holds the day/night clock at a speed: 0 stops it (sleeping doesn't move it either), 1 is the game's normal speed...
 - `static SetWeather(WeatherPhenomenon phenomenon, TimeSpan? duration = null) -> Task<WeatherResult>` `0.2.2` — Starts one phenomenon of `Time.WeatherPhenomena` (or a layer's "nothing" from `WeatherLayer.Choices`) on its layer.
 - `static SetWeather(string phenomenon, TimeSpan? duration = null, int? layer = null) -> Task<WeatherResult>` `0.2.2` — Starts a weather phenomenon by its name, on every layer that has one of that name (`"rain"`: every region's rain...

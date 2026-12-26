@@ -2048,6 +2048,22 @@ Kiln.GameUserSettings
 static Kiln.GameUserSettings.OnChanged(System.Action! changed) -> System.IDisposable!
 static Kiln.GameUserSettings.TryGetBinding(Kiln.GameAction action, out Kiln.GameBinding! binding) -> bool
 static Kiln.GameUserSettings.TryGetVolumes(out Kiln.GameVolumes volumes) -> bool
+static Kiln.Ui.World.LocalSilhouette(Kiln.Color tint) -> System.IDisposable!
+static Kiln.Ui.World.LocalSilhouetteTint.get -> Kiln.Color?
+Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.Inactive = 0 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NotInPlay = 1 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NotInvisible = 2 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.PoseUnavailable = 3 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForPose = 4 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForModels = 5 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NoModels = 6 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NoCamera = 7 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.OutOfView = 8 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForDraw = 9 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.Drawn = 10 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.RendererUnavailable = 11 -> Kiln.LocalSilhouetteState
+static Kiln.Ui.World.LocalSilhouetteStatus.get -> Kiln.LocalSilhouetteState
 Kiln.RenderTexture.Content.get -> Kiln.RenderTextureContent
 Kiln.RenderTexture.MipLevels.get -> int
 Kiln.RenderTexture.MemoryBytes.get -> long
@@ -2284,7 +2300,7 @@ static Kiln.Ui.NativePanel.Status.get -> Kiln.NativeUiStatus
 static Kiln.Ui.NativePanel.UnavailableReason.get -> string!
 Kiln.GameHint.OnItemCard.get -> bool
 Kiln.GameHint.OnItemCard.init -> void
-Kiln.GameHudPart.MapEdge = 13 -> Kiln.GameHudPart
+Kiln.GameHudPart.MapEdge = 14 -> Kiln.GameHudPart
 Kiln.SlotCorner
 Kiln.SlotCorner.TopLeft = 0 -> Kiln.SlotCorner
 Kiln.SlotCorner.TopRight = 1 -> Kiln.SlotCorner
@@ -2316,3 +2332,162 @@ Kiln.NativeUiDraw.TryColor(string! path, out Kiln.Color color) -> bool
 Kiln.NativeUiDraw.TryMetric(string! path, out float units) -> bool
 Kiln.NativeUiDraw.TrySize(string! path, out System.Numerics.Vector2 size) -> bool
 Kiln.NativeUiDraw.TryImage(string! path, out Kiln.NativeUiImageRef image) -> bool
+Kiln.GameHudPart.StaminaRing = 13 -> Kiln.GameHudPart
+Kiln.PlayDisplayHoldOptions
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHoldOptions.PlayDisplayHoldOptions() -> void
+Kiln.PlayDisplayHoldOptions.Reason.get -> string?
+Kiln.PlayDisplayHoldOptions.Reason.init -> void
+Kiln.PlayDisplayHoldOptions.Timeout.get -> System.TimeSpan?
+Kiln.PlayDisplayHoldOptions.Timeout.init -> void
+Kiln.PlayDisplayHolder
+Kiln.PlayDisplayHolder.<Clone>$() -> Kiln.PlayDisplayHolder!
+Kiln.PlayDisplayHolder.Deconstruct(out string! Owner, out System.DateTimeOffset? Until, out bool HideKilnOverlay, out string? Reason) -> void
+Kiln.PlayDisplayHolder.DisplayName.get -> string!
+Kiln.PlayDisplayHolder.Equals(Kiln.PlayDisplayHolder? other) -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHolder.Owner.get -> string!
+Kiln.PlayDisplayHolder.Owner.init -> void
+Kiln.PlayDisplayHolder.PlayDisplayHolder(string! Owner, System.DateTimeOffset? Until, bool HideKilnOverlay, string? Reason) -> void
+Kiln.PlayDisplayHolder.Reason.get -> string?
+Kiln.PlayDisplayHolder.Reason.init -> void
+Kiln.PlayDisplayHolder.Until.get -> System.DateTimeOffset?
+Kiln.PlayDisplayHolder.Until.init -> void
+override Kiln.PlayDisplayHolder.Equals(object? obj) -> bool
+override Kiln.PlayDisplayHolder.GetHashCode() -> int
+override Kiln.PlayDisplayHolder.ToString() -> string!
+static Kiln.PlayDisplayHolder.operator !=(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+static Kiln.PlayDisplayHolder.operator ==(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+Kiln.PlayDisplayState
+Kiln.PlayDisplayState.<Clone>$() -> Kiln.PlayDisplayState!
+Kiln.PlayDisplayState.Deconstruct(out bool IsHidden, out bool KilnOverlayHidden, out System.DateTimeOffset? HiddenUntil, out System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
+Kiln.PlayDisplayState.Equals(Kiln.PlayDisplayState? other) -> bool
+Kiln.PlayDisplayState.HiddenUntil.get -> System.DateTimeOffset?
+Kiln.PlayDisplayState.HiddenUntil.init -> void
+Kiln.PlayDisplayState.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>!
+Kiln.PlayDisplayState.Holders.init -> void
+Kiln.PlayDisplayState.IsHidden.get -> bool
+Kiln.PlayDisplayState.IsHidden.init -> void
+Kiln.PlayDisplayState.KilnOverlayHidden.get -> bool
+Kiln.PlayDisplayState.KilnOverlayHidden.init -> void
+Kiln.PlayDisplayState.PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, System.DateTimeOffset? HiddenUntil, System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
+override Kiln.PlayDisplayState.Equals(object? obj) -> bool
+override Kiln.PlayDisplayState.GetHashCode() -> int
+override Kiln.PlayDisplayState.ToString() -> string!
+static readonly Kiln.PlayDisplayState.Visible -> Kiln.PlayDisplayState!
+static Kiln.PlayDisplayState.operator !=(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
+static Kiln.PlayDisplayState.operator ==(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
+const Kiln.Ui.GameHud.PlayDisplayCapability = "ui.game_hud_play_hide" -> string!
+static Kiln.Ui.GameHud.HidePlayDisplay(Kiln.PlayDisplayHoldOptions? options = null) -> System.IDisposable!
+static Kiln.Ui.GameHud.PlayDisplay.get -> Kiln.PlayDisplayState!
+static Kiln.Ui.GameHud.PlayDisplayAvailable.get -> bool
+static Kiln.Ui.GameHud.PlayDisplayUnavailableReason.get -> string!
+Kiln.GameTriggerChange
+Kiln.GameTriggerChange.<Clone>$() -> Kiln.GameTriggerChange!
+Kiln.GameTriggerChange.Deconstruct(out Kiln.GameTriggerEffect Effect, out bool Enabled) -> void
+Kiln.GameTriggerChange.DisplayName.get -> string!
+Kiln.GameTriggerChange.Effect.get -> Kiln.GameTriggerEffect
+Kiln.GameTriggerChange.Effect.init -> void
+Kiln.GameTriggerChange.Enabled.get -> bool
+Kiln.GameTriggerChange.Enabled.init -> void
+Kiln.GameTriggerChange.Equals(Kiln.GameTriggerChange? other) -> bool
+Kiln.GameTriggerChange.GameTriggerChange(Kiln.GameTriggerEffect Effect, bool Enabled) -> void
+Kiln.GameTriggerChange.Gap.get -> bool
+Kiln.GameTriggerChange.Gap.init -> void
+Kiln.GameTriggerChange.Sequence.get -> ulong
+Kiln.GameTriggerChange.Sequence.init -> void
+Kiln.GameTriggerChange.TimeMs.get -> ulong
+Kiln.GameTriggerChange.TimeMs.init -> void
+Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.BowCharging = 1 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.BowChargingComplete = 2 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.BowFire = 3 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.FishingCasting = 13 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.FishingCharging = 12 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.FishingFishHooked = 14 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.FishingIdle = 11 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.FishingReelIn = 15 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.None = 0 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpecialAbilityCharging = 9 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpecialAbilityFire = 10 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpecialAbilityIdle = 8 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpellChannelling = 7 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpellCharging = 4 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpellChargingComplete = 5 -> Kiln.GameTriggerEffect
+Kiln.GameTriggerEffect.SpellFire = 6 -> Kiln.GameTriggerEffect
+Kiln.PadTrigger
+Kiln.PadTrigger.L2 = 0 -> Kiln.PadTrigger
+Kiln.PadTrigger.R2 = 1 -> Kiln.PadTrigger
+Kiln.PadTriggerEffect
+Kiln.PadTriggerEffect.Equals(Kiln.PadTriggerEffect other) -> bool
+Kiln.PadTriggerEffect.PadTriggerEffect() -> void
+Kiln.PadTriggerState
+Kiln.PadTriggerState.Available.get -> bool
+Kiln.PadTriggerState.Available.init -> void
+Kiln.PadTriggerState.Controller.get -> int
+Kiln.PadTriggerState.Controller.init -> void
+Kiln.PadTriggerState.Deconstruct(out int Controller, out bool Available, out bool L2, out bool R2, out int Effects) -> void
+Kiln.PadTriggerState.DisplayName.get -> string!
+Kiln.PadTriggerState.Effects.get -> int
+Kiln.PadTriggerState.Effects.init -> void
+Kiln.PadTriggerState.Equals(Kiln.PadTriggerState other) -> bool
+Kiln.PadTriggerState.L2.get -> bool
+Kiln.PadTriggerState.L2.init -> void
+Kiln.PadTriggerState.PadTriggerState() -> void
+Kiln.PadTriggerState.PadTriggerState(int Controller, bool Available, bool L2, bool R2, int Effects) -> void
+Kiln.PadTriggerState.R2.get -> bool
+Kiln.PadTriggerState.R2.init -> void
+Kiln.PadTriggerState.Reason.get -> string!
+Kiln.PadTriggerState.Reason.init -> void
+Kiln.PadTriggers
+Kiln.TriggerHandle
+Kiln.TriggerHandle.Deconstruct(out ulong Value) -> void
+Kiln.TriggerHandle.Equals(Kiln.TriggerHandle other) -> bool
+Kiln.TriggerHandle.IsValid.get -> bool
+Kiln.TriggerHandle.TriggerHandle() -> void
+Kiln.TriggerHandle.TriggerHandle(ulong Value) -> void
+Kiln.TriggerHandle.Value.get -> ulong
+Kiln.TriggerHandle.Value.init -> void
+const Kiln.PadTriggers.GameCapability = "ui.pad_triggers.game" -> string!
+const Kiln.PadTriggers.UsbCapability = "ui.pad_triggers.usb" -> string!
+override Kiln.GameTriggerChange.Equals(object? obj) -> bool
+override Kiln.GameTriggerChange.GetHashCode() -> int
+override Kiln.GameTriggerChange.ToString() -> string!
+override Kiln.PadTriggerEffect.GetHashCode() -> int
+override Kiln.PadTriggerEffect.ToString() -> string!
+override Kiln.PadTriggerState.GetHashCode() -> int
+override Kiln.TriggerHandle.GetHashCode() -> int
+static Kiln.GameTriggerChange.operator !=(Kiln.GameTriggerChange? left, Kiln.GameTriggerChange? right) -> bool
+static Kiln.GameTriggerChange.operator ==(Kiln.GameTriggerChange? left, Kiln.GameTriggerChange? right) -> bool
+static Kiln.PadTriggerEffect.Resistance(int start, int strength) -> Kiln.PadTriggerEffect
+static Kiln.PadTriggerEffect.Vibration(int start, int strength, int hz) -> Kiln.PadTriggerEffect
+static Kiln.PadTriggerEffect.Weapon(int start, int end, int strength) -> Kiln.PadTriggerEffect
+static Kiln.PadTriggerEffect.operator !=(Kiln.PadTriggerEffect left, Kiln.PadTriggerEffect right) -> bool
+static Kiln.PadTriggerEffect.operator ==(Kiln.PadTriggerEffect left, Kiln.PadTriggerEffect right) -> bool
+static Kiln.PadTriggerState.operator !=(Kiln.PadTriggerState left, Kiln.PadTriggerState right) -> bool
+static Kiln.PadTriggerState.operator ==(Kiln.PadTriggerState left, Kiln.PadTriggerState right) -> bool
+static Kiln.PadTriggers.OnGameEffect(System.Action<Kiln.GameTriggerChange!>! handler) -> System.IDisposable!
+static Kiln.PadTriggers.Set(int controller, Kiln.PadTrigger trigger, Kiln.PadTriggerEffect effect, System.TimeSpan duration) -> Kiln.TriggerHandle
+static Kiln.PadTriggers.State(int controller = 0) -> Kiln.PadTriggerState
+static Kiln.PadTriggers.Stop(Kiln.TriggerHandle effect) -> bool
+static Kiln.PadTriggers.StopAll() -> int
+static Kiln.TriggerHandle.operator !=(Kiln.TriggerHandle left, Kiln.TriggerHandle right) -> bool
+static Kiln.TriggerHandle.operator ==(Kiln.TriggerHandle left, Kiln.TriggerHandle right) -> bool
+~override Kiln.PadTriggerEffect.Equals(object obj) -> bool
+~override Kiln.PadTriggerState.Equals(object obj) -> bool
+~override Kiln.PadTriggerState.ToString() -> string
+~override Kiln.TriggerHandle.Equals(object obj) -> bool
+~override Kiln.TriggerHandle.ToString() -> string
+Kiln.PadTriggerEffect.End.get -> int
+Kiln.PadTriggerEffect.Hz.get -> int
+Kiln.PadTriggerEffect.Kind.get -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffect.Start.get -> int
+Kiln.PadTriggerEffect.Strength.get -> int
+Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.None = 0 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Resistance = 1 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Vibration = 3 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Weapon = 2 -> Kiln.PadTriggerEffectKind
+static Kiln.PadTriggers.TryGet(Kiln.TriggerHandle handle, out int controller, out Kiln.PadTrigger trigger, out Kiln.PadTriggerEffect effect, out System.TimeSpan duration) -> bool

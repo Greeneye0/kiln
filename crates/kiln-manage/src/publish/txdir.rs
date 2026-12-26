@@ -121,7 +121,7 @@ pub fn freeze_copy(dir: &Path, name: &str, src: &Path) -> Result<(String, u64)> 
         return Err(Error::new(ErrorCode::Refused, format!("{} is not a regular file.", src.display())));
     }
     if name == ARTIFACT && meta.len() > super::policy::MAX_ZIP_BYTES {
-        return Err(super::policy::Refusal::new("too-large", None, "the source zip is larger than 512 MiB").into());
+        return Err(super::policy::Refusal::new("too-large", None, super::policy::ASSET_LIMIT).into());
     }
     let mut input = std::fs::File::open(src).map_err(crate::util::io_at(src, "reading"))?;
     let path = dir.join(name);
@@ -136,7 +136,7 @@ pub fn freeze_copy(dir: &Path, name: &str, src: &Path) -> Result<(String, u64)> 
         }
         total = total.checked_add(n as u64).ok_or_else(|| Error::new(ErrorCode::Refused, "The source file grew too large."))?;
         if name == ARTIFACT && total > super::policy::MAX_ZIP_BYTES {
-            return Err(super::policy::Refusal::new("too-large", None, "the source zip grew beyond 512 MiB while copying").into());
+            return Err(super::policy::Refusal::new("too-large", None, super::policy::ASSET_LIMIT).into());
         }
         hasher.update(&buf[..n]);
         f.write_all(&buf[..n]).map_err(crate::util::io_at(&path, "writing"))?;

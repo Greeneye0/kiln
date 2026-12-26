@@ -2078,6 +2078,9 @@ opening one and taking by hand is never filtered. `Loot.Filters()` lists the fil
 what was left lately, by which rule.
 
 **Nothing is deleted.** What a filter leaves stays on the ground or in the container, and the player can take it by hand.
+Holding the loot key lets every loose item within normal hand reach through the filter, even with **Auto-collect
+loose loot** on. Release the key and automatic pickup follows the filter again. On older builds where Kiln cannot read
+the key, it logs that once and uses the game's collecting signal with auto-collect off.
 The game counts a corpse or chest as emptied, and lets it vanish, only when its own slots are all empty. So a corpse with
 something left in it stays as long as one whose loot did not fit into full bags, and goes when the game clears away
 corpses that were never emptied. A plant has no slots: the game hands out all it gives or nothing. It is left only when

@@ -178,6 +178,170 @@
       "backend": "boot",
       "clientNeeds": true,
       "evidence": "client 5d9ef2f1 (rlooks section 1, rechecked on client 27410447 via fog_live_sigdb_test.py): VolumetricFog3Resource {55ea8659, 280 bytes}, heightFogMaterial.extinction at +0x8c (0.15); C 0x1ce420 copies heightFogMaterial then overwrites the cached extinction from the weather sample every frame, so startup resource writes have no visible effect (Kiln accepts GameStart edits and logs once in kiln.log; WorldLoad and live edits apply through live fog render.fog_height on qualified clients)"
+    },
+    "decorative.noiseBlend": {
+      "paths": [
+        "materials[0].noiseBlend"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource materials[0].noiseBlend at +0x3c, copied in the 16-byte material 0 copy at FogUpdate 0x1d092a into fog object +0x84 with dirty bit 0"
+    },
+    "dangerous.noiseBlend": {
+      "paths": [
+        "materials[1].noiseBlend"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource materials[1].noiseBlend at +0x4c, copied in the 16-byte material 1 copy at FogUpdate 0x1d0989 into fog object +0x94 with dirty bit 1"
+    },
+    "deadly.noiseBlend": {
+      "paths": [
+        "materials[2].noiseBlend"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource materials[2].noiseBlend at +0x5c, copied in the 16-byte material 2 copy at FogUpdate 0x1d09eb into fog object +0xa4 with dirty bit 2"
+    },
+    "cloud.noiseBlend": {
+      "paths": [
+        "materials[3].noiseBlend"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource materials[3].noiseBlend at +0x6c, copied in the 16-byte material 3 copy at FogUpdate 0x1d0a4d into fog object +0xb4 with dirty bit 3"
+    },
+    "trees.noiseBlend": {
+      "paths": [
+        "materials[4].noiseBlend"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource materials[4].noiseBlend at +0x7c, copied in the 16-byte material 4 copy at FogUpdate 0x1d0aaf into fog object +0xc4 with dirty bit 4"
+    },
+    "cameraFade.slope": {
+      "paths": [
+        "cameraFadeOutEnd",
+        "cameraFadeOutScale",
+        "cameraFadeOutPower"
+      ],
+      "conv": "formula",
+      "formula": "fog.cameraFadeSlope",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): FogUpdate 0x1d0be0..0x1d0c14 computes powf(cameraFadeOutScale, 1 / max(cameraFadeOutPower, 0.1f)) / max(cameraFadeOutEnd, 1.0f) and stores the slope at fog object +0x110 (block +0xc8)"
+    },
+    "cameraFade.offset": {
+      "paths": [
+        "cameraFadeOutScale"
+      ],
+      "conv": "formula",
+      "formula": "fog.cameraFadeOffset",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): FogUpdate 0x1d0bce..0x1d0bd7 computes 1.0f - cameraFadeOutScale and stores the offset at fog object +0x114 (block +0xcc)"
+    },
+    "cameraFade.power": {
+      "paths": [
+        "cameraFadeOutPower"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource cameraFadeOutPower at +0xd8, copied at FogUpdate 0x1d0c1d..0x1d0c24 into fog object +0x118 (block +0xd0)"
+    },
+    "noise.detail.scaleX": {
+      "paths": [
+        "detailNoiseScale.x"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource detailNoiseScale.x at +0x10, copied by movsd at FogUpdate 0x1d07ff..0x1d080d into fog object +0x58"
+    },
+    "noise.detail.scaleY": {
+      "paths": [
+        "detailNoiseScale.y"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource detailNoiseScale.y at +0x14, copied by movsd at FogUpdate 0x1d07ff..0x1d080d into fog object +0x5c"
+    },
+    "noise.detail.scaleZ": {
+      "paths": [
+        "detailNoiseScale.z"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource detailNoiseScale.z at +0x18, copied at FogUpdate 0x1d0813..0x1d0817 into fog object +0x60"
+    },
+    "noise.detail.morphSpeed": {
+      "paths": [
+        "detailNoiseMorphSpeed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource detailNoiseMorphSpeed at +0x1c, copied at FogUpdate 0x1d081b..0x1d081f into fog object +0x64"
+    },
+    "noise.cloud.tiling": {
+      "paths": [
+        "cloudDetailNoiseTiling"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource cloudDetailNoiseTiling at +0xc4; FogUpdate 0x1d0b99..0x1d0ba2 stores 1 / tiling at fog object +0x104"
+    },
+    "noise.cloud.windScale": {
+      "paths": [
+        "cloudDetailNoiseWindScale"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource cloudDetailNoiseWindScale at +0xc8; FogUpdate 0x1d0bab..0x1d0bb4 stores windScale / tiling at fog object +0x108"
+    },
+    "noise.barrier.scale": {
+      "paths": [
+        "barrierDetailNoiseScale"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource barrierDetailNoiseScale at +0x110, copied at FogUpdate 0x1d0c7d..0x1d0c84 into fog object +0x120"
+    },
+    "noise.barrier.morphSpeed": {
+      "paths": [
+        "barrierDetailNoiseMorphSpeed"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "client 27410447 (189a2b13): VolumetricFog3Resource barrierDetailNoiseMorphSpeed at +0x114, copied at FogUpdate 0x1d0c8b..0x1d0c92 into fog object +0x124"
     }
   }
 }

@@ -12,8 +12,9 @@ internal static unsafe class CameraAbi
 {
     public const string Service = "kiln.camera";
     public const uint Version = 1;
+    public const uint PreviousRequestBytes = 440, PreviousInfoBytes = 496;
     public const uint ServerMode = 1, Local = 2, Remote = 3;
-    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
+    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     public const uint Applied = 1, Updated = 2, Ended = 3;
     public const uint EndReleased = 1, EndExpired = 2, EndWorldStopped = 5, EndSuperseded = 6, EndOwnerRetired = 8, EndCancelledBeforeApply = 13;
     public const uint StaleWorld = 12;
@@ -99,6 +100,7 @@ internal static unsafe class CameraAbi
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
+        public float NearPlane, FarPlane;
     }
 
     /// <summary>KilnCameraLeaseInfo (since 1.0).</summary>
@@ -159,7 +161,9 @@ internal static unsafe class CameraAbi
     // The service's stored copy of a request (state.cpp validate): what no selected part reads is zero, the keys are its own.
     public static Request Stored(Request* req, out Key[] keys)
     {
-        var q = *req;
+        Request q = default;
+        Buffer.MemoryCopy(req, &q, sizeof(Request), Math.Min(req->Size, (uint)sizeof(Request)));
+        if ((q.Parts & PartClip) == 0) q.NearPlane = q.FarPlane = 0;
         var n = (q.Parts & PartPath) != 0 && q.Keys != null ? (int)Math.Min(q.KeyCount, (uint)MaxKeys) : 0;
         keys = n == 0 ? [] : new ReadOnlySpan<Key>(q.Keys, n).ToArray();
         if ((q.Parts & PartMode) == 0) q.CameraId = q.Transition = 0;
@@ -378,7 +382,7 @@ internal sealed unsafe class CameraFake : IKitFake
         {
             if (policy == CameraAbi.AimToo) yield return AimRow;
             if ((parts & CameraAbi.PartPath) != 0) yield return LocalRows[0];
-            if ((parts & CameraAbi.PartLens) != 0) yield return LocalRows[1];
+            if ((parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) yield return LocalRows[1];
             if ((parts & CameraAbi.PartProfile) != 0) yield return LocalRows[2];
             if ((parts & CameraAbi.PartShake) != 0) yield return LocalRows[3];
         }
@@ -395,7 +399,7 @@ internal sealed unsafe class CameraFake : IKitFake
             return harness.PlayersFake?.Present.Any(p => p.Entity.Value == req->Player) == true ? CameraAbi.RequiresKilnClient : CameraAbi.PeerUnavailable;
         ulong need = 0;
         if ((req->Parts & CameraAbi.PartPath) != 0) need |= 1ul << 1;
-        if ((req->Parts & CameraAbi.PartLens) != 0) need |= 1ul << 2;
+        if ((req->Parts & (CameraAbi.PartLens | CameraAbi.PartClip)) != 0) need |= 1ul << 2;
         if ((req->Parts & CameraAbi.PartProfile) != 0) need |= 1ul << 3;
         if ((req->Parts & CameraAbi.PartShake) != 0) need |= 1ul << 4;
         if (req->InputPolicy == CameraAbi.AimToo) need |= CameraAbi.CapLocalAim;
@@ -406,7 +410,11 @@ internal sealed unsafe class CameraFake : IKitFake
     private static int Admit(CameraAbi.Request* req, out KilnHarness? harness)
     {
         harness = null;
-        if (req == null || req->Size < (uint)sizeof(CameraAbi.Request) || req->Parts == 0 || (req->Parts & ~31u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if (req == null || req->Size < CameraAbi.PreviousRequestBytes || req->Parts == 0 || (req->Parts & ~63u) != 0 || req->Endpoint is < 1 or > 3) return FakeTables.InvalidArgument;
+        if ((req->Parts & CameraAbi.PartClip) != 0 &&
+            (req->Size < (uint)sizeof(CameraAbi.Request) || req->Endpoint != CameraAbi.Local ||
+             !float.IsFinite(req->NearPlane) || !float.IsFinite(req->FarPlane) ||
+             req->NearPlane <= 0 || req->NearPlane >= req->FarPlane)) return FakeTables.InvalidArgument;
         if (req->Endpoint != CameraAbi.Local && req->Player == 0) return FakeTables.InvalidArgument;
         if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
         if (FakeTables.Active(CameraAbi.Service) is not { } h || !On(ServiceRow)) return FakeTables.Unavailable;
@@ -724,7 +732,8 @@ internal sealed unsafe class CameraFake : IKitFake
     {
         try
         {
-            if (info == null || info->Size < (uint)sizeof(CameraAbi.LeaseInfo) || (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
+            if (info == null || (info->Size != CameraAbi.PreviousInfoBytes && info->Size < (uint)sizeof(CameraAbi.LeaseInfo)) ||
+                (keys == null && capacity != 0)) return FakeTables.InvalidArgument;
             if (KitBackend.Instance.Harness is not { } harness) return FakeTables.NotFound;
             var state = KitFakes.State<CameraFakeState>(harness);
             lock (state.Lock)
@@ -732,13 +741,19 @@ internal sealed unsafe class CameraFake : IKitFake
                 // a retiring owner's lease is gone for the read at once (its end comes at the next step)
                 if (!state.Leases.TryGetValue(id, out var l) || harness.CameraOwnerRevoked(l.Owner)) return FakeTables.NotFound;
                 var size = info->Size;  // the service leaves the caller's size as it was
-                *info = new CameraAbi.LeaseInfo
+                var record = new CameraAbi.LeaseInfo
                 {
                     Size = size, State = l.Applied ? CameraAbi.LeaseActive : CameraAbi.LeasePending, Endpoint = l.Endpoint, Player = l.Player, Generation = 1,
                     Flags = l.Applied && l.UpdatePending ? CameraAbi.LeaseUpdatePending : 0, Owner = l.Owner, Lease = l.Id, Revision = l.Applied ? l.Revision : 0,
                     ElapsedMs = l.Applied ? (uint)Math.Min(uint.MaxValue, Math.Floor((harness.CurrentStep - l.ClockStep) * harness.CameraStepMs)) : 0,
                     Request = l.Request,
                 };
+                if (size == CameraAbi.PreviousInfoBytes)
+                {
+                    record.Request.Size = CameraAbi.PreviousRequestBytes;
+                    Buffer.MemoryCopy(&record, info, size, size);
+                }
+                else *info = record;
                 info->Request.KeyCount = (uint)l.Keys.Length;
                 info->Request.Keys = null;
                 if (l.Keys.Length == 0) return FakeTables.Ok;

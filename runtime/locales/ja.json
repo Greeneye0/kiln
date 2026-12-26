@@ -2328,8 +2328,9 @@
       "crosshair": "照準",
       "chat": "チャット",
       "notifications": "通知",
-      "mapEdge": "マップの縁",
-      "multitool": "マルチツール"
+      "map_edge": "マップの縁",
+      "multitool": "マルチツール",
+      "stamina_ring": "スタミナリング"
     }
   },
   "settingspage": {

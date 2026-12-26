@@ -26,7 +26,7 @@ public class UpdraftsTests
         Assert.False(RulesNativePart.Default.HasUpdrafts);
         Assert.Null(PlayerRules.Creative.UpdraftsPerFlight);
         var native = RulesNative.Of(Combine().Native);
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());
         Assert.Equal(108, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.Updrafts)));
         Assert.Equal(0u, native.Updrafts);
     }

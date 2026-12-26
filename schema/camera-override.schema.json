@@ -10,17 +10,21 @@
     "profile": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/profile" }] },
     "path": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/path" }] },
     "lens": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/lens" }] },
+    "nearPlane": { "type": "number", "exclusiveMinimum": 0 },
+    "farPlane": { "type": "number", "exclusiveMinimum": 0 },
     "shake": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/shake" }] },
     "duration": { "$ref": "#/$defs/time", "default": 0, "description": "Zero or absent is the C# record's ten-second default; a nonzero duration is 1 to 120000 ms." },
     "priority": { "type": "integer", "minimum": -1000, "maximum": 1000, "default": 0 },
     "blend": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/blend" }] },
     "inputPolicy": { "enum": ["VisualOnly", "StockMode", "AimToo"], "default": "VisualOnly", "description": "VisualOnly: the picture only. AimToo: also the player's input camera follows the pose a frame showed (visual parts only; a client needs camera.local_aim). StockMode: a Mode lock, which may not take AimToo. Never silently remapped." }
   },
+  "dependentRequired": { "nearPlane": ["farPlane"], "farPlane": ["nearPlane"] },
   "anyOf": [
     { "required": ["mode"], "properties": { "mode": { "type": "object" } } },
     { "required": ["profile"], "properties": { "profile": { "type": "object" } } },
     { "required": ["path"], "properties": { "path": { "type": "object" } } },
     { "required": ["lens"], "properties": { "lens": { "type": "object" } } },
+    { "required": ["nearPlane", "farPlane"] },
     { "required": ["shake"], "properties": { "shake": { "type": "object" } } }
   ],
   "allOf": [
@@ -30,6 +34,7 @@
         "required": ["inputPolicy"],
         "properties": {
           "profile": { "type": "null" }, "path": { "type": "null" }, "lens": { "type": "null" }, "shake": { "type": "null" },
+          "nearPlane": false, "farPlane": false,
           "inputPolicy": { "enum": ["StockMode", "AimToo"] },
           "blend": { "anyOf": [{ "type": "null" }, { "properties": { "in": { "const": 0 }, "out": { "const": 0 } } }] }
         }

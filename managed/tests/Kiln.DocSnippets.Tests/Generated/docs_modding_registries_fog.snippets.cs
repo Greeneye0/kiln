@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_fog_1
 {
-#line 100 "docs/kiln/modding/registries/fog.md"
+#line 132 "docs/kiln/modding/registries/fog.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class ClearerAir : Mod
 {
@@ -14,7 +14,9 @@ public sealed class ClearerAir : Mod
         Kiln.Registry.Registries.For(context).Alter(stage =>
         {
             var fog = stage.Fog;
-            fog.Decorative.Density = fog.Decorative.Density * 0.5;  // the value below this mod
+            fog.CameraFade.Slope *= 0.5;
+            fog.CameraFade.Offset *= 0.5;
+            fog.Decorative.Density *= 0.5;
             fog.Weather.Rain = 0;
             fog.Barrier.Deadly = 0.8;
         });

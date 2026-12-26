@@ -99,6 +99,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     {
         Assert.Equal(48, sizeof(GameHudNative.Part));
         Assert.Equal(24, sizeof(GameHudNative.PartEdit));
+        Assert.Equal(56, sizeof(GameHudNative.PlayHideTable));
         Assert.Equal(40, sizeof(GameHudNative.PartsTable));
         Assert.Equal(24, sizeof(GameHudNative.Table));
         for (var i = 0; i < GameHudNative.PartCount; i++) Assert.True(Enum.IsDefined((GameHudPart)i));
@@ -234,6 +235,43 @@ public sealed unsafe class GameHudPartsTests : IDisposable
         Tick();
         Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Hotbar).Flags);
         Assert.Equal(1, FakeGameHud.Refused);
+    }
+
+    [Theory]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(15)]
+    public void Optional_rows_never_break_edits_for_older_providers(int rows)
+    {
+        FakeGameHud.Rows = (uint)rows;
+        Owner("mod");
+        using var hotbar = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        using var ring = Ui.GameHud.Hide(GameHudPart.StaminaRing);
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        Assert.True(Has(GameHudPart.Hotbar));
+        Assert.Equal(rows >= 14, Has(GameHudPart.StaminaRing));
+        Assert.Equal(rows >= 15, Has(GameHudPart.MapEdge));
+        Assert.Equal(0, FakeGameHud.Refused);
+    }
+
+    [Fact]
+    public void Arrangement_only_shows_the_play_parts_and_preserves_the_map_edge_hide()
+    {
+        Assert.Equal(14, GameHudNative.PlayPartCount);
+        Assert.Equal(15, GameHudNative.PartCount);
+        Assert.False(HudPanels.IsGameKey(Key(GameHudPart.MapEdge)));
+        Assert.True(HudPanels.IsGameKey(Key(GameHudPart.StaminaRing)));
+        Owner("mod");
+        FakeGameHud.See(GameHudPart.StaminaRing, 900, 500, 64, 64);
+        using var ring = Ui.GameHud.Hide(GameHudPart.StaminaRing);
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        using var lease = Begin();
+        Tick();
+        Assert.False(Has(GameHudPart.StaminaRing));
+        Assert.Equal(1f, Edit(GameHudPart.MapEdge).Scale);
+        Assert.DoesNotContain(Hud.Panels, p => p.GamePart == GameHudPart.MapEdge);
     }
 
     [Fact]

@@ -134,4 +134,5 @@ pub struct KilnPlayerAnimApi {
     pub clock: Option<unsafe extern "C" fn(*mut i64) -> KilnResult>,
     pub graph_info: Option<unsafe extern "C" fn(*const u8, *mut KilnPaGraphInfo) -> KilnResult>,
     pub graph_enters: Option<unsafe extern "C" fn(*const u8, u32, *mut u32) -> KilnResult>,
+    pub villager_legacy_hash: Option<unsafe extern "C" fn() -> KilnStr>,
 }

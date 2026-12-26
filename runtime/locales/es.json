@@ -2358,8 +2358,9 @@
       "crosshair": "Punto de mira",
       "chat": "Chat",
       "notifications": "Notificaciones",
-      "mapEdge": "Borde del mapa",
-      "multitool": "Multiherramienta"
+      "map_edge": "Borde del mapa",
+      "multitool": "Multiherramienta",
+      "stamina_ring": "Anillo de vigor"
     }
   },
   "settingspage": {

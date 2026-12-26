@@ -36,3 +36,7 @@ static Kiln.Camera.InfoOf(Kiln.CameraLease lease) -> Kiln.CameraLeaseInfo?
 static Kiln.Camera.LeasesOf(Kiln.CameraEndpoint endpoint, Kiln.EntityId player = default(Kiln.EntityId)) -> System.Collections.Generic.IReadOnlyList<Kiln.CameraLeaseInfo!>!
 static Kiln.CameraLeaseInfo.operator !=(Kiln.CameraLeaseInfo? left, Kiln.CameraLeaseInfo? right) -> bool
 static Kiln.CameraLeaseInfo.operator ==(Kiln.CameraLeaseInfo? left, Kiln.CameraLeaseInfo? right) -> bool
+Kiln.CameraOverride.FarPlane.get -> float?
+Kiln.CameraOverride.FarPlane.init -> void
+Kiln.CameraOverride.NearPlane.get -> float?
+Kiln.CameraOverride.NearPlane.init -> void

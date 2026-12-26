@@ -1604,6 +1604,13 @@ Kiln.Registry.FogBarrier.Dangerous.set -> void
 Kiln.Registry.FogBarrier.Deadly.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogBarrier.Deadly.set -> void
 Kiln.Registry.FogBarrier.Deadly.set -> void
+Kiln.Registry.FogCameraFade
+Kiln.Registry.FogCameraFade.Offset.get -> double
+Kiln.Registry.FogCameraFade.Offset.set -> void
+Kiln.Registry.FogCameraFade.Power.get -> double
+Kiln.Registry.FogCameraFade.Power.set -> void
+Kiln.Registry.FogCameraFade.Slope.get -> double
+Kiln.Registry.FogCameraFade.Slope.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud
 Kiln.Registry.FogCloud
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud.Density.get -> double
@@ -1614,6 +1621,8 @@ Kiln.Registry.FogCloud.Density.set -> void
 Kiln.Registry.FogCloud.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogCloud.Extinction.set -> void
 Kiln.Registry.FogCloud.Extinction.set -> void
+Kiln.Registry.FogCloud.NoiseBlend.get -> double
+Kiln.Registry.FogCloud.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous
 Kiln.Registry.FogDangerous
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous.Density.get -> double
@@ -1624,6 +1633,8 @@ Kiln.Registry.FogDangerous.Density.set -> void
 Kiln.Registry.FogDangerous.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDangerous.Extinction.set -> void
 Kiln.Registry.FogDangerous.Extinction.set -> void
+Kiln.Registry.FogDangerous.NoiseBlend.get -> double
+Kiln.Registry.FogDangerous.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly
 Kiln.Registry.FogDeadly
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly.Density.get -> double
@@ -1634,6 +1645,8 @@ Kiln.Registry.FogDeadly.Density.set -> void
 Kiln.Registry.FogDeadly.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDeadly.Extinction.set -> void
 Kiln.Registry.FogDeadly.Extinction.set -> void
+Kiln.Registry.FogDeadly.NoiseBlend.get -> double
+Kiln.Registry.FogDeadly.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative
 Kiln.Registry.FogDecorative
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative.Density.get -> double
@@ -1644,10 +1657,13 @@ Kiln.Registry.FogDecorative.Density.set -> void
 Kiln.Registry.FogDecorative.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogDecorative.Extinction.set -> void
 Kiln.Registry.FogDecorative.Extinction.set -> void
+Kiln.Registry.FogDecorative.NoiseBlend.get -> double
+Kiln.Registry.FogDecorative.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry
 Kiln.Registry.FogEntry
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Barrier.get -> Kiln.Registry.FogBarrier!
 Kiln.Registry.FogEntry.Barrier.get -> Kiln.Registry.FogBarrier!
+Kiln.Registry.FogEntry.CameraFade.get -> Kiln.Registry.FogCameraFade!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Cloud.get -> Kiln.Registry.FogCloud!
 Kiln.Registry.FogEntry.Cloud.get -> Kiln.Registry.FogCloud!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Dangerous.get -> Kiln.Registry.FogDangerous!
@@ -1664,6 +1680,7 @@ Kiln.Registry.FogEntry.DisplayNameSource.get -> Kiln.DisplayNameSource
 Kiln.Registry.FogEntry.Height.get -> Kiln.Registry.FogHeight!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Id.get -> Kiln.Registry.RegistryId
 Kiln.Registry.FogEntry.Id.get -> Kiln.Registry.RegistryId
+Kiln.Registry.FogEntry.Noise.get -> Kiln.Registry.FogNoise!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Registry.get -> string!
 Kiln.Registry.FogEntry.Registry.get -> string!
 *REMOVED*[KILNX031]Kiln.Registry.FogEntry.Trees.get -> Kiln.Registry.FogTrees!
@@ -1680,6 +1697,29 @@ Kiln.Registry.FogHeight.Density.set -> void
 Kiln.Registry.FogHeight.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogHeight.Extinction.set -> void
 Kiln.Registry.FogHeight.Extinction.set -> void
+Kiln.Registry.FogNoise
+Kiln.Registry.FogNoise.Barrier.get -> Kiln.Registry.FogNoiseBarrier!
+Kiln.Registry.FogNoise.Cloud.get -> Kiln.Registry.FogNoiseCloud!
+Kiln.Registry.FogNoise.Detail.get -> Kiln.Registry.FogNoiseDetail!
+Kiln.Registry.FogNoiseBarrier
+Kiln.Registry.FogNoiseBarrier.MorphSpeed.get -> double
+Kiln.Registry.FogNoiseBarrier.MorphSpeed.set -> void
+Kiln.Registry.FogNoiseBarrier.Scale.get -> double
+Kiln.Registry.FogNoiseBarrier.Scale.set -> void
+Kiln.Registry.FogNoiseCloud
+Kiln.Registry.FogNoiseCloud.Tiling.get -> double
+Kiln.Registry.FogNoiseCloud.Tiling.set -> void
+Kiln.Registry.FogNoiseCloud.WindScale.get -> double
+Kiln.Registry.FogNoiseCloud.WindScale.set -> void
+Kiln.Registry.FogNoiseDetail
+Kiln.Registry.FogNoiseDetail.MorphSpeed.get -> double
+Kiln.Registry.FogNoiseDetail.MorphSpeed.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleX.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleX.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleY.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleY.set -> void
+Kiln.Registry.FogNoiseDetail.ScaleZ.get -> double
+Kiln.Registry.FogNoiseDetail.ScaleZ.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees
 Kiln.Registry.FogTrees
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees.Density.get -> double
@@ -1690,6 +1730,8 @@ Kiln.Registry.FogTrees.Density.set -> void
 Kiln.Registry.FogTrees.Extinction.get -> double
 *REMOVED*[KILNX031]Kiln.Registry.FogTrees.Extinction.set -> void
 Kiln.Registry.FogTrees.Extinction.set -> void
+Kiln.Registry.FogTrees.NoiseBlend.get -> double
+Kiln.Registry.FogTrees.NoiseBlend.set -> void
 *REMOVED*[KILNX031]Kiln.Registry.FogWeather
 Kiln.Registry.FogWeather
 *REMOVED*[KILNX031]Kiln.Registry.FogWeather.Blizzard.get -> double

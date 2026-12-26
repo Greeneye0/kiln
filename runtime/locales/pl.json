@@ -2585,8 +2585,9 @@
       "crosshair": "Celownik",
       "chat": "Czat",
       "notifications": "Powiadomienia",
-      "mapEdge": "Krawędź mapy",
-      "multitool": "Uniwersalne narzędzie"
+      "map_edge": "Krawędź mapy",
+      "multitool": "Uniwersalne narzędzie",
+      "stamina_ring": "Pierścień wytrzymałości"
     }
   },
   "map_pins": {

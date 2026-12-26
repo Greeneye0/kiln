@@ -211,8 +211,9 @@ preferred distance); `FromTemplate(name)` copies a game enemy's class and bands 
 A value the game cannot hold (negative, not finite, beyond a float, `AttackFrom` above `AttackTo`) throws `ArgumentOutOfRangeException` before anything changes; Kiln sets no other limit. `Stand` and a new order without a
 range give his brain its own values back.
 
-The villager graph has the player's melee moves only: a bow or staff sequence played on him runs its events but has no
-pose of its own in this build (docs/re/villager-ranged.md §4). Since 0.2.0-dev.33.33 a mod can add a state of its own for
+Since 1.0, Kiln adds bow, staff and wand poses to the villager graph. A ranged sequence can fire at his selected
+combat target using the items you give him ([ranged villagers](../modding/ranged-villagers.md)).
+Since 0.2.0-dev.33.33 a mod can add a state of its own for
 villagers ([animations.md](../modding/animations.md#for-villagers-too)).
 
 ### Choosing each attack

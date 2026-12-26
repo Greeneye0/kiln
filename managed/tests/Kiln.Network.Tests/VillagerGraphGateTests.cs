@@ -38,6 +38,31 @@ public sealed class VillagerGraphGateTests
     }
 
     [Fact]
+    public void OnlyTheMatchingOlderGraphIsAcceptedInEitherDirection()
+    {
+        const string old = "123456780000abcd", current = "123456780000abce", other = "9876543210abcdef";
+        var outgoing = VillagerGraphGate.Properties(current, old);
+        // The previous server compares only the original HELLO key.
+        Assert.Null(VillagerGraphGate.Describe(old, outgoing[VillagerGraphGate.KeyHash]));
+        Assert.NotNull(VillagerGraphGate.Describe(other, outgoing[VillagerGraphGate.KeyHash]));
+        var previous = new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = old };
+        foreach (var version in new[] { "0.2.0-dev.33.33", "0.2.0-dev.33.34", "0.2.0-dev.33.35", "0.2.0-dev.33.36" })
+        {
+            Assert.Null(VillagerGraphGate.Compare(current, old, previous, version));
+            Assert.NotNull(VillagerGraphGate.Compare(current, other, previous, version));
+            Assert.NotNull(VillagerGraphGate.Compare(current, Game, previous, version));
+        }
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, previous, "1.0.0"));
+        Assert.Null(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        outgoing[VillagerGraphGate.FullHash] = other;
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "0.2.0-dev.33.36"));
+        outgoing[VillagerGraphGate.FullHash] = "broken";
+        Assert.NotNull(VillagerGraphGate.Compare(current, old, outgoing, "1.0.0"));
+        Assert.Single(VillagerGraphGate.Properties(Game, Game));
+    }
+
+    [Fact]
     public void TwoMergesThatDifferAreRefused() =>
         Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe("879f3c947c7cb635", "1111111111111111"));
 

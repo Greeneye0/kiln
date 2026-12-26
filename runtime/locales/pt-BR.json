@@ -2358,8 +2358,9 @@
       "crosshair": "Retícula",
       "chat": "Chat",
       "notifications": "Notificações",
-      "mapEdge": "Borda do mapa",
-      "multitool": "Multiferramenta"
+      "map_edge": "Borda do mapa",
+      "multitool": "Multiferramenta",
+      "stamina_ring": "Anel de vigor"
     }
   },
   "settingspage": {

@@ -238,8 +238,7 @@ What holds for the mapping:
   this build, the mod unloading, 4096 sounds and lines live) the request is refused with that reason. The Gate request
   plays the line only. HUD subtitles (`Subtitles`) and ending a line at its cooked length (`Lengths`) are what the C#
   `Voiceover.Play` and `Narrate` add on top, in Kiln.Audio. A request without `line` (the key-only `Voiceover(key)` and
-  `Narrate(key)` send none) is refused `gate:range`. Both actions stay unproven, refused `gate:unproven`, until a game
-  client has played one.
+  `Narrate(key)` send none) is refused `gate:range`. Both actions are enabled. Playback through the Gate still needs a game test.
 
 ### Cooked index
 `<mod>/assets/cooked/audio.json` (written by tools/soundcook):

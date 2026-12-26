@@ -7,19 +7,21 @@ namespace Kiln;
 
 internal static class GameHudPartsPlan
 {
+    internal static bool IsPlayPart(GameHudPart part) => (uint)part < GameHudNative.PlayPartCount;
+
     internal const float MoveMax = 4000, ScaleMin = 0.5f, ScaleMax = 2;
     // The canvas height of UI units: the parts' space is a 1080-high canvas (kiln_ui_gamehud.h).
     internal const float CanvasHeight = 1080;
 
     private static readonly string[] Names =
-        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "mapEdge"];
+        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring", "mapEdge"];
     // Each part's name in Kiln's language: Kiln's own texts (runtime/locales/en.json "gamehud.part", KilnText), English
     // where a translation lacks it.
     private static readonly string[] TitleKeys =
     [
         "gamehud.part.vitals", "gamehud.part.buffs", "gamehud.part.hotbar", "gamehud.part.compass", "gamehud.part.shroud",
         "gamehud.part.quests", "gamehud.part.oxygen", "gamehud.part.loot", "gamehud.part.boss", "gamehud.part.crosshair",
-        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool", "gamehud.part.mapEdge",
+        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool", "gamehud.part.stamina_ring", "gamehud.part.map_edge",
     ];
 
     internal static string Name(GameHudPart part) => (uint)part < (uint)Names.Length ? Names[(int)part] : "";
@@ -142,7 +144,7 @@ internal static class GameHudPartsPlan
     /// inner part is relative to the game's own place inside its outer part: with no layout of its own it follows the outer part.</summary>
     internal static Result?[] Plan(IReadOnlyList<Input> inputs, float spaceW, float spaceH)
     {
-        var results = new Result?[GameHudNative.PartCount];
+        var results = new Result?[GameHudNative.PlayPartCount];
         Plan(inputs, spaceW, spaceH, results);
         return results;
     }
@@ -156,6 +158,7 @@ internal static class GameHudPartsPlan
             for (var n = 0; n < inputs.Count; n++)
             {
                 var input = inputs[n];
+                if (!IsPlayPart(input.Part)) continue;
                 var parent = ParentOf(input.Part);
                 if ((parent != null) != (pass == 1)) continue;
                 var under = Parent.None;

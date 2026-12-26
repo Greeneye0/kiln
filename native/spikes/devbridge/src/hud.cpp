@@ -12,8 +12,10 @@ namespace kiln::devbridge {
 
 namespace {
 
-constexpr const char* kNames[KILN_UI_GAMEHUD_PART_COUNT] = {"vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen",
-                                                            "loot", "boss", "crosshair", "chat", "notifications", "multitool"};
+constexpr uint32_t kRowCount = KILN_UI_GAMEHUD_PART_MAP_EDGE + 1;
+constexpr const char* kNames[] = {"vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot",
+                                  "boss", "crosshair", "chat", "notifications", "multitool", "stamina_ring", "mapEdge"};
+static_assert(sizeof(kNames) / sizeof(kNames[0]) == kRowCount);
 
 bool same_nocase(const std::string& a, const char* b) {
     const size_t n = std::strlen(b);
@@ -63,7 +65,7 @@ bool prepare(const KilnUiGameHudApi* api, KilnUiGameHudState* st, HudAnswer* no)
         !api->parts || !api->set_part_edits) {
         *no = fail("unavailable", "this Kiln core is older than the HUD parts: kiln.ui.gamehud's table has no parts and set_part_edits (header.size " +
                                       std::to_string(api->header.size) + ", needs " +
-                                      std::to_string(sizeof(KilnUiGameHudApi)) + ")");
+                                      std::to_string(offsetof(KilnUiGameHudApi, set_play_hidden)) + ")");
         return false;
     }
     std::memset(st, 0, sizeof *st);
@@ -83,22 +85,22 @@ bool prepare(const KilnUiGameHudApi* api, KilnUiGameHudState* st, HudAnswer* no)
 
 }  // namespace
 
-const char* hud_part_name(uint32_t id) { return id < KILN_UI_GAMEHUD_PART_COUNT ? kNames[id] : ""; }
+const char* hud_part_name(uint32_t id) { return id < kRowCount ? kNames[id] : ""; }
 
 std::optional<uint32_t> hud_part_id(const json::Value& v) {
     if (v.is(json::Value::Type::Number)) {
-        if (v.n >= 0 && v.n < KILN_UI_GAMEHUD_PART_COUNT && v.n == std::floor(v.n)) return static_cast<uint32_t>(v.n);
+        if (v.n >= 0 && v.n < kRowCount && v.n == std::floor(v.n)) return static_cast<uint32_t>(v.n);
         return std::nullopt;
     }
     if (!v.is(json::Value::Type::String) || v.s.empty()) return std::nullopt;
-    for (uint32_t i = 0; i < KILN_UI_GAMEHUD_PART_COUNT; ++i)
+    for (uint32_t i = 0; i < kRowCount; ++i)
         if (same_nocase(v.s, kNames[i])) return i;
     uint32_t n = 0;
     for (char c : v.s) {
         if (c < '0' || c > '9' || n > 99) return std::nullopt;
         n = n * 10 + static_cast<uint32_t>(c - '0');
     }
-    if (n < KILN_UI_GAMEHUD_PART_COUNT) return n;
+    if (n < kRowCount) return n;
     return std::nullopt;
 }
 
@@ -133,7 +135,7 @@ bool parse_hud_edits(const json::Value& list, std::vector<KilnUiGameHudPartEdit>
         const auto id = part ? hud_part_id(*part) : std::nullopt;
         if (!id) {
             *err = at + "\"part\" must be a part name (vitals, buffs, hotbar, compass, shroud, quests, oxygen, loot, boss, crosshair, chat, "
-                        "notifications, multitool) or its number 0-12";
+                        "notifications, multitool, stamina_ring, mapEdge) or its number 0-14";
             return false;
         }
         KilnUiGameHudPartEdit d{};
@@ -157,13 +159,13 @@ HudAnswer hud_parts_answer(const KilnUiGameHudApi* api) {
     KilnUiGameHudState st;
     HudAnswer a;
     if (!prepare(api, &st, &a)) return a;
-    KilnUiGameHudPart parts[KILN_UI_GAMEHUD_PART_COUNT] = {};
+    KilnUiGameHudPart parts[kRowCount] = {};
     uint32_t n = 0;
     float w = 0, h = 0;
-    const KilnResult r = api->parts(parts, KILN_UI_GAMEHUD_PART_COUNT, &n, &w, &h);
+    const KilnResult r = api->parts(parts, kRowCount, &n, &w, &h);
     if (r != KILN_OK) return fail("unavailable", "kiln.ui.gamehud parts answered " + hud_result_name(r));
     std::vector<std::string> items;
-    for (uint32_t i = 0; i < n && i < KILN_UI_GAMEHUD_PART_COUNT; ++i) {
+    for (uint32_t i = 0; i < n && i < kRowCount; ++i) {
         const KilnUiGameHudPart& p = parts[i];
         JsonObj o;
         o.num("id", p.id).str("name", std::string(p.name.ptr ? p.name.ptr : "", p.name.ptr ? p.name.len : 0));

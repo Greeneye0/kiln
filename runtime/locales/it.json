@@ -2519,8 +2519,9 @@
       "crosshair": "Mirino",
       "chat": "Chat",
       "notifications": "Notifiche",
-      "mapEdge": "Bordo della mappa",
-      "multitool": "Multi-attrezzo"
+      "map_edge": "Bordo della mappa",
+      "multitool": "Multi-attrezzo",
+      "stamina_ring": "Anello vigore"
     }
   },
   "map_pins": {

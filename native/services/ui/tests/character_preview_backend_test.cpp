@@ -1486,7 +1486,19 @@ static void glue() {
         return KILN_OK;
     };
     caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    static KilnBoneLayerApi bones{};
+    static uint32_t copies = 0, stopped_watches = 0;
+    bones.header = {sizeof bones, KILN_BONE_LAYER_VERSION};
+    bones.silhouette = [](uint32_t who, double*, float*, float*, float* pose, uint32_t capacity) -> uint32_t {
+        CHECK(who == 21);
+        if (!pose) { ++stopped_watches; return 0; }
+        CHECK(capacity >= 1);
+        ++copies;
+        pose[0] = 7;
+        return 1;
+    };
     host.service = [](KilnStr name, uint32_t) -> const void* {
+        if (std::strcmp(name.ptr, KILN_BONE_LAYER_SERVICE) == 0) return &bones;
         if (std::strcmp(name.ptr, KILN_TYPES_SERVICE) == 0) return &types;
         if (std::strcmp(name.ptr, KILN_ASSETS_SERVICE) == 0) return &assets;
         if (std::strcmp(name.ptr, KILN_WORLD_SERVICE) == 0) return &world_api;
@@ -1624,6 +1636,19 @@ static void glue() {
     CHECK(total() == 0);
     CHECK(kui::gpu_frames::noted.size() == 1 && kui::gpu_frames::noted[0] == a);
     state.size = sizeof state; state.session = KILN_SESSION_REMOTE; state.client_session = 4; state.local_player = 21; state.generation = 2;
+    KilnPreviewSilhouette snap{};
+    snap.size = sizeof snap;
+    CHECK(!copies && !g_producer_demand && !g_preview_work);
+    for (uint32_t id : {0u, 22u}) {
+        kui::invisible::hidden_local = id;
+        CHECK(api->local_silhouette(&snap) == KILN_ERR_NOT_FOUND && !snap.player && !copies && !g_producer_demand);
+    }
+    kui::invisible::hidden_local = 21;
+    CHECK(api->local_silhouette(&snap) == KILN_ERR_NOT_FOUND && snap.player == 21 && g_producer_demand && !g_preview_work);
+    refresh();
+    CHECK(api->local_silhouette(&snap) == KILN_OK && snap.joint_count == 1 && snap.matrices[0] == 7 && snap.model_count);
+    CHECK(api->local_silhouette(nullptr) == KILN_OK && stopped_watches == 1 && !g_producer_demand && !g_preview_work && !total());
+    kui::invisible::hidden_local = 0;
     KilnHandle h = 0;
     CHECK(api->create(1, 320, 240, &h) == KILN_OK);
     // demand, but no producer refresh since the demand began: no fresh snapshot, so no instance and no render

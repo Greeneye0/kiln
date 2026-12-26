@@ -1776,7 +1776,7 @@
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet"
   },
   "regmap": 1,
-  "regmapDigest": "a547c80a60c5395bce101454bde235ab1b71bbd2f2f7f5001d9de116f4f7fa9b",
+  "regmapDigest": "4f7e17160dd9c9abaef162cf607309de57d357afc99719b39c16970201338263",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",

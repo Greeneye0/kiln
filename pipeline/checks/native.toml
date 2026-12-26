@@ -211,6 +211,7 @@ discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/ser
             "native/services/repl/tests/players_sigdb_test.py", "native/services/ui/tests/chat_click_sigdb_test.py",
             "native/services/ui/tests/chat_colors_sigdb_test.py", "native/services/ui/tests/chat_offline_sigdb_test.py",
             "native/services/ui/tests/chat_pad_sigdb_test.py", "native/services/ui/tests/chat_rich_sigdb_test.py",
+            "native/services/ui/tests/game_triggers_sigdb_test.py",
             "native/services/ui/tests/native_pass_sigdb_test.py",
             "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
             "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",

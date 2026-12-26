@@ -258,6 +258,15 @@ public sealed class ModContext
     private volatile bool _alive = true;
     internal bool Alive => _alive;
 
+    // Cleanup for a failed callback, including render and client handlers. The host's fault
+    // counters and disable policy belong to its own tick thread.
+    internal event Action<ModContext>? CallbackFaulted;
+    internal void NotifyCallbackFault()
+    {
+        try { CallbackFaulted?.Invoke(this); }
+        catch { /* Cleanup must not interrupt fault handling. */ }
+    }
+
     /// <summary>The instance is no mod's runtime any more: it retired (<see cref="Retire"/> began, so <see cref="Alive"/> is
     /// false) or it is a boot author's context whose OnBoot returned (<see cref="BootEnded"/>). Code of such an instance that
     /// still runs (a thread, a timer or an await that outlived it) makes late calls: a service answers them with its "did

@@ -361,7 +361,54 @@ enum {
     KILN_ITEM_USE_AMMO_NOT_OWN_SLOT = 8,
     KILN_ITEM_USE_AMMO_EMPTY_SLOT = 9,
     KILN_ITEM_USE_AMMO_OTHER_ITEM = 10,
+    /* since 1.0 (sequence_play_ex, sequence_play_used): no sub-sequence of the sequence matches the actor's state */
+    KILN_ITEM_USE_REQUIREMENTS_NOT_MET = 11,
 };
+
+/* sequence_play_ex() (since 1.0): plays a sequence without a used item, checks sub-sequence triggerRequirements
+ * synchronously against the actor's effective state, grants temporary harvest-swing state assistance to villagers
+ * (Grounded for axe chop, MineOre for pickaxe mine), and tracks post-step drops (sequence_outcomes / sequence_last_play). */
+typedef struct KilnSequencePlay {
+    uint32_t size;             /*  0  in: sizeof(KilnSequencePlay) */
+    KilnEntity entity;         /*  4  in: the actor */
+    uint32_t sequence;         /*  8  in: FNV-1a of the ActorSequenceResource GUID */
+    uint32_t trigger;          /* 12  in: KILN_SEQUENCE_TRIGGER_* | optional KILN_SEQUENCE_FLAG_HOLD */
+    uint32_t status;           /* 16  out: KILN_ITEM_USE_* (STARTED, NOT_A_PLAYER, DEAD, BUSY, REQUIREMENTS_NOT_MET) */
+    uint32_t reserved;         /* 20  0 */
+    int64_t trigger_time;      /* 24  out, STARTED: the trigger's ECS time */
+    uint64_t missing_states;   /* 32  out, REQUIREMENTS_NOT_MET: required StateFlag bits missing on closest sub-sequence */
+    uint64_t forbidden_states; /* 40  out, REQUIREMENTS_NOT_MET: forbidden StateFlag bits present on closest sub-sequence */
+} KilnSequencePlay;            /* 48 bytes */
+
+/* KilnSequenceOutcome.outcome (since 1.0) */
+enum {
+    KILN_SEQ_OUTCOME_NONE = 0,    /* no recent sequence_play_ex / sequence_play_used on this actor */
+    KILN_SEQ_OUTCOME_PENDING = 1, /* triggered; waiting for actor_simulation_start */
+    KILN_SEQ_OUTCOME_STARTED = 2, /* confirmed started in Actor.sequenceRuntimeId */
+    KILN_SEQ_OUTCOME_DROPPED = 3, /* the game did not start it (drop_reason says why) */
+};
+
+/* KilnSequenceOutcome.drop_reason (since 1.0; 0 unless outcome == KILN_SEQ_OUTCOME_DROPPED) */
+enum {
+    KILN_SEQ_DROP_NONE = 0,
+    KILN_SEQ_DROP_CLEARED = 1,     /* ActorInput.triggerContext cleared without Actor.sequenceRuntimeId starting */
+    KILN_SEQ_DROP_REPLACED = 2,    /* another trigger replaced ActorInput.triggerContext before it started */
+    KILN_SEQ_DROP_TIMED_OUT = 3,   /* 6 steps passed without the actor taking the trigger */
+    KILN_SEQ_DROP_ENTITY_GONE = 4, /* entity disappeared or lost Actor before the sequence started */
+};
+
+/* One tracked sequence play outcome (since 1.0; sequence_outcomes, sequence_last_play): 56 bytes. */
+typedef struct KilnSequenceOutcome {
+    uint32_t size;        /*  0  in: sizeof(KilnSequenceOutcome) */
+    KilnEntity entity;    /*  4  the actor */
+    uint32_t sequence;    /*  8  FNV-1a of the ActorSequenceResource GUID */
+    uint32_t outcome;     /* 12  KILN_SEQ_OUTCOME_* */
+    uint32_t drop_reason; /* 16  KILN_SEQ_DROP_* (0 unless DROPPED) */
+    uint32_t steps;       /* 20  steps waited until Started or Dropped */
+    int64_t trigger_time; /* 24  trigger's ECS time */
+    uint64_t step;        /* 32  server step when the outcome was recorded */
+    uint8_t guid[16];     /* 40  sequence GUID, zero when unknown */
+} KilnSequenceOutcome;    /* 56 bytes */
 
 /* sequence_play_used() (since 0.2.0-dev.33.3, ask S): a sequence played with a real used item, and optionally its ammunition,
  * from the actor's own inventory, as the game's own hand use of a ranged weapon writes them (usedItem = the weapon,
@@ -779,6 +826,14 @@ typedef struct KilnAbilitiesApi {
      * here, COST_ITEM without triggerContext.costItem or AMMUNITION without triggerContext.usedAmmunition in this
      * build's reflection, HOLD without the hold fields. */
     KilnResult(KILN_CALL* sequence_play_used)(KilnSequenceUse* use);
+
+    /* Appended since 1.0 (old tables end at 400): checked sequence play (without used item), harvest-swing state
+     * assistance for non-players (Grounded for axe chop, MineOre for pickaxe mine), and post-step drop tracking. */
+    KilnResult(KILN_CALL* sequence_play_ex)(KilnSequencePlay* req);
+    /* Drains post-step drop notifications since the last call (oldest first; ring capacity 256). pending is nonzero while more can follow. Tick thread. */
+    KilnResult(KILN_CALL* sequence_outcomes)(KilnSequenceOutcome* out, uint32_t cap, uint32_t* count, uint32_t* pending);
+    /* Reads the latest tracked play outcome (PENDING, STARTED, or DROPPED) for `entity` (NOT_FOUND if none). Tick thread. */
+    KilnResult(KILN_CALL* sequence_last_play)(KilnEntity entity, KilnSequenceOutcome* out);
 } KilnAbilitiesApi;
 enum { KILN_NATIVE_ECS_ATTRIBUTE = 1u << 0 };
 

@@ -1,5 +1,17 @@
 # Registry (Kiln.Registry): part 3 of 3
 
+## Registry.RegistryAbilityHit `1.0.0` — The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first.
+- `Duration { get; set; } -> TimeSpan` — How long the impact this hit spawns lives, in seconds (a swing's hit volume, a slam's area); 0: its impact's own...
+- `Index { get; } -> int` — The element's index in its list.
+- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
+
+## Registry.RegistryAbilityImpulse `1.0.0` — The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path...
+- `Duration { get; set; } -> TimeSpan` — How long the push lasts, in seconds (at least 0.01 s, whatever is set): the game spreads the push over it as a speed.
+- `Index { get; } -> int` — The element's index in its list.
+- `Oriented { get; } -> Registry.RegistryAbilityPushOriented` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it...
+- `Time { get; set; } -> TimeSpan` — When this impulse starts, in seconds from the ability's start.
+- `Upright { get; } -> Registry.RegistryAbilityPushUpright` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character...
+
 ## Registry.RegistryAbilityNoise `1.0.0` — The ability's noises creatures can hear in the game's order: index i in a field path (noises[1].time) is the i-th noise, and noises[0] is the first.
 - `Index { get; } -> int` — The element's index in its list.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.

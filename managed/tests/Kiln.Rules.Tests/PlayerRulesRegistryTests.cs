@@ -100,6 +100,43 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     }
 
     [Fact]
+    public void GlideTurnRoundTripsThroughThePresetRegistry()
+    {
+        File.WriteAllText(Path.Combine(_dir, "gliders.json"),
+            """{"glideTurn":{"factor":1.5,"factorWhileBack":3,"diveOnHeldForward":true}}""");
+        _fake.EchoEntries = true;
+        var original = RulesApi.Preset("gliders")!;
+        var entry = _fake.Entries["server:gliders"]!;
+        Assert.Equal(1.5, entry["glideTurn.factor"]!.GetValue<double>());
+        Assert.Equal(3.0, entry["glideTurn.factorWhileBack"]!.GetValue<double>());
+        Assert.True(entry["glideTurn.diveOnHeldForward"]!.GetValue<bool>());
+        // Kiln's creative preset names none of them
+        Assert.NotNull(RulesApi.Preset("creative"));
+        var creative = _fake.Entries["kiln:creative"]!.AsObject();
+        Assert.False(creative.ContainsKey("glideTurn.factor") || creative.ContainsKey("glideTurn.factorWhileBack") || creative.ContainsKey("glideTurn.diveOnHeldForward"));
+
+        // A data pack edits the struct's fields (including 0 and below) and adds glideTurn to a preset that had none
+        entry["glideTurn.factor"] = 2.5;
+        entry["glideTurn.factorWhileBack"] = -1.0;
+        entry["glideTurn.diveOnHeldForward"] = false;
+        Push();
+        Assert.Equal(new GlideTurnRule { Factor = 2.5, FactorWhileBack = -1.0, DiveOnHeldForward = false }, RulesApi.Preset("gliders")!.GlideTurn);
+
+        File.WriteAllText(Path.Combine(_dir, "plain-gliders.json"), """{"buildCost":0.5}""");
+        Assert.Null(RulesApi.Preset("plain-gliders")!.GlideTurn);
+        var plain = _fake.Entries["server:plain-gliders"]!;
+        plain["glideTurn.factorWhileBack"] = 2.0;
+        Push();
+        Assert.Equal(new GlideTurnRule { FactorWhileBack = 2.0 }, RulesApi.Preset("plain-gliders")!.GlideTurn);
+
+        // An unreadable value keeps the preset's own values
+        entry = _fake.Entries["server:gliders"]!;
+        entry["glideTurn.factor"] = "fast";
+        Push();
+        Assert.Equal(original, RulesApi.Preset("gliders"));
+    }
+
+    [Fact]
     public void ActiveAltarRulesRoundTripThroughThePresetRegistry()
     {
         File.WriteAllText(Path.Combine(_dir, "altar.json"),

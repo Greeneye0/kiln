@@ -46,6 +46,17 @@ internal static unsafe class ClientEvents
 
     private static Table* T => Services.Get<Table>("kiln.client", 1);
 
+    // Changes on both start and stop, including a world swap without a menu frame.
+    internal static uint Generation
+    {
+        get
+        {
+            var t = T;
+            NativeState state = new() { Size = (uint)sizeof(NativeState) };
+            return t != null && t->State != null && t->State(&state) == 0 ? state.Generation : 0;
+        }
+    }
+
     /// <summary>The client world session now (client worlds since the game started), or 0 without kiln.client.</summary>
     internal static uint Session
     {
@@ -146,6 +157,7 @@ internal static unsafe class ClientEvents
                     Backend.Current.Log(mod?.Owner ?? 0, LogLevel.Error,
                         $"{ev.GetType().Name}: handler {sub.Name} threw ({faults}/{Events.MaxFaults}): {e}");
                     if (faults >= Events.MaxFaults) Events.Remove(sub);
+                    mod?.NotifyCallbackFault();
                 }
                 Events.RecordCall(sub, Stopwatch.GetTimestamp() - start);
             }

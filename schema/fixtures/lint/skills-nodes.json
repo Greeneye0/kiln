@@ -1,5 +1,13 @@
 [
  {
+  "case": "separate unlearned picture",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","iconInactive":"00000044-1234-4321-abcd-123456789abc"}
+ },
+ {
+  "case": "invalid unlearned picture",
+  "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","iconInactive":"bad"}
+ },
+ {
   "case": "mixed ordered tooltips",
   "node": {"guid":"3e2f6a1b-7c48-4d95-a1e3-5b9c0d7e8f21","name":"fx","from":"0x0b61f08f","texts":{"en":{"description":"Gain %k and %k.","perLevel":"%k and %k per level"},"de":{"description":"%k und %k."}},"tooltipValues":[{"format":"percent","perLevel":0.04},{"format":"integer","perLevel":1}]}
  },

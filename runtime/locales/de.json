@@ -2358,8 +2358,9 @@
       "crosshair": "Fadenkreuz",
       "chat": "Chat",
       "notifications": "Benachrichtigungen",
-      "mapEdge": "Kartenrand",
-      "multitool": "Mehrzweckwerkzeug"
+      "map_edge": "Kartenrand",
+      "multitool": "Mehrzweckwerkzeug",
+      "stamina_ring": "Ausdauerring"
     }
   },
   "settingspage": {

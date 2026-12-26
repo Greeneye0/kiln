@@ -61,6 +61,9 @@ fn main() {
     if kiln_manage::cookclips::is_cli_arg_os(&args_os) {
         std::process::exit(kiln_manage::cookclips::run_stdio());
     }
+    if kiln_manage::cookmodels::is_cli_arg_os(&args_os) {
+        std::process::exit(kiln_manage::cookmodels::run_stdio());
+    }
     // `<launcher> --kiln-ctrl-c <pid>`: the short-lived helper that sends a Windows server its Ctrl-C (Stop), so the
     // launcher itself never attaches to the server's console (kiln_manage::server::run::set_ctrl_c_helper)
     let args: Vec<String> = std::env::args().collect();

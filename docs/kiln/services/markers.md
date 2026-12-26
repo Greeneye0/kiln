@@ -332,8 +332,8 @@ call's record and the other playerMarkers actions. Its receipt gives `committed`
 `delivery`, the status by name (`accepted`, `partial`, `requiresClient`, `full`, `notReady`, `notFound`, ...). The receipt
 is also kept on a refusal. A marker the server stored but could not deliver is refused `gate:refused: stored, not
 delivered`, then the server's words, with `committed` true in its receipt. It stays stored, as `Committed` above, until
-`unsend` or `clear` takes it back. The broadcast layer (`EntityId.None`) is not a Gate key. Both actions stay unproven,
-refused `gate:unproven`, until a game has shown one.
+`unsend` or `clear` takes it back. The broadcast layer (`EntityId.None`) is not a Gate key. Both actions are enabled.
+A game test still needs to check a local marker and delivery to a player on another client.
 
 ## Limits
 **No limit on a game's own markers** (since 0.2.0-dev.32.24, kiln#142: before, 128 local markers per mod, 512 in all and

@@ -16,6 +16,7 @@
 
 #include "fake_types.h"
 #include "gf_test_shim.h"
+#include "game_functions/players.g.h"
 
 #include "../loot.cpp"
 
@@ -155,6 +156,9 @@ void game_pass() {
 }
 
 alignas(16) uint64_t g_context[256];
+constexpr size_t kKeysAt = 0x280;
+uint64_t g_keys[2] = {};
+std::atomic<int> g_key_reads{0};
 
 Seen pass(uint32_t player, bool collecting = true) {
     t_player = player;
@@ -221,12 +225,18 @@ void build_types() {
     g_catalog.add_struct("keen::ecs::DynamicRuntimePickupItem", 8, {{"data", "keen::ecs::PickupItemData", 0}});
     g_catalog.add_struct("keen::ecs::ItemState", 8, {{"itemId", "keen::u32", 0}, {"itemRarityUi", "keen::u8", 4}, {"itemLevelUi", "keen::u8", 5}});
     g_catalog.add("keen::ecs::PlayerSettingFlags", 2, KILN_TYPE_BITMASK16, 1);
+    g_catalog.add("keen::ecs::PlayerInputType", 1, KILN_TYPE_ENUM, 1);
     g_catalog.add_struct("keen::ecs::PlayerClientSettings", 2, {{"flags", "keen::ecs::PlayerSettingFlags", 0}});
     g_catalog.add_struct("keen::ecs::PlayerInput", 32, {{"fromClientSettings", "keen::ecs::PlayerClientSettings", 8}});
     g_types = fake_types::api(&g_catalog);
-    g_types.type_count = []() -> uint32_t { return 9; };
-    g_types.type_enum = [](const KilnType*, uint32_t index, KilnStr* name, int64_t* value) -> KilnResult {
+    g_types.type_count = []() -> uint32_t { return 10; };
+    g_types.type_enum = [](const KilnType* type, uint32_t index, KilnStr* name, int64_t* value) -> KilnResult {
         if (index) return KILN_ERR_NOT_FOUND;
+        if (type == g_types.type_by_name(KilnStr{"keen::ecs::PlayerInputType", 26})) {
+            *name = KilnStr{"AreaLoot", 8};
+            *value = 8;
+            return KILN_OK;
+        }
         *name = KilnStr{"AutoCollectLooseLoot", 20};
         *value = 2;
         return KILN_OK;
@@ -237,6 +247,11 @@ void build_fakes() {
     namespace w = fns::world;
     namespace it = fns::items;
     g_fakes.push_back(it::areaLootSystem::set_fake([](void*, bool) { game_pass(); }));
+    g_fakes.push_back(fns::players::buttonHeld::set_fake([](void* input, uint8_t button) {
+        ++g_key_reads;
+        CHECK(input == g_keys && button == 8);
+        return (g_keys[1] & ~g_keys[0] & (1ull << 8)) != 0;
+    }));
     g_fakes.push_back(it::lootAction::set_fake([](void*) {}));
     g_fakes.push_back(it::jobStorage::set_fake([](void*) { return reinterpret_cast<void*>(kWorld + kStorageAt); }));
     g_fakes.push_back(w::getComponent::set_fake([](void* out, void* world, uint32_t hash, uint32_t entity) {
@@ -301,6 +316,7 @@ void setup() {
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         const std::string n(name.ptr, name.len);
         if (n == "items/loot.ctx_knowledge") *out = 0x4b0;
+        else if (n == "items/loot.ctx_input") *out = kKeysAt;
         else if (n == "taming/InteractionOfferRuntime.lastAcceptGuest") *out = 0x18;
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
@@ -322,6 +338,7 @@ void setup() {
     kitems::E.world_storage = kStorageAt;
     g_context[0] = reinterpret_cast<uint64_t>(&g_program);
     g_context[0x4b0 / 8] = 0xabc;
+    g_context[kKeysAt / 8] = reinterpret_cast<uint64_t>(g_keys);
     build_fakes();
 }
 
@@ -391,7 +408,7 @@ int main() {
     put_drop(1002, kStone, 1, 2.0f);
     Seen s = pass(5);
     CHECK(s.box == 3.5f && s.usual == 3.5f && s.small == 2.0f && s.flies && s.list.size() == 2);
-    CHECK(g_who == 0 && g_reads == 0);
+    CHECK(g_who == 0 && g_reads == 0 && g_key_reads == 0);
 
     // ---- reach and instant pickup, two players in one step ----
     const KilnLootPlayer no_number = reach(std::nanf("")), no_end = reach(HUGE_VALF), below = reach(-1), far_away = reach(5000);
@@ -419,7 +436,7 @@ int main() {
         }
     }
     g_together = 0;
-    CHECK(g_reads == 0);  // reach alone reads nothing of the world
+    CHECK(g_reads == 0 && g_key_reads == 0);  // reach alone reads nothing of the world
 
     // ---- a filter on the ground ----
     const uint32_t wood = kWood, stone = kStone;
@@ -439,12 +456,27 @@ int main() {
     const int reads = g_reads;
     pass(7);
     CHECK(g_reads == reads);  // a player no filter names costs no reads
-    // the game's auto-collect off and the loot key held: what is in hand's reach is taken by hand, unfiltered
+    // The option is on. Holding the key still takes the filtered wood, and releasing restores the filter.
+    g_keys[1] = 1ull << 8;
+    CHECK((pass(5, true).list == std::vector<uint32_t>{1001, 1002}));
+    g_keys[1] = 0;
+    CHECK(pass(5, true).list == std::vector<uint32_t>{1002});
+    // Option off, only filtered wood around. The game still says no because the last search was empty.
     put_input(5, false);
+    g_ground.pop_back();
+    CHECK(pass(5, false).list.empty());
+    g_keys[1] = 1ull << 8;
+    CHECK(pass(5, false).list == std::vector<uint32_t>{1001});
+    g_ground.push_back({1002, 2.0f});
     CHECK(pass(5, true).list.size() == 2);
+    g_keys[1] = 0;
     CHECK(pass(5, false).list.size() == 1);
+    // Older build or missing input: fall back to the old game's answer.
+    g_context[kKeysAt / 8] = 0;
+    CHECK(pass(5, true).list.size() == 2);
     put_input(5, true);
     CHECK(pass(5, true).list.size() == 1);
+    g_context[kKeysAt / 8] = reinterpret_cast<uint64_t>(g_keys);
     // a read that faults in the middle of the list: the game gets its whole list, no drop missing and none twice
     put_drop(1005, kStone, 1, 2.5f);
     g_broken = 1005;

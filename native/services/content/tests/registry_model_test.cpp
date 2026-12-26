@@ -646,11 +646,17 @@ void fog_model(const std::string& dir) {
     std::string why;
     // each named material is its element of the game's array (decorative 0 .. trees 4), never another's
     for (const auto& [field, want] : std::vector<std::pair<std::string, float>>{
-             {"decorative.extinction", 0.1f}, {"decorative.density", 0.3f}, {"dangerous.extinction", 0.35f}, {"dangerous.density", 1.0f},
-             {"deadly.extinction", 0.5f}, {"deadly.density", 0.4f}, {"cloud.extinction", 0.5f}, {"cloud.density", 1.0f},
-             {"trees.extinction", 0.015f}, {"trees.density", 0.1f}, {"weather.rain", 0.00095f}, {"weather.snow", 0.0018f},
-             {"weather.blizzard", 0.0018f}, {"barrier.dangerous", 0.35f}, {"barrier.deadly", 0.5f}, {"height.extinction", 0.15f},
-             {"height.density", 0.0012f}}) {
+             {"decorative.extinction", 0.1f}, {"decorative.density", 0.3f}, {"decorative.noiseBlend", 0.5f},
+             {"dangerous.extinction", 0.35f}, {"dangerous.density", 1.0f}, {"dangerous.noiseBlend", 0.0f},
+             {"deadly.extinction", 0.5f}, {"deadly.density", 0.4f}, {"deadly.noiseBlend", 0.0f},
+             {"cloud.extinction", 0.5f}, {"cloud.density", 1.0f}, {"cloud.noiseBlend", 1.0f},
+             {"trees.extinction", 0.015f}, {"trees.density", 0.1f}, {"trees.noiseBlend", 0.0f},
+             {"weather.rain", 0.00095f}, {"weather.snow", 0.0018f}, {"weather.blizzard", 0.0018f},
+             {"barrier.dangerous", 0.35f}, {"barrier.deadly", 0.5f}, {"height.extinction", 0.15f}, {"height.density", 0.0012f},
+             {"cameraFade.slope", std::pow(0.95f, 1.0f / 1.5f) / 350.0f}, {"cameraFade.offset", 1.0f - 0.95f},
+             {"cameraFade.power", 1.5f}, {"noise.detail.scaleX", 0.025f}, {"noise.detail.scaleY", 0.03f},
+             {"noise.detail.scaleZ", 0.025f}, {"noise.detail.morphSpeed", 0.1f}, {"noise.cloud.tiling", 250.0f},
+             {"noise.cloud.windScale", 0.25f}, {"noise.barrier.scale", 0.05f}, {"noise.barrier.morphSpeed", 0.3f}}) {
         const auto v = c.m->value("fog", 0, field, &why);
         check(v && *v == Value::number(want), "fog." + field + ": " + (v ? v->to_json().dump() : why));
     }

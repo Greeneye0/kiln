@@ -508,6 +508,13 @@ pub struct KilnRenderModelColors {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderModelDyes {
+    pub colors: KilnRenderModelColors,
+    pub dyes: [u32; 3],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderModelColorsStatus {
     pub size: u32,
     pub available: u8,

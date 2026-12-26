@@ -231,7 +231,7 @@ internal static unsafe class GameHudParts
         // claims more than the game draws: no entries to arrange and no copies once the parts are off, and plans at scale 1
         // once scale is off.
         var reads = Reads;
-        if (!ReadParts(p, reads, out var w, out var h, out var measured) || !Capabilities.Is(Ui.GameHud.Capability))
+        if (!ReadParts(p, reads, out var w, out var h, out var measured, out var supported) || !Capabilities.Is(Ui.GameHud.Capability))
         {
             Off();
             return;
@@ -243,7 +243,7 @@ internal static unsafe class GameHudParts
         var plans = Plans;
         HudPanels.PlanGameParts(plans);
         var ppu = HudPanels.GameUnitPixels();
-        var modHidden = arranging ? 0u : HiddenByMods();
+        var modHidden = HiddenByMods();
         var edits = Edits;
         edits.Clear();
         var last = Volatile.Read(ref _info);
@@ -253,10 +253,12 @@ internal static unsafe class GameHudParts
             var part = (GameHudPart)i;
             var plan = plans[i];
             var scale = scaleOn ? plan.Scale : 1;
-            // an open arrangement shows what the player's layout or a mod hides, so an editor can select it
-            var hidden = !arranging && (plan.Hidden || (modHidden & (1u << i)) != 0) &&
-                         !(part == GameHudPart.MapEdge && _edgeRefused);
-            if (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f)
+            // Only the play scopes participate in arrangements. An older provider can return fewer rows.
+            var requested = (modHidden & (1u << i)) != 0;
+            var hidden = i < supported && (part == GameHudPart.MapEdge
+                ? requested && !_edgeRefused
+                : !arranging && (plan.Hidden || requested));
+            if (i < supported && (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f))
                 edits.Add(new GameHudNative.PartEdit
                 {
                     Id = (uint)i, Flags = hidden ? GameHudNative.PartHidden : 0,
@@ -296,7 +298,7 @@ internal static unsafe class GameHudParts
         _saved = HudLayouts.Any(HudPanels.IsGameKey);
     }
 
-    private static bool ReadParts(GameHudNative.PartsTable* p, GameHudPartsPlan.Read[] reads, out float w, out float h, out bool measured)
+    private static bool ReadParts(GameHudNative.PartsTable* p, GameHudPartsPlan.Read[] reads, out float w, out float h, out bool measured, out uint supported)
     {
         w = 1920;
         h = 1080;
@@ -305,11 +307,12 @@ internal static unsafe class GameHudParts
         float sw = 0, sh = 0;
         int rc;
         fixed (GameHudNative.Part* buffer = Scratch) rc = p->Parts(buffer, (uint)Scratch.Length, &count, &sw, &sh);
+        supported = Math.Min(count, (uint)Scratch.Length);
         if (rc != 0) return false;
         if (sw > 0 && sh > 0) { w = sw; h = sh; measured = true; }
         for (var i = 0; i < GameHudNative.PartCount; i++)
             reads[i] = new GameHudPartsPlan.Read((GameHudPart)i, false, false, default);
-        for (var i = 0; i < Math.Min(count, (uint)Scratch.Length); i++)
+        for (var i = 0; i < supported; i++)
         {
             var part = Scratch[i];
             if (part.Id >= GameHudNative.PartCount) continue;

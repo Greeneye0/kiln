@@ -1,5 +1,27 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiDraw.FontChoice — The scope `UiDraw.Font` returns; dispose it to go back to the earlier font.
+- `FontChoice()`
+- `FontChoice(bool pushed)`
+- `Dispose() -> void` — Ends the font scope, if it was pushed.
+- `Pushed { get; } -> bool` — True when the font was pushed; false when it is not loaded or kiln.ui is older than v4.
+
+## UiDraw.FontScope — The scope `UiDraw.FontSize` returns; dispose it to go back to the earlier size.
+- `FontScope()`
+- `FontScope(bool pushed)`
+- `Dispose() -> void` — Ends the font size scope.
+
+## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
+- `Dispose() -> void` — Ends the id scope.
+
+## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
+- `Dispose() -> void` — Ends the look, if it is still the one on top.
+
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1), `UiDraw.PushVar` (kind 2) or `UiDraw.Strikethrough` (kind 3).
+- `PopScope()`
+- `PopScope(int kind)`
+- `Dispose() -> void` — Takes the colour or spacing off again.
+
 ## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
 enum: Standard, Close, Linear, Press
 
@@ -515,26 +537,3 @@ enum: Normal, Big, Huge
 
 ## UiStyle — The look of a Kiln window or screen.
 enum: Kiln, Game, Player `0.2.8`
-
-## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
-enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize
-
-## UiTableColumn `0.2.60` — A column of a table (`UiDraw.BeginTableWith`).
-- `UiTableColumn(string Name, float Width = 0, UiColumnSizing Sizing = UiColumnSizing.Stretch, TextAlign HeaderAlign = TextAlign.Left, bool NoResize = false)`
-- `HeaderAlign { get; init; } -> TextAlign` — Where the header sits in its column: left (the default), centre or right.
-- `Name { get; init; } -> string` — The header text; ImGui's "##" id rule applies (the text after "##" is not shown).
-- `NoResize { get; init; } -> bool` — The player cannot drag this column's edge.
-- `Sizing { get; init; } -> UiColumnSizing` — How the column takes its width: `UiColumnSizing.Stretch` (the default) or `UiColumnSizing.Fixed`.
-- `Sortable { get; init; } -> bool` `1.0.0` — False: the player cannot sort by this column (an actions column, say) - its header carries no sort arrow and...
-- `Width { get; init; } -> float` — Fixed: the width in UI units (pixels at UI scale 1, times `UiDraw.Scale`), 0 = fits its header and cells.
-
-## UiTableOptions `0.2.60` — How `UiDraw.BeginTableWith` draws a table.
-- `HeaderRow { get; init; } -> bool` — Kiln draws the header row from the columns' names (the default).
-- `Sortable { get; init; } -> bool` `1.0.0` — Sortable headers: the player clicks one to sort the table by it and clicks it again to reverse the direction (Dear...
-
-## UiTableSort `1.0.0` — A sortable table's current sort (`UiDraw.TableSort`).
-- `UiTableSort()`
-- `UiTableSort(int Column, UiSortDirection Direction, bool Changed)`
-- `Changed { get; init; } -> bool` — True on every read in the frame the table first answers this sort - the player clicked a header, or this is the...
-- `Column { get; init; } -> int` — The sorted column's index, in the `UiTableColumn` order the table was begun with.
-- `Direction { get; init; } -> UiSortDirection` — Which way the column sorts.

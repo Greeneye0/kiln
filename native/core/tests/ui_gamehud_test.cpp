@@ -171,6 +171,15 @@ int main() {
     KilnUiGameHudPartEdit edge{KILN_UI_GAMEHUD_PART_MAP_EDGE, KILN_UI_GAMEHUD_PART_HIDDEN, 0, 0, 1, 0};
     CHECK(grouped.split(nullptr, 0) && !grouped.hide_edge, "idle never requests an edge hook");
     CHECK(grouped.split(&edge, 1) && grouped.hide_edge && grouped.count == 0, "edge has no HUD scope");
+    KilnUiGameHudPartEdit all[15]{};
+    for (uint32_t i = 0; i < 15; ++i) {
+        all[i] = edge;
+        all[i].id = i;
+    }
+    CHECK(grouped.split(all, 15) && grouped.count == 14 && grouped.hide_edge &&
+          grouped.scopes[13].id == KILN_UI_GAMEHUD_PART_STAMINA_RING, "all scopes and map edge are independent");
+    all[0] = edge;
+    CHECK(!grouped.split(all, 15), "refuse a second map edge");
     edge.dx = 1;
     CHECK(!grouped.split(&edge, 1), "edge is hide only");
     record_tests();
