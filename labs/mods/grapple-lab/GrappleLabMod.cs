@@ -648,15 +648,17 @@ public sealed class GrappleLabMod : Mod
 
     private static async Task<double> Floor(WorldPosition near)
     {
-        var box = Build.BoxAround(near, 0.1, 28, 0.1);
+        var box = Build.BoxAround(near, 0.1, 48, 0.1);
         if (!Build.TryRead(box, out var cells) || cells is not { Length: > 0 })
         {
             await Build.Load(box);
             if (!Build.TryRead(box, out cells) || cells is not { Length: > 0 }) throw new InvalidOperationException($"no terrain read at {near}");
         }
         var top = Array.FindLastIndex(cells, c => !c.IsAir);
-        if (top < 0) throw new InvalidOperationException($"no ground at {near}");
-        return Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y + Build.Grid!.CellSize;
+        if (top < 0) throw new InvalidOperationException($"no ground within 48 m above and below {near}");
+        var layer = top / (box.SizeX * box.SizeZ);
+        if (layer >= box.SizeY - 2) throw new InvalidOperationException($"no open ground at {near}: rock 48 m up");
+        return Build.CornerOf(new CellPos(box.X, box.Y + layer, box.Z)).Y + Build.Grid!.CellSize;
     }
 
     // ---- small things ----
