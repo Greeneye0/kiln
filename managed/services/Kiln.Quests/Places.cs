@@ -454,6 +454,11 @@ internal static class QuestPlaces
     private static readonly List<Encounter> Encounters = [];
     private static readonly HashSet<uint> Died = [];
     private static bool _deathsHooked;
+
+    /// <summary>Tests: a creature death noted, and whether one is noted for an id.</summary>
+    internal static void NoteDeathForTests(EntityId id) => Died.Add(id.Value);
+
+    internal static bool KnownDead(EntityId id) => Died.Contains(id.Value);
     private static readonly List<(EntityId Entity, string What, long At)> Checks = [];
 
     /// <summary>What a creature's death means to an encounter: it is gone, and the game did not remove it.</summary>
@@ -527,6 +532,7 @@ internal static class QuestPlaces
                     Tag = e.Tag, Flags = SpawnFlags.Transient, Level = e.Spec.Level,
                 }).OnTick();
                 e.Alive.Add(id);
+                Died.Remove(id.Value);  // a death noted under this id was another creature's: this one is new
                 QuestsInternals.Info($"{e.Holder.Key} {e.Quest.FullId} step {e.Step.Id}: spawned {e.Spec.Template} as {id} at ({at.X:F1}, {at.Y:F1}, {at.Z:F1}){(retry ? $", attempt {e.Attempts + 1}" : "")}");
             }
             e.NextCheck = Environment.TickCount64 + VerifyAfterMs;
