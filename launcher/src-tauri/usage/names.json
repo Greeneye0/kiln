@@ -499,6 +499,7 @@
 "limits/AltarLimit",
 "limits/AltarUiFill",
 "limits/GiftRange",
+"limits/UiTextureBudget",
 "locks/LockCountRet",
 "locks/LockPaid",
 "locks/client.LockRowCount",

@@ -97,6 +97,7 @@
     "intro.logoFade": "client-offline",
     "intro.logoHold": "client-offline",
     "intro.menuFade": "client-offline",
+    "limits.uiTextureBytes": "client-offline",
     "mapMarkerLooks.fastTravelAction": "client-offline",
     "mapZoom.levels": "client-offline",
     "mapZoom.levels[].scale": "client-offline",
@@ -159,7 +160,7 @@
     "perks.damage.wood": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing"
   },
   "regmap": 1,
-  "regmapDigest": "cec5bb1ae907511db1e893873eaf15954a2a0c2bfd0d0f902f32013875dbe7c6",
+  "regmapDigest": "0324a4c236efb79eca1fa48f98aa172b3b6afa2cecc804c5a83631f89ea54a95",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -619,6 +620,7 @@
     "knowledge.skillPoints": "ok",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
+    "limits.uiTextureBytes": "ok",
     "loot.fixedRarity": "ok",
     "loot.rarities": "ok",
     "loot.stack.max": "ok",

@@ -5423,6 +5423,19 @@
           "min": 1,
           "max": 255
         },
+        "uiTextureBytes": {
+          "id": 946,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": 134217728,
+          "max": 2147483647,
+          "unit": "bytes"
+        },
         "giftingRange": {
           "id": 2,
           "since": "0.1.0",

@@ -89,7 +89,7 @@
     }
   },
   "declared": {
-    "symbols": 3125,
+    "symbols": 3126,
     "constants": 3086,
     "features": 610
   },
@@ -1322,6 +1322,7 @@
     "limits/AltarUiGrowTail": "0x3043e0",
     "limits/AltarUiNext": "0x31dc0e",
     "limits/GiftRange": "0xeb7bb0",
+    "limits/UiTextureBudget": "0x859f5b",
     "locks/InventoryItemCount": "0xeb40b0",
     "locks/LockCountRet": "0x2c8537",
     "locks/LockPaid": "0x2aae03",
@@ -9772,7 +9773,8 @@
       "symbols": {
         "@limits/GiftCheck.getter": "static",
         "limits/AltarLimit": "static",
-        "limits/GiftRange": "static"
+        "limits/GiftRange": "static",
+        "limits/UiTextureBudget": "static"
       },
       "constants": {
         "limits/altars.cap": "static",

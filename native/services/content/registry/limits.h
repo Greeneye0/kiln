@@ -12,8 +12,9 @@
 //   giftRange  sigdb limits/GiftRange: the gifting distance getter, `movss xmm0,[rip+d]; ret`, the squared distance (2500 =
 //              50 m) the host's gift check and the players' UI compare with. Kiln's value is in metres; the hook answers its
 //              square. The literal is shared with another reader, so the getter is hooked, never the literal.
+//   uiTextureBytes  client startup only. The original instruction must still reserve 128 MiB before a change.
 // The values are restart fields: the stage composes them at start and apply() takes them for the process (a later entry point
-// is RestartRequired, as for the boot back-end). Both sides need the same values (clientNeeds; the join compares them).
+// is RestartRequired, as for the boot back-end). Only altar and gift values are compared at join.
 // The pure parts (the answers, the game's value in Kiln units) are host-tested; the code reads and the hooks come through Env.
 #pragma once
 #include <cstdint>
@@ -35,7 +36,7 @@ struct HookValue {
     const char* name;
     const char* kind;  // "int" or "float": the Kiln value
 };
-inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}};
+inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}, {"uiTextureBytes", "int"}};
 bool known(const std::string& name);
 
 // ---- the answers (pure) ----
@@ -65,6 +66,7 @@ struct Env {
     std::function<bool(uint32_t* out, void* registry, uint32_t level)> call_altar;  // limits.altarLimit::call
     std::function<bool(float* out)> call_gift;                                       // limits.giftRange::call
     std::function<void(int level, const std::string& line)> log;       // 0 info, 1 warn, 2 error
+    std::function<bool(uintptr_t immediate, uint32_t bytes)> patch_budget; // client boot only
 };
 void bind(Env env);
 void reset();  // host tests: forget the values, the answers and the hooks

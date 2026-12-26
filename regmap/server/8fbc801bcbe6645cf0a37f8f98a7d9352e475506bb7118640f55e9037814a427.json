@@ -1788,7 +1788,7 @@
     "perks.damage.wood": "the server never reads this share: a perk adds only cut, pierce, blunt, fire, ice, shroud, lightning and poison damage to a hit, so an edit would change no damage"
   },
   "regmap": 1,
-  "regmapDigest": "cec5bb1ae907511db1e893873eaf15954a2a0c2bfd0d0f902f32013875dbe7c6",
+  "regmapDigest": "0324a4c236efb79eca1fa48f98aa172b3b6afa2cecc804c5a83631f89ea54a95",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",

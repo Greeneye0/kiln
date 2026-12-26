@@ -1461,6 +1461,10 @@ void bind_service() {
     // the limits registry: the game's own values from its code (sigdb), Kiln's hooks only where a value is not the game's
     limits::Env lenv;
     lenv.fn_address = [](const char* n, uintptr_t* out) {
+        // gate: raw-function limits/UiTextureBudget is a verified boot immediate, never called or exposed.
+        if (std::strcmp(n, "limits/UiTextureBudget") == 0)
+            return g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT && g_api->symbol &&
+                   g_api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out;
         if (!gf::bound() && g_api) gf::bind_from(g_api);
         uintptr_t a = 0;
         if (std::strcmp(n, "limits/AltarLimit") == 0) a = gf::limits::altarLimit::address();
@@ -1477,6 +1481,12 @@ void bind_service() {
                h->read_original(a, out, n) == KILN_OK;
     };
     lenv.install = &install_limit_hook;
+    lenv.patch_budget = [](uintptr_t at, uint32_t bytes) {
+        const auto* h = hooks_v2_api();
+        KilnHandle handle = 0;
+        return h && h->header.size >= offsetof(KilnHooksApi, patch) + sizeof h->patch && h->patch &&
+               h->patch(g_owner, at, &bytes, sizeof bytes, &handle) == KILN_OK;
+    };
     lenv.call_altar = [](uint32_t* out, void* registry, uint32_t level) {
         if (!gf::bound() && g_api) gf::bind_from(g_api);
         const auto r = gf::limits::altarLimit::call(g_owner, registry, level);
