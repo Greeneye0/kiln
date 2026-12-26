@@ -161,6 +161,37 @@ internal sealed class ServerCookTransaction : IDisposable
         File.Delete(_journal);
     }
 
+    private void Restore(Change change)
+    {
+        if (change?.Name is null) throw new InvalidDataException("missing cook recovery path");
+        var (live, staged, backup) = Paths(change.Name);
+        if (change.Name == "assets/cooked")
+        {
+            if (change.HadOriginal && !Directory.Exists(backup))
+            {
+                // No swap yet, or a previous recovery already put this tree back.
+                if (!Directory.Exists(live)) throw new IOException("the previous cooked folder is unavailable");
+                return;
+            }
+            var moved = Directory.Exists(live) && !Directory.Exists(staged);
+            if (moved) Directory.Move(live, staged);
+            if (!change.HadOriginal) return;
+            try { Directory.Move(backup, live); }
+            catch
+            {
+                // Keep a complete tree visible even when restoring the old directory is blocked.
+                if (moved && !Directory.Exists(live)) Directory.Move(staged, live);
+                throw;
+            }
+        }
+        else if (change.HadOriginal)
+        {
+            if (File.Exists(backup)) File.Move(backup, live, overwrite: true);
+            else if (!File.Exists(live)) throw new IOException($"the previous {change.Name} is unavailable");
+        }
+        else if (!File.Exists(staged) && File.Exists(live)) File.Move(live, staged);
+    }
+
     internal void Recover(Action? invalidate = null)
     {
         RequirePlain(_game, _journal);
@@ -168,21 +199,19 @@ internal sealed class ServerCookTransaction : IDisposable
         {
             var changes = JsonSerializer.Deserialize<List<Change>>(File.ReadAllBytes(_journal))
                 ?? throw new InvalidDataException("unreadable cook recovery journal");
+            // A locked receipt must not prevent restoration of the assets and generated metadata.
+            // Restores are idempotent. Keep the journal and any remaining backups for another start.
+            Exception? failure = null;
             foreach (var change in Enumerable.Reverse(changes))
             {
-                var (live, staged, backup) = Paths(change.Name);
-                if (change.Name == "assets/cooked")
+                try { Restore(change); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
                 {
-                    if (Directory.Exists(live) && !Directory.Exists(staged))
-                        Directory.Move(live, staged);
-                    if (Directory.Exists(backup)) Directory.Move(backup, live);
+                    failure ??= e;
                 }
-                else if (change.HadOriginal)
-                {
-                    if (File.Exists(backup)) File.Move(backup, live, overwrite: true);
-                }
-                else if (!File.Exists(staged) && File.Exists(live)) File.Move(live, staged);
             }
+            if (failure is not null)
+                throw new IOException($"Cook recovery incomplete. Kept the journal for the next start. {failure.Message}", failure);
             invalidate?.Invoke();
             File.Delete(_journal);
         }

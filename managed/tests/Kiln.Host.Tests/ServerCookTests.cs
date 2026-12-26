@@ -1263,6 +1263,52 @@ public sealed class ServerCookTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Blocked_Receipt_Recovery_Restores_The_Old_Tree_And_Retries_Next_Start()
+    {
+        var (game, _, mods, data, config, state) = MakeServer("recovery-conflict");
+        var mod = WriteMod(mods, "recover");
+        WriteMod(mods, "dependent", """{"recover":">=1.0.0"}""");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"impact"}""");
+        var pending = Path.Combine(state, "server-cook", ServerCookTransaction.Key(mod));
+        var backup = Directory.CreateDirectory(Path.Combine(pending, "before", "assets", "cooked")).FullName;
+        File.WriteAllText(Path.Combine(backup, "old.bin"), "old");
+        Directory.CreateDirectory(Path.Combine(pending, "mod", "assets"));
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "new.bin"), "new");
+        var prior = Directory.CreateDirectory(Path.Combine(pending, "before", "receipts")).FullName;
+        const string receipt = "111111111111111111111111.json";
+        var blocked = Directory.CreateDirectory(Path.Combine(ServerCookHash.ReceiptsDir(game), receipt)).FullName;
+        File.WriteAllText(Path.Combine(prior, receipt), "previous receipt");
+        var journal = Path.Combine(pending, "pending.json");
+        File.WriteAllText(journal, """
+            [{"Name":"assets/cooked","HadOriginal":true},{"Name":"receipts/111111111111111111111111.json","HadOriginal":true}]
+            """);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var host = new TestHost();
+            using var manager = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+            ServerCookPreflight.Run(game, data, config, "1.0.0", manager, host.Log,
+                new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
+            manager.LoadAll();
+            Assert.NotNull(manager.Find("recover"));
+            Assert.NotNull(manager.Find("dependent"));
+            Assert.False(File.Exists(Path.Combine(assets, "cooked", "new.bin")));
+            Assert.Equal("old", File.ReadAllText(Path.Combine(assets, "cooked", "old.bin")));
+            if (pass == 0)
+            {
+                Assert.True(File.Exists(journal));
+                Assert.Contains(host.Logs, l => l.Level == LogLevel.Error && l.Text.Contains("recovery", StringComparison.OrdinalIgnoreCase));
+                Directory.Delete(blocked);
+            }
+            else
+            {
+                Assert.False(File.Exists(journal));
+                Assert.Equal("previous receipt", File.ReadAllText(blocked));
+            }
+        }
+    }
+
     private static string? FindSystemPython()
     {
         foreach (var p in EnumerateSystemPythons()) return p;
