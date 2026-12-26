@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.52, stable
+- Version: 0.1.53, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -374,6 +374,15 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `audio.voiceoverUpdate` | Audio: Voiceover Update | client | clientMain | service | observe, before, after | `-` | `audio/VoiceoverUpdate` | - |
 | `audio.voiceoverLorePush` | Audio: Voiceover Lore Push | client | clientMain | service | call | `audio.narration` | `audio/VoiceoverLorePush` | - |
 | `audio.voiceSetPitch` | Audio: Voice Set Pitch | client | clientMain | service | call | `audio.pitch` | `audio/VoiceSetPitch` | - |
+| `audio.mixVoice` | Audio Mix Voice | client | any | internal | before, cancel | `audio.mixer` | `audio/MixVoice` | - |
+| `audio.updateLoads` | Audio Update Loads | client | any | internal | after | `audio.mixer` | `audio/UpdateLoads` | - |
+| `audio.queueAudio` | Audio Queue Audio | client | any | internal | before | `audio.mixer` | `audio/QueueAudio` | - |
+| `audio.sceneLookup` | Audio Scene Lookup | client | clientMain | internal | call | `audio.mixer` | `audio/SceneLookup` | - |
+| `audio.busLookup` | Audio Bus Lookup | client | any | internal | call | `audio.mixer` | `audio/BusLookup` | - |
+| `audio.cacheIndex` | Audio Cache Index | client | any | internal | call | `audio.mixer` | `audio/CacheIndex` | - |
+| `audio.retainSample` | Audio Retain Sample | client | any | internal | call | `audio.mixer` | `audio/RetainSample` | - |
+| `audio.releaseSample` | Audio Release Sample | client | any | internal | call | `audio.mixer` | `audio/ReleaseSample` | - |
+| `audio.soundClock` | Audio Sound Clock | client | any | internal | call | `audio.mixer` | `audio/SoundClock` | - |
 | `audio.instanceLookup` | Audio: Instance Lookup | client | clientMain | service | call | `audio.play` | `audio/InstanceLookup` | - |
 | `audio.fxSoundAt` | Audio: FX Sound At A Place | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAt` | - |
 | `audio.fxSoundAttached` | Audio: FX Sound On An Entity | client | clientMain | service | before, after | `audio.game_sounds` | `audio/FxSoundAttached` | - |
@@ -4420,6 +4429,96 @@ Sets the playback speed of one playing voice (1 = as recorded).
 - Stability: service; capability: `audio.pitch`
 - Parameters: soundSystem: opaquePtr (rcx), voice: u32 (edx), pitch: f32 (xmm2)
 - Returns: `void`
+
+### `audio.mixVoice`
+
+Mix one voice into an output block. False skips the voice without advancing it.
+
+- Stable id: `0x003604a6`
+- Symbol: `audio/MixVoice` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: output: opaquePtr (rcx), source: opaquePtr (rdx), voice: opaquePtr (r8), mixer: opaquePtr (r9), send: opaquePtr (stack0), listener: opaquePtr (stack1), gain: f32 (stack2)
+- Returns: `bool`
+
+### `audio.updateLoads`
+
+Finish pending sample reads between command processing and rendering.
+
+- Stable id: `0x003604a7`
+- Symbol: `audio/UpdateLoads` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx)
+- Returns: `void`
+
+### `audio.queueAudio`
+
+Submit a mixer command.
+
+- Stable id: `0x003604a8`
+- Symbol: `audio/QueueAudio` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: queue: opaquePtr (rcx), command: opaquePtr (rdx), timeout: s64 (r8)
+- Returns: `bool`
+
+### `audio.sceneLookup`
+
+Look up a sound scene on the client thread.
+
+- Stable id: `0x003604a9`
+- Symbol: `audio/SceneLookup` (client, clientMain, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: system: opaquePtr (rcx), scene: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.busLookup`
+
+Look up a mixer bus on the sound thread.
+
+- Stable id: `0x003604aa`
+- Symbol: `audio/BusLookup` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), bus: u32 (edx)
+- Returns: `opaquePtr`
+
+### `audio.cacheIndex`
+
+Find a sample in the mixer cache.
+
+- Stable id: `0x003604ab`
+- Symbol: `audio/CacheIndex` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: cache: opaquePtr (rcx), handle: opaquePtr (rdx)
+- Returns: `u64`
+
+### `audio.retainSample`
+
+Acquire a sample on the mixer thread.
+
+- Stable id: `0x003604ac`
+- Symbol: `audio/RetainSample` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `audio.releaseSample`
+
+Release a sample on the mixer thread.
+
+- Stable id: `0x003604ad`
+- Symbol: `audio/ReleaseSample` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: mixer: opaquePtr (rcx), handle: u32 (edx)
+- Returns: `void`
+
+### `audio.soundClock`
+
+Read the clock used for voice start times.
+
+- Stable id: `0x003604ae`
+- Symbol: `audio/SoundClock` (client, any, win64)
+- Stability: internal; capability: `audio.mixer`
+- Parameters: none
+- Returns: `s64`
 
 ### `audio.instanceLookup`
 

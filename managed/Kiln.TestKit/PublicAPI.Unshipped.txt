@@ -1,4 +1,16 @@
 #nullable enable
+Kiln.TestKit.FakeAudio
+Kiln.TestKit.FakeAudio.DisplayName.get -> string!
+Kiln.TestKit.FakeAudio.Dispose() -> void
+Kiln.TestKit.FakeAudio.FakeAudio() -> void
+Kiln.TestKit.FakeAudio.LastGroup.get -> System.Collections.Generic.IReadOnlyList<Kiln.SoundId>!
+Kiln.TestKit.FakeAudio.LastStopFade.get -> System.TimeSpan
+Kiln.TestKit.FakeAudio.LastWait.get -> System.TimeSpan
+Kiln.TestKit.FakeAudio.LeaveWorld() -> void
+Kiln.TestKit.FakeAudio.Missing.get -> Kiln.SoundId
+Kiln.TestKit.FakeAudio.Missing.set -> void
+Kiln.TestKit.FakeAudio.Refused.get -> Kiln.SoundId
+Kiln.TestKit.FakeAudio.Refused.set -> void
 Kiln.TestKit.HarnessGrapple.Body(Kiln.EntityRef body, Kiln.WorldPosition at, string? joint = null, bool live = true) -> void
 Kiln.TestKit.HarnessGrapple.Hold(Kiln.GrappleAnchor! anchor, Kiln.EntityId player, Kiln.WorldPosition feet) -> bool
 Kiln.TestKit.HarnessGrapple.Pull(Kiln.EntityId player, Kiln.WorldPosition feet, Kiln.GrappleChangeKind? end = null) -> void

@@ -21,6 +21,7 @@
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Kiln.TestKit" />
     <InternalsVisibleTo Include="Kiln.Audio.Tests" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
   </ItemGroup>
