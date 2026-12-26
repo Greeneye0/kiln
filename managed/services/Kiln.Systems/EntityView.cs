@@ -325,7 +325,17 @@ internal sealed unsafe class ProgramLists
         var session = t == null ? 0 : t->GameWorldSession((uint)world);
         if (Cache.TryGetValue((world, session, program), out var lists)) return lists;
         lists = new ProgramLists(t, world, index);
-        return lists.Complete ? Cache.GetOrAdd((world, session, program), lists) : lists;
+        if (!lists.Complete) return lists;
+        Prune(Cache, world, session);
+        return Cache.GetOrAdd((world, session, program), lists);
+    }
+
+    // One session of a world kind is live: the lists of an earlier one are never asked for again (a client that joins or
+    // hosts many worlds in one game kept every session's). Runs once per program and session, at its first lists.
+    private static void Prune(ConcurrentDictionary<(WorldKind, ulong, string), ProgramLists> cache, WorldKind world, ulong session)
+    {
+        foreach (var key in cache.Keys)
+            if (key.Item1 == world && key.Item2 != session) cache.TryRemove(key, out _);
     }
 
     // The cache's code, on a cache nothing reads and lists of no program (FirstSlice).
@@ -334,6 +344,7 @@ internal sealed unsafe class ProgramLists
         var cache = new ConcurrentDictionary<(WorldKind, ulong, string), ProgramLists>();
         var lists = new ProgramLists(null, WorldKind.Server, 0);
         cache.TryGetValue((WorldKind.Server, 0, ""), out _);
+        Prune(cache, WorldKind.Server, 0);
         cache.GetOrAdd((WorldKind.Server, 0, ""), lists);
         cache.TryGetValue((WorldKind.Server, 0, ""), out _);
         lists.Find("", write: false);
@@ -346,6 +357,9 @@ internal sealed unsafe class ProgramLists
 
     /// <summary>Tests: forget every program.</summary>
     internal static void Reset() => Cache.Clear();
+
+    /// <summary>Tests: the lists held.</summary>
+    internal static int CachedCount => Cache.Count;
 
     /// <summary>The live descriptor's contract in this world session (kiln.world's game_program_contract, asked until it
     /// answers), or null when kiln.world cannot say (<see cref="ContractUnread"/>: not now, asked again next time).</summary>
