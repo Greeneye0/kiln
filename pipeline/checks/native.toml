@@ -54,6 +54,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             # they compile or run much and use four cores: native-heavy
             "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
             "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
+            "!native/services/quests/tests/run.sh", "!native/services/quests/tests/packs_test.sh", "!native/services/quests/tests/host_test.sh",
             # they measure time: native-timing
             "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/timing_test.sh",
             "!native/plugins/emf/tests/run.sh",                        # for a person: it starts the parts (native-heavy covers it)
@@ -86,12 +87,14 @@ discover = [
     "native/plugins/emf/tests/host_services_test.sh",                          # 12 minutes; run.sh there starts them all
     "native/plugins/emf/tests/conformance_test.sh",
     "native/plugins/emf/tests/conformance_more_test.sh",
+    "native/services/quests/tests/packs_test.sh",                              # the quest service: two parts of one suite of 13
+    "native/services/quests/tests/host_test.sh",                               # minutes; its run.sh starts them all
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp",
             "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
-covers   = ["native/plugins/emf/tests/run.sh"]
+covers   = ["native/plugins/emf/tests/run.sh", "native/services/quests/tests/run.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
