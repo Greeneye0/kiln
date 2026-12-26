@@ -44,7 +44,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
             "!native/services/content/tests/itemfind_test.sh",
             "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/content/tests/registry_model_test.sh",
-            "!native/services/engine/tests/run.sh",
+            "!native/services/engine/tests/run.sh", "!native/services/gameplay/tests/run.sh",
             "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
             "!native/services/playeranim/tests/run.sh", "!native/services/players/tests/run.sh",
             "!native/services/ui/tests/chat_privacy_test.sh",
@@ -89,6 +89,7 @@ discover = [
     "native/services/content/tests/missing_item_texts_test.sh",                # runtime/locales
     "native/services/content/tests/registry_model_test.sh",                    # mods/samples/SkillCosts
     "native/services/engine/tests/run.sh",                                     # tools/engine
+    "native/services/gameplay/tests/run.sh",                                   # tools/typegen (grapple_sigdb_test.py)
     "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
     "native/services/markers/tests/run.sh",                                    # tools/sigport
     "native/services/playeranim/tests/run.sh",                                 # tools/animcook
@@ -137,8 +138,8 @@ discover = [
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
-src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp", "tools/pipe/cc.py",
-            "pipeline/run/host-compilers.sh"]
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/typegen/**", "mods/tests/emf-client-test/probe.cpp",
+            "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
