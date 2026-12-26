@@ -231,9 +231,12 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
     return Batches(exe, k, t, eligible_jobs, wanted, sizes) if eligible_jobs else None
 
 
+_IDENT = skin._identity()
+
+
 def _matrix(m, weighted=False):
     # The first slot actually carrying weight selects the transform (skin._bind_matrix).
-    if weighted and skin._diff(m, skin._identity()) <= 1e-7:
+    if weighted and skin._diff(m, _IDENT) <= 1e-7:
         return WORD.pack(0)
     nm, det = gltf._normal_matrix(m)
     values = [v for row in m[:3] for v in row] + [v for row in nm[:3] for v in row[:3]]
@@ -279,12 +282,14 @@ class Request:
                 out.extend(struct.pack("<3d", b[0][3], b[1][3], b[2][3]))
         self.limit = 1024
         self.vertices = self.indices = 0
+        self._skin_headers = {}
         for li, path in enumerate(files):
             layouts = []
             doc = gltf.read(path, sources=self.read, layouts=layouts)
             self.docs.append(doc)
             for prim, layout in zip(doc["primitives"], layouts):
                 self._primitive(li, doc, prim, *layout)
+        self._skin_headers = None
         if len(out) > MAX_INPUT or not self.vertices:
             raise ValueError
 
@@ -307,13 +312,22 @@ class Request:
                 raise ValueError
             prim["skin"] = sk
             spec = doc["skins"][sk]
-            out.extend(WORD.pack(len(spec["joints"])))
-            self.limit += 4 * len(spec["joints"])
-            for i, node in enumerate(spec["joints"]):
-                j = self.target.joint_of(doc, node)
-                out.extend(WORD.pack(j if j is not None else 0xffffffff))
-                inverse = spec["ibm"][i] if spec["ibm"] else skin._identity()
-                out.extend(_matrix(gltf._mat_mul(doc["world"][node], inverse), True))
+            joints = spec["joints"]
+            self.limit += 4 * len(joints)
+            skin_key = (id(doc), sk)
+            header = self._skin_headers.get(skin_key)
+            if header is None:
+                hb = bytearray(WORD.pack(len(joints)))
+                ibm = spec["ibm"]
+                world = doc["world"]
+                for i, node in enumerate(joints):
+                    j = self.target.joint_of(doc, node)
+                    hb.extend(WORD.pack(j if j is not None else 0xffffffff))
+                    inverse = ibm[i] if ibm else _IDENT
+                    hb.extend(_matrix(gltf._mat_mul(world[node], inverse), True))
+                header = bytes(hb)
+                self._skin_headers[skin_key] = header
+            out.extend(header)
             _attribute(out, raw, buffers, at["JOINTS_0"], n, (5121, 5123), (4,))
             _attribute(out, raw, buffers, at["WEIGHTS_0"], n, (5121, 5123, 5126), (4,))
         else:

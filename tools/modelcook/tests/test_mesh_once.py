@@ -155,6 +155,25 @@ class OneMeshOnce(Base):
         self.assertEqual(kept[-1], 0)
         self.assertLessEqual(max(kept), 2)
 
+    def test_validate_memoizes_content_hash_and_gltf_math_matches(self):
+        from cook import gltf, rendermodel as RM, skin as SK
+        steps = [look("a"), look("b", guid=GUIDS[0], material="steel"), look("c", guid=GUIDS[1], material="steel")]
+        with mock.patch.object(RM, "content_hash", wraps=RM.content_hash) as ch:
+            rep, _ = self.cook(steps)
+        self.assertTrue(rep["ok"])
+        # Once in rendermodel.build for the shared mesh + once in validate.validate (reused across all 3 looks).
+        self.assertEqual(ch.call_count, 2)
+        a = [[1.25, -0.5, 0.75, 2.0], [0.25, 2.0, -1.5, -3.0], [-0.5, 1.0, 1.5, 4.0], [0.0, 0.0, 0.0, 1.0]]
+        b = [[0.5, 1.5, -0.25, 1.0], [-1.0, 0.75, 2.0, -2.0], [1.25, -0.5, 0.5, 3.0], [0.0, 0.0, 0.0, 1.0]]
+        ref_mul = [[R.S.gltf.sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+        self.assertEqual(gltf._mat_mul(a, b), ref_mul)
+        self.assertEqual(SK._diff(a, b), max(abs(a[r][c] - b[r][c]) for r in range(4) for c in range(4)))
+        nm, det = gltf._normal_matrix(a)
+        self.assertAlmostEqual(det, 1.25 * (2.0 * 1.5 - (-1.5) * 1.0) - (-0.5) * (0.25 * 1.5 - (-1.5) * (-0.5)) + 0.75 * (0.25 * 1.0 - 2.0 * (-0.5)))
+        prod = gltf._mat_mul([[a[i][j] for j in range(3)] + [0] for i in range(3)] + [[0, 0, 0, 1]],
+                             [[nm[j][i] for j in range(3)] + [0] for i in range(3)] + [[0, 0, 0, 1]])
+        self.assertLess(SK._diff(prod, SK._identity()), 1e-12)
+
 
 if __name__ == "__main__":
     unittest.main()
