@@ -311,6 +311,24 @@ async fn the_http_handler_runs_no_project_tool() {
     assert!(ins.contains("kiln_request_api") && ins.contains("https://frostdev.io/kiln/discord") && ins.contains("workaround"), "{ins}");
 }
 
+/// Each `data.zip` download shares the bundle's bytes: it copied the whole zip for every request, so downloads at once
+/// (not limited by the busy permits, which guard the MCP endpoint) held a copy each.
+#[tokio::test]
+async fn a_data_zip_download_shares_the_bundle_bytes() {
+    use http_body_util::BodyExt;
+    let d = scratch("zip-share");
+    let z = d.join("kiln-mcp-data.zip");
+    std::fs::write(&z, fixture_zip("0.2.0-dev.31.30", &d)).unwrap();
+    let b = Bundle::load(&z).unwrap();
+    let r = super::http::data_zip(&b);
+    assert_eq!(r.status(), 200);
+    let body = r.into_body().collect().await.unwrap().to_bytes();
+    let zip = b.zip.as_ref().unwrap();
+    assert_eq!(&body[..], &zip[..]);
+    assert_eq!(body.as_ptr(), zip.as_ptr(), "the bundle's zip was copied for one download");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn search_miss_and_request_tool_discourage_workarounds() {
     let miss = ok("kiln_search", json!({"query": "zzzqqq"}));

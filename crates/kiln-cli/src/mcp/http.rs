@@ -201,18 +201,7 @@ impl Front {
                 self.stats.limited.fetch_add(1, Ordering::Relaxed);
                 return limited(wait);
             }
-            let b = self.data.current();
-            return match &b.zip {
-                Some(z) => {
-                    let mut r = full(StatusCode::OK, "application/zip", Bytes::from((**z).clone()));
-                    let name = format!("attachment; filename=\"kiln-mcp-data-{}.zip\"", b.meta.kiln);
-                    if let Ok(v) = header::HeaderValue::from_str(&name) {
-                        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
-                    }
-                    cors(r)
-                }
-                None => cors(full(StatusCode::NOT_FOUND, "text/plain", "this server reads its data from a folder, not a zip")),
-            };
+            return data_zip(&self.data.current());
         }
         if path != base {
             return full(StatusCode::NOT_FOUND, "text/plain", "not found: the MCP endpoint is at its own path");
@@ -229,6 +218,21 @@ impl Front {
         let resp = self.mcp.handle(req).await;
         let (parts, body) = resp.into_parts();
         cors(Response::from_parts(parts, Guarded { inner: body, _permit: permit }.boxed()))
+    }
+}
+
+/// `<path>/data.zip`: the bundle's zip.
+pub(super) fn data_zip(b: &Bundle) -> Response<RespBody> {
+    match &b.zip {
+        Some(z) => {
+            let mut r = full(StatusCode::OK, "application/zip", z.clone());
+            let name = format!("attachment; filename=\"kiln-mcp-data-{}.zip\"", b.meta.kiln);
+            if let Ok(v) = header::HeaderValue::from_str(&name) {
+                r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+            }
+            cors(r)
+        }
+        None => cors(full(StatusCode::NOT_FOUND, "text/plain", "this server reads its data from a folder, not a zip")),
     }
 }
 
