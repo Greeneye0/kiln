@@ -17,10 +17,6 @@ path = "lib.rs"
 crate-type = ["rlib"]
 
 [features]
-# One capability only some programs have, a feature of this library until it is a crate of its own (a trait in
-# program.rs, as the self-update and mod-updates).
-# Downloading the Kiln runtime the launcher is paired with (pair.rs, kiln_runtime_fetch::runtime_fetch).
-runtime-fetch = ["dep:kiln-runtime-fetch"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
 dev-eval = []
 # QA builds only: KILN_CRUCIBLE_DEV may point Crucible at a local service and add its signing key (always on in debug
@@ -37,7 +33,6 @@ sfi = ["kiln-manage/sfi-scan"]
 embed-resource = "3"
 
 [dependencies]
-kiln-runtime-fetch = { path = "../../../crates/kiln-runtime-fetch", optional = true }
 kiln-manage = { path = "../../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
 # tray-icon: the tray icon and "Keep running in the tray when closed" (tray.rs; Linux loads libayatana-appindicator3
 # at run time, the AppImage and the deb bring it, tray.rs checks it loads before making the icon)

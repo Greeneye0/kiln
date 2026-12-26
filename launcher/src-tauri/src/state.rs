@@ -229,7 +229,7 @@ fn status_checks(full: bool) {
     }
 }
 
-pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
+pub fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<InstallState, Error> {
     let d = d.clone();
     let mut st = kiln_manage::install::status(&d, install)?;
     let shipped = crate::commands::runtime::shipped_version();
@@ -243,7 +243,7 @@ pub(crate) fn install_state_now(d: &DataDirs, install: &GameInstall) -> Result<I
     Ok(st)
 }
 
-pub(crate) fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
+pub fn runtime_policy(st: &mut InstallState, side: kiln_manage::manifest::RunSide, shipped: Option<&str>, beta: bool,
                   bundles: &[kiln_manage::bundle::RuntimeBundle]) {
     // Only the shipped runtime is an automatic release update. Other cached
     // bundles remain explicitly selectable on Runtime, including in unbundled builds.

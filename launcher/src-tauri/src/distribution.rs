@@ -34,11 +34,7 @@ pub fn build_marker() -> &'static str {
 /// Where this build's Kiln runtime comes from, black-boxed like [`build_marker`] so the release scanner can read it in
 /// every launcher executable: `fetch` downloads the one it is paired with (crate::pair), `carried` ships it.
 pub fn runtime_marker() -> &'static str {
-    #[cfg(feature = "runtime-fetch")]
-    const MARKER: &str = "KILN-LAUNCHER-RUNTIME:fetch";
-    #[cfg(not(feature = "runtime-fetch"))]
-    const MARKER: &str = "KILN-LAUNCHER-RUNTIME:carried";
-    std::hint::black_box(MARKER)
+    std::hint::black_box(crate::program::get().runtime_marker)
 }
 
 /// (dev.29) This launcher's beta number when it is a test build (the program's build.rs bakes `KILN_LAUNCHER_BETA`; only
@@ -82,7 +78,7 @@ mod tests {
         assert_eq!(Distribution::default(), current());
         assert!(!current().self_updates() && Distribution::Direct.self_updates());
         assert!(build_marker().ends_with(":nexus:self-update=0"));
-        assert!(runtime_marker().ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
+        assert!(runtime_marker().ends_with(":carried"));
         assert_eq!((Distribution::Nexus.as_str(), Distribution::Direct.as_str()), ("nexus", "direct"));
         assert_eq!(serde_json::to_value(Distribution::Nexus).unwrap(), "nexus");
         assert_eq!(serde_json::to_value(Distribution::Direct).unwrap(), "direct");

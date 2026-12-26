@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Test entry point for the launcher, inside gate-self-update's networkless container. A fresh data folder,
-//! the same pair::ready_with as the shipping program, and a transport that can only ask the local stand-in.
+//! the same kiln_launcher_runtime::ready_with as the shipping program, and a transport that can only ask the local stand-in.
 use kiln_manage::net::{network_error, Response, Transport, WireRequest};
 use kiln_manage::paths::DataDirs;
-use kiln_launcher_lib::{pair, program};
+use kiln_launcher_lib::program;
+use kiln_launcher_runtime::Pinned;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 
@@ -32,14 +33,15 @@ impl Transport for Local {
 fn main() {
     let text = std::fs::read_to_string("/last/pin.json").unwrap().leak();
     let version = std::env::args().nth(1).unwrap().leak();
+    let runtime = Box::leak(Box::new(Pinned::new(text)));
     program::set(program::Program {
-        version, runtime_pin: text, commit: "", channel: "", beta: "", base_release: "",
+        version, runtime_marker: "gate", runtime: Some(runtime), commit: "", channel: "", beta: "", base_release: "",
         distribution_marker: "gate", self_update: None, mod_updates: None, context: program::no_context,
     });
-    let pin = pair::pin().expect("the checked folder's pin");
+    let pin = runtime.pin().expect("the checked folder's pin");
     let dirs = DataDirs::at("/player/download-test");
     std::fs::create_dir_all(dirs.runtime()).unwrap();
-    let got = pair::ready_with(&dirs, pin, &Local, &mut kiln_manage::task::NoProgress).unwrap();
+    let got = kiln_launcher_runtime::ready_with(&dirs, pin, &Local, &mut kiln_manage::task::NoProgress).unwrap();
     assert!(got.fetched);
     let (sha, size) = kiln_manage::hash::sha256_file(&got.bundle.file).unwrap();
     assert_eq!((sha.as_str(), size), (pin.zip.sha256.as_str(), pin.zip.size));

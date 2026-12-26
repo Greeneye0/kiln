@@ -2651,6 +2651,7 @@ version = "1.0.0-dev"
 dependencies = [
  "embed-resource",
  "kiln-launcher-lib",
+ "kiln-launcher-runtime",
  "kiln-launcher-update",
  "kiln-manage",
  "kiln-stamp",
@@ -2677,7 +2678,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kiln-manage",
- "kiln-runtime-fetch",
  "libc",
  "rmcp",
  "rustix",
@@ -2690,6 +2690,18 @@ dependencies = [
  "tokio-util",
  "webkit2gtk",
  "zip",
+]
+
+[[package]]
+name = "kiln-launcher-runtime"
+version = "1.0.0-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "kiln-runtime-fetch",
+ "serde_json",
+ "tauri",
 ]
 
 [[package]]

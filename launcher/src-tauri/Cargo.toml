@@ -27,10 +27,10 @@ default = ["self-update", "runtime-fetch", "sfi"]
 # Updating installed mods (crate kiln-mod-updates, commands in kiln-launcher-update) comes with it: the Nexus Mods build
 # only says one is out.
 self-update = ["dep:kiln-launcher-update", "dep:tauri-plugin-updater"]
-# Downloading the Kiln runtime the launcher is paired with (src/pair.rs, kiln_manage::runtime_fetch), so a direct build
+# Downloading the Kiln runtime the launcher is paired with (src/runtime, kiln-runtime-fetch), so a direct build
 # does not carry it: the pin build.rs bakes says which one (KILN_LAUNCHER_RUNTIME_PIN, set by tools/release). On in the
 # direct builds only, with self-update; the Nexus Mods build has neither and ships its runtime.
-runtime-fetch = ["self-update", "kiln-launcher-lib/runtime-fetch"]
+runtime-fetch = ["self-update", "dep:kiln-launcher-runtime"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
 dev-eval = ["kiln-launcher-lib/dev-eval"]
 # Update tests only: KILN_UPDATE_FEEDS may point the self-update at loopback feeds (always on in debug builds). Never in
@@ -51,6 +51,7 @@ embed-resource = "3"
 
 [dependencies]
 kiln-launcher-lib = { path = "src" }
+kiln-launcher-runtime = { path = "src/runtime", optional = true }
 kiln-launcher-update = { path = "src/selfupdate", optional = true }
 kiln-manage = { path = "../../crates/kiln-manage" }
 kiln-stamp = { path = "../../crates/kiln-stamp" }

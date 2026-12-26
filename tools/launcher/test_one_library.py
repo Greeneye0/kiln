@@ -18,7 +18,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TARGETS = ("x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc")
-UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater"}
+UPDATE_ONLY = {"kiln-launcher-update", "tauri-plugin-updater", "kiln-mod-updates", "kiln-launcher-runtime", "kiln-runtime-fetch"}
 
 
 def graph(package, target, *features):

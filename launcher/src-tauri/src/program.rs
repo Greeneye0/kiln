@@ -5,12 +5,17 @@
 //!   Tauri's embedded config;
 //! - the capabilities that only some programs have. Each one is a trait here, a crate of its own that implements it, and
 //!   an `Option` in [`Program`]. Only a program that links the crate can fill it in, so the program without it (the
-//!   Nexus Mods build) holds neither its code nor its addresses: the linker never sees them. There is one now, the
-//!   self-update ([`SelfUpdate`], crate kiln-launcher-update).
+//!   Nexus Mods build) holds neither its code nor its addresses: the linker never sees them. The direct program brings
+//!   [`SelfUpdate`], [`ModUpdates`] and [`PairedRuntime`].
 //!
 //! Reading the program before `main` said it stops the process with a message; it is never an empty answer. This
 //! library's own unit tests have no `main`: there it is a program without any capability, as the Nexus Mods build.
 
+use crate::pair::{Chosen, Listed};
+use kiln_manage::bundle::{RuntimeBundle, RuntimeManifest};
+use kiln_manage::manifest::RunSide;
+use kiln_manage::paths::DataDirs;
+use kiln_manage::task::Progress;
 use kiln_manage::Error;
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -35,9 +40,10 @@ pub struct Program {
     /// The words the release check looks for in the program file (tools/release/lib/release.py `BUILD_MARKERS`). They
     /// are written in the program, never here: a launcher holds exactly one.
     pub distribution_marker: &'static str,
-    /// The text of the pin of the runtime this launcher downloads (`KILN_LAUNCHER_RUNTIME_PIN`, the program's build.rs);
-    /// empty: it has none (a developer's build, or one that carries its runtime).
-    pub runtime_pin: &'static str,
+    /// How the launcher gets its runtime, for the release scanner.
+    pub runtime_marker: &'static str,
+    /// None when the program carries its runtime.
+    pub runtime: Option<&'static dyn PairedRuntime>,
     /// The self-update; None: this launcher never updates itself (Nexus Mods).
     pub self_update: Option<&'static dyn SelfUpdate>,
     /// Installing mod updates; None: this launcher never installs mod updates (Nexus Mods).
@@ -78,7 +84,8 @@ pub fn get() -> &'static Program {
     return PROGRAM.get_or_init(|| Program {
         version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "",
         distribution_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
-        runtime_pin: "",
+        runtime_marker: "KILN-LAUNCHER-RUNTIME:carried",
+        runtime: None,
         self_update: None,
         mod_updates: None,
         context: no_context,
@@ -141,6 +148,20 @@ pub trait SelfUpdate: Sync {
     fn selftest(&self) -> Result<String, String>;
 }
 
+/// A launcher that downloads its runtime supplies this implementation. Otherwise [`crate::pair::Carried`] handles
+/// the bundles that are already on disk.
+pub trait PairedRuntime: Sync {
+    fn version(&self) -> Option<&str>;
+    fn bundles(&self, d: &DataDirs) -> Result<Vec<RuntimeBundle>, Error>;
+    fn listed(&self, d: &DataDirs) -> Result<Vec<Listed>, Error>;
+    fn find(&self, d: &DataDirs, version: &str) -> Result<(RuntimeBundle, RuntimeManifest), Error>;
+    fn knows(&self, side: RunSide, sha256: &str) -> Option<bool>;
+    fn ready(&self, d: &DataDirs, version: &str, p: &mut dyn Progress) -> Result<Chosen, Error>;
+    fn import(&self, d: &DataDirs, zip: &std::path::Path) -> Result<RuntimeBundle, Error>;
+    fn start(&'static self, app: &AppHandle);
+    fn selftest(&self) -> Result<String, String>;
+}
+
 /// Installing mod updates (direct builds only; implemented by crate `kiln-launcher-update` on top of `kiln-mod-updates`).
 pub trait ModUpdates: Sync {
     /// Registers `kiln-mod-updates`'s hooks (`BeforeUpdate`, `waiting_updates`) with `kiln-manage`. Called once from [`set`].
@@ -165,12 +186,13 @@ mod tests {
     fn the_library_alone_has_no_capability() {
         assert!(get().self_update.is_none());
         assert!(get().mod_updates.is_none());
+        assert!(get().runtime.is_none());
         assert_eq!((get().commit, get().channel, get().beta, get().base_release), ("", "", "", ""));
     }
 
     #[test]
     fn a_beta_number_is_a_number_above_zero() {
-        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, mod_updates: None, context: no_context }.beta();
+        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", runtime_marker: "", runtime: None, self_update: None, mod_updates: None, context: no_context }.beta();
         assert_eq!([beta("3"), beta("12"), beta(""), beta("0"), beta("x")], [Some(3), Some(12), None, None, None]);
     }
 
@@ -178,7 +200,7 @@ mod tests {
     #[should_panic(expected = "said twice")]
     fn a_second_program_is_refused() {
         get();
-        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, mod_updates: None, context: no_context });
+        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_marker: "", runtime: None, self_update: None, mod_updates: None, context: no_context });
     }
 
     #[test]
