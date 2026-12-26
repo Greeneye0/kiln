@@ -298,8 +298,9 @@ internal static unsafe class ShellScenes
             using (var run = new PlateRun(spec, work, w, h, mock))
             {
                 Plates.Reset(spec);
-                // An empty filtered list can still show shared keys. Hold their ember glow steady for stills.
-                var still = name == "keys-filtered-empty" || name.StartsWith("keys-clash-", StringComparison.Ordinal);
+                // The HUD shortcut shares F2 with Journal. Hold its glow steady too, even with the list filtered out.
+                var still = name == "keys-filtered-empty" || name.StartsWith("keys-clash-", StringComparison.Ordinal)
+                    || name.StartsWith("keys-hud-mouse-", StringComparison.Ordinal);
                 if (scene.TextScale.HasValue || still)
                 {
                     var ts = scene.TextScale ?? 1f;
