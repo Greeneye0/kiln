@@ -24,7 +24,7 @@ rm -rf "$work"
 mkdir -p "$work/deploy" "$work/bundle"
 for d in deploy bundle; do printf 'MZ fake server exe for the parity test\n' > "$work/$d/enshrouded_server.exe"; done
 args=(--no-build --policy verified-only)
-components=core,sigdb-server
+components=core,sigdb-server,cooktools
 ((samples)) && { args+=(--samples); components+=,samples; }
 [[ -f $KILN_OUT/mods/kiln-admin/kiln.mod.json ]] && components+=,admin
 [[ -f $KILN_OUT/cmake/bin/plugins/kiln-emf.dll ]] && components+=,emf
