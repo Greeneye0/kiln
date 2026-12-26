@@ -254,7 +254,12 @@ latest_api() {
   [[ -f $dir/sdk/api/index.html ]] || { echo "no sdk/api/ in $dir: /kiln/api/ stays where it was"; return 0; }
   local current="" why rc=0
   if ((dry)); then echo "would read which release $host:$remote/api names, and move it only to this one or a newer one"
-  else current=$(ssh "$host" readlink "$remote/api" 2>/dev/null || true); fi
+  else  # readlink's own failure (exit 1) is "no alias yet"; ssh's (255: no connection) is "not known": the alias only moves forward
+    current=$(ssh "$host" readlink "$remote/api" 2>/dev/null) || rc=$?
+    ((rc != 255)) || { echo "WARNING: /kiln/api/ not moved: $host could not be asked which release it names (ssh failed)" >&2; return 0; }
+    ((rc == 0)) || current=""
+    rc=0
+  fi
   why=$(python3 -I "$repo_dir/tools/docs-site/latest.py" newer "$name" "$current") || rc=$?
   if ((rc == 1)); then echo "$why: /kiln/api/ stays"; return 0; fi
   ((rc == 0)) || { echo "WARNING: /kiln/api/ not moved: latest.py failed ($rc)" >&2; return 0; }
@@ -278,7 +283,12 @@ latest_mcp() {
   mcp_expected_bundle=""
   [[ -f $dir/sdk/$z ]] || { echo "no sdk/$z in $dir: the hosted MCP server keeps its data"; return 0; }
   if ((dry)); then echo "would read which release $host:$remote/mcp/current.zip names, and move it only to this one or a newer one"
-  else current=$(ssh "$host" readlink "$remote/mcp/current.zip" 2>/dev/null || true); fi
+  else  # as latest_api: no link yet moves it, an ssh that could not connect (255) leaves it
+    current=$(ssh "$host" readlink "$remote/mcp/current.zip" 2>/dev/null) || rc=$?
+    ((rc != 255)) || { echo "WARNING: the MCP data not moved: $host could not be asked which release it holds (ssh failed)" >&2; return 0; }
+    ((rc == 0)) || current=""
+    rc=0
+  fi
   current=${current//$'\r'/}
   current=${current#"${current%%[![:space:]]*}"}
   current=${current%"${current##*[![:space:]]}"}
