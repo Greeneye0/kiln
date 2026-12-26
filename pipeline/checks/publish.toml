@@ -348,7 +348,7 @@ est_s   = 4
 [step.publish-manifests]
 run     = "pipeline/run/publish-manifests.sh"
 verify  = "pipeline/run/publish-manifests.sh --verify"
-why     = "both hosts serve both runtime files before a channel offers this release"
+why     = "once both runtime downloads are available, the channel manifests name this release on both hosts"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
            "tools/release/lib/publish_github.py", "release:updates/frostdev.io/*/latest.json", "release:updates/github/latest.json"]
