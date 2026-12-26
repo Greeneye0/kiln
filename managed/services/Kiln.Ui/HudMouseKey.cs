@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+namespace Kiln;
+
+/// <summary>An open window that takes part in the shared HUD key. Since Kiln 1.0.</summary>
+/// <param name="ModId">The mod that opened it.</param>
+/// <param name="DisplayName">The window's visible title, or "Window" if it has none.</param>
+public sealed record HudMousePanel(string ModId, string DisplayName);
+
+public static partial class Hud
+{
+    /// <summary>True while the player has freed the mouse for the open <see cref="UiWindowOptions.HudMouse"/>
+    /// panels, including in toggle mode. False on a server. Since Kiln 1.0.</summary>
+    [ClientOnly, AnyThread]
+    public static bool MouseActive => HudMouseKey.Active;
+
+    /// <summary>All open panels that use the shared HUD key, even between presses, in registration order.
+    /// A snapshot without window handles. Empty on a server. Since Kiln 1.0.</summary>
+    [ClientOnly, AnyThread]
+    public static IReadOnlyList<HudMousePanel> MousePanels => GameInputShare.NotAClient ? [] :
+        UiEngine.Windows.Where(HudMouseKey.Participates).Select(w => new HudMousePanel(w.OwnerId, w.DisplayName)).ToArray();
+
+    /// <summary>True when the shared HUD key frees the mouse, false when the game gets it back. Runs on the
+    /// thread that noticed the change, which can be a window or input thread. Unloading removes your handlers.
+    /// Since Kiln 1.0.</summary>
+    public static event Action<bool>? MouseChanged
+    {
+        add => HudMouseKey.Changed.Add(value);
+        remove => HudMouseKey.Changed.Remove(value);
+    }
+}
+
+// One ordinary Keys action. Only matching presses look for windows. No tick, frame subscription or additional
+// input listener. A share is Kiln's, with no Window of its own: Escape leaves all the participating HUDs open.
+internal static class HudMouseKey
+{
+    internal const string Id = "kiln.hudMouse";
+    internal static readonly OwnedList<Action<bool>> Changed = new("Hud.MouseChanged");
+    internal static KeyBinding? Binding { get; private set; }
+    internal static Func<bool> InPlay = static () => UiNative.HasGameUi && !Ui.MenuOpen &&
+        !UiNative.ModKeysBlocked() && NavigationVisit.PlayHud(Ui.Screens.Current);
+
+    private static readonly object Gate = new();
+    private static volatile GameInputShare? _share;
+    private static readonly Queue<bool> Changes = new();
+    private static bool _notifying;
+    internal static bool Active => _share is { Active: true };
+
+    internal static KeyBinding Register()
+    {
+        var key = KeyBindings.RegisterSlots(Id, "F2", new Dictionary<string, string> { ["controller"] = "Pad:LS+RS" },
+            () => Press(false));
+        key.OnRelease = Release;
+        if (Binding == null) KilnText.Changed += Words;
+        Binding = key;
+        Words();
+        return key;
+    }
+
+    internal static void Words()
+    {
+        if (Binding is not { Disposed: false } key) return;
+        key.Description = KilnText.T("hudmouse.key");
+        key.Help = KilnText.T(KeyBindings.HudMouseToggle ? "hudmouse.toggle_help" : "hudmouse.hold_help");
+    }
+
+    internal static string ModeLabel => KilnText.T(KeyBindings.HudMouseToggle ? "hudmouse.use_hold" : "hudmouse.use_toggle");
+
+    internal static void SwitchMode()
+    {
+        KeyBindings.HudMouseToggle = !KeyBindings.HudMouseToggle;
+        KeyBindings.SaveSoon();
+        Words();
+        _share?.Dispose();
+    }
+
+    internal static bool Participates(UiWindow w) => w.Options.HudMouse && !w.Options.Interactive &&
+        w.Open && !w.Disposed && w.Owner is not { Alive: false };
+
+    internal static bool AcceptsInput(UiWindow w) => w.Options.HudMouse && Active && Participates(w);
+
+    internal static bool CanPress() => UiEngine.Windows.Any(Participates) && InPlay() && UiNative.InputHasShares;
+
+    // As for other bindings, a controller press runs on the next UI tick. Check the HUD again before taking it.
+    internal static void PadPress()
+    {
+        if (Binding is { Disposed: false } b && (b.IsDown || KeyBindings.HudMouseToggle) && CanPress()) Press(true);
+    }
+
+    private static void Press(bool pad)
+    {
+        GameInputShare? close;
+        lock (Gate)
+        {
+            close = _share;
+            if (close != null)
+            {
+                if (!KeyBindings.HudMouseToggle) return;
+            }
+            else
+            {
+                if (!UiEngine.Windows.Any(Participates)) return;  // the last panel closed during the key dispatch
+                var share = GameInputShare.ForHud(pad, Ended);
+                if (!share.Active) return;
+                _share = share;
+                Changes.Enqueue(true);
+            }
+        }
+        // Neither a native release (it may wait for an end callback) nor a mod callback runs under Gate.
+        if (close != null) close.Dispose();
+        else Notify();
+    }
+
+    // During a mouse share the native key router marks the mouse alone captured. A second click on the
+    // assigned side or middle button must still be able to switch it off, without firing other mouse bindings.
+    internal static bool ToggleOffFromMouse(uint vk, KeyMods mods)
+    {
+        if (_share is not { Active: true } share || !KeyBindings.HudMouseToggle ||
+            Binding is not { Enabled: true, Disposed: false } key || !key.Matches(vk, 0, mods, false) ||
+            UiNative.ReadStatus() is { Capturing: 1 }) return false;
+        share.Dispose();
+        return true;
+    }
+
+    private static void Release()
+    {
+        if (!KeyBindings.HudMouseToggle && Binding is { IsDown: false }) _share?.Dispose();
+    }
+
+    internal static void PanelClosed()
+    {
+        GameInputShare? close;
+        lock (Gate) close = _share;
+        if (close != null && !UiEngine.Windows.Any(Participates)) close.Dispose();
+    }
+
+    private static void Ended(GameInputShareEnd reason)
+    {
+        lock (Gate)
+        {
+            if (_share == null) return;
+            _share = null;
+            // Focus loss, in particular, can leave a key without a release. It must not prolong the next hold.
+            Binding?.ForgetHolds();
+            Changes.Enqueue(false);
+        }
+        Notify();
+    }
+
+    // A handler can hide the last window. Everyone must see the start before that end.
+    private static void Notify()
+    {
+        lock (Gate)
+        {
+            if (_notifying) return;
+            _notifying = true;
+        }
+        while (true)
+        {
+            bool active;
+            lock (Gate)
+                if (!Changes.TryDequeue(out active))
+                {
+                    _notifying = false;
+                    return;
+                }
+            foreach (var (fn, mod) in Changed.Snapshot())
+                UiModCalls.Invoke(mod, fn, active, "Hud.MouseChanged");
+        }
+    }
+
+    // Outside the panel so even a fixed-size, titleless window keeps all its room. Stay clear of clicks
+    // while the mouse is free. The background draw list puts neighbouring windows above the hint.
+    internal static void DrawHint(UiDraw ui, float x, float y, float width, float height)
+    {
+        if (Active || Binding is not { Disposed: false } b || !InPlay()) return;
+        var key = HudArrange.FormatKey(b.Keys, UiWidgets.Input.Device == UiInputDevice.Gamepad);
+        if (key.Length == 0) return;
+        var hint = KilnText.T(KeyBindings.HudMouseToggle ? "hudmouse.press" : "hudmouse.hold", ("key", key));
+        var s = ui.Scale;
+        var size = 17 * s;
+        var (tw, th) = ui.MeasureText(hint, size);
+        var w = tw + 18 * s;
+        var h = th + 8 * s;
+        var left = Math.Clamp(x + width - w, 0, Math.Max(0, ui.Width - w));
+        var top = y + height + h <= ui.Height ? y + height : Math.Max(0, y - h);
+        var colors = UiGameLook.Tokens;
+        ui.DrawRect(UiLayer.Background, left, top, left + w, top + h, colors[UiToken.Panel].WithAlpha(235), 3 * s);
+        ui.DrawRect(UiLayer.Background, left, top, left + w, top + h, colors[UiToken.Edge], 3 * s, Math.Max(1, s));
+        ui.DrawText(UiLayer.Background, left + 9 * s, top + 4 * s, hint, colors[UiToken.Gold], size);
+    }
+}

@@ -528,6 +528,15 @@ public sealed partial class KeyBinding : IDisposable
     private readonly Dictionary<uint, bool> _held = [];
     private int _down;
 
+    internal void ForgetHolds()
+    {
+        lock (_held)
+        {
+            _held.Clear();
+            Volatile.Write(ref _down, 0);
+        }
+    }
+
     internal void Hold(uint physical, bool active)
     {
         lock (_held)
@@ -600,6 +609,7 @@ public static partial class KeyBindings
     private static bool _loaded;
     private static string? _loadedPath;
     internal const string MenuId = "kiln.menu";
+    internal static volatile bool HudMouseToggle;
 
     /// <summary>Registers <paramref name="id"/> ("mymod.toggle") with <paramref name="defaultKey"/> ("F8", "Ctrl+K").
     /// The player's choice from keybinds.json wins over the default. The binding belongs to the calling mod, also when it is
@@ -727,8 +737,13 @@ public static partial class KeyBindings
 
     /// <summary><paramref name="id"/> can never have <paramref name="key"/>: the Kiln menu's key on the wheel or a controller,
     /// the chat log's on the mouse.</summary>
-    internal static bool Refuses(string id, KeyChord key) =>
-        id == MenuId ? MouseKeys.IsWheel(key.VirtualKey) || key.IsPad : id == ChatLogKey.Id && ChatLogKey.Refused(key);
+    internal static bool Refuses(string id, KeyChord key) => id switch
+    {
+        MenuId => MouseKeys.IsWheel(key.VirtualKey) || key.IsPad,
+        HudMouseKey.Id => MouseKeys.IsWheel(key.VirtualKey),  // a notch has no release
+        ChatLogKey.Id => ChatLogKey.Refused(key),
+        _ => false,
+    };
 
     internal static bool Set(string id, KeyChord key, bool? pad, bool saveNow, string? slot = null, bool reset = false, long token = 0)
     {
@@ -855,6 +870,7 @@ public static partial class KeyBindings
             if (_loaded && path == _loadedPath) return;
             _loaded = true;
             _loadedPath = path;
+            HudMouseToggle = false;
             _choices = new(StringComparer.Ordinal);
             _saved = new Dictionary<string, string>(StringComparer.Ordinal);
             _savedPad = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -868,6 +884,7 @@ public static partial class KeyBindings
                         AllowTrailingCommas = true,
                     });
                     var root = file.RootElement;
+                    HudMouseToggle = root.TryGetProperty("hudMouseToggle", out var mode) && mode.ValueKind == JsonValueKind.True;
                     if (root.TryGetProperty("bindings", out var keys)) Read(keys, _saved);
                     if (root.TryGetProperty("controller", out var pads)) Read(pads, _savedPad);
                     if (root.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Object)
@@ -890,6 +907,7 @@ public static partial class KeyBindings
             // A new profile must update existing registrations as well as bindings registered after the switch.
             foreach (var b in _all) b.Keys = SavedKeys(b);
         }
+        HudMouseKey.Words();
 
         // A malformed entry must not discard unrelated choices, even in a hand-edited
         // object with duplicate names. The last valid string for each name wins.
@@ -913,6 +931,7 @@ public static partial class KeyBindings
             try
             {
                 Dictionary<string, string> copy, pads;
+                bool hudMouseToggle;
                 var slots = new JsonObject();
                 lock (Lock)
                 {
@@ -921,6 +940,7 @@ public static partial class KeyBindings
                         slots[id] = Of(choices);
                     copy = new Dictionary<string, string>(_saved);
                     pads = new Dictionary<string, string>(_savedPad);
+                    hudMouseToggle = HudMouseToggle;
                 }
                 static JsonObject Of(Dictionary<string, string> d) =>
                     new(d.OrderBy(kv => kv.Key).Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
@@ -933,6 +953,7 @@ public static partial class KeyBindings
                 // Kiln reads
                 if (pads.Count > 0) o["controller"] = Of(pads);
                 if (slots.Count != 0) o["slots"] = slots;
+                if (hudMouseToggle) o["hudMouseToggle"] = true;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 WriteAtomic(path, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
             }

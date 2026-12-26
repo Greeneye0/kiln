@@ -502,6 +502,8 @@ internal enum KeysButton
     ResetOwner,
     /// <summary>Show or hide the raw ID.</summary>
     Raw,
+    /// <summary>Use the shared HUD key by holding it or pressing it once.</summary>
+    HudMouseMode,
 }
 
 internal static partial class KeysModel
@@ -531,6 +533,7 @@ internal static partial class KeysModel
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
         var list = new List<KeysButton>(5);
+        if (a.Id == HudMouseKey.Id) list.Add(KeysButton.HudMouseMode);
         // none on a second key's cell: its default is no key, and Unbind ("Remove this key") is that reset
         var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden && !slot.Second : a.Changed;
         if (changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
@@ -728,6 +731,7 @@ internal sealed class KeyCapture
                 return Bind(chord);
             }
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
+            if (_id == HudMouseKey.Id && MouseKeys.IsWheel(vk)) return CaptureStep.Pass;
             if (!classic && pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
             if (_modifierOnly)
             {

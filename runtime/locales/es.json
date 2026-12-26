@@ -1430,6 +1430,15 @@
       "act": "Descartar"
     }
   },
+  "hudmouse": {
+    "key": "Usar paneles del HUD",
+    "hold": "Mantén {key} · Ratón",
+    "press": "Pulsa {key} · Ratón",
+    "hold_help": "Mantén pulsado para usar los paneles del HUD. Puedes seguir andando con el teclado.",
+    "toggle_help": "Pulsa una vez para usar los paneles del HUD y otra para volver al juego. Puedes seguir andando con el teclado.",
+    "use_hold": "Cambiar a mantener",
+    "use_toggle": "Cambiar a alternar"
+  },
   "hudarrange": {
     "title": "Organizar el HUD",
     "key": "Organizar el HUD",

@@ -1535,6 +1535,15 @@
       "act": "Odrzuć"
     }
   },
+  "hudmouse": {
+    "key": "Obsługa paneli HUD",
+    "hold": "Przytrzymaj {key} · Mysz",
+    "press": "Naciśnij {key} · Mysz",
+    "hold_help": "Przytrzymaj, aby korzystać z paneli HUD. Nadal możesz chodzić za pomocą klawiatury.",
+    "toggle_help": "Naciśnij raz, aby korzystać z paneli HUD, i ponownie, aby wrócić do gry. Nadal możesz chodzić za pomocą klawiatury.",
+    "use_hold": "Zmień na przytrzymanie",
+    "use_toggle": "Zmień na przełączanie"
+  },
   "hudarrange": {
     "title": "Ułóż HUD",
     "key": "Ułóż HUD",

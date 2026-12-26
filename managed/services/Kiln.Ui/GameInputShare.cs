@@ -282,22 +282,35 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
             return Refused(options, null, UiModCalls.Unloaded);
         var mod = caller ?? throw new InvalidOperationException("input shares belong to a mod: call GameInput.Share from mod code");
         UiModCalls.RequireAlive(mod);
+        return TakeShare(options, mod);
+    }
+
+    // The shared HUD key belongs to Kiln (native owner 0), never to the first panel's mod.
+    internal static GameInputShare ForHud(bool pad, Action<GameInputShareEnd> ended) => TakeShare(new()
+    {
+        Take = pad ? GameInputChannels.Mouse | GameInputChannels.Controller : GameInputChannels.Mouse,
+        DisplayName = KilnText.T("hudmouse.key"),
+        OnEnd = ended,
+    }, null);
+
+    private static GameInputShare TakeShare(GameInputShareOptions options, ModContext? mod)
+    {
         if (NotAClient) return Refused(options, mod, "input shares belong to a game client");
         if (!UiNative.InputHasShares)
             return Refused(options, mod, "kiln.ui.input has no input shares here (a Kiln before 1.0, or kiln-ui is not here)");
         if (options.Window is { } closed && (closed.Disposed || !closed.Open)) return Refused(options, mod, "the window is not open");
 
-        var share = new GameInputShare(options, mod, string.IsNullOrEmpty(options.DisplayName) ? mod.Info.Id : options.DisplayName, null);
+        var share = new GameInputShare(options, mod, string.IsNullOrEmpty(options.DisplayName) ? mod?.Info.Id ?? "Kiln" : options.DisplayName, null);
         Live[share._id] = share;  // before the take: an end can come on another thread before it returns
         var s = Build(options.Take, options.Filter, Utf8.Of(share.DisplayName));
         ulong handle = 0;
-        var rc = UiNative.Input->ShareTake(mod.Owner, &s, &OnEndNative, (void*)share._id, &handle);
+        var rc = UiNative.Input->ShareTake(UiModCalls.OwnerId(mod), &s, &OnEndNative, (void*)share._id, &handle);
         if (rc != UiNative.Ok || handle == 0)
         {
             Live.TryRemove(share._id, out _);
             return Refused(options, mod, rc switch
             {
-                NativeRevoked => $"mod '{mod.Info.Id}' is unloading",
+                NativeRevoked => $"mod '{mod?.Info.Id}' is unloading",
                 NativeBuffer => "32 input shares are live already",
                 NativeInvalid => "kiln.ui.input refused the values",
                 UiNative.Unavailable => "the input cannot be shared now: not a game client with a world in play, the game window " +
@@ -306,7 +319,7 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
             });
         }
         Volatile.Write(ref share._handle, handle);
-        share.EndAtUnload(mod);
+        if (mod != null) share.EndAtUnload(mod);
         if (share._window is { } window) window.Attach(share);
         if (share._update != null) WatchTicks();
         return share;

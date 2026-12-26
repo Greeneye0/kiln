@@ -661,6 +661,11 @@ public sealed record UiWindowOptions
     /// only looks at (no input).</summary>
     public bool Interactive { get; init; } = true;
 
+    /// <summary>With <see cref="Interactive"/> false, let the player use this panel in play with the shared HUD key.
+    /// The keyboard still controls the game. Default false. Ignored for interactive windows. See
+    /// <see cref="Hud.MouseActive"/> and <see cref="Hud.MousePanels"/>. Since Kiln 1.0.</summary>
+    public bool HudMouse { get; init; }
+
     /// <summary>Whether the window is open when it is created. Default true.</summary>
     public bool StartOpen { get; init; } = true;
 
@@ -1030,7 +1035,11 @@ public sealed partial class UiWindow : IDisposable
 
     internal void Detach(GameInputShare share) => Interlocked.CompareExchange(ref _share, null, share);
 
-    internal void EndShare() => Volatile.Read(ref _share)?.Dispose();
+    internal void EndShare()
+    {
+        if (Options.HudMouse) HudMouseKey.PanelClosed();
+        Volatile.Read(ref _share)?.Dispose();
+    }
 
     /// <summary>Opens the window (<see cref="Open"/> = true).</summary>
     public void Show() => Open = true;

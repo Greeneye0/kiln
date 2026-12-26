@@ -1430,6 +1430,15 @@
       "act": "Descartar"
     }
   },
+  "hudmouse": {
+    "key": "Usar painéis do HUD",
+    "hold": "Segure {key} · Mouse",
+    "press": "Pressione {key} · Mouse",
+    "hold_help": "Segure para usar os painéis do HUD. Você pode continuar andando com o teclado.",
+    "toggle_help": "Pressione uma vez para usar os painéis do HUD e outra para voltar ao jogo. Você pode continuar andando com o teclado.",
+    "use_hold": "Mudar para segurar",
+    "use_toggle": "Mudar para alternar"
+  },
   "hudarrange": {
     "title": "Organizar o HUD",
     "key": "Organizar o HUD",

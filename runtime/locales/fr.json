@@ -1430,6 +1430,15 @@
       "act": "Abandonner"
     }
   },
+  "hudmouse": {
+    "key": "Utiliser les panneaux de l’ATH",
+    "hold": "Maintenir {key} · Souris",
+    "press": "Appuyer sur {key} · Souris",
+    "hold_help": "Maintenez la touche pour utiliser les panneaux de l’ATH. Vous pouvez continuer à marcher au clavier.",
+    "toggle_help": "Appuyez une fois pour utiliser les panneaux de l’ATH et une seconde fois pour revenir au jeu. Vous pouvez continuer à marcher au clavier.",
+    "use_hold": "Passer au maintien",
+    "use_toggle": "Passer au basculement"
+  },
   "hudarrange": {
     "title": "Organiser le HUD",
     "key": "Organiser le HUD",

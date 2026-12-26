@@ -1430,6 +1430,15 @@
       "act": "Verwerfen"
     }
   },
+  "hudmouse": {
+    "key": "HUD-Fenster bedienen",
+    "hold": "{key} halten · Maus",
+    "press": "{key} drücken · Maus",
+    "hold_help": "Halte die Taste, um HUD-Fenster zu bedienen. Mit der Tastatur kannst du weiterlaufen.",
+    "toggle_help": "Drücke einmal, um HUD-Fenster zu bedienen, und noch einmal, um weiterzuspielen. Mit der Tastatur kannst du weiterlaufen.",
+    "use_hold": "Auf Halten wechseln",
+    "use_toggle": "Auf Umschalten wechseln"
+  },
   "hudarrange": {
     "title": "HUD anordnen",
     "key": "HUD anordnen",

@@ -1955,6 +1955,8 @@ internal sealed class PageKeys : IKilnPage
                     _confirmGroup = g.Name;
                     _focusConfirm = true;
                 }, false);
+            case KeysButton.HudMouseMode:
+                return (HudMouseKey.ModeLabel + "###kiln.keys.hudmouse", UiButtonKind.Secondary, HudMouseKey.SwitchMode, false);
             case KeysButton.Raw:
                 return ((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
                     () => _raw = !_raw, false);

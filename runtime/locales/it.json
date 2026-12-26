@@ -1499,6 +1499,15 @@
       "act": "Scarta"
     }
   },
+  "hudmouse": {
+    "key": "Usa i pannelli dell’HUD",
+    "hold": "Tieni premuto {key} · Mouse",
+    "press": "Premi {key} · Mouse",
+    "hold_help": "Tieni premuto per usare i pannelli dell’HUD. Puoi continuare a muoverti con la tastiera.",
+    "toggle_help": "Premi una volta per usare i pannelli dell’HUD e di nuovo per tornare al gioco. Puoi continuare a muoverti con la tastiera.",
+    "use_hold": "Usa pressione prolungata",
+    "use_toggle": "Usa pressione singola"
+  },
   "hudarrange": {
     "title": "Disponi l'HUD",
     "key": "Disponi l'HUD",

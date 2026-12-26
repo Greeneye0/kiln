@@ -1558,6 +1558,15 @@
       "act": "Discard"
     }
   },
+  "hudmouse": {
+    "key": "Use HUD panels",
+    "hold": "Hold {key} · Mouse",
+    "press": "Press {key} · Mouse",
+    "hold_help": "Hold to use HUD panels. You can still walk with the keyboard.",
+    "toggle_help": "Press once to use HUD panels and again to return to play. You can still walk with the keyboard.",
+    "use_hold": "Switch to hold",
+    "use_toggle": "Switch to toggle"
+  },
   "hudarrange": {
     "title": "Arrange the HUD",
     "key": "Arrange the HUD",
