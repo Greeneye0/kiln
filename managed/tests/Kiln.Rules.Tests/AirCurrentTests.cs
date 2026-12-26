@@ -247,6 +247,47 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.False(AirRuntime.Running);
     }
 
+    [Fact]
+    public void WithdrawnBeforeStartAndWorldCloseBothClearFutureLift()
+    {
+        using var kit = new KilnHarness();
+        var p = kit.Players.Join("Ada").Entity;
+        kit.Boot();
+        var delayed = kit.Run(() => AirCurrents.Create(Fire with { Delay = 1 }));
+        var start = (uint)delayed.Info.StartClock;
+        Assert.Equal(AirSupport.Pending, kit.Run(() => AirCurrents.For(p)).Support);
+        Assert.Equal(0, kit.AirStep(p, start - 1, Center).Lift);
+        delayed.Dispose();
+        Assert.Equal(0, kit.AirStep(p, start, Center).Lift);
+        var replacement = kit.Run(() => AirCurrents.Create(Fire));
+        Assert.Equal(18, kit.AirStep(p, start, Center).Speed);
+        kit.Run(AirRuntime.Close);
+        Assert.False(replacement.Active);
+        Assert.False(AirRuntime.Running);
+        Assert.Equal(0, kit.AirStep(p, start, Center, prediction: true).Lift);
+    }
+
+    [Fact]
+    public void WireRejectsInvalidColumnsAndOversizedDiagnostics()
+    {
+        static void Decode(byte[] body)
+        {
+            var reader = new NetReader(body);
+            AirWire.Read(ref reader);
+        }
+        static void Report(byte[] body)
+        {
+            var reader = new NetReader(body);
+            AirWire.ReadReport(ref reader);
+        }
+        var w = new NetWriter();
+        AirWire.Write(new(1, new(1, 200, Fire with { Speed = double.NaN })), w);
+        Assert.Throws<NetFormatException>(() => Decode(w.ToArray()));
+        w.Clear();
+        w.UInt64(1).Bool(true).Byte(AirWire.Batch + 1);
+        Assert.Throws<NetFormatException>(() => Report(w.ToArray()));
+    }
+
     private static AirCurrent? AboveFire(WorldPosition fire)
     {
         if (!Capabilities.Is(AirCurrents.Capability)) return null;
@@ -272,6 +313,7 @@ public class AirCurrentTests(ITestOutputHelper output)
             Assert.Throws<ArgumentException>(() => h.Update(Fire with { Delay = double.NegativeInfinity }));
             using var strong = AirCurrents.Create(Fire with { Speed = 200 });
             Assert.True(strong.Active);
+            Assert.True(kit.HasLog("Air current exceeds the examples tested offline"));
         });
         kit.Step(280);
         Assert.False(h.Active);

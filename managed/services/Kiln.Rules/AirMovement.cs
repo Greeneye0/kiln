@@ -10,7 +10,7 @@ internal static unsafe partial class AirRuntime
     private static readonly ReflectedShape Guest = new("keen::ecs::InteractionAttachmentGuest",
         ("lastHostEntityId.id", 4), ("lastHostRootEntityId.id", 4));
 
-    private struct Position { internal long X, Y, Z; }
+    private record struct Position(long X, long Y, long Z);
 
     internal static void Report(bool dedicated)
     {
@@ -46,12 +46,15 @@ internal static unsafe partial class AirRuntime
         if (failed) return;
         if (wrap == null)
         {
+            // A host can open a world and schedule air before its client directory exists.
+            if (world == WorldKind.Prediction && Client.ClientWorldSteps == 0) return;
             try
             {
                 var result = Systems.Wrap("resolve_actor_collider", new WrapOptions { World = world });
                 if (!result.Ok || result.Wrap == null) throw new InvalidOperationException(result.Reason);
                 wrap = result.Wrap;
-                wrap.BeforeEach((ref EntityView e) => Move(ref e, world == WorldKind.Prediction));
+                wrap.WhenArchetype(["PlayerInput"])
+                    .BeforeEach((ref EntityView e) => Move(ref e, world == WorldKind.Prediction));
             }
             catch (Exception ex)
             {
@@ -80,7 +83,7 @@ internal static unsafe partial class AirRuntime
             var s = prediction && _remote != null ? _remote : Seats.GetValueOrDefault(e.Entity);
             if (s == null || s.Who.Entity != e.Entity || s.Failed || !s.Pilot.Confirmed || prediction && s.Peer != null) return;
             var pilot = s.Pilot;
-            uint raw, ticks;
+            uint raw = 0, ticks = 0;
             var actor = Unsafe.AsPointer(ref Unsafe.AsRef(in e.Read<byte>("Actor")));
             if (RulesInternalNative.T->AirStep(e.ProgramContext, actor, e.Entity.Value, prediction ? 0 : s.Who.Handle,
                     e.Step, &raw, &ticks) != 0 || ticks == 0 ||

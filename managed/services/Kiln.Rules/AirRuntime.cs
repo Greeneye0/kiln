@@ -23,6 +23,7 @@ internal static unsafe partial class AirRuntime
         internal readonly AirPilot Pilot = new(session, from, count);
         internal readonly Queue<AirMessage> Outgoing = new();
         internal ulong Revision;
+        internal long SentUntil;
         internal bool Failed;
         internal AirSupport Support => Failed ? AirSupport.Unavailable : Pilot.Confirmed ? AirSupport.Ready : AirSupport.Pending;
     }
@@ -41,9 +42,12 @@ internal static unsafe partial class AirRuntime
 
     private static long Extend(uint clock)
     {
-        var now = _time.HasValue ? AirTimeline.Near(clock, _time.Value) : clock;
-        _time = now;
-        return now;
+        lock (Gate)
+        {
+            var now = _time.HasValue ? AirTimeline.Near(clock, _time.Value) : clock;
+            _time = now;
+            return now;
+        }
     }
 
     private static long Now()
@@ -134,7 +138,7 @@ internal static unsafe partial class AirRuntime
         if (FakeClock != null) return AirSupport.Ready;
         if (!Capabilities.Is(AirCurrents.Capability)) return AirSupport.Unavailable;
         if (Client.IsHosting && Client.LocalPlayer == id) return AirSupport.Ready;
-        if (!Network.Available) return AirSupport.Unavailable;
+        if (!Network.Available || !Capabilities.Is("players.input.replicated")) return AirSupport.Unavailable;
         peer = Network.PeerOf(id);
         return RulesNet.AirSupportOf(peer);
     }
@@ -159,6 +163,7 @@ internal static unsafe partial class AirRuntime
         {
             if (support == AirSupport.Ready && Seats.TryGetValue(id, out var s) && s.Who == who && s.Peer == peer)
                 return new(s.Support, s.Pilot.Last, s.Pilot.Mismatches, s.Pilot.Matching());
+            if (support == AirSupport.Ready && Orders.Values.Any(o => o.For?.Contains(who) != false)) support = AirSupport.Pending;
             return new(support, default, Count(who), null);
         }
     }
@@ -169,11 +174,13 @@ internal static unsafe partial class AirRuntime
         Seats.Remove(s.Who.Entity);
     }
 
-    private static Seat? Sync(Join who, NetPeer? peer, long now, bool stage, bool failed)
+    private static Seat? Sync(Join who, NetPeer? peer, long now)
     {
         lock (Gate)
         {
-            if (Seats.TryGetValue(who.Entity, out var s) && (s.Who != who || s.Peer != peer))
+            Seats.TryGetValue(who.Entity, out var s);
+            s?.Pilot.Plan.Trim(now - Replay);
+            if (s != null && (s.Who != who || s.Peer != peer || s.Pilot.Plan.Empty && s.Outgoing.Count == 0))
             {
                 Remove(s);
                 s = null;
@@ -186,7 +193,7 @@ internal static unsafe partial class AirRuntime
                     if (e.Change.Column == null || e.Until <= now) continue;
                     // Already running when a player joins? Give that game advance notice too, keeping
                     // the original ramp and expiry. A freshly scheduled edit already has this lead.
-                    var from = e.Change.At <= now ? now + Lead : Math.Min(now + Lead, e.Change.At);
+                    var from = e.Change.At <= now ? now + Lead : now;
                     Seats[who.Entity] = s = new(who, peer, ++_session, from, Count(who));
                 }
                 s.Pilot.Plan.Put(e.Change);
@@ -194,14 +201,14 @@ internal static unsafe partial class AirRuntime
             }
             if (s == null) return null;
             s.Revision = _revision;
-            s.Pilot.Plan.Trim(now - (peer == null ? Replay : 8));
-            if (s.Pilot.Plan.Empty && s.Outgoing.Count == 0)
+            if (s.Failed) { s.Outgoing.Clear(); s.Pilot.Last = default; }
+            // A stop can overtake every future version. Keep trying until the client has
+            // heard it or even its last successfully sent version would have ended.
+            if (s.Pilot.Plan.Empty && (s.Outgoing.Count == 0 || now >= s.SentUntil))
             {
                 Remove(s);
                 return null;
             }
-            if (failed) s.Failed = true;
-            if (stage && peer == null && !s.Failed) s.Pilot.Confirm(s.Pilot.Session);
             return s;
         }
     }
@@ -219,6 +226,7 @@ internal static unsafe partial class AirRuntime
         foreach (var h in expired) End(h);
         var fake = FakeClock != null;
         var present = new HashSet<EntityId>();
+        bool server = false, prediction = false, sending = false;
         foreach (var p in Players.All)
         {
             if (!p.InGame || Support(p.Entity, out var peer) != AirSupport.Ready) continue;
@@ -226,20 +234,48 @@ internal static unsafe partial class AirRuntime
             lock (Gate)
                 if (!Seats.ContainsKey(p.Entity) && !Edits.Any(e => e.Change.Column != null && e.Order.For?.Contains(who) != false)) continue;
             present.Add(p.Entity);
-            if (!fake) EnsureStages(server: true, prediction: peer == null);
-            var s = Sync(who, peer, now, !fake && StagesReady(peer == null), !fake && StagesFailed(peer == null));
-            if (peer == null || s == null || s.Failed || !StagesReady(false)) continue;
+            var s = Sync(who, peer, now);
+            if (s == null || s.Failed) continue;
+            // Keep the session for late diagnostics and replay across a gap between columns. The
+            // server no longer needs a hook once even the oldest accepted packet is past the end.
+            var live = s.Pilot.Plan.ExtendsPast(now - 8);
+            server |= live;
+            prediction |= peer == null && !s.Pilot.Plan.Empty;
+            if (fake) continue;
+            if (live)
+            {
+                EnsureStages(server: true, prediction: peer == null);
+                if (StagesFailed(peer == null))
+                {
+                    lock (Gate) { s.Failed = true; s.Pilot.Last = default; }
+                    continue;
+                }
+                if (!StagesReady(peer == null)) continue;
+                if (peer == null) lock (Gate) s.Pilot.Confirm(s.Pilot.Session);
+            }
+            else lock (Gate) s.Pilot.Last = default;
+            if (peer == null) continue;
             while (s.Outgoing.TryPeek(out var message) && RulesNet.AirChannel?.SendTo(peer, message) == true)
+            {
+                if (message.Change.Column is { } c)
+                    s.SentUntil = Math.Max(s.SentUntil, AirTimeline.After(message.Change.At, c.Duration));
                 s.Outgoing.Dequeue();
+            }
+            sending |= s.Outgoing.Count != 0;
         }
         bool idle;
         lock (Gate)
         {
             foreach (var s in Seats.Values.Where(s => !present.Contains(s.Who.Entity)).ToArray()) Remove(s);
-            idle = Orders.Count == 0 && Seats.Count == 0;
+            idle = Orders.Count == 0 && !server && !prediction && !sending;
             if (idle) Edits.Clear();
         }
         if (idle) Stop();
+        else
+        {
+            if (!server) { _server?.Dispose(); _server = null; }
+            if (!prediction) { _prediction?.Dispose(); _prediction = null; }
+        }
     }
 
     internal static void Receive(NetPeer peer, AirReport report)
@@ -289,15 +325,22 @@ internal static unsafe partial class AirRuntime
             var pilot = r.Pilot;
             pilot.Plan.Trim(now - Replay);
             empty = pilot.Plan.Empty;
-            if (active && !r.Failed && local != EntityId.None) pilot.Confirm(pilot.Session);
-            var ok = pilot.Confirmed && !r.Failed;
+            var ok = active && !r.Failed && local != EntityId.None;
             if (ok || r.Failed)
             {
                 var samples = ok ? pilot.TakeSamples() : [];
                 if (_ack != ok || samples.Length != 0) report = new(pilot.Session, ok, samples);
             }
         }
-        if (report is { } m && RulesNet.AirChannel?.SendToServer(m) == true) _ack = m.Active;
+        if (report is { } m && RulesNet.AirChannel?.SendToServer(m) == true)
+        {
+            lock (Gate)
+            {
+                if (_remote?.Pilot.Session != m.Session) return;
+                _ack = m.Active;
+                if (m.Active) _remote.Pilot.Confirm(m.Session);
+            }
+        }
         if (empty) Disconnected();
     }
 
@@ -337,9 +380,10 @@ internal static unsafe partial class AirRuntime
     {
         if (FakeClock == null) throw new InvalidOperationException("An air step needs a harness.");
         if (Players.Find(player) is not { InGame: true } current) return Read(player);
-        var s = Sync(new(current), null, Now(), confirmed, false);
+        var s = Sync(new(current), null, Now());
         if (s == null) return Read(player);
         var pilot = s.Pilot;
+        if (confirmed) pilot.Confirm(pilot.Session);
         var sample = pilot.Move(prediction, AirTimeline.Near(clock, pilot.From), 1, p, open);
         return new(s.Support, sample, pilot.Mismatches, pilot.Matching());
     }

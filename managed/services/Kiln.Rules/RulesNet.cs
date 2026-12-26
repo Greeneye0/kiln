@@ -35,6 +35,8 @@
 // message 0's flags sent only to a game that confirmed FeatureLandingRoll.
 // The turn factor and options follow the pull-up factor. Only GlideTurnBackSet adds a final Back
 // factor. A joined game confirms turning and held dive independently with FeatureGlideTurn and FeatureGlideDive.
+// FeatureAirCurrents permits timed edits (6) to that game. It confirms its active prediction stage and reports
+// per-clock contributions (7) for that session. No air enters the server movement step before this confirmation.
 namespace Kiln;
 
 internal static unsafe class RulesNet

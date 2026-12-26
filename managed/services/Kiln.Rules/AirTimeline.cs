@@ -15,6 +15,12 @@ internal sealed class AirTimeline
     private readonly record struct Version(AirChange Change, long End);
     private readonly List<Version> _versions = [];
     internal bool Empty => _versions.Count == 0;
+    internal bool ExtendsPast(long clock)
+    {
+        foreach (var v in _versions)
+            if (v.End > clock) return true;
+        return false;
+    }
     internal static long Near(uint clock, long reference) => reference + unchecked((int)(clock - (uint)reference));
     internal static long After(long clock, double seconds)
     {

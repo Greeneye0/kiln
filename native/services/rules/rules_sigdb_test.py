@@ -1311,12 +1311,46 @@ def check_view_ranges(side, path, image, record, off):
           "changed nameplate square register refuses only the nameplate hook")
 
 
+def check_air_current(side, record, symbols):
+    for name in ("players/InputApplied", "gameplay/ProgramTime", "rules/StepDelta", "combat/ActorStateTest"):
+        check(symbols[name]["ok"] and symbols[name]["rva"] == int(record["symbols"][name], 16),
+              f"{side} air current {name} agrees with the build record")
+    file = record["sha256"] + ".json"
+    programs = json.loads((ROOT / "sigdb" / "programs" / side / file).read_text())["programs"]
+    stage = next(p for p in programs if p["name"] == "resolve_actor_collider")
+    slots = stage["lists"]
+    check(stage["flags"] == 0 and stage["update"] and "Actor" in slots["read"] and
+          "InteractionAttachmentGuest" in slots["read_opt"] and "CurrentTransform" in slots["write"],
+          side + " movement stage runs in prediction with the three required slots")
+    info = json.loads((ROOT / "sigdb" / "types" / side / file).read_text())
+    types = {t["qualifiedName"]: t for t in info["types"]}
+
+    def offset(name, path, size):
+        at = 0
+        for part in path.split("."):
+            field = next(f for f in types[name]["fields"] if f["name"] == part)
+            name = field["type"]
+            at += field["offset"]
+        assert types[name]["size"] == size
+        return at
+
+    check([offset("keen::ecs::CurrentTransform", "transform.position." + axis, 8) for axis in "xyz"] == [0, 8, 16],
+          side + " fixed-point position starts the current transform")
+    check([offset("keen::ecs::InteractionAttachmentGuest", field + ".id", 4) for field in
+           ("lastHostEntityId", "lastHostRootEntityId")] == [0, 4], side + " attachment host and root")
+    flags = {v["name"]: v["value"] for v in types["keen::actor::StateFlag"]["values"]}
+    check(flags["HangGliding"] == 37 and flags["Dead"] == 7 and 0 <= flags["Sitting"] < 64,
+          side + " gliding, dead and sitting states")
+
+
 def run(side, path):
     tree = Tree(ROOT / "sigdb" / "symbols" / (side + ".json"))
     check(not tree.problems, side + " definition tree has no duplicate entries")
     image = Image(path)
     symbols, constants, features = Resolver(image, tree.doc).run()
     record = build_record(side, path)
+    if record is not None and record.get("steam_build") in (27410843, 27410447):
+        check_air_current(side, record, symbols)
     if record is None:
         print(f"NOTE {side}: sigdb has no build record of this exe; every rules feature must resolve", flush=True)
     off = {name for name, ok in (record or {"features": {}})["features"].items() if not ok}
