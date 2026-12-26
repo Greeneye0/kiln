@@ -193,7 +193,8 @@ Here `actor` is a `Player`, `chest` is an `EntityId`, and `coatSlot` and `bagSlo
 Keep the **same** refs and slots from when you showed the choice if the player replies later.
 
 ```csharp
-if (!Items.Available || !Items.ChestMovesAvailable || !Capabilities.Is(Items.InventoryKindsCapability)) return;
+if (!Items.Available || !Capabilities.Is(Items.InventoryKindsCapability)) return;
+if (!Capabilities.Is("items.move")) return;
 var access = Items.MayAccessChest(actor, chest, checkLocks: true);
 if (!access.Allowed || !access.Chest.HasSerial) return;  // show access.Reason, or wait for a serial
 var owner = ((PlayerRef)actor).Entity;
@@ -204,7 +205,8 @@ MoveResult result = await Items.MoveChestItem(actor, access.Chest, coat, owner, 
 if (!result.Succeeded) { /* show result.Message and refresh both inventories on the next tick */ }
 ```
 
-To put the coat back, take a fresh read and reverse the two owner and slot pairs. The move checks the login, the
+To hide this choice on older runtimes, check `Items.ChestMovesAvailable`. To put the coat back, take a fresh
+read and reverse the two owner and slot pairs. The move checks the login, the
 group's inventory right, the chest's life and storage type, and both slot contents in one transaction. It moves
 exactly one item into the selected slot or leaves both inventories alone. It does **not** check the interaction
 lock again. Your mod chooses which chests are in reach and which base or other restrictions to apply.
