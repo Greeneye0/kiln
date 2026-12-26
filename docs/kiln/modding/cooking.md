@@ -100,7 +100,8 @@ what it says.
 - **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
   cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
-  Kiln or cook-tool version; `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+  Kiln or cook-tool version. Without a game, as on a build server, only the recipe's own check decides, so the cooked
+  files that came with the mod stay. `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
   system. `--check` works without a zstd decoder, as do sound and animation steps

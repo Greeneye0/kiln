@@ -1044,7 +1044,9 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
             let mut chk = tools.command(&tool).expect("the tool's script was found above");
             chk.arg(verb).arg(r).arg("--check");
             let check_ok = run_step(&mut chk, opts.limits.step, opts.low_priority, stop).is_ok_and(|(end, _, _)| end.ok);
-            if !check_ok || tool == "impact" {
+            if !check_ok || tool == "impact" || opts.game.is_none() {
+                // without a game nothing can be cooked better than it is: a build server keeps the files that came with the
+                // mod, whichever Kiln made them, when the tool's own check says they are of these sources
                 !check_ok
             } else {
                 let rel = r.strip_prefix(dir).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
@@ -1174,6 +1176,8 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                 let mut doubt = false;
                 let needed = if (opts.force && !opts.check) || !probe.ok {
                     true
+                } else if opts.game.is_none() {
+                    false // as for a recipe: no game, so the tool's own check decides
                 } else if let Some((report_kiln, report_tool_id)) = looks_report_meta(dir) {
                     let receipts = receipts_needed.map(|g| receipts_of(g, dir));
                     let rec = receipts.as_ref().and_then(|all| all.iter().find(|(_, x)| x.tool == "modelcook.looks" && x.recipe == "assets/cook.json"));

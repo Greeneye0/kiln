@@ -457,6 +457,16 @@ fn kiln_cook_never_skips_when_dependencies_or_state_change() {
     }
     let (code, out, _) = run(&root, &["--check"], &sword);
     assert_eq!((code, out.trim()), (1, format!("{r}: cook needed").as_str()), "another Kiln version must cook even without dependencies.kiln");
+    // without a game (a mod's build server) the tool's own check decides: the files that came with the mod stay as they are
+    let cooked = std::fs::read(sword.join("assets/cooked/a.bin")).unwrap();
+    for (args, said) in [(&["--check"][..], format!("{r}: up to date")), (&[][..], format!("{r}: up to date"))] {
+        let mut c = kiln();
+        c.arg("cook").arg(&sword).args(args);
+        let o = scratch_env(&mut c, &root).env_remove("KILN_GAME").output().unwrap();
+        assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).trim()), (Some(0), said.as_str()), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert_eq!(std::fs::read(sword.join("assets/cooked/a.bin")).unwrap(), cooked);
+    assert_eq!(std::fs::read(&report_path).unwrap(), new_rep_bytes);
     let (code, out, err) = run(&root, &[], &sword);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("cooked by another Kiln or tool version"), "{out}");
