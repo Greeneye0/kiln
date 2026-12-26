@@ -93,6 +93,20 @@ def zip_bytes(entries):
     return data.getvalue()
 
 
+
+def write_sums(folder):
+    """SHA256SUMS of every file in the folder, as release.py sums writes it."""
+    lines = []
+    for d, dirs, files in os.walk(folder):
+        dirs.sort()
+        for n in sorted(files):
+            rel = os.path.relpath(os.path.join(d, n), folder).replace(os.sep, "/")
+            if rel != "SHA256SUMS":
+                with open(os.path.join(d, n), "rb") as f:
+                    lines.append(f"{hashlib.sha256(f.read()).hexdigest()}  {rel}\n")
+    with open(os.path.join(folder, "SHA256SUMS"), "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(lines)
+
 class OfflineServerTests(unittest.TestCase):
     def test_server_cannot_reuse_another_file_groups_stale_state_id(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -429,7 +443,9 @@ class NexusTests(unittest.TestCase):
                 f.write(data)
         return d
 
-    def run_nexus(self, *args, env=None):
+    def run_nexus(self, *args, env=None, sums=True):
+        if sums and args and os.path.isdir(args[0]):
+            write_sums(args[0])  # as release.sh leaves a folder: SHA256SUMS of the files as the test has them now
         out, err = io.StringIO(), io.StringIO()
         argv = [*args, "--api", self.base, "--mod", MOD, "--env", env or self.env, "--state", self.state,
                 "--description", self.desc, "--single-part-max", "4000", "--poll", "0.01"]
@@ -513,6 +529,21 @@ class NexusTests(unittest.TestCase):
         u = next(u for u in self.mock.uploads.values() if u["req"]["filename"].startswith(prefix))
         z = zipfile.ZipFile(io.BytesIO(u["data"]))
         return {i.filename: z.read(i) for i in z.infolist()}
+
+    def test_publish_refuses_a_folder_that_does_not_match_its_sha256sums(self):
+        rel = self.release("0.2.0-dev.9")
+        write_sums(rel)
+        with open(os.path.join(rel, "nexus", "linux", "kiln-launcher_0.2.0-dev.9_amd64.AppImage"), "ab") as f:
+            f.write(b"changed after the sums")
+        code, out, err = self.run_nexus(rel, "--publish", sums=False)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("SHA256SUMS", err)
+        self.assertEqual(self.mock.uploads, {})
+        os.remove(os.path.join(rel, "SHA256SUMS"))  # no sums at all: refused the same way
+        code, out, err = self.run_nexus(rel, "--publish", sums=False)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("SHA256SUMS", err)
+        self.assertEqual(self.mock.uploads, {})
 
     def test_launchers_are_the_nexus_build_and_archive_the_previous_version(self):
         rel = self.release("0.2.0-dev.9")
