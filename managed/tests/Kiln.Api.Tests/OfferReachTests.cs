@@ -52,9 +52,9 @@ public sealed class OfferReachTests : KilnTest
         var frame = new EntityTransform(new(1, 2, 3), Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), new(2));
         var body = OfferReach.Box(frame, new(-.5f, 0, -1), new(.5f, 1, 3));
         Assert.Equal(0, body.Distance(new(1, -4, 4)), 4);
-        Assert.Equal(1.5, body.Distance(new(1, -5.5, 4)), 4);
+        Assert.Equal(1.5, body.Distance(new(1, -5.5f, 4)), 4);
         var joint = OfferReach.Box(frame, new(0, .5f, 3), new(0, .5f, 3));
-        Assert.Equal(1.5, joint.Distance(new(1, -5.5, 4)), 4);
+        Assert.Equal(1.5, joint.Distance(new(1, -5.5f, 4)), 4);
     }
 
     [Fact]
