@@ -21,6 +21,22 @@ Runtime needs: `steamcmd`, GE-Proton (in a Steam `compatibilitytools.d` folder, 
 or distro wine, `python3` (for the sigdb check in `update`), coreutils `cp`/`tail`, GNU `tar`, and `systemctl` for
 the unit integration (sha256 is computed in-process).
 
+## When Kiln cannot tell whether the game is closed
+
+Since 1.0, a command that needs the game closed stops if Kiln cannot see running programs.
+This applies on macOS and when Linux cannot read its process list. Close Enshrouded and
+local servers first. Then repeat just that command with `--game-closed`.
+
+```sh
+kilnctl status myserver
+# After checking that the game and server are closed
+kilnctl --game-closed install myserver
+```
+
+The flag never overrides a running game that Kiln can see. You can still list servers and
+read their status without it. Status returns 4 when Kiln cannot tell whether the program
+is running. This check adds no support for starting the game on a Mac.
+
 ## Quick start
 ```sh
 kilnctl init myserver --dir ~/srv/enshrouded/myserver --port 15637      # writes ~/.config/kiln/instances/myserver.toml
