@@ -82,6 +82,31 @@ public sealed class CivilianBrainRuntimeTests
         Assert.Contains("keeping the game in control", said, StringComparison.Ordinal);
     });
 
+    private sealed class Counts : NpcBrain
+    {
+        public int Starts, Ticks, Stops;
+        public override void Start(NpcControl npc) => Starts++;
+        public override void Tick(NpcControl npc) => Ticks++;
+        public override void Stop(NpcControl npc) => Stops++;
+    }
+
+    [Fact]
+    public void A_mod_unloaded_lets_its_brains_go_and_its_next_load_drives_the_same_body_again() => With((kiln, e) =>
+    {
+        var old = new Counts();
+        var mara = Mara(() => old);
+        kiln.Run(() => NpcRuntime.Spawned(mara, e));
+        Assert.True(kiln.Run(() => NpcRuntime.Driving(mara, e)));
+        kiln.Run(() => NpcRuntime.Forget("village"));
+        Assert.False(kiln.Run(() => NpcRuntime.Driving(mara, e)));  // the unloaded mod's brain is let go, no Stop into its code
+        Assert.Equal(0, old.Stops);
+        var next = new Counts();
+        var reloaded = Mara(() => next);
+        kiln.Run(() => NpcRuntime.Spawned(reloaded, e));
+        Assert.True(kiln.Run(() => NpcRuntime.Driving(reloaded, e)));
+        Assert.Equal(1, next.Starts);
+    });
+
     [Fact]
     public void An_effect_of_his_says_he_has_no_rules()
     {

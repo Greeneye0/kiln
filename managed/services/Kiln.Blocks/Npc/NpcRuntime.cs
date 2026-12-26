@@ -865,10 +865,23 @@ internal static class NpcRuntime
     internal static void Forget(string modId)
     {
         if (string.IsNullOrEmpty(modId)) return;
+        List<NpcControl> gone;
         lock (Gate)
         {
             foreach (var key in ByVariant.Where(kv => string.Equals(kv.Value.Mod, modId, StringComparison.Ordinal)).Select(kv => kv.Key).ToList())
                 ByVariant.Remove(key);
+            // its brains go with it: kept, they were skipped every tick for good, the body never driven by the mod's next load
+            // (Spawned saw it driven) and the old brains held the unloaded code. No Stop into the mod that is going away.
+            gone = Driven.Values.Where(d => string.Equals(d.Control.Block.Mod, modId, StringComparison.Ordinal)).Select(d => d.Control).ToList();
+            foreach (var ctl in gone) Driven.Remove(ctl.Entity.Value);
+        }
+        foreach (var ctl in gone)
+        {
+            // the body's lease ends: the broker gives it its SteeringAgent and the game's AI back (a brain pet's is the pet's)
+            NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
+            if (NpcInput.Leases.TryRemove(ctl.Entity.Value, out var lease) && !ctl.AsPet)
+                try { CreatureControl.ReleaseNow(lease); }
+                catch (Exception x) when (x is ArgumentException or KilnUnavailableException or InvalidOperationException) { }
         }
     }
 
