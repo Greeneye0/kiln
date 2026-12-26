@@ -268,7 +268,8 @@ pub fn create(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<
     }
     // no restore, reset or settling of a cut restore moves the world while it is read; a start is not refused
     let _world = crate::saves::server_backup_lock(&backup_dir(instance)?, mods_off_id(instance))?;
-    tarball(instance, &super::run::save_dir(instance)?, false, progress)
+    // the save folder as a restore finds it: a config that cannot be read refuses the backup, never one of ./savegame
+    tarball(instance, &super::reset::world_save_dir(instance)?, false, progress)
 }
 
 /// A reset passes the exact save folder it checked and needs even the temporary files it will delete.
