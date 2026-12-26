@@ -402,8 +402,8 @@ int main(int argc, char** argv) {
     env.resume_owner = [](void*, KilnOwner o) { kiln::hooks::resume_owner(o); };
     env.commit_suspended_owner = [](void*, KilnOwner o) { kiln::hooks::commit_suspended_owner(o); };
     env.retire_owner = [](void*, KilnOwner o) {
-        g_hooks_tbl->revoke_owner(o);
         kiln::reg::owner_revoke(o);
+        g_hooks_tbl->revoke_owner(o);
     };
     env.now_ms = [](void*) { return kiln::now_ms(); };
 
@@ -506,6 +506,7 @@ int main(int argc, char** argv) {
     int ok_count = 0;
     for (int i = 0; i < 100; ++i) {
         if (eng.reload("mod-a", &ans) == KILN_NATIVE_RELOAD_OK) ++ok_count;
+        else std::fprintf(stderr, "FAIL: swap %d under load: %s\n", i + 1, ans.c_str());
     }
 
     stop.store(true, std::memory_order_release);
