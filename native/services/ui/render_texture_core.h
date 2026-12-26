@@ -30,8 +30,7 @@ namespace krtex {
 inline constexpr uint32_t kMaxSide = 4096;
 inline constexpr uint32_t kOwnerTextures = 16, kTotalTextures = 64;
 inline constexpr uint64_t kOwnerBytes = 128ull << 20, kTotalBytes = 512ull << 20;
-// Counted per pixel at creation: the widest swapchain format Kiln copies (RGBA16F, scRGB). Read-back adds as much again.
-inline constexpr uint64_t kBytesPerPixel = 8;
+inline uint32_t bytes_per_pixel(uint32_t format);
 inline constexpr uint32_t kFrameCaptures = 4;
 inline constexpr uint64_t kFramePixels = 3840ull * 2160;         // destination pixels per overlay frame
 inline constexpr uint64_t kSecondPixels = 30ull * 1920 * 1080;   // destination pixels per second, all textures
@@ -41,8 +40,7 @@ inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answe
 inline constexpr uint32_t kKnownCaptureFlags =
     KILN_RENDER_CAPTURE_REPEAT | KILN_RENDER_CAPTURE_READBACK | KILN_RENDER_CAPTURE_STOP | KILN_RENDER_CAPTURE_WORLD;
 // A world capture's pixels (0.2.0-dev.33.x): Kiln's own format, whatever the swapchain: 8-bit RGBA holding sRGB-encoded
-// values (drawn like any SDR kiln.ui image, read back unchanged). Two images take turns: 2 x 4 bytes a pixel, within the
-// 8 bytes a pixel counted at creation.
+// values (drawn like any SDR kiln.ui image, read back unchanged). Two images take turns, each 4 bytes a pixel.
 inline constexpr uint32_t kWorldFormat = VK_FORMAT_R8G8B8A8_UNORM;
 inline constexpr uint32_t kWorldColorspace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
 inline constexpr uint64_t kWorldWaitMs = 2000;  // kiln-game-value: not a game value: Kiln's wait for a world picture before it refuses
@@ -341,8 +339,9 @@ struct Texture {
     uint32_t session = 0;              // the client world it was made in (0: none)
     uint32_t width = 0, height = 0;
     uint32_t state = KILN_RENDER_TEXTURE_WAITING, reason = KILN_RENDER_TEXTURE_OK, refusal = KILN_RENDER_TEXTURE_OK;
-    uint64_t counted = 0;              // bytes counted against the budgets while live
-    bool readback = false;             // read-back memory counted
+    uint32_t requested_format = 0;     // the swapchain when a capture was requested
+    bool second_image = false;         // repeated uploads with the same mip count keep two images
+    bool capture_buffer = false;       // read-back buffer retained by the current capture record
     // the capture asked for
     bool pending = false, repeat = false, want_pixels = false;
     bool world = false;                // it is a world capture (KILN_RENDER_CAPTURE_WORLD)
@@ -375,8 +374,27 @@ struct Texture {
     char detail[128] = "";
     bool live() const { return state == KILN_RENDER_TEXTURE_WAITING || state == KILN_RENDER_TEXTURE_READY; }
     bool set_waits() const { return queued || taken; }
-    // Against the tested numbers: the newest set takes the place of the ones before it.
-    uint64_t counted_all() const { return counted + (queued ? queued : taken ? taken : shown).counted; }
+    // Steady size of the newest request, or the picture still held after a stop or refusal. MemoryBytes
+    // reports actual allocations including alignment, staging and old pictures still in flight.
+    uint64_t counted_all() const {
+        if (!live()) return 0;
+        const uint64_t pixels = uint64_t{width} * height;
+        const auto capture = [&](bool scene, uint32_t fmt, bool read) {
+            const bool same = !shown && last_world == scene && (scene || format == fmt);
+            const auto bytes = scene ? 4u : bytes_per_pixel(fmt);
+            return pixels * (bytes ? bytes : 8u) * ((scene ? 2u : 1u) + (read || (same && capture_buffer)));
+        };
+        if (pending) return capture(world, requested_format, want_pixels);
+        if (queued || taken) {
+            const auto& next = queued ? queued : taken;
+            const bool pair = shown.levels == next.levels || (queued && taken.levels == next.levels);
+            return next.counted + (pair ? mip_chain_bytes(width, height, next.levels) : 0);
+        }
+        if (recorded) return capture(false, recorded_format, recorded_pixels);
+        if (world_pending) return capture(true, kWorldFormat, world_pixels);
+        if (shown) return shown.counted + (second_image ? mip_chain_bytes(width, height, shown.levels) : 0);
+        return captures ? capture(last_world, format, capture_buffer) : 0;
+    }
 };
 
 // One capture or pixel upload to record this frame (upload: the glue copies Texture::taken from its staging buffer
@@ -475,7 +493,6 @@ class Core {
         t.world_pending = false;
         drop_taken(t);
         t.queued = t.shown = {};
-        t.counted = 0;
         t.ended = ++ended_seq_;
         if (t.gpu || t.image) out.push_back({t.gpu, t.image});
         if (t.image) by_image_.erase(t.image);
@@ -518,7 +535,6 @@ public:
         t.session = session;
         t.width = w;
         t.height = h;
-        const uint64_t bytes = uint64_t{w} * h * kBytesPerPixel;
         // a picture that cannot be copied (UNREADABLE, FORMAT) is said at once, as before 1.0; the texture is made all the
         // same: a mod's own pixels and the world's picture do not need it
         const uint32_t refusal = backend_refusal(b, t.detail);
@@ -536,13 +552,10 @@ public:
             if (over) {
                 if (live_count(owner, false) + 1 > kOwnerTextures) *over |= kOverOwnerCount;
                 if (live_count(owner, true) + 1 > kTotalTextures) *over |= kOverTotalCount;
-                if (owner_bytes(owner) + bytes > kOwnerBytes) *over |= kOverOwnerBytes;
-                if (total_bytes() + bytes > kTotalBytes) *over |= kOverTotalBytes;
             }
             if (!(t.image = make_image(w, h))) {
                 fail(KILN_RENDER_TEXTURE_IMAGE_LIMIT, "kiln.ui holds 960 overlay images already: free some first");
             } else {
-                t.counted = bytes;
                 by_image_[t.image] = handle;
             }
         }
@@ -577,15 +590,6 @@ public:
         uint32_t refusal = !t.live() ? (t.reason ? t.reason : static_cast<uint32_t>(KILN_RENDER_TEXTURE_RELEASED))
                            : world   ? world_refusal(b, why)
                                      : backend_refusal(b, why);
-        if (refusal == KILN_RENDER_TEXTURE_OK && (r->flags & KILN_RENDER_CAPTURE_READBACK) && !t.readback) {
-            const uint64_t more = uint64_t{t.width} * t.height * kBytesPerPixel;
-            if (over) {
-                if (owner_bytes(t.owner) + more > kOwnerBytes) *over |= kOverOwnerBytes;
-                if (total_bytes() + more > kTotalBytes) *over |= kOverTotalBytes;
-            }
-            t.readback = true;
-            t.counted += more;
-        }
         t.refusal = refusal;
         if (refusal != KILN_RENDER_TEXTURE_OK) {
             if (t.live()) say(t.detail, why);
@@ -597,6 +601,11 @@ public:
         t.repeat = repeat;
         t.world = world;
         t.want_pixels = (r->flags & KILN_RENDER_CAPTURE_READBACK) != 0;
+        t.requested_format = b.format;
+        if (over) {
+            if (owner_bytes(t.owner) > kOwnerBytes) *over |= kOverOwnerBytes;
+            if (total_bytes() > kTotalBytes) *over |= kOverTotalBytes;
+        }
         t.x0 = x0, t.y0 = y0, t.x1 = x1, t.y1 = y1;
         t.interval_ms = repeat ? r->interval_ms : 0;
         t.due_ms = t.queued_ms = now;
@@ -719,6 +728,8 @@ public:
                 else t.due_ms = now;
                 continue;
             }
+            t.second_image = t.shown.levels == t.taken.levels;
+            t.capture_buffer = false;
             t.shown = std::exchange(t.taken, {});
             t.staged = false;
             t.state = KILN_RENDER_TEXTURE_READY;
@@ -815,6 +826,7 @@ public:
             t.world_pending = false;
             ++t.captures;
             t.frame = presents;
+            t.capture_buffer = t.world_pixels || (t.last_world && t.capture_buffer);
             t.format = kWorldFormat;
             t.colorspace = kWorldColorspace;
             t.covered = false;
@@ -923,6 +935,8 @@ public:
                 continue;
             }
             ++t.captures;
+            t.capture_buffer = t.recorded_pixels || (!t.last_world && t.recorded_format == t.format &&
+                               t.recorded_colorspace == t.colorspace && t.capture_buffer);
             t.last_world = false;
             t.frame = t.recorded_frame;
             t.format = t.recorded_format;

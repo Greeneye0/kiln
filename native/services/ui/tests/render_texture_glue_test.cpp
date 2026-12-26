@@ -1131,10 +1131,14 @@ static void the_warning_names_the_mod() {
     kui::g_api = &api::table;
     host::log.clear();
     Overlay o;
-    const KilnHandle a = make(4096, 3072, 31);  // 96 MiB counted, twice that with a capture's read-back
+    o.frame();
+    for (uint32_t i = 0; i < krtex::kOwnerBytes / (128ull << 20); ++i)
+        CHECK(ask(make(4096, 4096, 31), KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
+    const KilnHandle a = make(1, 1, 31);
     CHECK(host::log_lines("tested") == 0);
     CHECK(ask(a, KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
-    CHECK(host::log_lines("mod:picture-wall-31") == 1 && host::log_lines("128 MiB") == 1);
+    const std::string line = std::to_string(krtex::kOwnerBytes >> 20) + " MiB";
+    CHECK(host::log_lines("mod:picture-wall-31") == 1 && host::log_lines(line.c_str()) == 1);
     for (int i = 0; i < 20; ++i) make(4, 4, 32);
     CHECK(host::log_lines("mod:picture-wall-32") == 1 && host::log_lines("16 live textures") == 1);
     rt::clear(31);
