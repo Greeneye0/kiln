@@ -121,6 +121,7 @@ feature pages; they are not worst-case runtime guarantees.
 | Station menus | 15 tabs, 28 sets per tab, 512 recipes per tab. | [Station menus](world-blocks.md#menus-with-tabs-of-their-own-since-020-dev31). |
 | Terrain plans and shared work | 256 cells (128 m) per axis, 1,048,576 cells per plan, 64 kept plans per mod/world. Per process/server step: 4,096 write cells, 32,768 read cells, 2 ms cooperative admission. | [Terrain](../services/terrain.md); not a hard frame-time cap. |
 | Markers and map menus | Local markers: no limit (since 0.2.0-dev.32.24; 128 per mod and 512 in all before); received: 512; a server's sent markers: 128 per mod per player, 512 per player in total (limits of the marker link; per player since 0.2.0-dev.32.24, 128 per mod across all players before; the broadcast counts for every player); on the game's map as many as its list has room for after its own markers (since 0.2.0-dev.32.12; it was 128 per step); map menu registrations 64/mod, entries 32/mod and 128/menu, actions 64/mod. | [Markers](../services/markers.md), [map](../services/map.md); transport, text and frame budgets also apply. |
+| Hook points (`GrappleAnchors`) | Tested with a range up to 30 m and a point at up to 24 m/s (simulated). Beyond that one warning, and it runs as asked. See [moving points](../services/blast-and-grapple.md#moving-points). |
 
 ### Native inventory tints (since 0.2.17)
 
