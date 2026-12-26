@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Vérifier les courants d’air en vol plané",
     "steps": "Joueur {0} · Le courant d’air a différé sur {1} pas de simulation."
   },
   "toolspage": {

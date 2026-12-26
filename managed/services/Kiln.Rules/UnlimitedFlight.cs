@@ -20,23 +20,9 @@ internal static class UnlimitedFlight
             .Then(Commands.Literal("status").Executes(c => Run(c, null))), CommandPermission.Admin);
     }
 
-    internal static void RegisterAirStatus()
-    {
-        if (Commands.Find("kiln") != null) return;
-        Commands.Register(Commands.Literal("kiln").Describe(KilnText.T("air_current.help"))
-            .Executes(AirStatus).Then(Commands.Literal("rules").Executes(AirStatus)), CommandPermission.Everyone);
-    }
-
-    private static void AirStatus(CommandContext c)
-    {
-        if (c.Source.IsPlayer) c.Reply(AirText(c.Source.Player));
-        else if (Client.IsRemote) c.Reply(AirText(Client.LocalPlayer));
-        else
-            foreach (var p in Players.All)
-                if (p.InGame) c.Reply(AirText(p.Entity));
-    }
-
-    private static string AirText(EntityId player) => KilnText.T("air_current.steps", player.Value, AirCurrents.For(player).Disagreements);
+    // Nothing on a server where no mod uses air currents.
+    private static string AirText(EntityId player) => AirCurrents.For(player).Disagreements is var steps && (steps > 0 || AirRuntime.Running)
+        ? " " + KilnText.T("air_current.steps", player.Value, steps) : "";
 
     private static bool IsOn(EntityId player) => Sets.TryGetValue(player, out var set) && set.Active;
 
@@ -108,7 +94,7 @@ internal static class UnlimitedFlight
             : !RulesRuntime.CanPredictSteer(player) ? "S/W steering waiting for your game to confirm its steering hook (older or unsupported clients keep the game's steering)"
             : steering ? $"S/W steering on (S pitch up, W dive; up to {effective.GlideSteer!.MaxClimbAngle:0.##} degrees)"
             : "S/W steering unchanged (not requested)";
-        return (gliding, steering, $"Current combined glide: {stamina}; {steer}. " + AirText(player));
+        return (gliding, steering, $"Current combined glide: {stamina}; {steer}." + AirText(player));
     }
 
     private static string? ClientProblem(EntityId player) => Rules.ClientOf(player) switch

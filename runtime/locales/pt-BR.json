@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Verificar as correntes de ar ao planar",
     "steps": "Jogador {0} · A corrente de ar foi diferente em {1} etapas."
   },
   "toolspage": {
