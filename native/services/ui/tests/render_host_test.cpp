@@ -75,6 +75,8 @@ KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; 
 }  // namespace gpu_frames
 // scene_surface.cpp is Windows glue (its logic is scene_surface_core.h, tests/scene_surface_test.cpp): the scene surfaces
 namespace scene {
+KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL create(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }

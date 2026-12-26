@@ -27,7 +27,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     {
         FakeUi.FakeUiTable.Install();
         Backend.Current = new FakeUi.FakeUiTable.Backend();
-        _table = (RenderNative.TableSurfaces*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableSurfaces));
+        _table = (RenderNative.TableSurfaces*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableProbes));
         var t6 = &_table->Base.Base.Base;
         var t = &t6->Base.Base.Base.Base;
         t->Header = new() { Size = (uint)sizeof(RenderNative.TableSurfaces), Version = 9 };
@@ -52,6 +52,54 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         Replaced.Clear();
         _info = new() { Size = (uint)sizeof(RenderNative.SurfaceInfo), State = (uint)SurfaceDrawState.Live, WhyNot = (uint)SurfaceDrawOutcome.Waiting };
         UiNative.ResetForTests(); RenderNative.ResetForTests();
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int Probe(ulong owner, RenderNative.Surface* area, ulong* id)
+    {
+        _last = *area;
+        *id = 99;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int ProbeRead(ulong owner, ulong id, RenderNative.ProbeResult* r)
+    {
+        if (id != 99) return 1;
+        if (r == null) { ++_released; return 0; }
+        r->State = 1;
+        r->X = 8;
+        r->Nz = -1;
+        r->Bias = 0.16f;
+        r->Frame = 41;
+        return 0;
+    }
+
+    [Fact]
+    public void DepthProbeUsesItsOwnTailAndReleasesOnce()
+    {
+        using var texture = Render.CreateTexture(32, 32);
+        var area = new SceneSurface(new WorldPosition(8, 2, 1), Vector3.UnitX, Vector3.UnitY, 2, 1, texture, "Wall");
+        using var older = Render.ProbeSurface(area);
+        Assert.Equal(SurfaceProbeState.Unknown, older.Read().State);
+        Assert.NotEmpty(older.Read().Detail);
+        var table = (RenderNative.TableProbes*)_table;
+        ((RenderNative.Table*)table)->Header.Size = (uint)sizeof(RenderNative.TableProbes);
+        Assert.Equal(496, sizeof(RenderNative.TableProbes));
+        Assert.Equal(168, sizeof(RenderNative.ProbeResult));
+        table->Probe = &Probe;
+        table->ProbeRead = &ProbeRead;
+        using var probe = Render.ProbeSurface(area);
+        Assert.Equal(2, _last.Width);
+        var hit = probe.Read();
+        Assert.Equal(SurfaceProbeState.Hit, hit.State);
+        Assert.Equal(8, hit.Position.X);
+        Assert.Equal(-Vector3.UnitZ, hit.Normal);
+        Assert.Equal(0.16f, hit.DepthBias);
+        Assert.Equal(41ul, hit.Frame);
+        probe.Dispose();
+        probe.Dispose();
+        Assert.Equal(1, _released);
     }
 
     public void Dispose()

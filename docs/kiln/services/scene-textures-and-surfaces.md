@@ -99,8 +99,26 @@ than an entity's centre. Because drawn stone and masonry protrude out of that fl
 displacement (typically ~0.1 m) and a single centre ray does not see a pillar or trim crossing the rest of the
 rectangle, a surface hung at `Position` with the default `DepthBias` (`0.02f`) can be partly hidden behind raised stones
 or relief. Setting `DepthBias` to about `0.15f` clears typical stone displacement today; the drawback is that a player,
-creature or object standing closer than that bias in front of the surface is painted over by it. No call in this release
-reads the displaced visual surface over an area.
+creature or object standing closer than that bias in front of the surface is painted over by it.
+
+**Measuring a rectangle (since 1.0).** Call `Render.ProbeSurface(area)` and poll the returned `SurfaceProbe.Read()`
+on later frames. Dispose the probe to free the result or cancel. It draws nothing. Only the geometry of `Area`
+matters. A 17 × 17 grid covers the proposed rectangle, projected into the game's scene depth at its render resolution.
+The first reading can take several frames while the depth copy starts. See the [wall example](../modding/scene-textures-and-surfaces.md#hang-a-picture-on-a-rough-wall-since-10).
+
+| SurfaceReading.State | Meaning |
+|---|---|
+| Pending | Waiting for a frame or for the graphics card to finish. |
+| Hit | `Position` is the centre ray's intersection with a fitted plane, `Normal` its unit normal toward the viewer, `Distance` metres from the camera. `Protrusion` measures the highest sample above that plane. `DepthBias` measures how far the proposed picture falls behind the closest obstruction along the view axis, in metres. |
+| Miss | Every sample was sky. |
+| Unknown | Read `Detail`. The rectangle must fit on screen, have a visible centre and enough distinct samples to fit a plane. A missing camera or depth copy times out after two seconds. |
+
+`Frame` identifies the present sampled. Thin relief can fall between samples. Characters and props count and a
+mixed patch can tilt the fitted plane. Only what the depth buffer shows can be measured. Nothing is saved or sent
+over the network. The client's version alone matters. A 1.0 client works with a 33.x server. A 33.x client gets
+no reading from a newer server. A shorter native table gives `Unknown`. The two C calls at 480 and 488 are
+`surface_probe(owner, area, &handle)` and `surface_probe_read(owner, handle, &result)` (NULL result releases).
+The mod's end or a client world change clears the readings. A device loss ends pending work with a reason.
 
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
 windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera

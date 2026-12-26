@@ -641,6 +641,22 @@ typedef struct KilnRenderSurface {
     KilnHandle replaces;    /* 0, or a live surface of the same owner that ends as this one starts (REPLACED) */
 } KilnRenderSurface;        /* 128 bytes */
 
+/* 1.0. A one-shot reading across a surface's projected rectangle. Only HIT has geometry. */
+enum {
+    KILN_RENDER_PROBE_PENDING = 0, KILN_RENDER_PROBE_HIT = 1,
+    KILN_RENDER_PROBE_MISS = 2, KILN_RENDER_PROBE_UNKNOWN = 3
+};
+typedef struct KilnRenderProbe {
+    uint32_t size, state;
+    uint64_t frame;       /* present count when sampled */
+    double position[3];   /* centre ray on the fitted plane, world metres */
+    float normal[3];      /* unit normal toward the viewer */
+    float distance;       /* from the camera, metres */
+    float protrusion;     /* greatest height toward the viewer along the normal */
+    float bias;           /* greatest camera-space depth deficit of the requested rectangle */
+    char detail[104];     /* UNKNOWN reason, NUL terminated */
+} KilnRenderProbe;
+
 typedef struct KilnRenderSurfaceInfo {
     uint32_t size;          /* set to sizeof(KilnRenderSurfaceInfo) before calling */
     uint32_t state;         /* KILN_RENDER_SURFACE_LIVE .. _UNAVAILABLE */
@@ -978,6 +994,10 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* texture_set_pixels)(KilnHandle texture, const void* rgba, size_t size, uint32_t flags);
     KilnResult(KILN_CALL* texture_set_png)(KilnHandle texture, const void* png, size_t size, uint32_t flags);
     KilnResult(KILN_CALL* texture_reads)(KilnHandle texture, KilnRenderTextureReads* out);
+    /* 1.0. Only the geometry of area is used. Poll with the same owner. NULL out releases the request.
+     * Check header.size through surface_probe_read and both pointers first. */
+    KilnResult(KILN_CALL* surface_probe)(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out);
+    KilnResult(KILN_CALL* surface_probe_read)(KilnOwner owner, KilnHandle probe, KilnRenderProbe* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1013,8 +1033,10 @@ static_assert(sizeof(KilnRenderOverlayStatus) == 192 && offsetof(KilnRenderOverl
 static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448,
               "model colours (0.2.0-dev.33.28) are appended at 424");
 static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_set_png) == 464 &&
-              offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480,
+              offsetof(KilnRenderApi, texture_reads) == 472,
               "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
+static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && sizeof(KilnRenderApi) == 496,
+              "surface depth readings (1.0) are appended at 480");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
               "KilnRenderTextureReads is 24 bytes");
 static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&

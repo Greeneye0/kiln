@@ -317,6 +317,44 @@ void row_checks() {
     CHECK(ksurf::depth_row(b, ds).reason == KILN_CAP_REASON_WRONG_SIDE);
 }
 
+static void wall_patch() {
+    ksurf::Desc d;
+    auto s = surface();
+    CHECK(ksurf::read_surface(&s, &d) == KILN_OK);
+    auto frame = frame_in();
+    ksurf::Patch patch;
+    CHECK(ksurf::project_patch(d, frame, 960, 540, &patch));
+    constexpr float n = 0.1f, f = 100.0f;
+    float samples[ksurf::kSamples]{};
+    auto read = [&] { return ksurf::fit_patch(patch, n, f, samples); };
+    CHECK(read().state == KILN_RENDER_PROBE_MISS);
+    samples[0] = 0.5f;
+    CHECK(read().state == KILN_RENDER_PROBE_UNKNOWN && read().detail[0]);
+    auto depth = [&](double z) { return static_cast<float>(n * (f / z - 1) / (f - n)); };
+    // A slope across the picture (z + 0.25 x = 10). Sample centres are on the depth grid, not the display grid.
+    for (size_t i = 0; i < ksurf::kSamples; ++i)
+        samples[i] = depth(10 / (1 + 0.25 * patch.points[i].x));
+    auto r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[2] - 10) < 0.001 && std::abs(r.distance - 10) < 0.001);
+    CHECK(std::abs(r.normal[0] + 0.242536) < 0.001 && std::abs(r.normal[2] + 0.970143) < 0.001);
+    CHECK(r.protrusion < 0.001 && r.bias > 0.2);
+    for (float& v : samples) v = depth(10);
+    samples[ksurf::kSamples - 1] = depth(9.83);
+    r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.protrusion - 0.17) < 0.005 && std::abs(r.bias - 0.17) < 0.001);
+    samples[12] = kNan;
+    CHECK(read().state == KILN_RENDER_PROBE_UNKNOWN);
+    d.center[0] = 18;
+    CHECK(!ksurf::project_patch(d, frame, 960, 540, &patch));  // part of the rectangle is outside the view
+    frame.cam.pos[0] = 8;
+    frame.cam.rot[1] = frame.cam.rot[3] = std::sqrt(0.5f);
+    d.center[2] = 0;
+    d.right[0] = 0, d.right[2] = -1;
+    CHECK(ksurf::project_patch(d, frame, 960, 540, &patch));
+    for (float& v : samples) v = depth(10);
+    r = read();
+    CHECK(r.state == KILN_RENDER_PROBE_HIT && std::abs(r.position[0] - 18) < 0.001 && r.normal[0] < -0.999);
+}
 }  // namespace
 
 int main() {
@@ -325,6 +363,7 @@ int main() {
     world_checks();
     plan_checks();
     row_checks();
+    wall_patch();
     std::printf("scene surfaces: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

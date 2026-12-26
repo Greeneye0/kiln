@@ -108,6 +108,103 @@ struct FrameIn {
     float width = 0, height = 0;
     bool depth = false;  // this frame's scene depth is there
 };
+
+// Sample the projected rectangle, not its bounding box. At an angle those include very different parts
+// of the scene. Each ray goes through the actual texel centre, even with a reduced render resolution.
+constexpr uint32_t kGrid = 17, kSamples = kGrid * kGrid;
+struct Patch {
+    struct Point {
+        int32_t u, v;
+        double x, y, z;  // camera ray (x,y,1), requested surface depth
+    } points[kSamples];
+    krender::Camera cam;
+    double center[3];
+};
+inline bool project_patch(const Desc& d, const FrameIn& in, uint32_t w, uint32_t h, Patch* patch) {
+    if (!in.camera || !w || !h || !(in.width > 0 && in.height > 0)) return false;
+    patch->cam = in.cam;
+    krender::to_camera(in.cam, d.center, patch->center);
+    const double t = std::tan(in.cam.fov_y * 0.5);
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        const double r = d.width * (double(i % kGrid) / (kGrid - 1) - 0.5);
+        const double u = d.height * (double(i / kGrid) / (kGrid - 1) - 0.5);
+        double world[3], view[3];
+        for (int j = 0; j < 3; ++j) world[j] = d.center[j] + r * d.right[j] + u * d.up[j];
+        krender::to_camera(in.cam, world, view);
+        float px[3];
+        if (!krender::project_camera(in.cam, view, in.width, in.height, px) ||
+            !(px[0] >= 0 && px[0] < in.width && px[1] >= 0 && px[1] < in.height)) return false;
+        auto& p = patch->points[i];
+        p.u = std::min(w - 1, static_cast<uint32_t>(double(px[0]) * w / in.width));
+        p.v = std::min(h - 1, static_cast<uint32_t>(double(px[1]) * h / in.height));
+        p.x = (2 * (p.u + 0.5) / w - 1) * t * in.width / in.height;
+        p.y = (1 - 2 * (p.v + 0.5) / h) * t;
+        p.z = view[2];
+    }
+    return true;
+}
+inline KilnRenderProbe unknown(const char* why) {
+    KilnRenderProbe out{};
+    out.size = sizeof out;
+    out.state = KILN_RENDER_PROBE_UNKNOWN;
+    copy_text(out.detail, sizeof out.detail, why);
+    return out;
+}
+
+// In perspective, reciprocal camera depth on a plane is linear in ray x,y. Solve the centred least
+// squares problem, then turn ax + by + c = 1/z into a world normal and intersect the centre ray.
+inline KilnRenderProbe fit_patch(const Patch& patch, double near_z, double far_z, const float* samples) {
+    KilnRenderProbe out{};
+    out.size = sizeof out;
+    const double n = std::min(near_z, far_z), f = std::max(near_z, far_z);
+    if (!(n > 0 && f > n && std::isfinite(f))) return unknown("the camera planes are unavailable");
+    double mx = 0, my = 0, mz = 0, inv[kSamples]{};
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!(samples[i] >= 0 && samples[i] <= 1)) return unknown("the depth copy has an invalid value");
+        if (!samples[i]) continue;
+        const auto& p = patch.points[i];
+        inv[i] = (n + samples[i] * (f - n)) / (n * f);
+        mx += p.x, my += p.y, mz += inv[i];
+        ++count;
+        out.bias = std::max(out.bias, static_cast<float>(p.z - 1 / inv[i]));
+    }
+    if (!count) {
+        out.state = KILN_RENDER_PROBE_MISS;
+        return out;
+    }
+    if (!inv[kSamples / 2]) return unknown("the centre of the picture is over empty space");
+    mx /= count, my /= count, mz /= count;
+    double xx = 0, xy = 0, yy = 0, xz = 0, yz = 0;
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!inv[i]) continue;
+        const double x = patch.points[i].x - mx, y = patch.points[i].y - my, z = inv[i] - mz;
+        xx += x*x, xy += x*y, yy += y*y, xz += x*z, yz += y*z;
+    }
+    const double det = xx*yy - xy*xy;
+    if (!(det > 1e-12 * xx*yy && xx > 1e-20 && yy > 1e-20)) return unknown("too few distinct depth samples to fit a plane");
+    const double a = (xz*yy - yz*xy) / det, b = (yz*xx - xz*xy) / det, c = mz - a*mx - b*my;
+    const double len = std::sqrt(a*a + b*b + c*c);
+    const auto& v = patch.center;
+    const double k = a*v[0] + b*v[1] + c*v[2];
+    if (!(k > 0 && v[2] / k >= n && v[2] / k <= f && len > 0)) return unknown("the fitted surface is outside the view");
+    const double ray[] = {v[0]/k, v[1]/k, v[2]/k}, normal[] = {-a/len, -b/len, -c/len};
+    double direction[3];
+    krender::quat_rotate(patch.cam.rot, normal, direction);
+    krender::quat_rotate(patch.cam.rot, ray, out.position);
+    for (int j = 0; j < 3; ++j) {
+        out.position[j] += patch.cam.pos[j];
+        out.normal[j] = static_cast<float>(direction[j]);
+    }
+    out.distance = static_cast<float>(std::hypot(ray[0], ray[1], ray[2]));
+    for (uint32_t i = 0; i < kSamples; ++i) {
+        if (!inv[i]) continue;
+        const auto& p = patch.points[i];
+        out.protrusion = std::max(out.protrusion, static_cast<float>((1 - (a*p.x + b*p.y + c) / inv[i]) / len));
+    }
+    out.state = KILN_RENDER_PROBE_HIT;
+    return out;
+}
 struct Draw {
     KilnHandle handle = 0, texture = 0;
     float clip[4][4] = {};  // clip-space corners (scene_surface.vert's order)
