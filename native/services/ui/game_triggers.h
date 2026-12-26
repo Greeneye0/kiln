@@ -54,11 +54,23 @@ public:
     void stop(uint64_t now) {
         if (effect_ != 0) publish(0, setting_, now);
         known_ = false;
+        requested_ = false;
+    }
+
+    // A UI tick must not start a held effect from an unread request in a world that has already ended.
+    void world(uint32_t generation, uint64_t now) {
+        if (have_world_ && generation != world_) {
+            stop(now);
+            first_ = seq_ ? seq_ : 1;
+        }
+        world_ = generation;
+        have_world_ = true;
     }
 
     // Copies up to `cap` changes after number `after`, oldest first. Returns the number of copied changes.
     size_t read(uint64_t after, Change* out, size_t cap) const {
-        const uint64_t oldest = seq_ > kKept ? seq_ - kKept + 1 : 1;
+        if (after >= seq_) return 0;
+        const uint64_t oldest = seq_ >= kKept && seq_ - kKept >= first_ ? seq_ - kKept + 1 : first_;
         const bool gap = after + 1 < oldest;
         size_t n = 0;
         for (uint64_t s = gap ? oldest : after + 1; s <= seq_ && n < cap; ++s) out[n++] = kept_[s % kKept];
@@ -76,6 +88,9 @@ private:
 
     std::array<Change, kKept> kept_{};  // a ring: change `seq` is at seq % kKept
     uint64_t seq_ = 0;                  // the newest change, 0: none yet
+    uint64_t first_ = 1;                // first change kept across a world boundary
+    uint32_t world_ = 0;
+    bool have_world_ = false;
     bool known_ = false;                // the game made a request since the first listener came
     uint32_t effect_ = 0, setting_ = 0;
     bool requested_ = false;      // the game made a request since the last frame

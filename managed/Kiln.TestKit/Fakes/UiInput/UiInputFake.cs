@@ -449,9 +449,14 @@ internal sealed unsafe class UiInputFake : IKitFake
         EndShares(harness, 2);
         var st = KitFakes.State<UiInputFakeState>(harness);
         var notes = new List<(ulong, UiNative.OwnedInput)>();
+        bool listening;
+        lock (Shared) listening = GameTriggerListeners.Count != 0;
         lock (st.Lock)
         {
             st.Generation++;
+            st.GameTriggerChanges.Clear();
+            st.GameTrigger = (0, st.GameTrigger.Setting);
+            if (listening) RecordGameTrigger(st, st.GameTrigger);
             foreach (var (id, c) in st.Claims.OrderBy(p => p.Key))
                 if (!c.Orphan && c.Gen != st.Generation)
                 {
@@ -460,6 +465,7 @@ internal sealed unsafe class UiInputFake : IKitFake
                 }
         }
         Deliver(notes);
+        if (listening) GameTriggerPump.Pump();
     }
 
     internal static void Leak(KilnHarness harness, uint vk, int controller)

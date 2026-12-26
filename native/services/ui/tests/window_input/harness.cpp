@@ -4660,6 +4660,8 @@ void game_triggers() {
 
     KilnHandle a = 0, b = 0;
     g_tap.feature = false;
+    kui::own_world_poll();
+    check(!g_tap.fn && !g_tap.installs, "game triggers: idle without a listener");
     check(t->game_trigger_listen(701, &a) == KILN_ERR_UNAVAILABLE && !g_tap.installs, "game triggers: no feature: no tap");
     g_tap.feature = true, g_tap.answer = KILN_ERR_UNAVAILABLE;
     check(t->game_trigger_listen(701, &a) == KILN_ERR_UNAVAILABLE && !a, "game triggers: the tap can't be installed: UNAVAILABLE");
@@ -4693,6 +4695,13 @@ void game_triggers() {
     check(t->game_trigger_unlisten(a) == KILN_OK && t->game_trigger_listen(701, &a) == KILN_OK, "game triggers: leave and come back");
     kui::own_world_poll();
     check(g_tap.fn && g_tap.installs == 2, "game triggers: the tap did not go out in between");
+    step(4);
+    ++g_generation;
+    kui::own_world_poll();
+    check(read(first + 5) == 1 && !got[0].t.effect, "game triggers: the world ended, even without a step");
+    check(read(UINT64_MAX) == 0, "game triggers: a cursor beyond the latest change never replays history");
+    step(4);
+    check(read(first + 6) == 1 && got[0].t.effect == 4, "game triggers: same request in a new world is fresh");
     t->game_trigger_unlisten(a);
     kui::own_world_poll();
     check(!g_tap.fn, "game triggers: out after the last one");

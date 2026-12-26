@@ -125,6 +125,12 @@ void slow_reader() {
     CHECK(g.requests.read(10, c, std::size(c)) == GameRequests::kKept && !c[0].gap);
     CHECK(g.requests.read(g.newest(), c, std::size(c)) == 0);
     CHECK(g.requests.read(g.newest() + 5, c, std::size(c)) == 0);
+    CHECK(g.requests.read(UINT64_MAX, c, std::size(c)) == 0);
+    g.requests.world(1, g.now);
+    g.requests.world(2, g.now);
+    CHECK(g.requests.read(0, c, std::size(c)) == 1 && c[0].gap && !c[0].effect);
+    g.step(1);
+    CHECK(g.requests.read(0, c, std::size(c)) == 2 && !c[0].effect && c[1].effect == 1);
 }
 
 // The last listener leaves during an effect: a later listener must not find that effect as the newest change.

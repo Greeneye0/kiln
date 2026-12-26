@@ -85,7 +85,7 @@ public sealed class HarnessInput
     }
 
     /// <summary>The client world started or stopped: the owners of presses made before hear KeyOwnEnd.World; those presses'
-    /// releases reach nobody, still not the game.</summary>
+    /// releases reach nobody, still not the game. A trigger request ends and the player's setting stays the same.</summary>
     public void WorldChange()
     {
         UiInputFake.WorldChange(_harness);

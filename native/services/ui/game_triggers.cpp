@@ -54,10 +54,14 @@ const KilnGateFunctionsApi* functions() {
 KilnStr str(const char* s) { return {s, std::strlen(s)}; }
 
 void on_picked(const Tap::Event& e) {
-    // Safe to read: the game itself reads this byte in the next instructions.
-    const uint8_t setting = *(static_cast<const uint8_t*>(e.settings) + g_setting_offset);
     std::lock_guard lk(g_mu);
-    g_requests.request(static_cast<uint8_t>(e.effect), setting, GetTickCount64());
+    if (g_listeners.empty() || !e.settings) return;
+    // The first step of a new world can precede its first UI frame.
+    const auto now = GetTickCount64();
+    KilnClientState client{};
+    if (client_state(&client)) g_requests.world(client.generation, now);
+    const uint8_t setting = *(static_cast<const uint8_t*>(e.settings) + g_setting_offset);
+    g_requests.request(static_cast<uint8_t>(e.effect), setting, now);
 }
 
 // Call under g_mu. False: this game build does not have the place for the tap, or the installation failed.
@@ -124,7 +128,7 @@ void game_triggers_after_frame() {
     if (!g_tap_installed.load(std::memory_order_acquire)) return;
     KilnClientState client{};
     // If this fails, client_steps does not change from frame to frame, and only the requests show that the game runs.
-    client_state(&client);
+    const bool has_client = client_state(&client);
     gf::Subscription removed;  // declared before the lock: its destructor calls kiln-core, which must not happen under g_mu
     {
         std::lock_guard lk(g_mu);
@@ -133,7 +137,9 @@ void game_triggers_after_frame() {
             g_requests.stop(GetTickCount64());
             g_tap_installed.store(false, std::memory_order_release);
         } else {
-            g_requests.frame(client.client_steps, GetTickCount64());
+            const auto now = GetTickCount64();
+            if (has_client) g_requests.world(client.generation, now);
+            g_requests.frame(client.client_steps, now);
         }
     }
 }

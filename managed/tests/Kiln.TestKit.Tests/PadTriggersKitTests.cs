@@ -27,6 +27,18 @@ public sealed class PadTriggersKitTests
     }
 
     [Fact]
+    public void World_change_releases_the_request_and_keeps_the_setting()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var got = new List<GameTriggerChange>();
+        using var sub = kiln.Run(() => PadTriggers.OnGameEffect(got.Add));
+        kiln.Input.SetGameTrigger(GameTriggerEffect.BowCharging, enabled: false);
+        kiln.Input.WorldChange();
+        Assert.Equal((GameTriggerEffect.None, false), (got[^1].Effect, got[^1].Enabled));
+    }
+
+    [Fact]
     public void A_mod_can_not_start_an_effect()
     {
         using var kiln = new KilnHarness();
