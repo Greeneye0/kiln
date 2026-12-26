@@ -159,6 +159,26 @@ public sealed class TickThreadTests
             """);
         Assert.Contains("Task.Run(() => Context.Scheduler.Post(() => Chat.Broadcast(\"a\")))", fixedSource);
     }
+
+    // The fix wrapped what it found into Post(() => ...) whatever it was: an await went into a lambda that is not async
+    // (CS4034), a lambda's value went missing (var n = await Task.Run(...) of an Action: CS0815), and an assignment to a
+    // local moved after the code that reads it. None of those is offered now.
+    [Theory]
+    [InlineData("Task.Run(async () => { await Task.FromResult(Chat.Broadcast(\"a\")); });")]
+    [InlineData("Task.Run(async () => { var n = await Task.Run(() => Chat.Broadcast(\"a\")); Log.Info(n.ToString()); });")]
+    [InlineData("Task.Run(() => { var n = 0; n = Chat.Broadcast(\"a\"); Log.Info(n.ToString()); });")]
+    public async Task Fix_is_not_offered_where_the_wrapped_code_would_not_compile_or_would_change(string statement)
+    {
+        Assert.Empty(await Titles(A, new TickThreadCodeFix(), $$"""
+            public sealed class M : Mod
+            {
+                public override void OnLoad()
+                {
+                    {{statement}}
+                }
+            }
+            """));
+    }
 }
 
 public sealed class AsyncVoidTests

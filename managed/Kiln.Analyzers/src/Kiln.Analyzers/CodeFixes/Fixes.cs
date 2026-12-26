@@ -35,13 +35,37 @@ public sealed class TickThreadCodeFix : CodeFixProvider
         if (stmt is ExpressionStatementSyntax && Syntax.EnclosingFunction(stmt) == fn) target = stmt;
         else if (fn is AnonymousFunctionExpressionSyntax { ExpressionBody: { } body } && body.Span.Contains(node.Span)) target = body;
         if (target is null) return;
-        context.RegisterCodeFix(CodeAction.Create($"Run it on the tick thread ({scheduler}.Post)", ct =>
-        {
-            SyntaxNode replacement = target is ExpressionStatementSyntax es
-                ? ExpressionStatement(Post(scheduler, es.Expression.WithoutTrivia())).WithTriviaFrom(es)
-                : Post(scheduler, ((ExpressionSyntax)target).WithoutTrivia()).WithTriviaFrom(target);
-            return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(target, replacement.WithAdditionalAnnotations(Formatter.Annotation))));
-        }, nameof(TickThreadCodeFix)), d);
+        var model = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
+        if (model is null) return;
+        // an assignment to a local or a parameter would happen later, after the code that reads it: no fix
+        if (target is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assign }
+            && model.GetSymbolInfo(assign.Left, context.CancellationToken).Symbol is ILocalSymbol or IParameterSymbol) return;
+        SyntaxNode replacement = (target is ExpressionStatementSyntax es
+            ? (SyntaxNode)ExpressionStatement(Post(scheduler, es.Expression.WithoutTrivia())).WithTriviaFrom(es)
+            : Post(scheduler, ((ExpressionSyntax)target).WithoutTrivia()).WithTriviaFrom(target)).WithAdditionalAnnotations(Formatter.Annotation);
+        var changed = context.Document.WithSyntaxRoot(root.ReplaceNode(target, replacement));
+        // an await in a lambda that is not async, a lambda's value lost: the wrapped code must not add a compile error
+        if (!await NoNewErrors(context.Document, changed, fn ?? target, context.CancellationToken).ConfigureAwait(false)) return;
+        context.RegisterCodeFix(CodeAction.Create($"Run it on the tick thread ({scheduler}.Post)", _ => Task.FromResult(changed),
+            nameof(TickThreadCodeFix)), d);
+    }
+
+    // The errors in the member around the change, before and after it (a member's errors only: the rest of the file does
+    // not change).
+    private static async Task<bool> NoNewErrors(Document before, Document after, SyntaxNode near, CancellationToken ct)
+    {
+        var member = near.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+        if (member is null) return true;
+        var oldModel = await before.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        var newRoot = await after.GetSyntaxRootAsync(ct).ConfigureAwait(false);
+        var newModel = await after.GetSemanticModelAsync(ct).ConfigureAwait(false);
+        if (oldModel is null || newRoot is null || newModel is null) return false;
+        // the member in the new tree: the one at the same start (the change is inside it, so its start stays)
+        var newMember = newRoot.FindToken(member.SpanStart).Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>()
+            .FirstOrDefault(m => m.SpanStart == member.SpanStart);
+        if (newMember is null) return false;
+        int Errors(SemanticModel m, SyntaxNode n) => m.GetDiagnostics(n.Span, ct).Count(x => x.Severity == DiagnosticSeverity.Error);
+        return Errors(newModel, newMember) <= Errors(oldModel, member);
     }
 
     private static InvocationExpressionSyntax Post(string scheduler, ExpressionSyntax body) =>
