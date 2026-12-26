@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.51",
+      "version": "0.1.52",
       "since": "0.1.0",
       "history": [
         {
@@ -9096,6 +9096,9 @@
         },
         {
           "version": "0.1.51"
+        },
+        {
+          "version": "0.1.52"
         }
       ],
       "fields": {
@@ -26911,11 +26914,7 @@
           "returns": "f32",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "gameplay.offer_reach",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
+          "tapMasks": []
         }
       },
       "retired": {},

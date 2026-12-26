@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2671,
+    "symbols": 2673,
     "constants": 2902,
-    "features": 572
+    "features": 573
   },
   "features": {
     "abilities.attributes": true,
@@ -269,6 +269,7 @@
     "gameplay.grapple_pull_check": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
+    "gameplay.offer_reach": true,
     "gameplay.queues": true,
     "gameplay.recipes": true,
     "gameplay.spawn": true,
@@ -1099,6 +1100,8 @@
     "gameplay/JobEventBuffer": "0x9cc0a0",
     "gameplay/JobProgramId": "0x9ca490",
     "gameplay/LookupBuildingBlock": "0x9bfd10",
+    "gameplay/OfferDistance": "0x2a8190",
+    "gameplay/OfferDistanceRet": "0x2a8f48",
     "gameplay/PickUpProp": "0x496af0",
     "gameplay/PlaceBlueprint": "0x4947b0",
     "gameplay/PlaceBlueprintMaterial": "0x494b15",
@@ -9478,6 +9481,19 @@
       "features": {
         "npcspeech.bubble": "static",
         "npcspeech.voice": "static"
+      }
+    },
+    "offer-reach": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "gameplay/OfferDistance": "static",
+        "gameplay/OfferDistanceRet": "static"
+      },
+      "constants": {},
+      "features": {
+        "gameplay.offer_reach": "static"
       }
     },
     "outline": {
