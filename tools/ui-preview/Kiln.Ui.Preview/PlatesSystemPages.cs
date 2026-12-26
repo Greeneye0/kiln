@@ -171,10 +171,14 @@ internal static unsafe class PlatesSystemPages
     public static void KeysContext(PlateRun r)
     {
         KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
-        static KeyBinding Add(string id, string key, string name, string owner, UiText? when, string? pad = null)
+        KeyBinding Add(string id, string key, string name, string owner, UiText? when, string? pad = null)
         {
-            var b = KeyBindings.Find(id) ?? (pad is null ? KeyBindings.Register(id, key, null, name, owner)
-                : KeyBindings.RegisterSlots(id, key, new Dictionary<string, string> { ["controller"] = pad }, null, name, owner));
+            if (KeyBindings.Find(id) is not { } b)
+            {
+                b = pad is null ? KeyBindings.Register(id, key, null, name, owner)
+                    : KeyBindings.RegisterSlots(id, key, new Dictionary<string, string> { ["controller"] = pad }, null, name, owner);
+                r.Owned.Add(b);  // the next scene must not inherit the map and flight bindings or their clashes
+            }
             b.ContextLabel = when;
             return b;
         }

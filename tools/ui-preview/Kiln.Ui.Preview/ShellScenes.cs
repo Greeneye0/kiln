@@ -297,10 +297,13 @@ internal static unsafe class ShellScenes
             using (var run = new PlateRun(spec, work, w, h, mock))
             {
                 Plates.Reset(spec);
-                if (scene.TextScale is { } ts)
+                // An empty filtered list can still show shared keys. Hold their ember glow steady for stills.
+                var still = name == "keys-filtered-empty" || name.StartsWith("keys-clash-", StringComparison.Ordinal);
+                if (scene.TextScale.HasValue || still)
                 {
-                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts });
-                    UiGameLook.SetPlayer(ts, false, false);
+                    var ts = scene.TextScale ?? 1f;
+                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts, ReducedMotion = still });
+                    UiGameLook.SetPlayer(ts, false, still);
                 }
                 Plates.SetInput(Plates.Lib, glyphs ?? scene.Input ?? "keyboard");
                 scene.Draw(run);
