@@ -720,6 +720,33 @@ public sealed unsafe class NativePanelTests : IDisposable
     }
 
     [Fact]
+    public void SlotRuleStopsWhenOwnerRetiresBetweenItems()
+    {
+        var prior = HostAccess.Current;
+        var owner = MakeMod("slot-owner", 405);
+        var slot = new VisibleSlot(0, new EntityId(88), 0, new ItemId(1), 1, EntityId.None, EntityId.None,
+            4, new UiRect(0, 0, 80, 80), null, [], UiValuesNative.OuterRect, null, null);
+        var calls = 0;
+        NativeUiPass? pass = null;
+        try
+        {
+            HostAccess.Current = owner;
+            pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+                SlotSigns.DrawSlots(ui, pass!, _ =>
+                {
+                    ++calls;
+                    if (calls == 2) owner.Retire();
+                    return new SlotSign(NativeUiImageRef.FromGuid(Guid.NewGuid()));
+                }, [slot, slot, slot], null));
+            Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+            Assert.Equal(2, calls);
+            Assert.False(pass.Active);
+            Assert.Empty(S.OpenScopes);
+        }
+        finally { pass?.Dispose(); HostAccess.Current = prior; }
+    }
+
+    [Fact]
     public void OwnerThatEndsInsideItsOwnCallback_CleansUpAndSkipsSecondPass()
     {
         var m1 = MakeMod("self-unload", 401);

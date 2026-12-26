@@ -68,7 +68,13 @@ public static partial class Ui
         public static NativeUiPass SignWhen([ClientMainThread] Func<VisibleSlot, SlotSign?> rule)
         {
             ArgumentNullException.ThrowIfNull(rule);
-            return NativeUiRuntime.AddPass(NativeUiPart.Play, draw => SlotSigns.Draw(draw, rule), NativeUiPhase.After, 0, rule);
+            NativeUiPass? pass = null;
+            var registered = NativeUiRuntime.AddPass(NativeUiPart.Play, draw =>
+            {
+                if (Volatile.Read(ref pass) is { Active: true } current) SlotSigns.Draw(draw, current, rule);
+            }, NativeUiPhase.After, 0, rule);
+            Volatile.Write(ref pass, registered);
+            return registered;
         }
     }
 }
@@ -111,20 +117,32 @@ internal static class SlotSigns
         return new(slot.X + x, slot.Y + y, side, side);
     }
 
-    internal static void Draw(NativeUiDraw draw, Func<VisibleSlot, SlotSign?> rule)
+    internal static void Draw(NativeUiDraw draw, NativeUiPass pass, Func<VisibleSlot, SlotSign?> rule)
     {
         var screen = Ui.Screens.Current;
         if (!UiInventoryBridge.PointerScreen(screen)) return;
-        var frame = Ui.Values.Slots();
+        VisibleSlotsResult frame;
+        try { frame = Ui.Values.Slots(); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return; }
         if (!frame.Ok || frame.Snapshot is not { } s || s.Screen.Hud != screen.Hud ||
             UiSlotsBridge.Now() - (long)s.CaptureMs > UiInventoryBridge.SelectedMaxAgeMs) return;
-        var popups = UiNative.ReadPopups();
+        DrawSlots(draw, pass, rule, s.Slots, UiNative.ReadPopups());
+    }
+
+    internal static void DrawSlots(NativeUiDraw draw, NativeUiPass pass, Func<VisibleSlot, SlotSign?> rule,
+        IReadOnlyList<VisibleSlot> slots, UiNative.Popups? popups)
+    {
         var open = false;
-        foreach (var slot in s.Slots)
+        foreach (var slot in slots)
         {
+            if (!pass.Active) break;
             if (slot.Item.Value == 0 || slot.OuterUi is not { Width: > 16 and <= 400, Height: > 16 and <= 400 } box ||
-                UiInventoryBridge.UnderPopup(box, popups) || rule(slot) is not { } sign || sign.Image.IsEmpty) continue;
-            if (!open && !(open = draw.BeginLayer("kilnSlotSigns"))) return;
+                UiInventoryBridge.UnderPopup(box, popups)) continue;
+            var sign = rule(slot);
+            // A rule is mod code. It can remove this pass or retire its owner before returning.
+            if (!pass.Active) break;
+            if (sign == null || sign.Image.IsEmpty) continue;
+            if (!open && !(open = draw.BeginLayer($"kilnSlotSigns{pass.Handle:x}"))) return;
             var r = Rect(box, sign.Corner);
             draw.Image(r.X, r.Y, r.Width, r.Height, sign.Image, sign.Tint);
         }
