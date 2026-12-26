@@ -27,6 +27,7 @@ if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
   python3 -I "$here/gamedata_span_arena_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_template_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   python3 -I "$here/gamedata_sequence_room_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
+  python3 -I "$here/template_flags_sigdb_test.py" --client "$KILN_CLIENT_EXE" --server "$KILN_SERVER_EXE"
   # KILN_LOOT_ALSO_SERVER_EXES / KILN_LOOT_ALSO_CLIENT_EXES (':'-separated static copies): the other recorded builds, which get
   # kiln.loot v2's input checks too (the fill reads min/max/cap/players from the producer's record).
   also=()
@@ -69,6 +70,7 @@ bash "$here/altar_ui_guard_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown
 bash "$here/ground_start_test.sh"
+bash "$here/template_flags_test.sh"
 bash "$here/villagercombat_test.sh"
 bash "$here/villagercombat_collector_test.sh"
 bash "$here/bootpatch_equiv_test.sh"
