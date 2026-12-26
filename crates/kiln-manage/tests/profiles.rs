@@ -1114,3 +1114,134 @@ fn native_preview_receipt_fallback_is_explicit_and_unbound_preview_stays_launche
     assert!(pre.native.iter().all(|n| !n.enabled && n.reason.as_deref() == Some("disabled in the profile")));
     assert_eq!(pre.kiln, unbound.kiln);
 }
+
+/// A file that nobody loads must not relocate a whole profile, even when the copy would be longer still.
+#[cfg(unix)]
+#[test]
+fn z_mode_keeps_profile_data_and_config_in_place_across_deep_files() {
+    let t = tmp("maxpath");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("a-long-game-folder-name-that-would-make-the-copy-longer");
+    put(&game, "enshrouded.exe", b"MZ");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let pfx = t.0.join("pfx");
+    std::fs::create_dir_all(pfx.join("dosdevices")).unwrap();
+    std::os::unix::fs::symlink("/", pfx.join("dosdevices/z:")).unwrap();
+    let inst = install_at(&game, Some(pfx));
+
+    let fits = kiln_mod(&t.0, "fits", "1.0.0", "");
+    let deep = kiln_mod(&t.0, "deep", "1.0.0", "");
+    // Deep enough to pass the limit wherever the test runs.
+    let root = kiln_manage::winpath::unix_to_z(&dirs.root).unwrap().encode_utf16().count();
+    let seg = "gbuffer_shaders"; // 15 characters, and the separator the game adds
+    let rel = vec![seg; (kiln_manage::data_folder::WINDOWS_MAX_PATH.saturating_sub(root) / 16) + 2].join("/");
+    put(&deep, &format!("{rel}/readme.txt"), b"docs");
+    let r = library::import(&dirs, &[fits, deep], &mut NoProgress).unwrap();
+
+    // the short mod alone: Z mode, as before
+    let mut p = profile::create(&dirs, "Ember run", None).unwrap();
+    p.data_dir = profile::DataDirMode::Profile;
+    p.mods.kiln = vec![pm(&refs(&r, ModKind::Kiln, "fits"), true)];
+    let p = profile::save(&dirs, &p).unwrap();
+    let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert_eq!((a.path_mode, a.copied), (PathMode::Z, 0), "every path fits");
+    assert!(profile::read_game_profile(&game).unwrap().unwrap().mods.kiln[0].path.starts_with("Z:\\"));
+
+    let home = dirs.profile(&p.id);
+    put(&home, "data/fits/save", b"saved");
+    put(&home, "config/fits.json", b"{}");
+    let original = profile::read_game_profile(&game).unwrap().unwrap();
+    let mut p = p;
+    p.mods.kiln.push(pm(&refs(&r, ModKind::Kiln, "deep"), true));
+    for step in ["enabled", "disabled", "config", "data"] {
+        match step {
+            "disabled" => p.mods.kiln[1].enabled = false,
+            "config" => {
+                p.mods.kiln.pop();
+                put(&home, &format!("config/{rel}/cache"), b"cache");
+            }
+            "data" => {
+                std::fs::remove_dir_all(home.join("config").join(seg)).unwrap();
+                put(&home, &format!("data/{rel}/cache"), b"cache");
+            }
+            _ => {}
+        }
+        p = profile::save(&dirs, &p).unwrap();
+        let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+        assert_eq!((a.path_mode, a.copied), (PathMode::Z, 0), "{step}");
+        let f = profile::read_game_profile(&game).unwrap().unwrap();
+        assert_eq!(f.config_dir, original.config_dir);
+        assert_eq!(f.data_dir, original.data_dir);
+        assert_eq!(std::fs::read(home.join("data/fits/save")).unwrap(), b"saved");
+        assert_eq!(std::fs::read(home.join("config/fits.json")).unwrap(), b"{}");
+        assert!(!game.join("kiln/profiles").join(&p.id).exists());
+    }
+}
+
+#[test]
+fn native_path_warning_at_activation_and_play() {
+    check_native_paths(PathMode::Native);
+    #[cfg(unix)]
+    check_native_paths(PathMode::Z);
+}
+
+fn check_native_paths(mode: PathMode) {
+    use kiln_manage::launch::{self, LaunchMode, LaunchRequest};
+    let t = tmp("long-native");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("game");
+    put(&game, "enshrouded.exe", b"MZ");
+    std::fs::create_dir_all(game.join("kiln")).unwrap();
+    let mut inst = install_at(&game, Some(t.0.join("pfx")));
+    inst.path_mode = mode;
+    if mode == PathMode::Native {
+        inst.platform = Platform::Windows;
+    } else {
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(t.0.join("pfx/dosdevices")).unwrap();
+            std::os::unix::fs::symlink("/", t.0.join("pfx/dosdevices/z:")).unwrap();
+        }
+    }
+    // The version hash is eight hex digits. Only the final name crosses the limit, by one UTF-16 unit.
+    let make = |id: &str, units: usize| {
+        let src = native_mod(&t.0, id, "dllmain", "");
+        let folder = dirs.library().join("native").join(id).join("1.0.0+00000000");
+        let root = kiln_manage::winpath::to_game(&folder, &inst).unwrap();
+        let pad = units - root.encode_utf16().count() - "/shaders/🔥.spv".encode_utf16().count();
+        put(&src, &format!("shaders/{}🔥.spv", "a".repeat(pad)), b"spv");
+        put(&src, &format!("docs/{}/readme.txt", "d".repeat(pad + 10)), b"docs");
+        src
+    };
+    let r = library::import(&dirs, &[make("fits", 259), make("deep", 260)], &mut NoProgress).unwrap();
+    #[cfg(unix)]
+    {
+        let outside = t.0.join("outside");
+        put(&outside, &format!("{}/unrelated.spv", "x".repeat(210)), b"spv");
+        let fits = library::path_of(&dirs, &refs(&r, ModKind::Native, "fits")).unwrap();
+        std::os::unix::fs::symlink(outside, fits.join("linked")).unwrap();
+    }
+    let mut p = profile::create(&dirs, "Test", None).unwrap();
+    p.mods.native = vec![pm(&refs(&r, ModKind::Native, "fits"), true), pm(&refs(&r, ModKind::Native, "deep"), false)];
+    let mut p = profile::save(&dirs, &p).unwrap();
+    let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert_eq!((a.path_mode, a.copied), (mode, 0));
+    assert!(a.warnings.iter().all(|w| !w.contains(".spv") && !w.contains("readme")), "{a:?}");
+    p.mods.native[1].enabled = true;
+    let p = profile::save(&dirs, &p).unwrap();
+    let a = profile::activate(&dirs, &p.id, &inst).unwrap();
+    assert_eq!((a.path_mode, a.copied), (mode, 0));
+    let file = profile::read_game_profile(&game).unwrap().unwrap();
+    assert_eq!(file.mods, profile::render(&dirs, &p, &inst, mode).unwrap().mods);
+    let path = &file.mods.native[1].path;
+    let message = a.warnings.iter().find(|w| w.contains(path)).expect("the game-side path");
+    let pad = 260 - path.encode_utf16().count() - "/shaders/🔥.spv".encode_utf16().count();
+    assert_eq!(message, &format!("deep may have trouble opening this long path (260 characters). \
+        If the game crashes, try a shorter path for the Kiln data folder. {path}\\shaders\\{}🔥.spv", "a".repeat(pad)));
+    assert_eq!(a.warnings.iter().filter(|w| w.contains(".spv")).count(), 1);
+    let req = LaunchRequest { mode: LaunchMode::Profile, profile_id: Some(p.id.clone()), skip_backup: true, unverified_build: None };
+    let play = launch::play_with(&dirs, &inst, &req, Some(&[]), &|_| Ok(())).unwrap();
+    assert!(play.activation.unwrap().warnings.contains(message), "also on Play with an unchanged profile");
+    assert_eq!(profile::read_game_profile(&game).unwrap().unwrap(), file);
+    assert_eq!(profile::write_once(&dirs, &p.id, &inst).unwrap().path_mode, Some(mode));
+}

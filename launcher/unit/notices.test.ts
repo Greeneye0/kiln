@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { InstallResult, UninstallResult } from "../src/api/commands";
 import { noteText, notifyInstall } from "../src/shell/notices";
+import { languagePref, registerLocale, setLanguage } from "../src/i18n";
+import de from "../src/i18n/de.json";
 import { notifyPlacementCleanup, useToasts } from "../src/ui/Toast";
 
 beforeEach(() => useToasts.setState({ items: [] }));
@@ -59,4 +61,21 @@ test("the note of a Kiln mod beside the ShroudForge mod of its id is said in the
   expect(noteText(note)).toBe("flameborn-stats is switched on twice in this profile, as a Kiln mod and as a ShroudForge mod, so it works twice. Switch its ShroudForge entry off.");
   const other = "kiln:xhl-auto-loot and eml:xhl-auto-loot are both on in this profile: Kiln runs the Kiln mod, and XHL-Core runs it too.";
   expect(noteText(other)).toBe(other);
+});
+
+test("the long path note translates the advice and leaves the exact file name intact", () => {
+  const path = "Z:\\folder with spaces\\{id}\\🔥.spv";
+  const note = "deep may have trouble opening this long path (260 characters). If the game crashes, try a shorter path for the Kiln data folder. " + path;
+  const before = languagePref();
+  try {
+    setLanguage("en");
+    expect(noteText(note)).toBe(note);
+    registerLocale("de", de);
+    setLanguage("de");
+    const translated = noteText(note);
+    expect(translated).toContain("Datenordner");
+    for (const part of ["deep", "260", path]) expect(translated).toContain(part);
+  } finally {
+    setLanguage(before);
+  }
 });

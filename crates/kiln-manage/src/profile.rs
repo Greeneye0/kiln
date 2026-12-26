@@ -1571,6 +1571,63 @@ fn game_or_copy(host: &Path, install: &GameInstall, mode: PathMode, rel: impl Fn
     }
 }
 
+/// A native mod may use a Windows reader with a fixed path buffer for a DLL or shader. Length alone says
+/// nothing about whether that reader will fail. In particular it must never move the profile's writable data.
+/// Only inspect enabled Library entries in a rendered profile, never a preview or a placed copy.
+fn native_path_warnings(dirs: &DataDirs, install: &GameInstall, file: &ProfileFile) -> Vec<String> {
+    let Some(mode @ (PathMode::Z | PathMode::Native)) = file.path_mode else { return Vec::new() };
+    // Library versions are content-addressed. Remember the relative name across the cook and Play refreshes.
+    // An in-place edit deep inside an imported folder may go unnoticed until the launcher restarts.
+    static NAMES: std::sync::LazyLock<crate::filecache::Memo<Option<String>>> =
+        std::sync::LazyLock::new(|| crate::filecache::Memo::new(512));
+    file.mods.native.iter().filter(|m| m.enabled).filter_map(|m| {
+        let r = LibraryRef { kind: ModKind::Native, id: m.id.clone(), version: m.version.clone()?, hash: m.hash.clone()? };
+        let host = crate::library::checked_entry(dirs, &r).ok()?;
+        if game_or_copy(&host, install, mode, String::new).ok()? != m.path { return None; }
+        crate::engine_mods::refuse_symlink_path(&dirs.root, &host).ok()?;
+        let below = NAMES.get(&host, longest_native_file).ok()??;
+        let path = format!("{}\\{below}", m.path);
+        let units = path.encode_utf16().count();
+        (units > crate::data_folder::WINDOWS_MAX_PATH).then(|| format!(
+            "{} may have trouble opening this long path ({units} characters). If the game crashes, try a shorter path for the Kiln data folder. {}",
+            m.id, crate::sfi_launch::console_safe(&path)))
+    }).collect()
+}
+
+/// One example per mod, preferring a longer path. Limit the work even on a cold cache. No file contents,
+/// linked folders, or unrelated files such as sources or documentation are needed for this advisory.
+fn longest_native_file(host: &Path) -> std::io::Result<Option<String>> {
+    let mut longest = None;
+    let mut stack = vec![host.to_path_buf()];
+    let mut remaining = 4096;
+    for _ in 0..64 {
+        let Some(dir) = stack.pop() else { break };
+        if remaining == 0 { break; }
+        if dir != host && crate::util::is_link(&dir) { continue; }
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if dir == host => return Err(e),
+            Err(_) => continue,
+        };
+        for e in entries.take(remaining) {
+            remaining -= 1;
+            let Ok(e) = e else { continue };
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() {
+                stack.push(e.path());
+            } else if kind.is_file() {
+                let path = e.path();
+                let Some(ext) = path.extension().and_then(|s| s.to_str()) else { continue };
+                if !ext.eq_ignore_ascii_case("dll") && !ext.eq_ignore_ascii_case("spv") { continue; }
+                let Some(rel) = path.strip_prefix(host).ok().and_then(Path::to_str) else { continue };
+                let name = rel.replace('/', "\\");
+                longest = longest.max(Some((name.encode_utf16().count(), name)));
+            }
+        }
+    }
+    Ok(longest.map(|(_, name)| name))
+}
+
 /// The folder name of a mod's copy under `kiln/profiles/<pid>/<kind>/` in Copy mode: the mod's id, except for an EMF Lua
 /// mod that runs from a folder of another name in emf/mods (`game_path`, the player's own: engine_mods::game_path_of).
 /// kiln-emf tells EMF's lua mod the copy's folder name, and the lua mod reads the Lua files from `emf/mods/<that name>`,
@@ -2703,6 +2760,7 @@ fn activate_inner(dirs: &DataDirs, profile_id: &str, install: &GameInstall) -> R
         own_loaders: placed.own_loaders,
         kept_files: placed.kept_files,
         warnings: skipped_native_loaders(dirs, &profile).into_iter().chain(copy_warnings).chain(placed.warnings).chain(placed.own_notes)
+            .chain(native_path_warnings(dirs, install, &file))
             .chain(game_files.notes).chain(order_notes).chain(xhl_twins(dirs, &profile, &install.path))
             .chain(shroudforge_twins(&profile, &install.path))
             .chain(settled)
@@ -2782,6 +2840,7 @@ pub fn refresh_active(dirs: &DataDirs, install: &GameInstall) -> Result<Option<A
             // order (Kiln's shipped rules after an update, a mod added to the Library), the start says so
             let (wrote, order_notes) = write_chain_plan(dirs, &profile, install, &file)?;
             let order_notes = if wrote { order_notes } else { Vec::new() };
+            placed.warnings.extend(native_path_warnings(dirs, install, &file));
             let mut synced_saves = false;
             if install.kind == crate::game::GameKind::Client
                 && crate::saves::profile_saves::needs_sync(dirs, install, Some(&profile))?

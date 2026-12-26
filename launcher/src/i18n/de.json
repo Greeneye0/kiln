@@ -5127,6 +5127,7 @@
       "emfBackedUp": "Kiln hat das Ladeprogramm von EMF gesichert. Deine EMF-Mods und Einstellungen bleiben erhalten.",
       "emfListDisabled": "Kiln hat das Ladeprogramm von EMF in {file} deaktiviert und die Dateien behalten. Um den Eintrag mit einem anderen Ladeprogramm zu nutzen, entferne den hinzugefügten Kommentar am Zeilenanfang.",
       "emfListFull": "Kiln hat {file} nicht geändert, damit deine anderen Mods weiter laden. Beim Spielstart überspringt Kiln das Ladeprogramm von EMF.",
+      "longModPath": "{id} kann diese Datei möglicherweise wegen des langen Pfads ({units} Zeichen) nicht öffnen. Falls das Spiel abstürzt, versuche es mit einem kürzeren Pfad für den Kiln-Datenordner. {path}",
       "shroudforgeTwice": "{id} ist in diesem Profil zweimal eingeschaltet, als Kiln-Mod und als ShroudForge-Mod, und wirkt deshalb doppelt. Schalte den ShroudForge-Eintrag aus."
     },
     "dataFolderText": {

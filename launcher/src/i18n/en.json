@@ -6567,6 +6567,7 @@
       "emfBackedUp": "Kiln kept a backup of EMF's loader. Your EMF mods and settings stay where they are.",
       "emfListDisabled": "Kiln turned off EMF's loader in {file} and kept its files. To restore the entry for another loader, remove the added comment at the start of the line.",
       "emfListFull": "Kiln left {file} unchanged so your other mods can still load. It skips EMF's loader when the game starts.",
+      "longModPath": "{id} may have trouble opening this long path ({units} characters). If the game crashes, try a shorter path for the Kiln data folder. {path}",
       "shroudforgeTwice": "{id} is switched on twice in this profile, as a Kiln mod and as a ShroudForge mod, so it works twice. Switch its ShroudForge entry off."
     },
     "dataFolderText": {

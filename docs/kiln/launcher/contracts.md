@@ -1223,6 +1223,12 @@ A client only: a dedicated server is `unsupported`.
   launcher data dir is a normal host path. Every `/` becomes `\`. A component Windows cannot name (`<>:"|?*\`,
   control characters, a trailing dot or space) does not translate: copy mode for the whole profile.
 - **Native mode** (Windows): real paths as they are (no `\\?\` prefix).
+- **Long paths in Z and native mode.** At activation and when Play checks the active profile, Kiln warns if an
+  enabled native mod in the Library has a DLL or shader (`.spv`) path over 259 UTF-16 units, counting the full
+  game-side path. Some file readers have this limit. If the game crashes, try a shorter path for the Kiln data
+  folder. The note names one file per affected mod. It does not change the profile or move any files.
+  The check looks at up to 64 directories and 4,096 entries per mod and remembers the result for that Library
+  version in memory. It skips links and never searches the profile's writable config or data folders.
 - **Copy mode**: Flatpak or Snap Steam (the sandbox cannot see `~/.local/share/kiln`), a missing or redirected `Z:`,
   or an untranslatable path. Activation copies each enabled mod folder to `<game>/kiln/profiles/<pid>/<kind>/<id>/`
   (verified by kdh1 after the copy; unchanged copies are kept; files are made writable by their owner, 0.2.0-dev.29.18),

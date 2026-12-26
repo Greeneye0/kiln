@@ -5510,6 +5510,7 @@
       "emfBackedUp": "Kiln 已备份 EMF 加载器。你的 EMF 模组和设置均保留在原处。",
       "emfListDisabled": "Kiln 已在 {file} 中停用 EMF 加载器，未删除其文件。如需让其他加载器使用此项，请移除该行开头新增的注释。",
       "emfListFull": "为让其他模组仍能正常加载，Kiln 未更改 {file}。游戏启动时会跳过 EMF 加载器。",
+      "longModPath": "此路径较长（{units} 个字符），{id} 可能无法打开该文件。如果游戏崩溃，请尝试为 Kiln 数据文件夹选择较短的路径。{path}",
       "shroudforgeTwice": "此配置中 {id} 同时以 Kiln 模组和 ShroudForge 模组的形式启用，因此会生效两次。请关闭它的 ShroudForge 条目。"
     },
     "dataFolderText": {

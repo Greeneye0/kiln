@@ -5038,6 +5038,7 @@
       "emfBackedUp": "EMF のローダーをバックアップしました。EMF の Mod と設定はそのままです。",
       "emfListDisabled": "{file} で EMF のローダーを無効にしました。ファイルは削除していません。別のローダーでこの項目を使うには、行頭に追加されたコメントを削除してください。",
       "emfListFull": "他の Mod を引き続き読み込めるよう、{file} は変更していません。ゲーム起動時に EMF のローダーをスキップします。",
+      "longModPath": "パスが長いため（{units} 文字）、{id} がこのファイルを開けない場合があります。ゲームがクラッシュする場合は、Kiln のデータフォルダーのパスを短くしてみてください。{path}",
       "shroudforgeTwice": "このプロファイルでは {id} が Kiln の Mod と ShroudForge の Mod の両方で有効になっているため、効果が二重にかかります。ShroudForge のほうをオフにしてください。"
     },
     "dataFolderText": {

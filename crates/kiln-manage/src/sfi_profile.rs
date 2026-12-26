@@ -1061,6 +1061,7 @@ pub(crate) fn activate(
         warnings: skipped_native_loaders(dirs, &profile)
             .into_iter()
             .chain(copy_warnings)
+            .chain(native_path_warnings(dirs, install, &staged.file))
             .chain(placed.warnings)
             .chain(placed.own_notes)
             .chain(game_files.notes)
@@ -1146,6 +1147,7 @@ pub(crate) fn refresh(
     // a copy placed only now (an older Kiln's file names the Library entry): the file must name the copy
     let current = render_routed(dirs, &profile, install, mode, &d.route, pinned)
         .is_ok_and(|fresh| same_file(&fresh, &file));
+    placed.warnings.extend(native_path_warnings(dirs, install, &file));
     let (wrote, order_notes) = match chain(dirs, &profile, install, &file, &mut tx) {
         Ok(c) => c,
         Err(e) => return Err(aborted(tx, e)),

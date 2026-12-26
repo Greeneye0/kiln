@@ -36,9 +36,10 @@ export const useFolderNotes = create<{ byGame: Record<string, FolderNotes> }>(()
 export const folderNotesOf = (a: Pick<Activation, "retained" | "keptFiles" | "warnings" | "safetyNotes" | "activated"> | null | undefined): FolderNotes =>
   ({ retained: a?.retained ?? [], keptFiles: a?.keptFiles ?? [], warnings: a?.warnings ?? [], safetyNotes: a?.safetyNotes ?? [], activated: a?.activated ?? "" });
 export const folderNotesCount = (n: FolderNotes) => n.retained.length + n.keptFiles.length + n.warnings.length;
-/** kiln-manage's sentence for a Kiln mod and a ShroudForge mod of one id both on (profile.rs `shroudforge_twins`), in
- *  the launcher's language; every other note as the backend wrote it. */
+/** Translate known activation notes from profile.rs. Keep the backend's words for all others. */
 export function noteText(note: string): string {
+  const long = /^(\S+) may have trouble opening this long path \((\d+) characters\)\. If the game crashes, try a shorter path for the Kiln data folder\. (.+)$/.exec(note);
+  if (long) return t("shell.notices.longModPath", { id: long[1], units: long[2], path: long[3] });
   const twice = /^kiln:(\S+) and shroudforge:\S+ are both on in this profile: /.exec(note);
   return twice ? t("shell.notices.shroudforgeTwice", { id: twice[1] }) : note;
 }

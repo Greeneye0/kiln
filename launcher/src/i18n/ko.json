@@ -5226,6 +5226,7 @@
       "emfBackedUp": "EMF 로더를 백업했습니다. EMF 모드와 설정은 그대로 유지됩니다.",
       "emfListDisabled": "{file}에서 EMF 로더를 껐으며 파일은 삭제하지 않았습니다. 다른 로더에서 이 항목을 다시 사용하려면 줄 앞에 추가된 주석을 지우세요.",
       "emfListFull": "다른 모드를 계속 불러올 수 있도록 {file}을 변경하지 않았습니다. 게임을 시작할 때 EMF 로더를 건너뜁니다.",
+      "longModPath": "경로가 길어서({units}자) {id} 모드가 이 파일을 열지 못할 수 있습니다. 게임이 비정상적으로 종료되면 Kiln 데이터 폴더의 경로를 더 짧게 지정해 보세요. {path}",
       "shroudforgeTwice": "이 프로필에는 {id}이(가) Kiln 모드와 ShroudForge 모드로 두 번 켜져 있어 두 번 적용됩니다. ShroudForge 항목을 끄세요."
     },
     "dataFolderText": {
