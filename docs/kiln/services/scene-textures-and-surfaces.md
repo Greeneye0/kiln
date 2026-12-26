@@ -69,10 +69,11 @@ record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string
     float DepthBiasPerMetre = 0.001f        // plus this share of its distance, 0..1
     int Priority                            // order among surfaces: higher later (on top), then creation
     bool Hidden                             // kept, not drawn
+    RenderTexture? LightFrom                // optional full-view world capture with read-back (1.0)
 SurfacePass.Default                         // White, Tested, (1, 1, 0, 0), "Surface pass"
 Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
-SurfaceDraw: State, Reason, LastFrame, DepthTested, Frame, Detail, Surface, Pass, EffectivePass,
+SurfaceDraw: State, Reason, LastFrame, DepthTested, Frame, Detail, Surface, Pass, EffectivePass, Brightness,
     Update(SceneSurface, SurfacePass) -> SurfaceDrawReason, Dispose()
 Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceStats
 ```
@@ -83,7 +84,20 @@ points right and Up points up as you look at it. A far surface reads the mipmaps
 [render-textures.md](render-textures.md#a-mods-own-picture-since-10)); a capture has none. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
 outside 0..1 the edge texels continue. The surface is two-sided and unlit: the texel times `Tint` (alpha included),
 blended over the scene. On an HDR display a picture already in the display's encoding (a presented capture of that
-swapchain) is tinted in that encoding; a white tint leaves every picture as captured.
+swapchain) is tinted in that encoding. A white tint leaves the picture as captured by default.
+
+**Wall brightness (since 1.0).** Set `SurfacePass.LightFrom` to a full-view `CaptureWorldEvery` texture with
+`readBack: true`. One small texture can serve many draws. At each copy Kiln saves the picture's projected
+corners. Once the copy is ready it averages the linear luminance at an 8 × 8 grid of visible sample positions,
+encodes that as sRGB and multiplies the RGB tint. Alpha stays the same. The original pass and texture stay intact.
+`SurfaceDraw.Brightness` reads the last multiplier from 0 to 1. Null means the original tint was used.
+
+The measurement includes the colour of the wall, objects in front and any light already in the pre-HUD picture.
+It cannot change a model's material or give a picture its own shadows. Only a capture taken while the surface
+is drawn can supply a reading. Leave several frames between copies for read-back. The previous reading stays
+while the next one is pending. Stopping repeats keeps the last picture. Disposing the source removes the effect.
+The capture and surfaces end with their owners or world. No placeholder slots or saved changes are needed.
+Older clients keep their original tint regardless of server version. See the [example](../modding/scene-textures-and-surfaces.md#dim-a-picture-with-the-wall-since-10).
 
 **Depth.** `Tested`: a texel covered by the scene (`surface depth > scene depth + DepthBias + DepthBiasPerMetre x surface
 depth`) is not drawn; in a frame without the scene depth the whole surface is omitted (`LastFrame = NoDepth`).
@@ -99,8 +113,26 @@ than an entity's centre. Because drawn stone and masonry protrude out of that fl
 displacement (typically ~0.1 m) and a single centre ray does not see a pillar or trim crossing the rest of the
 rectangle, a surface hung at `Position` with the default `DepthBias` (`0.02f`) can be partly hidden behind raised stones
 or relief. Setting `DepthBias` to about `0.15f` clears typical stone displacement today; the drawback is that a player,
-creature or object standing closer than that bias in front of the surface is painted over by it. No call in this release
-reads the displaced visual surface over an area.
+creature or object standing closer than that bias in front of the surface is painted over by it.
+
+**Measuring a rectangle (since 1.0).** Call `Render.ProbeSurface(area)` and poll the returned `SurfaceProbe.Read()`
+on later frames. Dispose the probe to free the result or cancel. It draws nothing. Only the geometry of `Area`
+matters. A 17 × 17 grid covers the proposed rectangle, projected into the game's scene depth at its render resolution.
+The first reading can take several frames while the depth copy starts. See the [wall example](../modding/scene-textures-and-surfaces.md#hang-a-picture-on-a-rough-wall-since-10).
+
+| SurfaceReading.State | Meaning |
+|---|---|
+| Pending | Waiting for a frame or for the graphics card to finish. |
+| Hit | `Position` is the centre ray's intersection with a fitted plane, `Normal` its unit normal toward the viewer, `Distance` metres from the camera. `Protrusion` measures the highest sample above that plane. `DepthBias` measures how far the proposed picture falls behind the closest obstruction along the view axis, in metres. |
+| Miss | Every sample was sky. |
+| Unknown | Read `Detail`. The rectangle must fit on screen, have a visible centre and enough distinct samples to fit a plane. A missing camera or depth copy times out after two seconds. |
+
+`Frame` identifies the present sampled. Thin relief can fall between samples. Characters and props count and a
+mixed patch can tilt the fitted plane. Only what the depth buffer shows can be measured. Nothing is saved or sent
+over the network. The client's version alone matters. A 1.0 client works with a 33.x server. A 33.x client gets
+no reading from a newer server. A shorter native table gives `Unknown`. The two C calls at 480 and 488 are
+`surface_probe(owner, area, &handle)` and `surface_probe_read(owner, handle, &result)` (NULL result releases).
+The mod's end or a client world change clears the readings. A device loss ends pending work with a reason.
 
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
 windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera

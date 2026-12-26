@@ -52,6 +52,8 @@ void device_gone(VkDevice device);  // vk.cpp hk_destroy_device (idle): every GP
 
 // ---- scene_surface.cpp: the scene depth for scene surfaces' test (present thread, vk.cpp's lock held) ----
 struct SurfaceDepth {
+    VkImage image = VK_NULL_HANDLE;  // transfer source for a requested surface reading
+    uint64_t presents = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;  // the copy's set (binding 0: R32 float storage image, FRAGMENT, GENERAL)
     float near_plane = 0, far_plane = 0;   // the game's planes for that frame
     float w = 0, h = 0;                    // the copy's size (the game's render size)

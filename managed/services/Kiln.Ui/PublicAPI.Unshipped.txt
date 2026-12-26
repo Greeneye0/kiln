@@ -2491,3 +2491,27 @@ Kiln.PadTriggerEffectKind.Resistance = 1 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Vibration = 3 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Weapon = 2 -> Kiln.PadTriggerEffectKind
 static Kiln.PadTriggers.TryGet(Kiln.TriggerHandle handle, out int controller, out Kiln.PadTrigger trigger, out Kiln.PadTriggerEffect effect, out System.TimeSpan duration) -> bool
+Kiln.SurfaceProbe
+Kiln.SurfaceProbe.Area.get -> Kiln.SceneSurface!
+Kiln.SurfaceProbe.DisplayName.get -> string!
+Kiln.SurfaceProbe.Dispose() -> void
+Kiln.SurfaceProbe.Read() -> Kiln.SurfaceReading!
+Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Hit = 1 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Miss = 2 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Pending = 0 -> Kiln.SurfaceProbeState
+Kiln.SurfaceProbeState.Unknown = 3 -> Kiln.SurfaceProbeState
+Kiln.SurfaceReading
+Kiln.SurfaceReading.DepthBias.get -> float
+Kiln.SurfaceReading.Detail.get -> string!
+Kiln.SurfaceReading.DisplayName.get -> string!
+Kiln.SurfaceReading.Distance.get -> float
+Kiln.SurfaceReading.Frame.get -> ulong
+Kiln.SurfaceReading.Normal.get -> System.Numerics.Vector3
+Kiln.SurfaceReading.Position.get -> Kiln.WorldPosition
+Kiln.SurfaceReading.Protrusion.get -> float
+Kiln.SurfaceReading.State.get -> Kiln.SurfaceProbeState
+static Kiln.Render.ProbeSurface(Kiln.SceneSurface! area) -> Kiln.SurfaceProbe!
+Kiln.SurfacePass.LightFrom.get -> Kiln.RenderTexture?
+Kiln.SurfacePass.LightFrom.init -> void
+Kiln.SurfaceDraw.Brightness.get -> float?

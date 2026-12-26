@@ -1077,10 +1077,27 @@ static void world_captures() {
     for (int i = 0; i < 4; ++i) CHECK(o.look(t) != kNothing);
     CHECK(o.look(t) == gpu::world_color && o.alpha[0] == VK_COMPONENT_SWIZZLE_ONE);
     CHECK(holds(t).content == KILN_RENDER_TEXTURE_CONTENT_WORLD && holds(t).mip_levels == 1);
+    // Only a complete, readable pre-HUD capture of this area can light a picture.
+    rt::SurfaceMeter meter{};
+    float clip[4][4] = {{-1,-1,1,1}, {1,-1,1,1}, {-1,1,1,1}, {1,1,1,1}};
+    auto sample = [&] { rt::surface_light(t, host::presents, clip, meter); };
+    sample();
+    CHECK(meter.brightness == -1);
+    const auto prev = gpu::world_color;
+    gpu::world_color = 0xff808080;
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
+    for (int i = 0; i < 8 && !meter.frame; ++i) o.frame({t}, true, sample);
+    CHECK(meter.frame && meter.brightness == -1);
+    for (auto& p : clip) p[0] += 4;  // still sample where the picture was at capture
+    for (int i = 0; i < 8; ++i) o.frame({t}, true, sample);
+    CHECK(meter.brightness == 128);
+    gpu::world_color = prev;
     // and back, always with a picture
     CHECK(set(t, 16, 16, kRed) == KILN_OK);
     for (int i = 0; i < 3; ++i) CHECK(o.look(t) != kNothing);
     CHECK(o.look(t) == kRed && holds(t).content == KILN_RENDER_TEXTURE_CONTENT_PIXELS);
+    sample();
+    CHECK(meter.brightness == -1);
     // a set while the world's copy is in flight: the set is the later one
     CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
     o.frame();
@@ -1131,10 +1148,14 @@ static void the_warning_names_the_mod() {
     kui::g_api = &api::table;
     host::log.clear();
     Overlay o;
-    const KilnHandle a = make(4096, 3072, 31);  // 96 MiB counted, twice that with a capture's read-back
+    o.frame();
+    for (uint32_t i = 0; i < krtex::kOwnerBytes / (128ull << 20); ++i)
+        CHECK(ask(make(4096, 4096, 31), KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
+    const KilnHandle a = make(1, 1, 31);
     CHECK(host::log_lines("tested") == 0);
     CHECK(ask(a, KILN_RENDER_CAPTURE_READBACK) == KILN_OK);
-    CHECK(host::log_lines("mod:picture-wall-31") == 1 && host::log_lines("128 MiB") == 1);
+    const std::string line = std::to_string(krtex::kOwnerBytes >> 20) + " MiB";
+    CHECK(host::log_lines("mod:picture-wall-31") == 1 && host::log_lines(line.c_str()) == 1);
     for (int i = 0; i < 20; ++i) make(4, 4, 32);
     CHECK(host::log_lines("mod:picture-wall-32") == 1 && host::log_lines("16 live textures") == 1);
     rt::clear(31);
