@@ -246,20 +246,16 @@ if (r && r->header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void
 r->texture_clear(owner);
 ```
 
-## Not here
-- **A second camera** (the world drawn from another place: a live view through a portal). Town Portals does this by
-  driving the game's own renderer: it moves the game's camera for a few frames behind a loading screen and, for its live
-  view, renders a second camera inside the game's frame. That depends on the renderer's internal functions, its graphics
-  lock and its render memory, found per client build. Kiln would need those as sigdb symbols checked on every supported
-  build, which this release did not do. A capture here is always the player's own view.
-- **A world-only capture** (without the game's HUD): the game's picture before its HUD is not reachable from Vulkan's
-  present; it needs the same renderer work.
-- **A runtime texture on a game model or material slot**, and **a portal shader or material hook**: Town Portals draws
-  its portal with its own shaders in a pass it adds to the game's frame, with the scene's depth (so the world hides it).
-  Kiln draws world images on its overlay, over the game's picture, with no depth.
+## Pictures in the world
+
+`CaptureWorld` copies the player's view before the HUD. For a picture that a wall or player can hide, use
+[`Render.DrawSurface`](scene-textures-and-surfaces.md). Since 1.0 you can measure the wall's relief with
+`Render.ProbeSurface` and dim the picture with a small world capture through `SurfacePass.LightFrom`.
+The picture stays on a rectangle. A capture here has no second camera, and the rectangle cannot replace
+the material on a decal or model. The game shares texture slots between materials and can free them on reload.
 
 ## Not yet verified
-Host tests, and one run in the game: an 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
+The Vulkan test uses synthetic scene colour and depth. An 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
 client, game build 1317040 (the devbridge `screenshot`). Not checked in the game: HDR pictures, the capability's changes at
 runtime, Wine and Proton, `WorldDraw.Image`, and the cost per frame.
 

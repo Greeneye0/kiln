@@ -117,7 +117,14 @@ int main() {
     const char* layer = "VK_LAYER_KHRONOS_validation";
     const char* ext = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 1, &layer, 1, &ext};
-    OK(vkCreateInstance(&ici, nullptr, &instance));
+    // The host suite is also discovered on CPU runners. Only a physical GPU with validation
+    // can establish a tested warning threshold. The pipeline records 77 as a skip.
+    const auto created = vkCreateInstance(&ici, nullptr, &instance);
+    if (created == VK_ERROR_LAYER_NOT_PRESENT || created == VK_ERROR_EXTENSION_NOT_PRESENT)
+        return std::puts("render_texture_gpu: no Vulkan validation layer or debug extension: skipped"), 77;
+    if (created == VK_ERROR_INCOMPATIBLE_DRIVER)
+        return std::puts("render_texture_gpu: no Vulkan 1.1 driver: skipped"), 77;
+    OK(created);
     VkDebugUtilsMessengerCreateInfoEXT debug{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
     debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
     debug.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
@@ -141,7 +148,11 @@ int main() {
         std::printf("render_texture_gpu: %s, %s\n", prop.deviceName, layer);
         break;
     }
-    REQUIRE(chip);
+    if (!chip) {
+        destroy(instance, messenger, nullptr);
+        vkDestroyInstance(instance, nullptr);
+        return std::puts("render_texture_gpu: no physical graphics chip here: skipped"), 77;
+    }
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, nullptr);
     std::vector<VkQueueFamilyProperties> families(n);
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, families.data());
