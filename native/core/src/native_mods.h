@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common.h"
+#include "services/kiln_native_reload.h"
 
 namespace kiln::native_mods {
 
@@ -68,5 +69,8 @@ Summary summary();
 // Answers KilnApi.engine_host: whether a qualifying native mod hosts `engine` this start (decided in discover(),
 // before plugins' on_ready). Strings written into `out` stay valid for the life of the process.
 KilnResult engine_host(std::string_view engine, KilnEngineHostInfo* out);
+
+// kiln.native.reload v1 (abi/services/kiln_native_reload.h): live reads, safe-point hot reload and trigger polling.
+const KilnNativeReloadApi* reload_table();
 
 }  // namespace kiln::native_mods

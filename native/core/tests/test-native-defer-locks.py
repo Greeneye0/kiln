@@ -29,7 +29,7 @@ struct Dll { std::string file, status="pending"; int32_t error=0; double ms=-1; 
 struct Mod {
  std::string id="doors",version="1.0.0",folder,init="kiln_native_init",cfg_dir,data_dir,reason;
  std::vector<std::string> needs,notes;std::vector<Dll> dlls={{"powrprof.dll"}};
- St state=St::Pending;bool loading=false,init_called=false,init_faulted=false,crash_skipped=false;
+ St state=St::Pending;bool loading=false,init_called=false,init_faulted=false,crash_skipped=false,reload=false;
  int load_index=-1,init_result=0;unsigned long init_fault=0;double init_ms=0;
  KilnOwner owner=0;KilnNativeContext ctx{};
 };
@@ -80,6 +80,15 @@ HMODULE guarded_load(const char*,DWORD* error){
  check(start_guard::open==1,"the start is written down while DllMain runs");
  *error=fail_load?1114:0;return fail_load?nullptr:reinterpret_cast<HMODULE>(1);
 }
+HMODULE guarded_load_with_dir(const char* p,const char*,DWORD* error){return guarded_load(p,error);}
+bool shadow_copy_dll(const fs::path&,const std::string&,uint32_t,fs::path*,std::string*){return true;}
+uint64_t module_image_bytes(HMODULE){return 4096;}
+const KilnNativeContext* native_prepare_init_context(Mod& m,HMODULE,uint32_t,uint64_t,void** out_gen){*out_gen=nullptr;return &m.ctx;}
+void native_commit_initial_gen(void*){}
+void native_abort_initial_gen(void*){}
+void native_note_loaded(const Mod&,uint32_t,uint64_t){}
+void native_note_retained(const Mod&,uint32_t,uint64_t){}
+void native_note_extra_dll(const Mod&,uint64_t){}
 int native_init(const KilnNativeContext*){return 0;}
 auto GetProcAddress(HMODULE,const char*){return &native_init;}
 bool guarded_init(KilnNativeInitFn,const KilnNativeContext*,int* result,unsigned long* fault){
