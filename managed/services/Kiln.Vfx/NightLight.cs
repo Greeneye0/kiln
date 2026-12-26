@@ -9,7 +9,7 @@ namespace Kiln;
 /// <summary>
 /// A night as a mod asks for it. Every strength is a factor on the game's own night: 1 is the game's, 0 is none of that light,
 /// above 1 is brighter. They act at night only, weighted by the game's own fade of the moon; the day is untouched. Torches, lanterns,
-/// spells and the HUD have light of their own and keep it. Since 0.2.0-dev.33.34. Experimental: not yet seen in a real game.
+/// spells and the HUD have light of their own and keep it. Since 0.2.0-dev.33.34. Experimental.
 /// </summary>
 public sealed record NightLightOptions
 {
@@ -22,9 +22,9 @@ public sealed record NightLightOptions
     /// <summary>The light the fog gives off by itself (a rainy or foggy night).</summary>
     public float FogGlow { get; init; } = 1f;
     /// <summary>The most the game's automatic exposure may brighten the picture at night, as an exposure factor
-    /// (<see cref="NightLightEye.Exposure"/>); without a limit it takes the darkness back. Null: Kiln's default, 3.62, where the game
-    /// stops an exposure of its own. The default never takes a larger part from the exposure than the strengths take from the night's
-    /// light, so it is gentle for a hold near 1; a limit you name applies in full.</summary>
+    /// (<see cref="NightLightEye.Exposure"/>). The default rises from 3.62 in the open to 12.4 under cover on a 1.0 client.
+    /// It never takes a larger share from the exposure than the strengths take from the night's light.
+    /// A limit you name applies in full, including indoors.</summary>
     public float? EyeLimit { get; init; }
     /// <summary>How long the night takes to get there, and back again when this hold ends.</summary>
     public TimeSpan Fade { get; init; } = TimeSpan.FromSeconds(2);
@@ -60,11 +60,24 @@ public sealed record NightLightState
     public NightLightOptions? OwnHold { get; init; }
 }
 
+/// <summary>Why this screen chose its current night exposure limit. Since 1.0.</summary>
+public enum NightLightLimitSource
+{
+    /// <summary>No active limit, or an older client cannot report the source.</summary>
+    None = 0,
+    /// <summary>A mod named a limit.</summary>
+    Mod = 1,
+    /// <summary>Kiln adjusted the default for the sky visible above this camera.</summary>
+    Sky = 2,
+    /// <summary>The camera or loaded terrain was unavailable. Kiln used the outdoor limit.</summary>
+    Default = 3,
+}
+
 /// <summary>The game's automatic exposure in the last picture of the world this client drew, for finding
 /// <see cref="NightLightOptions.EyeLimit"/>. Since 0.2.0-dev.33.34.</summary>
 public sealed record NightLightEye
 {
-    /// <summary>The numbers below were read. They are read from the first hold on (also one that changes nothing, all strengths 1).</summary>
+    /// <summary>The numbers below were read during a hold or its fade, including a hold with all strengths 1.</summary>
     public bool Known { get; init; }
     /// <summary>The average picture brightness the game measured, log2.</summary>
     public float Brightness { get; init; }
@@ -73,11 +86,16 @@ public sealed record NightLightEye
     /// <summary>The exposure the picture was drawn with.</summary>
     public float Used { get; init; }
     /// <summary>The part of the picture that was black, 0..1. The game leaves the darkest 28 % out and counts more black than that as
-    /// bright; at night Kiln counts it as dark, by as much as the night is darkened.</summary>
+    /// bright. Kiln counts it as dark in proportion to the darkening. Under cover the default leaves the game's count alone.</summary>
     public float Black { get; init; }
     /// <summary>The limit in force, where <see cref="LimitShare"/> is above 0. Kiln's default can leave the exposure above it
     /// (<see cref="NightLightOptions.EyeLimit"/>); <see cref="Used"/> is what it came to.</summary>
     public float Limit { get; init; }
+    /// <summary>Why this screen chose its limit. Since 1.0.</summary>
+    public NightLightLimitSource LimitSource { get; init; }
+    /// <summary>The smoothed share of open sky above this camera, 0 under cover to 1 in the open.
+    /// Null when no sky measurement applies. Since 1.0.</summary>
+    public float? OpenSky { get; init; }
     /// <summary>0: no limit; 1: a limit applies; between them while a hold eases in or out.</summary>
     public float LimitShare { get; init; }
     /// <summary>The game's night in that picture: 0 day, 1 night; -1 when none was seen.</summary>
@@ -117,8 +135,7 @@ public sealed record NightLightDrawn
 /// </code>
 /// One hold per mod and target (everyone, or one player). The newest wins and the one beneath comes back; a player's own hold goes
 /// before everyone's. A mod's holds end when it unloads, a player's when they leave. Any thread. A client mod's own
-/// <see cref="ClientNightLight"/> goes before these on its player's screen. Since 0.2.0-dev.33.34. Experimental: not yet seen in a
-/// real game.
+/// <see cref="ClientNightLight"/> goes before these on its player's screen. Since 0.2.0-dev.33.34. Experimental.
 /// </summary>
 public static class NightLight
 {
@@ -183,7 +200,7 @@ public static class NightLight
 /// ClientNightLight.Release();
 /// </code>
 /// One hold per mod, the newest wins and the one beneath comes back; a mod's hold ends when it unloads. Any thread. Since
-/// 0.2.0-dev.33.34. Experimental: not yet seen in a real game.
+/// 0.2.0-dev.33.34. Experimental. The adjustment for overhead cover since 1.0 still needs a check in a running game.
 /// </summary>
 public static class ClientNightLight
 {
@@ -251,6 +268,8 @@ public static class ClientNightLight
             {
                 Known = s.EyeKnown != 0, Brightness = s.EyeBrightness, Exposure = s.EyeExposure, Used = s.EyeUsed, Black = s.EyeBlack,
                 Limit = s.EyeLimit, LimitShare = s.EyeShare, Night = s.Night, Drawing = s.Drawing != 0,
+                LimitSource = (NightLightLimitSource)s.LimitSource,
+                OpenSky = s.LimitSource == (byte)NightLightLimitSource.Sky ? s.SkyPercent / 100f : null,
             };
         }
     }

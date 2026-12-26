@@ -4,6 +4,10 @@
 use crate::*;
 pub const KILN_NIGHTLIGHT_SERVICE: &[u8] = b"kiln.nightlight\0";
 pub const KILN_NIGHTLIGHT_VERSION: u32 = 1;
+pub const KILN_NIGHT_LIMIT_DEFAULT: u32 = 3;
+pub const KILN_NIGHT_LIMIT_MOD: u32 = 1;
+pub const KILN_NIGHT_LIMIT_NONE: u32 = 0;
+pub const KILN_NIGHT_LIMIT_SKY: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

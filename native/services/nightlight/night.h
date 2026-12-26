@@ -24,6 +24,7 @@ struct Values {
     float eye_limit = kDefaultEyeLimit;  // the highest exposure at night
     float eye_share = 0;                 // how much of that limit applies, 0..1
     float eye_least = 1;                 // the least part of the game's exposure the limit leaves, 0..1
+    float by_sky = 0;                    // the share using the default, as a fade can cross a named limit
 };
 
 inline bool changes_nothing(const Values& v) {
@@ -53,13 +54,28 @@ inline bool target(float moon, float sky, float ambient, float fog_glow, float e
     // so it starts without a jump at a hold near 1 and leaves a place the moon doesn't reach most of its exposure
     v.eye_least = eye_limit > 0 ? 0.0f : darkest(v);
     v.eye_share = v.eye_least < 1 ? 1.0f : 0.0f;
+    v.by_sky = eye_limit > 0 ? 0.0f : v.eye_share;
     *out = v;
     return true;
 }
 
 inline bool same(const Values& a, const Values& b) {
     return a.moon == b.moon && a.sky == b.sky && a.ambient == b.ambient && a.fog_glow == b.fog_glow && a.eye_limit == b.eye_limit &&
-           a.eye_share == b.eye_share && a.eye_least == b.eye_least;
+           a.eye_share == b.eye_share && a.eye_least == b.eye_least && a.by_sky == b.by_sky;
+}
+
+// Only the active part of a fade sets the limit. A fade to or from neutral must leave
+// the room fully covered throughout, or it will darken half way through the fade.
+inline float covered(const Values& v, float open) {
+    if (!(open >= 0 && open < 1) || !(v.eye_share > 0)) return 0;
+    return std::clamp(v.by_sky / v.eye_share, 0.0f, 1.0f) * (1 - open);
+}
+
+// The default goes from the open field to the main eye's maximum in a covered room (#459).
+// A caller's own limit never depends on the sky, even if it happens to equal the default.
+inline float limit_for(const Values& v, float open) {
+    constexpr float room = 12.4f;
+    return v.eye_limit + covered(v, open) * (room - kDefaultEyeLimit);
 }
 
 // The way from the values being drawn to the last target, linear in time.
@@ -80,6 +96,7 @@ struct Ease {
         v.eye_limit = mix(from.eye_limit, to.eye_limit);
         v.eye_share = mix(from.eye_share, to.eye_share);
         v.eye_least = mix(from.eye_least, to.eye_least);
+        v.by_sky = mix(from.by_sky, to.by_sky);
         return v;
     }
     void set(const Values& next, double now, double seconds) {
@@ -115,6 +132,7 @@ struct Frame {
     float night = 0;  // the game's moon fade: 0 day .. 1 night
     Values v;
     bool sky_pending = false, eye_pending = false;
+    float open_sky = -1;  // no sample until the view and all five lines are available
 };
 
 constexpr size_t kBins = 256;
@@ -202,7 +220,9 @@ Result on_eye_histogram(Mem& m, uintptr_t eye, const Offsets& o, const Frame& fr
     if (all > UINT32_MAX) return Result::Strange;  // a picture has nowhere near 4 billion pixels
     if (!all) return Result::Ok;                   // the game leaves an empty histogram out too
     *black = static_cast<float>(static_cast<double>(bins[0]) / static_cast<double>(all));
-    const uint32_t moved = static_cast<uint32_t>(static_cast<double>(bins[0]) * (1.0f - at_night(darkest(frame.v), frame.night)));
+    // Under a roof those pixels were dark before the hold. Keep the game's histogram there.
+    const float share = 1 - covered(frame.v, frame.open_sky);
+    const uint32_t moved = static_cast<uint32_t>(static_cast<double>(bins[0]) * share * (1.0f - at_night(darkest(frame.v), frame.night)));
     if (!moved) return Result::Ok;
     bins[0] -= moved;
     bins[1] += moved;

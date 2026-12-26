@@ -14,7 +14,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     private sealed record Given(bool GameNight, float Moon, float Sky, float Ambient, float FogGlow, float EyeLimit, float Fade);
 
     private static readonly List<Given> Set = [];
-    private static byte _hooked = 1, _available = 1;
+    private static byte _hooked = 1, _available = 1, _source = 2;
     private static int _setRc;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -34,6 +34,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         (s->Available, s->FogAvailable, s->Hooked, s->Drawing) = (_available, _available, _hooked, 1);
         (s->EyeKnown, s->EyeBrightness, s->EyeExposure, s->EyeUsed, s->EyeLimit, s->EyeShare, s->Night) = (1, -5f, 4f, 2.5f, 2.25f, 1f, 1f);
         (s->Moon, s->Sky, s->Ambient, s->FogGlow, s->EyeBlack) = (0.5f, 0.6f, 0.7f, 0.8f, 0.4f);  // half way there
+        (s->LimitSource, s->SkyPercent) = (_source, 40);
         if (_available == 0) "not this game build"u8.CopyTo(new Span<byte>(s->Reason, 160));
         return 0;
     }
@@ -43,7 +44,7 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
     public NightLightContractTests()
     {
         Set.Clear();
-        (_hooked, _available, _setRc) = (1, 1, 0);
+        (_hooked, _available, _setRc, _source) = (1, 1, 0, 2);
         NightLightRelay.ResetForTests();
         var table = Alloc<NightLightNative.Table>();
         table->Header = new ServiceHeader { Size = (uint)sizeof(NightLightNative.Table), Version = NightLightNative.Version };
@@ -270,6 +271,15 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         Assert.Equal((true, -5f, 4f, 2.5f, 2.25f, 1f, 1f, true),
             (eye.Known, eye.Brightness, eye.Exposure, eye.Used, eye.Limit, eye.LimitShare, eye.Night, eye.Drawing));
         Assert.Equal(0.4f, eye.Black);
+        Assert.Equal(NightLightLimitSource.Sky, eye.LimitSource);
+        Assert.Equal(0.4f, eye.OpenSky);
+        foreach (var source in new[] { NightLightLimitSource.None, NightLightLimitSource.Mod, NightLightLimitSource.Default })
+        {
+            _source = (byte)source;
+            eye = ClientNightLight.Eye;
+            Assert.Equal(source, eye.LimitSource);
+            Assert.Null(eye.OpenSky);
+        }
     }
 
     [Fact]

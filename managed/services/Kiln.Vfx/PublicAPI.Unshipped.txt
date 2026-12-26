@@ -45,3 +45,12 @@ static Kiln.VfxDistance.operator !=(Kiln.VfxDistance left, Kiln.VfxDistance righ
 static Kiln.VfxDistance.operator ==(Kiln.VfxDistance left, Kiln.VfxDistance right) -> bool
 static Kiln.VfxDrawDistance.operator !=(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool
 static Kiln.VfxDrawDistance.operator ==(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool
+Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.None = 0 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Mod = 1 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Sky = 2 -> Kiln.NightLightLimitSource
+Kiln.NightLightLimitSource.Default = 3 -> Kiln.NightLightLimitSource
+Kiln.NightLightEye.LimitSource.get -> Kiln.NightLightLimitSource
+Kiln.NightLightEye.LimitSource.init -> void
+Kiln.NightLightEye.OpenSky.get -> float?
+Kiln.NightLightEye.OpenSky.init -> void

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * kiln.nightlight v1: how bright the game's night is drawn, since 0.2.0-dev.33.34 (docs/kiln/services/nightlight.md). Client only: a
  * dedicated server draws nothing. Kiln.Vfx's NightLight and ClientNightLight keep the holds and send one set of values here. Experimental:
- * built from reading the game client's code, not yet seen in a real game.
+ * the adjustment for overhead cover since 1.0 still needs a check in a running game.
  *
  * The night's own light comes from one moon colour in the game's code. Kiln scales what the game computed from it for the picture being
  * drawn, weighted by the game's own fade of the moon, so the day is untouched. Torches, lanterns, spells and the HUD have light of their own.
@@ -32,6 +32,13 @@ typedef struct KilnNightLight {
                              * never takes more from the exposure than the strengths above take from the night's light */
 } KilnNightLight;
 
+/* Since 1.0, status.reserved[0] explains the limit. For SKY, reserved[1] gives the smoothed open sky percentage.
+ * Older clients leave these bytes zero. The status layout and the nightlight channel stay at version 1. */
+#define KILN_NIGHT_LIMIT_NONE 0u
+#define KILN_NIGHT_LIMIT_MOD 1u
+#define KILN_NIGHT_LIMIT_SKY 2u
+#define KILN_NIGHT_LIMIT_DEFAULT 3u /* no view or no loaded cells */
+
 typedef struct KilnNightLightStatus {
     uint32_t size;          /* set to sizeof(KilnNightLightStatus) before calling */
     uint8_t available;      /* this game build has the moon, sky, ambient and exposure levers */
@@ -39,7 +46,7 @@ typedef struct KilnNightLightStatus {
     uint8_t hooked;         /* the hooks are placed (from the first set on); 0 with available 1 after a set: call set again */
     uint8_t drawing;        /* a picture of the world went through them in the last second */
     float moon, sky, ambient, fog_glow; /* the values drawn now (they ease after a set); 1 where a lever is off or not hooked yet */
-    float eye_limit;        /* the exposure limit in force now, as set or Kiln's default */
+    float eye_limit;        /* the exposure limit in force now, as set or adjusted for overhead cover */
     float eye_share;        /* how much of the limit applies, 0 none .. 1 all */
     float night;            /* 0 day .. 1 night in the last picture of the world; -1: none seen */
     float eye_brightness;   /* the game's average picture brightness (log2), of the last picture of the world */

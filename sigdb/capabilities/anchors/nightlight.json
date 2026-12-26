@@ -44,6 +44,12 @@
     ],
     "native/services/nightlight/nightlight.cpp#part": [
       "const std::string name"
+    ],
+    "native/services/nightlight/sky.h#Sky::sample": [
+      "public:"
+    ],
+    "native/services/nightlight/sky.h#Sky::visible": [
+      "static float visible"
     ]
   }
 }

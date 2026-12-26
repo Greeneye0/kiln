@@ -13,7 +13,9 @@
         "capabilities": [
           "kiln.hooks",
           "render.night_light",
-          "render.night_fog_glow"
+          "render.night_fog_glow",
+          "camera.rendered_snapshot",
+          "queries.cells"
         ]
       },
       "writes": [
@@ -30,10 +32,12 @@
       ],
       "evidence": [
         "native/core/abi/services/kiln_nightlight.h#KILN_NIGHTLIGHT_SERVICE",
-        "native/services/nightlight/nightlight.cpp#kiln_plugin_main"
+        "native/services/nightlight/nightlight.cpp#kiln_plugin_main",
+        "native/services/nightlight/sky.h#Sky::visible",
+        "native/services/nightlight/sky.h#Sky::sample"
       ],
       "confidence": "guess",
-      "note": "read from the game client's code, not yet seen in a real game; the service is there also where its levers are off (status.reason says why)"
+      "note": "The service reports status even on builds where the drawing hooks are unavailable. Since 1.0 the automatic limit uses the local camera and client cells when available. Without them the outdoor limit applies."
     },
     "nightlight.relay": {
       "kind": "managed-row",
@@ -144,7 +148,7 @@
         "native/services/nightlight/nightlight.cpp#part"
       ],
       "confidence": "guess",
-      "note": "offsets read on the archived client builds from 26430625 to 27410447; on only where the running exe's build record qualifies render.night_light (KilnApi.feature(\"qualified/render.night_light\")); not yet seen in a real game"
+      "note": "Offsets read on the archived client builds from 26430625 to 27410447. Requires qualified/render.night_light. The original hold was seen on Windows. The adjustment for overhead cover still needs a game check."
     },
     "render.night_fog_glow": {
       "kind": "sigdb-feature",
