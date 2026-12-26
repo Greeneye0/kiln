@@ -29,7 +29,7 @@ namespace krtex {
 
 inline constexpr uint32_t kMaxSide = 4096;
 inline constexpr uint32_t kOwnerTextures = 16, kTotalTextures = 64;
-inline constexpr uint64_t kOwnerBytes = 128ull << 20, kTotalBytes = 512ull << 20;
+inline constexpr uint64_t kOwnerBytes = 256ull << 20, kTotalBytes = 512ull << 20;
 inline uint32_t bytes_per_pixel(uint32_t format);
 inline constexpr uint32_t kFrameCaptures = 4;
 inline constexpr uint64_t kFramePixels = 3840ull * 2160;         // destination pixels per overlay frame

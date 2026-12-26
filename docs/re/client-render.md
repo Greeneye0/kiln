@@ -224,7 +224,7 @@ Used by kiln.render (`sigdb/symbols/client.d/render.json`, feature `render.camer
   `0x8666e8..0x86672d` and `0x866e44..0x866ebc` -> `0x867e50` -> `0xf7df0` -> `0x12dd40` `"render_renderView"`, then
   stores the projection descriptor and hits `camera/VisualFrameReady` at `0x86740f`), and `EndFrame` (`0x10384e0` ->
   `0x10383f0` -> `0x10149c0` -> `CmdExecute` -> `vkQueuePresentKHR` `0x101563a`). Because `CameraWritten` runs before
-  the client update, using it alone puts overlays one frame behind while moving or turning and uses the fixed input FOV.
+  the client update, its pose predates that frame's movement and its FOV is fixed.
 - **Final-camera overlay alignment:** `kiln.render` (`native/services/ui/render.cpp`) also observes
   `camera/VisualFrameReady` (`camera.rendered_snapshot`) on the live client world's renderer, reading its pose, aspect,
   near, far and vertical FOV and stamping the snapshot with `vk_presents()` before `EndFrame` presents. Inside
