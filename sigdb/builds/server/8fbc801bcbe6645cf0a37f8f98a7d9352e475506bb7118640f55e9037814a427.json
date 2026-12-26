@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1593,
+    "symbols": 1597,
     "constants": 1614,
-    "features": 371
+    "features": 372
   },
   "features": {
     "abilities.attributes": true,
@@ -190,6 +190,7 @@
     "impact.end": true,
     "impact.pool": true,
     "items.catalog": true,
+    "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
     "items.fuel": true,
@@ -787,6 +788,10 @@
     "items/ComponentMapFind": "0x651c70",
     "items/CreateEntity": "0x624920",
     "items/CreatePide": "0x1b4ba0",
+    "items/DepositCopy": "0x89db4",
+    "items/DepositIterator": "0x899af",
+    "items/DepositPassSite": "0x89a83",
+    "items/DepositRecord": "0x89ad3",
     "items/EnableDurability": "0x95ba80",
     "items/EquipImpactSlot": "0x1483bf",
     "items/EquipInPlaceOwned": "0x1ba170",
@@ -5246,6 +5251,21 @@
         "items.transfer": "static",
         "items.transfer.sort": "static",
         "items.volume": "static"
+      }
+    },
+    "items-deposit": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/DepositCopy": "static",
+        "items/DepositIterator": "static",
+        "items/DepositPassSite": "static",
+        "items/DepositRecord": "static"
+      },
+      "constants": {},
+      "features": {
+        "items.deposit": "static"
       }
     },
     "items-loot": {

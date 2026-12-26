@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3151,
+    "symbols": 3156,
     "constants": 3117,
-    "features": 621
+    "features": 623
   },
   "features": {
     "abilities.attributes": true,
@@ -719,7 +719,9 @@
     "render.fog_fade": true,
     "render.fog_noise": true,
     "ui.game_hud_play_hide": true,
-    "ui.pad_triggers.game": true
+    "ui.pad_triggers.game": true,
+    "items.deposit": true,
+    "items.station_use": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2755,7 +2757,12 @@
     "worldtables/PreviewSizeCheck": "0x523bc",
     "ui/PlayStateUiOpacity": "0xc715d7",
     "triggers/AdaptiveTriggers": "0x2b78a0",
-    "triggers/AdaptiveTriggersPicked": "0x2b7bac"
+    "triggers/AdaptiveTriggersPicked": "0x2b7bac",
+    "items/DepositCopy": "0x279494",
+    "items/DepositIterator": "0x27908f",
+    "items/DepositPassSite": "0x279163",
+    "items/DepositRecord": "0x2791b3",
+    "items/StationUseSite": "0x2cb66a"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -15074,6 +15081,23 @@
       },
       "features": {
         "ui.pad_triggers.game": "static"
+      }
+    },
+    "items-deposit": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/DepositCopy": "static",
+        "items/DepositIterator": "static",
+        "items/DepositPassSite": "static",
+        "items/DepositRecord": "static",
+        "items/StationUseSite": "static"
+      },
+      "constants": {},
+      "features": {
+        "items.deposit": "static",
+        "items.station_use": "static"
       }
     }
   }

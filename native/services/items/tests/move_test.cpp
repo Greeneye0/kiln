@@ -26,6 +26,7 @@
 #include "../stamps.cpp"
 #include "../instances.cpp"
 #include "../received.cpp"
+#include "../deposit.cpp"
 
 // Count array allocations made by a short-lived history-only commit thread, including their destruction at thread exit.
 // An allocation header keeps the counter correct even though the thread-local test flag is already false by then.
@@ -60,7 +61,18 @@ void items_log(int level, const char* fmt, ...) {
     va_end(ap);
     std::printf("  log[%d] %s\n", level, b);
 }
-const KilnApi* items_api() { return hooks_shim::api(); }  // the hooks go through the kiln.hooks stand-in
+const KilnApi* deposit_api = nullptr;
+uint64_t items_next_ticket() { static std::atomic<uint64_t> next{1}; return next++; }
+const KilnApi* items_api() { return deposit_api ? deposit_api : hooks_shim::api(); }
+bool chest_present = true, player_present = true, second_chest = false;
+bool deposit_base(KilnEntity, KilnEntity, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests) {
+    *session = 10;
+    *chests = {200};
+    if (second_chest) chests->push_back(300);
+    return *index == 0 && player_present;
+}
+bool deposit_access(KilnEntity, uint32_t session) { return player_present && session == 10; }
+bool deposit_accepts(KilnEntity, KilnEntity chest) { return chest_present && (chest == 200 || (second_chest && chest == 300)); }
 // The station service's answers are exercised separately over BasicPlayerInfos in respec_sources_test.
 bool chest_open = false, chest_right = true, chest_online = true;
 uint64_t chest_life = 0;
@@ -5659,10 +5671,307 @@ void take_unchanged_test() {
     delete big;
 }
 
+void keep_amount_test() {
+    FakeTx tx;
+    Result12 out[3]{};
+    namespace qs = kiln::gate::functions::items::quickStack;
+    check(!gf_test_shim::entry_sub_count(qs::kStableId), "amount: no rule, no hook");
+    set_slot_transfer_amount(&fake_amount);
+    uint64_t low = 0, high = 0, locked = 0;
+    KilnItemsTransferRule r{sizeof r, KILN_TRANSFER_KEEP_AMOUNT, 0, A, WOOD, 0, 0};
+    check(xfer_add_rule(7, &r, &low) == KILN_ERR_INVALID_ARGUMENT, "amount: zero is invalid");
+    r.reserved = 6;
+    check(xfer_add_rule(7, &r, &low) == KILN_OK, "amount: a source can keep part of an item");
+    r.reserved = 11;
+    check(xfer_add_rule(8, &r, &high) == KILN_OK, "amount: a second owner can keep more");
+    check(xfer_kept_amount(A, WOOD, KILN_TRANSFER_ANY) == 11 && !xfer_kept_amount(B, WOOD, KILN_TRANSFER_ANY),
+          "amount: the read is per source");
+    fill_for_transfer();
+    tx.words[7] = nullptr;
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 11 && total(WOOD, {B, B2}) == 102 && out->value == 7,
+          "amount: station quick stack without Fuel keeps the larger amount across both stacks (113 wood)");
+    xfer_end_owner(8);
+    fill_for_transfer();
+    call_ma(A, B, tx, out);
+    check(xfer_kept_amount(A, WOOD, KILN_TRANSFER_ANY) == 6 &&
+          total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 107,
+          "amount: unload leaves the other mod's rule for move all (113 wood)");
+    KilnItemsTransferRule k{sizeof k, KILN_TRANSFER_KEEP_SLOT, 0, 0, 0, 0, KILN_SLOT_ID(A, 2)};
+    check(xfer_add_rule(7, &k, &locked) == KILN_OK, "amount: also keep a slot");
+    fill_for_transfer();
+    call_qs(B, A, tx, out);
+    check(count_at(A, 2) == 4 && count_at(A, 0) == 2 && total(WOOD, {B, B2}) == 107,
+          "amount: locked wood counts toward the six, and stays in place");
+    xfer_end(locked);
+    fill_for_transfer();
+    for (auto page : {B, B2}) for (uint32_t i = 0; i < 8; ++i) put(page, i, WOOD, 250);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 13 && total(WOOD, {B, B2}) == 4000, "amount: full chest, 4013 wood");
+    put(B, 0, WOOD, 245);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 8 && total(WOOD, {B, B2}) == 4000, "amount: only five fit, 4008 wood");
+    reset_world();
+    put(A, 0, WOOD, 9);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 9 && !total(WOOD, {B, B2}), "amount: quick stack never starts a new item");
+    tx.words[7] = &g_type[T_FUEL];
+    set_tx_ctor(&fake_tx_ctor);
+    set_tx_init(&fake_tx_init);
+    set_commit(&fake_tx_noop);
+    set_rollback(&fake_tx_rollback);
+    set_free_arrays(&fake_tx_noop);
+    Access a;
+    check(access_from_tx(&tx, &a), "amount: usable transaction");
+    MoveJob job{};
+    job.r.size = sizeof job.r;
+    job.r.kind = KILN_MOVE_STACK;
+    job.r.from = A;
+    job.r.to = B;
+    job.r.slot = KILN_SLOT_ID(A, 0);
+    KilnItemsMoveResult res{};
+    unsigned long code = 0;
+    check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code) &&
+          res.status == KILN_ITEMS_PARTIAL && res.done == 3 && res.requested == 9 &&
+          total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 3,
+          "amount: Kiln's own stack move reports the three it may move (9 wood)");
+    put(A, 0, WOOD, 9);
+    job.r.kind = KILN_MOVE_QUICK_STACK;
+    job.r.slot = 0;
+    const auto before = g_comps;
+    g_amount_eats = 1;
+    check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code) &&
+          res.status == KILN_ITEMS_REFUSED && !res.done && g_comps == before && total(WOOD, {A, B}) == 12,
+          "amount: refusal after taking the surplus rolls back all 12 wood");
+    g_amount_eats = 0;
+    xfer_end_owner(7);
+}
+
+namespace deposit_fixture {
+namespace fns = kiln::gate::functions;
+KilnMidFn mid = nullptr;
+void* user = nullptr;
+KilnHooksApi hooks{};
+KilnGateFunctionsApi gate{};
+KilnApi api{};
+uint32_t current = 0;
+int actions = 0;
+deposit::Collect collect_fn;
+deposit::Prop prop_fn;
+void game_collect(void*, void*, void*, bool, void*) {}
+void* game_prop(void* program, uint32_t entity) { return entity == current ? program : nullptr; }
+enum Interrupt { None, Leave, Unload, Vanish, Lose, Double, Save, EarlierChest, Deadline };
+Interrupt interrupt = None;
+uint32_t saved = 0;
+Result12* __fastcall game_qs(Result12* out, void* tx, uint32_t to, uint32_t from, void* arg) {
+    fake_quick_stack(out, tx, to, from, arg);
+    ++actions;
+    if (interrupt == Leave) player_present = false;
+    if (interrupt == Unload) deposit::end_owner(23);
+    if (interrupt == Vanish) chest_present = false;
+    if (interrupt == Lose) put(B, 0, WOOD, count_at(B, 0) - 1);
+    if (interrupt == Double) put(B, 0, WOOD, count_at(B, 0) + 1);
+    if (interrupt == Save) saved = total(WOOD, {A, A2, B, B2});
+    if (interrupt == EarlierChest && to == 300) put(B, 0, WOOD, count_at(B, 0) - 1);
+    return out;
+}
+bool drive(FakeTx& tx, uint32_t player, bool real = false, bool mismatch = false) {
+    current = player;
+    void* data[16]{};
+    deposit::List list{data, real ? 1u : 0u, 16};
+    KilnRegisters regs{};
+    regs.r15 = reinterpret_cast<uintptr_t>(tx.words[0]);
+    regs.rcx = reinterpret_cast<uintptr_t>(&list) + (mismatch ? 8 : 0);
+    mid(&regs, user);
+    collect_fn(&list, nullptr, nullptr, false, nullptr);
+    if (!data[0]) return false;
+    check(list.count == 1 && prop_fn(tx.words[0], 0) == tx.words[0], "deposit: stand-in only in the marked pass");
+    const auto before = g_comps;
+    Result12 result{};
+    auto mark = static_cast<deposit::Event*>(data[0])->mark;
+    auto r = fns::items::areaDeposit::invoke_for_test(&result, &tx, player, 0, &mark);
+    check(r.ok() && r.value == &result, "deposit: marked payload reached the typed game function");
+    if (interrupt == Deadline) {
+        deposit::jobs.at(mark.ticket)->deadline = 0;
+        uint32_t state = 0, count = 0;
+        check(deposit::take(mark.ticket, &state, nullptr, 0, &count) == KILN_OK &&
+              state == KILN_DEPOSIT_PENDING && deposit::writer.load() == mark.ticket,
+              "deposit: polling after expiry cannot release a live transaction or report NotRun");
+    }
+    if (result.error) {
+        g_comps = before;
+        fns::items::inventoryRollback::call(items_owner(), &tx);
+    }
+    else call_commit(&tx);
+    return true;
+}
+}
+
+void deposit_test() {
+    using namespace kitems::deposit;
+    using namespace deposit_fixture;
+    check(gf_test_shim::state().entry_sub_attempts == 0 && !waiting() && !installed,
+          "deposit: no mod, no hook, no player or chest read");
+    KilnRegisters regs{};
+    regs.r15 = 1;  // would fault if treated as a program
+    capture(regs);
+    check(!pass.program, "deposit: even a previously installed hook ignores the next idle pass");
+    hooks.header = {sizeof hooks, KILN_HOOKS_VERSION};
+    hooks.mid2_checked = [](KilnOwner, uintptr_t, const KilnHookOrder*, KilnMidFn fn, void* use, KilnHandle* out,
+                            uint32_t* unchecked) -> KilnResult {
+        mid = fn; user = use; *out = 1; *unchecked = 0; return KILN_OK;
+    };
+    gate = *gf_test_shim::api();
+    gate.wrap_call = [](KilnOwner, KilnStr key, const KilnHookOrder*, void* fn, void** orig, KilnHandle* out) -> KilnResult {
+        if (std::string(key.ptr, key.len) == "items.areaDepositTrigger#depositEvents") {
+            collect_fn = reinterpret_cast<Collect>(fn); *orig = reinterpret_cast<void*>(&game_collect);
+        } else {
+            prop_fn = reinterpret_cast<Prop>(fn); *orig = reinterpret_cast<void*>(&game_prop);
+        }
+        *out = 1;
+        return KILN_OK;
+    };
+    fns::bind(&gate);
+    api = *hooks_shim::api();
+    api.on_tick_thread = [] { return true; };
+    api.feature = [](KilnStr) { return true; };
+    api.server_world = [] { return reinterpret_cast<uintptr_t>(g_storage_bytes) - 8; };
+    api.symbol = [](KilnStr, uintptr_t* out) -> KilnResult { *out = 123; return KILN_OK; };
+    api.service = [](KilnStr, uint32_t) -> const void* { return &hooks; };
+    deposit_api = &api;
+    E.world_storage = 8;
+    auto current_id = fns::world::currentEntityId::set_fake([](void*, void* out) {
+        *static_cast<uint32_t*>(out) = current; return out;
+    });
+    int vanilla = 0;
+    auto game = fns::items::areaDeposit::set_fake([&](void* out, void*, uint32_t, uint32_t, void*) {
+        ++vanilla;
+        return out;
+    });
+    set_commit(&fake_tx_noop);
+    set_rollback(&fake_tx_noop);
+    set_quick_stack(&game_qs);
+    set_slot_transfer_amount(&fake_amount);
+    FakeTx tx;
+    tx.words[7] = nullptr;
+    uint64_t ticket = 0;
+    uint32_t n = 0, state = 0;
+    KilnDepositRow rows[32]{};
+    auto request = [&](uint32_t player) { return area(23, player, 0, 0, 0, &ticket) == KILN_OK; };
+    auto take_result = [&] { return take(ticket, &state, rows, 32, &n) == KILN_OK; };
+    check(targets(A, 0, 0, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 1 && !mid,
+          "deposit: listing chests does not install any hooks");
+    check(request(A) && mid && collect_fn && prop_fn, "deposit: lazy installation on request");
+    if (!mid || !collect_fn || !prop_fn) return;
+    pass = {tx.words[0], nullptr, A, ticket};
+    Mark unrelated{ticket, 0};
+    Result12 ordinary{};
+    check(fns::items::areaDeposit::invoke_for_test(&ordinary, &tx, A, 0, &unrelated).ok() &&
+          vanilla == 1 && !actions && pass.ticket == ticket,
+          "deposit: even a matching ticket without its check word leaves the game event alone");
+    pass = {};
+    put(A, 0, WOOD, 10);
+    put(B, 0, WOOD, 5);
+    check(!drive(tx, P) && !drive(tx, A, true) && !drive(tx, A, false, true) && !actions,
+          "deposit: another player, a real event and an unpaired vector are untouched");
+    E.world_storage = 9;
+    check(!drive(tx, A) && !actions, "deposit: a prediction world with the same player cannot claim the request");
+    E.world_storage = 8;
+    check(drive(tx, A) && take(ticket, &state, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 1 &&
+          take_result() && state == KILN_DEPOSIT_DONE && rows[0].item == WOOD && rows[0].chest == B && rows[0].count == 10 &&
+          !total(WOOD, {A, A2}) && total(WOOD, {B, B2}) == 15, "deposit: receipt only after commit, all 15 wood");
+    for (Interrupt how : {Leave, Unload, Vanish, Lose, Double, Save, Deadline}) {
+        interrupt = how;
+        reset_world();
+        put(A, 0, WOOD, 10);
+        put(B, 0, WOOD, 5);
+        const auto before = g_comps;
+        const bool sent = request(A) && drive(tx, A);
+        const bool got = take_result();
+        check(sent && total(WOOD, {A, A2, B, B2}) == 15 &&
+              (how == Deadline ? got && count_at(B, 0) == 15 && state == KILN_DEPOSIT_DONE :
+               how == Save ? got && saved == 15 && state == KILN_DEPOSIT_DONE :
+               g_comps == before && (how == Unload ? !got : got && state == KILN_DEPOSIT_REFUSED && !n)),
+              how == Leave ? "deposit: player leaves, all 15 rolled back" :
+              how == Unload ? "deposit: mod unloads, all 15 rolled back" :
+              how == Vanish ? "deposit: chest disappears, all 15 rolled back" :
+              how == Lose ? "deposit: one missing, all 15 rolled back" :
+              how == Double ? "deposit: one duplicated, all 15 rolled back" :
+              how == Deadline ? "deposit: late commit reports the actual 15 wood" :
+              "deposit: save snapshot during the transaction and after commit both have 15");
+        chest_present = player_present = true;
+    }
+    interrupt = None;
+    second_chest = true;
+    reset_world();
+    make_setup(300, {300, 301});
+    put(A, 0, WOOD, 10);
+    put(A, 1, IRON, 8);
+    put(B, 0, WOOD, 5);
+    put(300, 0, IRON, 3);
+    auto start = g_comps;
+    interrupt = EarlierChest;
+    check(request(A) && drive(tx, A) && take_result() && state == KILN_DEPOSIT_REFUSED && g_comps == start &&
+          total(WOOD, {A, B}) == 15 && total(IRON, {A, 300}) == 11,
+          "deposit: a later handler changes an earlier chest, both roll back");
+    interrupt = None;
+    check(request(A) && drive(tx, A) && take_result() && n == 2 && rows[0].chest == B && rows[1].chest == 300 &&
+          count_at(B, 0) == 15 && count_at(300, 0) == 11 && !total(WOOD, {A}) && !total(IRON, {A}),
+          "deposit: one transaction commits 15 wood and 11 iron in different chests");
+    g_comps = start;
+    check(area(23, A, 0, 0, 1, &ticket) == KILN_OK && drive(tx, A) && take_result() && n == 2 &&
+          rows[1].reason == KILN_DEPOSIT_NO_MATCH && count_at(B, 0) == 15 && count_at(A, 1) == 8 && count_at(300, 0) == 3,
+          "deposit: one chest limit leaves the unmatched iron in the bag");
+    second_chest = false;
+    reset_world();
+    put(A, 0, WOOD, 10);
+    put(P, 0, WOOD, 5);
+    for (auto page : {B, B2}) for (unsigned i = 0; i < 8; ++i) put(page, i, WOOD, 250);
+    put(B, 0, WOOD, 248);
+    check(request(A), "deposit: first player queues before the chest fills");
+    const auto first = ticket;
+    check(request(P) && drive(tx, P) && take_result() && count_at(P, 0) == 3 && total(WOOD, {B, B2}) == 4000,
+          "deposit: second player fills the last two spots, 4013 wood");
+    ticket = first;
+    check(drive(tx, A) && take_result() && n == 1 && rows[0].reason == KILN_DEPOSIT_NO_ROOM &&
+          total(WOOD, {A, B, B2, P}) == 4013 && count_at(A, 0) == 10, "deposit: no longer fits, 4013 wood");
+    reset_world();
+    for (auto page : {A, A2}) for (unsigned i = 0; i < 8; ++i) put(page, i, WOOD, 1);
+    put(B, 0, WOOD, 1);
+    uint64_t handle = 0;
+    KilnItemsTransferRule r{sizeof r, KILN_TRANSFER_KEEP_AMOUNT, 0, A, WOOD, 6, 0};
+    check(xfer_add_rule(7, &r, &handle) == KILN_OK && request(A) && drive(tx, A) && take_result() &&
+          total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 11 && n == 2 && rows[1].reason == KILN_DEPOSIT_KEPT,
+          "deposit: full bags, keep six, 17 wood");
+    xfer_end(handle);
+    check(request(A) && deposit::cancel_ticket(ticket) && !drive(tx, A) && !take_result() &&
+          total(WOOD, {A, A2, B, B2}) == 17, "deposit: retiring a managed caller releases its ticket without moving anything");
+    check(request(A), "deposit: queue before close");
+    deposit::world_reset();
+    check(!waiting() && !drive(tx, A) && !take_result(), "deposit: no old request in a new world");
+}
+
+#include "station_use_fixture.h"
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
     if (mode == "chest") { chest_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
+    if (mode == "station-use") {
+        station_fixture::test();
+        std::printf("station use test: %d failure(s)\n", failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "deposit") {
+        deposit_test();
+        std::printf("items deposit test: %d failure(s)\n", failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (mode == "amount") {
+        keep_amount_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "within") {
         within_move_test();

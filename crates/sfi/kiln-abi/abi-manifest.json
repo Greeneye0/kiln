@@ -6644,6 +6644,9 @@
             "cancel_owner": 32,
             "container_name": 144,
             "container_rename": 368,
+            "deposit_area": 544,
+            "deposit_take": 552,
+            "deposit_targets": 536,
             "equip": 224,
             "equip_set": 272,
             "equip_status": 232,
@@ -6699,15 +6702,18 @@
             "set_release_snapshot": 248,
             "set_status": 256,
             "socket_roll": 288,
+            "station_listen": 560,
+            "station_listening": 568,
             "status": 96,
             "status2": 184,
             "take": 16,
             "transfer_end": 176,
+            "transfer_kept_amount": 528,
             "transfer_listen": 160,
             "transfer_report": 168,
             "transfer_rule": 152
           },
-          "size": 528
+          "size": 576
         },
         "KilnItemsChange": {
           "align": 8,
@@ -7626,6 +7632,17 @@
             "source_slot": 24
           },
           "size": 40
+        },
+        "KilnDepositRow": {
+          "align": 8,
+          "fields": {
+            "chest": 4,
+            "count": 8,
+            "item": 0,
+            "reason": 16,
+            "reserved": 20
+          },
+          "size": 24
         }
       },
       "sha256": "243c16d041232e0e75dd38ba814a511c1244778872efdda028bda1debaed334d"
@@ -19127,7 +19144,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "1752ad6e56740162390eddb6a2cada4e8409187b3bdef765a9ef37dd89b7521e",
+    "src/layout.rs": "4f4508cecc86159ea93de5c0bda2b7e772068db4d358f7c61b46582099731da5",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19187,7 +19204,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "66b65bda83e5f43f2ec985bb64015793b37933f958bb6750fcf0f13e0c4fc50f",
+    "src/services/kiln_items.rs": "09f40fda510f9d85b6a287e6dd29e0c4a53a96f03a246c05dd1f14a351edfc46",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

@@ -175,6 +175,7 @@ Kiln.Items/PlayerStorage.cs	1	1	0
 Kiln.Items/PlayerStorageAmmo.cs	1	0	1
 Kiln.Items/PlayerStorageMirror.cs	2	1	0
 Kiln.Items/PlayerStorageRuntime.cs	2	0	2
+Kiln.Items/StationUse.cs	1	3	0
 Kiln.Items/ToolWear.cs	1	0	1
 Kiln.Items/Upgrades.cs	2	0	1
 Kiln.Map/MapGround.cs	1	0	0

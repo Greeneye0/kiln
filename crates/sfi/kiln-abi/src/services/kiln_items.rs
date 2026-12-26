@@ -18,6 +18,16 @@ pub type KilnSetDoneV1 = Option<unsafe extern "C" fn(*const KilnSetResultV1, *mu
 pub type KilnItemsGearDoneFn = Option<unsafe extern "C" fn(*const KilnItemsGearResult, *mut core::ffi::c_void)>;
 pub type KilnItemsUpgradeDoneFn = Option<unsafe extern "C" fn(*const KilnItemsUpgradeResult, *mut core::ffi::c_void)>;
 pub type KilnItemsRenameDoneFn = Option<unsafe extern "C" fn(*const KilnItemsRenameResult, *mut core::ffi::c_void)>;
+pub type KilnStationUseFn = Option<unsafe extern "C" fn(KilnEntity, KilnEntity, *const u8) -> u8>;
+pub const KILN_DEPOSIT_DONE: u32 = 1;
+pub const KILN_DEPOSIT_KEPT: u32 = 1;
+pub const KILN_DEPOSIT_MOVED: u32 = 0;
+pub const KILN_DEPOSIT_NOT_RUN: u32 = 3;
+pub const KILN_DEPOSIT_NO_MATCH: u32 = 2;
+pub const KILN_DEPOSIT_NO_ROOM: u32 = 3;
+pub const KILN_DEPOSIT_PENDING: u32 = 0;
+pub const KILN_DEPOSIT_PROTECTED: u32 = 4;
+pub const KILN_DEPOSIT_REFUSED: u32 = 2;
 pub const KILN_ITEMS_ALL_OR_NOTHING: i32 = 8;
 pub const KILN_ITEMS_CFG_BOOL: i32 = 5;
 pub const KILN_ITEMS_CFG_CLEAR: i32 = 0;
@@ -250,6 +260,7 @@ pub const KILN_TRANSFER_BY_MOD: i32 = 1;
 pub const KILN_TRANSFER_CANCELED: i32 = 2;
 pub const KILN_TRANSFER_DENY: i32 = 3;
 pub const KILN_TRANSFER_DRY_RUN: i32 = 4;
+pub const KILN_TRANSFER_KEEP_AMOUNT: i32 = 4;
 pub const KILN_TRANSFER_KEEP_ITEM: i32 = 2;
 pub const KILN_TRANSFER_KEEP_SLOT: i32 = 1;
 pub const KILN_TRANSFER_MOVE_ALL: i32 = 2;
@@ -1130,6 +1141,16 @@ pub struct KilnSalvageResult {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnDepositRow {
+    pub item: KilnItemId,
+    pub chest: KilnEntity,
+    pub count: u64,
+    pub reason: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsApi {
     pub header: KilnServiceHeader,
     pub give: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsRequest, KilnItemsDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
@@ -1197,4 +1218,10 @@ pub struct KilnItemsApi {
     pub salvage_status: Option<unsafe extern "C" fn() -> u32>,
     pub salvage: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, *mut u64) -> KilnResult>,
     pub salvage_take: Option<unsafe extern "C" fn(u64, *mut KilnSalvageResult) -> KilnResult>,
+    pub transfer_kept_amount: Option<unsafe extern "C" fn(KilnEntity, KilnItemId, u32) -> u32>,
+    pub deposit_targets: Option<unsafe extern "C" fn(KilnEntity, i32, KilnEntity, *mut KilnEntity, u32, *mut u32) -> KilnResult>,
+    pub deposit_area: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, KilnEntity, u32, *mut u64) -> KilnResult>,
+    pub deposit_take: Option<unsafe extern "C" fn(u64, *mut u32, *mut KilnDepositRow, u32, *mut u32) -> KilnResult>,
+    pub station_listen: Option<unsafe extern "C" fn(KilnStationUseFn) -> KilnResult>,
+    pub station_listening: Option<unsafe extern "C" fn() -> u8>,
 }

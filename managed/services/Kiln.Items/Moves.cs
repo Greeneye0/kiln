@@ -529,6 +529,45 @@ public static unsafe partial class Items
             }, $"keep {item}");
         }
 
+        private static ItemsNative.WithKeptAmount* AmountTable
+        {
+            get
+            {
+                var t = T;
+                return t != null && t->Header.Version >= 9 && t->Header.Size >= sizeof(ItemsNative.WithKeptAmount) &&
+                    ((ItemsNative.WithKeptAmount*)t)->KeptAmount != null ? (ItemsNative.WithKeptAmount*)t : null;
+            }
+        }
+
+        /// <summary>Since 1.0.0. Keep at least <paramref name="amount"/> of this item across the source's bag pages.
+        /// The largest amount wins. A locked stack counts toward it. Quick Stack includes area deposits, Move All
+        /// includes individual Kiln stack moves. A sort keeps the same total. Dispose to release the rule.</summary>
+        [RequiresCapability(Caps.Transfer)]
+        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        public static TransferRule KeepAmount(ItemId item, int amount, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
+        {
+            const string api = "Items.Transfers.KeepAmount";
+            if (!ModContext.TryCallerOrRetired(api, System.Reflection.Assembly.GetCallingAssembly(), out var mod) ||
+                (mod is not null && ModContext.LateCall(api, mod)))
+                return new TransferRule(0, $"keep {amount} of {item}");
+            if (item.IsNone) throw new ArgumentException("no item", nameof(item));
+            if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+            if (kinds == TransferKinds.Sort) throw new ArgumentException("a sort keeps the total", nameof(kinds));
+            if (AmountTable == null) throw ServiceCaps.Unavailable(Caps.Transfer, "This Kiln has no amount rules.");
+            return Add(mod, api, new ItemsNative.TransferRule
+            {
+                Type = ItemsNative.RuleKeepAmount, Kinds = (uint)kinds, Item = item.Value, Entity = owner.Value, Reserved = (uint)amount,
+            }, $"keep {amount} of {item}");
+        }
+
+        /// <summary>Since 1.0.0. Largest active amount rule for this item, source and transfer kind. With no owner
+        /// reads only global rules. Zero if none is set or this Kiln has no amount rules. Excludes whole-item and slot locks.</summary>
+        public static uint KeptAmount(ItemId item, EntityId owner = default, TransferKinds kinds = TransferKinds.Any)
+        {
+            var t = AmountTable;
+            return t == null ? 0 : t->KeptAmount(owner.Value, item.Value, (uint)kinds);
+        }
+
         /// <summary>A transfer into or out of <paramref name="container"/> does not run (the caller is told it moved
         /// nothing). A sort moves nothing in or out: a deny does not stop it (<c>ContainerActionEvent</c>, Kiln.Gameplay,
         /// cancels one), and <see cref="TransferKinds.Sort"/> alone is an <see cref="ArgumentException"/>.</summary>
