@@ -152,6 +152,7 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.SelfTest", // Arsenals.SelfTest(): via Creatures.Tick(string)
         "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.AttachmentHandle.get_Arrival", // AttachmentHandle.Arrival.get: via AttachmentHandle.Current.get
         "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.Caller(string)
         "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.Caller(string)
