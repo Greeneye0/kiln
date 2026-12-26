@@ -436,6 +436,68 @@ failed). The start goes on without that patch. If your mod is `"boot": "required
   own names, and no conflict with another mod. They are written after every resource patch and only raise, so a mod that
   still patches `altarsPerFlameLevel` or `buildzoneSizesPerAltarLevel` itself keeps working beside them.
 
+## Resource copies (since 1.0)
+
+Sometimes you want a toned-down or tuned copy of a game resource — for instance a smaller, gentler version of a boss's
+fire breath for a mod with rideable creatures — while leaving the game's original effect untouched for the boss itself.
+A **resource copy** copies a game resource before the game reads it, applies the same edits a resource patch takes, and
+serves the result under a new GUID of your mod's own.
+
+Add `"boot": true` (and `"clients": "mod"`, `"side": "both"` when players need to see the copy) to `kiln.mod.json`,
+then write `"resourceCopies"` next to `"resourcePatches"` in `blocks/*.json`:
+
+```json
+{
+  "format": 1,
+  "resourceCopies": {
+    "soft-dragon-fire": {
+      "resource": "129ddc47-de2b-485d-88fb-79a861718878",
+      "type": "keen::VfxResource",
+      "set": {
+        "particles[25].maxCount": 64
+      }
+    }
+  }
+}
+```
+
+Or stage the same copy from C# in `Mod.OnBoot`:
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    BootDefinitions.For(boot).Define("soft-dragon-fire", new ResourceCopyBlock
+    {
+        Resource = Guid.Parse("129ddc47-de2b-485d-88fb-79a861718878"),
+        Type = ResourceCopies.VfxType,
+        Set = { ["particles[25].maxCount"] = 64 },
+    });
+}
+```
+
+If `"guid"` is omitted, Kiln derives a deterministic GUID from your mod id, copy name and type
+(`ResourceCopies.DeriveGuid`; for `keen::VfxResource`, the same GUID as `VfxId.Named(Mod, "soft-dragon-fire")`).
+
+### Playing, parameters and read-back
+
+A copied `keen::VfxResource` plays everywhere a game or mod VFX does:
+
+- **From code:** `Vfx.Play(ResourceCopies.VfxIdOf(Mod, "soft-dragon-fire"), pos)` (or `VfxId.Named(Mod, "soft-dragon-fire")`, or `VfxId.Of(guid)`).
+- **In blocks and sequences:** name it as `"soft-dragon-fire"` (or `"other-mod:soft-dragon-fire"` or its GUID) in any `vfx` field of a spell, effect, status, projectile or prop.
+- **Parameters, tint and size:** `Vfx.Layout`, `WithVfxParameters`, `VfxCarried.SetParameters`, and block `parameters`/`tint`/`size`/`radius`/`duration` all use the base game effect's parameter layout from Kiln's catalog.
+- **Read-back:** `ResourceCopies.All()`, `ResourceCopies.Find("soft-dragon-fire")`, and `ResourceCopies.Find(guid)` report every copy in this process (mod, name, GUID, base GUID, type, `Served`, `AllFieldsFit`, `UsedFallback`, `ClientOnly`, `Changes`, `DataBytes`, `Warning`, `Error`).
+
+### Resource types, safety and rules
+
+- **Which resource types work:** any type the game looks up by GUID (`keen::VfxResource` is tested end to end; `RenderMaterialResource`, `RenderModel`, `SoundResource`, `TemplateResource` and other GUID-addressed types follow the same path). Types the game finds only through a registry list or singleton table (`keen::ItemInfo`, `keen::RecipeInfo`, `keen::Perk`, `keen::actor::ActorSequenceResource`, `keen::BuffType`, `keen::BalancingTable`, etc.) are refused at boot with the reason and what to use instead.
+- **Game-update safety:** if a field moved, changed type, or an array became shorter in a new game build, Kiln logs a warning and serves the **unmodified base resource** under the copy's GUID instead of a broken copy (`AllFieldsFit` is `false`, `UsedFallback` is `true`, and `Warning` gives the path and reason). The game's original resource is never modified.
+- **When another mod patches the base:** copies read the base resource **before** `resourcePatches` of the same start run (the same isolation as `copyComponents`), so another mod's patch on the boss effect does not bleed into your copy, and a `resourcePatch` that references your copy's GUID sees it already served.
+- **VFX table, effect data and texture pools:** a copied `keen::VfxResource` takes one VFX table slot (expanding the table from 2,048 to 4,096 if needed) and counts its `gpuResourceData` in `kiln.vfx`'s [effect data store](vfx.md#effect-data). Because the copy keeps the base effect's texture references untouched, it shares the base's textures and takes **no second texture pool slot**.
+- **Mod unload while a world runs:** like `resourcePatches` and boot-cooked VFX, a boot copy stays registered for the rest of the process run (the game enumerates VFX once at startup).
+- **Duplicate copy GUIDs:** two copies asking for the same target GUID (within one mod or across two mods) refuse the later mod at boot prepare with a `Conflict` naming the earlier mod. Omitting `"guid"` avoids collisions automatically because derived GUIDs include the mod id.
+- **A GUID the game already has:** refused (`ExistingGuid`); a resource copy never overwrites an existing game resource (use `resourcePatches` to change a game resource in place).
+- **Players without the mod:** a dedicated server records client-only types (`keen::VfxResource`, materials, models, sounds) for read-back and parameter layout resolution, while clients serve the copied bytes. Players without the mod do not have the copy's GUID, so declare `"clients": "mod"` (blocks that reference a copied VFX enforce this automatically). Use `"personal": true` only for client-local copies that the server never references.
+
 ## Example: three changes of a data mod, in Kiln
 
 A data mod that edits the game's archive often does three kinds of thing at once. Here is how each looks as a resource
