@@ -473,8 +473,8 @@ src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli
            # the cook tools, whole: kiln-manage's build script takes what it finds there and names only the main files
            "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/soundcook/**", "tools/bootsnap/**",
            "!tools/*/tests/**", "!tools/*/lab/**", "!tools/*/samples/**", "!tools/soundcook/native/**",
-           # single files that the sources embed (include_str!, include_bytes!)
-           "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
+           # single files that the sources embed (include_str!, include_bytes!) or their build scripts read
+           "launcher/src/api/channel.ts", "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/character-looks.tsv",
            "mods/Kiln.Admin/kiln.mod.json", "native/core/gates/sfi.json", "native/services/vfx/expand.h", "native/services/vfx/cook/vfxcook.h",
            "schema/**", "!schema/tests/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]

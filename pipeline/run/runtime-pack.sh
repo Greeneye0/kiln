@@ -5,6 +5,7 @@ set -euo pipefail
 case $1 in
   tool)
     source pipeline/run/runtime-env.sh
+    export KILN_RUST=linux CARGO_TERM_COLOR=never
     cd "$src"
     tar -xf "$PIPE_DEP/rust-sources/sources.tar"
     crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
