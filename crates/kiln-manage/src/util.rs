@@ -593,10 +593,15 @@ pub fn write_atomic_durable(path: &Path, data: &[u8]) -> Result<()> {
     })
 }
 
-/// Durable replacement using an unpredictable, exclusively created temporary file.
+/// Durable replacement using an unpredictable, exclusively created temporary file. On Windows a reader that has the file
+/// open for a moment (another thread's read of the same record, an antivirus) makes the rename over it fail with access
+/// denied: that is tried again for up to [`DURABLE_RETRY`] (a target that stays refused fails after it).
 pub fn write_atomic_durable_exclusive(path: &Path, data: &[u8]) -> Result<()> {
-    write_atomic_durable_exclusive_retry(path, data, Duration::ZERO)
+    write_atomic_durable_exclusive_retry(path, data, DURABLE_RETRY)
 }
+
+/// How long [`write_atomic_durable_exclusive`] waits for a reader of the file it replaces (Windows).
+pub(crate) const DURABLE_RETRY: Duration = Duration::from_secs(2);
 
 /// Durable replacement using an unpredictable, exclusively created temporary file, retrying transient
 /// Windows rename contention (access denied / sharing violation) for up to `retry`.
@@ -1026,5 +1031,28 @@ mod tests {
         assert!(!d.join("a/b.json.tmp").exists());
         assert!(read_json::<serde_json::Value>(&d.join("none.json")).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A durable replacement while a reader has the file open for a moment (the launcher's Library page, another thread's
+    /// read of the same import record): Windows refuses to rename over an open file ("Access is denied"), and the write
+    /// failed at once; it waits for the reader now, as the other replaces of new files do.
+    #[cfg(windows)]
+    #[test]
+    fn a_durable_write_waits_for_a_reader_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("km-durable-reader-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("record.json");
+        std::fs::write(&path, b"{\"old\": true}").unwrap();
+        let reader = std::fs::File::open(&path).unwrap();  // shares read, write and delete, as std's reads do
+        let held = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(reader);
+        });
+        let written = write_atomic_durable_exclusive(&path, b"{\"new\": true}");
+        held.join().unwrap();
+        assert!(written.is_ok(), "{:?}", written.err().map(|e| e.message));
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"new\": true}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
