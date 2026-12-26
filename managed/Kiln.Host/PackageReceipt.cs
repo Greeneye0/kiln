@@ -28,14 +28,14 @@ internal sealed partial class ModPackage
         var temp = path + "." + Guid.NewGuid().ToString("N");
         try
         {
-            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var sum = SHA256.Create())
             {
                 file.Position = 32;
-                JsonSerializer.Serialize(file, new Receipt(1, _source, id, _length, Hash, _entries, _blocks, _stamp, _next));
-                file.Position = 32;
-                var sum = SHA256.HashData(file);
+                using (var output = new CryptoStream(file, sum, CryptoStreamMode.Write, leaveOpen: true))
+                    JsonSerializer.Serialize(output, new Receipt(1, _source, id, _length, Hash, _entries, _blocks, _stamp, _next));
                 file.Position = 0;
-                file.Write(sum);
+                file.Write(sum.Hash!);
             }
             File.Move(temp, path, true);
         }
@@ -47,7 +47,7 @@ internal sealed partial class ModPackage
 
     private string? _stamp;
     private int _next;
-    private bool _reused;
+    private bool _reused, _largeTree;
     internal static long? TestLarge;
     private static bool Large(long length) => length > (TestLarge ?? (512L << 20));
 
@@ -55,12 +55,33 @@ internal sealed partial class ModPackage
     // a moving 16 MiB window. Keep the sample contiguous to avoid seeks on spinning disks.
     private bool Reuse(ModPackage? saved)
     {
-        if (saved == null || _stamp == null || saved._stamp != _stamp || _length != saved._length ||
-            _entries.Count != saved._entries.Count || _input == null) return false;
+        if (saved == null || _length != saved._length || _entries.Count != saved._entries.Count) return false;
         foreach (var (name, e) in _entries)
             if (!saved._entries.TryGetValue(name, out var old) || e.Offset != old.Offset || e.Size != old.Size ||
                 e.Compressed != old.Compressed || e.Method != old.Method || e.Crc != old.Crc) return false;
         using var buffer = new OnCores.Buffer();
+        if (!Large(_length) || _input == null)
+        {
+            // Highly compressible payload. Still check every archive byte. Only the second
+            // inflation is redundant when the container is identical to the admitted version.
+            HashArchive(buffer);
+            if (Hash != saved.Hash) return false;
+        }
+        else if (!SameSample(saved, buffer)) return false;
+        foreach (var (name, e) in _entries)
+        {
+            e.Digest = saved._entries[name].Digest;
+            e.FileStamp = saved._entries[name].FileStamp;
+        }
+        Hash = saved.Hash;
+        _blocks = saved._blocks;
+        _reused = true;
+        return true;
+    }
+
+    private bool SameSample(ModPackage saved, OnCores.Buffer buffer)
+    {
+        if (_stamp == null || saved._stamp != _stamp || _input == null) return false;
         const int window = 4;
         for (int i = 0; i < saved._blocks.Length; ++i)
         {
@@ -70,15 +91,7 @@ internal sealed partial class ModPackage
             _input.Read(at, part);
             if (!SHA256.HashData(part).AsSpan().SequenceEqual(saved._blocks[i])) return false;
         }
-        foreach (var (name, e) in _entries)
-        {
-            e.Digest = saved._entries[name].Digest;
-            e.FileStamp = saved._entries[name].FileStamp;
-        }
-        Hash = saved.Hash;
-        _blocks = saved._blocks;
-        _next = saved._next >= _blocks.Length - window ? 0 : saved._next + window;
-        _reused = true;
+        _next = saved._next >= saved._blocks.Length - window ? 0 : saved._next + window;
         return true;
     }
 
