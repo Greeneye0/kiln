@@ -243,15 +243,17 @@ def check_glide_stick(side, image, doc, symbols, constants, baseline):
     check(int.from_bytes(image.img[forward_offset:forward_offset + 4], "little") == 0x2C4,
           side + " local forward input comes from movementStick.y at +0x2c4")
     _, _, features = Resolver(changed(image, [(forward_offset, (0x2C8).to_bytes(4, "little"))]), doc).run()
-    check(not features["rules.glide_stick"] and all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
-          side + " a changed forward-axis load disables only rules.glide_stick")
+    # kiln.players' held movement (playerHolds/Movement) pins the same two loads, so it goes off with the glider's stick.
+    readers = {"rules.glide_stick"} | ({"players.action_hold_movement"} & set(baseline))
+    check(not any(features[n] for n in readers) and all(features[n] == ok for n, ok in baseline.items() if n not in readers),
+          side + " a changed forward-axis load disables only the features that read it: " + ", ".join(sorted(readers)))
     edits = []
     for site_at, captures in [(at, holes), (loco_at, loco_holes)]:
         offset = next(offset for name, kind, offset in captures if name == "rules/input.stick")
         edits.append((site_at + offset, (0x2C8).to_bytes(4, "little")))
     _, consts, features = Resolver(changed(image, edits), doc).run()
-    check(consts["rules/input.stick"]["ok"] and not features["rules.glide_stick"] and
-          all(features[n] == ok for n, ok in baseline.items() if n != "rules.glide_stick"),
+    check(consts["rules/input.stick"]["ok"] and not any(features[n] for n in readers) and
+          all(features[n] == ok for n, ok in baseline.items() if n not in readers),
           side + " agreeing base captures cannot drift away from the pinned forward-axis field")
     syms, consts, features = Resolver(changed(image, missing(image, doc, symbols, "rules/InputStickRead")), doc).run()
     check(not features["rules.glide_stick"] and features["rules.glide"] and features["rules.glide_view"],
@@ -383,14 +385,16 @@ def check_falls(side, image, doc, symbols, constants, baseline):
     check(any(i.op_str == f"rcx, qword ptr [rbp - {disp(0x100 - actor)}]" for i in between if i.address < limit),
           side + " the top speed is read for the Actor at the grav.actor slot")
 
-    def only_off(feature, edits, why):
+    def only_off(feature, edits, why, also=()):
+        readers = {feature} | (set(also) & set(baseline))
         _, _, features = Resolver(changed(image, edits), doc).run()
-        check(not features[feature] and all(features[n] == ok for n, ok in baseline.items() if n != feature),
-              side + " " + why + " turns only " + feature + " off")
+        check(not any(features[n] for n in readers) and all(features[n] == ok for n, ok in baseline.items() if n not in readers),
+              side + " " + why + " turns only " + ", ".join(sorted(readers)) + " off")
 
     for name, feature in (("rules/GliderAllowed", "rules.no_glider"), ("rules/FallLimit", "rules.fall_speed")):
         strategy(image, doc, symbols, name)
-        only_off(feature, missing(image, doc, symbols, name), "a missing " + name)
+        # kiln.players' held glider (playerHolds) pins the same bytes in a pattern of its own: gone with them, not with a second match
+        only_off(feature, missing(image, doc, symbols, name), "a missing " + name, ["players.action_hold_glider"] if feature == "rules.no_glider" else ())
         only_off(feature, ambiguous(image, doc, symbols, name), "an ambiguous " + name)
 
 
@@ -1038,6 +1042,24 @@ VIEW_SITES = [
 ]
 
 
+# What each distance reads, and the value it must have there: view_ranges.cpp's install checks it before it hooks, so a
+# site whose literal moved to another one stays off although every pattern still matches.
+VIEW_LITERALS = {
+    "rules.player_compass": [("rules/client.CompassLiteral", 40000.0)],
+    "rules.player_nameplate": [("rules/client.NameplateBaseLiteral", 50.0), ("rules/client.NameplateExtraLiteral", 20.0)],
+    "rules.player_near": [("rules/client.NearLiteral", 2500.0)],
+    "rules.player_near_extra": [("rules/client.NearExtraLiteral", 2500.0)],
+}
+
+
+def view_hooks(image, subset):
+    """Which of the four would be hooked on `image`: resolved, and its literals have the game's values."""
+    import struct
+    syms, _, features = Resolver(image, subset).run()
+    return {f: ok and all(struct.unpack_from("<f", image.img, syms[name]["rva"])[0] == value for name, value in VIEW_LITERALS[f])
+            for f, ok in features.items()}
+
+
 def recorded(record, name, rva):
     """True when the build record lists symbol `name` at `rva` (or there is no record to compare with)."""
     return record is None or record["symbols"].get(name) == hex(rva)
@@ -1111,16 +1133,15 @@ def check_view_ranges(side, path, image, record, off):
         # The RIP literal or direct-call target must still be the pinned one, not merely any matching wildcard.
         field = at + (4 if "Compass" in name else 1)
         old = int.from_bytes(image.img[field:field + 4], "little", signed=True)
-        _, _, features = Resolver(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset).run()
+        features = view_hooks(changed(image, [(field, (old + 16).to_bytes(4, "little", signed=True))]), subset)
         check(not features[feature] and all(ok for f, ok in features.items() if f != feature),
               name + ": changed helper/literal target refuses only this hook")
         patched, _ = kiln_patch(patched, site)
     if side != "client" or any(f in off for _, f, *_ in VIEW_SITES):
         return
-    for name, value in [("CompassLiteral", 40000.0), ("NameplateBaseLiteral", 50.0), ("NameplateExtraLiteral", 20.0),
-                        ("NearLiteral", 2500.0), ("NearExtraLiteral", 2500.0)]:
-        at = syms["rules/client." + name]["rva"]
-        check(recorded(record, "rules/client." + name, at) and struct.unpack_from("<f", image.img, at)[0] == value,
+    for name, value in [pair for f in VIEW_LITERALS.values() for pair in f]:
+        at = syms[name]["rva"]
+        check(recorded(record, name, at) and struct.unpack_from("<f", image.img, at)[0] == value,
               f"{name}: target {at:#x} (the build record's) contains {value} (also checked at hook install)")
         check(patched.img[at:at + 4] == image.img[at:at + 4], name + ": four mid-hook patches leave the literal untouched")
     near = syms["rules/client.NearSquared"]["rva"]
@@ -1130,7 +1151,7 @@ def check_view_ranges(side, path, image, record, off):
         check(patched.img[helper:helper + 9] == image.img[helper:helper + 9],
               f"shared getter {helper:#x} untouched (inventory transfer and fade preserved)")
         for edits in [[(helper, b"\x90")], [(helper + 4, b"\x00\x00\x00\x00")]]:
-            _, _, features = Resolver(changed(image, edits), subset).run()
+            features = view_hooks(changed(image, edits), subset)
             check(all(ok == (f not in affected) for f, ok in features.items()),
                   f"getter {helper:#x}: changed fingerprint / literal target refuses exactly its consumers")
     # The nameplate site's pattern begins 62 bytes before its square: pin the entire intervening sequence too
