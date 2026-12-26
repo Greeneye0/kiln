@@ -117,6 +117,8 @@ class Batches:
         self.results = {}
         for args, kw, mesh in jobs:
             self.todo.setdefault(mesh, (args[0], kw))
+        # A new meter would always return "idle" on its first sample.
+        self.meter = places.BusyMeter()
         largest = max(sum(sizes.get(f, 0) for f in files) for files, _ in self.todo.values())
         self.each = max(pool.PER_HELPER, (100 << 20) + pool.PER_BYTE * largest)
 
@@ -126,10 +128,10 @@ class Batches:
         return self.results.pop(mesh, None)
 
     def _fill(self):
-        pl = places.Places(each=self.each)
+        pl = places.Places(each=self.each, busy_fn=self.meter.busy)
         try:
-            wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH)
-            count = 1 + len(pl.take_more(wanted - 1, force_play=True)) if wanted > 1 else 1
+            wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH, pl.cap(force_play=True))
+            count = 1 + len(pl.take_more(wanted - 1)) if wanted > 1 else 1
             batch = []
             size = vertices = indices = 0
             while self.todo and len(batch) < count:
