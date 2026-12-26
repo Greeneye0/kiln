@@ -44160,6 +44160,33 @@
               "order": null
             }
           ]
+        },
+        "gameplay.offerDistance": {
+          "id": 1171,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/OfferDistance",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "query:opaquePtr@rcx",
+            "hits:opaquePtr@rdx",
+            "root:u32@r8",
+            "feet:opaquePtr@r9"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "gameplay.offer_reach",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

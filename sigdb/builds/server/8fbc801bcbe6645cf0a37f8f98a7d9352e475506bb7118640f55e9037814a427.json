@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1597,
+    "symbols": 1599,
     "constants": 1614,
-    "features": 372
+    "features": 373
   },
   "features": {
     "abilities.attributes": true,
@@ -425,7 +425,8 @@
     "world.travel_casts": true,
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
-    "world.write": true
+    "world.write": true,
+    "gameplay.offer_reach": true
   },
   "symbols": {
     "AddLogListener": "0x549430",
@@ -1436,7 +1437,9 @@
     "world/WaterDispenserAdd": "0x8e46c0",
     "world/WaterDispenserToggle": "0x905460",
     "world/send.radius_far": "0xbee794",
-    "world/send.radius_near": "0xbee78c"
+    "world/send.radius_near": "0xbee78c",
+    "gameplay/OfferDistance": "0xa44a0",
+    "gameplay/OfferDistanceRet": "0xa5258"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -7934,6 +7937,19 @@
         "world.travel_casts": "static",
         "world.travel_rules": "static",
         "world.travel_rules.glide": "static"
+      }
+    },
+    "offer-reach": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "gameplay/OfferDistance": "static",
+        "gameplay/OfferDistanceRet": "static"
+      },
+      "constants": {},
+      "features": {
+        "gameplay.offer_reach": "static"
       }
     }
   }

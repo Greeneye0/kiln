@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3157,
+    "symbols": 3159,
     "constants": 3117,
-    "features": 623
+    "features": 624
   },
   "features": {
     "abilities.attributes": true,
@@ -721,7 +721,8 @@
     "ui.game_hud_play_hide": true,
     "ui.pad_triggers.game": true,
     "items.deposit": true,
-    "items.station_use": true
+    "items.station_use": true,
+    "gameplay.offer_reach": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2763,7 +2764,9 @@
     "items/DepositPassSite": "0x279163",
     "items/DepositRecord": "0x2791b3",
     "items/StationUseSite": "0x2cb66a",
-    "limits/UiTextureBudget": "0x859f5b"
+    "limits/UiTextureBudget": "0x859f5b",
+    "gameplay/OfferDistance": "0x2a8190",
+    "gameplay/OfferDistanceRet": "0x2a8f48"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -15100,6 +15103,19 @@
       "features": {
         "items.deposit": "static",
         "items.station_use": "static"
+      }
+    },
+    "offer-reach": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "gameplay/OfferDistance": "static",
+        "gameplay/OfferDistanceRet": "static"
+      },
+      "constants": {},
+      "features": {
+        "gameplay.offer_reach": "static"
       }
     }
   }
