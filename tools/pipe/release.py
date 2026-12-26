@@ -242,7 +242,7 @@ def data_faults(read, version):
 API_PLACES = (
     ("managed/Kiln.Api/Mods.cs", r'const string ApiVersion = "@";'),
     ("managed/Kiln.Api/PublicAPI.Shipped.txt", r'^const Kiln\.Mods\.ApiVersion = "@" '),
-    ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", r"<KilnModApiVersion>@</KilnModApiVersion>"),
+    ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", r"<KilnModApiVersion>~</KilnModApiVersion>"),   # as `apigate.py bump-api` writes it there
     ("crates/kiln-manage/src/profile.rs", r'KILN_API: &str = "@";'),
 )
 
@@ -252,6 +252,7 @@ def place_faults(read, version, api):
     refs = "agent/skills/kiln-modding/references"
     short = version.split("-", 1)[-1]
     q = re.escape
+    sdk = api.removesuffix(".0")   # what the SDK writes into a mod: 1.0 for 1.0.0, and 0.2.79
     both = f"{version}, API {api}"
     # As api_index.py has it (unshipped_api): the line about the release's form stands there only while no release has this API number. A patch
     # that keeps the number of the release before has no such line, and nothing in it that would be "upcoming" for that reason.
@@ -261,10 +262,10 @@ def place_faults(read, version, api):
         (f"{refs}/versions.md", rf"^\| {q(short)} \| {q(api)} \|", "the table's newest row", f"{short}, API {api}"),
         (f"{refs}/setup.md", rf"full MDK pack version: `{q(version)}` for this release", "the MDK pack version", version),
         (f"{refs}/setup.md", rf'<Project Sdk="Kiln\.Sdk/{q(version)}">', "the project's Sdk", version),
-        (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
+        (f"{refs}/setup.md", rf"\(`{q(sdk)}`\)", "the API number", sdk),
         (f"{refs}/api-index/INDEX.md", rf"^# .*\(mod API {q(api)}\)$" if known else rf"^- This copy is the release form for mod API {q(api)} ",
          "the API index (python3 -I tools/docs-site/api_index.py --release-api NUMBER; the new entries are \"upcoming\" without it)", api),
-        *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
+        *((path, pattern.replace("@", q(api)).replace("~", q(sdk)), "the API number", sdk if "~" in pattern else api) for path, pattern in API_PLACES),
     ]
     beta = "-beta." in version  # a test build is announced nowhere: only the API number in the code must be its own
     if beta:

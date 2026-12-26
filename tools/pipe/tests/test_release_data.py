@@ -156,6 +156,14 @@ class Places(unittest.TestCase):
     def test_all_in_order(self):
         self.assertEqual([], release.place_faults(self.files.get, V, API))
 
+    def test_the_sdk_leaves_a_last_nought_out(self):
+        """The SDK writes 1.0 into a mod's manifest for API 1.0.0 (apigate.py, props_form); the code and the index have all three numbers."""
+        files = {p: t.replace(API, "1.0.0") for p, t in self.files.items()}
+        short = [p for p in files if p.endswith(("setup.md", "Kiln.Version.props"))]
+        self.assertEqual({(p, "the API number does not say 1.0") for p in short}, set(release.place_faults(files.get, V, "1.0.0")))
+        files.update({p: files[p].replace("1.0.0", "1.0") for p in short})
+        self.assertEqual([], release.place_faults(files.get, V, "1.0.0"))
+
     def test_each_stale_place_is_found(self):
         for path, text in list(self.files.items()):
             with self.subTest(path):

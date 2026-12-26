@@ -93,10 +93,10 @@ class Made(MadeUp):
         self.data()
         self.write("docs/kiln/release-notes/1.0.0-dev.2.md", "# Kiln 1.0.0-dev.2\n")
         for path, text in (("agent/skills/kiln-modding/references/versions.md", "**Current:** Kiln 1.0.0-dev.2, mod API 1.0.0, MDK packs 1.0.0-dev.2.\n| dev.2 | 1.0.0 |\n"),
-                           ("agent/skills/kiln-modding/references/setup.md", 'full MDK pack version: `1.0.0-dev.2` for this release\n<Project Sdk="Kiln.Sdk/1.0.0-dev.2">\n(`1.0.0`)\n'),
+                           ("agent/skills/kiln-modding/references/setup.md", 'full MDK pack version: `1.0.0-dev.2` for this release\n<Project Sdk="Kiln.Sdk/1.0.0-dev.2">\n(`1.0`)\n'),
                            ("agent/skills/kiln-modding/references/api-index/INDEX.md", "- This copy is the release form for mod API 1.0.0 (x)\n"),
                            ("managed/Kiln.Api/Mods.cs", 'const string ApiVersion = "1.0.0";\n'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", 'const Kiln.Mods.ApiVersion = "1.0.0" -> string\n'),
-                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
+                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
                            ("tools/release/roadmap/roadmap.json", '{"upcoming": [{"version": "1.0.0-dev.2"}], "released": []}\n')):
             self.write(path, text)
         self.steps(STEPS)
