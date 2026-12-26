@@ -508,7 +508,7 @@ public:
                     const Output& o = outputs_[it->path];
                     if (c != it->slot) {
                         release(*it);
-                    } else if (o.stop_pending() || (!quiet_ && (o.low || o.high))) {
+                    } else if (o.stop_pending() || o.low || o.high) {
                         // A DualSense stops its motors about 4.9 s after a report (measured with firmware 0630), so a
                         // running motor needs the report again in each scan.
                         resend(*it);

@@ -276,7 +276,7 @@ void own_world_poll() {
     if (g_table.empty() && !dualsense_running()) return;
     const uint32_t gen = generation();
     if (gen == g_world.exchange(gen, std::memory_order_acq_rel)) return;
-    dualsense_world_changed();  // after_frame, before UI ticks, even with no key owners
+    dualsense_world_changed(gen);  // after_frame, before UI ticks, even with no key owners
     if (g_table.empty()) return;
     std::vector<own::Note> notes;
     g_table.end_world(gen, &notes);

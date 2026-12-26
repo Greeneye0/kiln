@@ -409,6 +409,7 @@ KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out
 KilnResult trigger_stop(KilnHandle h);
 uint32_t trigger_stop_owner(KilnOwner owner);
 KilnResult trigger_state(uint32_t controller, KilnUiTriggerState* out);
+void trigger_world_changed(uint32_t generation);  // retire held and waiting effects from the previous world
 // game_triggers.cpp (kiln_ui_input.h game_trigger_listen .., kiln#401): the adaptive trigger effect the game requests
 KilnResult game_trigger_listen(KilnOwner owner, KilnHandle* out);
 KilnResult game_trigger_unlisten(KilnHandle h);
@@ -442,7 +443,7 @@ int dualsense_active_slot();  // the current slot of the last wired controller m
 bool dualsense_served();  // a wired DualSense has an open port at any controller
 uint64_t dualsense_samples(uint32_t controller);
 void dualsense_focus(bool foreground);
-void dualsense_world_changed();  // client generation changed, before this frame reaches mods
+void dualsense_world_changed(uint32_t generation);  // client generation changed, before this frame reaches mods
 void dualsense_crash_zero();       // rumble.cpp's crash stop: motors and triggers
 void dualsense_exit();             // rumble_exit: motors to 0, triggers released, reads cancelled
 const char* dualsense_slot_name(uint32_t slot);

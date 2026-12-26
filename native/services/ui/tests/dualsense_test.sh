@@ -16,7 +16,8 @@ sed -n -e '/^uint64_t next_change_locked(/,/^}/p' -e '/^void pass() {/,/^}/p' \
        -e '/^KilnResult rumble_play(/,/^}/p' -e '/^KilnResult rumble_stop(/,/^}/p' \
        -e '/^uint32_t rumble_stop_owner(/,/^}/p' -e '/^void rumble_owner_retired(/p' -e '/^void rumble_focus(/,/^}/p' \
        -e '/^void rumble_window_gone(/,/^}/p' -e '/^void rumble_pad_connected(/,/^}/p' -e '/^KilnResult trigger_/,/^}/p' \
-       -e '/^uint32_t trigger_stop_owner(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_pass.inc"
+       -e '/^uint32_t trigger_stop_owner(/,/^}/p' -e '/^void trigger_world_changed(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_pass.inc"
+sed -n '/^void dualsense_world_changed(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_world.inc"
 sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
 sed -n '/^constexpr const char\* kWineWhy = /p' "$here/../dualsense.cpp" > "$out/dualsense_wine_why.inc"
 sed -n -e '/^void report_backend(/,/^}/p' -e '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"

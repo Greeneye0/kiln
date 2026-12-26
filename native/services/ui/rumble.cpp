@@ -137,7 +137,10 @@ void make_crash_filter() {
 // The time of the next change that needs no call: an effect ends, or a fade continues. 0: no such change. Under g_mu.
 uint64_t next_change_locked(uint64_t now) {
     if (g_exited) return 0;
-    const uint64_t motors = g_mix.next_change(now, kFadeStepMs), triggers = g_trigger_mix.next_end();
+    const uint64_t motors = g_mix.next_change(now, kFadeStepMs);
+    uint64_t triggers = g_trigger_mix.next_end();
+    // When another mod's held effect takes over there may be no further calls, fades or expiries.
+    if (g_trigger_sent.needs_retry() && (!triggers || triggers > now + 1000)) triggers = now + 1000;
     if (!motors) return triggers;
     if (!triggers) return motors;
     return std::min(motors, triggers);
@@ -235,6 +238,7 @@ void pass() {
             else g_trigger_sent.complete(s.c, s.trigger_generation, {}, true);
         }
         running = g_sent.any_running() || g_trigger_sent.any_playing();
+        if (g_trigger_sent.needs_retry()) schedule_locked(GetTickCount64());
     }
     g_any_running.store(running, std::memory_order_release);
     if (running) make_crash_filter();
@@ -328,10 +332,19 @@ KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out
         // The mod can unload during the calls above. Its effects are removed under this lock, so check here.
         if (owner_gone(owner)) return KILN_ERR_REVOKED;
         if (!served || g_exited) return KILN_ERR_UNAVAILABLE;
-        *out = g_trigger_mix.play(owner, c, static_cast<trigger::Side>(t->trigger), *bytes, GetTickCount64(), t->duration_ms);
+        *out = g_trigger_mix.play(owner, c, static_cast<trigger::Side>(t->trigger), *bytes, GetTickCount64(), t->duration_ms,
+                                  own_world_generation());
     }
     kick();
     return KILN_OK;
+}
+
+void trigger_world_changed(uint32_t generation) {
+    {
+        std::lock_guard lk(g_mu);
+        if (!g_trigger_mix.end_world(generation)) return;
+    }
+    kick();
 }
 
 KilnResult trigger_stop(KilnHandle h) {

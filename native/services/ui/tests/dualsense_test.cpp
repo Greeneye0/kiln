@@ -35,6 +35,9 @@ static bool xinput_loaded = false;
 static void* set_state_fn() { return xinput_loaded ? &g_mix : nullptr; }
 static std::atomic<int> g_state{0};
 static bool dualsense_start() { return g_state == 1; }
+static bool dualsense_running() { return g_state == 1; }
+static uint32_t generation = 1;
+static uint32_t own_world_generation() { return generation; }
 static bool dualsense_served() { return true; }
 static Manager* active_manager = nullptr;
 static uint32_t dualsense_slot(uint32_t c) {
@@ -93,6 +96,7 @@ static void report_row(const char*, unsigned, unsigned, const std::string& text)
 #include "dualsense_attached.inc"
 static std::atomic<bool> g_exit{false};
 static Manager* g_mgr = nullptr;
+#include "dualsense_world.inc"
 static constexpr int g_wake = 1, g_thread = 2, kExitWaitMs = 1000;
 static void SetEvent(int) {}
 static void WaitForSingleObject(int, int) { g_mgr->rescan(0, false, 1); }
@@ -632,16 +636,19 @@ int main() {
         CHECK(writes.size() == 12 && std::all_of(writes.begin() + 2, writes.end(), [&](const auto& w) { return w == writes[1]; }));
         m.focus(false, 12100);  // another window in front: nothing starts a motor there
         m.rescan(0, false, 13000);
-        CHECK(writes.size() == 12);
+        CHECK(writes.size() == 13 && is_zero_report(writes.back()));  // the scan can beat the mute pass to the stop
+        m.rescan(0, false, 13050);
+        CHECK(writes.size() == 13);
         m.focus(true, 13100);
+        CHECK(m.output(0, 0.25f, 0.f, {}, &res) && !res && writes.back() == writes[1]);  // focus pass
         t.ports["long"]->write_result = 31;  // a write that fails is tried again at the next scan
         m.rescan(0, false, 14000);
         t.ports["long"]->write_result = 0;
         m.rescan(0, false, 15000);
-        CHECK(writes.size() == 14 && writes.back() == writes[1]);
+        CHECK(writes.size() == 16 && writes.back() == writes[1]);
         CHECK(m.output(0, 0.f, 0.f, {}, &res) && !res && is_zero_report(writes.back()));
         m.rescan(0, false, 16000);
-        CHECK(writes.size() == 15);  // stopped: nothing more
+        CHECK(writes.size() == 17);  // stopped: nothing more
         m.shutdown();
     }
 
@@ -1500,6 +1507,35 @@ int main() {
         CHECK(w.back()[1] == 0x0C && r2_is(w.back(), off()) && l2_is(w.back(), off()));
         kui::rumble_focus(true);
         kui::rumble_owner_retired(32);
+        // A failed handoff from a newer effect to an older one needs a retry even without motors or another timer.
+        CHECK(kui::trigger_play(33, &e, &a) == KILN_OK);
+        e.effect = KILN_UI_TRIGGER_RESISTANCE;
+        e.start = 0, e.strength = 8;
+        CHECK(kui::trigger_play(34, &e, &b) == KILN_OK && r2_is(w.back(), kStiff));
+        t.ports["public"]->write_result = 31;
+        kui::rumble_owner_retired(34);
+        t.ports["public"]->write_result = 0;
+        CHECK(kui::next_change_locked(100) > 100 && kui::next_change_locked(100) <= 1100);
+        kui::pass();
+        CHECK(r2_is(w.back(), kClick) && kui::trigger_state(0, &s) == KILN_OK && s.playing == 2 && s.effects == 1);
+        // A first poll in the current world must keep its effects. Leaving ends even a held or waiting effect, never rumble.
+        kui::g_mgr = &m;
+        kui::dualsense_world_changed(kui::generation);
+        CHECK(kui::trigger_state(0, &s) == KILN_OK && s.effects == 1);
+        motor.duration_ms = 0;
+        CHECK(kui::rumble_play(35, &motor, &b) == KILN_OK);
+        e.controller = 1;
+        CHECK(kui::trigger_play(33, &e, &b) == KILN_OK);
+        ++kui::generation;
+        kui::dualsense_world_changed(kui::generation);
+        CHECK(r2_is(w.back(), off()) && w.back()[3] == 255);
+        CHECK(kui::trigger_state(0, &s) == KILN_OK && !s.effects && !s.playing && kui::trigger_stop(a) == KILN_ERR_NOT_FOUND);
+        CHECK(kui::trigger_state(1, &s) == KILN_OK && !s.effects && kui::trigger_stop(b) == KILN_ERR_NOT_FOUND);
+        kui::rumble_owner_retired(33);
+        kui::rumble_owner_retired(35);
+        kui::g_mgr = nullptr;
+        e.effect = KILN_UI_TRIGGER_WEAPON;
+        e.start = 2, e.strength = 4;
         // controller 1 has no DualSense: the effect waits, XInput is not called, nothing is tried again
         const auto calls = kui::xinput_writes;
         const size_t n = w.size();

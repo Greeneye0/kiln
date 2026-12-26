@@ -79,6 +79,7 @@ struct Effect {
     Side side = Side::L2;
     Bytes bytes{};
     uint64_t end_ms = 0;  // 0: until stopped
+    uint32_t world = 0;
 
     bool ended(uint64_t now) const { return end_ms != 0 && now >= end_ms; }
 };
@@ -87,8 +88,9 @@ struct Effect {
 class Mix {
 public:
     // Adds an effect and returns its handle, which is never 0 and never reused. `duration_ms` 0: plays until stopped.
-    uint64_t play(uint64_t owner, uint32_t controller, Side side, const Bytes& bytes, uint64_t now, uint32_t duration_ms) {
-        effects_.push_back({++last_handle_, owner, controller, side, bytes, duration_ms ? now + duration_ms : 0});
+    uint64_t play(uint64_t owner, uint32_t controller, Side side, const Bytes& bytes, uint64_t now, uint32_t duration_ms,
+                  uint32_t world = 0) {
+        effects_.push_back({++last_handle_, owner, controller, side, bytes, duration_ms ? now + duration_ms : 0, world});
         return last_handle_;
     }
 
@@ -100,6 +102,11 @@ public:
     // Stops the effects of `owner`, or all effects if `owner` is 0. Returns the number of stopped effects.
     size_t stop_owner(uint64_t owner) {
         return std::erase_if(effects_, [&](const Effect& e) { return owner == 0 || e.owner == owner; });
+    }
+
+    // A mod may already have started effects in the new world before the first UI tick there.
+    size_t end_world(uint32_t world) {
+        return std::erase_if(effects_, [&](const Effect& e) { return e.world != world; });
     }
 
     // Removes the effects that ended.
@@ -153,6 +160,7 @@ public:
     void complete(uint32_t controller, uint64_t generation, const Triggers& t, bool ok) {
         Slot& s = slots_[controller];
         if (generation == s.generation) {
+            if (!ok && s.sure && !any(s.last) && !any(t)) return;  // a motor failure alone
             s.last = t;
             s.sure = ok;
         } else if (any(t)) {
@@ -168,6 +176,9 @@ public:
     }
     // The effects that the triggers play. Empty also when that is not known, because the last send failed.
     Triggers playing(uint32_t controller) const { return slots_[controller].sure ? slots_[controller].last : Triggers{}; }
+    bool needs_retry() const {
+        return std::any_of(slots_.begin(), slots_.end(), [](const Slot& s) { return !s.sure; });
+    }
     // True while a trigger of any controller may play an effect.
     bool any_playing() const {
         return std::any_of(slots_.begin(), slots_.end(), [](const Slot& s) { return !s.sure || any(s.last); });

@@ -546,8 +546,10 @@ void dualsense_focus(bool foreground) {
     if (dualsense_running()) g_mgr->focus(foreground, GetTickCount64());
 }
 
-void dualsense_world_changed() {
-    if (dualsense_running()) g_mgr->world(GetTickCount64());
+void dualsense_world_changed(uint32_t generation) {
+    if (!dualsense_running()) return;
+    g_mgr->world(GetTickCount64());
+    trigger_world_changed(generation);
 }
 
 void dualsense_crash_zero() {
