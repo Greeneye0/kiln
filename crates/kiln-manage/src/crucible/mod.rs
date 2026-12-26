@@ -480,7 +480,7 @@ impl<'a> Crucible<'a> {
         Ok(url)
     }
 
-    /// Downloads one stored file into `dest` (through a .part file), checking its size and sha256.
+    /// Downloads one stored file into `dest` (through a .part file of its own), checking its size and sha256.
     pub fn download(&self, given_url: Option<&str>, role: &str, f: &StoredFile, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<()> {
         use sha2::Digest;
         use std::io::Write;
@@ -491,7 +491,12 @@ impl<'a> Crucible<'a> {
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
         }
-        let part = crate::util::with_suffix(dest, ".part");
+        // a partial file of this download's own: the cache is shared by every launcher process and kilnctl (the data
+        // folder's lock is shared), and one fixed name let a second download of the same file truncate, take or delete
+        // the first one's bytes
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let part = crate::util::with_suffix(dest, &format!(".{}-{n}.part", std::process::id()));
         struct Sink<'p> {
             file: std::fs::File,
             h: sha2::Sha256,
