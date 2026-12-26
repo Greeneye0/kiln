@@ -131,7 +131,14 @@ def check_offer(lab, a, b, *, baseline):
         a.move_to(*near(moved_state["position"], z=2))
         b.move_to(*near(moved_state["position"], z=30))
         close = wait_for(state, lambda s: s.get("offered"), "offer kept active by near bot")
-        far_request = b.accept(target)
+        try:
+            b.accept(target)
+        except LabBotError as error:
+            assert "out of reach" in str(error) and " m" in str(error), error
+        else:
+            raise AssertionError("the distant bot could press an unselected prompt")
+        # Also exercise the server's independent guard against a fabricated request.
+        far_request = b.accept(target, bypass_pick=True)
         far = wait_for(state, lambda s: result_for(s, far_request), "far attempt result")
         report("far acceptance with another bot near", attempt=far_request, result=far)
         if not baseline:
@@ -141,7 +148,7 @@ def check_offer(lab, a, b, *, baseline):
 
         offered = wait_for(state, lambda s: s.get("offered"), "offer available for stale request")
         wrong = offered["offer"] ^ (1 << 30)
-        stale_request = a.accept(target, offer=wrong)
+        stale_request = a.accept(target, offer=wrong, bypass_pick=True)
         stale = wait_for(state, lambda s: result_for(s, stale_request), "stale offer attempt")
         assert stale["accepts"] == far["accepts"] and not result_for(stale, stale_request)["accepted"], stale
         report("stale offer refused", result=stale)
@@ -163,7 +170,7 @@ def check_offer(lab, a, b, *, baseline):
         # This repeats the same guest and offer. Queue it in a later step than the successful request.
         wait_for(state, lambda s: s["status"] == "None" and "offer" not in s and s["step"] > result["step"],
                  "offer and runtime removed")
-        removed_request = a.accept(target, offer=near_request["offer"])
+        removed_request = a.accept(target, offer=near_request["offer"], bypass_pick=True)
         invalid = wait_for(state, lambda s: result_for(s, removed_request), "removed offer request result")
         assert not result_for(invalid, removed_request)["accepted"] and "accepts" not in invalid, invalid
         report("removed offer refused", result=invalid)
