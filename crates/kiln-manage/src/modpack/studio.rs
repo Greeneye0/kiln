@@ -754,7 +754,9 @@ pub fn keep_version(dir: &Path, built: &BuiltPack) -> Result<String> {
     let dest = dir.join(VERSIONS_DIR).join(&name);
     std::fs::create_dir_all(dir.join(VERSIONS_DIR)).map_err(crate::util::io_at(dir, "creating"))?;
     if built.file != dest {
-        std::fs::copy(&built.file, &dest).map_err(crate::util::io_at(&built.file, "copying"))?;
+        // through a temporary sibling: a copy cut short (a full disk) never leaves a part file under the version's name,
+        // which version_file would hand out as the published version
+        crate::util::copy_atomic_exclusive(&built.file, &dest)?;
     }
     Ok(name)
 }
