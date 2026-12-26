@@ -6,28 +6,50 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>A game music request. Volume is the requested multiplier before the player's slider.</summary>
+/// <param name="ModId">The mod that asked. For a request from the server, the mod there.</param>
+/// <param name="Volume">The multiplier it asked for, 0 to 1.</param>
+/// <param name="Reason">What the mod gave as its reason, if anything.</param>
+/// <param name="Until">When the request ends by itself. Null when it has no timeout.</param>
+/// <param name="ThroughMenu">Whether it stays when the player leaves the world.</param>
 public sealed record GameMusicHolder(string ModId, float Volume, string? Reason, DateTimeOffset? Until, bool ThroughMenu)
 {
+    /// <summary>The name to show: the mod's id.</summary>
     public string DisplayName => ModId;
 }
 
 /// <summary>A resource playing on the game's music bus. Direct clips have no container cue. Age is time since voice start.</summary>
+/// <param name="Cue">The cue that chose the clip. Null for a clip the game plays directly.</param>
+/// <param name="Clip">The id of the clip that plays.</param>
+/// <param name="Name">The clip's name in the game's data, if it has one.</param>
+/// <param name="Age">How long the clip has been playing.</param>
 public sealed record GameMusicTrack(SoundId? Cue, Guid Clip, string? Name, TimeSpan Age)
 {
+    /// <summary>The name to show: the clip's name, or its id.</summary>
     public string DisplayName => Name ?? Clip.ToString();
 }
 
 /// <summary>Local holds and the latest mixer snapshot. Volume includes any fade still in progress.</summary>
+/// <param name="Volume">The multiplier on the game's music right now, 0 to 1.</param>
+/// <param name="Holders">The requests in force on this client.</param>
+/// <param name="Tracks">What the game's own music plays, from the latest look at the mixer.</param>
 public sealed record GameMusicState(float Volume, IReadOnlyList<GameMusicHolder> Holders, IReadOnlyList<GameMusicTrack> Tracks)
 {
+    /// <summary>Whether a mod holds the music back.</summary>
     public bool Held => Holders.Count != 0;
+    /// <summary>The name to show.</summary>
     public string DisplayName => "Game music";
 }
 
 /// <summary>One layer. With no position or entity it plays in 2D. A position with an entity is its fallback.</summary>
+/// <param name="Cue">The sound to play.</param>
+/// <param name="Volume">Its own volume, 0 to 1.</param>
+/// <param name="Scene">The game's sound group whose slider it follows. Null picks Game for a place or entity, Ui otherwise.</param>
+/// <param name="At">Where it plays.</param>
+/// <param name="Entity">What it follows.</param>
 public readonly record struct SoundLayer(SoundId Cue, float Volume = 1, SoundScene? Scene = null,
     WorldPosition? At = null, EntityId Entity = default)
 {
+    /// <summary>The name to show: the cue.</summary>
     public string DisplayName => Cue.ToString();
 }
 
@@ -39,6 +61,7 @@ public sealed class SoundGroup : IDisposable
     public IReadOnlyList<SoundHandle> Layers { get; }
     /// <summary>The first layer that failed and its reason, while Kiln retains the finished handle.</summary>
     public SoundInfo? Failure => Layers.Select(Sound.Info).FirstOrDefault(i => i?.State == SoundState.Failed);
+    /// <summary>The name to show.</summary>
     public string DisplayName => $"Sound group {Layers[0]}";
     /// <summary>Cancel a pending start or stop every remaining layer.</summary>
     public unsafe void Stop()
@@ -46,18 +69,29 @@ public sealed class SoundGroup : IDisposable
         var t = MusicControl.Table;
         if (t != null) t->StopGroup(Layers[0].Value);
     }
+    /// <summary>Same as <see cref="Stop"/>.</summary>
     public void Dispose() => Stop();
 }
 
 /// <summary>Whether the mixer holds all takes of the cue.</summary>
-public enum SoundLoadState { Missing, Loading, Loaded }
+public enum SoundLoadState
+{
+    /// <summary>Released, or a take could not be found or loaded.</summary>
+    Missing,
+    /// <summary>At least one take is still on its way.</summary>
+    Loading,
+    /// <summary>Every take is ready to play.</summary>
+    Loaded,
+}
 
 /// <summary>A retained cue. Dispose to release the sample references.</summary>
 public sealed class SoundPreload : IDisposable
 {
     private ulong _id;
     internal SoundPreload(SoundId cue, ulong id) => (Cue, _id) = (cue, id);
+    /// <summary>The cue kept loaded.</summary>
     public SoundId Cue { get; }
+    /// <summary>The name to show: the cue.</summary>
     public string DisplayName => Cue.ToString();
     /// <summary>Missing after release or when a take could not be resolved.</summary>
     public unsafe SoundLoadState State
@@ -68,6 +102,7 @@ public sealed class SoundPreload : IDisposable
             return t == null ? SoundLoadState.Missing : (SoundLoadState)t->LoadState(Volatile.Read(ref _id));
         }
     }
+    /// <summary>Let the samples go. The game drops them when nothing else uses them.</summary>
     public unsafe void Dispose()
     {
         var id = Interlocked.Exchange(ref _id, 0);

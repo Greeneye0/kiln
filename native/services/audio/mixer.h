@@ -31,9 +31,9 @@ struct Batch {
     std::atomic<Stage> stage{Staging};
     uint64_t deadline = 0;
     bool immediate = false;
-    uint32_t missing = 0, reason = 0;
+    std::atomic<uint32_t> missing{0}, reason{0}; // the mixer names them, or the main thread when no mixer runs
     unsigned checks = 0; // mixer thread
-    uint64_t retire = 0; // main thread, after the stop commands were submitted
+    uint64_t retire = 0, retire_by = 0; // main thread, after the stop commands were submitted
 };
 struct Pin {
     KilnOwner owner = 0;

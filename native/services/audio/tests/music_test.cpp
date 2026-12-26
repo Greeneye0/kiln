@@ -108,6 +108,15 @@ void exercise_hooks() {
     b->stage = mix::Cancelled;
     render();
     check(gain(mod) == -1 && gain(second) == -1, "group stop gates both while individual stops drain");
+    {
+        const auto until = fade_clock() + kNoMixerNs;
+        mix::Batch stop(1);
+        stop.retire = mix::pass.load() + 2;
+        stop.retire_by = until;
+        check(!step_batch(stop, true, 0), "a stop waits for the mixer to take it");
+        g_ns = until;
+        check(step_batch(stop, true, 0), "a stop is dropped when no mixer takes it");
+    }
     pin->ending = true;
     render();
     check(retained == 0 && pin->released, "last release returns both references exactly once");
@@ -197,6 +206,12 @@ int main() {
     mix::simulate({4, 1, 4});
     drain_at(g_ns + kMs);
     check(g_alive.empty() && g_entries[ids[1]].reason == KILN_AUDIO_END_TIMEOUT, "bounded wait names the loading layer");
+    submit(100 * kMs); // no mixer pass at all: no output device
+    drain_at(g_ns + 1500 * kMs);
+    check(api_state(ids[0]) == KILN_SOUND_PENDING, "a slow mixer gets time to decide");
+    drain_at(g_ns + 1000 * kMs);
+    check(g_alive.empty() && g_entries[ids[0]].reason == KILN_AUDIO_END_NO_SYSTEM && final_state(g_entries[ids[2]].state) &&
+          !mix::active, "without a mixer the group fails instead of waiting for ever");
     submit(500 * kMs);
     kTable.stop_group(ids[0]);
     mix::simulate({4, 4, 4});

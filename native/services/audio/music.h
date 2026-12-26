@@ -269,9 +269,12 @@ void publish_music() {
         old->batches != next->batches || old->pins != next->pins) mix::plan.store(std::move(next));
 }
 
+// Without an output device the game's mixer makes no passes, so nobody would decide a waiting group or see its stop.
+constexpr uint64_t kNoMixerNs = 2'000'000'000;
+
 // Stop all admitted instances before retiring the barrier. The cached block can still be rendering.
 bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
-    if (b.retire) return mix::pass.load() >= b.retire;
+    if (b.retire) return mix::pass.load() >= b.retire || fade_clock() >= b.retire_by;
     auto entry = [&](uint32_t i) -> Entry& { return g_entries.at(b.layers[i].id); };
     bool stopped = false, follows = false;
     for (auto& l : b.layers) {
@@ -310,7 +313,14 @@ bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
             }
         }
     }
-    if (stage == mix::Waiting) return false;
+    if (stage == mix::Waiting) {
+        if (fade_clock() < b.deadline + kNoMixerNs) return false;
+        if (b.stage.compare_exchange_strong(stage, mix::Failed)) { // else the mixer decided just now
+            stage = mix::Failed;
+            b.missing = 0;
+            b.reason = KILN_AUDIO_END_NO_SYSTEM;
+        }
+    }
     if (stage == mix::Cancelled) publish_music();
     for (uint32_t i = 0; i < b.layers.size(); ++i) {
         auto& e = entry(i);
@@ -328,6 +338,7 @@ bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
     if (stage == mix::Playing || mix::fake ||
         std::none_of(b.layers.begin(), b.layers.end(), [](auto& l) { return l.ticket.load() != 0; })) return true;
     b.retire = mix::pass.load() + 2;
+    b.retire_by = fade_clock() + kNoMixerNs;
     return false;
 }
 void drain_music(bool client_tick, uintptr_t world) {
