@@ -23,6 +23,7 @@
 #include "kiln_api.h"
 #include "services/kiln_world.h"
 
+namespace kw::client_attachment_slots { struct WorldTransformData; }
 namespace kw::rider_view {
 
 // A place on the mount: metres and a unit quaternion (x, y, z, w), as in the game's Offset.
@@ -256,6 +257,11 @@ private:
 
 // ---- the client world's part, called by client_attachment_slots.cpp around client_entity_attachment ----
 
+struct Arrival {
+    uint32_t state;  // AttachmentArrivalState
+    float progress;
+};
+
 // Private v1 table for Kiln.Gameplay (kiln.internal.rider_view): the server's message handed on. Any thread.
 struct Table {
     KilnServiceHeader header;
@@ -264,8 +270,11 @@ struct Table {
     // The rider goes with `slot` of the body (Seats::kNone: with its root again, Seats::kOver: the ride is over). `rest` is
     // where that slot is with the mount at rest, `base` where the rider is then.
     KilnResult (KILN_CALL* seat)(uint32_t rider, uint32_t body, uint32_t slot, const Pose* rest, const Pose* base, float over);
+    // Since mod API 0.2.80 (0.2.0-dev.33.37). Zero seconds ends just this relation. A zero id reads the current relation for a child.
+    KilnResult (KILN_CALL* ease)(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve);
+    KilnResult (KILN_CALL* arrival)(uint32_t child, uint64_t id, Arrival* out);
 };
-static_assert(sizeof(Table) == sizeof(KilnServiceHeader) + 2 * sizeof(void*));
+static_assert(sizeof(Table) == sizeof(KilnServiceHeader) + 4 * sizeof(void*));
 
 // keen::ecs::EntityAttachment, checked against the game's own types in ready().
 struct Attachment {
@@ -277,10 +286,14 @@ static_assert(sizeof(Attachment) == 44);  // kiln-game-value: kiln.types keen::e
 // Where a slot of a body is in this frame, on its root (client_attachment_slots.cpp). False: not to be read now.
 using SlotReader = bool (*)(uintptr_t world, KilnEntity body, uint32_t slot, Pose* out);
 
+using Transform = client_attachment_slots::WorldTransformData;
+using TransformReader = bool (*)(uintptr_t world, KilnEntity entity, Transform* out);
+void previous(uintptr_t world, TransformReader read);
+
 // The offsets swapped in one slice, on the worker that runs it.
 class Swaps {
 public:
-    void before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of);
+    void before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of, TransformReader read);
     void put_back();
 
 private:

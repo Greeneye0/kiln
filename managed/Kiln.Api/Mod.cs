@@ -273,6 +273,15 @@ public sealed class ModContext
             return LiveByInfo.TryGetValue(info, out var weak) && weak.TryGetTarget(out var mod) && mod.Alive ? mod : null;
     }
 
+    // Cleanup for a failed callback, including render and client handlers. The host's fault
+    // counters and disable policy belong to its own tick thread.
+    internal event Action<ModContext>? CallbackFaulted;
+    internal void NotifyCallbackFault()
+    {
+        try { CallbackFaulted?.Invoke(this); }
+        catch { /* Cleanup must not interrupt fault handling. */ }
+    }
+
     /// <summary>Native owner id: everything this mod registers in the core is revoked with it.</summary>
     internal ulong Owner { get; init; }
 

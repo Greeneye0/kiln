@@ -425,7 +425,8 @@ internal static class NpcCompiler
     /// <summary>What the cook made of an animation for one body: the graph's GUID, skeleton and states (name -> state input value and GUID).</summary>
     internal sealed record Graph(string Name, Guid Guid, Guid Skeleton, Dictionary<string, (uint Hash, Guid? Guid, string? Engine)> States,
         Dictionary<string, int> Slots, bool Game, Dictionary<string, string>? SlotJoints = null, int JointCount = 0, JsonObject? FlightRoles = null,
-        (uint Solver, int Count)? Feet = null);
+        (uint Solver, int Count)? Feet = null, IReadOnlyList<string>? Joints = null,
+        IReadOnlyList<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? JointRest = null);
 
     private static string Cooked(BlockContext ctx, string mod) => Path.Combine(ctx.Mod.DirectoryOf(mod), "assets", "cooked");
 
@@ -499,6 +500,41 @@ internal static class NpcCompiler
         if (j.AsObject().TryGetPropertyValue("jointCount", out var size) &&
             (size is not JsonValue count || !count.TryGetValue(out jointCount) || jointCount is < 1 or > 255))
             throw Invalid("jointCount");
+        List<string>? jointList = null;
+        if (j.AsObject().TryGetPropertyValue("joints", out var jointsNode))
+        {
+            if (jointsNode is not JsonArray arr) throw Invalid("joints");
+            jointList = new List<string>(arr.Count);
+            foreach (var item in arr)
+            {
+                var jname = Text(item);
+                if (string.IsNullOrWhiteSpace(jname)) throw Invalid("joints");
+                jointList.Add(jname);
+            }
+        }
+        List<(System.Numerics.Vector3 Pos, System.Numerics.Quaternion Rot)>? jointRest = null;
+        if (j.AsObject().TryGetPropertyValue("jointRest", out var restNode))
+        {
+            if (restNode is not JsonArray arr) throw Invalid("jointRest");
+            jointRest = new List<(System.Numerics.Vector3, System.Numerics.Quaternion)>(arr.Count);
+            static bool ReadFloat(JsonNode? n, out float v)
+            {
+                v = 0f;
+                return n is JsonValue jv && jv.TryGetValue<double>(out var d) && float.IsFinite((float)d) && (v = (float)d) == v;
+            }
+            foreach (var entry in arr)
+            {
+                if (entry is not JsonArray pair || pair.Count != 2 ||
+                    pair[0] is not JsonArray t || t.Count != 3 ||
+                    pair[1] is not JsonArray q || q.Count != 4 ||
+                    !ReadFloat(t[0], out var tx) || !ReadFloat(t[1], out var ty) || !ReadFloat(t[2], out var tz) ||
+                    !ReadFloat(q[0], out var qx) || !ReadFloat(q[1], out var qy) || !ReadFloat(q[2], out var qz) || !ReadFloat(q[3], out var qw))
+                    throw Invalid("jointRest");
+                var rot = new System.Numerics.Quaternion(qx, qy, qz, qw);
+                rot = rot.LengthSquared() > 1e-12f ? System.Numerics.Quaternion.Normalize(rot) : System.Numerics.Quaternion.Identity;
+                jointRest.Add((new System.Numerics.Vector3(tx, ty, tz), rot));
+            }
+        }
         // the foot solver the cook put into the graph; older cooks and graphs without one say nothing
         (uint, int)? feet = null;
         if (j.AsObject().TryGetPropertyValue("feet", out var solved))
@@ -509,7 +545,7 @@ internal static class NpcCompiler
                 f["count"] is not JsonValue number || !number.TryGetValue<int>(out var legs) || legs is < 1 or > 255) throw Invalid("feet");
             feet = (solver, legs);
         }
-        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet);
+        return new Graph(graph, guid, skeleton, states, slots, false, slotJoints, jointCount, j["flightRoles"] as JsonObject, feet, jointList, jointRest);
     }
 
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
@@ -719,6 +755,7 @@ internal static class NpcCompiler
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
             States = stateInputs, Gaits = gaits,
+            PromptBody = own ? new OfferGeometry(body, graph, box) : null,
         };
 
         // the behaviour: an arsenal of its own when it adds anything

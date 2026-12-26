@@ -6585,7 +6585,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, id_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, machine) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, name) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaState>() == 144);
+    assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaState>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, status) == 4);
@@ -6602,6 +6602,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villagers) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villager_status) == 124);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, villager_reason) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, clip_from) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, clip_to) == 148);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, clip_speed) == 152);
+    assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaState, playback_flags) == 156);
     assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaGraphInfo>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaGraphInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGraphInfo, size) == 0);
@@ -10398,13 +10402,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, dy) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, scale) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, reserved) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, prepare) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_hints) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, parts) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_part_edits) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_play_hidden) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, play_hidden) == 48);
     assert!(core::mem::size_of::<crate::services::kiln_ui_hudline::KilnUiHudLineState>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_ui_hudline::KilnUiHudLineState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_hudline::KilnUiHudLineState, size) == 0);

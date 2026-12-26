@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder gameplay (event:Gameplay: subscribers' cancel/allow decisions are Gate event writes; worldState's zone, spawnRule, offer and inject count the old calls)
-// gate: raw-function resolves non-function jump/return anchors (gameplay/PlacePropFalse, gameplay/RandomSpawnerSpawnRet)
+// gate: raw-function resolves non-function jump/return anchors (gameplay/PlacePropFalse, gameplay/RandomSpawnerSpawnRet, gameplay/OfferDistanceRet)
 // kiln.gameplay: player/world interaction events (crafting, interaction, loot, pickups, building, terraforming,
 // teleports, natural spawns) with cancellation where the server can refuse safely, plus native protection zones.
 // See native/core/abi/services/kiln_gameplay.h for the contract and docs/re/gameplay.md for the evidence.
@@ -439,6 +439,8 @@ const KilnGameplayApi kTable = {
 KilnHandle g_pre = 0, g_post = 0, g_late_pre = 0, g_build_world = 0;
 void KILN_CALL on_build_world(const KilnWorldEvent* e, void*) {
     if (e->event == KILN_WORLD_STARTED) hooks_world_started(true);
+    if (e->event == KILN_WORLD_STOPPING && (e->kind == KILN_WORLD_SERVER || e->kind == KILN_WORLD_CLIENT))
+        offer_reach_stop(e->kind == KILN_WORLD_SERVER);
     // the server world goes (a hosted game ends): its entity ids mean nothing in the next one. No Pre runs without a
     // server world, so on_pre's own "no world" branch cannot see this.
     if (e->event == KILN_WORLD_STOPPING && e->kind == KILN_WORLD_SERVER) {
@@ -542,6 +544,7 @@ bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(na
 
 void resolve() {
     namespace gf = kiln::gate::functions;
+    if (feat("gameplay.offer_reach")) sym("gameplay/OfferDistanceRet", &fn.offer_distance_ret);
     H.craft_request = ecs_hash("CraftRecipeEvent");
     H.accept_offer = ecs_hash("AcceptOfferedInteractionEvent");
     H.loot = ecs_hash("LootInteractionEvent");
@@ -742,5 +745,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK && protect_register(owner) != KILN_OK) KG_W("kiln.gameplay.protect could not be published");
     if (rc == KILN_OK && hammer_register(owner) != KILN_OK) KG_W("kiln.gameplay.hammer could not be published");
     if (rc == KILN_OK && grapple_register(owner) != KILN_OK) KG_W("kiln.gameplay.grapple could not be published");
+    if (rc == KILN_OK) (void)offer_reach_register(owner);
     return rc;
 }

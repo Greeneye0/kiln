@@ -768,6 +768,7 @@ public static class Events
 
     private static void Fault(EventSubscription sub, KilnEvent ev, Exception e)
     {
+        sub.Mod?.NotifyCallbackFault();
         Interlocked.Increment(ref sub.Faults);
         var what = $"event {ev.GetType().Name}: handler {sub.Name} threw ({sub.Faults}/{MaxFaults})";
         ReportHandlerFault(sub.Mod, what, e);

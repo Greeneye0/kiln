@@ -99,6 +99,7 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     {
         Assert.Equal(48, sizeof(GameHudNative.Part));
         Assert.Equal(24, sizeof(GameHudNative.PartEdit));
+        Assert.Equal(56, sizeof(GameHudNative.PlayHideTable));
         Assert.Equal(40, sizeof(GameHudNative.PartsTable));
         Assert.Equal(24, sizeof(GameHudNative.Table));
         for (var i = 0; i < GameHudNative.PartCount; i++) Assert.True(Enum.IsDefined((GameHudPart)i));

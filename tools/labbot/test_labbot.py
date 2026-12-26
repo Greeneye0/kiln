@@ -154,7 +154,7 @@ class FakeLab(threading.Thread):
             return {"id": i, "position": [rq["x"], rq["y"], rq["z"]]}
         if op == "standin":
             return {"id": i, "entity": 16, "peer": 0x80000001}
-        if op in ("give", "inventory", "look", "ready", "use", "buffs", "drive", "motion", "accept"):  # dev.32/dev.33 bot controls
+        if op in ("give", "inventory", "look", "ready", "use", "buffs", "drive", "motion", "pick", "accept"):  # dev.32/dev.33 bot controls
             if op == "inventory":
                 return {"id": i, "slots": [{"slot": "1a2b0003", "item": 3047029804, "name": "Food_T2_Dog_Bait", "count": 3, "category": "Generic"},
                                             {"slot": "1a2b0004", "item": 3047029804, "name": "Food_T2_Dog_Bait", "count": 2, "category": "Generic"}]}
@@ -581,6 +581,12 @@ class LabBotTests(unittest.TestCase):
                          {"op": "drive", "id": 1, "x": 0.25, "y": 1.0, "jump": True, "sprint": True, "sneak": False, "glider": False})
         b.motion()
         self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "motion", "id": 1})
+        b.pick()
+        self.assertEqual(f.requests[-1]["op"], "pick")
+        b.accept(4242, offer=31, bypass_pick=True)
+        self.assertIs(f.requests[-1]["bypassPick"], True)
+        self.assertEqual(labbot.main(["--port", str(f.port), "accept", "1", "4242", "--bypass-pick"]), 0)
+        self.assertIs(f.requests[-1]["bypassPick"], True)
         b.accept(4242)
         self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "accept", "id": 1, "target": 4242})
         b.accept(4242, offer=0x10)

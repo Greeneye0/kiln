@@ -32,6 +32,22 @@ public static class OfferSequences
     public const uint ButtonPress = 0xAF614FD8u;
 }
 
+/// <summary>Where a creature's own prompt reach starts. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+public readonly record struct OfferOrigin
+{
+    private OfferOrigin(string joint) => JointName = joint;
+    /// <summary>The creature's oriented body envelope. This is the default.</summary>
+    public static OfferOrigin Skin => default;
+    /// <summary>A named joint of the creature's skeleton.</summary>
+    public static OfferOrigin Joint(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new(name);
+    }
+    /// <summary>The requested joint, or null for the skin.</summary>
+    public string? JointName { get; }
+}
+
 /// <summary>Optional settings of an offer.</summary>
 public sealed record OfferOptions
 {
@@ -41,6 +57,11 @@ public sealed record OfferOptions
     /// it (since 0.2.0-dev.33.33): the game lets a player press from about 1.25 m off the entity's body, so a body that reaches
     /// no farther than this from its position has no prompt that does nothing.</summary>
     public byte RangeMeters { get; init; }
+    /// <summary>Metres from <see cref="From"/> to the player's feet. Null keeps the game's collider check.
+    /// A positive finite distance supplements the existing RangeMeters limit. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public double? Reach { get; init; }
+    /// <summary>Where to measure <see cref="Reach"/>. Defaults to the skin. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public OfferOrigin From { get; init; }
     /// <summary>Other offers nearby win the prompt (the game's reduceInteractionWeight).</summary>
     public bool LowPriority { get; init; }
     /// <summary>Usable in build mode too (allowedAsBuildingSpark).</summary>
@@ -86,10 +107,12 @@ public static class Offers
         public uint Verb, Sequence;
         public string? Text;
         public byte Range;
+        public double? Reach;
+        public OfferOrigin From;
         public bool LowPriority, BuildMode;
 
         public bool SameAs(Spec o) => Text == o.Text && Verb == o.Verb && Sequence == o.Sequence && Range == o.Range &&
-                                      LowPriority == o.LowPriority && BuildMode == o.BuildMode;
+                                      LowPriority == o.LowPriority && BuildMode == o.BuildMode && Reach == o.Reach && From == o.From;
     }
 
     internal sealed class Change(uint hash, bool add)
@@ -233,6 +256,23 @@ public static class Offers
         return e.Pending.Count > 0 ? OfferStatus.Pending : OfferStatus.Active;
     }
 
+    /// <summary>Effective options of the caller's active or pending offer, including one <see cref="Replace"/> left to follow. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public static OfferOptions? Get(EntityId entity)
+    {
+        if (Status(entity) is not (OfferStatus.Active or OfferStatus.Pending)) return null;
+        var entry = Entries[entity.Value];
+        var spec = entry.Next?.Spec ?? entry.Spec;
+        return new() { Sequence = spec.Sequence, RangeMeters = spec.Range, LowPriority = spec.LowPriority,
+            BuildMode = spec.BuildMode, Reach = spec.Reach, From = spec.From };
+    }
+
+    /// <summary>The interaction root the server picked for this player's next press, or None if empty or unreadable. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public static EntityId PickOf(EntityId player)
+    {
+        Services.RequireTickThread("Offers.PickOf");
+        return Lifecycle.Phase == ServerPhase.Idle ? EntityId.None : OfferReach.ReadPick(player);
+    }
+
     /// <summary>The offers of every mod: entity, owner mod id ("kiln" for none), verb id, accepts (for admin tools).</summary>
     public static IReadOnlyList<(EntityId Entity, string Owner, uint Verb, long Accepts)> List()
     {
@@ -256,6 +296,8 @@ public static class Offers
 
     internal static Spec SpecOf(string? text, uint verb, OfferOptions? o)
     {
+        if (o?.Reach is { } reach && (!double.IsFinite(reach) || reach <= 0))
+            throw new ArgumentOutOfRangeException(nameof(o), "Reach must be a positive, finite number of metres.");
         if (text != null && !OfferTextSync.ValidText(text))
             throw new ArgumentException("text must be 1 to 63 UTF-8 bytes with no NUL", nameof(text));
         return new Spec
@@ -264,6 +306,8 @@ public static class Offers
             Verb = text != null ? CustomVerbId(text) : verb != 0 ? verb : OfferVerbs.Use,
             Sequence = o?.Sequence is { } s and not 0 ? s : OfferSequences.Touch,
             Range = o?.RangeMeters is { } r and not 0 ? r : DefaultRange,
+            Reach = o?.Reach,
+            From = o?.From ?? OfferOrigin.Skin,
             LowPriority = o?.LowPriority ?? false,
             BuildMode = o?.BuildMode ?? false,
         };
@@ -295,6 +339,9 @@ public static class Offers
     // allow for, and the 1.25 m are ours; the rest of the 2 m is for what a running creature moves until the press gets here.
     private const int PressMargin = 2;
 
+    // The same movement allowance for an offer with its own Reach, which already is the whole distance to the skin or joint.
+    internal const double MoveMargin = PressMargin - 1.25;
+
     /// <summary>From how far a press is taken, in metres to the entity's position.</summary>
     internal static int PressReach(Spec s) => s.Range + PressMargin;
 
@@ -306,6 +353,7 @@ public static class Offers
         if (_worldSession == session && Lifecycle.Phase != ServerPhase.Idle) return;
         _worldSession = session;
         Warned.Clear();
+        OfferReach.Reset();
         if (Entries.Count == 0) return;
         var hadCustom = Entries.Values.Any(static e => e.Spec.Text != null);
         Entries.Clear();
@@ -326,7 +374,7 @@ public static class Offers
     private static bool HasSupport(Entry e) =>
         World.Has(e.Entity, ClientInteractionOffer) && World.Has(e.Entity, CheckPlayerInRange);
 
-    private static bool Complete(Entry e) => StillOurs(e) && HasSupport(e);
+    internal static bool Complete(Entry e) => StillOurs(e) && HasSupport(e);
 
     private static bool Present(Entry e) => e.Removing || e.Pending.Count > 0 ? SameEntity(e) : Complete(e);
 
@@ -366,6 +414,7 @@ public static class Offers
     private static string TakeOff(Entry e)
     {
         e.Removing = true;
+        OfferReach.Forget(e);
         _textsDirty |= e.Spec.Text != null;
         if (e.Pending.Count > 0) return "";  // what is queued lands first
         e.RemovesSent = true;
@@ -449,6 +498,7 @@ public static class Offers
             entry.Handler = static _ => { };
         }
         Entries[entity] = entry;
+        OfferReach.Track(entry);
         Watch(owner);
         if (_tick is null || _tickGeneration != ServiceTick.Generation)
         {
@@ -517,6 +567,7 @@ public static class Offers
         SyncWorld();
         if (Entries.Count == 0)
         {
+            OfferReach.Step(Entries);
             _steps = 0;
             PublishTexts();
             return;  // nothing to do (and nothing allocated) without offers
@@ -569,6 +620,7 @@ public static class Offers
                     e.Lost = true;
                     Log(e, "did not land: its offer changed during verification");
                 }
+                if (exists && !e.Lost && !e.Removing) OfferReach.WarnDefault(e);
                 if (!exists) Entries.Remove(e.Entity);
                 else if (e.Lost || e.Removing)
                 {
@@ -596,6 +648,7 @@ public static class Offers
                 Log(e, here ? "dropped: its offer changed or lost a component" : "dropped: the entity is gone");
             }
         }
+        OfferReach.Step(Entries);
         PublishTexts();
     }
 
@@ -607,7 +660,7 @@ public static class Offers
             .Select(e => new OfferTextSync.Text(e.Spec.Verb, e.Spec.Text!)).Distinct());
     }
 
-    private static void Log(Entry e, string what)
+    internal static void Log(Entry e, string what)
     {
         var line = $"offer on entity {e.Entity} ({ModInvoke.Name(e.Owner)}) {what}";
         if (e.Owner != null) e.Owner.Log.Warn(line);
@@ -631,7 +684,7 @@ public static class Offers
         var w = World;
         if (w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to) return true;
         var distance = from.DistanceTo(to);
-        if (distance <= PressReach(entry.Spec)) return false;
+        if (distance <= PressReach(entry.Spec)) return !OfferReach.TakesPress(entry, from);
         var s = entry.Spec;
         if (Warned.Add((ModInvoke.Name(entry.Owner), s.Verb, s.Range)))
             Log(entry, FormattableString.Invariant($"with {(s.Text is { } text ? $"the words \"{text}\"" : $"verb 0x{s.Verb:X8}")} turned down a press from {Math.Ceiling(distance * 10) / 10} m. ") +
@@ -658,6 +711,7 @@ public static class Offers
         Entries.Clear();
         Watched.Clear();
         Warned.Clear();
+        OfferReach.Reset();
         _tick?.Dispose();
         _tick = null;
         _tickGeneration = -1;

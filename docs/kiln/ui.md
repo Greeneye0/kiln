@@ -3879,6 +3879,7 @@ It needs the capabilities `ui.game_hud_parts` (move, hide, read) and `ui.game_hu
 | `Chat` | The chat | |
 | `Notifications` | The notifications | |
 | `Multitool` | The multitool | Probably never seen on the current build |
+| `StaminaRing` | Floating stamina ring | Shown beside the player while sprinting, gliding or climbing (since mod API 0.2.80, 0.2.0-dev.33.37) |
 
 ### Read where a part is
 
@@ -3918,6 +3919,24 @@ public override void OnUnload() => _compassHidden?.Dispose();
 
 `Hide` throws `KilnUnavailableException` where `PartsAvailable` is false. It takes effect at the next UI frame once the
 hooks are in.
+
+### Hide the whole play display
+
+Since mod API 0.2.80 (0.2.0-dev.33.37), `Ui.GameHud.HidePlayDisplay(PlayDisplayHoldOptions? options = null)` (capability `ui.game_hud_play_hide`,
+checked with `Ui.GameHud.PlayDisplayAvailable`) returns a disposable hold that hides **everything** the game draws in
+play — all HUD parts, the floating stamina ring, interaction prompts, world names and health bars, damage numbers,
+tips, banners and vignettes — through the game's single outer opacity scope in `PlayStateUi`.
+
+- Multiple mods' holds are reference-counted; the display stays hidden until the last hold releases.
+- Holds release automatically on `Dispose()`, optional `Timeout`, mod unload, a callback fault in the
+  holding mod, or leaving the world.
+- Menus, dialogs, the pause menu, chat being typed and the death screen always remain visible and reachable.
+- By default `HideKilnOverlay` is `false` so a mod's subtitles or skip hints stay visible; pass `HideKilnOverlay = true`
+  to hide Kiln's play-time overlays as well (keeping interactive windows, screens, confirmations, safety notices and the
+  Kiln menu visible).
+- Read the active state at any time with `Ui.GameHud.PlayDisplay` (`IsHidden`, `KilnOverlayHidden`, `HiddenUntil`,
+  `Holders`). See [services/game-hud.md](services/game-hud.md#hide-the-play-display)
+  for the server-to-client shot-hold example and native hook details.
 
 ### When Kiln hooks the HUD
 
@@ -3986,7 +4005,7 @@ one edit set for kiln-core, and calls it only when the set changed.
 Seen in a real game on client 27234833 (a local world at 2560x1440, with a test mod). This was before the saved layout became
 the difference from the game's own place: the layout then held the moved place itself.
 
-- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 13 parts, and `Hud.Panels`
+- The first read of `Ui.GameHud.Parts` installs the hooks. A read a few seconds later lists the 14 parts, and `Hud.Panels`
   has entries for vitals, buffs, hotbar, compass, shroud, quests and chat.
 - In an arrangement, `MoveTo` put the vitals at 400, 300 pixels and the buffs (inside them) at 900, 500, and `Resize`
   scaled the hotbar to 1.4. A picture showed each where its reported rectangle says. A compass hidden in the draft stayed
@@ -4129,7 +4148,7 @@ written.
 
 | EMF `elements` key | Kiln |
 |---|---|
-| the 13 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
+| the 14 game parts: `playerStatusParent` (vitals), `buffRow`, `doActionbar` (hotbar), `compassSurvivalMeterParent`, `meterParent` (shroud), `journalInfo` (quests), `headDiveAndGliderParent` (oxygen), `lootLogRoot`, `bossRoot`, `crosshairAligner`, `chatParent`, `notificationParent`, `multiToolRoot`, `floatingResourceWidgetRoot` | the game part's layout (`@kiln` / `game-<part>`, top left): `offsetX = x / 100 × width`, `offsetY = y / 100 × 1080`, at most 4000 either way, `scale` 0.5 to 2, `hidden` as it is. An element at the defaults makes no entry. |
 | `bar:health`, `bar:mana`, `bar:stamina` | the bar's `dx`, `dy` (the same two products, rounded to whole units, at most 4000) and `hidden`. A scale is ignored (a bar has none). |
 | `lines:top_right`, `lines:bottom_right`, `lines:bottom_left` | only `scale` and `hidden` of the matching line box (`TopRight`, `BottomRight`, `BottomLeft`), at Kiln's own default position, and only when that box has already been drawn and the profile has no saved override or active arrangement draft for it (see the limits). |
 
