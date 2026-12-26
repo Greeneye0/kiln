@@ -266,6 +266,17 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 }
 par texture_rgba t_texture_rgba
 
+# A resource entry's "patch" list (assets.cpp patch_resource, cut out like dump above): any patch that cannot be made leaves the
+# resource out whole.
+sed -n '/^template <class Read, class MadeHere, class Fail, class AddBlob>/,/^}/p' "$here/../assets.cpp" > "$out/patch_resource.inc"
+[[ -s $out/patch_resource.inc ]] || { echo "patch_resource not found in assets.cpp" >&2; exit 1; }
+t_patch_resource() {
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$out" -I"$here/../../../third_party" "$here/test_patch_resource.cpp" -o "$out/test_patch_resource"
+"$out/test_patch_resource"
+}
+par patch_resource t_patch_resource
+
 t_scan() {
 # Reading a mod's files from its own folder, the portable half (scan.cpp): the identity scan, the alias verdict, the
 # by-name check of the assets folder and below.
