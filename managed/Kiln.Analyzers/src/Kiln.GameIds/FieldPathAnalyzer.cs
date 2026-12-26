@@ -139,7 +139,9 @@ public sealed class FieldPathAnalyzer : DiagnosticAnalyzer
                 ctx.ReportDiagnostic(Diagnostic.Create(WrongSection, inv.Arguments[1].Syntax.GetLocation(), inv.Arguments[1].Syntax.ToString(), fieldSection, entrySection));
             return;
         }
-        var isConfig = m.Name == "Config" && m.Parameters.Length >= 1 && m.Parameters[m.IsExtensionMethod ? 1 : 0].Type.SpecialType == SpecialType.System_String;
+        // an extension's own `this` comes first: its path is the parameter after it (a Config(this X) of a mod's own has none)
+        var pathParameter = m.IsExtensionMethod ? 1 : 0;
+        var isConfig = m.Name == "Config" && m.Parameters.Length > pathParameter && m.Parameters[pathParameter].Type.SpecialType == SpecialType.System_String;
         IOperation? receiver;
         int pathArg;
         if (m.IsExtensionMethod)
