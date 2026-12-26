@@ -25,6 +25,9 @@
 // default 8 m/s, x2.5; the altar flags and the protected teleport's id are then written too, to keep their places; an older
 // message ends before them: 8 and 2.5) and a second word to message 2, the game's features (FeatureFlightSpeeds: its
 // flight reads them). An older server reads the first word only; an older game never sends the second (none).
+// 0.2.0-dev.33.37 adds a bit to message 2's second word, FeatureAirCurrents (0x80), which permits timed edits (message 6) to
+// that game. It confirms its active prediction stage and reports per-clock contributions (message 7) for that session. No air
+// enters the server movement step before this confirmation. The bits between and message 5 are Kiln 1.0's.
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -34,6 +37,19 @@ internal static unsafe class RulesNet
     internal const string ChannelVersion = "4";  // character flight needs matching prediction hooks, including on older Kiln clients
     private static readonly object Lock = new();
     private static NetChannel? _channel;
+    internal static NetChannel? AirChannel => _channel;
+    internal static bool AirAvailable;
+    internal const uint FeatureAirCurrents = 0x80;  // kiln-game-value: not a game value: Kiln's own kiln:rules wire bit
+    private static readonly Dictionary<NetPeer, bool> AirPeers = [];
+
+    internal static AirSupport AirSupportOf(NetPeer? peer)
+    {
+        if (peer is null || peer.State == NetPeerState.Connecting) return AirSupport.Pending;
+        if (peer.State != NetPeerState.Ready || !peer.HasChannel(Rules.ChannelName)) return AirSupport.Unavailable;
+        lock (Lock) return !AirPeers.TryGetValue(peer, out var has) ? AirSupport.Pending :
+            has ? AirSupport.Ready : AirSupport.Unavailable;
+    }
+
     private static RulesNativePart _local = RulesNativePart.Default;
     private readonly record struct FlightCapability(bool Enabled);
     private static readonly HashSet<NetPeer> FlightPeers = new();
@@ -213,6 +229,8 @@ internal static unsafe class RulesNet
     {
         lock (Lock)
         {
+            if (peer.State == NetPeerState.Ready) AirPeers[peer] = (features & FeatureAirCurrents) != 0;
+            else AirPeers.Remove(peer);
             if ((features & FeatureFlightSpeeds) != 0 && peer.State == NetPeerState.Ready) FlightSpeedPeers.Add(peer);
             else FlightSpeedPeers.Remove(peer);
             if ((hooks & RulesNative.HookLanding) != 0 && peer.State == NetPeerState.Ready) LandingPeers.Add(peer);
@@ -323,7 +341,8 @@ internal static unsafe class RulesNet
             // Sent when it changes: the steering hook is installed at boot or never, NoClip's with character flight's at
             // the first world. ClientFlight read the status this tick already (it costs a lock per slot).
             if (Client.IsHosting) return;
-            var m = new ClientHooks(PredictionHooks(_clientHooks, Capabilities.Is(RulesNative.LevitateCapability)), ClientFeatures(_clientHooks));
+            var m = new ClientHooks(PredictionHooks(_clientHooks, Capabilities.Is(RulesNative.LevitateCapability)),
+                ClientFeatures(_clientHooks) | (AirAvailable ? FeatureAirCurrents : 0u));
             if (_hooksSent != m && _channel?.SendToServer(m) == true) _hooksSent = m;
         }
         catch (Exception) { } // no client world or channel yet; retry next client tick
@@ -426,6 +445,7 @@ internal static unsafe class RulesNet
             ModContext.CurrentMod = null;
             try
             {
+                Network.SetHandshakeProperty(AirCurrents.Capability, static () => AirAvailable ? "1" : "0");
                 _channel = Network.Channel(Rules.ChannelName, ChannelVersion, required: false)
                     .Register<RulesMsg>(MsgRules, static (m, w) => WriteRules(m, w), static (ref NetReader r) => ReadRules(ref r),
                         static (m, _) => OnRules(m), NetDirection.ToClient)
@@ -440,9 +460,14 @@ internal static unsafe class RulesNet
                         static (m, c) => LandingReportOf(c.Sender, m), NetDirection.ToServer)
                     .Register<FlightInput>(MsgFlightInput, static (m, w) => WriteFlightInput(m, w),
                         static (ref NetReader r) => ReadFlightInput(ref r),
-                        static (m, c) => FlightInputFrom(c.Sender, m), NetDirection.ToServer);
+                        static (m, c) => FlightInputFrom(c.Sender, m), NetDirection.ToServer)
+                    .Register<AirMessage>(6, AirWire.Write, AirWire.Read,
+                        static (m, _) => AirRuntime.Receive(m), NetDirection.ToClient)
+                    .Register<AirReport>(7, AirWire.WriteReport, AirWire.ReadReport,
+                        static (m, c) => AirRuntime.Receive(c.Sender, m), NetDirection.ToServer);
                 Network.Disconnected += _ =>
                 {
+                    AirRuntime.Disconnected();
                     _flightSent = null;
                     _hooksSent = null;
                     _landingSent = null;
@@ -458,6 +483,7 @@ internal static unsafe class RulesNet
                     {
                         FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); FallPeers.Clear(); LandingPeers.Clear(); Reports.Clear();
                         FlightKeyPeers.Clear(); LevitatePeers.Clear(); FlightSpeedPeers.Clear(); Inputs.Clear();
+                        AirPeers.Clear();
                         _hostReport = null;
                         _hostInput = default;
                     }
@@ -545,6 +571,7 @@ internal static class RulesStartup
         RulesCaps.Rows.Ensure();  // the rules.* features lowered when kiln.rules is missing (never throws)
         try
         {
+            Events.On<ServerStoppingEvent>(_ => AirRuntime.Close(), EventPriority.Lowest);
             RulesNet.Start();
             RulesSkillCost.Start();
         }

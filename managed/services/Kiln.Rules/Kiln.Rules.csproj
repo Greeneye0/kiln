@@ -11,6 +11,9 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Rules.Tests" />
+    <InternalsVisibleTo Include="Kiln.TestKit" />
+    <ProjectReference Include="../Kiln.Systems/Kiln.Systems.csproj" Private="false" />
+    <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />
     <!-- the contract tests: the rows' names -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- the UI preview's creative menu scenes (tools/ui-preview, ShellScenes.cs) -->

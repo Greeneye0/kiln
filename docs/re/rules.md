@@ -906,3 +906,30 @@ pose. The final blends on a playing client and a watching client still need visu
 - The end loop reads the program's `HitEvent`s (its only events-in): a hit on the player without flag 0x4000 ends the
   flight **[dec]**; which hits carry 0x4000 was not followed.
 - The knowledge id at `.rdata 0xbe3cfc` (which unlock gives the fly mode) was not decoded.
+
+## 12. Passing lift in a glider step (0.2.0-dev.33.37) **[dis] [refl]**
+
+Server 27410843 and client 27410447, respectively. The skill in §7.5 uses an Impulse kept alive
+while hang gliding. `locomotion_impulse` (1e28d0 / 4451d0) has no Velocity slot. It scales a
+displacement by StepDelta (server 1e2d09) and adds Y directly to CurrentTransform in signed 32.32
+(1e2d90 / 445690). In contrast, the world's `locomotion_glider_upstream` (1e16d0 / 443fd0)
+adds to Velocity (Y store 1e2256 / 444b56). The turbulence branch in actor_rotation changes yaw
+and roll (§7.1). A switch for turbulence alone cannot provide temporary lift.
+
+Air currents use the end of that same displacement interval, after velocity (96680 / 285f20)
+and the skill, immediately before resolve_actor_collider (90de0 / 280680). Its descriptor includes
+Actor and writable CurrentTransform on both sides. No live impulse
+is required. The movement job provides ProgramTime (664a10 / 9cbaf0) and StepDelta (6649f0 / 9cbad0).
+InputApply (604c10 / 96c090) copies the accepted record with mapped clock at [rsi+4] (604fef /
+96c46f). The server uses that observation only on its own step and connection. Held inputs and
+prediction use job time. The client world's Pre step can span several replays.
+
+Both sides count the same clock [dis, server only]. Each player has up to 64 queued inputs, stride 0x28, with
+the client's tick at +4. InputApply applies the entry whose clock equals the server's own (604f2d), else the
+newest older one that wasn't applied yet (604f66). It also keeps a running average over 32 entries of how many
+clocks early they come (604d60 to 604f06, player +0xa68). So an input in time is applied at its own clock, and a
+late one at a later server clock than the client predicted it for. The client starts at the received tick + 10 and
+was measured 1 to 6 ahead of the newest received one ([network.md](network.md)). That the average goes back to
+the client to steer its clock is likely, not seen.
+
+Verifying these clock pairings in motion and the collision sweep still needs a game.

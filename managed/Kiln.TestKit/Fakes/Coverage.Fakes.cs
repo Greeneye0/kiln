@@ -150,6 +150,11 @@ public static partial class Coverage
             "stop take effect at once; set Missing or Refused to fail a cue. No decoding, real time or playback. Without the fake " +
             "the row stays offline",
             "kiln.audio");
+        Row("Air currents (Kiln.Rules, since 0.2.0-dev.33.37)", CoverageKind.RecordingFake,
+            "KilnHarness.AirStep samples server and prediction at a chosen input clock and step length. " +
+            "AirCurrents.AnnouncedTo answers for any player, and AirCurrents.Clock is the kit's game clock. No game collision " +
+            "or network.",
+            AirCurrents.Capability);
         foreach (var fake in KitFakes.All) fake.AddCoverage(rows);  // dev.28 on: Fakes/<Service>/ (IKitFake)
     }
 }

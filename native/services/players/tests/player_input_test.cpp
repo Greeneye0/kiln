@@ -55,6 +55,9 @@ int main() {
 
     a_values.held = 0;
     history.observe(a, Replicated, 24, 140, 139, a_values);
+    assert(history.movement_clock(1, 64, 24, 140) == 139);  // that input, even when it arrived late
+    assert(history.movement_clock(1, 64, 25, 141) == 141);  // the next (held-input) step has its own clock
+    assert(history.movement_clock(1, 128, 24, 140) == 140); // slot reused
     assert(history.read(a, 25, 141).held == 0);
     a_values.held = Jump;
     history.observe(a, Replicated, 25, 142, 140, a_values);

@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Joueur {0} · Le courant d’air a différé sur {1} pas de simulation."
+  },
   "toolspage": {
     "community_functions": "Fonctions communautaires · hooks actifs",
     "function_off": "Indisponible"

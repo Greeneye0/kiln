@@ -262,6 +262,36 @@ internal static unsafe class RulesNative
     }
 }
 
+/// <summary>Mirror of <c>native/services/rules/kiln_rules_internal.h</c> (<c>kiln.internal.rules</c> v1), Kiln-internal: the
+/// glider state and the clock of a wrapped movement stage. Since 0.2.0-dev.33.37.</summary>
+internal static unsafe class RulesInternalNative
+{
+    public const string Service = "kiln.internal.rules";
+    public const uint Version = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Api
+    {
+        public ServiceHeader Header;
+        public uint LayoutSize, Reserved;
+        public delegate* unmanaged[Cdecl]<void*, void*, uint, uint, ulong, uint*, uint*, int> AirStep;
+    }
+
+    private static Api* _t;
+    private static bool _looked;
+    public static Api* T
+    {
+        get
+        {
+            if (_t != null || _looked) return _t;
+            var t = Services.Get<Api>(Service, Version);
+            _looked = true;
+            if (t != null && t->LayoutSize == (uint)sizeof(Api)) _t = t;
+            return _t;
+        }
+    }
+}
+
 /// <summary>The part of a player's rules the native hooks apply (and a Kiln client gets).</summary>
 internal readonly record struct RulesNativePart(uint Flags, float BuildCost, float BuildRefund, float DigDamage,
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,
