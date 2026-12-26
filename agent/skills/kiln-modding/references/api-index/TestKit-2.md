@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.
+
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...

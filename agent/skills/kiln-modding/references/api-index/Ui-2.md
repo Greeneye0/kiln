@@ -364,12 +364,20 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 enum: L2, R2
 
 ## PadTriggerEffect `1.0.0` — An effect for `PadTriggers.Set`.
+- `End { get; } -> int` — Last zone of a weapon effect, or 0 for the other kinds.
 - `Equals(PadTriggerEffect other) -> bool`
+- `Hz { get; } -> int` — Vibrations per second, or 0 for the other kinds.
+- `Kind { get; } -> PadTriggerEffectKind` — The effect chosen by the mod.
 - `static operator !=(PadTriggerEffect left, PadTriggerEffect right) -> bool`
 - `static operator ==(PadTriggerEffect left, PadTriggerEffect right) -> bool`
 - `static Resistance(int start, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` on.
+- `Start { get; } -> int` — First zone of the effect, 0 to 9.
+- `Strength { get; } -> int` — The strength of the effect, 1 to 8.
 - `static Vibration(int start, int strength, int hz) -> PadTriggerEffect` — The trigger vibrates from zone `start` on.
 - `static Weapon(int start, int end, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` to zone `end`, then gives way, like the trigger of a gun.
+
+## PadTriggerEffectKind `1.0.0` — The kind of effect on an adaptive trigger.
+enum: None, Resistance, Weapon, Vibration
 
 ## PadTriggers `1.0.0` — Sets effects on the adaptive triggers of a DualSense or DualSense Edge that is connected by USB, and reports the effect that the game requests.
 - `const GameCapability = "ui.pad_triggers.game" -> string` — The capability of `PadTriggers.OnGameEffect`: available when Kiln can read the requested effect in this game build.
@@ -378,6 +386,7 @@ enum: L2, R2
 - `static State(int controller = 0) -> PadTriggerState` — Says whether effects reach the triggers of a controller slot, why (`PadTriggerState.Reason`), and which trigger...
 - `static Stop(TriggerHandle effect) -> bool` — Ends an effect.
 - `static StopAll() -> int` — Ends all trigger effects of the calling mod, and returns their number.
+- `static TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration) -> bool` — Reads back a live effect, even while another effect plays or the controller is unplugged.
 - `const UsbCapability = "ui.pad_triggers.usb" -> string` — The capability of `PadTriggers.Set`: available while a wired DualSense is connected that Kiln can use.
 
 ## PadTriggerState `1.0.0` — The state of a controller's adaptive triggers, from `PadTriggers.State`.
@@ -433,6 +442,7 @@ enum: Health, Mana, Stamina, Focus
 - `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
 - `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
+- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
 - `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
 - `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
 - `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
@@ -456,6 +466,8 @@ enum: Health, Mana, Stamina, Focus
 - `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
+- `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
+- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
 - `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
 - `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
 - `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...

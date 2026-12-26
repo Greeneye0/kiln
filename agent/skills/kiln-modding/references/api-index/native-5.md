@@ -2,6 +2,13 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
+### KilnUiAmmoApi — 40 bytes
+- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
+- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
+
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
 ### KilnUiBlocksApi — 56 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
@@ -96,7 +103,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_hudpanels.h `KilnUiHudPanelsApi.release` @32 `0.2.57` — Any thread.
 
 ## services/kiln_ui_input.h — service `kiln.ui.input`
-### KilnUiInputApi — 208 bytes
+### KilnUiInputApi — 216 bytes
 - kiln_ui_input.h `KilnUiInputApi.subscribe_owned` @8 `0.2.22` — fn(input) for every new press of 'sources' (KILN_UI_OWN_*), and the repeats, release and end of the...
 - kiln_ui_input.h `KilnUiInputApi.unsubscribe` @16 `0.2.22` — Ends a subscription (KILN_OK: a call in flight has ended; from inside a kiln.ui callback it may answer...
 - kiln_ui_input.h `KilnUiInputApi.disown` @24 `0.2.22` — Gives up the subscription's press of 'vk' on 'controller' (vk 0: every press it owns) without a callback...
@@ -122,6 +129,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_input.h `KilnUiInputApi.game_trigger_listen` @184 `1.0.0` — Starts to record the effects that the game requests, for game_trigger_read.
 - kiln_ui_input.h `KilnUiInputApi.game_trigger_unlisten` @192 `1.0.0` — Ends a listener.
 - kiln_ui_input.h `KilnUiInputApi.game_trigger_read` @200 `1.0.0` — Copies up to 'cap' changes after number 'after', oldest first; *written is their number.
+- kiln_ui_input.h `KilnUiInputApi.trigger_get` @208 `1.0.0` — Reads a live request, including one waiting behind another effect or for a controller.
 
 ## services/kiln_ui_inventory.h — service `kiln.ui.inventory`
 ### KilnUiInventoryApi — 48 bytes

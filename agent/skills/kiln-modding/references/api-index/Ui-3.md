@@ -59,6 +59,7 @@
 - `Captures { get; } -> long` — Captures completed into it.
 - `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
 - `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
+- `Content { get; } -> RenderTextureContent` `1.0.0` — What the texture shows now: Empty, a capture's Picture or World, or the mod's own Pixels (`RenderTexture.SetPixels`...
 - `Covered { get; } -> bool` — Kiln's screen pass (its effects, the blurred backdrop behind Kiln's menus) drew over the last captured frame.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The name given at creation, or "Render texture WxH".
@@ -66,19 +67,26 @@
 - `Frame { get; } -> ulong` — The overlay frame (present count) of the last completed capture; 0 before the first.
 - `Height { get; } -> int` — Height in pixels (1..4096), fixed at creation.
 - `Image { get; } -> UiImage` — The image to draw: Kiln's (its Dispose does nothing), the same object for the texture's life.
-- `LastRefusal { get; } -> RenderTextureReason` — The last capture request's refusal (None: accepted).
-- `Pending { get; } -> bool` — A capture waits for one of Kiln's overlay frames.
-- `PixelsReady { get; } -> bool` — The last capture's pixels can be read (`RenderTexture.ReadPixels`; asked with readBack).
-- `ReadPixels() -> byte[]?` — The last capture's pixels (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes of 8-bit...
+- `LastRefusal { get; } -> RenderTextureReason` — Why the last capture asked for, or the last picture set, was refused (None: it was not).
+- `MemoryBytes { get; } -> long` `1.0.0` — The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way.
+- `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
+- `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
+- `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
 - `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
+- `SetPixels(ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts your mod's own picture on the texture: 8-bit sRGB RGBA, straight alpha, rows top down, exactly...
+- `SetPng(ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts a PNG on the texture, as `RenderTexture.SetPixels` puts pixels on it.
 - `State { get; } -> RenderTextureState` — The current state, also after disposal.
 - `StopCapturing() -> void` — Cancels the waiting or repeating capture; the picture already in it stays.
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 - `WorldCapture { get; } -> bool` `0.2.61` — The picture the texture holds now comes from a world capture (`RenderTexture.CaptureWorld`): the world before the...
 
-## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+## RenderTextureContent `1.0.0` — What a `RenderTexture` shows now (`RenderTexture.Content`).
+enum: Empty, Picture, World, Pixels
+
+## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture (`RenderTexture.Capture`) or a picture (`RenderTexture.SetPixels`, `RenderTexture.SetPng`) was refused.
 enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`
 
 ## RenderTextureReasons `0.2.61` — Readable names of `RenderTextureReason` values.
@@ -91,12 +99,12 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `RenderTextureStats()`
 - `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
 - `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
-- `Bytes { get; init; } -> long` — GPU and read-back memory the textures hold.
-- `Captures { get; init; } -> long` — Captures recorded since the game started.
-- `Deferred { get; init; } -> long` — Overlay frames in which a due capture had to wait for the budget.
+- `Bytes { get; init; } -> long` — Graphics memory the textures hold, with their read-back buffers and the buffers pictures go through.
+- `Captures { get; init; } -> long` — Captures recorded since the game started (pictures mods set are not counted).
+- `Deferred { get; init; } -> long` — Overlay frames in which a due capture or picture had to wait for the budget.
 - `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
 - `Live { get; init; } -> int` — Live textures, all mods.
-- `Pending { get; init; } -> int` — Captures waiting for one of Kiln's overlay frames.
+- `Pending { get; init; } -> int` — Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.
 
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
@@ -454,18 +462,3 @@ enum: End, AfterStats
 - `const ScaleCapability = "ui.game_hud_scale" -> string` — The capability row for scaling the parts: `ui.game_hud_scale`.
 - `static TryGetPart(GameHudPart part, out GameHudPartInfo? info) -> bool` — One part, or false while `GameHud.Parts` is empty.
 - `static UnavailableReason { get; } -> string` — Why `GameHud.PartsAvailable` is false, in plain words; empty when it is true.
-
-## Ui.GameScreenRows `0.2.43` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
-- `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
-- `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
-- `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
-- `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
-- `static Get(string id) -> GameScreenRow?` `0.2.71` — Your mod's row `id` as `GameScreenRows.Set` kept it, or null when there is none (never set, refused, removed, or...
-- `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
-- `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
-- `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
-- `static Remove(string id) -> bool` — Takes your mod's row `id` away (from the next UI frame on); false when there was none.
-- `static Screens { get; } -> IReadOnlyList<GameScreenRowSupport>` — The game's screens Kiln knows rows for on this game build, and what each takes now.
-- `static Set(string id, GameScreenRow row) -> GameHudResult` — Adds or replaces your mod's row `id`.
-- `static Support(HudScreen screen) -> GameScreenRowSupport` — What `screen` takes now; never null (a screen Kiln knows no rows for is not `GameScreenRowSupport.Available`, with...
-- `static UnavailableReason { get; } -> string` — Why `GameScreenRows.Available` is false, in plain words; empty when it is true.

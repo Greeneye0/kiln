@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
+enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
+
 ## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
 - `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
 - `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.

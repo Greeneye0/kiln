@@ -101,6 +101,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
 - kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
 
+## services/kiln_resource_copies.h — service `kiln.resource_copies`
+### KilnResourceCopiesApi — 16 bytes
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
+
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes
 - kiln_routines.h `KilnRoutinesApi.assign` @8 `0.2.17` — Queues "bind this plan to the villager".
@@ -569,10 +573,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_ui_activity.h — service `kiln.ui.activity`
 ### KilnUiActivityApi — 16 bytes
 - kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
-
-## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 40 bytes
-- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
-- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.

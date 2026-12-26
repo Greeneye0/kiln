@@ -1,5 +1,14 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiHintAction `1.0.0` — What a key cap or controller glyph stands for (`UiDraw.KeyHint`, `UiHint`).
+enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Move, Scroll, Menu, View
+
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.
+
 ## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
 enum: KeyboardMouse, Gamepad
 
@@ -502,6 +511,3 @@ enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
 - `IsDisposed { get; } -> bool` — Removed (disposed, or its mod unloaded).
 - `Name { get; } -> string` — The name given to `Themes.Define`.
 - `OfferedToPlayer { get; } -> bool` — Listed in Kiln's Look setting (`UiThemeSpec.OfferToPlayer`), on a game client whose overlay draws.
-
-## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
-enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
