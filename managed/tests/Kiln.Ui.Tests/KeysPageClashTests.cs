@@ -344,7 +344,9 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
     {
         var s = size > 0 ? size : UiGameLook.Tokens.TypeOf((GameTextStyle)style).Size;
         if (s <= 0) s = 18;
-        var ts = _textScale > 0 ? _textScale : 1f;  // kiln.ui measures with the player's text scale
+        var ts = _textScale > 0 ? _textScale : 1f;
+        // The native theme scales the button's type token. An explicit size bypasses it (text_style.h).
+        if (style == (uint)GameTextStyle.UiButton && size > 0) ts = 1;
         *w = (_letters ? Str(text).EnumerateRunes().Sum(c => c.Value >= 0x2E80 ? 1f : 0.6f) : text.Len * 0.45f) * s * ts * _scale;
         *h = s * 1.2f * ts * _scale;
     }
@@ -583,7 +585,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
     private static (List<DrawnRect> Rects, List<DrawnText> Texts) DrawPage(PageKeys page, double nowMs, bool reducedMotion = false) =>
         DrawPageAt(page, 1920, 1080, 1f, 1f, nowMs, reducedMotion, navVisible: false);
 
-    private static (List<DrawnRect> Rects, List<DrawnText> Texts) DrawPageAt(PageKeys page, float width, float height,
+    private static (List<DrawnRect> Rects, List<DrawnText> Texts) DrawPageAt(IKilnPage page, float width, float height,
         float scale, float textScale, double nowMs, bool reducedMotion = false, bool navVisible = false,
         ShellDevice device = ShellDevice.Keyboard)
     {
@@ -609,7 +611,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         ui.Frame.DpiScale = 1;
         ui.Frame.Number++;
         var nav = new ShellNav();
-        nav.Open(ShellSection.Keys);
+        nav.Open(page.Section);
         var ctx = new ShellPageContext(nav)
         {
             Content = layout.Content,

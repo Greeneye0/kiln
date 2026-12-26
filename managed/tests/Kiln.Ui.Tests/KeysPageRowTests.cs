@@ -426,6 +426,24 @@ public sealed partial class KeysPageClashTests
 
     // ---- the keyboard's and the controller's way ----
 
+    // ImGui restores the current item's child on submission, cancelling any focus request in another child that
+    // came before it. Keep the name focused on the return frame, as in the preview (the move lands one frame later).
+    [Theory]
+    [InlineData(false, UiKey.Left)]
+    [InlineData(true, UiKey.GamepadDpadLeft)]
+    public void Left_submits_the_focused_clash_name_before_the_destination_cell(bool pad, UiKey left) => Clashing((page, a, b) =>
+    {
+        var device = Device(pad);
+        Look(page, a, "c", device);
+        _focusSelectableId = NameTarget(b);
+        Frame(page, device: device);
+        Frame(page, left, device);
+        var calls = Frame(page, device: device);
+        Focused(calls, ListCell(a, "c"));
+        var name = calls.IndexOf("cell " + NameTarget(b));
+        Assert.True(name >= 0 && name < calls.IndexOf("cell " + ListCell(a, "c")), "the focused name reclaimed focus after the list cell");
+    });
+
     [Theory]
     [InlineData(true, UiKey.GamepadDpadRight, UiKey.GamepadDpadLeft)]
     [InlineData(false, UiKey.Right, UiKey.Left)]
