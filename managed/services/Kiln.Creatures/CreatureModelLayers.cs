@@ -167,7 +167,7 @@ internal static class CreatureModelLayers
     }
 
     private static string? Publish(EntityId creature, Entry en) =>
-        CreatureModelSync.Publish(creature, en.Template, Winner(en)?.Model ?? Guid.Empty, en.Variant);
+        CreatureModelSync.Publish(creature, en.Template, Winner(en)?.Model ?? Guid.Empty, en.Variant, en.Serial);
 
     private static void Forget(EntityId creature, Entry en)
     {
