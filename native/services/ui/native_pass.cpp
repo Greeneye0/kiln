@@ -27,6 +27,7 @@
 #include "game_functions/ui.g.h"
 #include "native_pass.h"
 #include "native_pass_core.h"
+#include "native_images.h"
 #include "ui.h"
 #include "theme.h"
 
@@ -1121,6 +1122,23 @@ public:
         return r.ok() ? KILN_OK : KILN_ERR_INTERNAL;
     }
 
+    KilnResult draw_picture(KilnOwner owner, KilnHandle picture, float x, float y, float w, float h,
+                            uint32_t rgba, float brightness) override {
+        const auto* api = native_pass_gf_api();
+        if (!api || !gf::ui::drawImageColour::is_resolved(api)) return KILN_ERR_UNAVAILABLE;
+        alignas(16) uint8_t box[kui::native_pass::kBoxSlotBytes]{};
+        float rect[4]{x, y, w, h};
+        if (!begin_box(box, x, y, w, h, 0, rect)) return KILN_ERR_UNAVAILABLE;
+        KilnResult result = KILN_OK;
+        try {
+            const auto id = native_images::picture_resolve(owner, picture, box);
+            if (id && !gf::ui::drawImageColour::call(api, g_owner, box, rect, id, pack_colour(rgba, brightness)).ok())
+                result = KILN_ERR_INTERNAL;
+        } catch (...) { result = KILN_ERR_INTERNAL; }
+        end_box(box);
+        return result;
+    }
+
     KilnResult resolve_image(const KilnUiNativeImageRef& ref, uint32_t& out_image_id) override {
         out_image_id = 0;
         const auto* gf_api = native_pass_gf_api();
@@ -1626,6 +1644,10 @@ KilnResult KILN_CALL t_draw_key_hint(uint32_t vk, uint32_t mods, KilnStr label, 
     return core().draw_key_hint(vk, mods, label, divider_before);
 }
 
+KilnResult KILN_CALL t_draw_picture(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness) {
+    return core().draw_picture(x, y, w, h, picture, rgba, brightness);
+}
+
 const KilnUiNativeApi kTable = {
     {sizeof(KilnUiNativeApi), KILN_UI_NATIVE_VERSION},
     &t_status,
@@ -1658,6 +1680,11 @@ const KilnUiNativeApi kTable = {
     &t_push_draw_order,
     &t_pop_draw_order,
     &t_draw_key_hint,
+    &native_images::picture_create,
+    &native_images::picture_update,
+    &native_images::picture_release,
+    &native_images::picture_overlay,
+    &t_draw_picture,
 };
 
 }  // namespace kui::native_pass_impl

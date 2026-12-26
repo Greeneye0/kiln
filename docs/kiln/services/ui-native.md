@@ -198,3 +198,18 @@ The following require a live game client and have not yet been verified in-game:
 4. `PushUnderLayer("minimapHudLayer")` drawing world markers cleanly underneath a live minimap layer and restoring
    the game's draw key afterwards.
 5. `AddList` replaying a static HUD panel in a real client with zero C# callbacks per frame.
+
+## Mod pictures since 1.0
+
+Call `Ui.NativePanel.CreatePicture(width, height, rgba)` with tightly packed RGBA8 pixels.
+Both dimensions must be between 1 and 4096. A missing owner or unavailable native image
+service returns null. Keep the result and pass it to `Image` in a callback or list.
+`picture.Update(rgba)` copies a new frame of the same dimensions. Multiple updates can
+coalesce. The old game image stays visible until the next upload completes. The first
+upload or a renderer change can leave the rectangle empty for a few frames.
+
+The same picture's `Overlay` returns a Kiln `UiImage` on demand. Get it again after an
+update. Dispose the picture to release both copies. A list keeps the handle and skips
+a released image. Native callers check the table size for the picture tail and use
+`picture_create`, `picture_update`, `draw_picture`, `picture_overlay` and `picture_release`.
+Free a native overlay snapshot separately with `kiln.ui`'s `image_free`.

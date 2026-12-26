@@ -205,6 +205,92 @@ KilnResult Core::pool_create(KilnOwner owner, KilnHandle* out) {
     return KILN_OK;
 }
 
+KilnResult Core::picture_create(KilnOwner owner, uint32_t w, uint32_t h, const uint8_t* data, size_t bytes, KilnHandle* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    *out = 0;
+    if (!data || !owner || !w || !h || w > 4096 || h > 4096 || bytes != 4ull * w * h)
+        return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        auto px = std::make_shared<Pixels>(Pixels{w, h, {data, data + bytes}});
+        std::lock_guard lk(mu_);
+        if (retiring_.count(owner)) return KILN_ERR_REVOKED;
+        if (!avail_ || off_) return KILN_ERR_UNAVAILABLE;
+        auto& p = pools_[++next_pool_];
+        p.owner = owner;
+        p.picture = std::move(px);
+        p.latest = 1;
+        *out = next_pool_;
+        update_busy();
+        return KILN_OK;
+    } catch (...) { return KILN_ERR_INTERNAL; }
+}
+
+std::shared_ptr<const Core::Pixels> Core::picture_read(KilnOwner owner, KilnHandle pool) {
+    std::lock_guard lk(mu_);
+    auto it = pools_.find(pool);
+    return it == pools_.end() || it->second.owner != owner ? nullptr : it->second.picture;
+}
+
+KilnResult Core::picture_update(KilnOwner owner, KilnHandle pool, const uint8_t* data, size_t bytes) {
+    const auto old = picture_read(owner, pool);
+    if (!old) return KILN_ERR_NOT_FOUND;
+    if (!data || old->rgba.size() != bytes) return KILN_ERR_INVALID_ARGUMENT;
+    try {
+        auto px = std::make_shared<Pixels>(Pixels{old->w, old->h, {data, data + bytes}});
+        std::lock_guard lk(mu_);
+        auto it = pools_.find(pool);
+        if (it == pools_.end()) return KILN_ERR_NOT_FOUND;
+        it->second.picture = std::move(px);
+        ++it->second.latest;
+        return KILN_OK;
+    } catch (...) { return KILN_ERR_INTERNAL; }
+}
+
+KilnResult Core::picture_release(KilnOwner owner, KilnHandle pool) {
+    if (!picture_read(owner, pool)) return KILN_ERR_NOT_FOUND;
+    return pool_destroy(pool);
+}
+
+// UI thread only. At most one replacement in flight. Continuous updates coalesce without starving
+// promotion. The old image remains bound until the new one is usable, then retires by the GPU clock.
+uint32_t Core::picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget) {
+    uint64_t key, front;
+    std::shared_ptr<const Pixels> px;
+    {
+        std::lock_guard lk(mu_);
+        const auto it = pools_.find(pool);
+        if (it == pools_.end() || it->second.owner != owner || !it->second.picture || !widget) return 0;
+        auto& p = it->second;
+        front = p.keys.count(p.front) ? p.front : 0;
+        key = p.keys.count(p.pending) ? p.pending : p.latest;
+        if (!p.keys.count(key)) px = p.picture;
+    }
+    if (px) {
+        uint32_t status = 0, why = 0;
+        if (supply(pool, key, px->w, px->h, px->rgba.data(), 0, &status, &why) != KILN_OK) return 0;
+        if (status == kAccepted) {
+            std::lock_guard lk(mu_);
+            if (auto it = pools_.find(pool); it != pools_.end()) it->second.pending = key;
+        }
+    }
+    KilnNativeImageUse use{};
+    use.size = sizeof use;
+    if (resolve(pool, key, widget, &use) == KILN_OK && use.state == KILN_NIMG_READY) {
+        if (front != key) {
+            std::lock_guard lk(mu_);
+            auto it = pools_.find(pool);
+            if (it == pools_.end()) return 0;
+            auto& p = it->second;
+            if (front) drop_key_locked(p, front);
+            p.front = key;
+            p.pending = 0;
+        }
+        return use.ui_id;
+    }
+    return front && front != key && resolve(pool, front, widget, &use) == KILN_OK && use.state == KILN_NIMG_READY
+        ? use.ui_id : 0;
+}
+
 KilnResult Core::pool_destroy(KilnHandle pool) {
     std::lock_guard lk(mu_);
     if (!pools_.count(pool)) return KILN_ERR_NOT_FOUND;
@@ -225,7 +311,7 @@ KilnResult Core::supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t 
             *status = v.status, *why = v.why;
             return true;
         }
-        if (!avail_ || off_ || world_ == 0) {
+        if (!avail_ || off_ || (world_ == 0 && !pools_.at(pool).picture)) {
             *status = kDeferred, *why = kNotReady;
             return true;
         }

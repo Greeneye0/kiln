@@ -146,6 +146,8 @@ struct Backend {
     virtual KilnResult draw_image_ref(float x, float y, float w, float h, const KilnUiNativeImageRef& ref,
                                       const float* uv_rect, uint32_t rgba, float brightness) = 0;
     virtual KilnResult resolve_image(const KilnUiNativeImageRef& ref, uint32_t& out_image_id) = 0;
+    virtual KilnResult draw_picture(KilnOwner owner, KilnHandle picture, float x, float y, float w, float h,
+                                    uint32_t rgba, float brightness) = 0;
     virtual KilnResult draw_button(float x, float y, float w, float h, std::string_view label, uint32_t flags,
                                    uint8_t& out_clicked) = 0;
     virtual KilnResult draw_slider(float x, float y, float w, float h, std::string_view label, float min_v, float max_v,
@@ -485,6 +487,13 @@ public:
         return backend_.draw_text(x, y, w, h, sv(text), st);
     }
 
+    KilnResult draw_picture(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness) {
+        ActivePass* p = nullptr;
+        if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
+        if (!picture || !finite_rect(x, y, w, h) || !std::isfinite(brightness)) return KILN_ERR_INVALID_ARGUMENT;
+        return backend_.draw_picture(p->owner, picture, x, y, w, h, rgba, brightness);
+    }
+
     KilnResult draw_image(float x, float y, float w, float h, uint32_t image_id, uint32_t rgba, float brightness) {
         ActivePass* p = nullptr;
         if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
@@ -773,7 +782,7 @@ private:
         for (uint32_t i = 0; i < count; ++i) {
             const KilnUiNativeCmd& c = cmds[i];
             if (c.size < sizeof(KilnUiNativeCmd)) return nullptr;
-            if (c.kind < KILN_UI_NATIVE_CMD_BEGIN_LAYER || c.kind > KILN_UI_NATIVE_CMD_KEY_HINT) return nullptr;
+            if (c.kind < KILN_UI_NATIVE_CMD_BEGIN_LAYER || c.kind > KILN_UI_NATIVE_CMD_PICTURE) return nullptr;
             OwnedCmd oc{};
             oc.raw = c;
             if (c.text.ptr && c.text.len) oc.text.assign(c.text.ptr, c.text.len);
@@ -1049,6 +1058,9 @@ private:
                     (void)draw_text(c.x, c.y, c.width, c.height, txt, &st);
                     break;
                 }
+                case KILN_UI_NATIVE_CMD_PICTURE:
+                    (void)draw_picture(c.x, c.y, c.width, c.height, c.key, c.rgba, c.brightness);
+                    break;
                 case KILN_UI_NATIVE_CMD_IMAGE:
                     (void)draw_image(c.x, c.y, c.width, c.height, c.image_id, c.rgba, c.brightness);
                     break;

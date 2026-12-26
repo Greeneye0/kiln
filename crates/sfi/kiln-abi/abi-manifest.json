@@ -16065,6 +16065,7 @@
             "draw_image_ref": 144,
             "draw_key_hint": 240,
             "draw_nine_slice": 120,
+            "draw_picture": 280,
             "draw_rect": 104,
             "draw_slider": 168,
             "draw_text": 128,
@@ -16079,6 +16080,10 @@
             "list_remove": 56,
             "list_set": 40,
             "list_update": 48,
+            "picture_create": 248,
+            "picture_overlay": 272,
+            "picture_release": 264,
+            "picture_update": 256,
             "pop_draw_order": 232,
             "push_draw_order": 224,
             "release_text_input": 200,
@@ -16088,7 +16093,7 @@
             "subscribe": 16,
             "unsubscribe": 24
           },
-          "size": 248
+          "size": 288
         },
         "KilnUiNativeCmd": {
           "align": 8,
@@ -16217,7 +16222,7 @@
           "size": 24
         }
       },
-      "sha256": "fb25e12238d89d716920e194029f25a1d28224df473c2a3d9f68c6b07f6a5448"
+      "sha256": "0a5cf2e3c05fb8e1f53177a3fec302a79d7f1515821c066253e13b5ca682d080"
     },
     "native/core/abi/services/kiln_ui_playerbars.h": {
       "function_macros": [],
@@ -18840,7 +18845,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "07f0c58f7303baa21f17c3fd95475f64112cc6af913e2b652e8f39e7ad5c40a0",
+    "src/layout.rs": "22c028d983d7411417db9792095fed171b0883a0f3a3e9131d568e0dcc7d22b5",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18980,7 +18985,7 @@
     "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
-    "src/services/kiln_ui_native.rs": "994239093204227e133925d689b290898e818b876fc14bd3b0cb1073b3852bb8",
+    "src/services/kiln_ui_native.rs": "5037b0cf34b9c8567ac2b7870e7a7a28a6231fc2647228d01914e509ec43918e",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",

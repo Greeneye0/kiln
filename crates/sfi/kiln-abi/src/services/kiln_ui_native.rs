@@ -18,6 +18,7 @@ pub const KILN_UI_NATIVE_CMD_IMAGE: i32 = 9;
 pub const KILN_UI_NATIVE_CMD_IMAGE_REF: i32 = 10;
 pub const KILN_UI_NATIVE_CMD_KEY_HINT: i32 = 13;
 pub const KILN_UI_NATIVE_CMD_NINE_SLICE: i32 = 7;
+pub const KILN_UI_NATIVE_CMD_PICTURE: i32 = 14;
 pub const KILN_UI_NATIVE_CMD_POP_DRAW_ORDER: i32 = 12;
 pub const KILN_UI_NATIVE_CMD_PUSH_DRAW_ORDER: i32 = 11;
 pub const KILN_UI_NATIVE_CMD_RECT: i32 = 5;
@@ -213,4 +214,9 @@ pub struct KilnUiNativeApi {
     pub push_draw_order: Option<unsafe extern "C" fn(*const KilnUiNativeDrawOrder) -> KilnResult>,
     pub pop_draw_order: Option<unsafe extern "C" fn() -> KilnResult>,
     pub draw_key_hint: Option<unsafe extern "C" fn(u32, u32, KilnStr, u8) -> KilnResult>,
+    pub picture_create: Option<unsafe extern "C" fn(KilnOwner, u32, u32, *const u8, usize, *mut KilnHandle) -> KilnResult>,
+    pub picture_update: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const u8, usize) -> KilnResult>,
+    pub picture_release: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub picture_overlay: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnHandle>,
+    pub draw_picture: Option<unsafe extern "C" fn(f32, f32, f32, f32, KilnHandle, u32, f32) -> KilnResult>,
 }

@@ -135,6 +135,7 @@ enum {
     KILN_UI_NATIVE_CMD_PUSH_DRAW_ORDER = 11u,
     KILN_UI_NATIVE_CMD_POP_DRAW_ORDER = 12u,
     KILN_UI_NATIVE_CMD_KEY_HINT = 13u,
+    KILN_UI_NATIVE_CMD_PICTURE = 14u, /* key = owned picture, resolved again each replay */
 };
 
 #define KILN_UI_NATIVE_MAX_NESTING 64u
@@ -305,6 +306,13 @@ typedef struct KilnUiNativeApi {
     KilnResult(KILN_CALL* push_draw_order)(const KilnUiNativeDrawOrder* order);
     KilnResult(KILN_CALL* pop_draw_order)(void);
     KilnResult(KILN_CALL* draw_key_hint)(uint32_t vk, uint32_t mods, KilnStr label, uint8_t divider_before);
+    /* v1 tail. Tightly packed RGBA8, 1..4096 each axis. All except draw_picture are any-thread.
+     * The overlay call makes an independent kiln.ui image, freed by image_free. */
+    KilnResult(KILN_CALL* picture_create)(KilnOwner owner, uint32_t w, uint32_t h, const uint8_t* rgba, size_t bytes, KilnHandle* out);
+    KilnResult(KILN_CALL* picture_update)(KilnOwner owner, KilnHandle picture, const uint8_t* rgba, size_t bytes);
+    KilnResult(KILN_CALL* picture_release)(KilnOwner owner, KilnHandle picture);
+    KilnHandle(KILN_CALL* picture_overlay)(KilnOwner owner, KilnHandle picture);
+    KilnResult(KILN_CALL* draw_picture)(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness);
 } KilnUiNativeApi;
 
 #ifdef __cplusplus
@@ -336,7 +344,7 @@ KILN_UN_ASSERT(sizeof(KilnUiNativePassInfo) == 48 && offsetof(KilnUiNativePassIn
 KILN_UN_ASSERT(sizeof(KilnUiNativeStatus) == 240 && offsetof(KilnUiNativeStatus, callback_runs) == 24 &&
                    offsetof(KilnUiNativeStatus, reason) == 80,
                "KilnUiNativeStatus v1");
-KILN_UN_ASSERT(sizeof(KilnUiNativeApi) == 248, "KilnUiNativeApi v1");
+KILN_UN_ASSERT(offsetof(KilnUiNativeApi, picture_create) == 248 && sizeof(KilnUiNativeApi) == 288, "KilnUiNativeApi v1");
 
 #undef KILN_UN_ASSERT
 #endif /* KILN_UI_NATIVE_H */

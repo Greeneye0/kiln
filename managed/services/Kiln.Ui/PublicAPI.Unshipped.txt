@@ -2287,3 +2287,14 @@ Kiln.SlotSign.Corner.init -> void
 static Kiln.Ui.Inventory.Pointed.get -> Kiln.VisibleSlot?
 static Kiln.Ui.Inventory.OnPointedChanged(System.Action<Kiln.VisibleSlot?>! handler) -> Kiln.UiValueRegistration!
 static Kiln.Ui.Inventory.SignWhen(System.Func<Kiln.VisibleSlot!, Kiln.SlotSign?>! rule) -> Kiln.NativeUiPass!
+Kiln.NativeUiPicture
+Kiln.NativeUiPicture.Active.get -> bool
+Kiln.NativeUiPicture.DisplayName.get -> string!
+Kiln.NativeUiPicture.Width.get -> int
+Kiln.NativeUiPicture.Height.get -> int
+Kiln.NativeUiPicture.Overlay.get -> Kiln.UiImage?
+Kiln.NativeUiPicture.Dispose() -> void
+Kiln.NativeUiPicture.Update(System.ReadOnlySpan<byte> rgba) -> bool
+static Kiln.Ui.NativePanel.CreatePicture(int width, int height, System.ReadOnlySpan<byte> rgba) -> Kiln.NativeUiPicture?
+Kiln.NativeUiDraw.Image(float x, float y, float width, float height, Kiln.NativeUiPicture! image, Kiln.Color? tint = null, float brightness = 1) -> void
+Kiln.NativeUiListBuilder.Image(float x, float y, float width, float height, Kiln.NativeUiPicture! image, Kiln.Color? tint = null, float brightness = 1) -> Kiln.NativeUiListBuilder!

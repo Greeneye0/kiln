@@ -510,7 +510,54 @@ public sealed unsafe class NativePanelTests : IDisposable
         Assert.Equal(112, sizeof(NativeUiNative.Cmd));
         Assert.Equal(48, sizeof(NativeUiNative.PassRecord));
         Assert.Equal(240, sizeof(NativeUiNative.StatusStruct));
-        Assert.Equal(248, sizeof(NativeUiNative.Table));
+        Assert.Equal(288, sizeof(NativeUiNative.Table));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureCreate(ulong owner, uint w, uint h, byte* p, nuint len, ulong* handle)
+    {
+        *handle = 901;
+        return owner == 303 && w == 2 && h == 1 && len == 8 && p[0] == 1 ? 0 : 1;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureUpdate(ulong owner, ulong handle, byte* p, nuint len) =>
+        handle == 901 && owner == 303 && len == 8 && p[0] == 2 ? 0 : 1;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureRelease(ulong owner, ulong handle) { ++S.DrawOps; return 0; }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PictureDraw(float x, float y, float w, float h, ulong picture, uint color, float brightness)
+    {
+        if (picture == 901) ++S.DrawOps;
+        return 0;
+    }
+
+    [Fact]
+    public void PictureUpdatesReplayAndRetirement()
+    {
+        var prior = HostAccess.Current;
+        try
+        {
+            HostAccess.Current = MakeMod("pictures", 303);
+            _table.PictureCreate = &PictureCreate;
+            _table.PictureUpdate = &PictureUpdate;
+            _table.PictureRelease = &PictureRelease;
+            _table.DrawPicture = &PictureDraw;
+            Assert.Throws<ArgumentException>(() => Ui.NativePanel.CreatePicture(2, 1, new byte[7]));
+            using var picture = Ui.NativePanel.CreatePicture(2, 1, [1, 0, 0, 255, 3, 4, 5, 255]);
+            Assert.NotNull(picture);
+            Assert.Equal(0, S.HookCalls);
+            Assert.Throws<ArgumentException>(() => picture.Update(new byte[9]));
+            Assert.True(picture.Update([2, 0, 0, 255, 3, 4, 5, 255]));
+            using var pass = Ui.NativePanel.AddPass(NativeUiPart.Loading, ui => ui.Image(1, 1, 2, 1, picture));
+            Dispatch(NativeUiPart.Loading, NativeUiPhase.After);
+            Assert.Equal(1, S.DrawOps);
+            using var list = Ui.NativePanel.AddList(NativeUiPart.Play, b => b.Image(1, 1, 2, 1, picture));
+            NativeUiRuntime.RemoveOwnedBy(HostAccess.Current);
+            Assert.False(picture.Active);
+            picture.Dispose();
+            Assert.Equal(2, S.DrawOps);
+        }
+        finally { HostAccess.Current = prior; }
     }
 
     [Fact]

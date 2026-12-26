@@ -175,6 +175,9 @@ struct FakeBackend final : Backend {
         emit("image:" + std::to_string(image_id));
         return KILN_OK;
     }
+    KilnResult draw_picture(KilnOwner owner, KilnHandle picture, float, float, float, float, uint32_t, float) override {
+        return owner && picture == 123 ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    }
     KilnResult draw_image_ref(float, float, float, float, const KilnUiNativeImageRef&, const float*, uint32_t,
                               float) override {
         ++draw_ops;
@@ -359,6 +362,7 @@ void test_all_widgets() {
         CHECK(c.draw_image(0, 0, 32, 32, img_id, 0xffffffffu, 1.0f) == KILN_OK);
         float uv[4] = {0.0f, 0.0f, 0.5f, 0.5f};
         CHECK(c.draw_image_ref(0, 0, 32, 32, &ref, uv, 0xffffffffu, 1.0f) == KILN_OK);
+        CHECK(c.draw_picture(0, 0, 32, 32, 123, 0xffffffffu, 1.0f) == KILN_OK);
 
         KilnUiNativeTextStyle ts{sizeof(ts), 0xffffffffu, 1.0f, KILN_UI_NATIVE_ALIGN_CENTER, 0, 0};
         CHECK(c.draw_text(10, 10, 200, 30, ks("Hello"), &ts) == KILN_OK);
