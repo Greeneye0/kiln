@@ -526,12 +526,18 @@ void load_store() {
 bool save_store() {
     if (g_store_wpath.empty()) return false;
     const std::wstring tmp = g_store_wpath + L".tmp";
-    FILE* f = _wfopen(tmp.c_str(), L"wb");
-    if (!f) return false;
     const std::string text = store_json(g_store);
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !ok) return false;
-    return MoveFileExW(tmp.c_str(), g_store_wpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    // the bytes reach the disk before the rename (as config.cpp's write_file): after a power loss the store is the old
+    // one or the new one, never a new name over zeros that the next start moves aside as unreadable
+    const HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    const bool ok = WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &put, nullptr) && put == text.size() &&
+                    FlushFileBuffers(h);
+    CloseHandle(h);
+    if (ok && MoveFileExW(tmp.c_str(), g_store_wpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    DeleteFileW(tmp.c_str());
+    return false;
 }
 
 // After a mod's value v of s was written: its widening of s follows it (bounds.h note): outside the game's own range the bound is
