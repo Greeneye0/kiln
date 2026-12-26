@@ -88,6 +88,7 @@ TEST_CASE("hud: part names and numbers") {
     CHECK(hud_part_id(parse("13")) == 13u);
     CHECK(hud_part_id(parse("14")) == 14u);
     CHECK(hud_part_id(parse("\"mapEdge\"")) == 14u);
+    CHECK(hud_part_id(parse("\"MAPEDGE\"")) == KILN_UI_GAMEHUD_PART_MAP_EDGE);
     CHECK_FALSE(hud_part_id(parse("15")));
     CHECK_FALSE(hud_part_id(parse("-1")));
     CHECK_FALSE(hud_part_id(parse("1.5")));
@@ -113,6 +114,11 @@ TEST_CASE("hud: an edit list's reading, defaults for what is missing") {
     CHECK(e[2].id == 10);
     CHECK(e[2].dx == 0.0f);
     CHECK(e[2].reserved == 0);
+    REQUIRE(parse_hud_edits(parse(R"([{"part":"stamina_ring","dy":10},{"part":"mapEdge","hidden":true}])"), &e, &err));
+    REQUIRE(e.size() == 2);
+    CHECK(e[0].id == KILN_UI_GAMEHUD_PART_STAMINA_RING);
+    CHECK(e[1].id == KILN_UI_GAMEHUD_PART_MAP_EDGE);
+    CHECK(e[1].flags == KILN_UI_GAMEHUD_PART_HIDDEN);
     REQUIRE(parse_hud_edits(parse("[]"), &e, &err));
     CHECK(e.empty());
 }
