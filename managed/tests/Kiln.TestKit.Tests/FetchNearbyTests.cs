@@ -172,6 +172,54 @@ public sealed class FetchNearbyTests
         Assert.Equal("looking for 1 x Wood within 12 m", Said(w.Kiln.RunCommand(w.Ada, "fetch Wood 1")));  // placed: fetching again
     }
 
+    // A player's entity id is their slot: the next player in it has the same id. Items that waited for Ada, and a fetch she
+    // started, must not go to whoever takes her slot after she leaves.
+    [Fact]
+    public void Items_waiting_for_a_player_who_left_go_back_to_their_container_not_to_the_next_player_in_the_slot()
+    {
+        var w = Start();
+        using var _ = w.Kiln;
+        var stone = w.Kiln.Items.AddItem("Stone", 1);
+        w.Kiln.Items.Of(w.Ada.Entity)!.Put(stone, 1000);
+        w.Kiln.RunCommand(w.Ada, "fetch Wood 3");
+        w.Kiln.Tasks.Settle();
+        w.Kiln.StepUntil(() => w.Near.Count(w.Wood) == 2, maxSteps: 50);
+        w.Near.Put(stone, 7);
+        w.Near.Put(w.Wood, 98);
+        w.Kiln.StepUntil(() => w.Ada.Chat.Any(l => l.Text.Contains("whichever has room", StringComparison.Ordinal)), maxSteps: 50);
+        w.Ada.Leave();
+        w.Kiln.Step(2);
+        var bo = w.Kiln.Players.Join("Bo", AdaSteam + 1, position: new WorldPosition(10, 0, 10));
+        w.Kiln.Step(2);
+        Assert.Equal(w.Ada.Entity, bo.Entity);  // her slot, her id
+        w.Kiln.Items.Of(bo.Entity)!.Clear();
+        w.Kiln.Step(10);
+        Assert.Equal(0, w.Kiln.Items.Of(bo.Entity)!.Count(w.Wood));
+        Assert.DoesNotContain(bo.Chat, l => l.Text.Contains("waiting", StringComparison.Ordinal));
+        Assert.Equal("looking for 1 x Stone within 12 m", Said(w.Kiln.RunCommand(bo, "fetch Stone 1")));  // Ada's wait is not Bo's
+        // the container gets room: the 3 go back to it
+        w.Near.Clear();
+        w.Kiln.StepUntil(() => w.Near.Count(w.Wood) == 3, maxSteps: 50);
+    }
+
+    [Fact]
+    public void A_fetch_of_a_player_who_left_brings_nothing_to_the_next_player_in_the_slot()
+    {
+        var w = Start();
+        using var _ = w.Kiln;
+        w.Kiln.RunCommand(w.Ada, "fetch Wood 12");
+        w.Ada.Leave();
+        w.Kiln.Step(2);
+        var bo = w.Kiln.Players.Join("Bo", AdaSteam + 1, position: new WorldPosition(10, 0, 10));
+        w.Kiln.Step(2);
+        w.Kiln.Items.Of(bo.Entity)!.Clear();
+        w.Kiln.Tasks.Settle();
+        w.Kiln.Step(20);
+        Assert.Equal(0, w.Kiln.Items.Of(bo.Entity)!.Count(w.Wood));
+        Assert.Equal((5, 10, 50), (w.Near.Count(w.Wood), w.Middle.Count(w.Wood), w.Far.Count(w.Wood)));
+        Assert.DoesNotContain(bo.Chat, l => l.Text.Contains("Wood", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Items_still_waiting_when_the_mod_unloads_are_reported()
     {

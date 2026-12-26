@@ -98,12 +98,18 @@ the mod's name. It does not count toward the [fault policy](faults.md) that disa
 replaces the old one:
 
 ```csharp
+// this player, not whoever has their slot later: the ref says when they left (IsAlive false)
+var who = EntityRef.Of(player);
 // one fetch per player: a new one replaces the last
 if (_running.Remove(player, out var last)) last.Cancel();
-var search = Context.Tasks.Run("fetch-search", ctx => SearchAsync(ctx, player, at, info.Id));
+var search = Context.Tasks.Run("fetch-search", ctx => SearchAsync(ctx, who, at, info.Id));
 _running[player] = search;
-_ = DeliverAsync(player, search, info.Id, info.Name, count);
+_ = DeliverAsync(who, search, info, count);
 ```
+
+A player's entity id is their slot, and the next player in it gets the same id. So the example keeps the player's
+`EntityRef` and checks `who.IsAlive` before it gives them anything or tells them anything: a fetch of a player who left
+brings nothing to whoever comes next, and what waited for them goes back to its container.
 
 ### A long loop
 
@@ -237,8 +243,13 @@ What doesn't fit waits for the next step; it is never dropped. So hand back smal
 ```csharp
 // a word for the player, on the tick when it comes; the task goes on at once
 var found = near.Count;
-ctx.PostToTick(() => Chat.Tell(player, found == 0 ? $"no container within {Reach:0} m" : $"searching {found} container(s) within {Reach:0} m"));
+ctx.PostToTick(() =>
+{
+    if (player.IsAlive) Chat.Tell(player, found == 0 ? $"no container within {Reach:0} m" : $"searching {found} container(s) within {Reach:0} m");
+});
 if (found == 0) return [];
+// the player left during the search: nothing to bring
+if (!await ctx.OnTick(() => player.IsAlive)) return [];
 // what a container holds is the tick's to read
 await ctx.ToTick();
 var sources = new List<Source>();
