@@ -196,6 +196,7 @@ float g_w = 1920, g_h = 1080, g_scale = 1;
 uint64_t g_frame = 0;
 int g_menu_status = 1;  // kiln_preview_menu_status
 std::vector<uint8_t> g_pixels;  // RGBA, g_w x g_h
+bool g_navigation_only = false;
 
 KilnResult KILN_CALL p_status(KilnUiStatus* out) {
     if (!out || out->size < sizeof(KilnUiStatus)) return KILN_ERR_INVALID_ARGUMENT;
@@ -877,6 +878,10 @@ __attribute__((visibility("default"))) void kiln_preview_wheel(float notches) { 
 // screens needs 0: what Kiln draws there steps aside for its menu.
 __attribute__((visibility("default"))) void kiln_preview_menu_status(int open) { g_menu_status = open ? 1 : 0; }
 
+// --check-nav runs thousands of ImGui frames per device and never reads a pixel. It still needs the
+// real draw lists, item clipping and texture updates, but not the final software rasterisation.
+__attribute__((visibility("default"))) void kiln_preview_navigation_only() { g_navigation_only = true; }
+
 // Runs one overlay frame (the frame callbacks, as ui.cpp's build_frame does) and rasterises it into the pixel buffer.
 __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int menu_open) {
     ImGuiIO& io = ImGui::GetIO();
@@ -909,7 +914,7 @@ __attribute__((visibility("default"))) const uint8_t* kiln_preview_frame(int men
     ImGui::Render();
     ImDrawData* dd = ImGui::GetDrawData();
     update_textures(dd);
-    rasterise(dd);
+    if (!g_navigation_only) rasterise(dd);
     return g_pixels.data();
 }
 

@@ -8,6 +8,7 @@ internal static unsafe class NavigationCheck
 {
     public static int Run(string work, int w, int h, string input)
     {
+        ((delegate* unmanaged[Cdecl]<void>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_navigation_only"))();
         try
         {
             Check(work, w, h, input);
