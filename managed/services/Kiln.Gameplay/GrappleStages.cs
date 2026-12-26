@@ -129,7 +129,7 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     {
         if (!_ready || !Lines.TryGetValue(e.Entity, out var line) || !line.Offered || line.Current == null) return;
         line.Offered = false;
-        var best = MemoryMarshal.CreateReadOnlySpan(in e.Read<byte>("HookShotTargeting"), layout.OfferSize);
+        var best = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in e.Read<byte>("HookShotTargeting")), layout.OfferSize);
         var shot = MemoryMarshal.CreateSpan(ref e.WriteUnmarked<byte>("HookShot"), layout.ShotSize);
         if (layout.Take(shot, best, line.Page)) line.Taken = true;
     }
@@ -147,7 +147,7 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     private void After(ref EntityView e)
     {
         if (!Lines.TryGetValue(e.Entity, out var line) || !(line.Taken || line.Held)) return;
-        var shot = MemoryMarshal.CreateReadOnlySpan(in e.Read<byte>("HookShot"), layout.ShotSize);
+        var shot = MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in e.Read<byte>("HookShot")), layout.ShotSize);
         line.Ended = !layout.Matches(shot, line.Page) || shot[layout.State] == layout.Invalid;
         if (line.Ended) line.Taken = false;
     }
