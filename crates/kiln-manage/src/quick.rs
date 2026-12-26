@@ -246,19 +246,20 @@ const REFRESH_RETRY: std::time::Duration = std::time::Duration::from_millis(400)
 /// before the add is undone: a file another program holds for a moment (an antivirus scan, another Kiln writer) is
 /// usually free by then.
 fn refresh_for_add(dirs: &DataDirs, install: &GameInstall, progress: &mut dyn Progress) -> Result<Option<profile::Activation>> {
-    let once = || {
+    let once = |progress: &mut dyn Progress| {
         #[cfg(test)]
         if refresh_fault(&dirs.root) {
             return Err(Error::new(ErrorCode::NotFound, "The system cannot find the file specified. (os error 2)"));
         }
-        profile::refresh_active(dirs, install)
+        profile::refresh_with(dirs, install, progress)
     };
-    match once() {
+    match once(progress) {
         Ok(a) => Ok(a),
+        Err(e) if e.code == ErrorCode::Canceled || e.detail.as_ref().is_some_and(|d| d.get("neededBytes").is_some()) => Err(e),
         Err(e) => {
             progress.report(None, &format!("writing the game's profile.json again ({})", e.message));
             std::thread::sleep(REFRESH_RETRY);
-            once()
+            once(progress)
         }
     }
 }

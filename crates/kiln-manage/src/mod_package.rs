@@ -14,12 +14,17 @@ pub(crate) fn payload(rec: &crate::library::ImportRecord) -> Option<&str> {
 
 /// Verify the exact bytes against the immutable Library identity before publishing by same-filesystem rename.
 pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) -> Result<(String, bool)> {
+    place_with(src, rec, dst, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn place_with(src: &Path, rec: &crate::library::ImportRecord, dst: &Path, progress: &mut dyn crate::task::Progress)
+    -> Result<(String, bool)> {
     let name = payload(rec).ok_or_else(|| Error::invalid("not a packaged Library mod"))?;
-    let records = crate::hash::dir_records(src)?;
+    let records = crate::hash::records_with(src, false, progress)?;
     let hash = records.iter().find(|r| r.path == name).map(|r| r.sha256.clone());
     let hash = hash.filter(|_| crate::hash::mod_identity_records(records).is_ok_and(|h| h == rec.hash))
         .ok_or_else(|| Error::new(ErrorCode::HashMismatch, format!("{}: package changed in the Library", rec.id)))?;
-    if dst.is_file() && crate::hash::sha256_file(dst)?.0 == hash { return Ok((hash, false)); }
+    if dst.is_file() && crate::hash::sha256_file_with(dst, progress)?.0 == hash { return Ok((hash, false)); }
     let size = std::fs::metadata(src.join(name))?.len();
     crate::mod_size::file_size(size)?;
     #[cfg(feature = "zip")]
@@ -41,8 +46,8 @@ pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) 
     let tmp = crate::library::TempDir::new(dst.parent().unwrap(), "kiln-place")?;
     let staged = tmp.path().join("payload");
     crate::task::stream(std::fs::File::open(src.join(name))?, std::fs::File::create_new(&staged)?, size,
-        &mut crate::task::NoProgress, "Copying mod")?;
-    if crate::hash::sha256_file(&staged)?.0 != hash { return Err(Error::new(ErrorCode::HashMismatch, "package changed while copying")); }
+        progress, "Copying to the game")?;
+    if crate::hash::sha256_file_with(&staged, progress)?.0 != hash { return Err(Error::new(ErrorCode::HashMismatch, "package changed while copying")); }
     crate::util::rename_replace(&staged, dst)?;
     Ok((hash, true))
 }
