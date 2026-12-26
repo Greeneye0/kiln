@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Controlla le correnti d’aria durante la planata",
+    "steps": "Giocatore {0} · La corrente d’aria era diversa in {1} passaggi."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Clic destro per rimuovere.",
     "more_slots": "Altri slot: {0}",

@@ -43,6 +43,9 @@ public unsafe ref struct EntityView
     /// <summary>The world's step.</summary>
     public readonly ulong Step => _slice->Step;
 
+    // Kiln.Rules reads the movement job's own time during the stage, including on replay.
+    internal readonly void* ProgramContext => _slice->ProgramCtx;
+
     /// <summary>True when the program lists <paramref name="component"/> (any read or write list, or a singleton) and the
     /// entity has it now: an optional slot may be absent. Never throws for a name the program does not list.</summary>
     public readonly bool Has(string component)
