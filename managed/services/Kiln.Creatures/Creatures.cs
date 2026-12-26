@@ -213,6 +213,18 @@ public static unsafe partial class Creatures
     /// <summary>A handle on one creature (any entity id; check <see cref="CreatureRef.Exists"/>).</summary>
     public static CreatureRef Of(EntityId entity) => new(entity, OwnerKey.Caller);
 
+    /// <summary>What carries a body right now: the ground, nothing, or water. For a creature, an NPC or a player, on the
+    /// server and on a player's own game (there by the id this game knows the body by, from the flags the server sends, so
+    /// about one step behind). One read; nothing is installed and nothing runs until you ask. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <remarks><see cref="BodyFooting.Unknown"/> rather than a guess: no such body here, a call that isn't on the world's
+    /// thread, a body the game isn't simulating yet, a dead one, a climbing or hanging one, one that rides something, a
+    /// villager who stands (the game raises no flag for that on one), or a Kiln whose player-state service is off. A body in
+    /// a pose an animation gives it (a jump clip of an ability) reads by what the game's own flags say. A creature the server
+    /// isn't moving (nobody near) keeps the flags of its last step, and one Kiln walks along the ground in flight
+    /// (<c>FlightVelocity.StayOnGround</c>) flies to the game.</remarks>
+    [TickThreadOnly]
+    public static BodyFooting FootingOf(EntityId body) => PlayerStates.FootingOf(body);
+
     /// <summary>Creatures (enemy AI, villagers and animals of the catalog) within <paramref name="radius"/> metres of
     /// <paramref name="center"/>, nearest first. Tick thread.</summary>
     [TickThreadOnly]

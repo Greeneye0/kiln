@@ -209,7 +209,7 @@ internal static unsafe class CreatureControlNative
         ReadingHasPivot = 16, ReadingHasAhead = 32, ReadingHasPlace = 64;
     public const uint ReadingLookOnly = 1u << 31;  // on the way in: the flight keeps the rules it has
     // FlightVelocityCommand.Flags; a pivot only with an attitude, a place only with a zero velocity
-    public const uint VelocityHasAttitude = 1, VelocityHasPivot = 2, VelocityHasPlace = 4;
+    public const uint VelocityHasAttitude = 1, VelocityHasPivot = 2, VelocityHasPlace = 4, VelocityOnGround = 8;
 
     public const uint ContactHasPosition = 1;  // FlightContact.Flags
 
@@ -244,7 +244,7 @@ internal static unsafe class CreatureControlNative
         public uint Reserved3;
         public FlightSite Place;  // with ReadingHasPlace
         public float MaxSpeed;
-        public uint Reserved4;
+        public uint Walk;
     }
 
     /// <summary>The 200-byte table: the entries after <c>land_flight</c>. Each is checked against header.size by itself.</summary>

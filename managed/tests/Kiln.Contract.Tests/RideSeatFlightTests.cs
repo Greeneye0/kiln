@@ -51,6 +51,8 @@ public sealed class RideSeatFlightTests
 
         public int InspectCalls { get; private set; }
         public FlightState NextInspectState { get; set; } = new(FlightPhase.Airborne, FlightResult.Accepted, 1, Vector3.Zero, 12f);
+        public FlightReading NextReading { get; set; }
+        public FlightReading ReadFlight(ControlLeaseSnapshot authority) => NextReading;
 
         public int DriveCalls { get; private set; }
         public Vector3 LastMove { get; private set; }
@@ -168,17 +170,20 @@ public sealed class RideSeatFlightTests
             return Attachment = new(Trace);
         }
 
+        public FlightPhase Phase => Controller.Phase;
+        public FlightReading ReadFlight() => Snapshot is { CanDrive: true } a ? Api.ReadFlight(a) : default;
+
         public RideReason Drive(double seconds)
         {
             if (Snapshot is not { CanDrive: true } authority) return RideReason.AuthorityLost;
-            return Controller.Drive(authority, CurrentInput, seconds);
+            return Controller.Drive(authority, CurrentInput, seconds, Api.ReadFlight(authority));
         }
 
         public VoluntaryLandingStart BeginVoluntaryLanding(out RideReason reason) =>
-            Controller.BeginVoluntaryLanding(Snapshot, out reason);
+            Controller.BeginVoluntaryLanding(Snapshot, out reason, Snapshot is { CanDrive: true } a ? Api.ReadFlight(a) : default);
 
         public VoluntaryLandingStep StepLanding(double seconds, out RideReason reason) =>
-            Controller.StepLanding(Snapshot, seconds, out reason);
+            Controller.StepLanding(Snapshot, seconds, out reason, Snapshot is { CanDrive: true } a ? Api.ReadFlight(a) : default);
 
         public void CancelVoluntaryLanding() => Trace.Add("cancel-landing");
     }
@@ -823,6 +828,63 @@ public sealed class RideSeatFlightTests
         Assert.Equal(RideStatus.Exiting, seats2.Inspect(id2, 5).Status);
         Assert.Equal(RideReason.TimedOut, seats2.Inspect(id2, 5).Reason);
     }
+
+#pragma warning disable KILNX038
+    [Fact]
+    public void SuspendedReadingKeepsRideActiveAndRefusesVoluntaryLandingUntilBodyMovesAgain()
+    {
+        var api = new FakeFlightApi
+        {
+            Position = new WorldPosition(10, 40, 20),
+            NextInspectState = new(FlightPhase.Airborne, FlightResult.Accepted, 2, Vector3.Zero, 40f),
+            NextReading = new FlightReading
+            {
+                Step = 10,
+                Phase = FlightPhase.Suspended,
+                Result = FlightResult.NotReady,
+                Velocity = Vector3.Zero,
+                CommandedVelocity = Vector3.Zero,
+            },
+            NextDriveResult = FlightResult.Accepted,
+        };
+        var (seats, binding, id) = ActivateFlight(new RideFlight(RideFlightMode.Hover, ValidProfile), api);
+        binding.CurrentInput = Input(Vector2.UnitY, Vector3.UnitZ, step: 3);
+
+        // Even beyond the 2 s unready timeout, Suspended reading keeps the ride active and surfaces FlightPhase.Suspended,
+        // while an old-style caller checking DriveFlight == Accepted never drops the ride or logs errors.
+        var oldCallerErrors = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            Step(seats, 0.6);
+            var snap = seats.Inspect(id, 5);
+            Assert.Equal(RideStatus.Active, snap.Status);
+            Assert.Equal(FlightPhase.Suspended, snap.FlightPhase);
+            if (api.DriveFlight(binding.Snapshot!, Vector3.UnitX, Vector3.UnitX) != FlightResult.Accepted)
+                oldCallerErrors++;
+        }
+        Assert.Equal(0, oldCallerErrors);
+
+        // Voluntary landing is refused while suspended (stays Active; does not force teardown).
+        var refusedEnd = seats.End(id, 5);
+        Assert.Equal(RideStatus.Active, refusedEnd.Status);
+        Assert.Equal(RideReason.ProtectionUnavailable, refusedEnd.Reason);
+        Assert.Empty(binding.Trace);
+
+        // When the server moves the body again, phase returns to Airborne and driving resumes cleanly.
+        api.NextReading = new FlightReading
+        {
+            Step = 11,
+            Phase = FlightPhase.Airborne,
+            Result = FlightResult.Accepted,
+            Velocity = new Vector3(10, 0, 0),
+        };
+        api.NextDriveResult = FlightResult.Accepted;
+        Step(seats, 0.1);
+        var resumed = seats.Inspect(id, 5);
+        Assert.Equal(RideStatus.Active, resumed.Status);
+        Assert.Equal(FlightPhase.Airborne, resumed.FlightPhase);
+    }
+#pragma warning restore KILNX038
 
     [Fact]
     public void InspectAndLandingOfflineOrNotStartedStatesReportUnavailableAndForceRecovery()

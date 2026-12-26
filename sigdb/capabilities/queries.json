@@ -208,7 +208,7 @@
       ],
       "evidence": [
         "managed/services/Kiln.Queries/QueriesCapabilities.cs#QueriesCaps.Report",
-        "native/services/queries/queries.cpp#t_entities",
+        "native/services/queries/queries.cpp#entities_listed",
         "native/services/queries/queries.cpp#on_ready"
       ],
       "confidence": "checked",
