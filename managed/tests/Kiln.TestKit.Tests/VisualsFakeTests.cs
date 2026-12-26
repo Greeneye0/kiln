@@ -13,6 +13,33 @@ public sealed unsafe class VisualsFakeTests
     private static VisualsNative.Table* T => (VisualsNative.Table*)KitBackend.Instance.Service(VisualsNative.Service, 1);
 
     [Fact]
+    public void A_respawn_with_a_new_id_ends_the_old_characters_try_on()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var before = new EntityId(31);
+        kiln.Visuals.SetLocalPlayer(before);
+        var table = new Dictionary<uint, PlacedDraw?>();
+        var saved = BodyPlacesClient.Write;
+        try
+        {
+            BodyPlacesClient.Write = (entity, draw) => table[entity] = draw;
+            Assert.True(BodyPlacesClient.TryOn(before.Value, 7, new PlacedRow(7, 101, 0, 0, 0, 0)));
+            VisualsRuntime.ClientPump();
+            Assert.Equal(101u, Assert.Single(table[before.Value]!.Parts).Item);
+            kiln.Visuals.SetLocalPlayer(new EntityId(32));
+            VisualsRuntime.ClientPump();
+            Assert.Null(table[before.Value]);
+            Assert.False(table.ContainsKey(32));
+        }
+        finally
+        {
+            BodyPlacesClient.Reset();
+            BodyPlacesClient.Write = saved;
+        }
+    }
+
+    [Fact]
     public void Table_matches_v2_abi_and_coverage_reports_recording_fake()
     {
         Assert.Equal(32, sizeof(VisualsNative.OverrideEntry));

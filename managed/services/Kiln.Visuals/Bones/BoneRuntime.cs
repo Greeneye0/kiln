@@ -84,6 +84,7 @@ internal static class BoneRuntime
             Server.Clear();
             Changed.Clear();
             Received.Clear();
+            VisualsRuntime.ResetLocalVisuals(turns: true);
             Turned.Clear();
             OwnClips.Clear();
             PlayerClips.Clear();
@@ -545,6 +546,12 @@ internal static class BoneRuntime
 
     // ---- this PC's code turns ----
 
+    internal static void ForgetTurns(uint entity)
+    {
+        lock (Gate)
+            if (Turned.Remove(entity)) PushLocked(entity);
+    }
+
     internal static void SetTurn(uint entity, string mod, IReadOnlyList<(uint Set, ushort Joint)> joints, BoneTurn turn)
     {
         BoneSync.EnsureStarted();
@@ -709,6 +716,7 @@ internal static class BoneRuntime
     private static void PushLocked(uint entity)
     {
         if (!_host.IsClient) return;
+        VisualsRuntime.WatchLocalVisual(entity, turns: true, active: Turned.ContainsKey(entity));
         var own = BoneSinks.Own;
         var player = BoneSinks.Player;
         if (!ReferenceEquals(own, _ownTold) || !ReferenceEquals(player, _playerTold) || BoneCatalog.Version != _catalogTold)

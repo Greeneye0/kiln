@@ -26,6 +26,8 @@
     <InternalsVisibleTo Include="Kiln.Replication.Tests" />
     <!-- the Network page's Replication section (ReplicationView) -->
     <InternalsVisibleTo Include="Kiln.Ui" />
+    <!-- client entity creates and removals for try-ons and bone turns -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
     <!-- the repl ops (Replication's own owner, the capture) -->
     <InternalsVisibleTo Include="Kiln.Admin" />
     <!-- the lab test's payloads, hook cost and lab-peer binding (ReplicationLabInternals) -->

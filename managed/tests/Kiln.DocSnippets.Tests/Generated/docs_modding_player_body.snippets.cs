@@ -42,7 +42,7 @@ namespace DocSnippets.docs_modding_player_body_2
     {
         public async Task Run()
         {
-#line 94 "docs/kiln/modding/player-body.md"
+#line 97 "docs/kiln/modding/player-body.md"
 var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
 var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
 var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own
