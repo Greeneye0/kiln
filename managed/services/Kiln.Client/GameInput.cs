@@ -51,6 +51,19 @@ public enum GameAction
     /// <see cref="GameInputPlayer"/> step answers <see cref="GameInputRefusal.Unsupported"/>). Since Kiln
     /// 0.2.0-dev.33.18.</summary>
     Special,
+    // 9 is an empty place on this version: no action, refused like any other unknown number.
+    /// <summary>One button for aiming something of your own, whatever is in the hand: the right mouse button, or the
+    /// controller's aim trigger. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// <remarks>With keyboard and mouse it is the input of the game's <c>Block</c> binding (the right mouse button unless
+    /// the player moved it), with a controller the game's <c>RangedCombatArm</c> (the trigger); decided at each sample.
+    /// Unlike <see cref="SecondaryAttack"/> it does not change with the item, and unlike <see cref="Block"/> it is the
+    /// trigger on a controller. Once the game has used a press to cancel an action it reads as up until the next press. It
+    /// reads the input and does not take it from the game; <see cref="GameInputSample.Release"/> or a hold does, and then the
+    /// item's own block or aim does not happen either. A build whose reflection lacks the input record's device never reads
+    /// it as held, and a <see cref="GameInputPlayer"/> step there answers <see cref="GameInputRefusal.Unsupported"/>. A
+    /// server reads a player's with <c>PlayerStates.InputOf</c> (Kiln.Players,
+    /// <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
+    SecondaryButton = 10,
 }
 
 /// <summary>Where a <see cref="GameInput"/> sample stands: open, or the gate that is closed. Since Kiln
@@ -1324,7 +1337,7 @@ internal static unsafe class GameInputNative
     public const int V3Size = 72;         // ... up to play_step (v3)
     public const uint MinRepeatMs = 50;
     public const int MaxSubscriptions = 64;
-    public const int ActionCount = 9;
+    public const int ActionCount = 11, EmptyAction = 9;  // 9: a number without an action on this version
     public const uint StepPress = 1, StepHold = 2, StepRelease = 3, StepSelect = 4, StepSelectAmmo = 5;  // KILN_GAME_STEP_*
     public const uint StepStick = 1, StepRelative = 2;  // KILN_GAME_STEP_STICK, _RELATIVE
     public const uint ResultQueued = 1, ResultAccepted = 2, ResultRefused = 3;       // KILN_GAME_RESULT_*
@@ -1333,7 +1346,7 @@ internal static unsafe class GameInputNative
     public const uint MaxSamples = 36000;                                            // KILN_GAME_PLAY_MAX_SAMPLES
 
     /// <summary>The bit of an action in the masks; 0 for a value outside <see cref="GameAction"/>.</summary>
-    public static uint Bit(GameAction action) => (uint)action < ActionCount ? 1u << (int)action : 0u;
+    public static uint Bit(GameAction action) => (uint)action < ActionCount && (int)action != EmptyAction ? 1u << (int)action : 0u;
 
     /// <summary>KilnGameInputSample (72 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]

@@ -43,7 +43,8 @@ inline constexpr const char* kSteps[] = {"press", "hold", "release", "select", "
 inline constexpr uint32_t kStepCount = sizeof kSteps / sizeof *kSteps;
 static_assert(KILN_GAME_STEP_PRESS + kStepCount - 1 == KILN_GAME_STEP_SELECT_AMMO, "one name per step");
 inline constexpr const char* kActions[] = {"primaryAttack", "secondaryAttack", "block", "dodge", "jump",
-                                           "interact",      "sneak",           "sprint", "special"};  // KILN_GAME_ACTION_*
+                                           "interact",      "sneak",           "sprint", "special",
+                                           nullptr,         "secondaryButton"};  // KILN_GAME_ACTION_*; 9 has no name here
 static_assert(sizeof kActions / sizeof *kActions == KILN_GAME_ACTION_COUNT, "one name per action");
 
 struct Request {
@@ -82,7 +83,7 @@ inline bool step_from_args(const act::Args& a, Request* out, std::string* why) {
         const std::string action = a.text("action");
         st.action = KILN_GAME_ACTION_COUNT;
         for (uint32_t i = 0; i < KILN_GAME_ACTION_COUNT; ++i)
-            if (action == kActions[i]) st.action = i;
+            if (kActions[i] && action == kActions[i]) st.action = i;
         if (st.action == KILN_GAME_ACTION_COUNT) return bad("\"action\" is needed for a " + step);
         if (st.kind == KILN_GAME_STEP_PRESS) st.samples = static_cast<uint32_t>(a.integer("samples", 1));
         if (dx) {

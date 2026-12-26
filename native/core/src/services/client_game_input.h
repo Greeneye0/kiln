@@ -105,6 +105,13 @@ struct Layout {
 // `block_aims`, the layout whose SECONDARY_ATTACK presses Block (its family keeps RangedCombatArm, the game's other aim
 // key). Otherwise (a controller, anything else in hand) it is RangedCombatArm: the layout as it is.
 Layout aim_layout(const Layout& l, bool block_aims);
+// SECONDARY_BUTTON is the button itself, not what the item does with it: RangedCombatArm in the layout as it is (the pad's
+// trigger), Block with keyboard and mouse (`keyboard`: the right mouse button's bit). `item_aims` as aim_layout's, which
+// only counts with keyboard and mouse.
+Layout sample_layout(const Layout& l, bool keyboard, bool item_aims);
+// The actions held in `word` for a sample with layout `l` (sample_layout of `base`): every aim input counts for
+// SECONDARY_ATTACK (base's and l's), SECONDARY_BUTTON only the sample's own device.
+uint32_t held_actions(const Layout& base, const Layout& l, uint64_t word);
 // The action-bar hold's offset: the sigdb capture of the selection (`selection`) and of its value byte (`value`, the
 // writer's second read), checked against the build's reflection (`reflected`: clientOnlyPlayerInput + actionbarSelection,
 // `size` its type's size, `record` the ClientPlayerInput's size). The offset, or 0 with *why set.

@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.PlayerInputButtons.SecondaryButton = 32 -> Kiln.PlayerInputButtons
+Kiln.PlayerInputFields.SecondaryButton = 32 -> Kiln.PlayerInputFields

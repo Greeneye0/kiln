@@ -18,7 +18,8 @@ struct InputValues {
 class InputHistory {
 public:
     static constexpr uint32_t MaxAgeTicks = 8;  // game input clock at 60 Hz
-    static constexpr uint32_t Buttons = KILN_PLAYER_INPUT_JUMP | KILN_PLAYER_INPUT_SPRINT | KILN_PLAYER_INPUT_SNEAK;
+    static constexpr uint32_t Buttons = KILN_PLAYER_INPUT_JUMP | KILN_PLAYER_INPUT_SPRINT | KILN_PLAYER_INPUT_SNEAK |
+                                        KILN_PLAYER_INPUT_SECONDARY_BUTTON;
 
     void clear() { slots_ = {}; }
 
