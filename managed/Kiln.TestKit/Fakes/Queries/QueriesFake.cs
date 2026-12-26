@@ -390,7 +390,7 @@ internal sealed unsafe class QueriesFake : IKitFake
             if (out_ != null) out_->Ok = 0;
             return FakeTables.InvalidArgument;
         }
-        return EntitiesCore(req, ids, capacity, out_, WorldTable.Hash(new ReadOnlySpan<byte>(component.Ptr, checked((int)component.Len))));
+        return EntitiesCore(req, ids, capacity, out_, WorldAbi.Hash(new ReadOnlySpan<byte>(component.Ptr, checked((int)component.Len))));
     }
 
     private static int EntitiesCore(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_, uint? component = null)
