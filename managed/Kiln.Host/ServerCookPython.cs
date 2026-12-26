@@ -449,7 +449,7 @@ internal static class ServerCookPython
         var kfcDir = Path.Combine(toolsRoot, "tools", "kfc");
         var res = ServerCookJobRunner.RunProcess(
             program,
-            ["-I", "-X", "utf8", "-c", ProbeCode, kfcDir],
+            ["-B", "-I", "-X", "utf8", "-c", ProbeCode, kfcDir],
             workingDirectory: toolsRoot,
             env: null,
             runTimeout: timeout,

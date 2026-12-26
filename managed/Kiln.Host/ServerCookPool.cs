@@ -324,6 +324,7 @@ internal sealed class ServerCookPool
             ["KILN_SOUNDCOOK_NO_BUILD"] = "1",
             ["KILN_COOK_SKIP"] = null,
             ["PYTHONUTF8"] = "1",
+            ["PYTHONDONTWRITEBYTECODE"] = "1",
         };
         if (tools.Version is not null) env["KILN_COOK_VERSION"] = tools.Version;
         if (tools.ToolId is not null) env["KILN_COOK_TOOL_ID"] = tools.ToolId;
@@ -364,7 +365,7 @@ internal sealed class ServerCookPool
             {
                 var sc = Path.Combine(tools.Root, "tools", "soundcook", "soundcook.py");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-I", "-X", "utf8", sc, "blocks", job.Folder],
+                    python.Program, ["-B", "-I", "-X", "utf8", sc, "blocks", job.Folder],
                     tools.Root, env, stepTimeout, stepTimeout, memBytes, (_, l) => NoteLine(l), ct);
                 if (res.SpawnForbidden) { spawnForbidden = true; allOk = false; firstFailure = res.StoppedReason; }
                 else if (!res.Succeeded)
@@ -390,7 +391,7 @@ internal sealed class ServerCookPool
                     continue;
                 }
                 var script = Path.Combine(tools.Root, entry.Script.Replace('/', Path.DirectorySeparatorChar));
-                var args = new List<string> { "-I", "-X", "utf8", script, "--game", gameDir };
+                var args = new List<string> { "-B", "-I", "-X", "utf8", script, "--game", gameDir };
                 if (toolName == "soundcook" && tools.SoundHelper is null) args.Add("--no-native");
                 args.Add(entry.Verb);
                 args.Add(recipe);
@@ -419,7 +420,7 @@ internal sealed class ServerCookPool
                 var mc = Path.Combine(tools.Root, "tools", "modelcook", "modelcook.py");
                 log(LogLevel.Info, $"cook: cooking {job.Id} (blocks bodies)");
                 var res = ServerCookJobRunner.RunProcess(
-                    python.Program, ["-I", "-X", "utf8", mc, "--game", gameDir, "looks", job.Folder, "--update-manifest"],
+                    python.Program, ["-B", "-I", "-X", "utf8", mc, "--game", gameDir, "looks", job.Folder, "--update-manifest"],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, (_, l) => NoteLine(l), ct);
                 if (res.SpawnForbidden)
                 {
