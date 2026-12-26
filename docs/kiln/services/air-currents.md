@@ -72,8 +72,10 @@ the server in each direction, with 18 m/s of air:
 | Called off before the start | What that pilot sees |
 |---|---|
 | 0.35 s or more | nothing |
-| 0.1 s, `RampIn = 0.5` | up to 1.0 m too high, put back after 0.35 s |
+| 0.1 s, `RampIn = 0.5` | up to 1.1 m too high, put back after 0.35 s |
 | 0.1 s, no ramp | up to 4.5 m too high, put back after 0.35 s |
+| the last moment, `RampIn = 0.5` | up to 1.9 m too high, put back after 0.35 s |
+| the last moment, no ramp | up to 6 m too high, put back after 0.35 s |
 
 A shorter way shrinks both numbers, and a ramp shrinks the height. Other players see the server's glider,
 which never rose. If you can tell early that a fire won't come, call it off early.

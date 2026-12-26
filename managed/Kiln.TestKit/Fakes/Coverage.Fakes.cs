@@ -148,7 +148,7 @@ public static partial class Coverage
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
         Row("Air currents (Kiln.Rules, since 1.0)", CoverageKind.RecordingFake,
-            "KilnHarness.AirStep samples server and prediction at a chosen input clock. No game collision or network.",
+            "KilnHarness.AirStep samples server and prediction at a chosen input clock and step length. AirCurrents.AnnouncedTo answers for any player, and AirCurrents.Clock is the kit's game clock. No game collision or network.",
             AirCurrents.Capability);
         Row("Sounds and the game's music (Kiln.Audio)", CoverageKind.RecordingFake,
             "opt-in: use using var audio = new FakeAudio() inside the harness. Holds, loads, ordered layers, per-layer volume and " +
