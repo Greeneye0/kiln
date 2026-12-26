@@ -424,6 +424,30 @@ int main(int argc, char** argv) {
         step(2);
         assert(tint_shown(handle_of(kCreature)) == kRedTint);
         assert(tint_shown(handle_of(kOther)) == kWhiteTint);
+        if (what == "dynamic") {
+            auto* drawn = instance(handle_of(kCreature));
+            auto* other = instance(handle_of(kOther));
+            const auto start = kui::overlay_patch::kTintOffset;
+            for (size_t i = 0; i < 3; ++i) drawn->record[start + 4*i + 3] = 0xa0 + i;
+            auto original = drawn->record;
+            KilnRenderModelDyes e{};
+            e.colors.size = sizeof e;
+            e.colors.entity = kCreature;
+            e.colors.flags = 1;
+            for (int i = 0; i < 3; ++i) {
+                e.colors.tint[i] = e.colors.glow[i] = 1;
+                e.dyes[i] = 0x123456u + i;
+            }
+            assert(kui::mcolor::set(kMod, &e.colors) == KILN_OK);
+            step(2);
+            for (size_t i = 0; i < 3; ++i) {
+                assert(drawn->shown[start + 4*i] == 0x56 + i && drawn->shown[start + 4*i + 3] == 0xa0 + i);
+            }
+            assert(drawn->record == original && other->record == other->shown);
+            assert(kui::mcolor::clear_owner(kMod) == KILN_OK);
+            step(2);
+            assert(drawn->shown == original);
+        }
         step(400);
         assert(waiting_lines().empty());
         assert(kui::mcolor::clear(kMod, kCreature, 0) == KILN_OK);

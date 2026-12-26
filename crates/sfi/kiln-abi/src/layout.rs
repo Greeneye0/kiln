@@ -8196,6 +8196,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelColors, pulse_ms) == 44);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelColors, pulse_phase_ms) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelColors, flags) == 52);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderModelDyes>() == 68);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderModelDyes>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelDyes, colors) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelDyes, dyes) == 56);
     assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderModelColorsStatus>() == 192);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderModelColorsStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderModelColorsStatus, size) == 0);
