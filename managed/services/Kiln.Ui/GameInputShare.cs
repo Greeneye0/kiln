@@ -289,7 +289,7 @@ public sealed unsafe class GameInputShare : IDisposable, IKilnResult
     internal static GameInputShare ForHud(bool pad, Action<GameInputShareEnd> ended) => TakeShare(new()
     {
         Take = pad ? GameInputChannels.Mouse | GameInputChannels.Controller : GameInputChannels.Mouse,
-        DisplayName = KilnText.T("hudmouse.key"),
+        DisplayName = HudMouseKey.DisplayName,
         OnEnd = ended,
     }, null);
 

@@ -1538,6 +1538,7 @@
   },
   "hudmouse": {
     "key": "Obsługa paneli HUD",
+    "mode": "Tryb myszy",
     "hold": "Przytrzymaj {key} · Mysz",
     "press": "Naciśnij {key} · Mysz",
     "hold_help": "Przytrzymaj, aby używać myszy.",

@@ -1433,6 +1433,7 @@
   },
   "hudmouse": {
     "key": "Utiliser les panneaux de l’ATH",
+    "mode": "Mode souris",
     "hold": "Maintenir {key} · Souris",
     "press": "Appuyer sur {key} · Souris",
     "hold_help": "Maintenez la touche pour cliquer.",

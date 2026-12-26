@@ -50,6 +50,10 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// absent or blank. For the eyes only.</summary>
     public string? ContextLabel { get; init; }
 
+    // The HUD key uses its searchable context as the second line of its name.
+    internal string? Subtitle => Id == HudMouseKey.Id ? ContextLabel : null;
+    internal string PromptName => Subtitle is null ? Name : KeysModel.Named(this);
+
     /// <summary>The id of the mod that registered the action (an EMF row's mod id), null for Kiln's own actions and plain test
     /// rows: the Keys page's sort orders a group by its first owner's mod (<see cref="PageKeys.SortGroups"/>).</summary>
     internal string? OwnerId { get; init; }
@@ -188,12 +192,14 @@ internal static partial class KeysModel
                 groups.Add((group, []));
                 at = groups.Count - 1;
             }
-            groups[at].Actions.Add(new KeyAction(r.Id, NameOf(r.Id, r.Description), groups[at].Name, r.Keys.Keyboard, r.Default, false, r.Enabled, r.Window)
+            var hudMouse = r.Id == HudMouseKey.Id;
+            var name = hudMouse ? HudMouseKey.Title : NameOf(r.Id, r.Description);
+            groups[at].Actions.Add(new KeyAction(r.Id, name, groups[at].Name, r.Keys.Keyboard, r.Default, false, r.Enabled, r.Window)
             {
                 Pad = r.Keys.Pad,
                 OneKey = KeyBindings.OneKey(r.Id),
                 Help = r.Texts.Help,
-                ContextLabel = r.Texts.Label,
+                ContextLabel = hudMouse ? HudMouseKey.Subtitle : r.Texts.Label,
                 BindingToken = r.Token,
                 OwnerId = r.OwnerId,
                 Scope = r.Scope,
@@ -437,8 +443,10 @@ internal static partial class KeysModel
 
     /// <summary>An action's name with when it works after it ("Copy coordinates (World map)"), where both are one text; the name
     /// alone without a context label.</summary>
-    public static string Named(KeyAction a) =>
-        a.ContextLabel is { } context ? KilnText.T("keyspage.action_context", ("action", a.Name), ("context", context)) : a.Name;
+    public static string Named(KeyAction a) => Named(a.Name, a.ContextLabel);
+
+    internal static string Named(string name, string? context) =>
+        context is null ? name : KilnText.T("keyspage.action_context", ("action", name), ("context", context));
 
     /// <summary>The controller button a pad chord shows as a glyph ("Pad:Y" -> Y), or null for a chord drawn as words (a
     /// combination, a stick, the d-pad).</summary>

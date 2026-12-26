@@ -42,6 +42,8 @@ internal static unsafe class ShellScenes
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
         ["hud-mouse-en"] = new(1280, 720, r => HudScenes.Mouse(r, false, false)) { UiScale = 1 },
         ["hud-mouse-de"] = new(1280, 720, r => HudScenes.Mouse(r, true, false)) { UiScale = 1 },
+        ["keys-hud-mouse-plain-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true, clash: false)),
+        ["keys-hud-mouse-plain-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true, clash: false)),
         ["keys-hud-mouse-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)),
         ["keys-hud-mouse-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)),
         ["keys-hud-mouse-max-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)) { UiScale = 1.5f, TextScale = 1.4f },

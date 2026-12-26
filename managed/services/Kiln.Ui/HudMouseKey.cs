@@ -58,10 +58,15 @@ internal static class HudMouseKey
         return key;
     }
 
+    // The Keys page can lay out both parts. Single-line surfaces (including the classic tab) use the whole name.
+    internal static string Title => KilnText.T("hudmouse.key");
+    internal static string Subtitle => KilnText.T("hudmouse.mode");
+    internal static string DisplayName => KeysModel.Named(Title, Subtitle);
+
     internal static void Words()
     {
         if (Binding is not { Disposed: false } key) return;
-        key.Description = KilnText.T("hudmouse.key");
+        key.Description = DisplayName;
         key.Help = KilnText.T(KeyBindings.HudMouseToggle ? "hudmouse.toggle_help" : "hudmouse.hold_help");
     }
 
