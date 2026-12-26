@@ -55,6 +55,14 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
             "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
             "!native/services/quests/tests/run.sh", "!native/services/quests/tests/packs_test.sh", "!native/services/quests/tests/host_test.sh",
+            "!native/services/content/tests/boot_writers_test.sh", "!native/services/content/tests/bootpatch_test.sh",
+            "!native/services/content/tests/client_offline_harness_test.sh", "!native/services/content/tests/gear_frontend_test.sh",
+            "!native/services/content/tests/lateref_test.sh", "!native/services/content/tests/registry_base_early_test.sh",
+            "!native/services/content/tests/registry_entries_g6_test.sh", "!native/services/content/tests/registry_entry_review_test.sh",
+            "!native/services/content/tests/registry_live_gamedata_test.sh", "!native/services/content/tests/registry_live_spells_test.sh",
+            "!native/services/content/tests/registry_live_test.sh", "!native/services/content/tests/registry_proof_test.sh",
+            "!native/services/content/tests/registry_stage_review_test.sh", "!native/services/content/tests/registry_stage_test.sh",
+            "!native/services/assets/tests/run.sh",
             # they measure time: native-timing
             "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/timing_test.sh",
             "!native/plugins/emf/tests/run.sh",                        # for a person: it starts the parts (native-heavy covers it)
@@ -89,6 +97,21 @@ discover = [
     "native/plugins/emf/tests/conformance_more_test.sh",
     "native/services/quests/tests/packs_test.sh",                              # the quest service: two parts of one suite of 13
     "native/services/quests/tests/host_test.sh",                               # minutes; its run.sh starts them all
+    "native/services/assets/tests/run.sh",                                     # the store, the registry and the hooks: 11 minutes, on four cores
+    "native/services/content/tests/boot_writers_test.sh",                     # the content registry's long ones: mostly one compile of many sources
+    "native/services/content/tests/bootpatch_test.sh",
+    "native/services/content/tests/client_offline_harness_test.sh",
+    "native/services/content/tests/gear_frontend_test.sh",
+    "native/services/content/tests/lateref_test.sh",
+    "native/services/content/tests/registry_base_early_test.sh",
+    "native/services/content/tests/registry_entries_g6_test.sh",
+    "native/services/content/tests/registry_entry_review_test.sh",
+    "native/services/content/tests/registry_live_gamedata_test.sh",
+    "native/services/content/tests/registry_live_spells_test.sh",
+    "native/services/content/tests/registry_live_test.sh",
+    "native/services/content/tests/registry_proof_test.sh",
+    "native/services/content/tests/registry_stage_review_test.sh",
+    "native/services/content/tests/registry_stage_test.sh",
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
