@@ -237,13 +237,15 @@ def _skins(doc, buffers):
     return out
 
 
-def read(path, *, sources=None):
+def read(path, *, sources=None, layouts=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
     "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
     file's own indices (a mesh used by two nodes gives two primitives with the same pair, "node" tells them apart). The vertices stay as the file
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
-    A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space."""
+    A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space.
+    With layouts, collect the accessor descriptions and transforms instead of expanding the vertex buffers. The compiled model maker
+    reads those buffers directly."""
     doc, buffers = _load(path, sources=sources)
     scene = doc.get("scenes", [{}])[doc.get("scene", 0)] if doc.get("scenes") else {"nodes": list(range(len(doc.get("nodes", []))))}
     prims = []
@@ -258,6 +260,12 @@ def read(path, *, sources=None):
                 if p.get("mode", 4) != 4:
                     raise GltfError("only triangle lists are supported")
                 at = p["attributes"]
+                if layouts is not None:
+                    mi = p.get("material")
+                    mname = doc["materials"][mi].get("name", f"material{mi}") if mi is not None and doc.get("materials") else None
+                    prims.append({"material": mi, "material_name": mname, "ancestors": above})
+                    layouts.append((doc, buffers, p, m, skin))
+                    continue
                 raw_pos = _accessor(doc, buffers, at["POSITION"])
                 raw_nrm = _accessor(doc, buffers, at["NORMAL"]) if "NORMAL" in at else None
                 raw_tan = _accessor(doc, buffers, at["TANGENT"]) if "TANGENT" in at else None

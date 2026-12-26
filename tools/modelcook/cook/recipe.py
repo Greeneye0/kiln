@@ -88,7 +88,7 @@ from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
 from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
-from . import region as RG
+from . import native, region as RG
 from .gltf import external_buffers
 
 OPS = ("model", "visual", "worn", "region", "boneSet", "boneClip")
@@ -774,7 +774,9 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     shared.asked.update(memo.asked)
     miss_jobs = [job for _, job in misses]
     miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
-    farm = pool.start_models(k, t, miss_jobs, jobs, _mesh_bytes(miss_jobs)) if miss_jobs and jobs != 1 else None
+    sizes = _mesh_bytes(miss_jobs) if miss_jobs and (jobs != 1 or os.environ.get("KILN_COOK_MODELS")) else {}
+    compiled = native.start(k, t, miss_jobs, jobs, sizes) if miss_jobs else None
+    farm = pool.start_models(k, t, miss_jobs, jobs, sizes) if not compiled and miss_jobs and jobs != 1 else None
     n = 0
     attempted = False
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
@@ -793,7 +795,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                         made = farm.result(miss_pos[n]) if farm else None
                         if made is None:
                             read = set()
-                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
+                            packed = compiled.take(mesh) if compiled else None
+                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, packed=packed, **kwargs)
                         else:
                             *made, read = made
                     except Exception as e:

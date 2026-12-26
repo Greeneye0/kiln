@@ -222,6 +222,8 @@ pub mod cook_turn;
 #[cfg(feature = "cooktools")]
 pub mod cookclips;
 #[cfg(feature = "cooktools")]
+pub mod cookmodels;
+#[cfg(feature = "cooktools")]
 pub mod cooktools;
 #[cfg(feature = "cooktools")]
 pub mod boot_snapshot;

@@ -139,3 +139,55 @@ class Compiled(M.Base):
             with self.assertRaises(type(slow.exception)) as fast:
                 run()
             self.assertEqual(str(slow.exception), str(fast.exception))
+
+    @skipUnless(os.name == "posix", "uses executable script fixtures")
+    def test_broken_pipe_and_timeout_replay_in_order(self):
+        from cook import native
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+            reference = self.cook(jobs=1)
+        for i, body in enumerate(("exit 1", "printf 'KMR1\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
+            exe = self.root / f"broken{i}"
+            exe.write_text("#!/bin/sh\n" + body + "\n")
+            exe.chmod(0o700)
+            start = time.monotonic()
+            with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), mock.patch.object(native, "TIMEOUT", .3):
+                self.assertEqual(self.cook(jobs=1), reference)
+            self.assertLess(time.monotonic() - start, 8)
+
+    def test_no_spare_place_means_no_extra_worker(self):
+        from cook import native, places
+        # The cook already has a place. Another cook owns all the rest.
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+            reference = self.cook(jobs=1)
+        sizes = []
+        def decline(exe, batch, play):
+            sizes.append(len(batch))
+            return [None] * len(batch)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
+                mock.patch.object(places.Places, "take_more", return_value=[]), \
+                mock.patch.object(native, "_exchange", side_effect=decline):
+            self.assertEqual(self.cook(jobs=0), reference)
+        self.assertEqual(sizes, [1] * M.MESHES)
+
+    def test_failed_batch_returns_its_places(self):
+        from cook import native, places
+        folder = self.root / "locks"
+        def fail(exe, batch, play):
+            with mock.patch.object(places, "default_folder", return_value=folder):
+                other = places.Places(folder=folder, threads_fn=lambda: 6, free_memory_fn=lambda: 8 << 30)
+                try:
+                    self.assertLess(len(other.take_more(3)), 3)
+                finally:
+                    other.close()
+            raise OSError("test")
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable, KILN_COOK_PLACES=str(folder)), \
+                mock.patch.object(native, "_exchange", side_effect=fail) as run, \
+                mock.patch.object(native.pool, "threads", return_value=6), \
+                mock.patch.object(native.pool, "free_memory", return_value=8 << 30):
+            self.cook(jobs=0)
+            self.assertEqual(run.call_count, 1)
+            other = places.Places(folder=folder)
+            try:
+                self.assertEqual(len(other.take_more(3)), 3)
+            finally:
+                other.close()

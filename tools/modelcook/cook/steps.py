@@ -423,7 +423,7 @@ def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None,
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None):
+          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None, packed=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -476,7 +476,17 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         if made is None:  # another look's materials draw them, in other vertex formats: a mesh of its own
             slots.clear()
             materials.clear()
-    if made is None:
+    if made is None and packed is not None:
+        docs, joint, warnings, read = packed.docs, packed.joint, packed.warnings, packed.read
+        lods = [doc["primitives"] for doc in docs]
+        for lod in lods:
+            for p in lod:
+                p["material_slot"] = slot_for(p)
+        if RM.half_slots(materials):  # transparent surfaces use a different vertex format
+            packed = None
+            slots.clear()
+            materials.clear()
+    if made is None and packed is None:
         read = set()
         docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared, sources=read)
         lods = []
@@ -487,8 +497,9 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 p["material_slot"] = slot_for(prim)
                 lod.append(p)
             lods.append(lod)
-    else:
+    elif made is not None:
         docs, lods, joint, target, warnings, read = made.docs, made.lods, made.joint, made.target, list(made.warnings), made.read
+        packed = made.packed
     if sources is not None:
         sources |= read
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
@@ -525,12 +536,12 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset) \
             if physics is not None and physics.cloth else (None, [])
         warnings += [w for w in cloth_warnings if w not in warnings]
-        exact_box = _exact_box(lods)
+        exact_box = {"min": RM._vec(packed.lo), "max": RM._vec(packed.hi)} if packed else _exact_box(lods)
         if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
             bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
-        desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
+        desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds, packed=packed)
         made = Mesh(docs=docs, lods=lods, joint=joint, target=target, warnings=list(warnings), slot_keys=list(slots), morphs=morphs, cloth=cloth,
-                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds, read=read, half=RM.half_slots(materials))
+                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds, read=read, half=RM.half_slots(materials), packed=packed)
         if mesh is not None:
             shared.keep(mesh, made)
     else:
@@ -541,7 +552,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     fb, fo = f"{subdir}/{stem}.bin", f"{subdir}/{stem}.blob"
     own_guids = {m["material"] for m in materials if not k.has(ResourceKey(m["material"], t.get("keen::RenderMaterialResource")["hash"], 0))} if own_materials else ()
     report = validate(k, t, data, blob, against=base_key.guid if base_key else None, gltf_docs=docs, target=target, own_materials=own_guids,
-                      palette=chains["palette"] if chains else None, memo=made.memo)
+                      palette=chains["palette"] if chains else None, memo=made.memo, packed=packed)
     failed = sorted(c for c, ok in report["checks"].items() if c.startswith(("cloth_", "chain_")) and not ok)
     if failed:  # physics the game would read wrong is not written: no file of this model leaves the step
         raise StepError(f"{(physics.where + ': ') if physics is not None else ''}the cooked model's cloth or chains did not read back as written "
