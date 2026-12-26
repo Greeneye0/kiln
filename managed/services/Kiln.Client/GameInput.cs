@@ -63,7 +63,7 @@ public enum GameAction
     /// it as held, and a <see cref="GameInputPlayer"/> step there answers <see cref="GameInputRefusal.Unsupported"/>. A
     /// server reads a player's with <c>PlayerStates.InputOf</c> (Kiln.Players,
     /// <c>PlayerInputButtons.SecondaryButton</c>).</remarks>
-    SecondaryButton = 10,
+    SecondaryButton = 10,  // kiln-game-value: not a game value: Kiln's own number, KILN_GAME_ACTION_SECONDARY_BUTTON
 }
 
 /// <summary>Where a <see cref="GameInput"/> sample stands: open, or the gate that is closed. Since Kiln
