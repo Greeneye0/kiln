@@ -247,3 +247,25 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 
 - `Ui.GameHints.Set(id, hint)` / `Remove` / `Clear` → `Ui.GameHints.Get(id)` (new): the calling mod's own entry, or null.
 - `Ui.GameCompass.Set(id, mark)` / `Remove` / `Clear` → `Ui.GameCompass.Get(id)` (new): the calling mod's own mark, or null.
+
+## Inventory signs and map border art
+
+Since 1.0, `Ui.Inventory.SignWhen` takes a short rule on the client UI thread. Return a
+`SlotSign` with a game image reference, corner and tint, or null. Match a template by
+`slot.Item`, an instance by `ClientEntity`, or a location by `InventoryPage` and
+`SlotIndex`. Keep the returned pass and dispose it to stop. The native Play layer uses
+the last completed frame's slots. Signs can trail moving slots by a frame. They skip
+covered slots, stale snapshots and the play hotbar.
+
+`Ui.Inventory.Pointed` follows the mouse or the last focused occupied slot on a pad.
+`OnPointedChanged` receives that slot after a game UI frame, and null on leaving.
+Dispose the registration to stop watching. Set `GameHint.OnItemCard` to include a
+bar hint in the game's additional hint rows while pointing at an item, including the
+item card and chest. The ordinary screen, device and condition filters still apply.
+The game has a fixed bar size. A full bar keeps the game's entries.
+
+Keep a handle from `Ui.GameHud.Hide(GameHudPart.MapEdge)` to hide the world map's
+edge art. The last handle's disposal restores it. This part has no movable rectangle.
+It shares the edge check with turned map canvases and leaves their own rules alone.
+These changes are local, including with a 33.x server. Real-game input, alignment,
+card placement and the border still need a client check.

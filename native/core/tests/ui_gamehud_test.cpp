@@ -160,6 +160,19 @@ static void main_bar_tests() {
 }
 
 int main() {
+    KilnUiGameHint hints[3]{}, selected[3]{};
+    hints[0].key = 1;
+    hints[1].key = 2;
+    hints[1].reserved = KILN_UI_GAMEHUD_ITEM_CARD;
+    hints[2].key = 3;
+    CHECK(gh::select_hints(false, hints, 3, selected) == 1 && selected[0].key == 2, "item card takes opted-in hints only");
+    CHECK(gh::select_hints(true, hints, 3, selected) == 3 && selected[2].key == 3, "main bar keeps order");
+    gh::HudEdits grouped;
+    KilnUiGameHudPartEdit edge{KILN_UI_GAMEHUD_PART_MAP_EDGE, KILN_UI_GAMEHUD_PART_HIDDEN, 0, 0, 1, 0};
+    CHECK(grouped.split(nullptr, 0) && !grouped.hide_edge, "idle never requests an edge hook");
+    CHECK(grouped.split(&edge, 1) && grouped.hide_edge && grouped.count == 0, "edge has no HUD scope");
+    edge.dx = 1;
+    CHECK(!grouped.split(&edge, 1), "edge is hide only");
     record_tests();
     bar_tests();
     main_bar_tests();

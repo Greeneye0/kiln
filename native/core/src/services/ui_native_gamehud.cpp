@@ -234,9 +234,10 @@ void handle_bar(uintptr_t& span_ptr, uintptr_t site) {
     {
         std::lock_guard lk(g_set_mu);
         const uint64_t now = env().tick_ms ? env().tick_ms() : 0;
-        if (!g_main.drawn(site, game.count, now) || tmpl < 0) return;
-        n = g_count;
-        std::memcpy(f->hints, g_set, n * sizeof(KilnUiGameHint));
+        const bool main = g_main.drawn(site, game.count, now);
+        if (tmpl < 0) return;
+        n = gamehud::select_hints(main, g_set, g_count, f->hints);
+        if (!n) return;
     }
     for (uint32_t i = 0; i < n; ++i)
         f->labels[i] = {f->hints[i].label, f->hints[i].label_len, gamehud::fnv64(f->hints[i].label, f->hints[i].label_len)};
@@ -535,7 +536,7 @@ KilnResult KILN_CALL set_hints(const KilnUiGameHint* hints, uint32_t count) {
     if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_HINTS)) return KILN_ERR_UNAVAILABLE;
     for (uint32_t i = 0; i < count; ++i) {
         const KilnUiGameHint& h = hints[i];
-        if (h.reserved || !h.label_len || h.label_len > KILN_UI_GAMEHUD_LABEL ||
+        if (h.reserved > KILN_UI_GAMEHUD_ITEM_CARD || !h.label_len || h.label_len > KILN_UI_GAMEHUD_LABEL ||
             !text::valid_utf8(std::string_view(h.label, h.label_len)) || (!h.key && !h.pad) || (!h.key && h.key_mods) ||
             (!h.pad && h.pad_mods))
             return KILN_ERR_INVALID_ARGUMENT;
@@ -569,6 +570,14 @@ KilnResult KILN_CALL parts_copy(KilnUiGameHudPart* out, uint32_t cap, uint32_t* 
         p.name = KilnStr{parts::kParts[i].id, std::strlen(parts::kParts[i].id)};
     }
     *count = n;
+    if (cap > KILN_UI_GAMEHUD_PART_MAP_EDGE) {
+        auto& p = out[(*count)++];
+        p = {};
+        p.size = sizeof p;
+        p.id = KILN_UI_GAMEHUD_PART_MAP_EDGE;
+        p.name = KilnStr{"mapEdge", 7};
+        if (map_edge_hidden()) p.flags = KILN_UI_GAMEHUD_PART_EDITED;
+    }
     const auto space = g_parts.space();
     if (space_w) *space_w = space[0];
     if (space_h) *space_h = space[1];
@@ -578,7 +587,19 @@ KilnResult KILN_CALL parts_copy(KilnUiGameHudPart* out, uint32_t cap, uint32_t* 
 KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t count) {
     parts_notices();
     if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_GAMEHUD_PARTS) || !g_parts.on()) return KILN_ERR_UNAVAILABLE;
-    return g_parts.set_edits(edits, count, env().tick_ms ? env().tick_ms() : 0);
+    static std::mutex publish;
+    std::lock_guard lk(publish);
+    gamehud::HudEdits batch;
+    if (!batch.split(edits, count)) return KILN_ERR_INVALID_ARGUMENT;
+    if (batch.hide_edge) {
+        parts::EditSnapshot checked;
+        if (parts::validate_edits(batch.scopes, batch.count, g_parts.scale_on(), &checked) != KILN_OK)
+            return KILN_ERR_INVALID_ARGUMENT;
+        if (map_edge_prepare() != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    }
+    const KilnResult rc = g_parts.set_edits(batch.scopes, batch.count, env().tick_ms ? env().tick_ms() : 0);
+    if (rc == KILN_OK) map_edge_hide(batch.hide_edge);
+    return rc;
 }
 
 const KilnUiGameHudApi g_api = {{sizeof(KilnUiGameHudApi), KILN_UI_GAMEHUD_VERSION}, &prepare, &set_hints, &parts_copy,

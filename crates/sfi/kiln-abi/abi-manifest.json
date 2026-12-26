@@ -15617,7 +15617,7 @@
           "size": 40
         }
       },
-      "sha256": "3e306dd43cf2103fa8ca3d7ba8359fe0d5e38fd9286777a94e0688beb5b25d28"
+      "sha256": "57073cad69edda839fd15d012595fae6e50b1e541635516748d7833fd491b4e5"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -18974,7 +18974,7 @@
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",
     "src/services/kiln_ui_entity_check.rs": "c7f7263a2fb8aed81644f038802f4134066ba78651f406e6b23a240c9561175a",
     "src/services/kiln_ui_entity_screens.rs": "b69e113d3b7d6de1fe9f7c3f68322fd15cb9e2e1a3d14338299706ebeadb66f3",
-    "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
+    "src/services/kiln_ui_gamehud.rs": "e93fc4d23938b568347613ba99b0cfc49940b3e4521009b43ce3d70190481a77",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
     "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",

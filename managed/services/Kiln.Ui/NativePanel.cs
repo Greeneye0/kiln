@@ -1425,9 +1425,9 @@ internal static unsafe class NativeUiRuntime
             Reason: reason);
     }
 
-    internal static NativeUiPass AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase, int order)
+    internal static NativeUiPass AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase, int order, Delegate? source = null)
     {
-        if (!UiModCalls.TryCaller("Ui.NativePanel.AddPass", draw, out var mod))
+        if (!UiModCalls.TryCaller("Ui.NativePanel.AddPass", source ?? draw, out var mod))
             return new NativeUiPass(part, phase, order, 0, static () => { });
         UiModCalls.RequireAlive(mod);
         var t = NativeUiNative.T;

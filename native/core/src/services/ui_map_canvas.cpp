@@ -131,8 +131,11 @@ void KILN_CALL on_quad_turn(KilnRegisters* r, void*) {
 
 // The art around the world past the map's edges is cut to unturned rectangles, so a turned canvas has none: its function
 // returns at once when it reads no window.
+std::atomic<bool> g_edge_hidden{false};
+std::mutex g_edge_mu;
+bool g_edge_hooked = false;
 void KILN_CALL on_frame_art(KilnRegisters* r, void*) {
-    if (t_turning && t_canvas_call && r) r->rax = 0;
+    if (r && (t_canvas_call ? t_turning : g_edge_hidden.load(std::memory_order_acquire))) r->rax = 0;
 }
 
 // This frame's passes of the play HUD: the mid ran, a canvas drew, a canvas was left out by the draw limit.
@@ -1017,6 +1020,20 @@ void map_canvas_hook() {
 
 // The turn's mids, at the first UI tick after a canvas asked to be turned. MapTerrainQuad draws the game's own images
 // too, so nothing goes into it for mods whose canvases stay north up.
+KilnResult map_edge_prepare() {
+    std::lock_guard lk(g_edge_mu);
+    if (g_edge_hooked) return KILN_OK;
+    uintptr_t gate = 0;
+    if (!env().hook_mid || !env().symbol || !env().symbol("ui/MapCanvasEdgeGate", &gate) || !gate)
+        return KILN_ERR_UNAVAILABLE;
+    const KilnResult rc = env().hook_mid(gate, "map.canvas/MapCanvasEdgeGate", &on_frame_art);
+    g_edge_hooked = rc == KILN_OK;
+    return rc;
+}
+
+void map_edge_hide(bool hide) { g_edge_hidden.store(hide, std::memory_order_release); }
+bool map_edge_hidden() { return g_edge_hidden.load(std::memory_order_acquire); }
+
 void map_canvas_turn_tick() {
     if (!g_turn_wanted.load(std::memory_order_acquire) || g_turn_hooked.load(std::memory_order_relaxed) || !g_can_turn.load() ||
         !g_canvas_hooked.load() || g_canvas_plan.load(std::memory_order_acquire) != 1)
@@ -1024,7 +1041,7 @@ void map_canvas_turn_tick() {
     KilnResult rc = env().hook_mid
         ? env().hook_mid(g_cs.quad_turn, "map.canvas/MapQuadTurn", &on_quad_turn)
         : KILN_ERR_UNAVAILABLE;
-    if (rc == KILN_OK) rc = env().hook_mid(g_cs.edge_gate, "map.canvas/MapCanvasEdgeGate", &on_frame_art);
+    if (rc == KILN_OK) rc = map_edge_prepare();
     if (rc != KILN_OK) {
         g_can_turn = false;
         logf(KILN_LOG_ERROR, "kiln.map: installing a turned canvas's hook failed (%d): canvases stay north up", rc);
@@ -1050,6 +1067,7 @@ void map_canvas_reset_for_tests() {
     g_use = mapcanvas::HeldUse{};
     g_limit_logged = g_cut_logged = false;
     g_can_turn = g_turn_wanted = g_turn_hooked = false;
+    g_edge_hidden = g_edge_hooked = false;
     t_turning = false;
 }
 

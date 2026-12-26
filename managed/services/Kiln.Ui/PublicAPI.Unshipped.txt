@@ -2269,3 +2269,21 @@ static Kiln.Ui.NativePanel.Available.get -> bool
 static Kiln.Ui.NativePanel.Passes(bool ownOnly = false) -> System.Collections.Generic.IReadOnlyList<Kiln.NativeUiPassInfo!>!
 static Kiln.Ui.NativePanel.Status.get -> Kiln.NativeUiStatus
 static Kiln.Ui.NativePanel.UnavailableReason.get -> string!
+Kiln.GameHint.OnItemCard.get -> bool
+Kiln.GameHint.OnItemCard.init -> void
+Kiln.GameHudPart.MapEdge = 13 -> Kiln.GameHudPart
+Kiln.SlotCorner
+Kiln.SlotCorner.TopLeft = 0 -> Kiln.SlotCorner
+Kiln.SlotCorner.TopRight = 1 -> Kiln.SlotCorner
+Kiln.SlotCorner.BottomLeft = 2 -> Kiln.SlotCorner
+Kiln.SlotCorner.BottomRight = 3 -> Kiln.SlotCorner
+Kiln.SlotSign
+Kiln.SlotSign.SlotSign(Kiln.NativeUiImageRef image) -> void
+Kiln.SlotSign.Image.get -> Kiln.NativeUiImageRef
+Kiln.SlotSign.Tint.get -> Kiln.Color
+Kiln.SlotSign.Tint.init -> void
+Kiln.SlotSign.Corner.get -> Kiln.SlotCorner
+Kiln.SlotSign.Corner.init -> void
+static Kiln.Ui.Inventory.Pointed.get -> Kiln.VisibleSlot?
+static Kiln.Ui.Inventory.OnPointedChanged(System.Action<Kiln.VisibleSlot?>! handler) -> Kiln.UiValueRegistration!
+static Kiln.Ui.Inventory.SignWhen(System.Func<Kiln.VisibleSlot!, Kiln.SlotSign?>! rule) -> Kiln.NativeUiPass!

@@ -11,6 +11,14 @@ namespace Kiln.GameHudTests;
 public sealed unsafe class GameHudTests
 {
     [Fact]
+    public void OnlyOptedInHintsJoinThePointedCard()
+    {
+        var h = new GameHint("Take") { OnItemCard = true };
+        Assert.Equal(1u, GameHintsRuntime.ToNative(h, default, default, "en-us").Reserved);
+        Assert.Equal(0u, GameHintsRuntime.ToNative(new GameHint("Sort"), default, default, "en-us").Reserved);
+    }
+
+    [Fact]
     public void NativeLayoutsMatchTheHeader()
     {
         Assert.Equal(152, sizeof(GameHudNative.Hint));  // kiln_ui_gamehud.h's static_asserts

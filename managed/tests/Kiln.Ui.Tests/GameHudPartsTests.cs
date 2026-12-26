@@ -216,6 +216,23 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     }
 
     [Fact]
+    public void Map_edge_is_hide_only_and_last_owner_restores_it()
+    {
+        Owner("first");
+        var first = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Owner("second");
+        using var second = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.MapEdge).Flags);
+        first.Dispose();
+        Tick();
+        Assert.True(Ui.GameHud.Parts[(int)GameHudPart.MapEdge].IsHidden);
+        second.Dispose();
+        Tick();
+        Assert.Empty(FakeGameHud.Current);
+    }
+
+    [Fact]
     public void A_live_hide_handle_wants_the_hooks_and_releasing_it_clears_the_edit_set()
     {
         Owner("mod");

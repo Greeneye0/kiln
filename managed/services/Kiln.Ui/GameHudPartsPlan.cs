@@ -12,14 +12,14 @@ internal static class GameHudPartsPlan
     internal const float CanvasHeight = 1080;
 
     private static readonly string[] Names =
-        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool"];
+        ["vitals", "buffs", "hotbar", "compass", "shroud", "quests", "oxygen", "loot", "boss", "crosshair", "chat", "notifications", "multitool", "mapEdge"];
     // Each part's name in Kiln's language: Kiln's own texts (runtime/locales/en.json "gamehud.part", KilnText), English
     // where a translation lacks it.
     private static readonly string[] TitleKeys =
     [
         "gamehud.part.vitals", "gamehud.part.buffs", "gamehud.part.hotbar", "gamehud.part.compass", "gamehud.part.shroud",
         "gamehud.part.quests", "gamehud.part.oxygen", "gamehud.part.loot", "gamehud.part.boss", "gamehud.part.crosshair",
-        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool",
+        "gamehud.part.chat", "gamehud.part.notifications", "gamehud.part.multitool", "gamehud.part.mapEdge",
     ];
 
     internal static string Name(GameHudPart part) => (uint)part < (uint)Names.Length ? Names[(int)part] : "";

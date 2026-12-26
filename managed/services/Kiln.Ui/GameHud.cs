@@ -56,6 +56,10 @@ public sealed class GameHint
     /// game's own.</summary>
     public int Order { get; init; }
 
+    /// <summary>Also show this hint on the item's card and chest rows while a nonempty inventory slot is
+    /// pointed at. The main bar still follows Screens and When. Since 1.0.</summary>
+    public bool OnItemCard { get; init; }
+
     /// <summary>The label in the game's language now; never null.</summary>
     public string DisplayName => Label.ToString();
 }
@@ -151,6 +155,8 @@ public enum GameHudPart
     Notifications = 11,
     /// <summary>The multitool. Not seen on the current game build.</summary>
     Multitool = 12,
+    /// <summary>The border art around the world on the map. Hide only, without a layout rectangle. Since 1.0.</summary>
+    MapEdge = 13,
 }
 
 /// <summary>One of the game's own HUD parts as <see cref="Ui.GameHud.Parts"/> reports it. A detached copy: read the list
@@ -445,7 +451,7 @@ internal static unsafe class GameHudNative
     public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8;
     public const uint PartHidden = 1, PartOutline = 2;
     public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
-    public const int PartCount = 13;
+    public const int PartCount = 14;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
     public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";
@@ -700,6 +706,7 @@ internal static unsafe class GameHintsRuntime
     {
         var n = new GameHudNative.Hint
         {
+            Reserved = h.OnItemCard ? 1u : 0u,
             Key = key.VirtualKey, KeyMods = (uint)(key.Mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)),
             Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & PadKeys.Mods),
         };
@@ -732,8 +739,17 @@ internal static unsafe class GameHintsRuntime
         {
             var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             var language = GameLanguage.KeyOf(screen.LanguageId);
+            bool? pointed = null;
             foreach (var (h, key, pad) in Pick(screen, gamepad))
-                Scratch[count++] = ToNative(h, key, pad, language);
+            {
+                var entry = ToNative(h, key, pad, language);
+                if (h.OnItemCard)
+                {
+                    pointed ??= UiInventoryBridge.PointerScreen(screen) && Ui.Inventory.Pointed is { Item.Value: > 0 };
+                    if (!pointed.Value) entry.Reserved = 0;
+                }
+                Scratch[count++] = entry;
+            }
         }
         var now = Scratch.AsSpan(0, count);
         if (Same(now, _pushed)) return;
