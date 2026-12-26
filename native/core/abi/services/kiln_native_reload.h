@@ -12,8 +12,8 @@
  *   - Order: `kiln_mod_prepare` -> old hooks, patches, timers, subscriptions and network handlers go -> new generation
  *     starts -> `kiln_mod_ready` (or on failure: old hooks/subscriptions come back and `kiln_mod_resume` runs).
  *
- * `poll_triggers` checks `<mod folder>/reload` for reloadable native mods (driven by Kiln.Host's existing control
- * poller, so no new watcher thread is added). Zero work when no native mod declares `"reload": true`.
+ * `poll_triggers` checks `<mod folder>/reload` at an explicit native safe point. Kiln.Host watches the same
+ * files on its existing control poller using `trigger_folder`. The first caller to claim a file handles it.
  */
 #ifndef KILN_NATIVE_RELOAD_H
 #define KILN_NATIVE_RELOAD_H
@@ -75,6 +75,9 @@ typedef struct KilnNativeReloadApi {
      * its reload (writing `<mod folder>/hotload.status`). Returns how many trigger files were processed. Zero work
      * when no native mod has `"reload": true`. */
     uint32_t(KILN_CALL* poll_triggers)(void);
+    /* The discovered directory of an enabled, opt-in mod at get() index, including pending world starts.
+     * UTF-8, valid until process exit. KILN_ERR_NOT_FOUND for other entries. Any thread. */
+    KilnResult(KILN_CALL* trigger_folder)(uint32_t index, KilnStr* folder);
 } KilnNativeReloadApi;
 
 #ifdef __cplusplus

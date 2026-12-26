@@ -2223,6 +2223,23 @@ uint32_t KILN_CALL nr_poll_triggers(void) {
     }
 }
 
+KilnResult KILN_CALL nr_trigger_folder(uint32_t index, KilnStr* folder) {
+    if (!folder) return KILN_ERR_INVALID_ARGUMENT;
+    *folder = {};
+    try {
+        native_reload::ModStatus st;
+        if (!reload_engine().get_status(index, &st) || !st.reload_enabled) return KILN_ERR_NOT_FOUND;
+        std::lock_guard lock(g_mutex);
+        const Mod* m = any_by_id(st.id);
+        if (!m || !m->reload || m->folder.empty() || (m->state != St::Pending && m->state != St::Loaded))
+            return KILN_ERR_NOT_FOUND;
+        *folder = kstr(m->folder);
+        return KILN_OK;
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+
 const KilnNativeReloadApi kReloadTable = {
     {sizeof(KilnNativeReloadApi), KILN_NATIVE_RELOAD_VERSION},
     &nr_count,
@@ -2230,6 +2247,7 @@ const KilnNativeReloadApi kReloadTable = {
     &nr_find,
     &nr_reload,
     &nr_poll_triggers,
+    &nr_trigger_folder,
 };
 
 }  // namespace

@@ -73,6 +73,7 @@ internal sealed unsafe class NativeModReloader(IHostServices host) : INativeRelo
         public delegate* unmanaged[Cdecl]<KilnStr, ReloadInfo*, int> Find;
         public delegate* unmanaged[Cdecl]<KilnStr, int*, byte*, nuint, nuint*, int> Reload;
         public delegate* unmanaged[Cdecl]<uint> PollTriggers;
+        public delegate* unmanaged[Cdecl]<uint, KilnStr*, int> TriggerFolder;
     }
 
     private Table* _table;
@@ -85,6 +86,24 @@ internal sealed unsafe class NativeModReloader(IHostServices host) : INativeRelo
     }
 
     public bool Available => Service() != null;
+
+    internal (string Id, string Folder)[] TriggerFolders()
+    {
+        var table = Service();
+        uint count;
+        if (table == null || table->Count == null || table->Get == null || table->TriggerFolder == null ||
+            table->Count(&count) != KilnAbi.Ok || count == 0) return [];
+        var folders = new List<(string, string)>();
+        for (uint i = 0; i < count; ++i)
+        {
+            var info = new ReloadInfo { Size = (uint)sizeof(ReloadInfo) };
+            KilnStr folder = default;
+            if (table->Get(i, &info) == KilnAbi.Ok && info.ReloadEnabled != 0 &&
+                table->TriggerFolder(i, &folder) == KilnAbi.Ok && folder.Ptr != null && folder.Len != 0)
+                folders.Add((Text(info.Id, 65), Encoding.UTF8.GetString(folder.Ptr, checked((int)folder.Len))));
+        }
+        return [.. folders];
+    }
 
     public NativeReloadEntry? Find(string id)
     {

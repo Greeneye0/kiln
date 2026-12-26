@@ -192,8 +192,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private OffTickPoller? _controlPoller;
     private readonly ConcurrentQueue<(string Text, string Result, bool HotloadStatus)> _controlIn = new();
     private long _lastStepAt;  // Environment.TickCount64 of the last StepMods: the folder is looked at only while a world steps
-    private DateTime _nativeStateWriteUtc;
-    private (string Id, string Folder)[] _reloadableNativeFolders = [];
+    private readonly (string Id, string Folder)[] _reloadableNativeFolders;
     private const int StatsEverySteps = 1470;   // ~60 s
     private const int StartedFallbackSteps = 2450;  // ~100 s without "LoadEcsScene to Run": start anyway
     private const int MaxQueuedGameLines = 4096;
@@ -209,7 +208,6 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private readonly ulong _owner;
     private readonly string _version;
     private readonly string _control;
-    private readonly string _state;
     private readonly HostConfig _config;
     private readonly ModManager _mods;
     private readonly LibraryWorldDriver? _libraryWorld;
@@ -288,6 +286,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         _version = api->Version().ToString();
         _owner = OwnerCreate("host");
         _control = NativeCalls.Path(api, KilnAbi.PathControl);
+        _reloadableNativeFolders = new NativeModReloader(this).TriggerFolders();
         _controlPoller = new OffTickPoller("kiln control folder", ControlEveryMs, LookControl);
         var kiln = NativeCalls.Path(api, KilnAbi.PathKiln);
         var logs = NativeCalls.Path(api, KilnAbi.PathLogs);
@@ -297,7 +296,6 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         var config = _profile.ConfigDirectory ?? NativeCalls.TryPath(api, KilnAbi.PathConfig);
         if (!string.IsNullOrEmpty(config)) KilnPaths.Config = config;
         var state = NativeCalls.TryPath(api, KilnAbi.PathState) ?? Path.Combine(kiln, "state");
-        _state = state;
         _config = HostConfig.Read(Path.Combine(kiln, "kiln.json"), Log);
         KilnBuildInfo build = default;
         build.Size = (uint)sizeof(KilnBuildInfo);
@@ -1390,7 +1388,9 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     /// their commands queued for the step. Never on the tick thread (in a game).</summary>
     private void LookControl()
     {
-        if (Environment.TickCount64 - Volatile.Read(ref _lastStepAt) > 2 * ControlEveryMs) return;  // no world steps: the files wait
+        var lastStep = Volatile.Read(ref _lastStepAt);
+        var stepping = lastStep != 0 && Environment.TickCount64 - lastStep <= 2 * ControlEveryMs;
+        if (!stepping && _reloadableNativeFolders.Length == 0) return;
         if (Directory.Exists(_control))
         {
             foreach (var file in Directory.EnumerateFiles(_control, "*.cmd").Order(StringComparer.Ordinal).Take(8))
@@ -1399,6 +1399,15 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 try
                 {
                     text = File.ReadAllText(file).Trim();
+                    if (!stepping)
+                    {
+                        var args = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        if (args.Length < 2 || args[0] is not ("reload" or "reload-test") ||
+                            !_reloadableNativeFolders.Any(m => m.Id == args[1])) continue;
+                        File.Delete(file);
+                        WriteResult(Path.ChangeExtension(file, ".result.json"), text, false, "native reload refused while no world is stepping");
+                        continue;
+                    }
                     File.Delete(file);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1408,49 +1417,26 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 _controlIn.Enqueue((text, Path.ChangeExtension(file, ".result.json"), false));
             }
         }
-        LookNativeReloadTriggers();
+        LookNativeReloadTriggers(stepping);
     }
 
-    /// <summary>Polls <c>&lt;mod folder&gt;/reload</c> for opt-in (<c>"reload": true</c>) native mods on the existing
-    /// control poller thread (no new watcher thread, no disk I/O on the tick thread). Zero work when no native mod
-    /// declares <c>"reload": true</c>.</summary>
-    private void LookNativeReloadTriggers()
+    // The list comes from this process's discovery, never from a previous run's state report.
+    private void LookNativeReloadTriggers(bool stepping)
     {
-        try
+        foreach (var (id, folder) in _reloadableNativeFolders)
         {
-            var nativeState = Path.Combine(_state, "native.json");
-            if (!File.Exists(nativeState)) return;
-            var writeUtc = File.GetLastWriteTimeUtc(nativeState);
-            if (writeUtc != _nativeStateWriteUtc)
-            {
-                _nativeStateWriteUtc = writeUtc;
-                var list = new List<(string Id, string Folder)>();
-                using var doc = JsonDocument.Parse(File.ReadAllText(nativeState));
-                if (doc.RootElement.TryGetProperty("mods", out var mods) && mods.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var m in mods.EnumerateArray())
-                    {
-                        if (m.ValueKind != JsonValueKind.Object) continue;
-                        if (!m.TryGetProperty("reload", out var r) || r.ValueKind != JsonValueKind.True) continue;
-                        if (!m.TryGetProperty("state", out var st) || st.GetString() != "loaded") continue;
-                        var id = m.TryGetProperty("id", out var i) ? i.GetString() : null;
-                        var folder = m.TryGetProperty("folder", out var f) ? f.GetString() : null;
-                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(folder)) list.Add((id, folder));
-                    }
-                }
-                _reloadableNativeFolders = [.. list];
-            }
-            foreach (var (id, folder) in _reloadableNativeFolders)
-            {
-                var trigger = Path.Combine(folder, "reload");
-                if (!File.Exists(trigger)) continue;
-                try { File.Delete(trigger); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-                _controlIn.Enqueue(($"reload {id}", Path.Combine(folder, "hotload.status"), true));
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
-        {
+            var trigger = Path.Combine(folder, "reload");
+            if (!File.Exists(trigger)) continue;
+            // File.Delete succeeds on a missing file. Claim by rename so a native safe point that
+            // already deleted this trigger cannot cause a second reload.
+            var claimed = Path.Combine(folder, $".reload-{Guid.NewGuid():N}");
+            try { File.Move(trigger, claimed); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            try { File.Delete(claimed); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var status = Path.Combine(folder, "hotload.status");
+            if (stepping) _controlIn.Enqueue(($"reload {id}", status, true));
+            else WriteHotloadStatus(status, false, "native reload refused while no world is stepping");
         }
     }
 
@@ -1537,7 +1523,9 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 break;
             case "reload" when args.Length == 2:
             {
-                var r = _mods.Execute(ModOperation.Reload, args[1]);
+                var r = hotloadStatus
+                    ? _mods.TryReloadNativeMod(args[1]) ?? new ModOperationResult(false, $"native mod {args[1]} is not loaded", [])
+                    : _mods.Execute(ModOperation.Reload, args[1]);
                 if (hotloadStatus)
                     WriteHotloadStatus(resultFile, r.Ok, r.Message);
                 // reloaded (not refused, not still waiting for its unload): the reply waits for the reload's registry work and

@@ -1814,7 +1814,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     /// <summary>Reloads an opt-in (<c>"reload": true</c>) native mod through <c>kiln.native.reload</c>. Returns null
     /// when <paramref name="id"/> is not a reloadable native mod (falling through to RestartRequired or not loaded).</summary>
-    private ModOperationResult? TryReloadNativeMod(string id)
+    internal ModOperationResult? TryReloadNativeMod(string id)
     {
         if (!Manifest.IdPattern.IsMatch(id)) return null;
         if (_nativeReload.Find(id) is not { ReloadEnabled: true }) return null;

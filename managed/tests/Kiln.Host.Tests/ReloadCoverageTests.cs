@@ -26,6 +26,34 @@ public sealed class ReloadCoverageTests : ModsFixture
     }
 
     [Fact]
+    public void The_control_poller_only_consumes_live_opt_in_mod_triggers()
+    {
+        var state = Directory.CreateDirectory(Path.Combine(Root, "state")).FullName;
+        var unrelated = Directory.CreateDirectory(Path.Combine(Root, "unrelated")).FullName;
+        var trigger = Path.Combine(unrelated, "reload");
+        File.WriteAllText(trigger, "unrelated");
+        File.WriteAllText(Path.Combine(state, "native.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            mods = new[] { new { id = "stale", reload = true, state = "loaded", folder = unrelated } }
+        }));
+        var host = (HostRuntime)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        void Set(string field, object data) => typeof(HostRuntime).GetField(field, flags)!.SetValue(host, data);
+        Set("_reloadableNativeFolders", Array.Empty<(string, string)>());
+        var commands = new System.Collections.Concurrent.ConcurrentQueue<(string, string, bool)>();
+        Set("_controlIn", commands);
+        void Look() => typeof(HostRuntime).GetMethod("LookNativeReloadTriggers", flags)!.Invoke(host, [true]);
+        Look();
+        Assert.True(File.Exists(trigger));
+        Assert.Empty(commands);
+        Set("_reloadableNativeFolders", new[] { ("current", unrelated) });
+        Look();
+        Look();
+        Assert.False(File.Exists(trigger));
+        Assert.Equal(("reload current", Path.Combine(unrelated, "hotload.status"), true), Assert.Single(commands));
+    }
+
+    [Fact]
     public void ReloadableNativeModRoutesThroughKilnNativeReload()
     {
         var fake = new FakeNativeReload();
