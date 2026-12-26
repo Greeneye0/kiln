@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "플레이어 {0} · 기류가 달랐던 단계 수는 {1}입니다."
+  },
   "toolspage": {
     "community_functions": "커뮤니티 함수 · 활성 후크",
     "function_off": "사용 불가"

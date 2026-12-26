@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "玩家 {0} · 有 {1} 个模拟步的气流不一致。"
+  },
   "toolspage": {
     "community_functions": "社区函数 · 生效的钩子",
     "function_off": "不可用"
