@@ -148,6 +148,9 @@ public:
     ~Engine() {
         Engine* expected = this;
         current_engine_slot().compare_exchange_strong(expected, prev_engine_, std::memory_order_acq_rel);
+        // Production allocates Engine with process lifetime (destructor never runs); test-local Engines clean up
+        // kept blocks here so LeakSanitizer stays clean.
+        keep_.clear_for_test();
     }
 
     Engine(const Engine&) = delete;
