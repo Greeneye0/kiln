@@ -275,8 +275,12 @@ public sealed unsafe class RenderTextureTests : IDisposable
         Assert.Equal(144, sizeof(RenderNative.Mesh));
         Assert.Equal(184, sizeof(RenderNative.MeshResult));
         Assert.Equal(528, sizeof(RenderNative.TableMeshes));
+        Assert.Equal(536, sizeof(RenderNative.TableMaterials));
+        Assert.Equal(184, sizeof(RenderNative.Material));
+        Assert.Equal(528, Marshal.OffsetOf<RenderNative.TableMaterials>(nameof(RenderNative.TableMaterials.MeshMaterial)).ToInt32());
         Assert.Equal(512, Marshal.OffsetOf<RenderNative.TableMeshes>(nameof(RenderNative.TableMeshes.MeshDraw)).ToInt32());
         Assert.True(RenderNative.TM == null);
+        Assert.True(RenderNative.Materials == null);
         var mod = HostAccess.CreateContext(new ModInfo("mesh-test", "Mesh test", "1.0.0", Path.GetTempPath()), 322, Path.GetTempPath());
         var old = HostAccess.Current;
         HostAccess.Current = mod;
@@ -286,6 +290,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
                 new(Vector3.UnitX, Vector2.Zero, Vector4.One)];
             using var missing = Render.DrawMesh(v, [0, 1, 2], Matrix4x4.Identity);
             Assert.Contains("no scene mesh", missing.Read().Detail);
+            Assert.Contains("no scene mesh", missing.ProjectLight(Vector3.One, 1));
             Assert.False(missing.Update(v, [0, 1, 2], Matrix4x4.Identity));
             using var bad = Render.DrawMesh(v, [0, 1, uint.MaxValue], Matrix4x4.Identity);
             Assert.Contains("indexed triangles", bad.Read().Detail);
@@ -293,6 +298,7 @@ public sealed unsafe class RenderTextureTests : IDisposable
             using var late = Render.DrawMesh(v, [0, 1, 2], Matrix4x4.Identity);
             Assert.Equal("the mod has unloaded", late.Read().Detail);
             Assert.Equal(0ul, late.Read().Generation);
+            Assert.Equal("the mod has unloaded", late.ClearMaterial());
         }
         finally { HostAccess.Current = old; mod.Retire(); }
     }

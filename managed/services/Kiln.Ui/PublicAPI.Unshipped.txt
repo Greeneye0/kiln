@@ -2564,3 +2564,22 @@ Kiln.PlayMenuEntry.Slide.get -> uint
 static Kiln.Ui.Menus.AddBeforePlay(string! title, System.Action! onClick, int order = 0) -> Kiln.PlayMenuEntry?
 static Kiln.Ui.Menus.AddPlayTile(string! title, string! description, System.Action! onClick, int order = 0, uint slide = 0, Kiln.NativeUiPicture? picture = null) -> Kiln.PlayMenuEntry?
 static Kiln.Ui.Menus.OnPlayMenu(System.Action! run) -> System.IDisposable?
+Kiln.MeshUvOp
+Kiln.MeshUvOp.Offset = 1 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.Scale = 2 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.Swap = 3 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.FlipU = 4 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.FlipV = 5 -> Kiln.MeshUvOp
+Kiln.MeshUvOp.QuarterTurn = 6 -> Kiln.MeshUvOp
+Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Multiply = 16 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Add = 17 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Invert = 18 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Grayscale = 19 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Mix = 20 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.Cycle = 21 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.DepthFade = 22 -> Kiln.MeshRgbOp
+Kiln.MeshRgbOp.CancelExposure = 23 -> Kiln.MeshRgbOp
+Kiln.SceneMesh.SetMaterial(System.ReadOnlySpan<Kiln.MeshUvOp> vertex, System.ReadOnlySpan<Kiln.MeshRgbOp> fragment, System.Numerics.Vector4 parameters) -> string?
+Kiln.SceneMesh.ProjectLight(System.Numerics.Vector3 gain, float reach) -> string?
+Kiln.SceneMesh.ClearMaterial() -> string?

@@ -56,9 +56,9 @@ internal sealed unsafe class RenderFake : IKitFake
         if (_table == null)
         {
             // the whole 1.0 table; what the kit does not answer stays null, and Kiln.Ui and Kiln.Visuals say so
-            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableMeshes));
+            var v2 = (RenderNative.TableV2*)NativeMemory.AllocZeroed((nuint)sizeof(RenderNative.TableMaterials));
             var t = &v2->Base;
-            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableMeshes), Version = 6 };  // other v7-v9 features remain absent
+            t->Header = new ServiceHeader { Size = (uint)sizeof(RenderNative.TableMaterials), Version = 6 };  // other v7-v9 features remain absent
             t->GetStatus = &Status;
             t->AcquireFrames = &AcquireFrames;
             t->Release = &Release;
@@ -80,6 +80,7 @@ internal sealed unsafe class RenderFake : IKitFake
             RenderTextureFake.Fill((RenderNative.TableUploads*)v2);
             ((RenderNative.TableMeshes*)v2)->MeshDraw = &DrawMesh;
             ((RenderNative.TableMeshes*)v2)->MeshRead = &ReadMesh;
+            ((RenderNative.TableMaterials*)v2)->MeshMaterial = &Material;
             _table = v2;  // process lifetime
         }
         KitBackend.Instance.RegisterTable(Service, (nint)_table);
@@ -154,6 +155,29 @@ internal sealed unsafe class RenderFake : IKitFake
                 }
                 st.Meshes[id] = (owner, revision, st.Steps, stage, depth, motion, priority);
                 *result = id;
+                return FakeTables.Ok;
+            }
+        }
+        catch { return FakeTables.InvalidArgument; }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Material(ulong owner, ulong id, RenderNative.Material* m)
+    {
+        try
+        {
+            if (State is not { } st || m == null || m->Size < sizeof(RenderNative.Material))
+                return FakeTables.InvalidArgument;
+            lock (st.Lock)
+            {
+                if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
+                if (m->Kind != 0 && (model.Motion != 0 || model.Depth == 2 || (m->Kind == 1 && model.Depth == 0)))
+                    return FakeTables.InvalidArgument;
+                for (int i = 0; i < 4; ++i)
+                    if (m->Fragment[i] == (uint)MeshRgbOp.DepthFade && model.Depth == 0) return FakeTables.InvalidArgument;
+                model.Revision++;
+                model.Submitted = st.Steps;
+                st.Meshes[id] = model;
                 return FakeTables.Ok;
             }
         }

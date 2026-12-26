@@ -12,7 +12,8 @@ Client only. These features complement [render textures](render-textures.md).
 - **Owned models (since 1.0).** [Render.DrawMesh](../modding/scene-textures-and-surfaces.md) places indexed
   triangles in the game frame. Each instance owns its own RGBA8 or PNG picture. Replacing it with
   `SceneMesh.Update` leaves other instances and game materials alone. Choose an
-  early stage for wall occlusion or opaque depth and motion.
+  early stage for wall occlusion or opaque depth and motion. A separate
+  [material](#mesh-materials-since-10) can animate UVs and colour or project light.
 
 Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
 rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
@@ -35,8 +36,9 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-`render.surface_shader`, `render.scene_view` and `render.model_texture` have **no** row and **no** public API: nothing
-reports them, and no type or member names them until they qualify (see Held).
+The overlay shader slot, second camera and vanilla material override remain
+[held](#held). For user geometry, `SceneMesh.SetMaterial` supplies a pair of
+cooked stages through the render table. Its status is local to the model.
 
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
@@ -229,7 +231,7 @@ non-null pointers; the version stays 9.
 
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
-| `render.surface_shader` | a mod's own surface program instead of the stock pass (no public API yet) | no validated binder: the program's inputs, uniforms and draw ABI are not proved against the stock pass's pipeline | a binder that accepts a cooked program of the owning mod only, checks its declared inputs against Kiln's set layout and push block, and builds its pipeline per output format |
+| `render.surface_shader` | replace the overlay SceneSurface program | the overlay has a different set layout and push block from the game-frame mesh pass | a validated overlay program and pipeline per output format |
 | `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
@@ -277,5 +279,48 @@ needs the original water call to return and a matching second effects call.
 Motion uses previous minus current UV. A cut, resize, new model, missing
 consecutive pose or a gap of at least 200 ms leaves motion untouched.
 
-A Vulkan test exercised the stock shaders and replacement on a private image.
+A Vulkan test exercised the stock shaders, wall test, motion, depth writes,
+ground light and cooked programs on a private image.
 The game, visible HUD ordering and upscaler combinations still need observation.
+
+## Mesh materials (since 1.0)
+
+Check the v9 table size through `mesh_material` at 528 and its pointer. Pass the
+mesh owner, handle and a sized `KilnRenderMaterial`. Kind 0 restores stock,
+1 projects light and 2 cooks a vertex and a fragment program. A program is
+private to this handle. Repeating the same code changes parameters without
+invalidating the pipeline. Check `detail` immediately and `mesh_read` later.
+For an [example](../modding/scene-textures-and-surfaces.md#project-light-or-animate-a-material)
+see the flag animation.
+
+The local-to-world, view and projection matrices produce clip XYZW before the
+vertex stage. Locations 0 through 4 contain clip, UV, linear RGBA tint, XYZW
+parameters and frame data (exposure, projection elements 10 and 14, reserved).
+The vertex stage preserves clip and emits UV and tint plus flat parameters and
+frame data. Set 0 has sampled RGBA8 at binding 0 and matching scene depth at
+binding 1 only for Test. Both use bounded texel reads. The fragment stage
+receives filtered linear colour multiplied by tint. Its only output is
+premultiplied RGBA16F over scene colour. It cannot change coverage, read
+another image, write storage or emit depth or motion.
+
+Each array has four slots in order. Zero is a no-op. The native numbers match
+the managed enums.
+
+| Vertex | UV operation | Fragment | RGB operation |
+|---|---|---|---|
+| 1 | Add XY | 16 | Multiply by XYZ |
+| 2 | Scale by ZW | 17 | Add XYZ |
+| 3 | Exchange U and V | 18 | Invert |
+| 4 | Flip U | 19 | Linear luminance |
+| 5 | Flip V | 20 | Mix toward XYZ by W |
+| 6 | Replace with (1 − V, U) | 21 | Cycle to GBR |
+| | | 22 | Fade by view depth gap times W, Test only |
+| | | 23 | Divide by exposure |
+
+UV clamps to the picture after interpolation. Mix and fade weights saturate
+at zero and one. Exposure multiplies final RGB, with one after AA. Ground
+light uses empty stages, RGB gain and positive W reach in view Z. It multiplies
+the existing scene by one plus the masked, attenuated gain and keeps alpha.
+It requires early Test. This effect has no game shadow or material inputs.
+Both custom modes require motion and depth writes off because the stock
+opaque passes would sample the original UVs.

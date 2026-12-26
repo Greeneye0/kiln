@@ -218,6 +218,37 @@ leave the model's colour in place.
 This is local to each client. Either side can run an older Kiln. A dedicated server
 or a client without the mesh calls returns an inert handle and sends nothing.
 
+### Project light or animate a material
+
+Use a separate horizontal mesh just above the ground, with `MeshDepth.Test`,
+an early stage and motion off. Call `patch.ProjectLight(new Vector3(1, .3f, 0), .5f)`
+to brighten visible surfaces behind its triangles. The picture masks the light.
+The gain fades to zero over half a unit along the camera's view axis. A nearer
+wall blocks the projection. Sky receives nothing. This screen-space effect
+cannot cast shadows or light a surface off screen. For a point light in the
+world use a [VFX light block](vfx.md#lights-and-fog).
+
+For a custom material on the flag, pass elapsed seconds each tick. This moves
+the UVs left and right and mixes the picture with a changing colour.
+
+```csharp
+public string? AnimateFlag(SceneMesh flag, float seconds)
+{
+    float wave = System.MathF.Sin(seconds);
+    return flag.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix],
+        new System.Numerics.Vector4(.05f * wave, 0, 1, .25f + .2f * wave));
+}
+```
+
+Each program has four vertex slots for UV operations and four fragment slots
+for colour operations. Both read the same four finite parameters. Kiln keeps
+the program when only the values change. Use depth Off or Test and turn motion
+off. An operation that needs scene depth requires Test. These calls return null
+on acceptance and a reason on refusal. Check `Read().Detail` for a later driver
+rejection. The previous working program stays available. `Move` keeps the
+material. `ClearMaterial` and full model replacement restore the stock program.
+See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
+
 ## Watch for a drawing stage (native, since 1.0)
 
 For a native mod with the client's `KilnRenderApi`, keep a watch across frames.
@@ -270,7 +301,6 @@ bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool
   keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
-- **Not here yet.** A surface program of your own (surfaces always draw with Kiln's stock pass), a second camera
-  rendering another place into a texture, and a texture on one creature's or prop's material are held in this build (see
-  the service page's Held table). Use a world capture of what the player sees.
-- **No feedback.** A world capture is taken before any surface is drawn, so a billboard never shows itself.
+- **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
+  A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
+- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame.

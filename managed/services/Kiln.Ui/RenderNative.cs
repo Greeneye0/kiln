@@ -557,6 +557,32 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, MeshResult*, int> MeshRead;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Material
+    {
+        public uint Size, Kind;
+        public fixed uint Vertex[4], Fragment[4];
+        public System.Numerics.Vector4 Parameters;
+        public fixed byte Detail[128];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableMaterials
+    {
+        public TableMeshes Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Material*, int> MeshMaterial;
+    }
+
+    public static TableMaterials* Materials
+    {
+        get
+        {
+            var t = (TableMaterials*)TM;
+            return t != null && ((Table*)t)->Header.Size >= (uint)sizeof(TableMaterials) &&
+                t->MeshMaterial != null ? t : null;
+        }
+    }
+
     public static TableMeshes* TM
     {
         get

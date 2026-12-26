@@ -46,7 +46,23 @@ public sealed class RenderTextureFakeTests
         Assert.Equal(MeshDepth.TestAndWrite, moved.EffectiveDepth);
         Assert.Equal(-5, moved.Priority);
         Assert.True(moved.MotionRequested);
+        Assert.NotNull(kiln.As(mod, () => two.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.Run(() => one.SetMaterial([], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([(MeshUvOp)16], [], Vector4.Zero)));
+        Assert.NotNull(kiln.As(mod, () => one.SetMaterial([], [MeshRgbOp.DepthFade], Vector4.One)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
+        Assert.Null(kiln.As(mod, () => one.SetMaterial([MeshUvOp.Offset], [MeshRgbOp.Mix], Vector4.One)));
+        Assert.Equal(3ul, kiln.As(mod, one.Read).Generation);
+        Assert.True(kiln.As(mod, () => one.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, depth: MeshDepth.Test)));
+        Assert.Null(kiln.As(mod, () => one.ProjectLight(Vector3.One, 1)));
+        Assert.NotNull(kiln.As(mod, () => one.ProjectLight(Vector3.One, float.NaN)));
+        Assert.Null(kiln.As(mod, one.ClearMaterial));
+        Assert.Equal(6ul, kiln.As(mod, one.Read).Generation);
+        Assert.Equal(3ul, kiln.As(mod, two.Read).Generation);
         kiln.As(mod, one.Dispose);
+        Assert.NotNull(kiln.As(mod, one.ClearMaterial));
         kiln.As(mod, one.Dispose);
         Assert.Equal(0ul, kiln.As(mod, one.Read).Generation);
         kiln.As(mod, two.Dispose);

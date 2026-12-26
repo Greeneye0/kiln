@@ -101,7 +101,7 @@ public sealed class MeshReading
 
 /// <summary>A retained, client-local model. Dispose it to remove it. Changing worlds or unloading
 /// the mod ends the draw. Since 1.0.</summary>
-public sealed unsafe class SceneMesh : IDisposable
+public sealed unsafe partial class SceneMesh : IDisposable
 {
     private readonly ulong _owner, _handle;
     private readonly string _detail;
@@ -125,7 +125,8 @@ public sealed unsafe class SceneMesh : IDisposable
             ? new(result) : new("The draw has ended.");
     }
 
-    /// <summary>Replaces this model and its picture. Invalid input leaves the current generation unchanged.</summary>
+    /// <summary>Replaces this model and its picture and resets the material to stock.
+    /// Invalid input leaves the current generation unchanged.</summary>
     /// <param name="vertices">Local positions, UVs and colours.</param>
     /// <param name="indices">One zero-based index per triangle corner.</param>
     /// <param name="transform">Local to world matrix, in metres.</param>
