@@ -257,6 +257,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
   -I"$here/.." -I"$here/../../../third_party" \
   "$here/test_texture_rgba.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_texture_rgba"
 "$out/test_texture_rgba"
+# A mod's PNG (image.cpp png_decode): one over 4096x4096 is refused by its header's size before it is decoded. In this job: it
+# links the decoders built above.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/platform" -I"$here/.." -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+  "$here/test_png_decode.cpp" "$here/../image.cpp" "$out/bc7decomp.o" "$out/rgbcx.o" "$out/bc7enc.o" -o "$out/test_png_decode"
+"$out/test_png_decode"
 }
 par texture_rgba t_texture_rgba
 
