@@ -24,6 +24,12 @@ class Faults(world.Running):
         self.assertIn("name it with --last", r["message"])
         self.assertTrue((Path(r["evidence"]) / "boot-1/kiln.log").is_file())
 
+    def test_the_games_own_error_is_named(self):
+        for how in ("error", "error_out"):
+            with self.subTest(how):
+                r, said = self.lab(HITS, die=["swing", 41], **{how: "SmallDynamicArray is out of elements 16"})
+                self.assertRegex(r["message"], r"ended by itself \(code 41\) while .*; the game's error: \[X .*\] SmallDynamicArray is out of elements 16")
+
     def test_a_hang(self):
         began = time.monotonic()
         r, said = self.lab(HITS.replace("limit_s = 20", "limit_s = 3"), hang="swing")

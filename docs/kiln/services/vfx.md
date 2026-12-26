@@ -427,8 +427,8 @@ client, which `Vfx.Usage` reads.
 
 Each has `Running`, `Max` and `Peak` (the most Kiln read at a frame since this world loaded). The numbers in the table are read
 from the game, not written into Kiln. None of the three ends the game when full. `Usage` is null on a dedicated server, at the
-main menu and on a game build where Kiln does not find the pools; if the numbers do not come in a running world, `kiln.log` has
-a line that starts with `vfx: the game's effect pools`.
+main menu and on a game build where Kiln does not find the pools. With pool counting enabled, 600 consecutive failed reads
+produce one warning per world in `kiln.log` starting with `vfx: the game's effect pools`.
 
 ```csharp
 if (Vfx.Usage is { } use && use.Simulating.Running < use.Simulating.Max * 3 / 4)

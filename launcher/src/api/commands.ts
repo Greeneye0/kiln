@@ -1175,6 +1175,8 @@ export interface LaunchResult {
   started: string;
   /** Mode profile: the activation when the active profile had changed and was written again before the start. */
   activation?: Activation;
+  /** Warnings for the profile selected just for this start. */
+  onceWarnings?: string[];
   /** (dev.29.17) How the game was started; `uri` is empty for a direct start. */
   via?: StartMode;
 }

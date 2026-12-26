@@ -99,14 +99,22 @@ function median(v: number[]): number | null {
 export interface StepNow { id: string; ms: number; tookMs: number | null; done?: number | null; total?: number | null; keys: string[]; parts: Part[]; partMs: number }
 interface Usual { ms: number; starts: number; same: boolean }
 
-function partHistory(h: KeptStart[], id: string, key: string): number[] {
-  return [...h].reverse().map((r) => r.steps.find((s) => s.id === id)?.parts?.find((p) => p.key === key)?.ms).filter((x): x is number => x !== undefined).slice(0, 5);
+/** What one piece of a step took in the last starts that have it; a mod that changed ("<id>@<identity>"): its earlier
+ *  versions' times. */
+function partHistory(h: KeptStart[], id: string, key: string): { times: number[]; exact: boolean } {
+  const times = (is: (k: string) => boolean) =>
+    [...h].reverse().map((r) => r.steps.find((s) => s.id === id)?.parts?.find((p) => is(p.key))?.ms).filter((x): x is number => x !== undefined).slice(0, 5);
+  const exact = times((k) => k === key);
+  const of = key.indexOf("@");
+  if (exact.length || of < 0) return { times: exact, exact: true };
+  return { times: times((k) => k.startsWith(key.slice(0, of + 1))), exact: false };
 }
 
 function usual(h: KeptStart[], id: string, total: number | null | undefined, keys: string[], kiln: string, fp: string): Usual | null {
   if (keys.length) {
     const each = keys.map((k) => partHistory(h, id, k));
-    if (each.every((v) => v.length)) return { ms: each.reduce((a, v) => a + median(v)!, 0), starts: Math.max(...each.map((v) => v.length)), same: true };
+    if (each.some((v) => !v.times.length)) return null;
+    return { ms: each.reduce((a, v) => a + median(v.times)!, 0), starts: Math.max(...each.map((v) => v.times.length)), same: each.every((v) => v.exact) };
   }
   const rev = [...h].reverse();
   const same = rev.filter((r) => r.kiln === kiln && r.fingerprint === fp).map((r) => r.steps.find((s) => s.id === id)?.ms).filter((x): x is number => x !== undefined).slice(0, 5);
@@ -133,10 +141,14 @@ export function estimate(plan: string[], steps: StepNow[], now: number, h: KeptS
       const elapsed = Math.max(0, now - s.ms);
       let byUsual: number | null = null;
       if (u) {
-        const each = s.keys.length ? s.keys.map((k) => median(partHistory(h, id, k))) : null;
+        const each = s.keys.length ? s.keys.map((k) => median(partHistory(h, id, k).times)) : null;
         if (each && each.every((x) => x !== null)) {
-          const ended = s.parts.filter((p) => p.ms > 0).length;
-          byUsual = Math.max(0, (each[ended] ?? 0) - (now - s.partMs)) + (each as number[]).slice(ended + 1).reduce((a, b) => a + b, 0);
+          const running = [...s.parts].reverse().find((p) => p.ms === 0)?.key ?? s.keys[0];
+          byUsual = (each as number[]).reduce((left, ms, i) => {
+            const key = s.keys[i];
+            if (s.parts.some((p) => p.key === key && p.ms > 0)) return left;
+            return left + Math.max(0, ms - (key === running ? Math.max(0, now - s.partMs) : 0));
+          }, 0);
         } else byUsual = Math.max(0, u.ms - elapsed);
       }
       const byRate = s.done && s.total != null && elapsed >= 2000 ? Math.floor((elapsed * Math.max(0, s.total - s.done)) / s.done) : null;

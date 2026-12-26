@@ -210,7 +210,7 @@ public:
     virtual const char* bytes_missing() const = 0;
     // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
     // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
-    virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
+    virtual bool usage(void* /*fxc*/, PoolUse* /*out*/, bool /*warn_on_miss*/) { return false; }
     virtual bool enable_culling() { return false; }
     virtual uintptr_t culling_slot(void*, const uint8_t*, KilnVfxDistance*) { return 0; }
     virtual bool write_culling(uintptr_t, const KilnVfxDistance&) { return false; }

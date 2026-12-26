@@ -78,7 +78,7 @@ namespace DocSnippets.docs_modding_character_bones_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 235 "docs/kiln/modding/character-bones.md"
+#line 236 "docs/kiln/modding/character-bones.md"
 [Subscribe]
 private void Opened(BoneClipStartedEvent e)
 {

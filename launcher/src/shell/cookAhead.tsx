@@ -8,6 +8,7 @@ import type { CookRun, GameId, Task, TaskId } from "../api/commands";
 import { t, useT } from "../i18n";
 import { StepTrack, useTaskStep, useTasks } from "../ui";
 import { displayTaskMessage } from "../ui/taskTitle";
+import { shownTasks } from "../ui/TaskProgress";
 import { notifyCook } from "./cook";
 
 export const COOK_AHEAD = "cook_ahead";
@@ -56,7 +57,12 @@ function monotonicPrepCount(parsed: PrepCount | null, remembered: PrepCount | nu
   return { done, total };
 }
 
-/** Running background preparation for `gameId` ("Preparing mods for the next start: 3 of 14"), or null when idle. */
+function preparingTask(tasks: Record<TaskId, Task>, order: TaskId[], gameId: GameId) {
+  return shownTasks(tasks, order).map((id) => tasks[id])
+    .find((x) => x.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`));
+}
+
+/** Running background preparation for `gameId`, or null when idle or Play shows it. */
 export function backgroundPrep(
   tasks: Record<TaskId, Task>,
   order: TaskId[],
@@ -64,7 +70,7 @@ export function backgroundPrep(
   remembered: PrepCount | null = null,
   tr = t,
 ): { task: Task; text: string; count: PrepCount | null } | null {
-  const task = order.map((id) => tasks[id]).find((x) => x?.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`));
+  const task = preparingTask(tasks, order, gameId);
   if (!task) return null;
   if (task.message && WAITING_OR_PAUSED.has(task.message)) {
     return { task, text: displayTaskMessage(task.message, tr), count: remembered };
@@ -79,9 +85,7 @@ export function backgroundPrep(
 /** Slim status strip on the Mods page while background preparation runs; renders nothing when idle, never blocks Play. */
 export function BackgroundPrepBanner({ gameId, deck = false }: { gameId: GameId; deck?: boolean }) {
   const tr = useT();
-  const task = useTasks((s) =>
-    s.order.map((id) => s.tasks[id]).find((x) => x?.kind === COOK_AHEAD && x.state === "running" && x.stage?.startsWith(`${gameId}/`)),
-  );
+  const task = useTasks((s) => preparingTask(s.tasks, s.order, gameId));
   const last = useRef<{ id: TaskId; count: PrepCount | null }>({ id: "", count: null });
   if (!task) {
     last.current = { id: "", count: null };
@@ -149,15 +153,18 @@ export function useCookAheadFeed() {
   useEffect(() => {
     const seen = new Map<TaskId, string>();
     const look = () => {
-      for (const task of Object.values(useTasks.getState().tasks)) {
+      const { tasks, order } = useTasks.getState();
+      for (const task of Object.values(tasks)) {
         if (task.kind !== COOK_AHEAD) continue;
-        const now = `${task.state} ${task.stage ?? ""}`;
+        const run = task.state === "done" ? (task.result as (CookRun & { joined?: boolean }) | undefined) : undefined;
+        // Revisit the failure if the Play that was going to report it is canceled or fails.
+        const report = run?.mods?.some((m) => !m.ok) && (!run.joined || shownTasks(tasks, order).includes(task.id));
+        const now = `${task.state} ${task.stage ?? ""} ${report}`;
         if (seen.get(task.id) === now) continue;
         seen.set(task.id, now);
         // a mod's cook ended: the task went on to the next one, or ended
         void qc.invalidateQueries({ queryKey: ["cook_plan"] });
-        const run = task.state === "done" ? (task.result as (CookRun & { joined?: boolean }) | undefined) : undefined;
-        if (run && !run.joined && run.mods?.some((m) => !m.ok) && sayOnce(task.id)) notifyCook(run, { quietOk: true });
+        if (run && report && sayOnce(task.id)) notifyCook(run, { quietOk: true });
       }
     };
     const off = useTasks.subscribe(look);

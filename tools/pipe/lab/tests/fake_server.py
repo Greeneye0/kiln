@@ -7,6 +7,7 @@ and stops it exactly as it does the real one. How it misbehaves stands in kiln/c
 
     boot_s        how long the start takes                      rate          server steps a second (60)
     die           [when, exit code, n]: "start", or the nth (1) time of an op
+    error         with die: the game's own error, the last thing in its log, without the line's end; "error_out": only in what it prints
     hang          when: it stops answering and working
     killed        when: ends by SIGKILL, as if from outside     deaf          true: a stop is not heard
     lose          so many of a swing's hits get lost            flaky         a file: hits are lost only while it does not exist
@@ -113,6 +114,11 @@ class Server:
         code, self.moments = self.how.get("die", ["", 0]), self.moments + [moment]
         if code[0] == moment and self.moments.count(moment) == (code[2:] or [1])[0]:
             self.log.flush()
+            if text := self.how.get("error"):
+                self.game.write(f"[X 00:00:00,001] {text}")
+                self.game.flush()
+            if text := self.how.get("error_out"):
+                print(f"[X 00:00:00,001] {text}", flush=True)
             os._exit(code[1])
         if self.how.get("killed") == moment:
             os.kill(os.getpid(), signal.SIGKILL)

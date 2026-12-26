@@ -331,23 +331,31 @@ ModForm form_of(const fs::path& dir) {
     return classify(kcompat::exists(dir / L"pack.toml"), kcompat::exists(dir / L"main.luau"), dll);
 }
 
+// A folder, made if it is missing and held open while Kiln works in it. Empty: it can be used; otherwise the folder
+// and why not, for kiln.log and the state file.
+std::string open_folder(const fs::path& dir, kcompat::CheckedPath& guard) {
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (guard.open(dir, dir, false)) return {};
+    return "the folder " + path_utf8(dir) + " cannot be used: " + guard.error +
+           (ec ? " (creating it: error " + std::to_string(ec.value()) + ")" : "");
+}
+
 // Brings <game>/mods in line with the profile's Enshwick list and records what runs in g_mods.
 // aside: Enshwick's own stub runs the loader this start, and its loader thread may already be reading mods/. Then
 // only new copies are made (staged outside mods/, published by one rename, so the loader sees a folder whole or not
 // at all); a copy is never refreshed or removed, since the running loader may hold files of it. Each profile entry is
 // reported as own-loader (its copy is in mods/) or not-loaded.
 void sync_profile(const kcompat::EnginePlan& plan, const fs::path& mods, bool aside = false) {
-    std::error_code receipt_error;
-    fs::create_directories(receipt_file().parent_path(), receipt_error);
     kcompat::CheckedPath receipt_dir_guard;
-    if (receipt_error || !receipt_dir_guard.open(receipt_file().parent_path(), receipt_file().parent_path(), false))
-        throw std::runtime_error("unsafe or unavailable Enshwick receipt directory");
+    if (const std::string why = open_folder(receipt_file().parent_path(), receipt_dir_guard); !why.empty())
+        throw std::runtime_error(why);
     std::string receipt_text;
     g_receipts = nlohmann::json::object();
     if (kcompat::exists(receipt_file())) {
         kcompat::CheckedPath receipt_guard;
         if (!receipt_guard.open(receipt_file().parent_path(), receipt_file(), true))
-            throw std::runtime_error("unsafe Enshwick receipt file");
+            throw std::runtime_error("the file " + path_utf8(receipt_file()) + " cannot be used: " + receipt_guard.error);
         if (kcompat::read_file(receipt_file(), &receipt_text)) {
             auto doc = nlohmann::json::parse(receipt_text, nullptr, false);
             if (doc.is_object()) g_receipts = std::move(doc);
@@ -701,6 +709,17 @@ void wait_for_resolution(fs::file_time_type since, const fs::path& previous_file
         static_cast<unsigned long long>(GetTickCount64() - t0), kResolveWaitMs);
 }
 
+// The Enshwick mods lying in mods/ itself, the loader's own folder left out.
+size_t mods_in_folder(const fs::path& mods) {
+    size_t n = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it(mods, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code type;
+        if (it->is_directory(type) && lower(path_utf8(it->path().filename())) != kLoaderFolder && form_of(it->path()) != ModForm::Unknown) ++n;
+    }
+    return n;
+}
+
 // The whole start, once per process: in the early phase (before Kiln resolves its signatures and arms its hooks, so
 // Enshwick reads the game's code as it is on disk) or, with "start": "ready", in on_ready.
 void run_flow(const char* phase) {
@@ -746,10 +765,8 @@ void run_flow(const char* phase) {
             if (!plan.listed.empty()) {
                 try {
                     const fs::path mods = g_game / L"mods";
-                    std::error_code ec;
-                    fs::create_directories(mods, ec);
                     kcompat::CheckedPath mods_guard;
-                    if (ec || !mods_guard.open(mods, mods, false)) throw std::runtime_error("unsafe or unavailable mods folder");
+                    if (const std::string why = open_folder(mods, mods_guard); !why.empty()) throw std::runtime_error(why);
                     sync_profile(plan, mods, true);
                 } catch (const std::exception& e) {
                     std::lock_guard lock(g_mu);
@@ -781,10 +798,26 @@ void run_flow(const char* phase) {
 
         // 3. the profile's mods into <game>/mods
         const fs::path mods = g_game / L"mods";
-        std::error_code ec;
-        fs::create_directories(mods, ec);
+        const nlohmann::json cfg = read_config();
+        const bool always = cfg.contains("always") && cfg["always"].is_boolean() && cfg["always"].get<bool>();
         kcompat::CheckedPath mods_guard;
-        if (ec || !mods_guard.open(mods, mods, false)) throw std::runtime_error("unsafe or unavailable mods folder");
+        if (const std::string why = open_folder(mods, mods_guard); !why.empty()) {
+            // Only a player with an Enshwick mod has a problem: without one nothing would have been read or copied.
+            size_t affected = plan.read_folder ? mods_in_folder(mods) : 0;
+            for (const auto& r : plan.listed) {
+                const std::string folder = r.id.empty() ? to_utf8(r.path.filename().wstring()) : r.id;
+                affected += r.enabled;
+                std::lock_guard lock(g_mu);
+                g_mods.push_back({folder, "unknown", "profile", r.enabled ? "not-loaded" : "off",
+                                  r.enabled ? "Kiln could not copy it: " + why : "switched off in the profile"});
+            }
+            const bool failed = should_start(affected, always);
+            set_status(failed ? "failed" : "nothing", failed ? why : "no Enshwick mod in mods/ or the profile (" + why + ")");
+            if (failed) Log(KILN_LOG_ERROR, "kiln-enshwick: %s; Enshwick mods stay off, the game runs on", why.c_str());
+            else Log(KILN_LOG_INFO, "kiln-enshwick: no Enshwick mods; the loader does not start (%s)", why.c_str());
+            write_status();
+            return;
+        }
         sync_profile(plan, mods);
         for (const auto& m : g_mods)
             Log(KILN_LOG_INFO, "kiln-enshwick: mods/%s (%s, %s): %s%s%s", m.folder.c_str(), m.form.c_str(), m.origin.c_str(),
@@ -795,8 +828,6 @@ void run_flow(const char* phase) {
             if (m.action != "off") kcompat::gate::sub_owner(H.api, H.owner, "enshwick", m.folder);
 
         // 4. the loader
-        const nlohmann::json cfg = read_config();
-        const bool always = cfg.contains("always") && cfg["always"].is_boolean() && cfg["always"].get<bool>();
         size_t running = 0;
         // The real loader reads physical folders, including a hand-installed folder also listed/disabled in the
         // profile. Report conflicts honestly and still start for those mods. Unknown folders alone do not hook.

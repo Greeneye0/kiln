@@ -154,7 +154,11 @@ public:
         KV_I("vfx: sim: parameter 0x%08x type 0x%08x on instance 0x%x, %zu B", hash, type, instance, size);
     }
     // the fake's pools: every live entry is one effect, those with an instance are in the scene and simulate
-    bool usage(void*, PoolUse* out) override {
+    bool usage(void*, PoolUse* out, bool warn_on_miss) override {
+        if (usage_missing_) {
+            if (warn_on_miss) KV_W("vfx: the game's effect pools could not be read (sim)");
+            return false;
+        }
         uint32_t live = 0, instances = 0;
         for (const auto& kv : fx_)
             if (!kv.second.dead) ++live, instances += kv.second.instance ? 1 : 0;
@@ -235,6 +239,7 @@ public:
     uint32_t last_move_instance = 0;
     uint64_t moves = 0;
     bool can_move_ = true;
+    bool usage_missing_ = false;
     // as the FxController re-creating an instance (culling, a retried start): every live FX gets a new one
     void renew_instances() {
         for (auto& kv : fx_)
@@ -424,6 +429,7 @@ void sim_last_move(uint32_t* instance, WorldTransform* t) {
 }
 WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
 void sim_set_can_move(bool on) { sim()->can_move_ = on; }
+void sim_set_usage_missing(bool missing) { sim()->usage_missing_ = missing; }
 void sim_renew_instances() { sim()->renew_instances(); }
 void sim_give_instances() { sim()->give_instances(); }
 bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }

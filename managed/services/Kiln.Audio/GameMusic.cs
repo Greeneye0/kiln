@@ -138,7 +138,7 @@ public static partial class Audio
 {
     /// <summary>Hold the local game's music at a fraction of normal until disposal, timeout, a mod fault, unload or
     /// world end. Opt into keeping it through the menu. The quietest request wins. Client only, since 1.0.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusic(float volume = 0, TimeSpan fadeOut = default, TimeSpan fadeIn = default,
         TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) =>
         ModContext.TryCaller("Audio.HoldGameMusic", Assembly.GetCallingAssembly(), out var mod)
@@ -147,7 +147,7 @@ public static partial class Audio
 
     /// <summary>On the server tick, hold one player's game music until disposal, world exit or timeout.
     /// Older clients ignore this request. The server receives no playback acknowledgement.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default,
         TimeSpan fadeIn = default, TimeSpan? timeout = null, string? reason = null) =>
         ModContext.TryCaller("Audio.HoldGameMusicFor", Assembly.GetCallingAssembly(), out var mod)
@@ -163,7 +163,7 @@ public static partial class Audio
     /// <param name="layers">The sounds, in the order of <see cref="SoundGroup.Layers"/>.</param>
     /// <param name="wait">How long the sounds may take to load. Two seconds by default. Zero fails on the first look when
     /// one isn't loaded yet.</param>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundGroup PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null)
     {
         ArgumentNullException.ThrowIfNull(layers);
@@ -205,7 +205,7 @@ public static partial class Audio
     }
 
     /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since 1.0.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundPreload Preload(SoundId cue)
     {
         if (cue.IsNone) throw new ArgumentException("Choose a cue.", nameof(cue));
