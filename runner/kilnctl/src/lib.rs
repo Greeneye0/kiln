@@ -9,6 +9,8 @@ mod config;
 mod console;
 #[cfg(unix)]
 mod control;
+#[cfg(feature = "cook")]
+mod cook;
 mod gate;
 mod gate_report;
 mod kiln;
@@ -399,6 +401,23 @@ enum Cmd {
     Client {
         #[command(subcommand)]
         cmd: ClientCmd,
+    },
+    #[cfg(feature = "cook")]
+    /// Cook the mods of the game's profile that need it: their assets are made on this machine from this game's
+    /// files, so a mod is without them until a cook has run (the game logs "no cooked"). Needs Python
+    Cook {
+        /// Client folder [default: the client Steam knows]
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// This mod whatever its record says, as the launcher's "Cook again"
+        #[arg(long = "mod")]
+        mod_id: Option<String>,
+        /// Only say which mods need a cook and why; starts no tool and writes nothing (exit 1 when any does)
+        #[arg(long, conflicts_with_all = ["mod_id", "real"])]
+        check: bool,
+        /// Allow the real Steam client folder
+        #[arg(long)]
+        real: bool,
     },
     /// The registry stage's plans: status, and a rollback of the next start to the previous (last good) plan
     Registry {
@@ -870,6 +889,10 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
                 ProfileCmd::Disable { profile, mods } => profiles::set_enabled(&profile, &mods, false),
             };
         }
+        #[cfg(feature = "cook")]
+        Cmd::Cook { dir, mod_id, check, real } => {
+            return if check { cook::check(dir) } else { cook::run(dir, mod_id, real) };
+        }
         Cmd::Pack { cmd } => return pack::run(cmd),
         Cmd::Client { cmd } => {
             return match cmd {
@@ -968,6 +991,9 @@ fn data_use(cmd: &Cmd) -> lock::Use {
         Cmd::Deploy { bundle, .. } => if bundle.is_some() { Use::Whole } else { Use::None },
         Cmd::Update { .. } => Use::Part,
         Cmd::Backup { .. } | Cmd::Report { .. } | Cmd::Library { .. } | Cmd::Profile { .. } | Cmd::Client { .. } => Use::Whole,
+        // the cook tools are unpacked under the data root, and the game's profile says which mods to cook
+        #[cfg(feature = "cook")]
+        Cmd::Cook { .. } => Use::Whole,
         Cmd::Pack { cmd } => if pack::uses_data(cmd) { Use::Whole } else { Use::None },
         Cmd::Bundle { cmd } => match cmd {
             BundleCmd::Create { .. } | BundleCmd::Verify { .. } => Use::None,
