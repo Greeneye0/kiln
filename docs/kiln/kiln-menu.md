@@ -52,6 +52,9 @@ Every mod you have installed, of every framework Kiln runs (Kiln, ShroudForge, E
 each with its icon (or its framework's emblem), its name, its author and framework, its version and its state: **On**,
 **Off**, **Error** or **Needs restart**. The launcher handles versions and updates, so there is no "Update" here.
 
+- **At large sizes** (since 1.0), where the list and the mod's page would not fit side by side, the page shows one of
+  them: choosing a mod opens its page over the list, and **‹ Mods** at its top, **Back** or **Left** brings the list back
+  with that mod selected. A long name in the list takes the version's place before it is cut with "…".
 - **Search** names, authors and frameworks as you type. The **X** in the box clears it. **Ctrl+F** or **Y** (Triangle)
   jumps to the box.
 - From a focused mod, press **Right** on the keyboard or D-pad to focus its main action. If the launcher has
