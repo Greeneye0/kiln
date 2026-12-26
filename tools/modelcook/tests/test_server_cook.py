@@ -635,6 +635,7 @@ class OutFolder(unittest.TestCase):
             with self.assertRaises(CP.Refused) as e:
                 CP.cooked(r, "Cooked/a.bin", "x")
             self.assertIn("it has to be assets/cooked, in lower case", str(e.exception))
+            (mod / "assets" / "Cooked").rmdir()  # free the name before testing links on case-insensitive drives
             # a link named assets/cooked, a link inside it, a link in place of an output: all refused, nothing is written through one
             outside = Path(d) / "outside"
             outside.mkdir()

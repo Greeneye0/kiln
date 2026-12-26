@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -206,18 +207,18 @@ class ArchiveTests(unittest.TestCase):
         build_kfc(d, patched, self.contents)
         for name, data in dats.items():  # the .dat files only grow: the game's contents are still where they were
             self.assertEqual((d / name).read_bytes()[:len(data)], data)
-        installed, own = Kfc(d), Kfc.unpatched(d)
-        self.addCleanup(installed.close)
-        self.addCleanup(own.close)
-        key = ResourceKey(*self.res[1][:3])
-        self.assertEqual(installed.read(key), patched[1][3])
-        self.assertEqual(own.read(key), self.res[1][3], "the game's own resource, from the files kept aside")
-        self.assertEqual(own.path.name, "test.kfc.bak")
-        for g, th, part, data in self.res:
-            self.assertEqual(own.read(ResourceKey(g, th, part)), data)
-        for h, c in zip(self.hashes, self.contents):
-            self.assertEqual(own.read_content(h), c)  # contents come from the same .dat files
-        self.assertEqual(Kfc.unpatched(d / "test.kfc").read(key), self.res[1][3])
+        # Close the archive handles before replacing or removing their files on Windows.
+        with closing(Kfc(d)) as installed, closing(Kfc.unpatched(d)) as own:
+            key = ResourceKey(*self.res[1][:3])
+            self.assertEqual(installed.read(key), patched[1][3])
+            self.assertEqual(own.read(key), self.res[1][3], "the game's own resource, from the files kept aside")
+            self.assertEqual(own.path.name, "test.kfc.bak")
+            for g, th, part, data in self.res:
+                self.assertEqual(own.read(ResourceKey(g, th, part)), data)
+            for h, c in zip(self.hashes, self.contents):
+                self.assertEqual(own.read_content(h), c)  # contents come from the same .dat files
+        with closing(Kfc.unpatched(d / "test.kfc")) as own:
+            self.assertEqual(own.read(key), self.res[1][3])
         # a stale backup is no backup: kept before an update replaced the archive (another build tag)
         live = (d / "test.kfc").read_bytes()
         (d / "test.kfc").write_bytes(live.replace(b"1|^/test|2026-11-04", b"2|^/test|2026-12-19"))
