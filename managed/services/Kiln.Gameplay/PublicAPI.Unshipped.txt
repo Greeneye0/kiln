@@ -32,3 +32,18 @@ static Kiln.BuildChangeBox.operator ==(Kiln.BuildChangeBox left, Kiln.BuildChang
 ~override Kiln.BuildChangeBox.ToString() -> string
 Kiln.BuildEvent.ChangedBox.get -> Kiln.BuildChangeBox?
 Kiln.BuildEvent.ChangedBoxReason.get -> string!
+Kiln.OfferOptions.Reach.get -> double?
+Kiln.OfferOptions.Reach.init -> void
+Kiln.OfferOptions.From.get -> Kiln.OfferOrigin
+Kiln.OfferOptions.From.init -> void
+Kiln.OfferOrigin
+Kiln.OfferOrigin.OfferOrigin() -> void
+Kiln.OfferOrigin.Equals(Kiln.OfferOrigin other) -> bool
+Kiln.OfferOrigin.JointName.get -> string?
+override Kiln.OfferOrigin.GetHashCode() -> int
+static Kiln.OfferOrigin.Joint(string! name) -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.Skin.get -> Kiln.OfferOrigin
+static Kiln.OfferOrigin.operator !=(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
+static Kiln.OfferOrigin.operator ==(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
+static Kiln.Offers.Get(Kiln.EntityId entity) -> Kiln.OfferOptions?
+static Kiln.Offers.PickOf(Kiln.EntityId player) -> Kiln.EntityId

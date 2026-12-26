@@ -127,6 +127,8 @@ public sealed class GameplayOffersLateCallTests : KilnTest
         Assert.All(Offers.List(), o => Assert.NotEqual(mod.Info.Id, o.Owner));
         // after the unload its late calls read and remove nothing
         Assert.Equal("None", Under(mod, null, () => Offers.Status(new EntityId(Other)).ToString()));
+        Assert.Equal("True True", Under(mod, null, () =>
+            $"{Offers.Get(new EntityId(Other)) is null} {Offers.PickOf(new EntityId(1)).IsNone}"));
         Assert.Equal("False", Under(mod, null, () => Offers.Remove(new EntityId(Other)).ToString()));
     }
 
