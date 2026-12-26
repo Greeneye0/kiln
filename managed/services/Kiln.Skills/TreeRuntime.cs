@@ -83,7 +83,9 @@ public static partial class Skills
     internal static readonly object Gate = new();
     internal static readonly Dictionary<string, Entry> Registry = new(StringComparer.Ordinal);
     private static readonly Dictionary<(uint Entity, string Tree, string Node), ActiveNode> Active = new();
-    private static readonly Dictionary<(string Tree, uint Entity), TalentTreeState> Ephemeral = new();
+    // holders kiln.players does not know, for the session, with the entity's serial then (0: not known): another entity
+    // given the id is not that holder
+    private static readonly Dictionary<(string Tree, uint Entity), (TalentTreeState State, ulong Serial)> Ephemeral = new();
     private static readonly Dictionary<uint, ulong> SteamOf = new();
     private static readonly HashSet<(string Tree, uint Entity)> BudgetPending = new();
     private static bool _started;
@@ -443,9 +445,13 @@ public static partial class Skills
     {
         if (h.SteamId == 0 && h.Character.IsNone)
         {
-            // no character and no Steam id (a lab entity, a player kiln.players does not know): session only
-            if (!Ephemeral.TryGetValue((e.Tree.Id, h.Entity.Value), out var s)) Ephemeral[(e.Tree.Id, h.Entity.Value)] = s = new TalentTreeState();
-            return s;
+            // no character and no Steam id (a lab entity, a player kiln.players does not know): session only, while the id
+            // is that entity's
+            var key = (e.Tree.Id, h.Entity.Value);
+            var serial = SerialOf(h.Entity);
+            if (!Ephemeral.TryGetValue(key, out var en) || en.Serial != 0 && serial != 0 && en.Serial != serial)
+                Ephemeral[key] = en = (new TalentTreeState(), serial);
+            return en.State;
         }
         return DataOf<TalentTreeState>(h, "talents:" + e.Tree.Id);
     }
@@ -796,9 +802,13 @@ public static partial class Skills
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return World.Exists(ae.Impact); }
     }
 
+    /// <summary>Tests: an entity's serial.</summary>
+    internal static Func<EntityId, ulong>? SerialOverride;
+
     private static ulong SerialOf(EntityId e)
     {
         if (e.IsNone) return 0;
+        if (SerialOverride is { } fake) return fake(e);
         try { return EntityRef.Of(e).Serial; }
         catch (Exception x) when (x is KilnUnavailableException or InvalidOperationException) { return 0; }
     }
@@ -902,6 +912,14 @@ public static partial class Skills
         {
             RemoveNode(e, key);
             SteamOf.Remove(key.Entity);
+        }
+        // holders kiln.players does not know that are gone, or whose id another entity has: their state and effects go
+        foreach (var (key, en) in Ephemeral.Where(kv => kv.Key.Tree == e.Tree.Id).ToArray())
+        {
+            var id = new EntityId(key.Entity);
+            if (World.Exists(id) && (en.Serial == 0 || SerialOf(id) is var serialNow && (serialNow == 0 || serialNow == en.Serial))) continue;
+            Ephemeral.Remove(key);
+            foreach (var k in Active.Keys.Where(k => k.Tree == e.Tree.Id && k.Entity == key.Entity).ToArray()) RemoveNode(e, k);
         }
         BudgetPending.RemoveWhere(k => k.Tree == e.Tree.Id && !present.Contains(k.Entity));
         ForgetAbsentInGameHolders(present);
