@@ -47,7 +47,7 @@ public static class RideSeats
         if (LiveCaller("RideSeats.Board", out var gone) is not { } owner) return Late(gone, player);
         if (seat.Body.Id.Value is < 1024 or > 0x7fffffff || seat.Body.World == 0 || !player.IsPlayer ||
             !float.IsFinite(seat.BoardingRange) || seat.BoardingRange <= 0 || !ValidateOffset(seat.Offset) ||
-            seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
+            seat.EaseIn is { Valid: false } || seat.Drive is not (RideDrive.Seat or RideDrive.Mod))
             return new(default, player, owner.Info.Id, RideStatus.Refused, RideReason.InvalidSeat);
         if (seat.BoardingRange > 32f)
             SoftLimits.WarnOnce("RideSeats.BoardingRange",
@@ -833,6 +833,7 @@ public static class RideSeats
               now.Native.JoinedStep == _input.Native.JoinedStep;
         public bool IsFlight => _seat.Flight is not null;
         public bool GroundBlows => _seat.GroundBlows;
+        public AttachmentEase? EaseIn => _seat.EaseIn;
         public AttachmentOffset Offset => _seat.Offset;
         public RideSlot? Slot => _seat.Slot;
         public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;
@@ -946,7 +947,7 @@ public static class RideSeats
 
         public IRideAttachment? Attach(AttachmentOffset at, out RideReason reason)
         {
-            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, at, _seat.InheritScale)));
+            var start = AsOwner(() => Attachments.Attach(new(_seat.Body, _rider, _seat.Target, at, _seat.InheritScale) { EaseIn = _seat.EaseIn }));
             reason = RideSeatCoordinator.ReasonFromAttachment(start.Snapshot.Reason);
             return start.Handle is { } handle ? new AttachmentBinding(this, handle) : null;
         }
@@ -1190,6 +1191,7 @@ public static class RideSeats
         private sealed class AttachmentBinding(LiveRide ride, AttachmentHandle handle) : IRideAttachment
         {
             public AttachmentSnapshot Current => Attachments.ExactReceipt(handle);
+            public AttachmentArrival Arrival => handle.Report;
 
             public AttachmentReason End(bool forced) => ride.AsOwner(() => forced ? handle.ForceEnd() : handle.End()).Reason;
 

@@ -86,6 +86,8 @@ internal static unsafe partial class RiderViews
     /// <summary>Opens the channel on both sides (Kiln's own, from Kiln.Gameplay's startup). Without kiln.net riders are drawn in steps.</summary>
     public static void Start()
     {
+        Attachments.BeginArrival = BeginArrival;
+        Attachments.ReadArrival = static child => ReadArrival(child, 0);
         if (_channel is not null || !Network.Available) return;
         try
         {
@@ -97,11 +99,13 @@ internal static unsafe partial class RiderViews
                 .Register<RiderLead>(MsgLead, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderLead.Decode(ref r),
                     static (m, _) => Draw(m, Network.Server?.RoundTrip), NetDirection.ToClient)
                 .Register<RiderSeated>(MsgSeated, static (m, w) => m.Encode(w), static (ref NetReader r) => RiderSeated.Decode(ref r),
-                    static (m, _) => { SeatedRiders.Heard(m); RiderBlows.Heard(m); }, NetDirection.ToClient);
+                    static (m, _) => { SeatedRiders.Heard(m); RiderBlows.Heard(m); }, NetDirection.ToClient)
+                .Register<Approach>(5, static (m, w) => m.Encode(w), Approach.Decode, Receive, NetDirection.ToClient)
+                .Register<Picture>(6, static (m, w) => m.Encode(w), Picture.Decode, Report, NetDirection.ToServer);
             // This game strikes as on the ground from a seat that asks for it (RiderBlows.cs): a server asks before it does.
             Network.SetHandshakeProperty(RiderBlows.Property, static () => RiderBlows.Able);
             SeatedRiders.Somebody += RiderSplash.Want;
-            Network.Disconnected += static _ => SeatedRiders.Clear();
+            Network.Disconnected += static _ => { SeatedRiders.Clear(); ForgetArrivals(); };
         }
         catch (Exception e)
         {
