@@ -1118,7 +1118,7 @@
         },
         {
           "name": "items.inventory_kinds",
-          "members": 1
+          "members": 2
         },
         {
           "name": "items.loot.filter",
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "items.move",
-          "members": 10
+          "members": 11
         },
         {
           "name": "items.names",
