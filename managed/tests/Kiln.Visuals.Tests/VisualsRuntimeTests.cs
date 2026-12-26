@@ -61,6 +61,8 @@ public sealed class VisualsRuntimeTests : IDisposable
 
         public int EntryCount => _entries.Count;
         public bool WorldExists(EntityId entity) => AliveEntities.Contains(entity.Value);
+        public Dictionary<uint, uint> Generations { get; } = [];
+        public uint Generation(EntityId entity) => AliveEntities.Contains(entity.Value) ? Generations.GetValueOrDefault(entity.Value) : 0;
         public ulong CreateSyncOwner() => _nextSyncOwner++;
         public byte PeerWireVersion(object peer) => PeerVersions.TryGetValue(peer, out var v) ? v : VisualsWire.FormatVersion;
         public bool HasReadyPeers(byte wireVersion) => wireVersion switch
@@ -523,6 +525,23 @@ public sealed class VisualsRuntimeTests : IDisposable
         Assert.Equal(VisualsWire.MsgClearEntity, despawnMsg.MessageId);
         Assert.True(VisualsWire.TryDecodeClearEntity(despawnMsg.Body, VisualsWire.MaxMessageBytes, out var despawnIds));
         Assert.Equal([npc.Value], despawnIds!);
+    }
+
+    [Fact]
+    public void An_entity_that_gets_a_despawned_ones_id_before_the_poll_has_none_of_its_overrides()
+    {
+        // the poll only asked whether something has the id: one spawned in between got the overrides, sent to every client
+        var npc = new EntityId(20);
+        _host.Generations[npc.Value] = 5;
+        _currentOwner = 100;
+        Visuals.Set(npc, VisualOverride.Show(VisualSlot.MainHand, new ItemId(202)));
+        for (var i = 0; i < 20; i++) VisualsRuntime.ServerPump();
+        Assert.NotNull(Visuals.Effective(npc, VisualSlot.MainHand));  // the same one: kept
+        _host.BroadcastMessages.Clear();
+        _host.Generations[npc.Value] = 6;  // it despawned and another one has the id
+        for (var i = 0; i < 20; i++) VisualsRuntime.ServerPump();
+        Assert.Null(Visuals.Effective(npc, VisualSlot.MainHand));
+        Assert.Equal(VisualsWire.MsgClearEntity, Assert.Single(_host.BroadcastMessages).MessageId);
     }
 
     [Fact]
