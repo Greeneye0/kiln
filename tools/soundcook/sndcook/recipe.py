@@ -414,17 +414,16 @@ def _cook_pcm(job, native, cross_check):
     o = job["opts"]
     seed = P.fnv1a64("sound:" + job["name"])
     if native is not None:
-        pcm_b, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
+        pcm, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         encoder = "kiln-soundcook"
     else:
         pcm, stats = P.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         qoa = S.encode_qoa(P.split(pcm, stats["channels"]))
-        pcm_b = P.to_bytes(pcm)
         encoder = "tools/kfc (Python)"
     cross = None
     if cross_check and native is not None:
-        cross = S.encode_qoa(P.split(P.from_bytes(pcm_b), stats["channels"])) == qoa
-    return pcm_b, qoa, stats, encoder, cross
+        cross = S.encode_qoa(P.split(P.from_bytes(pcm), stats["channels"])) == qoa
+    return pcm, qoa, stats, encoder, cross
 
 
 def run(path, game=None, native=None, update_manifest=False, cross_check=False, log=print):

@@ -43,7 +43,8 @@ def _check_batch(exe, jobs):
                     for j in jobs:
                         dst.write(struct.pack("<II", j["stats"]["frames"], j["stats"]["channels"]))
                         dst.write(j["qoa"])
-                        dst.write(j["pcm"])
+                        pcm = j["pcm"]
+                        dst.write(pcm if isinstance(pcm, bytes) else P.to_bytes(pcm))
                 reply.append(src.read(size + 1))
         except OSError:
             pass
@@ -80,9 +81,10 @@ def check_sounds(jobs):
     try:
         for j in jobs:
             n, ch = j["stats"]["frames"], j["stats"]["channels"]
-            length = len(j["qoa"]) + len(j["pcm"])
+            pcm_size = len(j["pcm"]) * (1 if isinstance(j["pcm"], bytes) else 2)
+            length = len(j["qoa"]) + pcm_size
             if (ch not in R.CHANNEL_CONFIG or n < 1 or length > MAX_INPUT
-                    or len(j["pcm"]) != 2 * n * ch or len(j["qoa"]) != S.qoa_size(n, ch)):
+                    or pcm_size != 2 * n * ch or len(j["qoa"]) != S.qoa_size(n, ch)):
                 continue
             if size + length > MAX_INPUT or len(batch) == MAX_SOUNDS:
                 _check_batch(exe, batch)
@@ -141,8 +143,12 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None, checked=No
             sums = checked[0]
         else:
             pcm = P.from_bytes(pcm16) if isinstance(pcm16, bytes) else pcm16
-            sums = [(sum(x * x for x in a), sum((x - y) ** 2 for x, y in zip(a, b)))
-                    for a, b in zip(P.split(pcm, channels), per)]
+            sums = []
+            for c, decoded in enumerate(per):
+                ref = pcm[c::channels]
+                signal = sum(x * x for x in ref)
+                error = sum((x - y) * (x - y) for x, y in zip(ref, decoded)) if signal else 0
+                sums.append((signal, error))
         snrs = [_snr(num, den) for num, den in sums]
         snrs = [s for s in snrs if s is not None]
         snr = min(snrs) if snrs else None
