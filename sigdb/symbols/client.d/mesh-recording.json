@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Graphics contract for retained mesh draws. MIT, Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14) and Greeneye0 (The Worst Map Mod 1.4.7). The model pipeline and layout constructors must be the two slots on the actual Vulkan backend. Release through the game's own reference drop with its critical section and pending queue. No texture table lookup for a buffer. The graph closes after the last client view, before device destruction.",
+  "symbols": {
+    "render/MeshBuffer": {
+      "find": [{"pattern": "48 8B 01 48 85 C0 74 ?? 0F B7 49 08 48 8B 80 68 02 00 00 48 8B 04 C8 C3 C3 CC CC CC CC CC CC CC 48 8B 01 48 85 C0 74 ?? 0F B7 49 08"}]
+    },
+    "@mesh/BufferField": {
+      "find": [{"scope":{"symbol":"render/MeshBuffer","size":25},"pattern":"0F B7 49 08 48 8B 80 {mesh/graph.buffers:d32} 48 8B 04 C8 C3 C3"}]
+    },
+    "@mesh/UploadBuffer": {
+      "find": [{"pattern": "48 85 D2 74 18 66 0F 73 D9 08 66 48 0F 7E C8 0F B7 C8 48 8B 82 {mesh/graph.buffers:d32} 48 8B 14 C8 49 8B 06 66 0F D6 45 D7 66 0F 73 D8 08 66 0F D6 45 DF 48 89 55 CF 48 85 C0 74 12 41 0F B7 4E 08 48 8B 80 {mesh/graph.textures:d32} 48 8B 14 C8"}]
+    },
+    "@mesh/GraphClose": {
+      "find": [{"pattern": "8B 97 ?? 0E 00 00 48 8B 8F ?? 0E 00 00 E8 ?? ?? ?? ?? B0 01 48 8B 5C 24 50 48 8B 74 24 58 48 83 C4 40 5F C3 48 8D 8F {mesh/renderer.graph:d32} E8 {render/GraphClose:rel32} B0 01 48 8B 5C 24 50 48 8B 74 24 58 48 83 C4 40 5F C3"}]
+    },
+    "@mesh/CloseImages": {
+      "find": [{"scope":{"symbol":"render/GraphClose","size":100},"pattern":"48 8D 93 ?? ?? 00 00 48 8B CB 48 03 D7 E8 {mesh/CloseImage:rel32} 48 83 C7 10 48 81 FF C0 00 00 00 72 E1 48 8B CB E8 ?? ?? ?? ?? 48 8B 93 {mesh/graph.textures:d32}"}]
+    },
+    "render/MeshLayoutCreate": {
+      "find": [{"pattern":"48 81 C1 {mesh/backend.vulkan:d32} E9 04 00 00 00 CC CC CC CC 40 55 53 56 57 41 56 48 8D 6C 24 C9 48 81 EC 00 01 00 00 48 8D 59 10 48 8B F9 48 8B CB 48 8B F2"}]
+    },
+    "render/MeshPipelineCreate": {
+      "find": [{"pattern":"48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 60 48 8D B1 {mesh/backend.vulkan:d32} 4C 8B F2 48 8D 5E 10 48 8B CB E8 ?? ?? ?? ?? 48 8D 8E 10 01 00 00"}]
+    },
+    "@mesh/DropCaller": {
+      "find": [{"pattern":"48 8B 8B 18 01 00 00 48 8D 54 24 28 E8 {render/MeshObjectRelease:rel32} FF 0F 48 8B 93 40 01 00 00 48 8D 4C 24 20 E8"}]
+    },
+    "@mesh/DropObject": {
+      "find": [{"scope":{"symbol":"render/MeshObjectRelease","size":144},"pattern":"48 8D 99 {mesh/device.lock:d32} 48 8B CB E8 ?? ?? ?? ?? B8 FF FF 00 00 66 01 07 75 28 48 8B 8E {mesh/device.pending:d32} 48 8D 54 24 38 48 89 7C 24 38 48 85 C9 74 06 48 83 C1 20 EB 07 48 8D 8E {mesh/device.free:d32} E8 {mesh/Defer:rel32} 48 85 DB 74 08 48 8B CB E8 ?? ?? ?? ?? 48 8B 5C 24 30 49 C7 06 00 00 00 00"}]
+    },
+    "@mesh/BindingRelease": {
+      "find": [{"pattern":"48 8D 99 {mesh/device.lock:d32} 48 8B CB E8 ?? ?? ?? ?? B8 FF FF 00 00 66 01 07 75 28 48 8B 8E {mesh/device.pending:d32} 48 8D 54 24 38 48 89 7C 24 38 48 85 C9 74 06 48 83 C1 20 EB 07 48 8D 8E {mesh/device.free:d32} E8 {mesh/Defer:rel32} 66 83 3F 00 75 10 48 8D 57 04"}]
+    },
+    "@mesh/ReleaseQueue": {
+      "find": [{"pattern":"E8 {mesh/Defer:rel32} 4C 8B 86 28 01 00 00 33 C0 4D 85 C0"}]
+    }
+  },
+  "constants": {
+    "mesh/graph.buffers": {"min_votes":2},
+    "mesh/renderer.graph": {"min_votes":1},
+    "mesh/graph.textures": {"min_votes":2},
+    "mesh/backend.vulkan": {"min_votes":2},
+    "mesh/device.lock": {"min_votes":2},
+    "mesh/device.pending": {"min_votes":2},
+    "mesh/device.free": {"min_votes":2}
+  },
+  "features": {
+    "render.mesh_device": {
+      "symbols": ["render/MeshBuffer","@mesh/UploadBuffer","@mesh/GraphClose","render/GraphClose","@mesh/CloseImages","mesh/CloseImage","render/MeshLayoutCreate","render/MeshPipelineCreate","@mesh/DropCaller","render/MeshObjectRelease","@mesh/DropObject","@mesh/BindingRelease","@mesh/ReleaseQueue","mesh/Defer"],
+      "constants": ["mesh/graph.buffers","mesh/renderer.graph","mesh/graph.textures","mesh/backend.vulkan","mesh/device.lock","mesh/device.pending","mesh/device.free"]
+    }
+  }
+}

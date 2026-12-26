@@ -30909,6 +30909,126 @@
       "notes": "It takes a lock of the renderer. None of the callers names its thread for certain; the known ones lead to the render thread."
     },
     {
+      "id": "render.meshBuffer",
+      "displayName": "Mesh Buffer",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshBuffer",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Finds the buffer of a range returned by render.uploadRange. The texture resolver uses a different table. The range belongs to the current frame.",
+      "params": [
+        {
+          "name": "range",
+          "type": "constOpaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshLayoutCreate",
+      "displayName": "Mesh Pipeline Layout Create",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshLayoutCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Creates a pipeline layout on the Vulkan backend from the frame renderer's layout record. Check the actual backend vtable before calling. Return a non-null result with render.meshObjectRelease.",
+      "params": [
+        {
+          "name": "backend",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "description",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshPipelineCreate",
+      "displayName": "Mesh Pipeline Create",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshPipelineCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Creates a graphics pipeline on the Vulkan backend. The pipeline description, program and fixed outputs must agree. Return a non-null result with render.meshObjectRelease.",
+      "params": [
+        {
+          "name": "backend",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "description",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "render.meshObjectRelease",
+      "displayName": "Mesh Graphics Object Release",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/MeshObjectRelease",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Drops a pipeline or pipeline layout reference under the graphics lock and clears its pointer. The game queues the last reference for deferred deletion. A binding layout has its own cache and needs render.bindingLayoutRelease.",
+      "params": [
+        {
+          "name": "graphics",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "object",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "render.graphClose",
+      "displayName": "Render Graph Owner Closing",
+      "side": "client",
+      "thread": "any",
+      "symbol": "render/GraphClose",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "doc": "The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.",
+      "params": [
+        {
+          "name": "ownerSlot",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
       "id": "render.markerBegin",
       "displayName": "Render Marker Begin",
       "side": "client",

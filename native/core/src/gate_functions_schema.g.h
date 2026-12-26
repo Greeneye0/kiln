@@ -4996,6 +4996,29 @@ inline constexpr KilnSigArg kParams_Render_VertexLayoutCreate[] = {
     {{"entries", 7}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Render_MeshBuffer[] = {
+    {{"range", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshLayoutCreate[] = {
+    {{"backend", 7}, KILN_SIG_PTR, 8u},
+    {{"description", 11}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshPipelineCreate[] = {
+    {{"backend", 7}, KILN_SIG_PTR, 8u},
+    {{"description", 11}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_MeshObjectRelease[] = {
+    {{"graphics", 8}, KILN_SIG_PTR, 8u},
+    {{"object", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Render_GraphClose[] = {
+    {{"ownerSlot", 9}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Render_MarkerBegin[] = {
     {{"marker", 6}, KILN_SIG_PTR, 8u},
     {{"commands", 8}, KILN_SIG_PTR, 8u},
@@ -6280,6 +6303,11 @@ inline constexpr FuncDesc kFunctions[] = {
     {"render.bindingLayoutCreate", "Binding Layout Create", "render/BindingLayoutCreate", "", 0x00360338u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.bindingLayoutRelease", "Binding Layout Release", "render/BindingLayoutRelease", "", 0x00360339u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.vertexLayoutCreate", "Vertex Layout Create", "render/VertexLayoutCreate", "", 0x0036033au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshBuffer", "Mesh Buffer", "render/MeshBuffer", "", 0x003603eau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshLayoutCreate", "Mesh Pipeline Layout Create", "render/MeshLayoutCreate", "", 0x003603ebu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshPipelineCreate", "Mesh Pipeline Create", "render/MeshPipelineCreate", "", 0x003603ecu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"render.meshObjectRelease", "Mesh Graphics Object Release", "render/MeshObjectRelease", "", 0x003603edu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"render.graphClose", "Render Graph Owner Closing", "render/GraphClose", "", 0x003603eeu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.markerBegin", "Render Marker Begin", "render/MarkerBegin", "", 0x0036033bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"render.markerEnd", "Render Marker End", "render/MarkerEnd", "", 0x0036033cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"render.importImage", "Import Image", "render/ImportImage", "", 0x0036033du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -7195,6 +7223,11 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Render_BindingLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_BindingLayoutRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Render_VertexLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Render_MeshBuffer, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshLayoutCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshPipelineCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Render_MeshObjectRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Render_GraphClose, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Render_MarkerBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Render_MarkerEnd, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 5u, kParams_Render_ImportImage, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

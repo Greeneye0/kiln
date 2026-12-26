@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3191,
-    "constants": 3141,
-    "features": 628
+    "symbols": 3206,
+    "constants": 3148,
+    "features": 629
   },
   "features": {
     "abilities.attributes": true,
@@ -459,6 +459,7 @@
     "render.frame_output": true,
     "render.frame_stages": true,
     "render.gpu_frames": true,
+    "render.mesh_device": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
     "repl.client": true,
@@ -1406,6 +1407,8 @@
     "menu/ResolveCharacterSlot.stride": "0xe349e8",
     "menu/ResolveWorldSlot.stride": "0xe34cf8",
     "menu/UiFrameCtx": "0x287c4d8",
+    "mesh/CloseImage": "0x1056af0",
+    "mesh/Defer": "0x102ac70",
     "models/Chain2CpuAdd": "0x1211810",
     "models/Chain2DeferredAdd": "0x1211030",
     "models/Chain2DirectStep": "0x1215fc0",
@@ -1749,6 +1752,7 @@
     "render/DownloadPop": "0x1027900",
     "render/FogTilesCreate": "0x1bb9e0",
     "render/GlowPre": "0xa63d00",
+    "render/GraphClose": "0x1056630",
     "render/GraphFrameView": "0x867a90",
     "render/GraphFrameView.ViewProjectionCall": "0x867ce1",
     "render/GroupCreate": "0xfede0",
@@ -1762,6 +1766,10 @@
     "render/MarkerEnd": "0x104f410",
     "render/MatrixClear": "0x11f510",
     "render/MemoryAllocateStrict": "0x88d420",
+    "render/MeshBuffer": "0x10585f0",
+    "render/MeshLayoutCreate": "0x1007280",
+    "render/MeshObjectRelease": "0x100f0b0",
+    "render/MeshPipelineCreate": "0x1007e80",
     "render/MipSolver": "0xc23b0",
     "render/PassBegin": "0x6e210",
     "render/PassEnd": "0x6e830",
@@ -4040,6 +4048,13 @@
     "menu/world.record_size": "0x190",
     "menu/world.records": "0x9d0",
     "menu/world.storage_stride": "0xfa0",
+    "mesh/backend.vulkan": "0x16a8",
+    "mesh/device.free": "0x518",
+    "mesh/device.lock": "0x718",
+    "mesh/device.pending": "0x588",
+    "mesh/graph.buffers": "0x268",
+    "mesh/graph.textures": "0x178",
+    "mesh/renderer.graph": "0xe50",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
@@ -10511,6 +10526,40 @@
       "features": {
         "characters.local": "static",
         "devbridge.load_world": "static"
+      }
+    },
+    "mesh-recording": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@mesh/BindingRelease": "static",
+        "@mesh/BufferField": "static",
+        "@mesh/CloseImages": "static",
+        "@mesh/DropCaller": "static",
+        "@mesh/DropObject": "static",
+        "@mesh/GraphClose": "static",
+        "@mesh/ReleaseQueue": "static",
+        "@mesh/UploadBuffer": "static",
+        "mesh/CloseImage": "static",
+        "mesh/Defer": "static",
+        "render/GraphClose": "static",
+        "render/MeshBuffer": "static",
+        "render/MeshLayoutCreate": "static",
+        "render/MeshObjectRelease": "static",
+        "render/MeshPipelineCreate": "static"
+      },
+      "constants": {
+        "mesh/backend.vulkan": "static",
+        "mesh/device.free": "static",
+        "mesh/device.lock": "static",
+        "mesh/device.pending": "static",
+        "mesh/graph.buffers": "static",
+        "mesh/graph.textures": "static",
+        "mesh/renderer.graph": "static"
+      },
+      "features": {
+        "render.mesh_device": "static"
       }
     },
     "model-overlay": {

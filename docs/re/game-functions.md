@@ -837,6 +837,11 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.bindingLayoutCreate` | Binding Layout Create | client | render | internal | call | `-` | `render/BindingLayoutCreate` | - |
 | `render.bindingLayoutRelease` | Binding Layout Release | client | render | internal | call | `-` | `render/BindingLayoutRelease` | - |
 | `render.vertexLayoutCreate` | Vertex Layout Create | client | render | internal | call | `-` | `render/VertexLayoutCreate` | - |
+| `render.meshBuffer` | Mesh Buffer | client | render | internal | call | `-` | `render/MeshBuffer` | - |
+| `render.meshLayoutCreate` | Mesh Pipeline Layout Create | client | render | internal | call | `-` | `render/MeshLayoutCreate` | - |
+| `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
+| `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
+| `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
 | `render.markerEnd` | Render Marker End | client | render | internal | call | `-` | `render/MarkerEnd` | - |
 | `render.importImage` | Import Image | client | any | internal | call | `-` | `render/ImportImage` | - |
@@ -9948,6 +9953,56 @@ Makes a vertex layout from {pointer to the entries, u64 count} and returns it. W
 - Stability: internal; capability: `-`
 - Parameters: graphics: opaquePtr (rcx), entries: constOpaquePtr (rdx)
 - Returns: `opaquePtr`
+
+### `render.meshBuffer`
+
+Finds the buffer of a range returned by render.uploadRange. The texture resolver uses a different table. The range belongs to the current frame.
+
+- Stable id: `0x003603ea`
+- Symbol: `render/MeshBuffer` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: range: constOpaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `render.meshLayoutCreate`
+
+Creates a pipeline layout on the Vulkan backend from the frame renderer's layout record. Check the actual backend vtable before calling. Return a non-null result with render.meshObjectRelease.
+
+- Stable id: `0x003603eb`
+- Symbol: `render/MeshLayoutCreate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: backend: opaquePtr (rcx), description: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `render.meshPipelineCreate`
+
+Creates a graphics pipeline on the Vulkan backend. The pipeline description, program and fixed outputs must agree. Return a non-null result with render.meshObjectRelease.
+
+- Stable id: `0x003603ec`
+- Symbol: `render/MeshPipelineCreate` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: backend: opaquePtr (rcx), description: constOpaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `render.meshObjectRelease`
+
+Drops a pipeline or pipeline layout reference under the graphics lock and clears its pointer. The game queues the last reference for deferred deletion. A binding layout has its own cache and needs render.bindingLayoutRelease.
+
+- Stable id: `0x003603ed`
+- Symbol: `render/MeshObjectRelease` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: graphics: opaquePtr (rcx), object: opaquePtr (rdx)
+- Returns: `void`
+
+### `render.graphClose`
+
+The renderer is about to release the graph owner's last stock images and destroy its tables. The argument points to the owning slot. Observe the beginning to release graph images before the slot goes away. Never submit work or wait for a later frame here.
+
+- Stable id: `0x003603ee`
+- Symbol: `render/GraphClose` (client, any, win64)
+- Stability: internal; capability: `-`
+- Parameters: ownerSlot: opaquePtr (rcx)
+- Returns: `void`
 
 ### `render.markerBegin`
 
