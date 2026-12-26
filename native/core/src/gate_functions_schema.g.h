@@ -5387,9 +5387,21 @@ inline constexpr CallDesc kCalls_Ui_UnlockedRecipes[] = {
     {"rowsBegin", "Unlocked Recipes UI System: Rows Begin", "ui/UnlockedRecipesSystem.RowsBeginCall", "", 0x00360076u, KILN_GF_SIDE_CLIENT},
 };
 
+inline constexpr TapDesc kTaps_Ui_AdaptiveTriggers[] = {
+    {"picked", "triggers/AdaptiveTriggersPicked", "ui.pad_triggers.game", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBX | KILN_GF_REG_RDI, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Ui_AdaptiveTriggers[] = {
+    {{"context", 7}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Ui_SettingOptionBool[] = {
     {{"desc", 4}, KILN_SIG_PTR, 8u},
     {{"value", 5}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Ui_PlayStateUiOpacity[] = {
+    {"opacity", "ui/PlayStateUiOpacity", "ui.game_hud_play_hide", KILN_GF_TAP_MODIFY, false, 0ull, KILN_GF_REG_XMM0},
 };
 
 inline constexpr FuncDesc kFunctions[] = {
@@ -6159,7 +6171,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.shroudClear", "Shroud Sample Clear", "world/ShroudClear", "", 0x00360308u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"players.jumpStep", "Jump Step", "players/JumpStep", "", 0x00360309u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Players_JumpStep, 1u},
     {"players.terminalFallSpeed", "Terminal Fall Speed", "players/TerminalFallSpeed", "", 0x0036030au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
-    {"players.buttonHeld", "Player Button Test", "players/ButtonHeld", "", 0x0036030bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"players.buttonHeld", "Player Button Test", "players/ButtonHeld", "", 0x0036030bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"abilities.abilityTest", "Ability Test", "abilities/AbilityTest", "", 0x0036030cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"abilities.startSequence", "Start Sequence", "abilities/StartSequence", "", 0x0036030du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"world.collectEvents", "Collect Events", "world/CollectEvents", "", 0x0036030eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
@@ -6290,7 +6302,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"items.inventorySetup", "Inventory Setup System", "items/InventorySetupSystem", "", 0x00360477u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Items_InventorySetup, 1u},
     {"items.inventorySetupInit", "Inventory Setup Init System", "items/InventorySetupInitSystem", "", 0x00360478u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Items_InventorySetupInit, 1u},
     {"ui.unlockedRecipes", "Unlocked Recipes UI System", "ui/UnlockedRecipesSystem", "", 0x00360479u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_UnlockedRecipes, 1u},
+    {"ui.adaptiveTriggers", "Player Adaptive Triggers", "triggers/AdaptiveTriggers", "ui.pad_triggers.game", 0x00360441u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_AdaptiveTriggers, 1u},
     {"ui.settingOptionBool", "Setting Option Widget (Bool)", "ui/SettingOptionBool", "ui.native_pass.option", 0x003603b1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.playStateUiOpacity", "Play State UI Opacity Scope", "ui/PlayStateUiOpacity", "ui.game_hud_play_hide", 0x00360492u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_PlayStateUiOpacity, 1u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7193,7 +7207,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_AdaptiveTriggers, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_SettingOptionBool, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

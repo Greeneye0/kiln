@@ -147,10 +147,14 @@ public static unsafe class Rules
         RulesNative.Status s = default;
         s.Size = (uint)sizeof(RulesNative.Status);
         if (t->GetStatus(&s) != 0) return null;
+        var turn = (s.Hooks2 & RulesNative.Hook2GlideTurn) != 0;
+        var dive = (s.Hooks2 & RulesNative.Hook2GlideDive) != 0;
+        static string State(bool available) => available ? "available" : "unavailable";
         return new RulesStatus((s.Hooks & RulesNative.HookFly) != 0, (s.Hooks & RulesNative.HookCursor) != 0,
             (s.Hooks & RulesNative.HookCosts) != 0, (s.Hooks & RulesNative.HookDig) != 0, (int)s.Players, s.FlyAllowed,
             s.CursorCleared, s.CostsScaled, s.RefundsScaled, s.DigsScaled, s.Faults,
-            RulesNative.Text(s.Detail, 160) + "; " + RulesCaps.ViewRangesDetail(s.Hooks))
+            RulesNative.Text(s.Detail, 160) + "; " + RulesCaps.ViewRangesDetail(s.Hooks) +
+            $", glider turn {State(turn)}, held dive {State(dive)}")
         {
             BuildingZone = (s.Hooks & RulesNative.HookZone) != 0, ShroudTimer = (s.Hooks & RulesNative.HookShroud) != 0,
             Gliding = (s.Hooks & RulesNative.HookGlide) != 0, ZoneForced = s.ZoneForced, ShroudHeld = s.ShroudHeld,
@@ -165,7 +169,7 @@ public static unsafe class Rules
             NoGlider = (s.Hooks & RulesNative.HookNoGlider) != 0, FallSpeed = (s.Hooks & RulesNative.HookFallSpeed) != 0,
             AirJumps = (s.Hooks2 & RulesNative.Hook2AirJumps) != 0, Updrafts = (s.Hooks2 & RulesNative.Hook2Updrafts) != 0,
             NoLandingRoll = (s.Hooks2 & RulesNative.Hook2LandingRoll) != 0,
-            GlideTurn = (s.Hooks2 & RulesNative.Hook2GlideTurn) != 0, GlideDive = (s.Hooks2 & RulesNative.Hook2GlideDive) != 0,
+            GlideTurn = turn, GlideDive = dive,
             ToolRadius = (s.Hooks & RulesNative.HookToolRadius) != 0, MineAnyMaterial = (s.Hooks & RulesNative.HookMineAny) != 0,
             ToolsScaled = s.ToolsScaled, ToolsSkipped = s.ToolsSkipped, MineAnyHits = s.MineAny,
             MapReveal = (s.Hooks & RulesNative.HookMap) != 0,
@@ -294,7 +298,7 @@ public enum RulesClient
 /// <param name="RefundsScaled">Material lists scaled when dismantling and undoing.</param>
 /// <param name="DigsScaled">Damage values scaled.</param>
 /// <param name="Faults">Hook bodies that faulted; the game's own path ran instead.</param>
-/// <param name="Detail">Native hook notes and the state of each player-view-distance hook.</param>
+/// <param name="Detail">Native hook notes and the availability of player view distances, glider turning and held dive.</param>
 public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool Mining, int Players, ulong FlyAllowed,
     ulong CursorCleared, ulong CostsScaled, ulong RefundsScaled, ulong DigsScaled, ulong Faults, string Detail)
 {
@@ -363,11 +367,12 @@ public sealed record RulesStatus(bool Flight, bool Placement, bool Costs, bool M
     /// build. They go in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
     public bool Updrafts { get; init; }
 
-    /// <summary>The hook behind a steered glider's turn factor (<see cref="GlideSteerRule.TurnFactor"/>) is available on
-    /// this build. It goes in while a rule set has one (a failure then turns this false). Since 1.0.</summary>
+    /// <summary>The hook behind a glider's turn factors (<see cref="GlideTurnRule.Factor"/>,
+    /// <see cref="GlideTurnRule.FactorWhileBack"/>) is available on this build. It goes in while a rule set asks for
+    /// one (a failure then turns this false). Since 1.0.</summary>
     public bool GlideTurn { get; init; }
 
-    /// <summary>The hook behind a dive on a held forward (<see cref="GlideSteerRule.DiveOnHeldForward"/>) is available on
+    /// <summary>The hook behind a dive on a held forward (<see cref="GlideTurnRule.DiveOnHeldForward"/>) is available on
     /// this build. It goes in while a rule set has it (a failure then turns this false). Since 1.0.</summary>
     public bool GlideDive { get; init; }
 

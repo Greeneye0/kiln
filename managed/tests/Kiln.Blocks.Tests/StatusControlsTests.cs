@@ -7,6 +7,32 @@ namespace Kiln.BlockTests;
 
 public sealed class StatusControlsTests
 {
+    [Fact]
+    public void Invisible_outline_lasts_for_the_status_on_its_player_only()
+    {
+        var mod = NewMod();
+        var valid = new StatusBlock { Name = "Haze", Seconds = 2, Invisible = true, InvisibleOutline = "#397afe40" };
+        Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad", valid with { Invisible = false }));
+        Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad", valid with { InvisibleOutline = "#eeeeee00" }));
+        var previous = StatusControls.Invisibility;
+        var holder = new EntityId(17);
+        var tag = StatusControls.TagOf(mod.Id, "haze");
+        try
+        {
+            StatusControls.Invisibility = (_, _, _) => { };
+            Compiler.Lower(mod, "haze", valid).Low.RunAfterCommitForTests();
+            StatusControls.OnSignal(Signal(tag, holder));
+            Assert.Equal(new Color(0x39, 0x7a, 0xfe, 0x40), InvisibleOutlines.Top(holder));
+            Assert.Null(InvisibleOutlines.Top(new EntityId(18)));
+        }
+        finally
+        {
+            StatusControls.OnSignal(Signal(tag | StatusControls.EndBit, holder));
+            StatusControls.Invisibility = previous;
+        }
+        Assert.Null(InvisibleOutlines.Top(holder));
+    }
+
     private static ModBlocks NewMod() => ItemCompileGoldenTests.NewMod();
 
     private static ImpactSignalEvent Signal(uint tag, EntityId holder) =>

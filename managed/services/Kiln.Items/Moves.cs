@@ -54,13 +54,13 @@ public static unsafe partial class Items
 
     // kiln.items' own answer (status2): its moves run, and it sets KILN_ITEMS_HAS_CHECKED_MOVE (an older runtime leaves
     // status2's reserved word 0, and its move refuses KILN_ITEMS_MOVE_CHECKED)
-    private static bool CheckedMovesReported()
+    private static bool CheckedMovesReported(uint bit = ItemsNative.HasCheckedMove)
     {
         var t = V3;
         if (t == null) return false;
         ItemsNative.Status2 status = default;
         status.Size = (uint)sizeof(ItemsNative.Status2);
-        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & ItemsNative.HasCheckedMove) != 0;
+        return t->GetStatus2(&status) == ItemsNative.Ok && status.Moves != 0 && (status.Reserved & bit) != 0;
     }
 
     // Why MoveChecked cannot run now, in words (its status is Unavailable either way).
@@ -356,8 +356,12 @@ public static unsafe partial class Items
     private static readonly HashSet<ModContext> MovesWatched = new();
     private static long _nextMove;
 
-    private static Task<MoveResult> SubmitMove(ItemsNative.MoveRequest r, string api, bool unseen = false)
+    private static Task<MoveResult> SubmitMove(ItemsNative.MoveRequest r, string api, bool unseen = false) =>
+        SubmitMoveCore(&r, api, unseen);
+
+    private static Task<MoveResult> SubmitMoveCore(ItemsNative.MoveRequest* request, string api, bool unseen = false)
     {
+        var r = *request;
         var t = Require3(api, Caps.Move);
         var kind = (MoveKind)r.Kind;
         var from = new EntityId(r.From);
@@ -379,7 +383,7 @@ public static unsafe partial class Items
             if (mod != null && MovesWatched.Add(mod)) mod.Retiring += () => RetireMoves(mod);
         }
         ulong ticket = 0;
-        var rc = t->Move(Services.CallerOwner, &r, &OnMoveDone, (void*)key, &ticket);
+        var rc = t->Move(Services.CallerOwner, request, &OnMoveDone, (void*)key, &ticket);
         if (rc != ItemsNative.Ok)
         {
             lock (MoveGate) MovesInFlight.Remove(key);

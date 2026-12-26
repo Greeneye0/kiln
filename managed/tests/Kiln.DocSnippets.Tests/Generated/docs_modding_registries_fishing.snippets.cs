@@ -5,7 +5,7 @@
 namespace DocSnippets.docs_modding_registries_fishing_1
 {
     using Kiln.Registry;
-#line 98 "docs/kiln/modding/registries/fishing.md"
+#line 97 "docs/kiln/modding/registries/fishing.md"
 
 
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]

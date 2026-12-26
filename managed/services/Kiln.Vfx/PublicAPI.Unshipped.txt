@@ -10,3 +10,38 @@ Kiln.VfxInfo.Slot.init -> void
 static Kiln.ScreenEffects.ShownOf(Kiln.ScreenHandle h) -> float?
 static Kiln.ScreenEffects.StrengthOf(Kiln.ScreenHandle h) -> float?
 static Kiln.Vfx.IsPreloaded(Kiln.VfxId vfx) -> bool
+Kiln.VfxDistance
+Kiln.VfxDistance.Deconstruct(out float Min, out float Max) -> void
+Kiln.VfxDistance.Equals(Kiln.VfxDistance other) -> bool
+Kiln.VfxDistance.Max.get -> float
+Kiln.VfxDistance.Max.init -> void
+Kiln.VfxDistance.Min.get -> float
+Kiln.VfxDistance.Min.init -> void
+Kiln.VfxDistance.VfxDistance() -> void
+Kiln.VfxDistance.VfxDistance(float Min, float Max) -> void
+Kiln.VfxDrawDistance
+Kiln.VfxDrawDistance.Deconstruct(out Kiln.VfxDistance Game, out Kiln.VfxDistance Shown, out Kiln.VfxDistance? Wanted, out Kiln.VfxDistance? OwnHold) -> void
+Kiln.VfxDrawDistance.Equals(Kiln.VfxDrawDistance other) -> bool
+Kiln.VfxDrawDistance.Game.get -> Kiln.VfxDistance
+Kiln.VfxDrawDistance.Game.init -> void
+Kiln.VfxDrawDistance.OwnHold.get -> Kiln.VfxDistance?
+Kiln.VfxDrawDistance.OwnHold.init -> void
+Kiln.VfxDrawDistance.Shown.get -> Kiln.VfxDistance
+Kiln.VfxDrawDistance.Shown.init -> void
+Kiln.VfxDrawDistance.VfxDrawDistance() -> void
+Kiln.VfxDrawDistance.VfxDrawDistance(Kiln.VfxDistance Game, Kiln.VfxDistance Shown, Kiln.VfxDistance? Wanted, Kiln.VfxDistance? OwnHold) -> void
+Kiln.VfxDrawDistance.Wanted.get -> Kiln.VfxDistance?
+Kiln.VfxDrawDistance.Wanted.init -> void
+~override Kiln.VfxDistance.Equals(object obj) -> bool
+override Kiln.VfxDistance.GetHashCode() -> int
+~override Kiln.VfxDistance.ToString() -> string
+~override Kiln.VfxDrawDistance.Equals(object obj) -> bool
+override Kiln.VfxDrawDistance.GetHashCode() -> int
+~override Kiln.VfxDrawDistance.ToString() -> string
+static Kiln.Vfx.ClearDrawDistance(Kiln.VfxId vfx) -> bool
+static Kiln.Vfx.DrawDistance(Kiln.VfxId vfx) -> Kiln.VfxDrawDistance?
+static Kiln.Vfx.SetDrawDistance(Kiln.VfxId vfx, float min, float max) -> bool
+static Kiln.VfxDistance.operator !=(Kiln.VfxDistance left, Kiln.VfxDistance right) -> bool
+static Kiln.VfxDistance.operator ==(Kiln.VfxDistance left, Kiln.VfxDistance right) -> bool
+static Kiln.VfxDrawDistance.operator !=(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool
+static Kiln.VfxDrawDistance.operator ==(Kiln.VfxDrawDistance left, Kiln.VfxDrawDistance right) -> bool

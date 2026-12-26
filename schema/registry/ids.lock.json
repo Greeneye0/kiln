@@ -11032,6 +11032,34 @@
           "max": 65536,
           "save": "session",
           "replicates": "none"
+        },
+        "near": {
+          "id": 6,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "far": {
+          "id": 7,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11120,6 +11148,44 @@
           },
           "receipt": {
             "ended": "bool"
+          },
+          "pending": false
+        },
+        "clip": {
+          "arguments": {
+            "near": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "far": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "durationMs": {
+              "type": "int",
+              "required": true,
+              "min": 1,
+              "max": 120000
+            },
+            "fov": {
+              "type": "number",
+              "required": false,
+              "min": 1,
+              "max": 179
+            },
+            "priority": {
+              "type": "int",
+              "required": false,
+              "min": -1000,
+              "max": 1000
+            }
+          },
+          "receipt": {
+            "lease": "int"
           },
           "pending": false
         }
@@ -11678,6 +11744,34 @@
           "joinedClient": "localOnly",
           "save": "session",
           "replicates": "none"
+        },
+        "lights.reach.min": {
+          "id": 3,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
+        },
+        "lights.reach.max": {
+          "id": 4,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 3.4028234663852886e+38,
+          "unit": "m",
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},
@@ -11691,7 +11785,10 @@
         "key": "world",
         "worldKind": "client",
         "names": {
-          "types": {},
+          "types": {
+            "lights": "Lights",
+            "lights.reach": "Reach"
+          },
           "enums": {},
           "properties": {}
         }
@@ -11739,6 +11836,33 @@
         "gameUi": {
           "arguments": {},
           "receipt": {},
+          "pending": false
+        },
+        "setLightReach": {
+          "arguments": {
+            "min": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            },
+            "max": {
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38
+            }
+          },
+          "receipt": {
+            "queued": "bool"
+          },
+          "pending": false
+        },
+        "clearLightReach": {
+          "arguments": {},
+          "receipt": {
+            "cleared": "bool"
+          },
           "pending": false
         }
       }
@@ -14136,6 +14260,200 @@
           "joinedClient": "localOnly",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38
+        },
+        "decorative.noiseBlend": {
+          "id": 18,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "dangerous.noiseBlend": {
+          "id": 19,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "deadly.noiseBlend": {
+          "id": 20,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cloud.noiseBlend": {
+          "id": 21,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "trees.noiseBlend": {
+          "id": 22,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "cameraFade.slope": {
+          "id": 23,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "formula": "fog.cameraFadeSlope"
+        },
+        "cameraFade.offset": {
+          "id": 24,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "formula": "fog.cameraFadeOffset"
+        },
+        "cameraFade.power": {
+          "id": 25,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleX": {
+          "id": 26,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleY": {
+          "id": 27,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.scaleZ": {
+          "id": 28,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.detail.morphSpeed": {
+          "id": 29,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.cloud.tiling": {
+          "id": 30,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.cloud.windScale": {
+          "id": 31,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.barrier.scale": {
+          "id": 32,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
+        },
+        "noise.barrier.morphSpeed": {
+          "id": 33,
+          "since": "1.0.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         }
       },
       "retired": {},
@@ -14167,7 +14485,12 @@
             "trees": "FogTrees",
             "weather": "FogWeather",
             "barrier": "FogBarrier",
-            "height": "FogHeight"
+            "height": "FogHeight",
+            "cameraFade": "FogCameraFade",
+            "noise": "FogNoise",
+            "noise.detail": "FogNoiseDetail",
+            "noise.cloud": "FogNoiseCloud",
+            "noise.barrier": "FogNoiseBarrier"
           },
           "enums": {},
           "properties": {}
@@ -40002,6 +40325,7 @@
           "stability": "internal",
           "symbol": "players/ButtonHeld",
           "modes": [
+            "call",
             "observe"
           ],
           "taps": [],
@@ -43575,6 +43899,52 @@
             }
           ]
         },
+        "ui.adaptiveTriggers": {
+          "id": 1089,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "service",
+          "symbol": "triggers/AdaptiveTriggers",
+          "modes": [
+            "observe"
+          ],
+          "taps": [
+            "picked"
+          ],
+          "thread": "clientMain",
+          "params": [
+            "context:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "picked",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "effect:u64@rbx",
+                "settings:opaquePtr@rdi"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "ui.pad_triggers.game",
+          "tapCapabilities": [
+            "ui.pad_triggers.game"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "triggers/AdaptiveTriggersPicked",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
+        },
         "client.cursor": {
           "id": 1140,
           "since": "1.0.0",
@@ -43734,6 +44104,47 @@
               "name": "rowsBegin",
               "callee": "world.iterBegin",
               "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "ui.playStateUiOpacity": {
+          "id": 1170,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlayStateUiOpacity",
+          "modes": [],
+          "taps": [
+            "opacity"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "opacity",
+              "mode": "modify",
+              "checked": false,
+              "reads": [],
+              "writes": [
+                "opacity:f32@xmm0"
+              ]
+            }
+          ],
+          "capability": "ui.game_hud_play_hide",
+          "tapCapabilities": [
+            "ui.game_hud_play_hide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/PlayStateUiOpacity",
+              "mutatesMemory": false,
+              "order": null
             }
           ]
         }
@@ -44865,7 +45276,9 @@
         "raw": "refused",
         "entries": [],
         "names": {
-          "types": {},
+          "types": {
+            "glideTurn": "KilnGlideTurnRule"
+          },
           "enums": {},
           "properties": {}
         },
@@ -45075,6 +45488,31 @@
           "readOnly": false,
           "joinedClient": "now",
           "min": 0,
+          "max": 1.7976931348623157e+308
+        },
+        "glideTurn.diveOnHeldForward": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "glideTurn.factor": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308
+        },
+        "glideTurn.factorWhileBack": {
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "now",
+          "min": -1.7976931348623157e+308,
           "max": 1.7976931348623157e+308
         },
         "ignoreActiveAltarRemovalInhibitors": {

@@ -366,6 +366,7 @@ void proves_difficulty_ui_offline(const fs::path& dir) {
 void proves_fog_offline(const fs::path& dir) {
     json types = json::array({T("keen::float32", 10, 4), T("keen::float", 17, 4, "keen::float32"), T("keen::uint32", 6, 4),
                                      T("keen::Color", 17, 4, "keen::uint32"),
+                                     T("keen::float3", 18, 12, nullptr, json::array({F("x", "keen::float", 0), F("y", "keen::float", 4), F("z", "keen::float", 8)})),
                                      T("keen::VolumetricFog3Material", 18, 12, nullptr, json::array({F("extinction", "keen::float", 0), F("albedoColor", "keen::Color", 4),
                                                                                                      F("densityScale", "keen::float", 8)})),
                                      T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, "keen::VolumetricFog3Material",
@@ -374,14 +375,20 @@ void proves_fog_offline(const fs::path& dir) {
                                      T("keen::VolumetricFog3BarrierMaterial", 18, 24, nullptr, json::array({F("extinction", "keen::float", 0), F("albedoColor", "keen::Color", 4),
                                                                                                             F("scatterBoost", "keen::float", 8)})),
                                      T("keen::VolumetricFog3Resource", 18, 280, nullptr, json::array({
+                                         F("detailNoiseScale", "keen::float3", 0x10), F("detailNoiseMorphSpeed", "keen::float", 0x1c),
                                          F("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), F("rainExtinction", "keen::float", 0x80),
                                          F("snowExtinction", "keen::float", 0x84), F("blizzardExtinction", "keen::float", 0x88),
-                                         F("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c), F("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0),
-                                         F("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)}))});
-    types[6]["count"] = 5;
+                                         F("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
+                                         F("cloudDetailNoiseTiling", "keen::float", 0xc4), F("cloudDetailNoiseWindScale", "keen::float", 0xc8),
+                                         F("cameraFadeOutScale", "keen::float", 0xd0), F("cameraFadeOutEnd", "keen::float", 0xd4), F("cameraFadeOutPower", "keen::float", 0xd8),
+                                         F("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0),
+                                         F("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8),
+                                         F("barrierDetailNoiseScale", "keen::float", 0x110), F("barrierDetailNoiseMorphSpeed", "keen::float", 0x114)}))});
+    types[7]["count"] = 5;
     const std::vector<uint8_t> b = kc::rbtest::fog_bytes();
     const json req = look_request(dir, "fog", types, "55ea8659-a6c6-400f-9734-2b392524400c", "keen::VolumetricFog3Resource", std::string(b.begin(), b.end()));
     const auto by = proves_shipped(dir, "fog", req, 17, {});
+    check(!by.contains("fog.cameraFade.slope") && !by.contains("fog.noise.detail.scaleY"), "renderer rows never reach boot");
     check(by.at("fog.deadly.density")["allowed"] == json::array({json::array({0x58, 4})}), "deadly is the array's element 2: " + by.at("fog.deadly.density").dump());
     check(by.at("fog.barrier.dangerous")["allowed"] == json::array({json::array({0xe0, 4})}), "a barrier's extinction: " + by.at("fog.barrier.dangerous").dump());
 }

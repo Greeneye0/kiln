@@ -22,7 +22,7 @@ from sides import compose  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
 checks = 0
-FEATURES = ('items.loot.reach', 'items.loot.instant', 'items.loot.filter', 'items.loot.knowledge')
+FEATURES = ('items.loot.reach', 'items.loot.instant', 'items.loot.filter', 'items.loot.knowledge', 'items.loot.key')
 # the builds every feature must resolve on: the newest; an older one reports which features are off there
 NEWEST = ('client-27410447', 'server-27410843')
 
@@ -96,6 +96,18 @@ def main():
         check(consts['items/loot.ctx_knowledge']['value'] % 8 == 0, f'{side} {build}: the knowledge handle is a context slot')
         raw = image.img
         system = found['items/AreaLootSystem']['rva']
+        ask = found['items/AreaLootInput']['rva']
+        slot = consts['items/loot.ctx_input']['value']
+        check(system < ask < system + 3709 and 0 < slot < 0x4000 and slot % 8 == 0 and
+              struct.unpack_from('<I', raw, ask + 24)[0] == slot, f'{side} {build}: loot input at {slot:#x}')
+        target = ask + 35 + struct.unpack_from('<i', raw, ask + 31)[0]
+        if raw[target] == 0xe9:
+            target += 5 + struct.unpack_from('<i', raw, target + 1)[0]
+        check(raw[ask + 29] == 8 and target == found['players/ButtonHeld']['rva'],
+              f'{side} {build}: the loot pass asks players.buttonHeld about AreaLoot')
+        changed = Resolver(altered(image, ask + 28), doc).run()[2]
+        check(not changed['items.loot.key'] and changed['items.loot.filter'],
+              f'{side}: missing key site keeps the filter and its fallback')
         box, radius, pull = (found[n]['rva'] for n in ('items/AreaLootBoxSite', 'items/AreaLootRadiusSite',
                                                        'items/AreaLootPullSite'))
         for n, at in (('box', box), ('radius', radius), ('pull', pull),

@@ -10,7 +10,7 @@ Asked for by Marshall (Living Legends).
 | Layer | Where |
 |---|---|
 | Block | `VillagerCombatBlock` and `NpcBlock.Combat` / `NpcCombat` (Kiln.Blocks, `VillagerCombat.cs`, `Npc/NpcModel.cs`): staged in `OnBoot`, `"villagerCombat"` in `blocks/*.json`, or `"combat"` on an `npcs` block |
-| Bodies | kiln.content's patches collector: `native/services/content/villagercombat.hpp` (the 39 villagers, the brains, the patch), `gamedata_bootpatch.cpp` (prepare, `kc_npc_combat_v1`), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union); kiln.quests: `native/services/quests/native_pack.cpp` (`npc_block_index`), `questpack.cpp` |
+| Bodies | kiln.content's patches collector: `native/services/villager_templates.h` (58 templates), `native/services/content/villagercombat.hpp` (the brains and patch), `gamedata_bootpatch.cpp` (prepare, `kc_npc_combat_v1`), `gamedata_bootstruct.cpp` `boot_merge_colliders` (the collider union); kiln.quests: `native/services/quests/native_pack.cpp` (`npc_block_index`), `questpack.cpp` |
 | Guard | kiln.combat: `native/services/combat/villager_guard.h` (the rules), `combat.cpp` (the hit hook, floors, backstop); table `kiln.combat.villagers` v1 (`native/core/abi/services/kiln_villager_guard.h`) |
 | Targeting | kiln.npcai: civilians with a body are no one's hostile target (`npcai.cpp`, "villager combat bodies") |
 | Downed | Kiln.Creatures: `VillagerDownedPolicy`, `VillagerDownedOutcome` and the driver `VillagerDowning` (`VillagerDowned.cs`) |
@@ -44,10 +44,9 @@ public override void OnBoot(BootContext boot) =>
   made before the game starts, and every client needs the same one. The join check covers the block and what kiln.content
   made of it in that process (row `villagers.combat.body`: the villagers that got a body, or none): a client whose death
   guard was off, and so kept the game's villagers, does not match a server with bodies.
-- **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. This build takes the 39
-  villagers on the player's skeleton: the ten townsfolk, the nine crafters' assistants, the fisher, Mei-Yin, Loraine,
-  the Alchemist's 8k copies and the test and base templates. The crafters with skeletons of their own (Oswald, Cade,
-  Balthazar, Emily, Athalan, Valory, Elio, the Collector) cannot use those moves.
+- **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. Since 1.0, all 58
+  game villager templates can have combat bodies. This includes the 39 on the player's skeleton and the 19
+  templates that use the [eight crafters' skeletons](villager-moves.md#the-eight-crafters).
 - To name a [villager block](../modding/npc-blocks.md#a-combat-body-for-one-villager), use the mod id and original
   block name, for example `"villagers": ["village:tobin"]`. Use the value of `was` after a rename. The block must
   be present at startup and clone one of the supported game villagers. A missing block, an authored model or a

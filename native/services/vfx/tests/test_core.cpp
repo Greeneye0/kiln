@@ -1129,6 +1129,47 @@ static void test_data_store(const uint8_t built[16]) {
     sim_set_hold_limit(UINT32_MAX);
 }
 
+static void test_draw_distance(const uint8_t* id, const uint8_t* unknown) {
+    const auto idle = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == idle, "draw distance: no table access without a user");
+    KilnVfxCullingInfo s{};
+    s.size = sizeof s;
+    check(core_get_culling(1, unknown, &s) == KILN_ERR_NOT_FOUND, "draw distance: unloaded effect");
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held, "draw distance: read before setting");
+    const auto game = s.shown;
+    check(core_set_culling(0, id, 1, 2) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 2, 1) == KILN_ERR_INVALID_ARGUMENT &&
+          core_set_culling(1, id, 1, NAN) == KILN_ERR_INVALID_ARGUMENT, "draw distance: invalid pairs and owner");
+    check(core_set_culling(1, id, 1, 2) == KILN_OK, "draw distance: request");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 1 && s.shown.max_m == 2 &&
+          s.held && s.own && s.game.max_m == game.max_m, "draw distance: original and shown");
+    const auto writes = sim_culling_writes();
+    core_culling_frame(nullptr);
+    check(sim_culling_writes() == writes, "draw distance: no repeated writes");
+    core_set_culling(2, id, 3, 4);
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.min_m == 3 && s.mine.min_m == 1 && s.wanted.max_m == 4,
+          "draw distance: newest wins, first owner still knows its pair");
+    core_culling_retire(2);
+    check(core_set_culling(2, id, 1, 2) == KILN_ERR_REVOKED, "draw distance: no late call can reoccupy the stack");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && s.shown.max_m == 2, "draw distance: retirement reveals first");
+    check(core_clear_culling(1, id) == KILN_OK, "draw distance: release");
+    core_culling_frame(nullptr);
+    check(core_get_culling(1, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: exact restoration");
+    const auto released = sim_culling_reads();
+    core_culling_frame(nullptr);
+    check(sim_culling_reads() == released, "draw distance: idle again");
+    core_set_culling(3, id, 5, 6);
+    core_culling_frame(nullptr);
+    core_world_ended();
+    check(core_get_culling(3, id, &s) == KILN_OK && !s.held && !std::memcmp(&game, &s.shown, sizeof game),
+          "draw distance: world stop restores the pair");
+}
+
 int main(int argc, char** argv) {
     static_assert(sizeof(KilnVfxPlay) == 128 && sizeof(KilnVfxInfo) == 160 && sizeof(KilnVfxStatus) == 64 && KILN_VFX_INFO_V1_SIZE == 88);
     test_map_rules();
@@ -1147,6 +1188,7 @@ int main(int argc, char** argv) {
     check(s0.flags == 0 && s0.updates == 0, "no game: status is all off");
 
     core_set_game(sim_game());
+    test_draw_distance(known, unknown);
     KilnVfxStatus s1 = status();
     check((s1.flags & KILN_VFX_SIM) && (s1.flags & KILN_VFX_HAS_GUARD) && (s1.flags & KILN_VFX_HAS_PLAY) && s1.registered == kSimKnown, "sim: status");
     check(core_is_registered(known) == 1 && core_is_registered(unknown) == 0, "is_registered: known and unknown");

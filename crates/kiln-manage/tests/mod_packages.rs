@@ -575,3 +575,193 @@ fn a_declared_number_needs_the_pinned_field_in_the_selected_package() {
     }
     check(&format!("{original}{}", " ".repeat(256 * 1024)), false);
 }
+
+#[test]
+fn large_mod_preview_checks_manifest_but_import_checks_every_entry() {
+    let s = scratch("preview");
+    let package = s.0.join("mod.kiln");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("kiln.mod.json", opts).unwrap();
+    w.write_all(MANIFEST).unwrap();
+    w.start_file("Mod.dll", opts).unwrap();
+    w.write_all(b"asset-bytes").unwrap();
+    w.finish().unwrap();
+    let raw = std::fs::read(&package).unwrap();
+    let damage = |text: &[u8]| {
+        let mut b = raw.clone();
+        let at = b.windows(text.len()).position(|w| w == text).unwrap();
+        b[at] ^= 1;
+        std::fs::write(&package, b).unwrap();
+    };
+    damage(b"Pack Test"); // still JSON, wrong CRC
+    assert!(library::detect(&package).is_err());
+    damage(b"asset-bytes");
+    assert_eq!(library::detect(&package).unwrap().name.as_deref(), Some("Pack Test"));
+    assert!(kiln_manage::quick::validate_import_path(&package).is_err());
+    let dirs = DataDirs::at(s.0.join("data"));
+    let result = library::import(&dirs, &[package], &mut NoProgress);
+    assert!(result.is_err() || result.unwrap().imported.is_empty());
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+}
+
+#[test]
+fn large_mod_preview_needs_one_tree_and_add_checks_both_destinations_first() {
+    use kiln_manage::{fetch::with_free_space_for_tests, game::{GameInstall, GameKind, PathMode, Platform}, quick};
+    let s = scratch("add-space");
+    let d = DataDirs::at(s.0.join("data"));
+    let g = s.0.join("game");
+    std::fs::create_dir_all(g.join("kiln/config")).unwrap();
+    std::fs::write(g.join("enshrouded.exe"), "MZ").unwrap();
+    let install = GameInstall { id: "test".into(), kind: GameKind::Client, path: g, exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let p = s.0.join("mod.kiln");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("kiln.mod.json", opts).unwrap();
+    w.write_all(MANIFEST).unwrap();
+    w.start_file("Mod.dll", opts).unwrap();
+    w.write_all(&vec![0; 1 << 20]).unwrap();
+    w.finish().unwrap();
+    let archive = s.0.join("mod.zip");
+    std::fs::copy(&p, &archive).unwrap();
+    // Enough for either side alone. Nothing should appear in the Library.
+    with_free_space_for_tests(Some(517 << 19), || {
+        let err = quick::add_with(&d, &install, &[p], false, &mut NoProgress).unwrap_err();
+        assert!(err.detail.unwrap()["neededBytes"].as_u64().unwrap() > 259 << 20);
+        assert!(library::list(&d, None).unwrap().is_empty());
+    });
+    with_free_space_for_tests(Some(515 << 19), || {
+        assert_eq!(library::detect(&archive).unwrap().kind, library::DetectKind::Kiln);
+        assert!(library::import(&d, &[archive], &mut NoProgress).is_err());
+    });
+}
+
+#[test]
+fn large_mod_publisher_uses_the_release_asset_limit() {
+    use kiln_manage::publish::policy;
+    assert_eq!(policy::MAX_ZIP_BYTES, (2u64 << 30) - 1);
+    assert!(policy::MAX_MEMBER_BYTES >= 3 << 30 && policy::MAX_EXPANDED_BYTES >= 10 << 30);
+}
+
+#[test]
+fn large_mod_limits_keep_sizes_past_four_gib() {
+    use kiln_manage::{modpack, nexus, quick};
+    // The generated reader in mod_size::tests exercises the stream itself without a multi-GiB allocation.
+    let size = (10u64 << 30) + 17;
+    for limit in [quick::MAX_IMPORT_FILE, quick::MAX_IMPORT_BYTES, modpack::pack::MAX_FILE,
+        modpack::pack::MAX_EXPANDED, modpack::check::MAX_PACK, modpack::MAX_DOWNLOAD,
+        nexus::MAX_DOWNLOAD, nexus::install::MAX_UNPACKED] {
+        assert!(limit > size, "{limit} cuts off {size}");
+    }
+    #[cfg(feature = "http")]
+    assert!(kiln_manage::install_link::MAX_PACKAGE_BYTES > size);
+}
+
+#[test]
+fn large_mod_zip64_directory_is_accepted_but_an_excessive_count_is_not() {
+    let s = scratch("zip64");
+    let path = s.0.join("mod.zip");
+    zip(&path, &[("M.dll", b"abc")]);
+    let mut b = std::fs::read(&path).unwrap();
+    let mut end = b.split_off(b.len() - 22);
+    let offset = b.len() as u64;
+    b.extend_from_slice(b"PK\x06\x06");
+    b.extend_from_slice(&44u64.to_le_bytes());
+    b.extend_from_slice(&[45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    b.extend_from_slice(&1u64.to_le_bytes());
+    b.extend_from_slice(&1u64.to_le_bytes());
+    for field in [&end[12..16], &end[16..20]] {
+        b.extend_from_slice(&u64::from(u32::from_le_bytes(field.try_into().unwrap())).to_le_bytes());
+    }
+    b.extend_from_slice(b"PK\x06\x07\0\0\0\0");
+    b.extend_from_slice(&offset.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    end[8..20].fill(255);
+    b.extend_from_slice(&end);
+    std::fs::write(&path, &b).unwrap();
+    kiln_manage::quick::validate_import_path(&path).unwrap();
+    b[offset as usize + 32..offset as usize + 40].copy_from_slice(&10001u64.to_le_bytes());
+    std::fs::write(&path, b).unwrap();
+    assert!(kiln_manage::quick::validate_import_path(&path).is_err());
+}
+
+#[test]
+fn large_mod_checks_space_before_staging_and_unpacking() {
+    use kiln_manage::{fetch::with_free_space_for_tests, mod_package};
+    let s = scratch("space");
+    let p = s.0.join("test.kiln");
+    zip(&p, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"code")]);
+    let c = mod_package::content(&p).unwrap();
+    let target = s.0.join("content");
+    let parent = s.0.join("library");
+    with_free_space_for_tests(Some(1), || {
+        let error = mod_package::stage(&p, &parent).err().expect("no room for another copy");
+        assert!(error.message.contains("free") && error.message.contains("1 B"), "{error}");
+        assert!(c.unpack(&p, &target).is_err());
+    });
+    assert!(!target.exists() && !parent.exists());
+    assert!(p.exists());
+}
+
+#[test]
+fn large_mod_cancel_during_import_leaves_no_entry() {
+    struct Cancel(bool);
+    impl kiln_manage::task::Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, text: &str) {
+            if text.contains("MiB") { self.0 = true; }
+        }
+        fn canceled(&self) -> bool { self.0 }
+    }
+    let s = scratch("stop");
+    let p = s.0.join("test.kiln");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("kiln.mod.json", opts).unwrap();
+    w.write_all(MANIFEST).unwrap();
+    w.start_file("Mod.dll", opts).unwrap();
+    std::io::copy(&mut std::io::Read::take(std::io::repeat(1), 9 << 20), &mut w).unwrap();
+    w.finish().unwrap();
+    let d = DataDirs::at(s.0.join("data"));
+    assert_eq!(library::import(&d, &[p], &mut Cancel(false)).unwrap_err().code, kiln_manage::ErrorCode::Canceled);
+    assert!(library::list(&d, None).unwrap().is_empty());
+}
+
+#[test]
+fn large_mod_cancel_game_copy_keeps_the_previous_version() {
+    use kiln_manage::{game::{GameInstall, GameKind, PathMode, Platform}, profile, quick};
+    struct Stop(bool);
+    impl kiln_manage::task::Progress for Stop {
+        fn report(&mut self, _: Option<f32>, text: &str) {
+            if text.starts_with("Copying to the game (") { self.0 = true; }
+        }
+        fn canceled(&self) -> bool { self.0 }
+    }
+    let s = scratch("stop-game");
+    let d = DataDirs::at(s.0.join("data"));
+    let g = s.0.join("game");
+    std::fs::create_dir_all(g.join("kiln/config")).unwrap();
+    std::fs::write(g.join("enshrouded.exe"), "MZ").unwrap();
+    let install = GameInstall { id: "test".into(), kind: GameKind::Client, path: g.clone(), exe: "enshrouded.exe".into(),
+        app_id: kiln_manage::CLIENT_APP_ID, library: None, platform: Platform::Proton, prefix: None, build_id: None,
+        exe_sha256: None, steam_flavor: None, path_mode: PathMode::Copy, source: "manual".into() };
+    let p = s.0.join("update.kiln");
+    zip(&p, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"first")]);
+    quick::add_with(&d, &install, std::slice::from_ref(&p), false, &mut NoProgress).unwrap();
+    let original = std::fs::read(&p).unwrap();
+    let manifest = std::str::from_utf8(MANIFEST).unwrap().replace("1.2.3", "1.2.4");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("kiln.mod.json", opts).unwrap();
+    w.write_all(manifest.as_bytes()).unwrap();
+    w.start_file("Mod.dll", opts).unwrap();
+    w.write_all(&vec![1; 5 << 20]).unwrap();
+    w.finish().unwrap();
+    let e = quick::add_with(&d, &install, &[p], false, &mut Stop(false)).unwrap_err();
+    assert_eq!(e.code, kiln_manage::ErrorCode::Canceled);
+    let f = profile::read_game_profile(&g).unwrap().unwrap();
+    assert_eq!(f.mods.kiln[0].version.as_deref(), Some("1.2.3"));
+    assert_eq!(std::fs::read(g.join("kiln").join(&f.mods.kiln[0].path)).unwrap(), original);
+    assert_eq!(profile::get(&d, &f.id).unwrap().mods.kiln[0].version, "1.2.3");
+}

@@ -2311,6 +2311,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     private void Fault(LoadedMod mod, string where, Exception e, bool alreadyLogged = false, Exception? cause = null)
     {
         var policy = _options.Faults;
+        if (!alreadyLogged) mod.ModContext.NotifyCallbackFault();  // Events already signalled their own faults
         mod.Faults++;
         var now = policy.Clock();
         mod.FaultTimes.Enqueue(now);

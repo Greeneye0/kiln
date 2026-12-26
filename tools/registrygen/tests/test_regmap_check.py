@@ -1543,10 +1543,15 @@ FOG = [T("keen::float32", 10, 4), T("keen::float", 17, 4, inner="keen::float32")
        T("keen::VolumetricFog3MaterialWithNoiseBlend", 18, 16, inner="keen::VolumetricFog3Material", fields=[("noiseBlend", "keen::float", 12)]),
        T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 19, 80, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=5),
        T("keen::VolumetricFog3BarrierMaterial", 18, 24, fields=[("extinction", "keen::float", 0), ("albedoColor", "keen::Color", 4)]),
+       T("keen::Vector3f", 18, 12, fields=[("x", "keen::float", 0), ("y", "keen::float", 4), ("z", "keen::float", 8)]),
        T("keen::VolumetricFog3Resource", 18, 280, fields=[
            ("materials", "keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,5>", 0x30), ("rainExtinction", "keen::float", 0x80),
            ("snowExtinction", "keen::float", 0x84), ("blizzardExtinction", "keen::float", 0x88), ("heightFogMaterial", "keen::VolumetricFog3Material", 0x8c),
-           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8)])]
+           ("detailNoiseScale", "keen::Vector3f", 0x10), ("detailNoiseMorphSpeed", "keen::float", 0x1c),
+           ("cloudDetailNoiseTiling", "keen::float", 0xc4), ("cloudDetailNoiseWindScale", "keen::float", 0xc8),
+           ("cameraFadeOutScale", "keen::float", 0xd0), ("cameraFadeOutEnd", "keen::float", 0xd4), ("cameraFadeOutPower", "keen::float", 0xd8),
+           ("dangerousBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xe0), ("deadlyBarrierFogMaterial", "keen::VolumetricFog3BarrierMaterial", 0xf8),
+           ("barrierDetailNoiseScale", "keen::float", 0x110), ("barrierDetailNoiseMorphSpeed", "keen::float", 0x114)])]
 
 
 class ClientLooksFog(ClientLooks):
@@ -1555,7 +1560,7 @@ class ClientLooksFog(ClientLooks):
         # a material named past the game's five is refused, never wrapped onto another
         fewer = copy.deepcopy(FOG)
         fewer[6] = T("keen::StaticArray<keen::VolumetricFog3MaterialWithNoiseBlend,4>", 19, 64, inner="keen::VolumetricFog3MaterialWithNoiseBlend", count=4)
-        fewer[8]["fields"][0]["type"] = fewer[6]["name"]
+        fewer[9]["fields"][0]["type"] = fewer[6]["name"]
         bad = rc.check(root, rc.TypeDb.from_refl({"types": fewer, "side": "client"}))
         self.assertTrue(any("fog.trees" in e for e in bad.errors), bad.errors)
 

@@ -103,7 +103,7 @@ struct Tree {
 
 using SetupOf = const uint8_t* (*)(const void* ctx, KilnEntity e);
 
-// Only the component reader supplies incomplete. Transaction accessors keep their best-effort walk unchanged.
+// The component reader and exact chest moves supply incomplete. Other transactions keep their best-effort walk.
 void walk(const uint8_t* setup, SetupOf get, const void* ctx, Tree* t, int depth, int outer_link, bool* incomplete = nullptr) {
     for (int k = 0; k < 16; ++k) {
         const KilnEntity id = rd<uint32_t>(setup, 4 * k);
@@ -1218,20 +1218,27 @@ const uint8_t* live_stack(const Access& a, uint64_t slot) {
 // The count in a cell live_stack returned.
 uint32_t stack_count(const uint8_t* cell) { return rd<uint32_t>(cell, 4); }
 
-bool read_pages_impl(const Access& a, KilnEntity e, PageSet* out, bool* initialized) {
+bool read_pages_impl(const Access& a, KilnEntity e, PageSet* out, bool* initialized, bool strict = false) {
     out->n = 0;
     const auto* setup = static_cast<const uint8_t*>(other_sized(a, A_SETUP, e, kSetupSize));
     if (!setup) return false;
     if (initialized) *initialized = setup[E.setup_initialized] != 0;
     out->flags = setup[kSetupFlags];
     Tree t{};
-    walk(setup, &setup_via_access, &a, &t, 0, -1);
+    if (strict) {
+        bool incomplete = false;
+        walk(setup, [](const void* ctx, KilnEntity id) {
+            return static_cast<const uint8_t*>(other_sized(*static_cast<const Access*>(ctx), A_SETUP, id, kSetupSize));
+        }, &a, &t, 0, -1, &incomplete);
+        if (incomplete || !setup[E.setup_initialized]) return false;
+    } else walk(setup, &setup_via_access, &a, &t, 0, -1);
     for (uint32_t i = 0; i < t.n; ++i) {
         out->cat[out->n] = t.cats[i];
         Page& pg = out->p[out->n++];
         pg = Page{};
         pg.entity = t.ids[i];
         const auto* inv = static_cast<const uint8_t*>(other_sized(a, A_INVENTORY, t.ids[i], kInventorySize));
+        if (strict && (!inv || storage_contains(t.ids[i]))) return false;
         for (uint32_t k = 0; k < kSlotsPerPage; ++k) {
             Stack& st = pg.s[k];
             st.slot = KILN_SLOT_ID(t.ids[i], k);
@@ -1485,6 +1492,98 @@ void arm_pickup(const Access& a, uint8_t* tx, KilnEntity from, KilnEntity to) {
     std::memcpy(tx + E.tx_operator, &to, sizeof to);
     std::memcpy(tx + E.tx_source, &from, sizeof from);
     if (a.knowledge) std::memcpy(tx + E.tx_knowledge, &a.knowledge, sizeof a.knowledge);
+}
+
+// A ledger pairs losses with gains. It cannot by itself rule out an extra copy or a change to an unrelated
+// stack. Require the exact two deltas and unchanged pages, through the transaction's own accessors.
+bool chest_delta(const PageSet& before, const PageSet& after, uint64_t slot, const KilnItemsSlotWitness& item, bool take) {
+    if (before.n != after.n || before.flags != after.flags) return false;
+    bool found = false;
+    for (uint32_t i = 0; i < before.n; ++i) {
+        if (before.p[i].entity != after.p[i].entity || before.cat[i] != after.cat[i]) return false;
+        for (uint32_t k = 0; k < kSlotsPerPage; ++k) {
+            auto want = before.p[i].s[k];
+            if (want.slot == slot) {
+                found = true;
+                if (take) {
+                    if (!want.count || (item.pide && want.count != 1)) return false;
+                    if (!--want.count) want = {};
+                } else if (is_empty(want)) {
+                    want = {slot, item.item, 1, item.pide};
+                } else {
+                    if (want.item != item.item || pide_of(want) || item.pide || want.count == UINT32_MAX) return false;
+                    ++want.count;
+                }
+            }
+            if (!within::detail::same(want, after.p[i].s[k])) return false;
+        }
+    }
+    return found;
+}
+
+// Inside the open transaction. No payment or interaction, just the one checked slot transfer.
+void chest_transfer(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
+    const auto& r = job.r;
+    const bool deposit = r.from == job.chest.player;
+    const char* why = nullptr;
+    const int32_t access = check_chest_move(job.chest, deposit ? r.to : r.from, &why);
+    if (access != KILN_ITEMS_DONE) return move_fail(res, access, why);
+    std::vector<PageSet> v(4);
+    auto read = [&](size_t i) {
+        return read_pages_impl(a, r.from, &v[i], nullptr, true) && read_pages_impl(a, r.to, &v[i+2], nullptr, true);
+    };
+    if (!read(0)) return move_fail(res, KILN_ITEMS_UNAVAILABLE, "could not read both inventories completely");
+    if ((v[deposit ? 0 : 2].flags & 3u) != 1 || (v[deposit ? 2 : 0].flags & 3u))
+        return move_fail(res, KILN_ITEMS_REFUSED, "the inventories do not belong to a player and a storage container");
+    for (uint32_t i = 0; i < v[0].n; ++i)
+        for (uint32_t j = 0; j < v[2].n; ++j)
+            if (v[0].p[i].entity == v[2].p[j].entity)
+                return move_fail(res, KILN_ITEMS_REFUSED, "the player and chest share an inventory page");
+    PlayerGuard player;
+    player_guard_impl(a, job.chest.player, &player);
+    if (!player.is_player) return move_fail(res, KILN_ITEMS_UNAVAILABLE, "could not read the player's selected slots");
+    if (t_gf_faulted) return;
+    MoveOutcome outcome;
+    const auto moved = move_stack_impl(a, tx, r.from, r.slot, r.to, 1, r.to_slot, false, false, &outcome, &job);
+    if (t_gf_faulted) return;
+    res->game_error = outcome.error;
+    if (outcome.status != KILN_ITEMS_DONE)
+        return move_fail(res, outcome.status == KILN_ITEMS_PARTIAL ? KILN_ITEMS_REFUSED : outcome.status, outcome.why);
+    if (moved != 1 || outcome.named != r.to_slot || !read(1) ||
+        !chest_delta(v[0], v[1], r.slot, job.source, true) || !chest_delta(v[2], v[3], r.to_slot, job.source, false))
+        return move_fail(res, KILN_ITEMS_REFUSED, "rolled back because the two slots did not change exactly as requested");
+    if (commit_rolls_back(tx))
+        return move_fail(res, KILN_ITEMS_REFUSED, "the game's inventory commit would roll back");
+    res->status = KILN_ITEMS_DONE;
+}
+
+void run_chest_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, bool* open) {
+    res->requested = 1;
+    if (!E.commit_guards_ok)
+        return move_fail(res, KILN_ITEMS_UNAVAILABLE, "could not verify the game's inventory commit checks");
+    alignas(16) uint8_t setup[kSetupBlock];
+    fill_setup_for(a, 0, 0, setup);
+    if (!gf_tx_open(tx, setup))
+        return move_fail(res, KILN_ITEMS_UNAVAILABLE, "the game's inventory transaction is unavailable");
+    *open = true;
+    chest_transfer(a, job, tx, res);
+    if (t_gf_faulted) return;
+    *open = false; // never abandon this transaction after commit or rollback has begun
+    if (res->status == KILN_ITEMS_DONE && !gf_tx_commit(tx)) {
+        if (t_gf_faulted) return;
+        move_fail(res, KILN_ITEMS_UNAVAILABLE, "the game's inventory commit is unavailable");
+    }
+    if (res->status != KILN_ITEMS_DONE) gf_tx_rollback(tx);
+    gf_tx_free(tx);
+    if (res->status != KILN_ITEMS_DONE) return;
+    res->done = res->stacks = res->change_count = 1;
+    auto& c = res->changes[0];
+    c.from_slot = job.r.slot;
+    c.to_slot = job.r.to_slot;
+    c.item = job.source.item;
+    c.amount = 1;
+    c.pide = job.source.pide;
+    c.reserved = job.source.stamp;
 }
 
 void run_move_impl(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res) {
@@ -2378,14 +2477,16 @@ void run_move_within_impl(const Access& a, const MoveJob& job, uint8_t* tx, Kiln
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code) {
     const bool prev = t_gf_faulted;
     t_gf_faulted = false;
-    bool seh_ok = false;
+    bool seh_ok = false, chest_open = false;
     __try {
-        if (job.r.flags & KILN_ITEMS_MOVE_WITHIN) run_move_within_impl(a, job, tx, res);
+        if (job.r.flags & KILN_ITEMS_MOVE_CHEST) run_chest_move(a, job, tx, res, &chest_open);
+        else if (job.r.flags & KILN_ITEMS_MOVE_WITHIN) run_move_within_impl(a, job, tx, res);
         else run_move_impl(a, job, tx, res);
         seh_ok = true;
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
         xfer_mod_end();
     }
+    if (chest_open) abandon_tx(tx);
     const bool gf_fault = t_gf_faulted;
     t_gf_faulted = prev;
     if (!seh_ok) return false;

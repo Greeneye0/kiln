@@ -780,7 +780,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudClear` | Shroud Sample Clear | both | jobWorker | internal | observe, after, override | `-` | `world/ShroudClear` | - |
 | `players.jumpStep` | Jump Step | both | jobWorker | internal | observe | `-` | `players/JumpStep` | - |
 | `players.terminalFallSpeed` | Terminal Fall Speed | both | jobWorker | internal | observe | `-` | `players/TerminalFallSpeed` | - |
-| `players.buttonHeld` | Player Button Test | both | any | internal | observe | `-` | `players/ButtonHeld` | - |
+| `players.buttonHeld` | Player Button Test | both | any | internal | call, observe | `-` | `players/ButtonHeld` | - |
 | `abilities.abilityTest` | Ability Test | both | jobWorker | internal | observe | `-` | `abilities/AbilityTest` | - |
 | `abilities.startSequence` | Start Sequence | both | jobWorker | internal | observe | `-` | `abilities/StartSequence` | - |
 | `world.collectEvents` | Collect Events | both | jobWorker | internal | observe | `-` | `world/CollectEvents` | - |
@@ -911,7 +911,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
 | `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
 | `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | `triggers/AdaptiveTriggers` | picked |
 | `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
+| `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
 
 ## Signatures and taps
 
@@ -9360,7 +9362,7 @@ Returns the speed a fall ends at, in metres a second (20 for a player). Watch ou
 
 ### `players.buttonHeld`
 
-Tells whether a button of the player's input changed in this step: input holds two u64 bit masks, and it returns true when the button's bit is set in the one at 8 and not in the one at 0. button is the bit's number (32 jump, 37 glide). Watch out: despite its name it isn't true for as long as the button is held, and it runs many times in every step. Kiln's own way: PlayerStates.InputOf.
+Tests a button in the input passed by the caller. Its bit must be set in the u64 mask at 8 and clear in the mask at 0. The loot system uses this test for AreaLoot when choosing the player's pickup radius. For a player's input use PlayerStates.InputOf.
 
 - Stable id: `0x0036030b`
 - Symbol: `players/ButtonHeld` (both, any, win64)
@@ -10893,6 +10895,20 @@ The game's program unlocked_recipes_ui. Listed for the named calls inside it.
 |---|---|---|---|---|---|
 | `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
 
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Symbol: `triggers/AdaptiveTriggers` (client, clientMain, win64)
+- Stability: service; capability: `ui.pad_triggers.game`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `picked` | `triggers/AdaptiveTriggersPicked` | observe | no | `ui.pad_triggers.game` | effect:u64 (rbx), settings:opaquePtr (rdi) | - |
+
 ### `ui.settingOptionBool`
 
 Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.
@@ -10902,4 +10918,18 @@ Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into 
 - Stability: internal; capability: `ui.native_pass.option`
 - Parameters: desc: opaquePtr (rcx), value: opaquePtr (rdx)
 - Returns: `bool`
+
+### `ui.playStateUiOpacity`
+
+Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.
+
+- Stable id: `0x00360492`
+- Symbol: `ui/PlayStateUiOpacity` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_play_hide`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `opacity` | `ui/PlayStateUiOpacity` | modify | no | `ui.game_hud_play_hide` | - | opacity:f32 (xmm0) |
 

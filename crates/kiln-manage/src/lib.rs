@@ -133,6 +133,7 @@ pub mod library;
 pub mod outside_mods;
 pub mod addons;
 pub mod mod_package;
+mod mod_size;
 pub mod manifest;
 pub mod community_libraries;
 #[cfg(feature = "zip")]
@@ -221,6 +222,8 @@ pub mod cook_pool;
 pub mod cook_turn;
 #[cfg(feature = "cooktools")]
 pub mod cookclips;
+#[cfg(feature = "cooktools")]
+pub mod cookmodels;
 #[cfg(feature = "cooktools")]
 pub mod cooktools;
 #[cfg(feature = "cooktools")]

@@ -1,29 +1,5 @@
 # Registry (Kiln.Registry): part 2 of 3
 
-## Registry.FishingEntry `1.0.0` — An entry of the fishing registry.
-- `AdvancedMinigame { get; set; } -> bool` — Whether this catch template uses the advanced fishing minigame (read on every cast).
-- `BiteAttempts { get; } -> Registry.FishingBiteAttempts` — How many nibbles occur before the fish commits to biting.
-- `CanSpawnTrash { get; set; } -> bool` — Whether this spawn table can roll trash/treasure catches (restart; null on catch and spot templates).
-- `CatchCountFactor { get; set; } -> double` — Multiplier on how many items the server hands out when a player catches this catch template (1 = game default, 3 =...
-- `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): a readable display name derived from...
-- `DisplayNameSource { get; } -> DisplayNameSource` — Where `FishingEntry.DisplayName` comes from.
-- `Endurance { get; set; } -> double` — Fish endurance in the minigame for this catch template (read on every cast).
-- `Fights { get; set; } -> int` — Number of fight rounds in the fishing minigame for this catch template (read on every cast).
-- `Fish { get; } -> Registry.RegistryEntryList<Registry.FishingSpawnEntry>` — Fish entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
-- `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
-- `IsFish { get; } -> bool` — True for fish catch templates, false for boot and treasure catch templates, and null on spots and spawn tables.
-- `Kind { get; } -> Registry.FishingEntryKind` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
-- `Outbreak { get; } -> Registry.FishingOutbreak` — Duration range of each fish struggle outbreak during the minigame, in seconds.
-- `Power { get; set; } -> double` — Fish pulling power in the minigame for this catch template (read on every cast).
-- `QteWindow { get; set; } -> TimeSpan` — Reaction window for the minigame quick-time prompt, in seconds (read on every cast).
-- `Registry { get; } -> string` — The registry's name.
-- `Shoes { get; } -> Registry.RegistryEntryList<Registry.FishingShoeEntry>` — Boot/shoe entries rolled by a spawn table (restart; supports adding, removing and replacing entries).
-- `SpawnTable { get; set; } -> Registry.RegistryId?` — The fishing spawn table entry used by a fishing spot (read when the float lands; null on catch templates and spawn...
-- `Speed { get; set; } -> double` — Fish movement speed in the minigame for this catch template (read on every cast).
-- `SpotRadius { get; set; } -> double` — Horizontal radius of a fishing spot in metres (read when the float lands; null on catch templates and spawn tables).
-- `TrashChance { get; set; } -> double` — Base percentage for rolling a trash/treasure catch on this spawn table (restart; null on catch and spot templates).
-- `Wait { get; } -> Registry.FishingWait` — How long a catch waits before appearing and biting on each cast, in seconds.
-
 ## Registry.FishingEntryKind `1.0.0` — What kind of fishing entry this is: a catch template (catch), a fishing spot template (spot), or a spawn table (table).
 enum: Catch, Spot, Table
 
@@ -54,24 +30,34 @@ enum: AllDay, Day, Night
 - `Dangerous { get; set; } -> double` — The extinction of the wall of dangerous Shroud fog (0.35 on this build).
 - `Deadly { get; set; } -> double` — The extinction of the wall of deadly Shroud fog (0.5 on this build).
 
+## Registry.FogCameraFade `1.0.0` — Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power.
+- `Offset { get; set; } -> double` — Near-camera offset of camera fade-out in the fog shader (about 0.05 on this build), derived from the fog resource's...
+- `Power { get; set; } -> double` — Exponent of camera fade-out applied to the clamped fade factor.
+- `Slope { get; set; } -> double` — Distance slope of camera fade-out in the fog shader (about 0.002655 on this build), derived from the fog resource's...
+
 ## Registry.FogCloud `1.0.0` — The fog material of clouds.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.5 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates cloud fog (1 on this build).
 
 ## Registry.FogDangerous `1.0.0` — The fog material of dangerous Shroud fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.35 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates dangerous Shroud fog (0 on this build).
 
 ## Registry.FogDeadly `1.0.0` — The fog material of deadly Shroud fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.4 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.5 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates deadly Shroud fog (0 on this build).
 
 ## Registry.FogDecorative `1.0.0` — The fog material of decorative fog.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.3 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.1 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates decorative fog (0.5 on this build).
 
 ## Registry.FogEntry `1.0.0` — An entry of the fog registry.
 - `Barrier { get; } -> Registry.FogBarrier` — The walls of fog at the Shroud's borders: how thick each kind looks (its extinction).
+- `CameraFade { get; } -> Registry.FogCameraFade` — Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power.
 - `Cloud { get; } -> Registry.FogCloud` — The fog material of clouds.
 - `Dangerous { get; } -> Registry.FogDangerous` — The fog material of dangerous Shroud fog.
 - `Deadly { get; } -> Registry.FogDeadly` — The fog material of deadly Shroud fog.
@@ -80,6 +66,7 @@ enum: AllDay, Day, Night
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `FogEntry.DisplayName` comes from.
 - `Height { get; } -> Registry.FogHeight` — Controls height fog.
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `Noise { get; } -> Registry.FogNoise` — Volumetric fog noise scale, tiling and animation speed.
 - `Registry { get; } -> string` — The registry's name.
 - `Trees { get; } -> Registry.FogTrees` — The fog material of the fog around trees.
 - `Weather { get; } -> Registry.FogWeather` — How much the weather thickens the fog: the extinction each kind of weather adds.
@@ -88,9 +75,29 @@ enum: AllDay, Day, Night
 - `Density { get; set; } -> double` — Density scale for live height fog (0.0012 on this build).
 - `Extinction { get; set; } -> double` — Extinction for live height fog (0.15 on this build).
 
+## Registry.FogNoise `1.0.0` — Volumetric fog noise scale, tiling and animation speed.
+- `Barrier { get; } -> Registry.FogNoiseBarrier` — Shroud barrier detail noise scale and morph speed.
+- `Cloud { get; } -> Registry.FogNoiseCloud` — Cloud detail noise tiling and wind scale.
+- `Detail { get; } -> Registry.FogNoiseDetail` — World-space detail noise scale and morph speed.
+
+## Registry.FogNoiseBarrier `1.0.0` — Shroud barrier detail noise scale and morph speed.
+- `MorphSpeed { get; set; } -> double` — Shroud barrier detail noise animation speed.
+- `Scale { get; set; } -> double` — Shroud barrier detail noise scale.
+
+## Registry.FogNoiseCloud `1.0.0` — Cloud detail noise tiling and wind scale.
+- `Tiling { get; set; } -> double` — Cloud detail noise tiling scale (must be non-zero).
+- `WindScale { get; set; } -> double` — Cloud detail noise wind speed scale.
+
+## Registry.FogNoiseDetail `1.0.0` — World-space detail noise scale and morph speed.
+- `MorphSpeed { get; set; } -> double` — Animation speed of volumetric fog detail noise.
+- `ScaleX { get; set; } -> double` — X axis scale of volumetric fog detail noise.
+- `ScaleY { get; set; } -> double` — Y axis scale of volumetric fog detail noise.
+- `ScaleZ { get; set; } -> double` — Z axis scale of volumetric fog detail noise.
+
 ## Registry.FogTrees `1.0.0` — The fog material of the fog around trees.
 - `Density { get; set; } -> double` — How much of it there is: a scale of its density (0.1 on this build).
 - `Extinction { get; set; } -> double` — How much light it takes away per metre: how thick it looks (0.015 on this build).
+- `NoiseBlend { get; set; } -> double` — How strongly the detail noise modulates fog around trees (0 on this build).
 
 ## Registry.FogWeather `1.0.0` — How much the weather thickens the fog: the extinction each kind of weather adds.
 - `Blizzard { get; set; } -> double` — The fog's extinction in a blizzard (0.0018 on this build).
@@ -590,15 +597,3 @@ enum: None, Stamina, Mana, Fuel, FuelCharges, SpecialAbility
 ## Registry.RegistryAbilityEffect `1.0.0` — The ability's visual effects (only clients show them) in the game's order: index i in a field path (effects[1].time) is the i-th visual effect, and effects[0] is the...
 - `Index { get; } -> int` — The element's index in its list.
 - `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityHit `1.0.0` — The ability's hits and area effects in the game's order: index i in a field path (hits[1].time) is the i-th hit, and hits[0] is the first.
-- `Duration { get; set; } -> TimeSpan` — How long the impact this hit spawns lives, in seconds (a swing's hit volume, a slam's area); 0: its impact's own...
-- `Index { get; } -> int` — The element's index in its list.
-- `Time { get; set; } -> TimeSpan` — When this event happens, in seconds from the ability's start.
-
-## Registry.RegistryAbilityImpulse `1.0.0` — The ability's impulses (pushes that move the character itself: a lunge, a jump attack's leap, the glider's updraft) in the game's order: index i in a field path...
-- `Duration { get; set; } -> TimeSpan` — How long the push lasts, in seconds (at least 0.01 s, whatever is set): the game spreads the push over it as a speed.
-- `Index { get; } -> int` — The element's index in its list.
-- `Oriented { get; } -> Registry.RegistryAbilityPushOriented` — The push turned with the character's whole orientation (or the direction the ability aims at), about how far it...
-- `Time { get; set; } -> TimeSpan` — When this impulse starts, in seconds from the ability's start.
-- `Upright { get; } -> Registry.RegistryAbilityPushUpright` — The push turned with the character's facing but kept upright (y is always up), about how far it moves the character...

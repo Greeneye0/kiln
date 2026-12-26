@@ -6,6 +6,7 @@
 // game, no Kiln API: tests/ runs it on the host.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@ struct VillagerStyle {
 extern const VillagerStyle kVillagerStyles[5];
 
 struct VillagerMergeResult {
+    std::optional<Bytes> legacy;    // 33.x merge from these same inputs before any ranged additions
     std::optional<Bytes> graph;     // the merged villager graph, only when report["graph"] is "merged"
     nlohmann::ordered_json report;  // villagergraph's report, field for field
     std::vector<uint32_t> entered;  // merged: every state-input id the merged graph compares, sorted, once each (entry_ids())
@@ -41,6 +43,21 @@ VillagerMergeResult merge_villager(const Bytes* villager, const Bytes* player, c
 // The state-input ids an animation graph compares (usedInputIds), sorted, once each. Throws when the bytes are not such a graph
 // with these types.
 std::vector<uint32_t> graph_entered_ids(const Bytes& graph, const TypeDb& types);
+
+// Private resources precede their owner graph in publication order. A failed
+// conversion leaves the original crafter graph untouched.
+struct CrafterResource {
+    Guid id;
+    uint32_t type;
+    Bytes bytes;
+};
+struct CrafterMerge {
+    std::vector<CrafterResource> assets;
+    Bytes graph;
+};
+using ResourceReader = std::function<bool(const Guid&, uint32_t, Bytes*)>;
+CrafterMerge merge_crafter(const Bytes& combat, const Bytes& original, const Guid& hierarchy,
+                           const TypeDb& types, const ResourceReader& read);
 
 // Rule 3: FNV-1a-32 of "kiln.villager.<role>".
 uint32_t villager_node_id(std::string_view role);

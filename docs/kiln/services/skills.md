@@ -73,7 +73,8 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 | `configs` / `scales` | `{"0x<configId>": number}`: number configs (Float, Sint32, Uint32, Bool) of the like node, or scale factors of its scaled configs. The tooltip value paired with a config follows |
 | `tooltipValues` | Replace `%k` in the node's own description and per-level line. [Show a level total](#showing-a-level-total-without-adding-an-effect) without a donor or program. |
 | `texts` | per language `{name, description, perLevel}`; also `displayName` / `description` for every language. Kiln hands them to the game's loca through kiln.content (`kc_nc_set_texts`); without it, the like node's texts show |
-| `icon` / `iconFile` | a UiTexture GUID (e.g. an icon your `assets/assets.json` registers), or a PNG relative to the mod folder (kiln.assets serves it on clients). An icon that the UI cache doesn't serve when the tree is built falls back to the like node's: the cache stops the game on an unknown key |
+| `icon` / `iconFile` | The learned picture, also shown before learning unless you give a second picture. Use a UiTexture GUID or a PNG relative to the mod folder. |
+| `iconInactive` / `iconInactiveFile` | Since 1.0, a separate UiTexture GUID or PNG to show before learning the node. Supply a grey picture if you want it grey. |
 | `unlocksAbility` | the `Ability_*` item GUID the node unlocks (`activeSkillUnlockRef`; its ItemId follows) |
 | `refs` | `{"0x<configId>": "<GUID>"}`: GUID configs of the effect (since 0.2.0-dev.32.37): an attribute node's AttributeReference `0x36f0ee47` (which attribute it raises), a BuffType or template reference (`0x893d42c6` kinds) |
 | `attribute` / `amount` | shorthands (since 0.2.0-dev.32.37): `attribute` is `refs` `0x36f0ee47` (Strength, Constitution, Intelligence, Spirit, Dexterity, Endurance by name, any other attribute by its GUID); `amount` is `configs` `0x0a0c87e7`. Without `like` or `program`, `attribute` makes the node an attribute node: the game's attribute-node program `937e39f4` (its effect copied from a game node that has both configs) |
@@ -81,6 +82,22 @@ kiln-skills.dll reads these files natively at boot, for every mod in the load or
 
 Kiln's code way is `GameTree.Define(new GameNodeDefinition { ... })` (same fields: `References`, `Attribute`, `Amount`,
 `Entry`, `TooltipValues`), or `GameTree.DefineJson(json)`.
+
+Set `IconInactive` or `IconInactiveFile` on a `GameNodeDefinition` or `GameNodeEdit`. For example, pair
+`"iconFile": "icons/ember.png"` with `"iconInactiveFile": "icons/ember-grey.png"`. In a boot block or data pack
+both paths start at the mod folder. In a direct call to `GameTree.Define` or `GameTree.Edit`, use absolute paths
+or paths from the Kiln folder. Supply a valid game or registered texture when using a GUID.
+
+If the client cache cannot serve a PNG or a registered GUID when the tree is built, that slot keeps the corresponding
+picture from `like` (or the original node for an edit). With no donor that slot stays empty. Kiln passes through game
+textures. It cannot tell a mistyped, unregistered GUID from a game's own texture. `GameTree.ReadBase()` reports the
+original `Icon` and `IconInactive` GUIDs. On a server, `GameTree.Dump()` includes both GUIDs in the loaded tree.
+PNGs are served locally on clients, so the server's pictures can differ. The two slots have been tested on a
+sample tree. Their appearance on the game's SKILLS page still needs a client check.
+
+The client chooses the picture locally. With a 33.x server a 1.0 client can show both pictures. A 33.x client
+uses the one picture on an added node and refuses an edit containing an unknown key, even with a 1.0 server.
+Keep edits that change the tree layout separate when supporting older installs. The usual layout checks still apply.
 
 New config values that the like node doesn't have (e.g. a `BuffType` pointing at a kiln.gamedata buff clone) go
 through kiln.gamedata's `skills` section on the new node's `0x` id. Its registry reads the expanded resource.
@@ -154,6 +171,7 @@ foreach (var e in GameTree.Edits) Log.Info($"{e.DisplayName} 0x{e.Node:x8}: {e.S
 | `attribute` / `amount` (`Attribute`, `Amount`, `SetAttribute(Guid, amount)`) | as in a definition above: which attribute it raises and by how much. A node without the attribute configs gets the attribute program |
 | `texts` / `displayName` / `description` / `perLevel` (`Texts`) | its own texts, through kiln.content as for added nodes (tags derived from the node id). An edit that gives no name (a `description` alone) keeps the node's name |
 | `icon` / `iconFile` (`Icon`, `IconFile`) | a UiTexture GUID or a PNG (a data file's: relative to the mod folder) |
+| `iconInactive` / `iconInactiveFile` (`IconInactive`, `IconInactiveFile`) | Since 1.0, change just the unlearned picture. The learned picture stays as it was. Mods can set the two slots independently. |
 | `unlocksAbility` (`UnlocksAbility`) | the ability item it unlocks; `null` (`Guid.Empty`): none |
 | `links` (`Links`) | its links in the game's tree become exactly these, each linked to the node (`[]`: all cut). A Kiln node that names it in its own `from` / `to` stays linked |
 | `addLinks` / `removeLinks` (`AddLinks`, `RemoveLinks`) | links to add (a pair linked already, either way, stays as it is) or to take away (either way). A link may name a Kiln node, shadow nodes too: a link that touches a shadow node goes only into that node's own lists, as for added nodes |

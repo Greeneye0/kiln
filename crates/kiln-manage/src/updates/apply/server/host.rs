@@ -186,12 +186,10 @@ impl Host for Live {
     fn send(&self, from: &Path, name: &str) -> Result<String> {
         if let Some(r) = self.remote() {
             if from.is_file() {
-                let data = std::fs::read(from).map_err(io_at(from, "reading"))?;
-                remote::write_incoming(r, name, &data)?;
+                remote::send_file(r, name, from)?;
             } else {
                 for (rel, file) in files_in(from)? {
-                    let data = std::fs::read(&file).map_err(io_at(&file, "reading"))?;
-                    remote::write_incoming(r, &format!("{name}/{rel}"), &data)?;
+                    remote::send_file(r, &format!("{name}/{rel}"), &file)?;
                 }
             }
         } else {

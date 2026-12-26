@@ -542,7 +542,7 @@ def resolve_like(g, like, villagers=False, pose=False):
         found = g.states_named("Hit_FullBody", VILLAGER_COMBAT)
     if not found and villagers:
         return None, (f"like {like!r}: no state of the villagers' graph has that name (of the player's states it has the unarmed, sword "
-                      "and shield, greatsword, hammer and dual daggers attacks and Block_FullBody)")
+                      "and shield, greatsword, hammer, dual daggers, ranged attacks and Block_FullBody)")
     if not found:
         hint = f" ({HINTS[sname]})" if sname in HINTS else ""
         return None, f"like {like!r}: no state of the player's graph has that name{hint}"
@@ -565,7 +565,7 @@ def support(state, machine, villagers=False, pose=False):
             return row[0], None
         return None, (f"{machine['debugName']}/{sname} cannot be a neighbour in the villagers' graph: a state may be like any state of "
                       "SM_Attack_Unarmed_FullBody, SM_Attack_Sword_Shield_FullBody, SM_Attack_Hammer_FullBody, "
-                      "SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, or Block_FullBody")
+                      "SM_Attack_Greatsword_FullBody, SM_Attack_Dual_Daggers_FullBody, a supported ranged machine, or Block_FullBody")
     row = SUPPORTED.get(mname)
     if row is not None and (row[1] is None or sname in row[1]):
         return row[0], None

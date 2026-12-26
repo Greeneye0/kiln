@@ -124,7 +124,7 @@ The download itself, for every site:
 - https only, port 443, public addresses only (checked after the DNS lookup), no proxy, no cookies, no credentials.
 - At most 3 redirects. Each one must go to an https address (a path on the same host or a full address), and its host
   is checked by the same rules. GitHub's `releases/latest/download/` link takes two.
-- At most 512 MiB. A file that is empty, larger, not a Kiln mod package, or without the pinned hash is refused. A
+- At most 64 GiB. A file that is empty, larger, not a Kiln mod package, or without the pinned hash is refused. A
   server that sends the file compressed anyway is decoded, and the bound holds for the decoded bytes.
 
 ## Making a link (for authors)

@@ -119,8 +119,7 @@ internal static partial class StationsCore
 
     /// <summary>Whether the player may take from the base's inventories (the game's own check before its fill: the
     /// permission bit CanAccessInventories); null when it is not known (then the game decides, with its own fill).</summary>
-    internal static Func<Player, bool?> CanAccessInventories = static p =>
-        p.PermissionsKnown ? p.Can(PlayerPermissions.AccessInventories) : null;
+    internal static Func<Player, bool?> CanAccessInventories = Items.InventoryRight;
 
     // The station screen's "fill from chests" (playerCraftingAction type 1), held one step by Kiln.Players. Runs after
     // Stations' own typed event (EventPriority.Low): a mod's cancel there stands.

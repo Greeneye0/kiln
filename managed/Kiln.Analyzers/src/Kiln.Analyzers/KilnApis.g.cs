@@ -39,6 +39,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Impacts.get_Pool", // Abilities.Impacts.Pool.get: Game.AssertTickThread
         "M:Kiln.Abilities.Instance(System.UInt32)", // Abilities.Instance(uint): Game.AssertTickThread
         "M:Kiln.Abilities.IsBuffSaved(System.UInt32)", // Abilities.IsBuffSaved(uint): Game.AssertTickThread
+        "M:Kiln.Abilities.LastSequencePlay(Kiln.EntityId)", // Abilities.LastSequencePlay(EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Attach(System.UInt32,System.String,Kiln.NativeStage,Kiln.NativeWrapHandler,System.UInt32,System.Int32)", // Abilities.Natives.Attach(uint, string, NativeStage, NativeWrapHandler, uint, int): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.Register(System.String,System.Int32,Kiln.NativeHandler)", // Abilities.Natives.Register(string, int, NativeHandler): Game.AssertTickThread
         "M:Kiln.Abilities.Natives.RegisterSync(System.String,System.Int32,Kiln.NativeSyncHandler)", // Abilities.Natives.RegisterSync(string, int, NativeSyncHandler): Game.AssertTickThread

@@ -234,7 +234,13 @@ public class RegistryTests
         var specs = RegistrySchema.Fields.Where(f => f.Registry == registry).ToList();
         Assert.Equal(fields, specs.Count);
         foreach (var spec in specs)
-            Assert.Equal((RegistryApplies.Restart, "localOnly", "client", false), (spec.Applies, spec.JoinedClient, spec.Side, spec.ReadOnly));
+        {
+            var rendered = spec.Field.StartsWith("fog.cameraFade.", StringComparison.Ordinal) ||
+                spec.Field.StartsWith("fog.noise.", StringComparison.Ordinal) ||
+                (registry == "fog" && spec.Field.EndsWith(".noiseBlend", StringComparison.Ordinal));
+            Assert.Equal((rendered ? RegistryApplies.Now : RegistryApplies.Restart, "localOnly", "client", false),
+                (spec.Applies, spec.JoinedClient, spec.Side, spec.ReadOnly));
+        }
     }
 
     [Fact]
@@ -259,18 +265,40 @@ public class RegistryTests
     [Fact]
     public void FogRegistryIsTyped()
     {
-        // 48: the world's volumetric fog on each player's own game: five named materials, the weather's and the barriers' extinctions,
-        // the height fog's two values (refused: the game overwrites them)
+        // 48: the world's volumetric fog on each player's own game: five named materials (with noiseBlend), the weather's and
+        // barriers' extinctions, live height fog, camera fade-out (slope, offset, power), and detail/cloud/barrier noise.
         Assert.Equal(typeof(FogEntry), typeof(RegistryStage).GetProperty("Fog")!.PropertyType);
-        ClientLook("fog", 17);
+        ClientLook("fog", 33);
         Assert.Equal(typeof(FogDeadly), typeof(FogEntry).GetProperty("Deadly")!.PropertyType);
+        Assert.Equal(typeof(FogCameraFade), typeof(FogEntry).GetProperty("CameraFade")!.PropertyType);
+        Assert.Equal(typeof(FogNoise), typeof(FogEntry).GetProperty("Noise")!.PropertyType);
+        Assert.Equal(typeof(FogNoiseDetail), typeof(FogNoise).GetProperty("Detail")!.PropertyType);
+        Assert.Equal(typeof(FogNoiseCloud), typeof(FogNoise).GetProperty("Cloud")!.PropertyType);
+        Assert.Equal(typeof(FogNoiseBarrier), typeof(FogNoise).GetProperty("Barrier")!.PropertyType);
         Assert.Equal(typeof(double), typeof(FogDeadly).GetProperty("Density")!.PropertyType);
         var cells = new FakeCells();
         var fog = new FogEntry(RegistryId.Game("fog"), cells);
         Assert.Equal(("fog", "Fog", DisplayNameSource.Derived), (fog.Registry, fog.DisplayName, fog.DisplayNameSource));
         fog.Deadly.Density = 0.8;
         fog.Barrier.Dangerous = 0.5;
-        Assert.Equal([$"set {FogFields.DeadlyDensity:x8}[-1] = 0.8", $"set {FogFields.BarrierDangerous:x8}[-1] = 0.5"], cells.Edits);
+        fog.Dangerous.NoiseBlend = 0.25;
+        fog.CameraFade.Slope = 0.001;
+        fog.CameraFade.Offset = 0.025;
+        fog.CameraFade.Power = 2.0;
+        fog.Noise.Detail.ScaleX = 0.05;
+        fog.Noise.Cloud.Tiling = 125.0;
+        fog.Noise.Barrier.Scale = 0.2;
+        Assert.Equal([
+            $"set {FogFields.DeadlyDensity:x8}[-1] = 0.8",
+            $"set {FogFields.BarrierDangerous:x8}[-1] = 0.5",
+            $"set {FogFields.DangerousNoiseBlend:x8}[-1] = 0.25",
+            $"set {FogFields.CameraFadeSlope:x8}[-1] = 0.001",
+            $"set {FogFields.CameraFadeOffset:x8}[-1] = 0.025",
+            $"set {FogFields.CameraFadePower:x8}[-1] = 2",
+            $"set {FogFields.NoiseDetailScaleX:x8}[-1] = 0.05",
+            $"set {FogFields.NoiseCloudTiling:x8}[-1] = 125",
+            $"set {FogFields.NoiseBarrierScale:x8}[-1] = 0.2",
+        ], cells.Edits);
     }
 
     [Fact]

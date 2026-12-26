@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 #define KILN_TIME_SERVICE "kiln.time"
-#define KILN_TIME_VERSION 6u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
+#define KILN_TIME_VERSION 7u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
                                  weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; v4
-                                 (0.2.0-dev.32.12): client_get; v5 (1.0): a hold for each owner; v6 (1.0): client_weather; check header.size */
+                                 (0.2.0-dev.32.12): client_get; v5 (1.0): a hold for each owner; v6 (1.0): client_weather; v7 (1.0): local time; check header.size */
 
 /* set_time_of_day modes */
 enum {
@@ -215,6 +215,15 @@ typedef struct KilnTimeClientWeather {
     char detail[96];     /* why there is no read (KILN_ERR_UNAVAILABLE), NUL-terminated; "" with one */
 } KilnTimeClientWeather;
 
+/* Local projection of the clock on a game client, since 1.0. true_hours follows the server sync.
+ * shown_hours is the HUD clock at client Post. holder == 0 means no hold, including during catch-up. */
+typedef struct KilnTimeLocalState {
+    uint32_t size, catching_up;
+    double shown_hours, true_hours, wanted_hours;
+    KilnOwner holder;
+    KilnHandle lease;
+} KilnTimeLocalState;
+
 typedef struct KilnTimeApi {
     KilnServiceHeader header; /* { sizeof(KilnTimeApi), KILN_TIME_VERSION } */
     /* Current state. Any thread (reads only). KILN_ERR_UNAVAILABLE until the world has been created. */
@@ -315,6 +324,14 @@ typedef struct KilnTimeApi {
      * weather.sample or time.weather). out->revision and out->game_client are set then too, the weights are zero.
      * KILN_ERR_INVALID_ARGUMENT: out is null or out->size is too small. */
     KilnResult(KILN_CALL* client_weather)(KilnTimeClientWeather* out);
+
+    /* v7, since 1.0. Client only, any thread. No server write. One request per owner, newest wins.
+     * Set hours in [0,24). The returned lease releases only this revision. Retirement or world stop
+     * ends it too. On the last release the displayed clock moves forward to the server's time.
+     * get_local takes out->size. UNAVAILABLE before a good client step or on a dedicated server. */
+    KilnResult(KILN_CALL* set_local)(KilnOwner owner, double hours, KilnHandle* lease);
+    KilnResult(KILN_CALL* clear_local)(KilnOwner owner, KilnHandle lease);
+    KilnResult(KILN_CALL* get_local)(KilnTimeLocalState* out);
 } KilnTimeApi;
 
 #ifdef __cplusplus

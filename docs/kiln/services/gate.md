@@ -731,3 +731,22 @@ TM3/INT3 gate, once every lane has landed. Tests: `python3 -I tools/gate/test_ga
   leaves the other, the journal of either ref, a character not in game, a missing target, the alias's handle;
 - `test-gate-perf.sh`: the per-step cost (the lane report has the numbers), including the journal at its bound. An idle
   turn, which is every mod set that does not use the Gate, costs microseconds.
+
+## Far lights on this client (since 1.0)
+
+`localRender` controls how far away the game's far lights are drawn. Read the
+distances in metres once the resource has loaded. Keep both distances together.
+
+```csharp
+var key = GateKey.World;
+var start = Gate.Read(LocalRender.Lights.Reach.Min, key);
+var end = Gate.Read(LocalRender.Lights.Reach.Max, key);
+var change = await Gate.Act(LocalRender.SetLightReach(key, start, end + 100)).ResultWithReceipt();
+if (!change.Ok) Log.Info($"Could not set light reach. {change.Reason}");
+// When your view ends, release your hold with LocalRender.ClearLightReach(key).
+```
+
+The receipt says whether the renderer accepted the request. The next frame shows
+the latest hold, including holds made through `Vfx.SetDrawDistance` on the same
+effect. Clearing the hold or unloading its mod restores the previous request or
+the game's distances. Nothing changes on other clients.

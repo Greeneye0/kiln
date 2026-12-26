@@ -18,6 +18,10 @@
 #include <random>
 #include <thread>
 #include <vector>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 using namespace kc::registry;
 using namespace kc::registry::fog;
@@ -36,11 +40,15 @@ int failures = 0;
 // The layout the client 27410447 fog update uses (fog-live.json's captures on that build): test data, not Kiln logic.
 Layout client_layout() {
     Layout l;
-    l.material = 0x78, l.material_stride = 0x10, l.extinction = 0, l.density = 8;
+    l.material = 0x78, l.material_stride = 0x10, l.extinction = 0, l.density = 8, l.noise_blend = 12;
     l.rain = 0xcc, l.snow = 0xd0, l.blizzard = 0xd4, l.barrier_dangerous = 0x128, l.barrier_deadly = 0x140;
     l.height_extinction = 0xd8, l.height_density = 0xe0, l.height_extinction_source = 0x478, l.height_density_source = 0x47c;
+    l.camera_fade_slope = 0x110, l.camera_fade_offset = 0x114, l.camera_fade_power = 0x118;
+    l.detail_noise_x = 0x58, l.detail_noise_y = 0x5c, l.detail_noise_z = 0x60, l.detail_noise_morph = 0x64;
+    l.cloud_noise_inv_tiling = 0x104, l.cloud_noise_wind_scale = 0x108;
+    l.barrier_noise_scale = 0x120, l.barrier_noise_morph = 0x124;
     l.dirty = 0xc8, l.generation = 0x50;
-    l.materials = l.height = true;
+    l.materials = l.has_noise_blend = l.height = l.fade = l.noise = true;
     return l;
 }
 
@@ -49,6 +57,11 @@ struct FakeFog {
     std::vector<uint8_t> mem = std::vector<uint8_t>(0x500, 0);
     Layout l = client_layout();
     float resource[kResourceFields] = {0.3f, 0.1f, 1.0f, 0.35f, 0.4f, 0.5f, 1.0f, 0.5f, 0.1f, 0.015f, 0.00095f, 0.0018f, 0.0018f, 0.35f, 0.5f};
+    float noise_blend[kMaterials] = {0.5f, 0.0f, 0.0f, 1.0f, 0.0f};
+    float fade_slope = 0.002655f, fade_offset = 0.05f, fade_power = 1.5f;
+    float detail_x = 0.025f, detail_y = 0.03f, detail_z = 0.025f, detail_morph = 0.1f;
+    float cloud_tiling = 250.0f, cloud_wind = 0.25f;
+    float barrier_scale = 0.05f, barrier_morph = 0.3f;
     uint32_t gen = 0;
     float src_density = 0.0012f, src_extinction = 0.15f;
     uint8_t* p() { return mem.data(); }
@@ -75,6 +88,15 @@ struct FakeFog {
                 if (get(off) != resource[f] && material_of(f) >= 0) set_word(l.dirty, word(l.dirty) | (1u << material_of(f)));
                 put(off, resource[f]);
             }
+            for (size_t m = 0; m < kMaterials; ++m) {
+                const uint32_t off = offset_of(l, DecorativeNoiseBlend + m);
+                if (get(off) != noise_blend[m]) set_word(l.dirty, word(l.dirty) | (1u << m));
+                put(off, noise_blend[m]);
+            }
+            put(l.camera_fade_slope, fade_slope), put(l.camera_fade_offset, fade_offset), put(l.camera_fade_power, fade_power);
+            put(l.detail_noise_x, detail_x), put(l.detail_noise_y, detail_y), put(l.detail_noise_z, detail_z), put(l.detail_noise_morph, detail_morph);
+            put(l.cloud_noise_inv_tiling, 1.0f / cloud_tiling), put(l.cloud_noise_wind_scale, cloud_wind / cloud_tiling);
+            put(l.barrier_noise_scale, barrier_scale), put(l.barrier_noise_morph, barrier_morph);
         }
         put(l.height_density_source, src_density), put(l.height_extinction_source, src_extinction);
         put(l.height_density, src_density), put(l.height_extinction, src_extinction);
@@ -518,40 +540,71 @@ Constants client_constants() {
             {"fog/res.barrier_dangerous", 0xe0}, {"fog/live.barrier_dangerous", 0x128}, {"fog/res.barrier_deadly", 0xf8},
             {"fog/live.barrier_deadly", 0x140}, {"fog/live.store1.from", 0x478}, {"fog/live.store1.to", 0xd8},
             {"fog/live.store2.from", 0x47c}, {"fog/live.store2.to", 0xe0}, {"fog/res.height", 0x8c}, {"fog/live.height", 0xd8},
-            {"fog/res.height_density", 0x94}, {"fog/live.height_density", 0xe0}};
+            {"fog/res.height_density", 0x94}, {"fog/live.height_density", 0xe0},
+            {"fog/res.camera_fade_scale", 0xd0}, {"fog/res.camera_fade_end", 0xd4}, {"fog/res.camera_fade_power", 0xd8},
+            {"fog/live.camera_fade_slope", 0x110}, {"fog/live.camera_fade_offset", 0x114}, {"fog/live.camera_fade_power", 0x118},
+            {"fog/res.detail_noise_xy", 0x10}, {"fog/live.detail_noise_xy", 0x58}, {"fog/res.detail_noise_z", 0x18},
+            {"fog/live.detail_noise_z", 0x60}, {"fog/res.detail_noise_morph", 0x1c}, {"fog/live.detail_noise_morph", 0x64},
+            {"fog/res.cloud_noise_tiling", 0xc4}, {"fog/live.cloud_noise_inv_tiling", 0x104}, {"fog/res.cloud_noise_wind", 0xc8},
+            {"fog/live.cloud_noise_wind_scale", 0x108}, {"fog/res.barrier_noise_scale", 0x110}, {"fog/live.barrier_noise_scale", 0x120},
+            {"fog/res.barrier_noise_morph", 0x114}, {"fog/live.barrier_noise_morph", 0x124}};
 }
-// keen::VolumetricFog3Resource on that build: materials[i] at 0x30 + 0x10 i (extinction +0, densityScale +8), the weather
-// extinctions at 0x80/84/88, the barrier materials' extinction at 0xe0/0xf8, heightFogMaterial at 0x8c (densityScale +8)
+// keen::VolumetricFog3Resource on that build: materials[i] at 0x30 + 0x10 i (extinction +0, densityScale +8, noiseBlend +12),
+// weather extinctions at 0x80/84/88, barriers at 0xe0/0xf8, heightFogMaterial at 0x8c (densityScale +8), cameraFadeOut at
+// 0xd0/0xd4/0xd8, detailNoise at 0x10..0x1c, cloudNoise at 0xc4/0xc8, barrierNoise at 0x110/0x114.
 Places client_places() {
     Places p;
-    for (size_t m = 0; m < kMaterials; ++m) p.at[2 * m] = 0x38 + 0x10 * m, p.at[2 * m + 1] = 0x30 + 0x10 * m;
+    for (size_t m = 0; m < kMaterials; ++m) {
+        p.at[2 * m] = 0x38 + 0x10 * m;
+        p.at[2 * m + 1] = 0x30 + 0x10 * m;
+        p.at[DecorativeNoiseBlend + m] = 0x3c + 0x10 * m;
+    }
     p.at[WeatherRain] = 0x80, p.at[WeatherSnow] = 0x84, p.at[WeatherBlizzard] = 0x88;
     p.at[BarrierDangerous] = 0xe0, p.at[BarrierDeadly] = 0xf8, p.at[HeightDensity] = 0x94, p.at[HeightExtinction] = 0x8c;
+    p.at[CameraFadeSlope] = 0xd4, p.at[CameraFadeOffset] = 0xd0, p.at[CameraFadePower] = 0xd8;
+    p.at[NoiseDetailScaleX] = 0x10, p.at[NoiseDetailScaleY] = 0x14, p.at[NoiseDetailScaleZ] = 0x18, p.at[NoiseDetailMorphSpeed] = 0x1c;
+    p.at[NoiseCloudTiling] = 0xc4, p.at[NoiseCloudWindScale] = 0xc8;
+    p.at[NoiseBarrierScale] = 0x110, p.at[NoiseBarrierMorphSpeed] = 0x114;
     for (bool& ok : p.ok) ok = true;
     return p;
 }
 bool same(const Layout& a, const Layout& b) {
     for (size_t f = 0; f < kFields; ++f)
         if (available(a, f) != available(b, f) || (available(a, f) && offset_of(a, f) != offset_of(b, f))) return false;
-    return a.materials == b.materials && a.height == b.height && (!a.materials || (a.dirty == b.dirty && a.generation == b.generation)) &&
+    return a.materials == b.materials && a.has_noise_blend == b.has_noise_blend && a.height == b.height &&
+           a.fade == b.fade && a.noise == b.noise &&
+           (!a.materials || a.dirty == b.dirty) &&
+           (!(a.materials || a.fade || a.noise) || a.generation == b.generation) &&
            (!a.height || (a.height_density_source == b.height_density_source && a.height_extinction_source == b.height_extinction_source));
 }
 
 void derive_from_captures() {
-    std::string wl, wh;
-    const Layout l = derive(client_constants(), true, true, client_places(), &wl, &wh);
-    CHECK(l.materials && l.height && wl.empty() && wh.empty());
+    std::string wl, wh, wf, wn;
+    const Layout l = derive(client_constants(), true, true, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(l.materials && l.has_noise_blend && l.height && l.fade && l.noise && wl.empty() && wh.empty() && wf.empty() && wn.empty());
     CHECK(same(l, client_layout()));
-    // a part the build does not qualify stays off; the other is unaffected
-    Layout x = derive(client_constants(), false, true, client_places(), &wl, &wh);
-    CHECK(!x.materials && x.height && wl.find("render.fog_live") != std::string::npos && wh.empty());
-    x = derive(client_constants(), true, false, client_places(), &wl, &wh);
-    CHECK(x.materials && !x.height && wh.find("render.fog_height") != std::string::npos);
+    // a part the build does not qualify stays off; the others are unaffected
+    Layout x = derive(client_constants(), false, true, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(!x.materials && x.height && x.fade && x.noise && wl.find("render.fog_live") != std::string::npos && wh.empty() && wf.empty() && wn.empty());
+    x = derive(client_constants(), true, false, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(x.materials && !x.height && x.fade && x.noise && wh.find("render.fog_height") != std::string::npos);
+    x = derive(client_constants(), true, true, client_places(), &wl, &wh, false, true, &wf, &wn);
+    CHECK(x.materials && x.height && !x.fade && x.noise && wf.find("render.fog_fade") != std::string::npos && wn.empty());
+    x = derive(client_constants(), true, true, client_places(), &wl, &wh, true, false, &wf, &wn);
+    CHECK(x.materials && x.height && x.fade && !x.noise && wn.find("render.fog_noise") != std::string::npos && wf.empty());
     // a missing capture
     Constants c = client_constants();
     c.erase("fog/live.snow");
-    x = derive(c, true, true, client_places(), &wl, &wh);
-    CHECK(!x.materials && x.height && wl.find("fog/res.snow") != std::string::npos);
+    x = derive(c, true, true, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(!x.materials && x.height && x.fade && x.noise && wl.find("fog/res.snow") != std::string::npos);
+    c = client_constants();
+    c.erase("fog/live.camera_fade_slope");
+    x = derive(c, true, true, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(x.materials && x.height && !x.fade && x.noise && wf.find("render.fog_fade") != std::string::npos);
+    c = client_constants();
+    c.erase("fog/live.cloud_noise_inv_tiling");
+    x = derive(c, true, true, client_places(), &wl, &wh, true, true, &wf, &wn);
+    CHECK(x.materials && x.height && x.fade && !x.noise && wn.find("render.fog_noise") != std::string::npos);
     // the materials' copies are not evenly spaced
     c = client_constants();
     c["fog/live.materials_last"] = 0xc0;
@@ -562,6 +615,14 @@ void derive_from_captures() {
     p.at[WeatherSnow] = 0x90;
     x = derive(client_constants(), true, true, p, &wl, &wh);
     CHECK(!x.materials && wl.find("weather.snow") != std::string::npos);
+    p = client_places();
+    p.at[CameraFadeOffset] = 0x10;
+    x = derive(client_constants(), true, true, p, &wl, &wh, true, true, &wf, &wn);
+    CHECK(x.materials && !x.fade && x.noise && !wf.empty());
+    p = client_places();
+    p.at[NoiseCloudTiling] = 0x10;
+    x = derive(client_constants(), true, true, p, &wl, &wh, true, true, &wf, &wn);
+    CHECK(x.materials && x.fade && !x.noise && !wn.empty());
     p = client_places();
     p.ok[DeadlyExtinction] = false;
     x = derive(client_constants(), true, true, p, &wl, &wh);
@@ -647,6 +708,10 @@ void plan_from_result() {
     // no live row anywhere: nothing owned
     p = plan({{"decorative.density", &boot_only}}, l);
     CHECK(!p.owned_any);
+    // The renderer owns the new fields at all entry points. A startup edit never goes through the resource writer.
+    p = plan({{"cameraFade.slope", &boot_only}, {"noise.detail.scaleX", &live_res}}, l);
+    CHECK(p.snap.owned[CameraFadeSlope] && p.snap.programs[CameraFadeSlope].size() == 1);
+    CHECK(p.snap.owned[NoiseDetailScaleX] && p.snap.programs[NoiseDetailScaleX].size() == 2);
     // world 0 owns nothing whatever the plan
     p = plan(fields, l);
     s = p.snap.build(0);
@@ -864,6 +929,161 @@ void real_route(bool permanent) {
     update(primary);
     CHECK(primary.get(off) == 0.4f);
     CHECK(route.sample("height.density", 14, 0, &value) == Sample::Waiting);
+    // Release all fog edits and let restoration settle; after that, on_fog_frame and on_fog_updated must not read memory.
+    route.publish({}, 0, &refused);
+    frame(); update(primary);
+    frame(); update(primary);
+    const uint64_t idle_updates = route.updates();
+    regs.rcx = 1;
+    regs.r14 = 1;
+    call(2);
+    call(3);
+    CHECK(route.updates() == idle_updates);
+}
+
+void camera_fade_and_noise() {
+    FakeFog g;
+    Channel ch;
+    Renderer r(&ch);
+    g.game_update(true);
+    const uint32_t orig_slope = g.word(g.l.camera_fade_slope);
+    const uint32_t orig_offset = g.word(g.l.camera_fade_offset);
+    const uint32_t orig_power = g.word(g.l.camera_fade_power);
+    const uint32_t orig_inv_t = g.word(g.l.cloud_noise_inv_tiling);
+    const uint32_t orig_wpt = g.word(g.l.cloud_noise_wind_scale);
+
+    // Share of game value (0.5x on cameraFade.slope and cameraFade.offset), plus power, noiseBlend (dirty bit), and noise.
+    ch.publish(snap(1, {
+        {CameraFadeSlope, {mul_row(0.5)}},
+        {CameraFadeOffset, {mul_row(0.5)}},
+        {CameraFadePower, {mul_row(2.0)}},
+        {DangerousNoiseBlend, {set_row(0.75)}},
+        {NoiseDetailScaleX, {mul_row(2.0)}},
+        {NoiseDetailMorphSpeed, {set_row(0.25)}},
+        {NoiseCloudTiling, {mul_row(0.5)}},  // 250 -> 125 (inv = 1/125, wind_scale stays 0.25 -> 0.25/125)
+        {NoiseBarrierScale, {mul_row(3.0)}},
+        {NoiseBarrierMorphSpeed, {mul_row(0.5)}},
+    }));
+    g.consume_dirty();
+    g.game_update(false);
+    r.update(g.p(), g.l, 0);
+
+    CHECK(g.get(g.l.camera_fade_slope) == static_cast<float>(static_cast<double>(g.fade_slope) * 0.5));
+    CHECK(g.get(g.l.camera_fade_offset) == static_cast<float>(static_cast<double>(g.fade_offset) * 0.5));
+    CHECK(g.get(g.l.camera_fade_power) == 3.0f);
+    CHECK(g.get(offset_of(g.l, DangerousNoiseBlend)) == 0.75f);
+    CHECK((g.word(g.l.dirty) & 0x1fu) == (1u << 1));  // material 1 dirty bit set for dangerous.noiseBlend
+    CHECK(g.get(g.l.detail_noise_x) == 0.05f);
+    CHECK(g.get(g.l.detail_noise_y) == g.detail_y);
+    CHECK(g.get(g.l.detail_noise_morph) == 0.25f);
+    CHECK(std::fabs(g.get(g.l.cloud_noise_inv_tiling) - (1.0f / 125.0f)) < 1e-6f);
+    CHECK(std::fabs(g.get(g.l.cloud_noise_wind_scale) - (0.25f / 125.0f)) < 1e-6f);
+    CHECK(g.get(g.l.barrier_noise_scale) == static_cast<float>(static_cast<double>(g.barrier_scale) * 3.0));
+    CHECK(g.get(g.l.barrier_noise_morph) == static_cast<float>(static_cast<double>(g.barrier_morph) * 0.5));
+
+    // Game's own baseline stays readable on the AckBoard, and repeated frames never compound.
+    Ack a = r.board().read();
+    CHECK(a.state[CameraFadeSlope] == State::Applied && a.game[CameraFadeSlope] == g.fade_slope);
+    CHECK(a.state[CameraFadeOffset] == State::Applied && a.game[CameraFadeOffset] == g.fade_offset);
+    CHECK(a.state[NoiseCloudTiling] == State::Applied && std::fabs(a.game[NoiseCloudTiling] - 250.0f) < 1e-4f);
+    CHECK(std::fabs(a.value[NoiseCloudTiling] - 125.0f) < 1e-4f && std::fabs(a.value[NoiseCloudWindScale] - 0.25f) < 1e-5f);
+    for (int i = 0; i < 4; ++i) {
+        g.game_update(false);
+        r.update(g.p(), g.l, 0);
+    }
+    CHECK(g.get(g.l.camera_fade_slope) == static_cast<float>(static_cast<double>(g.fade_slope) * 0.5));
+    CHECK(g.get(g.l.camera_fade_offset) == static_cast<float>(static_cast<double>(g.fade_offset) * 0.5));
+
+    // Two owners composing on cameraFade.slope: 0.5x then 0.5x = 0.25x over the game baseline; also keep offset & power
+    // owned here so full release below restores all three together.
+    ch.publish(snap(1, {
+        {CameraFadeSlope, {mul_row(0.5), mul_row(0.5)}},
+        {CameraFadeOffset, {mul_row(0.5)}},
+        {CameraFadePower, {mul_row(2.0)}},
+        {NoiseCloudTiling, {set_row(0.0)}},
+    }));
+    r.update(g.p(), g.l, 0);
+    CHECK(g.get(g.l.camera_fade_slope) == static_cast<float>(static_cast<double>(g.fade_slope) * 0.25));
+    // tiling == 0 is non-finite (1/0): restored to exact original cloud words and marked NotFinite.
+    CHECK(r.board().read().state[NoiseCloudTiling] == State::NotFinite);
+    CHECK(g.word(g.l.cloud_noise_inv_tiling) == orig_inv_t && g.word(g.l.cloud_noise_wind_scale) == orig_wpt);
+    // Detail & barrier noise and dangerous.noiseBlend dropped on that publish, so they already restored cleanly.
+    CHECK(r.board().read().state[DangerousNoiseBlend] == State::Restored);
+    CHECK(r.board().read().state[NoiseDetailScaleX] == State::Restored);
+    CHECK(r.board().read().state[NoiseBarrierScale] == State::Restored);
+
+    // Owner ends: exact bit-for-bit restoration of game values and dirty bit for noiseBlend.
+    g.consume_dirty();
+    ch.publish(snap(1, {}));
+    r.update(g.p(), g.l, 0);
+    CHECK(g.word(g.l.camera_fade_slope) == orig_slope);
+    CHECK(g.word(g.l.camera_fade_offset) == orig_offset);
+    CHECK(g.word(g.l.camera_fade_power) == orig_power);
+    CHECK(g.get(offset_of(g.l, DangerousNoiseBlend)) == 0.0f);
+    CHECK(g.word(g.l.cloud_noise_inv_tiling) == orig_inv_t && g.word(g.l.cloud_noise_wind_scale) == orig_wpt);
+    CHECK(g.get(g.l.detail_noise_x) == g.detail_x && g.get(g.l.barrier_noise_scale) == g.barrier_scale);
+    CHECK(r.board().read().state[CameraFadeSlope] == State::Restored);
+    CHECK(r.board().read().state[CameraFadeOffset] == State::Restored);
+    CHECK(r.board().read().state[CameraFadePower] == State::Restored);
+}
+
+void zero_cost_when_unused() {
+    FakeFog g;
+    Channel ch;
+    Renderer r(&ch);
+    g.game_update(true);
+    // 1. Before any mod owns a fog field: after initial idle observation, subsequent frames do zero work
+    //    (do not read or write fog memory and do not advance AckBoard updates).
+    const auto seq0 = ch.publish(snap(1, {}));
+#ifdef __linux__
+    const size_t page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+    uint8_t* guarded = static_cast<uint8_t*>(::mmap(nullptr, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    CHECK(guarded != MAP_FAILED);
+    std::memcpy(guarded, g.mem.data(), g.mem.size());
+    r.update(guarded, g.l, 0, seq0);
+    const uint64_t u0 = r.board().updates();
+    CHECK(r.is_idle(seq0));
+    CHECK(::mprotect(guarded, page, PROT_NONE) == 0);
+    for (int i = 0; i < 10; ++i) r.update(guarded, g.l, 0, seq0);  // SIGSEGV if any byte is read or written
+    CHECK(r.board().updates() == u0);
+    CHECK(::mprotect(guarded, page, PROT_READ | PROT_WRITE) == 0);
+
+    // 2. After an owner sets and then releases a fog field: one restore frame + one idle ack frame,
+    //    then zero per-frame reads/writes or AckBoard updates.
+    const auto seq1 = ch.publish(snap(1, {{DecorativeDensity, {mul_row(0.5)}}, {CameraFadeSlope, {mul_row(0.5)}}}));
+    CHECK(!r.is_idle(seq1));
+    r.update(guarded, g.l, 0, seq1);
+    float v = 0;
+    std::memcpy(&v, guarded + offset_of(g.l, DecorativeDensity), 4);
+    CHECK(v == 0.15f);
+    const auto seq2 = ch.publish(snap(1, {}));
+    r.update(guarded, g.l, 0, seq2);  // restore frame
+    std::memcpy(&v, guarded + offset_of(g.l, DecorativeDensity), 4);
+    CHECK(v == 0.3f && r.board().read().state[DecorativeDensity] == State::Restored);
+    r.update(guarded, g.l, 0, seq2);  // idle ack frame
+    CHECK(r.board().read().state[DecorativeDensity] == State::Idle && r.is_idle(seq2));
+    const uint64_t u_idle = r.board().updates();
+    CHECK(::mprotect(guarded, page, PROT_NONE) == 0);
+    for (int i = 0; i < 10; ++i) r.update(guarded, g.l, 0, seq2);  // SIGSEGV if any byte is read or written
+    CHECK(r.board().updates() == u_idle);
+    ::munmap(guarded, page);
+#else
+    r.update(g.p(), g.l, 0, seq0);
+    const uint64_t u0 = r.board().updates();
+    for (int i = 0; i < 10; ++i) r.update(g.p(), g.l, 0, seq0);
+    CHECK(r.board().updates() == u0);
+    const auto seq1 = ch.publish(snap(1, {{DecorativeDensity, {mul_row(0.5)}}}));
+    r.update(g.p(), g.l, 0, seq1);
+    CHECK(g.get(offset_of(g.l, DecorativeDensity)) == 0.15f);
+    const auto seq2 = ch.publish(snap(1, {}));
+    r.update(g.p(), g.l, 0, seq2);
+    CHECK(g.get(offset_of(g.l, DecorativeDensity)) == 0.3f && r.board().read().state[DecorativeDensity] == State::Restored);
+    r.update(g.p(), g.l, 0, seq2);
+    CHECK(r.board().read().state[DecorativeDensity] == State::Idle);
+    const uint64_t u_idle = r.board().updates();
+    for (int i = 0; i < 10; ++i) r.update(g.p(), g.l, 0, seq2);
+    CHECK(r.board().updates() == u_idle);
+#endif
 }
 
 int main(int argc, char** argv) {
@@ -872,6 +1092,8 @@ int main(int argc, char** argv) {
     if (fail_link) return failures ? 1 : 0;
     const bool stress_only = argc > 1 && std::strcmp(argv[1], "--stress") == 0;
     if (!stress_only) {
+        zero_cost_when_unused();
+        camera_fade_and_noise();
         layout_checks();
         derive_from_captures();
         plan_from_result();

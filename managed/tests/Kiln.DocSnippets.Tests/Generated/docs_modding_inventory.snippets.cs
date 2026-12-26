@@ -80,6 +80,36 @@ namespace DocSnippets.docs_modding_inventory_5
     using static DocSnippets.docs_modding_inventory_5.Stubs;
     internal static class Stubs
     {
+        public static Player actor => default!;
+        public static EntityId chest => default!;
+        public static SlotId coatSlot => default!;
+        public static SlotId bagSlot => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 196 "docs/kiln/modding/inventory.md"
+if (!Items.Available || !Capabilities.Is(Items.InventoryKindsCapability)) return;
+if (!Capabilities.Is("items.move")) return;
+var access = Items.MayAccessChest(actor, chest, checkLocks: true);
+if (!access.Allowed || !access.Chest.HasSerial) return;  // show access.Reason, or wait for a serial
+var owner = ((PlayerRef)actor).Entity;
+var coat = Items.Read(chest)?.Slots.FirstOrDefault(s => s.Slot == coatSlot && s.IsGear);
+var bag = Items.Read(actor.Entity)?.Slots.FirstOrDefault(s => s.Slot == bagSlot && s.IsEmpty);
+if (coat is null || bag is null) return;
+MoveResult result = await Items.MoveChestItem(actor, access.Chest, coat, owner, bag);
+if (!result.Succeeded) { /* show result.Message and refresh both inventories on the next tick */ }
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_6
+{
+    using static DocSnippets.docs_modding_inventory_6.Stubs;
+    internal static class Stubs
+    {
         public static EntityId player => default!;
         public static ItemId flint => default!;
     }
@@ -87,7 +117,7 @@ namespace DocSnippets.docs_modding_inventory_5
     {
         public async Task Run()
         {
-#line 194 "docs/kiln/modding/inventory.md"
+#line 223 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
@@ -101,11 +131,11 @@ else if (r.Changes.Count == 2) Log.Info("the two stacks swapped");
     }
 }
 
-namespace DocSnippets.docs_modding_inventory_12
+namespace DocSnippets.docs_modding_inventory_13
 {
     public sealed partial class Snippet : Mod
     {
-#line 519 "docs/kiln/modding/inventory.md"
+#line 548 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread

@@ -896,6 +896,14 @@ internal static partial class Compiler
             if (!(dr.Factor >= 0 && dr.Factor < 1)) throw new BlockError(ctx.Block, "stunDiminish.factor", $"{dr.Factor} must be from 0 to less than 1: how long each stun lasts against the one before");
             if (!(s.Seconds > 0)) throw new BlockError(ctx.Block, "stunDiminish", "diminishing returns shorten the status's Seconds: give it some");
         }
+        Color? outline = null;
+        if (s.InvisibleOutline is { } text)
+        {
+            if (!s.Invisible) throw new BlockError(ctx.Block, "invisibleOutline", "set invisible to true to outline the hidden player");
+            if (!UiColors.TryParse(text, out var tint) || tint.A == 0)
+                throw new BlockError(ctx.Block, "invisibleOutline", $"choose a colour with nonzero alpha ({UiColors.Known})");
+            outline = tint;
+        }
         if (s.Absorbs == null && s.Controls != StatusControl.Stun && !s.Invisible && !s.Shelter && !s.BreakOnAction && aura == null) return (status, null);
         Guid? onAbsorb = null;
         DamageType[]? types = null;
@@ -925,7 +933,7 @@ internal static partial class Compiler
         // invisible, shelter, breakOnAction (0.2.0-dev.32.37): the same start and end signals; breakOnAction takes the buff off
         var spec = new StatusControls.Spec(ctx.Mod.Id, name, s.Absorbs?.Amount, types, onAbsorb, s.Controls == StatusControl.Stun, shieldColor)
         {
-            Aura = aura, Invisible = s.Invisible, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish, StunPlayers = stunPlayers,
+            Aura = aura, Invisible = s.Invisible, InvisibleOutline = outline, Shelter = s.Shelter, BreakOnAction = s.BreakOnAction, Buff = buff, Seconds = s.Seconds, Immune = s.StunImmune, Diminish = s.StunDiminish, StunPlayers = stunPlayers,
         };
         low.AfterCommit(() => StatusControls.Add(tag, spec));
         return (status, tag);

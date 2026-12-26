@@ -961,6 +961,7 @@ pub(crate) fn activate(
     profile_id: &str,
     install: &GameInstall,
     d: &Decision,
+    progress: &mut dyn crate::task::Progress,
 ) -> Result<Activation> {
     crate::library::migrate_identities(dirs)?;
     let profile = get(dirs, profile_id)?;
@@ -972,7 +973,7 @@ pub(crate) fn activate(
         .unwrap_or(0);
     let generation = next_generation(prev)?;
     let (mut file, mode, copied, copy_warnings) =
-        prepare(dirs, &profile, install, &d.route, d.route.runs())?;
+        prepare(dirs, &profile, install, &d.route, d.route.runs(), progress)?;
     file.generation = generation;
     let now = now_rfc3339();
     file.written = Some(now.clone());
@@ -1100,6 +1101,7 @@ pub(crate) fn refresh(
     file: ProfileFile,
     profile: Profile,
     mode: PathMode,
+    progress: &mut dyn crate::task::Progress,
 ) -> Result<Option<Activation>> {
     let game = &install.path;
     let pinned = file.sf_launch_plan.is_some();
@@ -1107,7 +1109,7 @@ pub(crate) fn refresh(
     if !render_routed(dirs, &profile, install, mode, &d.route, pinned)
         .is_ok_and(|fresh| same_file(&fresh, &file))
     {
-        return super::activate_locked(dirs, &profile.id, install).map(Some);
+        return super::activate_with(dirs, &profile.id, install, progress).map(Some);
     }
     // never change a copy mid-game
     if running_process(install)?.is_some() {
@@ -1127,7 +1129,7 @@ pub(crate) fn refresh(
     // new one): refresh that one
     if read_game_profile(game).ok().flatten().as_ref() != Some(&file) {
         tx.release()?;
-        return super::refresh_active(dirs, install);
+        return super::refresh_with(dirs, install, progress);
     }
     let staged = (|| -> Result<_> {
         let game_files = tx.game_files(|| crate::game_files::place(dirs, &profile, game))?;
@@ -1353,7 +1355,7 @@ pub(crate) fn once(
     // XHL-Core named dinput8.dll runs from Kiln's copy under its own name; the active profile's copy stays as it is
     // (engine_mods' own publication journal; receipts spelled by this start's route)
     crate::engine_mods::place_xhl_core_for_once_routed(dirs, profile, game, &d.route)?;
-    let (mut file, mode, _, _) = prepare(dirs, profile, install, &d.route, d.route.runs())?;
+    let (mut file, mode, _, _) = prepare(dirs, profile, install, &d.route, d.route.runs(), &mut crate::task::NoProgress)?;
     file.written = Some(now_rfc3339());
     let (mut tx, recovered) = sfi_activation::begin_mode(
         dirs,

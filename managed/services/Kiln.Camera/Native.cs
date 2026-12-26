@@ -12,7 +12,7 @@ internal static unsafe class CameraNative
     public const int Ok = 0, InvalidArgument = 1, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5, Revoked = 6;
 
     // KilnCameraRequest.parts
-    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16;
+    public const uint PartMode = 1, PartPath = 2, PartProfile = 4, PartShake = 8, PartLens = 16, PartClip = 32;
     // KilnCameraRequest.lens_source
     public const uint LensNone = 0, LensConstant = 1, LensKeys = 2;
     // KilnCameraResult.flags
@@ -111,6 +111,7 @@ internal static unsafe class CameraNative
         public Closer Closer;
         public Motion Motion;
         public Tilt Tilt;
+        public float NearPlane, FarPlane;
     }
 
     [StructLayout(LayoutKind.Sequential)]

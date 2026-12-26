@@ -28,7 +28,7 @@ pub mod version;
 mod tests;
 
 /// The largest file Kiln downloads (as for modpacks).
-pub const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_DOWNLOAD: u64 = crate::mod_size::FILE;
 
 /// A client with the real transport (feature `http`).
 #[cfg(feature = "http")]

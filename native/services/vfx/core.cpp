@@ -724,6 +724,117 @@ int64_t m_to_fixed(double m) { return static_cast<int64_t>(std::llround(m * 4294
 double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
 void core_set_game(Game* game) { g_game.store(game, std::memory_order_release); }
+// One stack per loaded effect. Kiln owns the single write, so removing a mod can reveal another
+// mod's pair without asking the raw writer to restore a possibly unloaded resource by address.
+namespace {
+struct DistanceHold {
+    KilnOwner owner;
+    KilnVfxDistance pair;
+};
+struct DistanceEntry {
+    std::vector<DistanceHold> holds;
+    uintptr_t resource = 0;
+    KilnVfxDistance original{}, last{};
+    bool written = false;
+};
+std::mutex g_distance_lock;
+std::map<std::string, DistanceEntry> g_distances;
+std::set<KilnOwner> g_retired_distances;
+std::atomic<bool> g_distance_work{false};
+
+bool same_pair(const KilnVfxDistance& a, const KilnVfxDistance& b) {
+    return std::memcmp(&a, &b, sizeof a) == 0;
+}
+bool valid_guid(const uint8_t* id) {
+    return id && std::any_of(id, id + 16, [](auto v) { return v != 0; });
+}
+std::string distance_key(const uint8_t* id) { return std::string(reinterpret_cast<const char*>(id), 16); }
+
+void update_distances(Game& game, void* renderer, bool closing) {
+    for (auto it = g_distances.begin(); it != g_distances.end();) {
+        auto& entry = it->second;
+        const auto* id = reinterpret_cast<const uint8_t*>(it->first.data());
+        const bool release = closing || entry.holds.empty();
+        if (entry.written || !release) {
+            KilnVfxDistance now{};
+            // Always resolve again. A new mapping, even at the same address, gets its own baseline.
+            const auto where = game.culling_slot(renderer, id, &now);
+            if (where) {
+                if (where != entry.resource || !same_pair(now, entry.last)) entry.written = false;
+                if (!entry.written) entry.original = now;
+                const auto want = release ? entry.original : entry.holds.back().pair;
+                if (same_pair(now, want) || game.write_culling(where, want)) {
+                    entry.resource = where;
+                    entry.last = want;
+                    entry.written = !release && !same_pair(want, entry.original);
+                }
+            } else if (release) {
+                // Unloaded. Never restore through a pointer the game's table no longer owns.
+                entry.written = false;
+            }
+        }
+        if (closing || (release && !entry.written)) it = g_distances.erase(it);
+        else ++it;
+    }
+    g_distance_work.store(!g_distances.empty(), std::memory_order_release);
+}
+}  // namespace
+
+void core_culling_frame(void* renderer) {
+    if (!g_distance_work.load(std::memory_order_acquire)) return;
+    std::unique_lock lock(g_distance_lock, std::try_to_lock);
+    if (lock.owns_lock()) if (auto* game = core_game()) update_distances(*game, renderer, false);
+}
+
+KilnResult core_get_culling(KilnOwner owner, const uint8_t* id, KilnVfxCullingInfo* out) {
+    if (!valid_guid(id) || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    auto* game = core_game();
+    if (!game) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_distance_lock);
+    KilnVfxCullingInfo info{};
+    info.size = sizeof info;
+    const auto where = game->culling_slot(nullptr, id, &info.shown);
+    if (!where) return KILN_ERR_NOT_FOUND;
+    info.game = info.shown;
+    const auto it = g_distances.find(distance_key(id));
+    if (it != g_distances.end()) {
+        const auto& e = it->second;
+        if (e.written && where == e.resource && same_pair(info.shown, e.last)) info.game = e.original;
+        if (!e.holds.empty()) info.held = 1, info.wanted = e.holds.back().pair;
+        for (const auto& h : e.holds) if (h.owner == owner) info.own = 1, info.mine = h.pair;
+    }
+    *out = info;
+    return KILN_OK;
+}
+
+KilnResult core_set_culling(KilnOwner owner, const uint8_t* id, float near_m, float far_m) {
+    if (!owner || !valid_guid(id) || !std::isfinite(near_m) || !std::isfinite(far_m) || near_m < 0 || near_m > far_m)
+        return KILN_ERR_INVALID_ARGUMENT;
+    auto* game = core_game();
+    if (!game || !game->enable_culling()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_distance_lock);
+    if (g_retired_distances.contains(owner)) return KILN_ERR_REVOKED;
+    auto& holds = g_distances[distance_key(id)].holds;
+    std::erase_if(holds, [owner](const auto& h) { return h.owner == owner; });
+    holds.push_back({owner, {near_m, far_m}});
+    g_distance_work.store(true, std::memory_order_release);
+    return KILN_OK;
+}
+
+KilnResult core_clear_culling(KilnOwner owner, const uint8_t* id) {
+    if (!owner || !valid_guid(id)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_distance_lock);
+    const auto it = g_distances.find(distance_key(id));
+    if (it == g_distances.end()) return KILN_ERR_NOT_FOUND;
+    return std::erase_if(it->second.holds, [owner](const auto& h) { return h.owner == owner; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+void core_culling_retire(KilnOwner owner) {
+    std::lock_guard lock(g_distance_lock);
+    g_retired_distances.insert(owner);
+    for (auto& [_, e] : g_distances)
+        std::erase_if(e.holds, [owner](const auto& h) { return h.owner == owner; });
+}
 
 void core_set_build_hooks(void (*update)(void*), bool (*refuses)(const uint8_t guid[16]), int64_t (*one_shot)(const uint8_t guid[16], float speed),
                           bool (*has_decals)(const uint8_t guid[16]), std::string (*name)(const uint8_t guid[16])) {
@@ -874,6 +985,12 @@ void core_update(void* fxc, int64_t now) {
 }
 
 void core_world_ended() {
+    {
+        std::lock_guard lock(g_distance_lock);
+        if (auto* game = core_game()) update_distances(*game, nullptr, true);
+        g_distances.clear();
+        g_distance_work.store(false, std::memory_order_release);
+    }
     {
         std::lock_guard usage(g_usage_mu);
         g_usage = KilnVfxUsage{};

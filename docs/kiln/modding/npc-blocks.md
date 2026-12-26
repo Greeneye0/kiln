@@ -653,7 +653,8 @@ An empty `"combat": {}` uses the companion brain and sword and shield. The
 [brain and styles](../services/villager-bodies.md#which-villagers-can-fight) are the same as on a
 `VillagerCombatBlock`. The clone stays a civilian until a mod [orders it](../services/villager-combat.md).
 
-Use a game villager on the player's skeleton, such as `Bodies.Villager` or `Bodies.Fisher`.
+Use a game villager such as `Bodies.Villager` or `Bodies.Fisher`. Since 1.0, you can also use one of
+[the eight crafters](../services/villager-moves.md#the-eight-crafters), for example `"body": { "template": "NPC_Workshop_Blacksmith01" }`.
 An authored `body.model` uses its own graph and cannot take these moves. A clone of an original that already
 has a combat body inherits it once. Omit `combat` in that case or choose the same brain.
 

@@ -127,8 +127,7 @@
       "receipt": {
         "sound": "int"
       },
-      "state": "unproven",
-      "reason": "a Gate request speaks the line through kiln.audio voiceover_play as Voiceover.Play does (host tests); not yet proven in a game client"
+      "state": "proven"
     },
     "narrate": {
       "doc": "Narrates a voice-over line for the calling mod through the lore queue (kiln.audio narrate, as Kiln.Audio's Voiceover.Narrate): at once or after the current lore line, per the player's setting. Old calls are recorded here with their mod.",
@@ -158,8 +157,7 @@
       "receipt": {
         "sound": "int"
       },
-      "state": "unproven",
-      "reason": "a Gate request queues the line through kiln.audio narrate as Voiceover.Narrate does (host tests); not yet proven in a game client"
+      "state": "proven"
     }
   }
 }

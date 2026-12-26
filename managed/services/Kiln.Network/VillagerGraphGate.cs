@@ -16,6 +16,8 @@ namespace Kiln;
 internal static unsafe class VillagerGraphGate
 {
     public const string KeyHash = "kiln.playeranim.villager";
+    internal const string FullHash = "kiln.playeranim.villager.full";
+    internal const string Crafters = "kiln.playeranim.crafters";
     public const string GameHash = PlayerGraphGate.GameHash;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -36,6 +38,35 @@ internal static unsafe class VillagerGraphGate
         public delegate* unmanaged[Cdecl]<Str> VillagerGraphHash;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Extended
+    {
+        public Table Head;
+        public fixed ulong After[11];  // villager_enters through graph_enters
+        public delegate* unmanaged[Cdecl]<Str> LegacyHash;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WithCrafters
+    {
+        public Extended Head;
+        public delegate* unmanaged[Cdecl]<Str> CrafterHash;
+    }
+
+    private static string CrafterHash()
+    {
+        var t = (WithCrafters*)Native;
+        return t == null || t->Head.Head.Size < sizeof(WithCrafters) || t->CrafterHash == null
+            ? GameHash : PlayerGraphGate.Hash(t->CrafterHash().Text());
+    }
+
+    private static string Legacy()
+    {
+        var t = (Extended*)Native;
+        return t == null || t->Head.Size < sizeof(Extended) || t->LegacyHash == null
+            ? GameHash : PlayerGraphGate.Hash(t->LegacyHash().Text());
+    }
+
     private static Table* Native => Services.Get<Table>("kiln.playeranim", 1);
 
     /// <summary>This side's villager graph hash: the game's own (zeros) without the service, on an older one, or unmerged.</summary>
@@ -46,11 +77,37 @@ internal static unsafe class VillagerGraphGate
         return PlayerGraphGate.Hash(t->VillagerGraphHash().Text());
     }
 
-    /// <summary>What goes in HELLO and WELCOME.</summary>
-    public static Dictionary<string, string> Properties() => new(StringComparer.Ordinal) { [KeyHash] = OwnHash() };
+    // A 33.x server compares only the original property. Send it the exact merge it
+    // builds from the same resources and mods. New servers check the full graph too.
+    public static Dictionary<string, string> Properties() => Properties(OwnHash(), Legacy(), CrafterHash());
 
-    /// <summary>Null when a client with these handshake properties may join for the villager graph; else what a player reads.</summary>
-    public static string? Difference(IReadOnlyDictionary<string, string> client) => Describe(OwnHash(), ClientHash(client));
+    internal static Dictionary<string, string> Properties(string current, string legacy, string crafters = GameHash)
+    {
+        Dictionary<string, string> properties = new(StringComparer.Ordinal) { [KeyHash] = current };
+        if (current != GameHash && legacy != GameHash && current != legacy)
+        {
+            properties[KeyHash] = legacy;
+            properties[FullHash] = current;
+        }
+        if (crafters != GameHash) properties[Crafters] = crafters;
+        return properties;
+    }
+
+    public static string? Difference(IReadOnlyDictionary<string, string> client, string version = "") =>
+        Compare(OwnHash(), Legacy(), client, version, CrafterHash());
+
+    internal static string? Compare(string current, string legacy, IReadOnlyDictionary<string, string> client, string version, string crafters = GameHash)
+    {
+        if (current == GameHash) return null;
+        if (crafters != GameHash && crafters != PlayerGraphGate.Hash(client.GetValueOrDefault(Crafters, GameHash)))
+            return "This server's crafter animations differ from yours. Use the same combat mods and restart the game.";
+        var first = ClientHash(client);
+        if (client.TryGetValue(FullHash, out var full))
+            return Describe(current, PlayerGraphGate.Hash(full)) ?? Describe(legacy == GameHash ? current : legacy, first);
+        if (legacy != GameHash && version.StartsWith("0.2.0-dev.33.", StringComparison.Ordinal))
+            return Describe(legacy, first);
+        return Describe(current, first);
+    }
 
     /// <summary>The log line for a client let in with villager combat's moves on a server without them; else null.</summary>
     public static string? Note(IReadOnlyDictionary<string, string> client) => Note(OwnHash(), ClientHash(client));

@@ -46,7 +46,9 @@ bool whole(double v, int* out) {
 }
 }  // namespace
 
-bool known(const std::string& f) { return f == "gear.power" || f == "gear.armor"; }
+bool known(const std::string& f) {
+    return f == "gear.power" || f == "gear.armor" || f == "fog.cameraFadeSlope" || f == "fog.cameraFadeOffset";
+}
 
 bool read(const std::string& f, const std::vector<double>& in, const gear::Constants& c, double* out) {
     int level = 0;
@@ -57,6 +59,24 @@ bool read(const std::string& f, const std::vector<double>& in, const gear::Const
     if (f == "gear.armor") {
         if (in.size() != 2 || !level_of(in[1], &level) || !std::isfinite(in[0])) return false;
         return *out = armor_read(in[0], level, c), true;
+    }
+    if (f == "fog.cameraFadeSlope") {
+        // FogUpdate: powf(cameraFadeOutScale, 1.0f / max(cameraFadeOutPower, 0.1f)) / max(cameraFadeOutEnd, 1.0f).
+        // Input order matches regmap/common/fog.json: [cameraFadeOutEnd, cameraFadeOutScale, cameraFadeOutPower].
+        if (in.size() != 3 || !std::isfinite(in[0]) || !std::isfinite(in[1]) || !std::isfinite(in[2])) return false;
+        const float end = std::max(static_cast<float>(in[0]), 1.0f);
+        const float scale = static_cast<float>(in[1]);
+        const float power = std::max(static_cast<float>(in[2]), 0.1f);
+        const float slope = std::pow(scale, 1.0f / power) / end;
+        if (!std::isfinite(slope)) return false;
+        return *out = static_cast<double>(slope), true;
+    }
+    if (f == "fog.cameraFadeOffset") {
+        // FogUpdate: 1.0f - cameraFadeOutScale.
+        if (in.size() != 1 || !std::isfinite(in[0])) return false;
+        const float offset = 1.0f - static_cast<float>(in[0]);
+        if (!std::isfinite(offset)) return false;
+        return *out = static_cast<double>(offset), true;
     }
     return false;
 }

@@ -1,5 +1,20 @@
 #nullable enable
 const Kiln.Loot.MaxFilters = 64 -> int
+Kiln.ChestAccessAnswer
+Kiln.ChestAccessAnswer.Allowed = 1 -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessAnswer.Locked = 3 -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessAnswer.NoGroupRight = 4 -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessAnswer.NotStorage = 2 -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessAnswer.Unknown = 0 -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessCheck
+Kiln.ChestAccessCheck.Allowed.get -> bool
+Kiln.ChestAccessCheck.Answer.get -> Kiln.ChestAccessAnswer
+Kiln.ChestAccessCheck.Chest.get -> Kiln.EntityRef
+Kiln.ChestAccessCheck.DisplayName.get -> string!
+Kiln.ChestAccessCheck.Reason.get -> string!
+static Kiln.Items.ChestMovesAvailable.get -> bool
+static Kiln.Items.MayAccessChest(Kiln.Player! player, Kiln.EntityId chest, bool checkLocks) -> Kiln.ChestAccessCheck!
+static Kiln.Items.MoveChestItem(Kiln.Player! player, Kiln.EntityRef from, Kiln.InventorySlot! expected, Kiln.EntityRef to, Kiln.InventorySlot! destination) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 Kiln.FishCaughtEvent
 Kiln.FishCaughtEvent.BaseCount.get -> int
 Kiln.FishCaughtEvent.Count.get -> int
