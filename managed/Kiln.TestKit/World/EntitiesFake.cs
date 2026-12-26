@@ -770,8 +770,24 @@ internal sealed unsafe class EntitiesFake : IDisposable
 
     public void Dispose()
     {
-        foreach (var e in _entities.Values) Free(e);
-        _entities.Clear();
+        // A task thread reads the entities' memory while it holds the world gate (EcsReadsFake, Overwrite), and a worker can
+        // outlast the harness's wait for its task workers: free it between reads only. A gate not free in time (a tick thread
+        // the watchdog gave up on keeps it) leaves the memory to the process, never freed under a read.
+        var gate = _harness.TickThread.WorldGate;
+        var taken = false;
+        try
+        {
+            Monitor.TryEnter(gate, _harness.Options.CallTimeout, ref taken);
+            if (taken)
+            {
+                foreach (var e in _entities.Values) Free(e);
+                _entities.Clear();
+            }
+        }
+        finally
+        {
+            if (taken) Monitor.Exit(gate);
+        }
         lock (_lock)
         {
             _pending.Clear();
