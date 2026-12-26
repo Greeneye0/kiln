@@ -1310,6 +1310,8 @@ verify  = "pipeline/run/gate-api-record.py --verify"
 # The same pinned bytes as api-compat. registrygen reads the candidate here, as in registry-schemas.
 deps    = ["api-baseline"]
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/*.py", "tools/release/lib/ReferenceMetadata.cs",
+           "VERSION", "managed/Kiln.Api/Mods.cs", "managed/api-history.tsv", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/Kiln.Host/ApiRequirement.cs",
+           "crates/kiln-manage/src/profile.rs", "crates/kiln-manage/src/semver.rs",
            "schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
            "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
            "docs/kiln/modding/**", "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]

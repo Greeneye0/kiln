@@ -130,6 +130,9 @@ class Release(unittest.TestCase):
             self.assertIn("gate-api-record", there)
             self.assertEqual(["api-baseline"], entries["gate-api-record"]["deps"])
             self.assertEqual("fetch", entries["api-baseline"]["kind"])
+            # freeze.stable_api reads the product and API stamps even when a lock has reverted to the old format.
+            self.assertLessEqual({"VERSION", "managed/Kiln.Api/Mods.cs", "schema/**", "tools/registrygen/**"},
+                                 set(entries["gate-api-record"]["src"]))
             if kind != "beta":
                 continue
             for n in ("managed-runtime", "runtime-stage", "runtime-zip", "sdk-packages", "samples", "library-check", "docs-site"):
