@@ -585,7 +585,7 @@ public class RegistryTests
     public void StorageLootFieldsAndTheSlotCount()
     {
         Assert.Equal("0.1.2", RegistrySchema.Versions["storage"]);
-        Assert.Equal("0.1.3", RegistrySchema.Versions["creatures"]);
+        Assert.Equal("0.1.4", RegistrySchema.Versions["creatures"]);
         foreach (var field in new[] { "storage.loot.slots.min", "storage.loot.slots.max" })
         {
             var spec = RegistrySchema.Find(field)!;
