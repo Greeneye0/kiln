@@ -15,7 +15,9 @@ mkdir -p "$TMPDIR/bin"
 _front() { # NAME COMPILER
   local by=
   [[ -n ${KILN_PLAIN_COMPILERS:-} ]] || by="python3 -IS $(printf %q "$PIPE_SRC/tools/pipe/cc.py") "
-  printf '#!/bin/sh\nexec %s%q "$@"\n' "$by" "$2" >"$TMPDIR/bin/$1"
+  # -g becomes -g1: the lines and functions that a sanitizer names, without the types and variables that only a debugger asks for. That is a
+  # fifth of a large source's time, and half of its object. A script that wants more says -g2 or -g3
+  printf '#!/bin/sh\nfor a; do [ "$a" = -g ] && set -- "$@" -g1 && break; done\nexec %s%q "$@"\n' "$by" "$2" >"$TMPDIR/bin/$1"
   chmod +x "$TMPDIR/bin/$1"
 }
 _front g++ "$_gxx"; _front c++ "$_gxx"; _front gcc "$_gcc"; _front cc "$_gcc"
@@ -27,6 +29,7 @@ export PATH=$TMPDIR/bin:$PATH CXX=g++ CC=gcc CC_CACHE=$PIPE_CACHE/cc-tests CC_LO
 compiler_facts() { # what cc.py did, as JSON; and now and then the oldest objects go
   if [[ -z $(find "$CC_CACHE/.trimmed" -mmin -720 2>/dev/null) ]] && mkdir -p "$CC_CACHE" && touch "$CC_CACHE/.trimmed"; then
     python3 -IS "$PIPE_SRC/tools/pipe/cc.py" --trim "${CC_KEEP_GB:-16}" >/dev/null
+    find "/tmp/kiln-suites-$UID/memo" -type f -mmin +2880 -delete 2>/dev/null
     find "/tmp/kiln-suites-$UID/places" -mindepth 1 -maxdepth 1 -mmin +2880 -exec rm -rf {} + 2>/dev/null
   fi
   python3 -IS "$PIPE_SRC/tools/pipe/cc.py" --sum "$CC_LOG"
@@ -53,6 +56,7 @@ same_names() { # NAME: goes to $src; the test gets $KILN_OUT and TMPDIR=$room/tm
   mkdir "$TMPDIR/out"
   ln -sfn "$TMPDIR/out" "$room/out" && ln -sfn "$TMPDIR" "$room/tmp" && _same_sources "$base" && cd "$src" || return
   export KILN_OUT=$room/out CC_LINKED=$src CC_LOOSE=$room/out
+  [[ $room != "$base"/* ]] || export CC_MEMO=$base/memo
   # one limit for all steps of this run (its name is the first part of PIPE_MARK). A run of another job has its own share of the machine
   local places=$base/places/${PIPE_MARK%-*}
   if [[ -n ${PIPE_ALL_CORES:-} && $room == "$base"/* ]] && mkdir -p "$places"; then export CC_PLACES=$places:$PIPE_ALL_CORES; fi

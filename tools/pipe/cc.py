@@ -13,6 +13,7 @@
     CC_LINKED  folders, with ":" between them, that hold links to files which others link to as well (what pipe lays out for a step). A
                link more or less changes such a file's inode, so only the time of its content says whether it changed
     CC_LOOSE   a folder of this test alone. An option -DNAME=… that names something in it counts only for a source that knows NAME
+    CC_MEMO    a folder for what is known of files (their SHA-256, what they include) that all tests of this user share. Else each TMPDIR has its own
     CC_LOG     a file that gets a line for each call
     PIPE_CORES or CMAKE_BUILD_PARALLEL_LEVEL: no more compilers than that at once, whoever starts them, as far as they share TMPDIR
     CC_PLACES  FOLDER:N, no more than N at once of all that name this folder: of all steps that run side by side, each with its own TMPDIR
@@ -208,7 +209,7 @@ class Files:
     """What is in a file, asked once per change of it: kept below TMPDIR for the other calls of the same build."""
 
     def __init__(self, tmp):
-        self.tmp, self.memo, self.me = tmp, f"{tmp}/files", own_sha()  # what an older cc.py thought of a file does not count
+        self.tmp, self.memo, self.me = tmp, os.environ.get("CC_MEMO") or f"{tmp}/files", own_sha()  # what an older cc.py thought of a file does not count
         os.makedirs(self.memo, exist_ok=True)
         self.fixed = tuple(p.rstrip("/") + "/" for p in os.environ.get("CC_FIXED", "").split(":") if p)
         self.lists = {}
