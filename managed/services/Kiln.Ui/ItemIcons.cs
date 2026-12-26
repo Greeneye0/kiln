@@ -541,6 +541,11 @@ internal static unsafe class ItemIcons
 
     private static void LoadCore((uint Item, int Bucket) key)
     {
+        // The entry this load is for. A world change clears the table, and the next world can add the key again before this
+        // load ends: its result is for the last world (another server's item under the id) and goes into no other entry.
+        IconTable<(uint, int)>.Entry? mine;
+        lock (Gate) mine = Table.TryGet(key, out var asked) && asked.Loading ? asked : null;
+        if (mine is null) return;  // dropped meanwhile, or loaded by an earlier request for the key
         var item = new ItemId(key.Item);
         Guid? texture = null;
         var final = false;
@@ -561,7 +566,7 @@ internal static unsafe class ItemIcons
             var waiting = false;
             lock (Gate)
             {
-                if (!Table.TryGet(key, out var self) || !self.Loading) return;  // dropped meanwhile (a world change)
+                if (!Table.TryGet(key, out var self) || self != mine || !self.Loading) return;  // dropped meanwhile (a world change)
                 if (self.Handle != 0 && self.Texture == t)
                 {
                     // looked at again (a new item's base icon while its own PNG is pending): the same texture, nothing to read
@@ -622,7 +627,7 @@ internal static unsafe class ItemIcons
                 var full = false;
                 lock (Gate)
                 {
-                    if (!Table.TryGet(key, out var self) || !self.Loading) return;
+                    if (!Table.TryGet(key, out var self) || self != mine || !self.Loading) return;
                     freed = self.Bytes > 0 ? [] : Table.MakeRoom(bytes, Clock() - KeepMs, Math.Max(0, ItemIconLimits.ChurnReserve - Churn(Clock())));
                     if (self.Bytes == 0 && !Table.Room(bytes))
                     {
@@ -649,7 +654,7 @@ internal static unsafe class ItemIcons
         lock (Gate)
         {
             var now = Clock();
-            if (!Table.TryGet(key, out var e)) unused = handle;  // dropped meanwhile (a world change)
+            if (!Table.TryGet(key, out var e) || e != mine) unused = handle;  // dropped meanwhile (a world change)
             else
             {
                 e.Loading = false;
