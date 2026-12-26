@@ -5481,9 +5481,90 @@ void take_unchanged_test() {
     delete big;
 }
 
+void keep_amount_test() {
+    FakeTx tx;
+    Result12 out[3]{};
+    namespace qs = kiln::gate::functions::items::quickStack;
+    check(!gf_test_shim::entry_sub_count(qs::kStableId), "amount: no rule, no hook");
+    set_slot_transfer_amount(&fake_amount);
+    uint64_t low = 0, high = 0, locked = 0;
+    KilnItemsTransferRule r{sizeof r, KILN_TRANSFER_KEEP_AMOUNT, 0, A, WOOD, 0, 0};
+    check(xfer_add_rule(7, &r, &low) == KILN_ERR_INVALID_ARGUMENT, "amount: zero is invalid");
+    r.reserved = 6;
+    check(xfer_add_rule(7, &r, &low) == KILN_OK, "amount: a source can keep part of an item");
+    r.reserved = 11;
+    check(xfer_add_rule(8, &r, &high) == KILN_OK, "amount: a second owner can keep more");
+    check(xfer_kept_amount(A, WOOD, KILN_TRANSFER_ANY) == 11 && !xfer_kept_amount(B, WOOD, KILN_TRANSFER_ANY),
+          "amount: the read is per source");
+    fill_for_transfer();
+    tx.words[7] = nullptr;
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 11 && total(WOOD, {B, B2}) == 102 && out->value == 7,
+          "amount: station quick stack without Fuel keeps the larger amount across both stacks (113 wood)");
+    xfer_end_owner(8);
+    fill_for_transfer();
+    call_ma(A, B, tx, out);
+    check(xfer_kept_amount(A, WOOD, KILN_TRANSFER_ANY) == 6 &&
+          total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 107,
+          "amount: unload leaves the other mod's rule for move all (113 wood)");
+    KilnItemsTransferRule k{sizeof k, KILN_TRANSFER_KEEP_SLOT, 0, 0, 0, 0, KILN_SLOT_ID(A, 2)};
+    check(xfer_add_rule(7, &k, &locked) == KILN_OK, "amount: also keep a slot");
+    fill_for_transfer();
+    call_qs(B, A, tx, out);
+    check(count_at(A, 2) == 4 && count_at(A, 0) == 2 && total(WOOD, {B, B2}) == 107,
+          "amount: locked wood counts toward the six, and stays in place");
+    xfer_end(locked);
+    fill_for_transfer();
+    for (auto page : {B, B2}) for (uint32_t i = 0; i < 8; ++i) put(page, i, WOOD, 250);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 13 && total(WOOD, {B, B2}) == 4000, "amount: full chest, 4013 wood");
+    put(B, 0, WOOD, 245);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 8 && total(WOOD, {B, B2}) == 4000, "amount: only five fit, 4008 wood");
+    reset_world();
+    put(A, 0, WOOD, 9);
+    call_qs(B, A, tx, out);
+    check(total(WOOD, {A, A2}) == 9 && !total(WOOD, {B, B2}), "amount: quick stack never starts a new item");
+    tx.words[7] = &g_type[T_FUEL];
+    set_tx_ctor(&fake_tx_ctor);
+    set_tx_init(&fake_tx_init);
+    set_commit(&fake_tx_noop);
+    set_rollback(&fake_tx_rollback);
+    set_free_arrays(&fake_tx_noop);
+    Access a;
+    check(access_from_tx(&tx, &a), "amount: usable transaction");
+    MoveJob job{};
+    job.r.size = sizeof job.r;
+    job.r.kind = KILN_MOVE_STACK;
+    job.r.from = A;
+    job.r.to = B;
+    job.r.slot = KILN_SLOT_ID(A, 0);
+    KilnItemsMoveResult res{};
+    unsigned long code = 0;
+    check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code) &&
+          res.status == KILN_ITEMS_PARTIAL && res.done == 3 && res.requested == 9 &&
+          total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 3,
+          "amount: Kiln's own stack move reports the three it may move (9 wood)");
+    put(A, 0, WOOD, 9);
+    job.r.kind = KILN_MOVE_QUICK_STACK;
+    job.r.slot = 0;
+    const auto before = g_comps;
+    g_amount_eats = 1;
+    check(run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &res, &code) &&
+          res.status == KILN_ITEMS_REFUSED && !res.done && g_comps == before && total(WOOD, {A, B}) == 12,
+          "amount: refusal after taking the surplus rolls back all 12 wood");
+    g_amount_eats = 0;
+    xfer_end_owner(7);
+}
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
+    if (mode == "amount") {
+        keep_amount_test();
+        std::printf("items move test (%s): %d failure(s)\n", mode.c_str(), failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "checked") { checked_move_test(); return failures ? EXIT_FAILURE : EXIT_SUCCESS; }
     if (mode == "within") {
         within_move_test();

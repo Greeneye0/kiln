@@ -298,7 +298,13 @@ internal static unsafe class ItemsNative
     public const uint HasReplaceStack = 0x100;  // KILN_ITEMS_HAS_REPLACE_STACK in Status2.Reserved (1.0, GitHub #416)
     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3, TransferSort = 4;
     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
-    public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3;
+    public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3, RuleKeepAmount = 4;
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WithKeptAmount
+    {
+        internal ItemSalvageNative.Table Prefix;
+        internal delegate* unmanaged[Cdecl]<uint, uint, uint, uint> KeptAmount;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MoveRequest

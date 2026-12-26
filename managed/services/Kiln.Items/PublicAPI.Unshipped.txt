@@ -277,3 +277,5 @@ static Kiln.SalvageGot.operator !=(Kiln.SalvageGot? left, Kiln.SalvageGot? right
 static Kiln.SalvageGot.operator ==(Kiln.SalvageGot? left, Kiln.SalvageGot? right) -> bool
 static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
 static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
+static Kiln.Items.Transfers.KeepAmount(Kiln.ItemId item, int amount, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> Kiln.TransferRule!
+static Kiln.Items.Transfers.KeptAmount(Kiln.ItemId item, Kiln.EntityId owner = default(Kiln.EntityId), Kiln.TransferKinds kinds = Kiln.TransferKinds.Any) -> uint

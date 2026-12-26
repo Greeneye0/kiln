@@ -187,7 +187,7 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
               offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
-              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 528);
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 536);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -2175,6 +2175,7 @@ const KilnItemsApi kTable = {
     &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
     &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
     &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
+    &xfer_kept_amount,
 };
 
 // ============================================================================================= self-test =======

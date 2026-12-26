@@ -2297,6 +2297,23 @@ Kiln.Items followed [the API contract](../modding/contract.md) since dev.26; dev
 10-equipment-sets. The set model (`EquipmentSet`, `EquipmentSetEntry`, `EquipmentSetSelection`, `InventorySnapshotToken`)
 is declared here as chapter 10 has it. Capability `events.equip`. [decisions.md](decisions.md#equipment).
 
+## Keeping part of a stack (since 1.0.0)
+
+`Items.Transfers.KeepAmount` keeps a minimum across the source's bag pages. If you have 23 wood in two stacks and
+keep 10, up to 13 can move. The largest matching amount wins. Wood in a locked bag slot counts toward the 10.
+Equipment and action bars do not count. Quick stack includes a station's area deposit. Move all includes Kiln's
+individual stack moves. A silent move bypasses rules. Sorting does not change the total.
+
+```csharp
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+uint minimum = Items.Transfers.KeptAmount(wood, player);
+var moved = await Items.QuickStack(player, chest);
+Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+```
+
+The read reports amount rules only. Leave out the player to read rules that apply to everyone. Disposing a rule or
+unloading its mod releases that rule. An older server without amount rules returns zero and refuses to register one.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):

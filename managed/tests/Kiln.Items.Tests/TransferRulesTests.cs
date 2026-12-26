@@ -66,7 +66,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public TransferRulesTests()
     {
         _previous = _fields.Select(f => f.GetValue(null)).ToArray();
-        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(ItemsNative.TableV3));
+        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(ItemsNative.WithKeptAmount));
         _t->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.TableV3), Version = 3 };
         _t->Move = &Move;
         _t->GetStatus2 = &Status2;
@@ -117,6 +117,28 @@ public sealed unsafe class TransferRulesTests : IDisposable
         using var item = Items.Transfers.KeepItem(new ItemId(0x1111), Chest, TransferKinds.QuickStack | TransferKinds.Sort);
         Assert.Equal(new uint[] { 3, 4, 5 }, Rules.Select(r => r.Kinds).ToArray());
         Assert.Equal((ItemsNative.RuleKeepSlot, Locked.Value), (Rules[1].Type, Rules[1].Slot));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint Kept(uint owner, uint item, uint kinds) =>
+        owner == Chest.Value && item == 17 && kinds == 1 ? 9u : 0;
+
+    [Fact]
+    public void Amounts_need_the_new_tail_and_the_read_names_the_same_item_owner_and_kind()
+    {
+        ItemId item = new(17);
+        Assert.Equal(0u, Items.Transfers.KeptAmount(item, Chest));
+        Assert.Throws<KilnUnavailableException>(() => Items.Transfers.KeepAmount(item, 9, Chest));
+        Assert.Empty(Rules);
+        Assert.Equal(536, sizeof(ItemsNative.WithKeptAmount));
+        _t->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.WithKeptAmount), Version = 9 };
+        ((ItemsNative.WithKeptAmount*)_t)->KeptAmount = &Kept;
+        Assert.Throws<ArgumentOutOfRangeException>(() => Items.Transfers.KeepAmount(item, 0));
+        Assert.Throws<ArgumentException>(() => Items.Transfers.KeepAmount(item, 1, Chest, TransferKinds.Sort));
+        using var keep = Items.Transfers.KeepAmount(item, 9, Chest, TransferKinds.QuickStack);
+        var rule = Assert.Single(Rules);
+        Assert.Equal((4u, 17u, Chest.Value, 9u, 1u), (rule.Type, rule.Item, rule.Entity, rule.Reserved, rule.Kinds));
+        Assert.Equal(9u, Items.Transfers.KeptAmount(item, Chest, TransferKinds.QuickStack));
     }
 
     [Fact]

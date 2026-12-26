@@ -575,6 +575,7 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         foreach (var (name, make) in new (string, Func<TransferRule>)[]
                  {
                      ("keep", () => Items.Transfers.Keep(SlotId.Of(Can, 1))), ("keepitem", () => Items.Transfers.KeepItem(Sword)),
+                     ("keepamount", () => Items.Transfers.KeepAmount(Sword, 4)),
                      ("deny", () => Items.Transfers.Deny(Can)),
                  })
             Late(Mod("late-rule-" + name, ++owner), () =>

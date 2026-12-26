@@ -341,7 +341,7 @@ struct MoveOutcome {
 // (moves.h DestRules): a person or not, the action bars, SlotSelection.equipment. Not guarded.
 void dest_rules_for(const Access& a, KilnEntity to, const PageSet& tp, bool actionbar, const uint8_t* info, DestRules* r);
 uint32_t move_stack_in(const Access& a, void* tx, KilnEntity from, uint64_t slot, KilnEntity to, uint32_t count,
-                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out);
+                       uint64_t to_slot, bool allow_equipped, bool actionbar, MoveOutcome* out, uint32_t rule_kind = 0);
 
 // The slots of an entity's inventories as KilnItemsSlot rows (what a transfer handler's `read` returns).
 uint32_t read_slots(const Access& a, KilnEntity e, KilnItemsSlot* out, uint32_t capacity);

@@ -5303,7 +5303,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, item) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, got_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, got) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 528);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 536);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, give) == 8);
@@ -5371,6 +5371,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage_status) == 504);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage) == 512);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage_take) == 520);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, transfer_kept_amount) == 528);
     assert!(core::mem::size_of::<crate::services::kiln_items_client::KilnItemsClientMove>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_items_client::KilnItemsClientMove>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_client::KilnItemsClientMove, size) == 0);

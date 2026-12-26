@@ -684,6 +684,7 @@ enum {
     KILN_TRANSFER_KEEP_ITEM = 2, /* stacks of `item` stay in the source inventory; `entity` 0 = any source, else only
                                     when that entity's inventory is the source */
     KILN_TRANSFER_DENY = 3,      /* a transfer into or out of `entity` does not run */
+    KILN_TRANSFER_KEEP_AMOUNT = 4, /* retain at least reserved units of item across the source's bag pages (1.0) */
 };
 
 typedef struct KilnItemsTransferRule {
@@ -691,8 +692,8 @@ typedef struct KilnItemsTransferRule {
     uint32_t type;      /* KILN_TRANSFER_* above */
     uint32_t kinds;     /* mask of KILN_TRANSFER_* kinds it applies to (0 = every kind, the sort included) */
     KilnEntity entity;  /* see type */
-    KilnItemId item;    /* KEEP_ITEM */
-    uint32_t reserved;  /* 0 */
+    KilnItemId item;    /* KEEP_ITEM or KEEP_AMOUNT */
+    uint32_t reserved;  /* KEEP_AMOUNT: positive count. Otherwise 0. */
     KilnSlotId slot;    /* KEEP_SLOT: KILN_SLOT_ID(inventory entity, index) */
 } KilnItemsTransferRule;
 
@@ -2002,6 +2003,9 @@ typedef struct KilnItemsApi {
     /* The answer of one request (state KILN_SALVAGE_PENDING while it waits); taking a final state forgets the ticket.
      * KILN_ERR_NOT_FOUND: no such ticket. Tick thread. */
     KilnResult(KILN_CALL* salvage_take)(uint64_t ticket, KilnSalvageResult* out);
+    /* Since 1.0. Largest KEEP_AMOUNT for this source (0 for global rules only), item and kind.
+     * Any thread. Does not include whole-slot and whole-item rules. */
+    uint32_t(KILN_CALL* transfer_kept_amount)(KilnEntity source, KilnItemId item, uint32_t kind);
 } KilnItemsApi;
 
 #ifdef __cplusplus

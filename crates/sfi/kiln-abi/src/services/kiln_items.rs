@@ -248,6 +248,7 @@ pub const KILN_TRANSFER_BY_MOD: i32 = 1;
 pub const KILN_TRANSFER_CANCELED: i32 = 2;
 pub const KILN_TRANSFER_DENY: i32 = 3;
 pub const KILN_TRANSFER_DRY_RUN: i32 = 4;
+pub const KILN_TRANSFER_KEEP_AMOUNT: i32 = 4;
 pub const KILN_TRANSFER_KEEP_ITEM: i32 = 2;
 pub const KILN_TRANSFER_KEEP_SLOT: i32 = 1;
 pub const KILN_TRANSFER_MOVE_ALL: i32 = 2;
@@ -1179,4 +1180,5 @@ pub struct KilnItemsApi {
     pub salvage_status: Option<unsafe extern "C" fn() -> u32>,
     pub salvage: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, *mut u64) -> KilnResult>,
     pub salvage_take: Option<unsafe extern "C" fn(u64, *mut KilnSalvageResult) -> KilnResult>,
+    pub transfer_kept_amount: Option<unsafe extern "C" fn(KilnEntity, KilnItemId, u32) -> u32>,
 }

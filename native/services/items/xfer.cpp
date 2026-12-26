@@ -144,6 +144,7 @@ void finish_retirement(const std::vector<std::shared_ptr<CallbackLife>>& lives) 
 }
 std::atomic<std::shared_ptr<const Registry>> g_reg{std::make_shared<const Registry>()};
 std::atomic<uint32_t> g_active{0};  // rules + handlers + reporters: 0 = the hooks pass straight through
+std::atomic<bool> g_amounts{false};
 std::atomic<uint64_t> g_next{1ull << 40};
 std::atomic<uint64_t> g_seen{0}, g_canceled{0};
 std::atomic<uint64_t> g_step{0};
@@ -172,6 +173,9 @@ void rebuild(std::shared_ptr<Registry> r) {  // g_mu held
         r->views.push_back(RuleView{x.r.type, x.r.kinds, x.r.entity, x.r.item, x.r.slot});
     g_active.store(static_cast<uint32_t>(r->rules.size() + r->handlers.size() + r->reporters.size()), std::memory_order_release);
     g_reporters.store(static_cast<uint32_t>(r->reporters.size()), std::memory_order_release);
+    g_amounts.store(std::any_of(r->rules.begin(), r->rules.end(), [](const RuleRec& rec) {
+        return rec.r.type == KILN_TRANSFER_KEEP_AMOUNT;
+    }), std::memory_order_release);
     g_reg.store(std::shared_ptr<const Registry>(std::move(r)));
 }
 
@@ -188,6 +192,7 @@ struct Call {
     uint32_t kind = 0, from = 0, to = 0, player = 0, flags = 0;
     PageSet from_pages;
     Verdict verdict;
+    const Registry* rules = nullptr;  // snapshot pinned for the duration of around()
     uint32_t extra_moved = 0;
     Hidden hidden;
 };
@@ -263,12 +268,101 @@ bool source_slot(const Call& c, uint64_t slot) {
     return false;
 }
 
+uint32_t kept_amount(const Registry& rules, uint32_t source, uint32_t item, uint32_t kind) {
+    uint32_t keep = 0;
+    for (const auto& rec : rules.rules) {
+        const auto& r = rec.r;
+        if (r.type == KILN_TRANSFER_KEEP_AMOUNT && (!r.entity || r.entity == source) && r.item == item &&
+            (!r.kinds || (r.kinds & kind)))
+            keep = std::max(keep, r.reserved);
+    }
+    return keep;
+}
+
+// A partial stack must never enter the game's undo log with a reduced count. Keep it whole through the existing
+// keep-slot path, then move just the excess through the game's slot transfer in the same transaction.
+struct Surplus {
+    Stack stack;
+    uint32_t move;
+};
+void reserve_amounts(Call& c, std::vector<Surplus>& parts) {
+    if (!c.rules) return;
+    PageSet pages;
+    bool init = false;
+    if (!read_pages(c.a, c.from, &pages, &init) || !init) {
+        c.verdict.deny = true;
+        return;
+    }
+    PlayerGuard player;
+    player_guard(c.a, c.from, &player);
+    std::vector<uint32_t> seen;
+    for (const auto& rec : c.rules->rules) {
+        const auto& r = rec.r;
+        if (r.type != KILN_TRANSFER_KEEP_AMOUNT || (r.entity && r.entity != c.from) ||
+            (r.kinds && !(r.kinds & c.kind)) || std::find(seen.begin(), seen.end(), r.item) != seen.end()) continue;
+        seen.push_back(r.item);
+        uint32_t need = kept_amount(*c.rules, c.from, r.item, c.kind);
+        // A locked slot already counts towards the amount. Never use equipment or an action bar to satisfy it.
+        for (int pass = 0; pass < 2 && need; ++pass) {
+            for (uint32_t p = 0; p < pages.n && need; ++p) {
+                const Page& page = pages.p[p];
+                if (pages.cat[p] != kLinkGeneric || page.entity == player.actionbar[0] || page.entity == player.actionbar[1])
+                    continue;
+                for (const Stack& s : page.s) {
+                    if (!need || s.item != r.item || is_empty(s)) continue;
+                    const bool locked = slot_kept(c.verdict.keep, c.verdict.keep_count, s.slot);
+                    if (locked != (pass == 0)) continue;
+                    if (!locked) {
+                        if (c.verdict.keep_count >= kMaxKeeps) {
+                            c.verdict.deny = true;
+                            return;
+                        }
+                        keep_slot(&c.verdict, s.slot);
+                        if (s.count > need && !pide_of(s)) parts.push_back({s, s.count - need});
+                    }
+                    need -= std::min(need, s.count);
+                }
+            }
+        }
+    }
+}
+
+bool has_item(const PageSet& pages, uint32_t item) {
+    for (uint32_t p = 0; p < pages.n; ++p)
+        for (const auto& s : pages.p[p].s)
+            if (s.item == item && !is_empty(s)) return true;
+    return false;
+}
+
+void move_surplus(Call& c, const Surplus& part, Result12& result) {
+    PageSet pages;
+    bool init = false;
+    if (!read_pages(c.a, c.from, &pages, &init) || !init) return;
+    const auto& s = part.stack;
+    bool same = false;
+    for (uint32_t p = 0; p < pages.n; ++p)
+        for (const auto& now : pages.p[p].s)
+            if (now.slot == s.slot && now.item == s.item && now.count == s.count && now.pide == s.pide) same = true;
+    if (!same || (c.kind == KILN_TRANSFER_QUICK_STACK &&
+                  (!read_pages(c.a, c.to, &pages, &init) || !init || !has_item(pages, s.item)))) return;
+    MoveOutcome mo;
+    c.extra_moved += move_stack_in(c.a, c.tx, c.from, s.slot, c.to, part.move, 0, false, false, &mo);
+    // A failure after a take must reach the transaction owner, which rolls the entire transaction back.
+    if (mo.error || mo.status == KILN_ITEMS_UNAVAILABLE) result.error = mo.error ? static_cast<uint8_t>(mo.error) : 1;
+}
+
 void hide(Call* c) {
     c->hidden.n = 0;
     for (uint32_t i = 0; i < c->verdict.keep_count && c->hidden.n < kMaxKeeps; ++i) {
-        if (!source_slot(*c, c->verdict.keep[i])) continue;
+        if (!source_slot(*c, c->verdict.keep[i])) {
+            if (c->rules) c->verdict.deny = true;
+            continue;
+        }
         uint8_t* st = live_stack_ptr(c->a, c->verdict.keep[i]);
-        if (!st) continue;
+        if (!st) {
+            if (c->rules) c->verdict.deny = true;
+            continue;
+        }
         uint32_t cnt;
         std::memcpy(&cnt, st + 4, 4);
         if (cnt == 0) continue;
@@ -288,7 +382,7 @@ void restore(Call* c) {
 using Vanilla = Result12* (*)(void*);
 
 // The game's call with the kept stacks hidden; they come back even when the game's code faults.
-Result12* call_hidden(Call* c, Vanilla vanilla, void* arg) {
+Result12* call_hidden(Call* c, Vanilla vanilla, void* arg, Result12* out = nullptr) {
     Result12* r = nullptr;
     __try {
         __try {
@@ -296,8 +390,12 @@ Result12* call_hidden(Call* c, Vanilla vanilla, void* arg) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             // hide can fault after it already zeroed earlier stacks. Put those back before passing through.
             restore(c);
+            if (c->rules) c->verdict.deny = true;
         }
-        r = vanilla(arg);
+        if (c->verdict.deny && out) {
+            *out = {};
+            r = out;
+        } else r = vanilla(arg);
     } __finally {
         restore(c);
     }
@@ -322,7 +420,7 @@ uint32_t KILN_CALL host_move(KilnItemsTransferCtx* ctx, KilnSlotId slot, KilnEnt
     Call* c = as_call(ctx);
     if (!c || to == 0) return 0;
     MoveOutcome mo;
-    const uint32_t moved = move_stack_in(c->a, c->tx, c->from, slot, to, count, 0, false, false, &mo);
+    const uint32_t moved = move_stack_in(c->a, c->tx, c->from, slot, to, count, 0, false, false, &mo, c->kind);
     c->extra_moved += moved;
     return moved;
 }
@@ -412,6 +510,10 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
             return vanilla(arg);
     }
     apply_rules(reg->views.data(), reg->views.size(), kind, from, to, c.from_pages.p, c.from_pages.n, &c.verdict);
+    if (std::any_of(reg->rules.begin(), reg->rules.end(), [&](const RuleRec& rr) {
+            const auto& r = rr.r;
+            return r.type == KILN_TRANSFER_KEEP_AMOUNT && (!r.entity || r.entity == from) && (!r.kinds || (r.kinds & kind));
+        })) c.rules = reg.get();
     for (const HandlerRec& h : reg->handlers) {
         if (!h.life->enter()) continue;
         KilnItemsTransferEvent ev{};
@@ -433,6 +535,8 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
     }
     uint32_t moved = 0;
     uint32_t flags = c.flags;
+    std::vector<Surplus> parts;
+    if (!c.verdict.deny) reserve_amounts(c, parts);
     if (c.verdict.deny) {
         g_canceled.fetch_add(1, std::memory_order_relaxed);
         if (by_mod) t_canceled = true;
@@ -441,7 +545,14 @@ Result12* around(uint32_t kind, void* tx, uint32_t from, uint32_t to, Vanilla va
         out->value = c.extra_moved;
         moved = lost_items(&c);
     } else {
-        Result12* r = call_hidden(&c, vanilla, arg);
+        Result12* r = call_hidden(&c, vanilla, arg, out);
+        if (c.verdict.deny) {
+            flags |= KILN_TRANSFER_CANCELED;
+            if (by_mod) t_canceled = true;
+            parts.clear();
+        }
+        for (const auto& part : parts)
+            if (r && !r->error) move_surplus(c, part, *r);
         if (r && r->error == 0) {
             r->value += c.extra_moved;
             moved = reg->reporters.empty() ? r->value : lost_items(&c);
@@ -656,13 +767,15 @@ bool install_locked() {
 }
 
 bool rule_ok(const KilnItemsTransferRule* r) {
-    if (!r || r->size < sizeof(KilnItemsTransferRule) || r->reserved != 0) return false;
+    if (!r || r->size < sizeof(KilnItemsTransferRule) || (r->reserved != 0) != (r->type == KILN_TRANSFER_KEEP_AMOUNT)) return false;
     if (r->kinds & ~static_cast<uint32_t>(KILN_TRANSFER_ANY | KILN_TRANSFER_SORT)) return false;
     switch (r->type) {
         case KILN_TRANSFER_KEEP_SLOT:
             return r->slot != 0 && (r->slot >> 40) == 0 && KILN_SLOT_INDEX(r->slot) <= 7 && KILN_SLOT_INVENTORY(r->slot) != 0;
         case KILN_TRANSFER_KEEP_ITEM:
             return r->item != 0;
+        case KILN_TRANSFER_KEEP_AMOUNT:
+            return r->item != 0 && !r->slot && r->kinds != KILN_TRANSFER_SORT;
         case KILN_TRANSFER_DENY:  // a sort moves nothing in or out: a deny of the sort alone denies nothing
             return r->entity != 0 && r->kinds != KILN_TRANSFER_SORT;
         default:
@@ -682,6 +795,11 @@ void xfer_init() {
 }
 
 void xfer_set_step(uint64_t step) { g_step.store(step, std::memory_order_relaxed); }
+
+uint32_t KILN_CALL xfer_kept_amount(KilnEntity source, KilnItemId item, uint32_t kind) {
+    if (!g_amounts.load(std::memory_order_acquire)) return 0;
+    return kept_amount(*snapshot(), source, item, kind ? kind : KILN_TRANSFER_ANY);
+}
 
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle) {
     if (!rule_ok(rule) || !handle) return KILN_ERR_INVALID_ARGUMENT;

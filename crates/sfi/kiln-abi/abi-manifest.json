@@ -6667,11 +6667,12 @@
             "status2": 184,
             "take": 16,
             "transfer_end": 176,
+            "transfer_kept_amount": 528,
             "transfer_listen": 160,
             "transfer_report": 168,
             "transfer_rule": 152
           },
-          "size": 528
+          "size": 536
         },
         "KilnItemsChange": {
           "align": 8,
@@ -7574,7 +7575,7 @@
           "size": 40
         }
       },
-      "sha256": "0c8b0ea25f7d897c671e3336bae708a625daef1eb643d890da22a6c8180c9967"
+      "sha256": "59f030b478bcc63e9b9699a1f19131b7c0f72c39a829c50187edfc32a0eb95f7"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -16158,6 +16159,176 @@
       },
       "sha256": "b1b97b14a2266733bddeb6bd2ff80db5fd00336c7e3ae582c089d8b22cd0a090"
     },
+    "native/core/abi/services/kiln_ui_native.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnUiNativeApi": {
+          "align": 8,
+          "fields": {
+            "begin_box": 88,
+            "begin_layer": 72,
+            "begin_scroll": 208,
+            "draw_button": 160,
+            "draw_fancy_box": 112,
+            "draw_image": 136,
+            "draw_image_ref": 144,
+            "draw_key_hint": 240,
+            "draw_nine_slice": 120,
+            "draw_rect": 104,
+            "draw_slider": 168,
+            "draw_text": 128,
+            "draw_text_field": 184,
+            "draw_toggle": 176,
+            "end_box": 96,
+            "end_layer": 80,
+            "end_scroll": 216,
+            "header": 0,
+            "list_count": 64,
+            "list_passes": 32,
+            "list_remove": 56,
+            "list_set": 40,
+            "list_update": 48,
+            "pop_draw_order": 232,
+            "push_draw_order": 224,
+            "release_text_input": 200,
+            "resolve_image": 152,
+            "set_text_field_value": 192,
+            "status": 8,
+            "subscribe": 16,
+            "unsubscribe": 24
+          },
+          "size": 248
+        },
+        "KilnUiNativeCmd": {
+          "align": 8,
+          "fields": {
+            "borders": 72,
+            "brightness": 28,
+            "draw_key": 44,
+            "flags": 36,
+            "height": 20,
+            "image_id": 40,
+            "image_ref": 56,
+            "key": 48,
+            "kind": 4,
+            "reserved0": 47,
+            "reserved1": 104,
+            "rgba": 24,
+            "size": 0,
+            "style": 32,
+            "sub_layer": 46,
+            "text": 88,
+            "width": 16,
+            "x": 8,
+            "y": 12
+          },
+          "size": 112
+        },
+        "KilnUiNativeDrawOrder": {
+          "align": 8,
+          "fields": {
+            "draw_key": 8,
+            "mode": 4,
+            "reserved0": 11,
+            "size": 0,
+            "sub_layer": 10,
+            "target_layer": 16,
+            "window_id": 12
+          },
+          "size": 32
+        },
+        "KilnUiNativeImageRef": {
+          "align": 1,
+          "fields": {
+            "bytes": 0
+          },
+          "size": 16
+        },
+        "KilnUiNativePass": {
+          "align": 8,
+          "fields": {
+            "canvas_height": 36,
+            "canvas_width": 32,
+            "flags": 12,
+            "frame": 16,
+            "handle": 24,
+            "part": 4,
+            "phase": 8,
+            "pixels_per_unit": 40,
+            "reserved": 44,
+            "size": 0
+          },
+          "size": 48
+        },
+        "KilnUiNativePassInfo": {
+          "align": 8,
+          "fields": {
+            "cmd_count": 36,
+            "disabled": 40,
+            "handle": 16,
+            "is_list": 32,
+            "order": 12,
+            "owner": 24,
+            "part": 4,
+            "phase": 8,
+            "reserved": 44,
+            "size": 0
+          },
+          "size": 48
+        },
+        "KilnUiNativeStatus": {
+          "align": 8,
+          "fields": {
+            "active_lists": 12,
+            "active_passes": 8,
+            "auto_closed": 64,
+            "callback_ns_total": 40,
+            "callback_runs": 24,
+            "faults": 56,
+            "flags": 4,
+            "hints_restored": 72,
+            "hooked_parts": 16,
+            "list_ns_total": 48,
+            "list_replays": 32,
+            "reason": 80,
+            "reserved": 20,
+            "size": 0
+          },
+          "size": 240
+        },
+        "KilnUiNativeTextField": {
+          "align": 8,
+          "fields": {
+            "cancel_label": 64,
+            "confirm_label": 48,
+            "flags": 4,
+            "height": 20,
+            "max_chars": 24,
+            "reserved": 28,
+            "size": 0,
+            "title": 32,
+            "width": 16,
+            "x": 8,
+            "y": 12
+          },
+          "size": 80
+        },
+        "KilnUiNativeTextStyle": {
+          "align": 4,
+          "fields": {
+            "align": 12,
+            "alpha": 8,
+            "flags": 20,
+            "rgba": 4,
+            "size": 0,
+            "variant": 16
+          },
+          "size": 24
+        }
+      },
+      "sha256": "fb25e12238d89d716920e194029f25a1d28224df473c2a3d9f68c6b07f6a5448"
+    },
     "native/core/abi/services/kiln_ui_playerbars.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -18484,176 +18655,6 @@
         }
       },
       "sha256": "0f51aa262553ce635801744de2b16b84f4b8fa4086a807ea2360e72bd830e4c3"
-    },
-    "native/core/abi/services/kiln_ui_native.h": {
-      "function_macros": [],
-      "inline_helpers": [],
-      "layouts": {
-        "KilnUiNativeApi": {
-          "align": 8,
-          "fields": {
-            "begin_box": 88,
-            "begin_layer": 72,
-            "begin_scroll": 208,
-            "draw_button": 160,
-            "draw_fancy_box": 112,
-            "draw_image": 136,
-            "draw_image_ref": 144,
-            "draw_key_hint": 240,
-            "draw_nine_slice": 120,
-            "draw_rect": 104,
-            "draw_slider": 168,
-            "draw_text": 128,
-            "draw_text_field": 184,
-            "draw_toggle": 176,
-            "end_box": 96,
-            "end_layer": 80,
-            "end_scroll": 216,
-            "header": 0,
-            "list_count": 64,
-            "list_passes": 32,
-            "list_remove": 56,
-            "list_set": 40,
-            "list_update": 48,
-            "pop_draw_order": 232,
-            "push_draw_order": 224,
-            "release_text_input": 200,
-            "resolve_image": 152,
-            "set_text_field_value": 192,
-            "status": 8,
-            "subscribe": 16,
-            "unsubscribe": 24
-          },
-          "size": 248
-        },
-        "KilnUiNativeCmd": {
-          "align": 8,
-          "fields": {
-            "borders": 72,
-            "brightness": 28,
-            "draw_key": 44,
-            "flags": 36,
-            "height": 20,
-            "image_id": 40,
-            "image_ref": 56,
-            "key": 48,
-            "kind": 4,
-            "reserved0": 47,
-            "reserved1": 104,
-            "rgba": 24,
-            "size": 0,
-            "style": 32,
-            "sub_layer": 46,
-            "text": 88,
-            "width": 16,
-            "x": 8,
-            "y": 12
-          },
-          "size": 112
-        },
-        "KilnUiNativeDrawOrder": {
-          "align": 8,
-          "fields": {
-            "draw_key": 8,
-            "mode": 4,
-            "reserved0": 11,
-            "size": 0,
-            "sub_layer": 10,
-            "target_layer": 16,
-            "window_id": 12
-          },
-          "size": 32
-        },
-        "KilnUiNativeImageRef": {
-          "align": 1,
-          "fields": {
-            "bytes": 0
-          },
-          "size": 16
-        },
-        "KilnUiNativePass": {
-          "align": 8,
-          "fields": {
-            "canvas_height": 36,
-            "canvas_width": 32,
-            "flags": 12,
-            "frame": 16,
-            "handle": 24,
-            "part": 4,
-            "phase": 8,
-            "pixels_per_unit": 40,
-            "reserved": 44,
-            "size": 0
-          },
-          "size": 48
-        },
-        "KilnUiNativePassInfo": {
-          "align": 8,
-          "fields": {
-            "cmd_count": 36,
-            "disabled": 40,
-            "handle": 16,
-            "is_list": 32,
-            "order": 12,
-            "owner": 24,
-            "part": 4,
-            "phase": 8,
-            "reserved": 44,
-            "size": 0
-          },
-          "size": 48
-        },
-        "KilnUiNativeStatus": {
-          "align": 8,
-          "fields": {
-            "active_lists": 12,
-            "active_passes": 8,
-            "auto_closed": 64,
-            "callback_ns_total": 40,
-            "callback_runs": 24,
-            "faults": 56,
-            "flags": 4,
-            "hints_restored": 72,
-            "hooked_parts": 16,
-            "list_ns_total": 48,
-            "list_replays": 32,
-            "reason": 80,
-            "reserved": 20,
-            "size": 0
-          },
-          "size": 240
-        },
-        "KilnUiNativeTextField": {
-          "align": 8,
-          "fields": {
-            "cancel_label": 64,
-            "confirm_label": 48,
-            "flags": 4,
-            "height": 20,
-            "max_chars": 24,
-            "reserved": 28,
-            "size": 0,
-            "title": 32,
-            "width": 16,
-            "x": 8,
-            "y": 12
-          },
-          "size": 80
-        },
-        "KilnUiNativeTextStyle": {
-          "align": 4,
-          "fields": {
-            "align": 12,
-            "alpha": 8,
-            "flags": 20,
-            "rgba": 4,
-            "size": 0,
-            "variant": 16
-          },
-          "size": 24
-        }
-      },
-      "sha256": "fb25e12238d89d716920e194029f25a1d28224df473c2a3d9f68c6b07f6a5448"
     }
   },
   "name_collisions": {
@@ -18949,7 +18950,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "7e832442e8a255bfd059dd9e2b089511d6f43c0d510ad99d129b4eb540cbac2c",
+    "src/layout.rs": "2f3ccfc4ede44d5a278bd5afc1689075c690b14178c5a968552f6e6b455c2ad0",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19009,7 +19010,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "8f3f11ab30bf1c690502e00cebcba84a0e04b8d3c02883cb57f9b66d63b99bb8",
+    "src/services/kiln_items.rs": "b185137c085238166967824f582ba1352d5156bb680f674a4302593b62cc289e",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
@@ -19090,6 +19091,7 @@
     "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
+    "src/services/kiln_ui_native.rs": "994239093204227e133925d689b290898e818b876fc14bd3b0cb1073b3852bb8",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",
@@ -19109,8 +19111,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "92e70506990cf973a5a9208bc078ecefa4715786b96f28c3ef92940c9c469dc1",
-    "src/services/kiln_ui_native.rs": "994239093204227e133925d689b290898e818b876fc14bd3b0cb1073b3852bb8"
+    "src/services/mod.rs": "92e70506990cf973a5a9208bc078ecefa4715786b96f28c3ef92940c9c469dc1"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
