@@ -1626,10 +1626,11 @@ depending on where the creature stands in its cell): **no, not on its own**.
   256 m scene cells and prevents despawn; it never pins or loads 128 m voxel tiles. With `playerSlot`,
   `KeepAreaParts.Relevance` moves that player's single hot point (one lease per player slot, conflicts with teleports,
   skipped when `send_state.factor < 1`, covers one stationary point rather than a 300 m orbit).
-- In `native/services/creature_control/flight.cpp`, when bit 50 clears, `Body::NotReady` (`line 315–327`) triggers; the
-  engine holds the body in place while `NotReady`, and `goes_on` (`line 53, 1304–1324`) holds the flight waiting
-  (`f.waits = true`) for `kReadyPatience = 30 s` before terminating the lease with `LostAuthority`. Although velocity
-  orders with an infinite ceiling do not depend on ground rays (`line 1815, 1851`), keeping an open-air creature flying
+- In `native/services/creature_control/flight.cpp`, `read_body` answers `Body::NotReady` when bit 50 or the collider's
+  `isWorldColliderReady` clears; the engine holds the body in place meanwhile, a read of the flight says `Suspended`, and
+  `goes_on` holds the flight waiting (`f.waits = true`) for `kReadyPatience = 30 s` before it ends the flight with
+  `LostAuthority` (the lease stays its owner's). Although velocity
+  orders with an infinite ceiling do not depend on ground rays, keeping an open-air creature flying
   after cell unload requires a separate future lane: verifying live whether `FlyingStep` (`0x1d48b0`) halts on bit 50 clear
   (and if so adding a narrow airborne-only readiness override for Kiln-controlled flying bodies high above terrain) plus
   an opt-in open-air cruise flag in `flight.cpp` that suspends the 30 s `kReadyPatience` drop when ceiling is infinite
