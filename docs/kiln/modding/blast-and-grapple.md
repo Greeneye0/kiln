@@ -109,3 +109,49 @@ Assert.True(kiln.Grapple.Eligible(new EntityId(1), wolf, original: false));
 kiln.Grapple.ConnectClient(new EntityId(2), sameMods: false);   // a player without the mod
 Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(new EntityId(2), wolf));
 ```
+
+## Pull a player up to a flying creature
+
+Since mod API 0.2.80 (0.2.0-dev.33.37), use `GrappleAnchors` in Kiln.Gameplay on the server tick thread.
+Give this method the creature's captured identity and a seat on that creature.
+The point is the rider's own place: the seat's slot, as it moves now, and the seat's offset.
+
+```csharp
+public static class FlyingSeat
+{
+    public static GrappleAnchor Open(EntityRef creature, RideSeat seat) =>
+        GrappleAnchors.Attach(creature, change =>
+        {
+            if (change.Kind == GrappleChangeKind.Arrived)
+                _ = RideSeats.Board(seat, change.Player);
+        }, new GrappleAnchorOptions
+        {
+            Slot = seat.Slot,
+            Offset = seat.Offset.Position,
+            Lifetime = TimeSpan.FromSeconds(8)
+        });
+}
+```
+
+Keep the handle if you want to close the point early with `Dispose()`. Anyone who
+reaches it in those eight seconds gets a boarding attempt. A creature at 24 m/s takes the hook up to
+4.2 of them. The seat's own rules
+still apply. Check the return value from `Board` and follow the ride with
+`RideSeats.Inspect` if you need to know who actually sat down.
+
+To draw a rope of your own on every screen, set `GameRope = false` and read who is on a line there:
+
+```csharp
+public static class Ropes
+{
+    public static void Draw(Action<EntityId, WorldPosition> rope)   // in every frame, on a player's game
+    {
+        foreach (var line in GrappleLines.All) rope(line.Player, line.Point);
+    }
+}
+```
+
+For a free point, call `GrappleAnchors.Add(position, changed)` and call
+`Move(position)` on the handle. No entity or collider is created.
+See [moving points](../services/blast-and-grapple.md#moving-points) for timing,
+mixed versions and what still needs a game test.
