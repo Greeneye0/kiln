@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
     check(game_target_1(5) == 10005 + static_cast<int>(st.generation), "new generation detour active on game_target_1");
     check(game_target_2(5) == 5, "forgotten hook on game_target_2 is completely gone after reload");
 
-    // 6. Multithreaded stress under Wine: 3 threads hammering game_target_1 while Mod A reloads 25 times beside Mod B!
+    // 6. Multithreaded stress under Wine: 3 threads hammering game_target_1 while Mod A reloads 100 times beside Mod B!
     std::atomic<bool> stop{false};
     std::atomic<uint64_t> total_calls{0};
     std::atomic<uint64_t> mod_b_misses{0};
@@ -504,15 +504,15 @@ int main(int argc, char** argv) {
     }
 
     int ok_count = 0;
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 100; ++i) {
         if (eng.reload("mod-a", &ans) == KILN_NATIVE_RELOAD_OK) ++ok_count;
     }
 
     stop.store(true, std::memory_order_release);
     for (auto& th : workers) th.join();
 
-    check(ok_count == 25, "25 real shadow-DLL reloads under multithreaded load succeeded under Wine");
-    check(mod_b_misses.load() == 0, "Mod B ran on every single call during Mod A's 25 real DLL reloads");
+    check(ok_count == 100, "100 real shadow-DLL reloads under multithreaded load succeeded under Wine");
+    check(mod_b_misses.load() == 0, "Mod B ran on every single call during Mod A's 100 real DLL reloads");
     check(total_calls.load() > 100, "worker threads executed calls through live safetyhook detours");
 
     // Verify old DLL copies are STILL mapped in process address space (FreeLibrary was NEVER called!)
