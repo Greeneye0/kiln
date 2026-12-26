@@ -1577,7 +1577,7 @@ internal sealed class PageKeys : IKilnPage
     // One clash row as two controls: the cell of the list its key is in, the name's id (null for the action the panel shows:
     // the player is there) and the key cap's (null where the key can't be changed: a locked setting of another loader).
     private readonly record struct ClashRow(KeyAction Action, KeyChord Key, KeyDevice Column, int Slot, CellText Text, string? Name,
-        string? Cap);
+        string? Cap, ClashLayout Layout = default);
 
     private List<ClashRow> Controls(List<(KeyAction Action, KeyChord Key)> rows, string? shown)
     {
@@ -2000,32 +2000,53 @@ internal sealed class PageKeys : IKilnPage
     // A press on a clash row's control: the row, on its key cap or its name, and the row's place on the screen.
     private readonly record struct ClashPress(ClashRow Row, bool OnCap, float Top, float Bottom);
 
-    // The clash rows from y: stacked (the owner over its action) where all fit like that, else one line each in the 42 units
-    // HelpLines budgets; more than fit scroll (ImGui's navigation and the wheel bring the others), none is left out. A narrow
-    // panel (a large Kiln size or text scale), where one line cuts both names to a few letters, stacks them closer together
-    // as long as one row fits, and keeps the listening word's width for the caps only while one listens.
+    // In a crowded list keep short pairs side by side. Give just the rows that need it a line for the mod,
+    // then as many lines as the action and its context need. The same height drives scrolling and both hit boxes.
+    private readonly record struct ClashLayout(float Height, float Size, string[]? Owner = null, string[]? Name = null,
+        string[]? Context = null);
+
+    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, bool stack, bool narrow, bool snug)
+    {
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
+        var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
+        var cw = a.ContextLabel is { } context ? d.U(10) + d.Measure(context, GameTextStyle.UiSecondary, 17).W : 0;
+        if (!stack && ow + d.U(10) + nw + cw <= room) return new(d.U(ClashRowUnits), 22);
+
+        var size = narrow ? TextFit.SizeFor(nw, room, 22, 18) : 22;
+        if (size != 22) (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, size);
+        var owner = d.Wrap(a.Group, GameTextStyle.UiSecondary, 16, room);
+        var name = d.Wrap(a.Name, GameTextStyle.UiControl, size, room);
+        var height = d.U(snug ? 4 : 10) + owner.Length * oh + name.Length * nh;
+        if (a.ContextLabel is not { } label || nw + cw <= room) return new(height, size, owner, name);
+        var lines = d.Wrap(label, GameTextStyle.UiSecondary, 17, room);
+        return new(height + lines.Length * d.Measure(label, GameTextStyle.UiSecondary, 17).H, size, owner, name, lines);
+    }
+
+    // If all rows fit stacked, keep the original two-line layout. In a narrow panel the listening word only
+    // takes space away from the names while a cap is listening.
     private ClashPress? ClashList(SystemDraw d, List<ClashRow> rows, float x0, float x1, float y, float bottom, string? listed,
         ref bool left)
     {
         var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
         var stack = y + rows.Count * tall <= bottom;
         var narrow = NarrowPanel(d, x1 - x0);
-        var snug = false;
-        if (!stack && narrow)
-        {
-            // The final few units can go to the buttons. Keep the owner above its action even then.
-            (tall, stack, snug) = (Math.Min(StackedRow(d), bottom - y), true, true);
-        }
-        var rowHeight = stack ? tall : d.U(ClashRowUnits);
         var caps = rows.Count == 0 ? 0 : CapColumn(d, rows, x1 - x0, !narrow || (_from is not null && Capture.Armed));
+        var room = Math.Max(0, x1 - x0 - caps - d.U(8));
+        var height = 0f;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var layout = MeasureClash(d, rows[i].Action, room, stack || narrow, narrow, !stack && narrow);
+            rows[i] = rows[i] with { Layout = layout };
+            height += layout.Height;
+        }
         var pulse = EmberPulse(d.Ctx.NowMs, d.T.ReducedMotion);
         ClashPress? press = null;
         string? focused = null;
-        if (y + rows.Count * rowHeight <= bottom + 0.5f)
+        if (y + height <= bottom + 0.5f)
             foreach (var t in rows)
             {
-                ClashLine(d, t, x0, x1, y, rowHeight, stack, snug, caps, true, pulse, ref press, ref left, ref focused);
-                y += rowHeight;
+                ClashLine(d, t, x0, x1, y, caps, true, pulse, ref press, ref left, ref focused);
+                y += t.Layout.Height;
             }
         else
         {
@@ -2042,9 +2063,9 @@ internal sealed class PageKeys : IKilnPage
                     var ry = c.WindowY - c.ScrollY;  // content space -> screen
                     foreach (var t in rows)
                     {
-                        var visible = ry + rowHeight > c.WindowY && ry < c.WindowY + c.WindowHeight;
-                        ClashLine(d, t, x0, x1, ry, rowHeight, stack, snug, caps, visible, pulse, ref press, ref left, ref focused);
-                        ry += rowHeight;
+                        var visible = ry + t.Layout.Height > c.WindowY && ry < c.WindowY + c.WindowHeight;
+                        ClashLine(d, t, x0, x1, ry, caps, visible, pulse, ref press, ref left, ref focused);
+                        ry += t.Layout.Height;
                     }
                     d.At(x0, ry);
                     ui.Selectable("##kiln.keys.clashes.end", false, 1, 1, UiSelectableFlags.Disabled);
@@ -2082,10 +2103,11 @@ internal sealed class PageKeys : IKilnPage
 
     // One action of a clash, with its key on the clashing column: two controls. The key cap changes that key here; the name
     // takes the player to the action. A key that can't be changed has a plain cap, the action the panel shows a plain name.
-    private void ClashLine(SystemDraw d, in ClashRow t, float x0, float x1, float y, float h, bool stack, bool snug, float capWidth,
+    private void ClashLine(SystemDraw d, in ClashRow t, float x0, float x1, float y, float capWidth,
         bool visible, float pulse, ref ClashPress? press, ref bool left, ref string? focused)
     {
         var a = t.Action;
+        var h = t.Layout.Height;
         var cy = y + h / 2;
         var capLeft = x1 - capWidth;
         var boxH = Math.Min(d.U(CellUnits), h - d.U(4));
@@ -2140,25 +2162,45 @@ internal sealed class PageKeys : IKilnPage
                 Mix(d.C(UiToken.Keycap), d.C(UiToken.Ember), 0.55f + 0.35f * pulse),
                 Mix(d.C(UiToken.KeycapShade), d.C(UiToken.Ember), 0.70f + 0.25f * pulse));
         var room = Math.Max(0, capLeft - d.U(8) - x0);
-        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
-        var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
-        var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
-        var offset = stack ? 0 : ownerWidth + d.U(10);
-        var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
-        var ownerY = stack ? y + d.U(snug ? 2 : 4) : cy - oh / 2;
-        d.Text(x0, ownerY, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-        var nameSize = stack && NarrowPanel(d, x1 - x0) ? TextFit.SizeFor(nw, room, 22, 18) : 22;
-        var actionY = stack ? ownerY + d.U(1) + (snug ? d.Line(GameTextStyle.UiSecondary, 16) : oh) : cy - nh / 2;
-        var actionWhole = NameAndContext(d, a, x0 + offset, actionY, Math.Max(0, room - offset),
-            GameTextStyle.UiControl, nameSize, UiToken.Sub);
+        var cut = !ClashNames(d, a, t.Layout, x0, cy, room);
         // a name cut short shows whole under the pointer or with the focus; a cap that can't be pressed says why
-        var cut = owner != a.Group || !actionWhole;
         var onName = name.Item.Focused && d.Ctx.NavVisible;
         var at = d.Ui.Pointer is { } p && p.Y >= y && p.Y < y + h ? p.X : float.NaN;
         if (t.Cap is null && a.Emf?.Locked is { } why && ((at >= capLeft && at < x1) || (onName && !cut)))
             d.Tip(capLeft, y, why, x1);
         else if (cut && (onName || (at >= x0 && at < capLeft))) d.Tip(x0, y, TextOf(a).OwnerAndName, x1);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
+    }
+
+    private static bool ClashNames(SystemDraw d, KeyAction a, ClashLayout layout, float x, float cy, float room)
+    {
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
+        var nh = d.Measure(a.Name, GameTextStyle.UiControl, layout.Size).H;
+        if (layout.Owner is not { } owner || layout.Name is not { } name)
+        {
+            d.Text(x, cy - oh / 2, a.Group, GameTextStyle.UiSecondary, 16, UiToken.Gold);
+            var offset = ow + d.U(10);
+            return NameAndContext(d, a, x + offset, cy - nh / 2, room - offset, GameTextStyle.UiControl, layout.Size, UiToken.Sub);
+        }
+        var ch = layout.Context is null ? 0 : d.Measure(a.ContextLabel, GameTextStyle.UiSecondary, 17).H;
+        var top = cy - (owner.Length * oh + name.Length * nh + (layout.Context?.Length ?? 0) * ch) / 2;
+        var whole = true;
+        Draw(owner, GameTextStyle.UiSecondary, 16, UiToken.Gold, oh);
+        if (layout.Context is null && a.ContextLabel != null)
+            return NameAndContext(d, a, x, top, room, GameTextStyle.UiControl, layout.Size, UiToken.Sub) && whole;
+        Draw(name, GameTextStyle.UiControl, layout.Size, UiToken.Sub, nh);
+        if (layout.Context != null) Draw(layout.Context, GameTextStyle.UiSecondary, 17, UiToken.Muted, ch);
+        return whole;
+
+        void Draw(string[] lines, GameTextStyle style, float size, UiToken ink, float step)
+        {
+            foreach (var line in lines)
+            {
+                d.Text(x, top, line, style, size, ink);
+                whole &= !line.EndsWith('…');
+                top += step;
+            }
+        }
     }
 
     // A clash row's control pressed. While a key is captured the rows do nothing (the listening cap pressed again stops, as a
