@@ -105,8 +105,8 @@ public static class PadBackends
 /// <item>Kiln requests a stop while the game window is in the background, when it closes or when Kiln shuts down.
 /// Effects keep their time and resume on focus if still live. Crash cleanup is best effort. A busy or disconnected
 /// controller may miss the stop.</item>
-/// <item>Kiln normally queues writes on the thread pool. If Windows cannot create the work item, the caller performs
-/// the write and may wait for the device. <see cref="State"/> shows what was written last.</item>
+/// <item>Kiln queues writes on the thread pool. If Windows cannot queue a write, Kiln logs it and tries again on
+/// the next change. <see cref="State"/> shows what was written last.</item>
 /// <item>The player's "Controller rumble" setting (Settings, Kiln; off by default, as in the game on PC) is Kiln's own
 /// mapping of the game's vibration sounds (<c>Audio.OnGamepadVibration</c> in Kiln.Audio); it does not gate a mod's
 /// effects. <see cref="GameRumble"/> reads it.</item>

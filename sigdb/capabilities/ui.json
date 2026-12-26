@@ -3496,7 +3496,7 @@
         "native/services/ui/rumble.cpp#trigger_state"
       ],
       "confidence": "checked",
-      "note": "Touches no game memory: resistance, weapon and vibration effects on L2 and R2 of a wired DualSense, in the output report of ui.pad_rumble.usb and with its readiness, slots and refusals. A trigger that Kiln set is released when its effect or owner ends, on focus loss, when the slot is left to XInput or Steam, at the exit and at a crash. The bits that make a trigger's bytes valid were measured on a DualSense (firmware 0630) with a test program. The effects were then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
+      "note": "Touches no game memory: resistance, weapon and vibration effects on L2 and R2 of a wired DualSense, in the output report of ui.pad_rumble.usb and with its readiness, slots and refusals. A trigger that Kiln set is released when its effect or owner ends, at a world change, on focus loss, when the slot is left to XInput or Steam, at the exit and at a crash. The bits that make a trigger's bytes valid were measured on a DualSense (firmware 0630) with a test program. The effects were then tried in the game with Kiln's native part on 0.2.0-dev.33.33."
     },
     "ui.focus_full_cue": {
       "kind": "sigdb-feature",

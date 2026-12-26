@@ -106,6 +106,8 @@ pulled), and a force has 8 steps.
 // R2 pushes back from zone 2 on, until you stop it
 TriggerHandle held = PadTriggers.Set(PadRumble.ActiveController, PadTrigger.R2,
     PadTriggerEffect.Resistance(start: 2, strength: 5), TimeSpan.Zero);
+if (PadTriggers.TryGet(held, out var slot, out var side, out var effect, out var duration))
+    Log.Info($"Controller {slot}, {side} requested {effect} for {duration} (zero means held)");
 PadTriggers.Stop(held);
 
 // L2 vibrates for a quarter of a second
@@ -114,14 +116,20 @@ PadTriggers.Set(0, PadTrigger.L2, PadTriggerEffect.Vibration(start: 0, strength:
 
 - **The three effects.** `Resistance` pushes back from a zone on. `Weapon` pushes back between two zones and then gives way,
   like the trigger of a gun. `Vibration` vibrates from a zone on.
+- **Weapon zones.** Choose two different zones in order from 0 to 9. The usual range is 2 through 8.
+  Kiln warns once and sends zones outside that range too. How a controller responds there is untested.
 - **More than one effect.** The newest effect on a trigger plays. When it ends, the one before it comes back if it has not
   ended. So when you replace an effect, set the new one first and then stop the old one. In the other order the trigger goes
   loose for a moment, which the player feels. An effect without an end that you do not stop stays below the new one.
-- **Cleanup.** Effects end with your mod. Kiln releases the triggers while the game window is in the back, and when the
-  controller is left to Steam.
+- **Cleanup.** Effects end when your mod unloads or the client world starts or stops. Kiln releases the triggers
+  while the game is in the background or Steam takes the controller. A live effect resumes when control returns.
 - **No controller.** An effect waits while no wired DualSense is there, and plays when one comes. So a valid handle does not mean
   that there is a controller.
 - **Is it there?** `PadTriggers.State(c)` says whether effects reach the triggers of controller `c`, and why not.
+- **Read back a request.** `TryGet` gives the chosen slot and trigger, the effect and its original duration while the
+  request is live, even if it is waiting. Duration rounds up to whole milliseconds, up to 4,294,967,295 ms.
+- **Multiplayer.** Only the local client needs Kiln 1.0.0. A 33.x server has nothing to send or install. A client on
+  33.x keeps its usual controller behavior when it joins a 1.0 server.
 
 Enshrouded requests a trigger effect for its player in each step of the world, but does not play it on PC.
 `PadTriggers.OnGameEffect` tells you each change. This mod puts a resistance on R2 while the player holds a bow:
@@ -163,8 +171,8 @@ public sealed class BowTrigger : Mod
 - **The game gives a name only.** It does not say how strong an effect is, or which trigger it is for. Your mod decides that.
 - **The player's setting.** `Enabled` is false when adaptive triggers are off in the game's settings. Kiln still plays what
   you set, so leave your effect out when the player does not want any.
-- **Timing.** A change can come one frame late. In the pause menu, at the title and while a world loads the effect becomes
-  `None`, about a quarter of a second late.
+- **Timing.** A change can come one frame late. A world change clears the old request. Pausing takes about a quarter
+  of a second to report `None`.
 - **Only with a controller in use.** While the player's last input came from mouse and keyboard, the game requests no effect and you
   get `None`. Seen with a DualSense; an Xbox controller was not tried. You can also use the changes for something else, for
   example a sound.

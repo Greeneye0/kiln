@@ -187,17 +187,17 @@ No report is ever sent to a controller Kiln does not serve.
 ### Adaptive triggers (`ui.pad_triggers.usb`, since 1.0.0)
 
 - **The effects.** `PadTriggers.Set` takes resistance (mode 0x21), weapon (0x25) or vibration (0x26), in the 10 zones and 8
-  steps of the controller. Values outside their range are refused.
+  steps of the controller. A weapon effect takes two ordered zones. Kiln warns once and still sends it if either zone
+  lies outside 2 through 8. A vibration takes 1 to 255 Hz.
 - **The newest wins.** For each trigger the newest effect that has not ended plays. Two effects are never mixed.
 - **One report.** Motors and triggers go out in the same report. The bit of a trigger is set only while it has an effect or its
   release is due, so a rumble leaves the triggers alone, and a trigger effect leaves the motors running.
-- **Released.** Kiln sends mode 0x05 (off) when the last effect on a trigger ends, on focus loss, when the window closes, when
+- **Released.** A world change ends the old world's effects, including those waiting for a controller.
+  Kiln sends mode 0x05 (off) when the last effect on a trigger ends, on focus loss, when the window closes, when
   the slot moves or is left to Steam or XInput, at the exit and, as one try, at a crash. A release that fails is sent
   again by the scans until it arrives, also when the controller comes back at another slot.
-- **An effect that fails.** If the report of a new effect fails, Kiln sends the effect again the next time that it updates the
-  controllers, for example when a mod starts or stops an effect. The scans send it earlier only if a motor runs or a stop is
-  due on that controller. `State` does not show the effect as playing until Kiln has updated the controllers, even if a scan
-  already sent it.
+- **An effect that fails.** Kiln schedules a retry within a second, even if only a held trigger effect remains.
+  `State` shows the last confirmed mixer output. `TryGet` reads a live request even if the controller is missing.
 - **XInput.** XInput has no adaptive triggers. A trigger effect makes no `XInputSetState` call.
 
 ### The trigger effect that the game requests (`ui.pad_triggers.game`, since 1.0.0)
@@ -208,8 +208,7 @@ on PC. Kiln reads the effect and the player's setting just before that call (the
 
 - **Only while somebody listens.** The tap goes in with the first `PadTriggers.OnGameEffect` and comes out one frame after the
   last listener went.
-- **The end.** When the game requests nothing (the pause menu, the title, a loading world, no player), the effect becomes 0: after
-  two steps without a request, or after 250 ms without a step.
+- **The end.** The effect becomes 0 at a world change, after two steps without a request, or after 250 ms without a step.
 - **Mouse and keyboard.** The game requests an effect only while the player's last input came from a controller. Otherwise the effect is 0.
 - **When it is off.** On a game build where the place is not found, only this feature is off. Setting effects still works.
 
@@ -244,6 +243,7 @@ on PC. Kiln reads the effect and the player's setting just before that call (the
 
 - **`trigger_play(owner, const KilnUiTrigger*, handle*)`**, **`trigger_stop(handle)`**, **`trigger_stop_owner(owner)`** and
   **`trigger_state(controller, KilnUiTriggerState*)`** (since 1.0.0) set and read the effects on the adaptive triggers.
+- **`trigger_get(handle, KilnUiTrigger*)`** (since 1.0.0) reads a live request with its resolved controller slot.
 - **`game_trigger_listen(owner, handle*)`**, **`game_trigger_unlisten(handle)`** and **`game_trigger_read(after, out, item_size,
   cap, written)`** (since 1.0.0) give the changes of the effect that the game requests. The last change is the last known state.
 - **`touch_status(controller, KilnUiTouchStatus*)`** gives the slot's backend, its `KILN_UI_PAD_SLOT_*`, the contacts per

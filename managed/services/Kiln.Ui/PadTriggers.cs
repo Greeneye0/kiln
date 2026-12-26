@@ -206,7 +206,7 @@ public sealed record GameTriggerChange(GameTriggerEffect Effect, bool Enabled)
 /// <list type="bullet">
 /// <item>A trigger plays its newest effect. When that effect ends, the newest of the remaining effects plays again. To replace
 /// an effect, set the new one first and then stop the old one. In the other order the trigger goes loose for a moment.</item>
-/// <item>The effects of a mod end when the mod unloads. <see cref="StopAll"/> ends them earlier.</item>
+/// <item>Effects end when the mod unloads or a client world starts or stops. <see cref="StopAll"/> ends them earlier.</item>
 /// <item>Kiln releases the triggers while the game window is in the background, when it closes, when Kiln shuts down, and while
 /// the controller is left to Steam. The time of an effect continues meanwhile. An effect that has not ended then plays
 /// again.</item>
@@ -250,8 +250,8 @@ public static unsafe class PadTriggers
     /// <param name="controller">0 to 3, or <see cref="PadRumble.ActiveController"/>.</param>
     /// <param name="trigger">L2 or R2.</param>
     /// <param name="effect">What the trigger does.</param>
-    /// <param name="duration">How long the effect lasts, rounded up to whole milliseconds. <see cref="TimeSpan.Zero"/>: until
-    /// <see cref="Stop"/>.</param>
+    /// <param name="duration">How long the effect lasts, rounded up to whole milliseconds up to <see cref="uint.MaxValue"/>.
+    /// Use <see cref="TimeSpan.Zero"/> to hold it until stopped, mod unload or world change.</param>
     /// <returns>The handle of the effect. The default handle when no effect was started: Kiln can't use a DualSense here (not a
     /// game client with its window, Wine/Proton, an older Kiln), or the mod is unloading or has unloaded.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="controller"/> is not 0 to 3 or

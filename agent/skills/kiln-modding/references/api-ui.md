@@ -374,8 +374,8 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   `Audio.OnGamepadVibration` (Kiln.Audio, `quests-talents-sounds.md`). Docs: `docs/kiln/ui.md` "Controller rumble".
 - **Adaptive triggers** (1.0.0+, client only, wired DualSense or DualSense Edge on USB; seen in the game on a DualSense,
   also through this C# API): `PadTriggers.Set(controller, PadTrigger.R2, effect, duration)` returns a `TriggerHandle` (default =
-  refused, or no backend; a valid one can still wait for a controller: ask `State(c)`). Effects: `PadTriggerEffect.Resistance(start 0..9, strength 1..8)`, `.Weapon(start 2..7, end
-  start+1..8, strength)`, `.Vibration(start, strength, hz 1..255)`. `TimeSpan.Zero` plays until `PadTriggers.Stop(handle)`. The
+  refused, or no backend; a valid one can still wait for a controller: ask `State(c)`). Effects: `PadTriggerEffect.Resistance(start 0..9, strength 1..8)`, `.Weapon(start 0..8, end
+  start+1..9, strength)`, `.Vibration(start, strength, hz 1..255)`. `TimeSpan.Zero` holds until stopped, mod unload or world change. `TryGet(handle, out slot, out side, out effect, out duration)` reads the live request. The
   newest effect on a trigger plays and the one before it comes back, so to replace one, `Set` the new effect first
   and `Stop` the old handle after it (the other order lets the trigger go loose for a moment). `StopAll()`,
   `State(c)` (`Available`, `Reason`, `L2`, `R2`). `PadTriggers.OnGameEffect(c => ...)` (always `None` while the player
