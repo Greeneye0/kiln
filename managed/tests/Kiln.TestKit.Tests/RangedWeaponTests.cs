@@ -97,6 +97,28 @@ public sealed class RangedWeaponTests
     }
 
     [Fact]
+    public void A_reloaded_mod_keeps_no_handlers_or_old_hands()
+    {
+        using var kit = new KilnHarness();
+        var mod = kit.Load<TkEvents.TkEventsMod>(new ModManifest("tk-events"));
+        kit.Step();
+        for (var i = 0; i < 2; i++)
+        {
+            kit.RangedWeapons.Set(Friend, Away);
+            kit.Run(() => Mods.Send("tk-events", "ranged", ""));
+            kit.Step();
+            kit.RangedWeapons.Set(Friend, Bow);
+            kit.Step();
+            Assert.Equal(i + 1, kit.Lines("tk-events", "ranged:").Count(s => s == "ranged: 2 Bow True"));
+            kit.Unload(mod);
+            var reads = kit.RangedWeapons.Reads;
+            kit.Step();
+            Assert.Equal(reads, kit.RangedWeapons.Reads);
+            if (i == 0) { kit.Reload(mod); kit.Step(); }
+        }
+    }
+
+    [Fact]
     public void Five_faults_remove_only_the_bad_handler()
     {
         using var kit = new KilnHarness();

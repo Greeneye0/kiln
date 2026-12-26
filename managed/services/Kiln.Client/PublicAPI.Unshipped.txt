@@ -104,3 +104,36 @@ override Kiln.ClientActivity.GetHashCode() -> int
 static Kiln.Client.Activity.get -> Kiln.ClientActivity
 static Kiln.ClientActivity.operator !=(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
 static Kiln.ClientActivity.operator ==(Kiln.ClientActivity left, Kiln.ClientActivity right) -> bool
+Kiln.RangedWeapon
+Kiln.RangedWeapon.Deconstruct(out Kiln.RangedWeaponStep Step, out Kiln.RangedWeaponKind Kind, out Kiln.ItemId Item) -> void
+Kiln.RangedWeapon.Equals(Kiln.RangedWeapon other) -> bool
+Kiln.RangedWeapon.InHand.get -> bool
+Kiln.RangedWeapon.Item.get -> Kiln.ItemId
+Kiln.RangedWeapon.Item.init -> void
+Kiln.RangedWeapon.Kind.get -> Kiln.RangedWeaponKind
+Kiln.RangedWeapon.Kind.init -> void
+Kiln.RangedWeapon.Known.get -> bool
+Kiln.RangedWeapon.RangedWeapon() -> void
+Kiln.RangedWeapon.RangedWeapon(Kiln.RangedWeaponStep Step, Kiln.RangedWeaponKind Kind, Kiln.ItemId Item) -> void
+Kiln.RangedWeapon.Step.get -> Kiln.RangedWeaponStep
+Kiln.RangedWeapon.Step.init -> void
+Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Bow = 1 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.None = 0 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Staff = 2 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponKind.Wand = 3 -> Kiln.RangedWeaponKind
+Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Aim = 2 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.AimAndCharge = 3 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Fire = 4 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.FireEaseOut = 5 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Holster = 1 -> Kiln.RangedWeaponStep
+Kiln.RangedWeaponStep.Unknown = 0 -> Kiln.RangedWeaponStep
+const Kiln.Client.RangedWeaponCapability = "characters.ranged" -> string!
+override Kiln.RangedWeapon.GetHashCode() -> int
+static Kiln.Client.GetRangedWeapon(Kiln.EntityId player) -> Kiln.RangedWeapon
+static Kiln.Client.RangedWeaponChanged -> System.Action<Kiln.EntityId, Kiln.RangedWeapon>?
+static Kiln.RangedWeapon.operator !=(Kiln.RangedWeapon left, Kiln.RangedWeapon right) -> bool
+static Kiln.RangedWeapon.operator ==(Kiln.RangedWeapon left, Kiln.RangedWeapon right) -> bool
+~override Kiln.RangedWeapon.Equals(object obj) -> bool
+~override Kiln.RangedWeapon.ToString() -> string
