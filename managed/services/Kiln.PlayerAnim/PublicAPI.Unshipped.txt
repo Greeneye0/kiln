@@ -1,1 +1,37 @@
 #nullable enable
+Kiln.ActorAnimationTime
+Kiln.ActorAnimationTime.ActorAnimationTime() -> void
+Kiln.ActorAnimationTime.Equals(Kiln.ActorAnimationTime other) -> bool
+Kiln.ActorAnimationTime.Fading.get -> bool
+Kiln.ActorAnimationTime.Fading.init -> void
+Kiln.ActorAnimationTime.Known.get -> bool
+Kiln.ActorAnimationTime.Length.get -> float?
+Kiln.ActorAnimationTime.Length.init -> void
+Kiln.ActorAnimationTime.Loops.get -> bool
+Kiln.ActorAnimationTime.Loops.init -> void
+Kiln.ActorAnimationTime.Node.get -> uint
+Kiln.ActorAnimationTime.Node.init -> void
+Kiln.ActorAnimationTime.Seconds.get -> float?
+Kiln.ActorAnimationTime.Share.get -> float
+Kiln.ActorAnimationTime.Share.init -> void
+Kiln.ActorAnimationTime.State.get -> uint
+Kiln.ActorAnimationTime.State.init -> void
+Kiln.ActorAnimationTime.Status.get -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTime.Status.init -> void
+Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.Unknown = 0 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.Known = 1 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.NoCreature = 2 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.NoGraph = 3 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.NotRunYet = 4 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.NoClip = 5 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.InsideStep = 6 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.Unreadable = 7 -> Kiln.ActorAnimationTimeStatus
+Kiln.ActorAnimationTimeStatus.Unavailable = 8 -> Kiln.ActorAnimationTimeStatus
+override Kiln.ActorAnimationTime.GetHashCode() -> int
+static Kiln.ActorAnimations.ScreenTimeOf(Kiln.EntityId actor) -> Kiln.ActorAnimationTime
+static Kiln.ActorAnimations.TimeOf(Kiln.EntityId actor) -> Kiln.ActorAnimationTime
+static Kiln.ActorAnimationTime.operator !=(Kiln.ActorAnimationTime left, Kiln.ActorAnimationTime right) -> bool
+static Kiln.ActorAnimationTime.operator ==(Kiln.ActorAnimationTime left, Kiln.ActorAnimationTime right) -> bool
+~override Kiln.ActorAnimationTime.Equals(object obj) -> bool
+~override Kiln.ActorAnimationTime.ToString() -> string

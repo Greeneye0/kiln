@@ -824,6 +824,82 @@ public static class Shivers
   own. Null: the state began before a mod first asked about the creature. The next change of state is timed, and so is
   the first state of a creature that was asked about before it came into view.
 
+## Where in its clip a creature is
+
+Since mod API 0.2.80 (0.2.0-dev.33.37). For what has to keep step with a clip (the push of a swimming stroke, a
+footfall, the moment a bite lands) ask the creature instead of running a clock of your own, which drifts:
+
+- `ActorAnimations.TimeOf(creature)` (server, tick thread): how far into its clip the creature is, from 0 to 1, as its
+  graph played it in the last step;
+- `ActorAnimations.ScreenTimeOf(creature)` (client, main thread): the same for what this player's screen shows.
+
+The server and every player's game play their graphs on their own clocks, so their numbers are close, not equal: decide
+rules on the server's, and draw by the screen's. Nothing is sent: each side reads its own creatures, so a server's mod can
+ask whatever Kiln its players have.
+
+A swimming creature that pushes where its stroke does:
+
+```csharp
+public sealed class Paddling : Mod
+{
+    // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
+    private static readonly uint Swim = PlayerAnimStates.IdOf(new Guid("6f1c2a52-9d0e-4f8b-9c2e-1a7b4e0d5c31"));
+
+    // Each swimmer's place in the stroke at the last tick.
+    private readonly Dictionary<EntityId, float> _swimmers = new();
+
+    public override void OnLoad() => Context.Tick.Pre += (in TickInfo _) => Step();
+
+    // On the server tick, once for each creature that should push itself along while it swims.
+    private void Start(EntityId mount) => _swimmers[mount] = 0;
+
+    private void Step()
+    {
+        foreach (var (mount, before) in _swimmers)
+        {
+            var stroke = ActorAnimations.TimeOf(mount);
+            if (stroke.Status == ActorAnimationTimeStatus.NoCreature) _swimmers.Remove(mount);
+            if (!stroke.Known || stroke.State != Swim) continue; // stroke.Status says why there is no number
+            // the legs push 40% into the clip: once in every stroke, however long the clip is
+            if (before < 0.4f && stroke.Share >= 0.4f) Log.Info($"{mount} pushes");
+            _swimmers[mount] = stroke.Share;
+        }
+    }
+}
+```
+
+**What the number is about.** The clip or blend that counts for the state that plays now, found the way the game's own
+graphs find it (their "relevant animation time" nodes): under a layer the base, never the layer; in a choice the picked
+input; in a state machine the state it is in.
+
+- In a blend by a number, `Share` is the blend's as a whole (its clips run at one share) and `Length` is the two clips'
+  lengths mixed as the blend mixes them.
+- `Length` is the seconds from start to end at speed 1, and `Seconds` is `Share` of it. A clip played faster goes through
+  them faster.
+- `Loops`: it wraps from 1 to 0. A clip that does not repeat stays at 1.
+- `Fading`: the creature is on the way from one state to another, and the number is already the new state's. A state that
+  has just been entered reads 0 for one step.
+- `Node` changes when another clip or blend takes over, also inside one state (a choice between clips): then `Share` counts
+  something new.
+
+**What it can't say.**
+
+- Nothing about a layer over the state (a head that looks, a mouth that opens), and nothing about the old state's clip
+  while it fades out.
+- Not the time left or how fast it runs: watch `Share` move. There are no events at a place in the clip: compare two
+  steps, as above.
+- `Length` is null for a blend with an item whose own length cannot be told (another blend feeds it). `Share` is there.
+- For a player it is the lowest layer of their graph, as a rule the legs, not what the arms play.
+
+Without a number `Status` says why: `NoCreature`, `NoGraph`, `NotRunYet` (only just spawned), `NoClip` (what plays has
+nothing to be far into), `InsideStep` (asked in the middle of the game's step: from a program or a wrap, or while the
+graph was being played), `Unreadable` (named once in kiln.log), `Unavailable` (this game build, or a screen's call on a
+server). Nothing is watched or kept before or after a call. A call walks the creature's graph down to the clip, a hundred
+or so small reads (more for a deep graph), and is made to be asked every step.
+
+Read in the game's code on the server and on the player's side. Kiln's answer was compared with the game's own function on
+2,656 made-up graph states and was the same every time. Not yet tried in the running game.
+
 ## One of the game's graphs with states of your own
 
 Since 0.2.0-dev.33.33. For a creature or villager that should keep everything its graph does and get a few states more,

@@ -108,6 +108,83 @@
       "confidence": "checked",
       "note": "the After stage on locomotion_animation; an absent program or field makes the row unavailable with its name"
     },
+    "creatures.animation_time": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "creatures.slots",
+          "creatures.reflection"
+        ],
+        "layouts": [
+          "keen::ecs::AnimationGraphResourceComponent2.animationGraph",
+          "keen::ecs::ServerAnimationGraphInput.animationStateId",
+          "keen::ecs::ClientAnimationGraphInput.animationStateId",
+          "keen::anim_graph::runtime_graph::AnimationGraphResource2_0.rootNode",
+          "keen::anim_graph::runtime_graph::AnimationGraphResource2_0.nodeDefinitions",
+          "keen::anim_graph::runtime_graph::AnimationNodeDefinition.id",
+          "keen::anim_graph::runtime_graph::AnimationNodeDefinition.type",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.animationDuration",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.loop",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.loopMode",
+          "keen::anim_graph::runtime_graph::SampleAnimationClipNodeDefinition.progressionPin",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.items",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.loopMode",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DNodeDefinition.loop",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.mode",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.animationDuration",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime.inputId",
+          "keen::anim_graph::runtime_graph::BlendSpace_1DItemRuntime@size",
+          "keen::anim_graph::runtime_graph::SelectPoseByUintNodeDefinition.inputPoses",
+          "keen::anim_graph::runtime_graph::SelectPoseByParameterIdNodeDefinition.inputPoses",
+          "keen::anim_graph::runtime_graph::PoseResultNodeDefinition.input",
+          "keen::anim_graph::runtime_graph::LayerBlendNodeDefinition.base",
+          "keen::anim_graph::runtime_graph::LayerBlendCharacterSpaceNodeDefinition.baseCS",
+          "keen::anim_graph::runtime_graph::ContainerNodeDefinition.poseResult",
+          "keen::anim_graph::runtime_graph::ContainerInputNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::StateMachineStateNodeDefinition.poseResult",
+          "keen::anim_graph::runtime_graph::IKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::BipedFeetIKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::GenericFeetIKSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::RetargetSolverNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::SaveCachedPoseNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::UseCachedPoseNodeDefinition.cachedPose",
+          "keen::anim_graph::runtime_graph::RotateBoneNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::OffsetBoneNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::ConstraintOrientationNodeDefinition.inputPose",
+          "keen::anim_graph::runtime_graph::CharacterToLocalPoseNodeDefinition.inputPoseCS",
+          "keen::anim_graph::runtime_graph::LocalToCharacterPoseNodeDefinition.inputPoseLS"
+        ],
+        "enums": [
+          "keen::anim_graph::runtime_graph::AnimationNodeType.PoseResult",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.SampleAnimationClip",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.BlendSpace_1D",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.StateMachine",
+          "keen::anim_graph::runtime_graph::AnimationNodeType.StateMachineState"
+        ]
+      },
+      "api": [
+        "ActorAnimations.TimeOf",
+        "ActorAnimations.ScreenTimeOf",
+        "KilnCreaturesApi.graph_time_get",
+        "KilnCreaturesApi.graph_screen_time_get"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/anim-time.json:122-181",
+        "native/services/creatures/anim_time.cpp:71-160",
+        "native/services/creatures/anim_time.cpp:219-252",
+        "native/services/creatures/anim_time.h:180-243",
+        "native/services/creatures/anim_time.h:336-351",
+        "native/services/creatures/record_read.h:37-59"
+      ],
+      "confidence": "checked",
+      "note": "read in the code of client 27410447 and server 27410843, not yet run in a lab or a client; reads only, nothing hooked. The screen part's lookups in the client's world are the least proven."
+    },
     "creatures.arsenal_writer": {
       "kind": "sigdb-feature",
       "sides": [

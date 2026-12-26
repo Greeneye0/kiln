@@ -361,6 +361,14 @@ KilnResult KILN_CALL graph_input_get_api(KilnEntity e, uint32_t input, float* ou
 KilnResult KILN_CALL graph_state_get_api(KilnEntity e, uint32_t* out_state_id);
 KilnResult KILN_CALL graph_of_api(KilnEntity e, KilnGuid* out);
 
+// ---------------------------------------------------------------------------------------------- anim_time.cpp ----
+// Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37); kiln_creatures.h "where in its clip",
+// anim_time.h): reads only, on the asked world's own thread. Nothing is subscribed, hooked or kept: there is no init and no
+// Pre.
+KilnResult KILN_CALL graph_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+KilnResult KILN_CALL graph_screen_time_get_api(KilnEntity e, KilnCreatureClipTime* out);
+void anim_time_reset_for_test();
+
 // ---------------------------------------------------------------------------------------------- anim_screen.cpp ----
 // This screen's own creature graphs: one Before stage on client_update_animation_graph_2 (a game client only).
 void anim_screen_init(const KilnApi* api);
