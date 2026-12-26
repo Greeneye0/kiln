@@ -223,7 +223,36 @@ internal static unsafe class ShellScenes
         ["keys-clash-five-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)) { UiScale = 1.5f, TextScale = 1.4f },
         ["keys-clash-listen"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)),
         ["keys-clash-listen-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Mods page at the sizes a player picks: the Kiln size and text scale at their most, on three displays, and in
+        // the languages with the longest words (German, Russian) and the ones that break anywhere (Japanese)
+        ["mods-page"] = new(1920, 1080, r => ModsSizes(r)),
+        ["mods-page-800"] = new(1280, 800, r => ModsSizes(r)),
+        ["mods-page-wide"] = new(3440, 1440, r => ModsSizes(r)),
+        ["mods-page-large"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.25f, TextScale = 1.2f },
+        ["mods-page-max-800"] = new(1280, 800, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-wide"] = new(3440, 1440, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
     };
+
+    // The Mods page as plate 01 has it (the review profile's mods, Flame Altars chosen), Kiln's own words in a language
+    private static void ModsSizes(PlateRun r, string? language = null)
+    {
+        if (language is not null)
+        {
+            var folder = KilnText.Directory;
+            KilnText.Directory = PlatesSettings.RuntimeLocales();
+            PlayerLook.Use(PlayerLook.Current with { Language = language });
+            r.Owned.Add(new Undo(() =>
+            {
+                KilnText.Directory = folder;
+                PlayerLook.Use(PlayerLook.Current with { Language = LookSettings.Default.Language });
+            }));
+        }
+        Sections(r, 0, null, null);
+    }
 
     private const int ImGuiKeyRight = 514;
     private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
