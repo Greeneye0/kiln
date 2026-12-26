@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "clr.h"
 
-#include <fstream>
+#include "server_cook_scan.h"
 
 #include "api.h"
 #include "clr_apc.h"
@@ -218,36 +218,6 @@ bool prepare_mod_files(const KilnApi* api) {
     const int rc = g_prepare_files(api);
     if (rc != 0) KLOG_E("clr: package file preflight returned %d", rc);
     return rc == 0;
-}
-
-static bool dir_may_need_server_cook(const std::filesystem::path& mod_dir) {
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    if (!fs::is_directory(mod_dir, ec)) return false;
-    for (auto it = fs::directory_iterator(mod_dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        const auto name = it->path().filename().wstring();
-        if (name.empty() || name[0] == L'.') continue;
-        if (it->is_directory(ec) && fs::is_regular_file(it->path() / L"cook.json", ec)) return true;
-    }
-    const auto blocks = mod_dir / L"blocks";
-    if (!fs::is_directory(blocks, ec)) return false;
-    for (auto it = fs::directory_iterator(blocks, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        const auto p = it->path();
-        const auto name = p.filename().wstring();
-        if (name.empty() || name[0] == L'.' || !it->is_regular_file(ec)) continue;
-        if (p.extension() != L".json" && p.extension() != L".JSON") continue;
-        const auto sz = it->file_size(ec);
-        if (ec || sz > 256u * 1024u) return true;
-        std::ifstream in(p, std::ios::binary);
-        if (!in) continue;
-        std::string text(static_cast<size_t>(sz), '\0');
-        if (!in.read(text.data(), static_cast<std::streamsize>(sz))) continue;
-        if (text.find("\"animations\"") != std::string::npos || text.find("\"bodies\"") != std::string::npos ||
-            text.find("\"sounds\"") != std::string::npos || text.find("\"creatures\"") != std::string::npos ||
-            text.find("\"npcs\"") != std::string::npos)
-            return true;
-    }
-    return false;
 }
 
 bool server_cook_candidates_present() {

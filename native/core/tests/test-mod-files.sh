@@ -27,5 +27,7 @@ cook_pre = boot.find('clr::prepare_server_cook(api())')
 assert preflight < cook_pre < decide < plugins, 'server cook preflight must follow package files and precede boot_svc::decide and plugins'
 assert 'side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()' in boot, 'server cook preflight must stay server-only and skip servers without cookable mods'
 assert 'public static int PrepareServerCook(void* pointer)' in entry and 'L"PrepareServerCook"' in clr, 'native and managed server cook preflight entry names match'
-print('package and server cook startup ordering: 8 checks passed')
+# A failure to publish the index must not silently admit stale content via the folder fallback.
+assert 'if (!clr::prepare_server_cook(api())) {' in boot and 'allow_mods = false;' in boot[cook_pre:decide], 'a failed server cook barrier must close mod admission'
+print('package and server cook startup ordering: 9 checks passed')
 PY
