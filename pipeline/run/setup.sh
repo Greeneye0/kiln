@@ -41,6 +41,7 @@ export PATH=$work/bin:$PATH
 build() { # direct|nexus WORD PROGRAM NOTICES RUNTIME: the setup, $made. WORD is setup-sign.py's
   local kind=$1 word=$2 program=$3 args=()
   [[ $kind == direct ]] || args=(--nexus)
+  export KILN_SETUP_KIND=$kind
   runtime "$5"
   : >"$KILN_SETUP_LOG"
   args+=(--config "$(python3 -c 'import json, sys; print(json.dumps({"bundle": {"windows": {"signCommand": {"cmd": "python3", "args": [*sys.argv[1:], "%1"]}}}}))' "$src/pipeline/run/setup-sign.py" "$word")")

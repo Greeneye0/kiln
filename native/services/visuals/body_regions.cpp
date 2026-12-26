@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (hidden body regions: the region files a player's cook wrote in the mods' assets/cooked are joined
 // into one copy of each model they touch when the game's resources come up, and kiln.assets serves that copy)
-// gate: raw-function body/InstanceLookup and body/InstanceSetBlendShapes (called from the parts stage, a program worker)
+// gate: raw-function body/InstanceLookup and body/InstanceSetBlendShapes (called from the parts stage on the client world's thread)
 // Hidden body regions (the join and the blend list: body_regions_core.h).
 //  - At resource readiness: every region file of every mod, grouped by model. The model's resource and renderData are read
 //    as the game would get them, the patches and one blend shape a region are joined in, and the copy goes over what was
@@ -10,7 +10,7 @@
 //    regions_refresh joins the regions into the new copy when it can.
 //  - In the parts stage (body_places.cpp): for a slot whose model has such shapes, the instance's blend list gets the
 //    game's own entries and, at weight 1, the shapes of the regions hidden on that character.
-// A dedicated server has no models to draw. Not seen in a real client yet.
+// A dedicated server has no models to draw.
 #include "body_regions.h"
 
 #include <algorithm>
@@ -230,12 +230,18 @@ bool layout_of(const KilnTypesApi* t, Layout* l) {
     constexpr const char* kModel = "keen::RenderModel";
     constexpr const char* kMesh = "keen::RenderModelMesh";
     constexpr const char* kLod = "keen::RenderModelLod";
-    // kiln-game-value: kiln.types keen::RenderModel: blob arrays of 8 bytes, the 16-byte renderData hash, Range32 sections
+    // kiln-game-value: kiln.types keen::RenderModel: blob arrays of 8 bytes, renderData (keen::ResourceContentReference) + .hash (16-byte ContentHash), Range32 sections
     need(kModel, "meshes", 8, &l->meshes);
     need(kModel, "lods", 8, &l->lods);
     need(kModel, "blendShapes", 8, &l->shapes);
     need(kModel, "blendShapeMask", 4, &l->shape_mask);
-    need(kModel, "renderData", 16, &l->render_hash);
+    uint64_t render_data = 0, render_hash = 0;
+    uint32_t render_data_size = 0, render_hash_size = 0;
+    if (!kiln::game_enum::field(t, kModel, "renderData", &render_data, &render_data_size) ||
+        !kiln::game_enum::field(t, "keen::ResourceContentReference", "hash", &render_hash, &render_hash_size) ||
+        render_hash_size != 16 || render_hash + 16 > render_data_size || render_data + render_hash > 0xffff)
+        ok = false;
+    l->render_hash = static_cast<uint32_t>(render_data + render_hash);
     need(kModel, "indexData", 8, &l->index_data);
     need(kModel, "meshletData", 8, &l->meshlet_data);
     need(kModel, "vertexData", 8, &l->vertex_data);
@@ -509,13 +515,19 @@ void regions_fail(const char* why) {
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
 
-bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted) {
+bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted,
+                   const char** faulted, kvis::seh::Fault* fault) {
     const Published* p = g_published.load(std::memory_order_acquire);
     if (!p || !renderer || !handle || !g_on.load(std::memory_order_acquire)) return false;
     const kpl::Guid guid = kpl::Guid::of(model);
     const auto m = std::find_if(p->models.begin(), p->models.end(), [&](const Model& x) { return x.guid == guid; });
     if (m == p->models.end()) return false;
-    const auto instance = reinterpret_cast<uintptr_t>(g_calls.lookup(renderer, handle));
+    void* raw_inst = nullptr;
+    if (!kvis::seh::guarded([&] { raw_inst = g_calls.lookup(renderer, handle); }, fault)) {
+        *faulted = "InstanceLookup";
+        return false;
+    }
+    const auto instance = reinterpret_cast<uintptr_t>(raw_inst);
     if (instance < kMinUser) return false;
     uint8_t count = 0;
     Blend have[kMaxRaised]{};
@@ -531,7 +543,10 @@ bool regions_apply(void* renderer, uint32_t handle, const uint8_t model[16], con
     const uint32_t n = raise(have, count, p->all, mine, list, &over);
     if (n != count || std::memcmp(list, have, n * sizeof(Blend)) != 0) {
         const Span entries{list, n};
-        g_calls.blend(renderer, handle, &entries);
+        if (!kvis::seh::guarded([&] { g_calls.blend(renderer, handle, &entries); }, fault)) {
+            *faulted = "InstanceSetBlendShapes";
+            return false;
+        }
     }
     if (over) {
         std::lock_guard lock(g_said_mu);

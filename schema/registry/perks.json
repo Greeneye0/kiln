@@ -113,7 +113,7 @@
       "type": "struct",
       "applies": "now",
       "typeName": "PerkDamage",
-      "doc": "The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.",
+      "doc": "The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The hit damage writer adds cut, pierce, blunt, fire, ice, shroud, lightning and poison, and the client's perk tooltip sums healing alongside them. The four whole-number kinds (wood, stone, metal, explosion) are not read from a perk on this build: Kiln accepts edits of them and logs a notice once per field in kiln.log.",
       "fields": {
         "enabled": {
           "type": "bool",
@@ -190,8 +190,8 @@
           "min": 0,
           "max": 10,
           "ops": "number",
-          "doc": "The share of healing damage the perk adds.",
-          "joinedClient": "unknown",
+          "doc": "The share of healing the perk adds (read by the client's perk tooltip; the hit damage writer adds the other eight float kinds).",
+          "joinedClient": "now",
           "applies": "worldLoad"
         },
         "wood": {
@@ -199,7 +199,7 @@
           "min": 0,
           "max": 1000000,
           "ops": "number",
-          "doc": "The share of wood damage the perk adds.",
+          "doc": "The share of wood damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.",
           "joinedClient": "unknown",
           "applies": "worldLoad"
         },
@@ -208,7 +208,7 @@
           "min": 0,
           "max": 1000000,
           "ops": "number",
-          "doc": "The share of stone damage the perk adds.",
+          "doc": "The share of stone damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.",
           "joinedClient": "unknown",
           "applies": "worldLoad"
         },
@@ -217,7 +217,7 @@
           "min": 0,
           "max": 1000000,
           "ops": "number",
-          "doc": "The share of metal damage the perk adds.",
+          "doc": "The share of metal damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.",
           "joinedClient": "unknown",
           "applies": "worldLoad"
         },
@@ -226,7 +226,7 @@
           "min": 0,
           "max": 1000000,
           "ops": "number",
-          "doc": "The share of explosion damage the perk adds.",
+          "doc": "The share of explosion damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.",
           "joinedClient": "unknown",
           "applies": "worldLoad"
         }

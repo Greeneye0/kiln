@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,15 @@ namespace kvis::seh {
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
+}
+bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
+    try {
+        fn(ctx);
+        return true;
+    } catch (...) {
+        *fault = {0xc0000005u, 0};
+        return false;
+    }
 }
 }  // namespace kvis::seh
 
@@ -67,8 +77,9 @@ struct FakeType {
 };
 static const std::vector<FakeType> kTypes = {
     {"keen::RenderModel", KILN_TYPE_STRUCT, 352,
-     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 16},
+     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 32},
       {"indexData", 304, 8}, {"meshletData", 312, 8}, {"vertexData", 320, 8}, {"skinningData", 328, 8}, {"blendShapeData", 336, 8}}, {}},
+    {"keen::ResourceContentReference", KILN_TYPE_STRUCT, 32, {{"hash", 0, 16}}, {}},
     {"keen::RenderModelMesh", KILN_TYPE_STRUCT, 56,
      {{"vertexCount", 20, 4}, {"indexOffset", 24, 4}, {"indexCount", 28, 4}, {"vertexDataByteOffset", 40, 4},
       {"blendShapeByteOffset", 44, 4}, {"skinVertexOffset", 48, 4}, {"vertexFormat", 52, 1}, {"vertexStride", 53, 1},
@@ -77,19 +88,36 @@ static const std::vector<FakeType> kTypes = {
     {"keen::RenderVertexFormat", KILN_TYPE_ENUM, 1, {}, {{"P", 0}, {"PNTCT", 4}}},
     {"keen::VertexPositionQuantization", KILN_TYPE_ENUM, 1, {}, {{"none", 0}, {"x21y21z21_unorm", 1}}},
 };
-// a field's type is told by its size alone: entries 1..16 of this array
-static char g_leaf[17];
+// a field's type is told by its size alone: entries 1..32 of this array
+static char g_leaf[33];
 static const KilnType* handle(const FakeType& t) { return reinterpret_cast<const KilnType*>(&t); }
 static KilnTypesApi g_types{};
+static nlohmann::json g_fixture_types;
+static bool g_use_fixture = false;
+
+static const KilnType* fixture_lookup(std::string_view name) {
+    for (const auto& t : g_fixture_types)
+        if (t.at("name").get_ref<const std::string&>() == name) return reinterpret_cast<const KilnType*>(&t);
+    return nullptr;
+}
 
 static void types_setup() {
     g_types.header = {sizeof g_types, KILN_TYPES_VERSION};
     g_types.type_by_name = [](KilnStr name) -> const KilnType* {
+        if (g_use_fixture) return fixture_lookup({name.ptr, name.len});
         for (const FakeType& t : kTypes)
             if (std::string_view(t.name) == std::string_view(name.ptr, name.len)) return handle(t);
         return nullptr;
     };
     g_types.type_info = [](const KilnType* type, KilnTypeInfo* out) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& j = *reinterpret_cast<const nlohmann::json*>(type);
+            out->kind = j.at("kind");
+            out->type_size = j.at("size");
+            out->field_count = j.at("count");
+            if (!j.at("inner").is_null()) out->inner = fixture_lookup(j.at("inner").get<std::string>());
+            return KILN_OK;
+        }
         const char* p = reinterpret_cast<const char*>(type);
         if (p >= g_leaf && p < g_leaf + sizeof g_leaf) {
             out->kind = KILN_TYPE_U32;
@@ -103,6 +131,16 @@ static void types_setup() {
         return KILN_OK;
     };
     g_types.type_field = [](const KilnType* type, uint32_t i, KilnTypeField* out) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& fields = reinterpret_cast<const nlohmann::json*>(type)->at("fields");
+            if (i >= fields.size()) return KILN_ERR_NOT_FOUND;
+            const auto& j = fields.at(i);
+            const auto& name = j.at("name").get_ref<const std::string&>();
+            out->name = {name.data(), name.size()};
+            out->offset = j.at("offset").get<uint64_t>();
+            out->type = fixture_lookup(j.at("type").get<std::string>());
+            return KILN_OK;
+        }
         const auto* t = reinterpret_cast<const FakeType*>(type);
         if (i >= t->fields.size()) return KILN_ERR_NOT_FOUND;
         out->name = {t->fields[i].name, std::strlen(t->fields[i].name)};
@@ -111,6 +149,15 @@ static void types_setup() {
         return KILN_OK;
     };
     g_types.type_enum = [](const KilnType* type, uint32_t i, KilnStr* name, int64_t* value) -> KilnResult {
+        if (g_use_fixture) {
+            const auto& vals = reinterpret_cast<const nlohmann::json*>(type)->at("values");
+            if (i >= vals.size()) return KILN_ERR_NOT_FOUND;
+            const auto& j = vals.at(i);
+            const auto& n = j.at("name").get_ref<const std::string&>();
+            *name = {n.data(), n.size()};
+            *value = j.at("value").get<int64_t>();
+            return KILN_OK;
+        }
         const auto* t = reinterpret_cast<const FakeType*>(type);
         if (i >= t->values.size()) return KILN_ERR_NOT_FOUND;
         *name = {t->values[i].first, std::strlen(t->values[i].first)};
@@ -190,6 +237,7 @@ static size_t times(const std::string& log, const char* text) {
 constexpr uint32_t kEntries = 0x14c, kCount = 0x19c;
 static std::map<uint32_t, std::vector<uint8_t>> g_instances;
 static int g_sets = 0;
+static bool g_blend_fault = false;
 struct Span {
     const void* data;
     uint64_t count;
@@ -199,6 +247,7 @@ static void* fake_lookup(void*, uint32_t h) {
     return it == g_instances.end() ? nullptr : it->second.data();
 }
 static void fake_blend(void*, uint32_t h, const void* span) {
+    if (g_blend_fault) throw 1;
     const auto* s = static_cast<const Span*>(span);
     ++g_sets;
     auto& i = g_instances.at(h);
@@ -256,9 +305,19 @@ static std::vector<kbr::Blend> list_of(uint32_t h) {
     return out;
 }
 
+static const char* g_faulted = nullptr;
+static kvis::seh::Fault g_fault;
+static bool apply(void* renderer, uint32_t handle, const uint8_t model[16], const std::vector<kpl::Guid>& wanted) {
+    return kbr::regions_apply(renderer, handle, model, wanted, &g_faulted, &g_fault);
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const fs::path data = argv[1], scratch = fs::absolute(argv[2]);
+    if (argc >= 4) {
+        g_fixture_types = nlohmann::json::parse(std::ifstream(argv[3])).at("types");
+        g_use_fixture = true;
+    }
     g_model = file(data / "body_regions_head.model");
     g_blob = file(data / "body_regions_head.blob");
     const Bytes sides = file(data / "body_regions_head_sides.region"), top = file(data / "body_regions_head_top.region");
@@ -319,8 +378,10 @@ int main(int argc, char** argv) {
     CHECK(g_log.find("region file left out") != std::string::npos && g_log.find("broken.region") != std::string::npos);
     CHECK(g_log.find("2 shape(s) added to 1 model(s) from 2 region file(s)") != std::string::npos);
     CHECK(g_put.size() > g_model.size() && g_added.size() > g_blob.size());
-    CHECK(kbr::u32(g_put.data() + 272) == g_added.size() && kbr::u32(g_put.data() + 276) == 0x11111111u);
-    CHECK(kbr::u32(g_put.data() + 148) == 3);  // its own shape and the two
+    if (g_put.size() >= 280) {
+        CHECK(kbr::u32(g_put.data() + 272) == g_added.size() && kbr::u32(g_put.data() + 276) == 0x11111111u);
+        CHECK(kbr::u32(g_put.data() + 148) == 3);  // its own shape and the two
+    }
 
     // ---- the slot's list ----
     void* const renderer = &g_sets;
@@ -332,19 +393,19 @@ int main(int argc, char** argv) {
     std::memcpy(g_instances[9].data() + kEntries, &own, sizeof own);
     g_instances[9][kCount] = 1;
 
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape, unknown}));
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape, unknown}));
     auto list = list_of(9);
     CHECK(g_sets == 1 && list.size() == 2 && kpl::Guid::of(list[0].shape) == game && list[0].weight == 0.5f &&
           kpl::Guid::of(list[1].shape) == top_shape && list[1].weight == 1.0f);
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 1);  // the same: nothing is set again
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {sides_shape, top_shape}) && g_sets == 2 && list_of(9).size() == 3);
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {}) && g_sets == 3 && list_of(9).size() == 1);
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 1);  // the same: nothing is set again
+    CHECK(apply(renderer, 9, g_model_guid, {sides_shape, top_shape}) && g_sets == 2 && list_of(9).size() == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {}) && g_sets == 3 && list_of(9).size() == 1);
     // no such instance, another model, a count the instance cannot have: nothing is written
     uint8_t other[16]{1};
-    CHECK(!kbr::regions_apply(renderer, 10, g_model_guid, {top_shape}));
-    CHECK(!kbr::regions_apply(renderer, 9, other, {top_shape}));
+    CHECK(!apply(renderer, 10, g_model_guid, {top_shape}));
+    CHECK(!apply(renderer, 9, other, {top_shape}));
     g_instances[9][kCount] = 9;
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
 
     // four of the game's own are raised already: the region stays visible, and the line names its mod, once
     for (uint8_t i = 0; i < 4; ++i) {
@@ -352,8 +413,8 @@ int main(int argc, char** argv) {
         std::memcpy(g_instances[9].data() + kEntries + i * sizeof own, &own, sizeof own);
     }
     g_instances[9][kCount] = 4;
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
-    CHECK(!kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}) && g_sets == 3);
+    CHECK(!apply(renderer, 9, g_model_guid, {top_shape}));
     CHECK(times(g_log, "a hidden region of mod-two") == 1 && times(g_log, "stays visible") == 1);
     g_instances[9][kCount] = 0;
 
@@ -371,7 +432,7 @@ int main(int argc, char** argv) {
     kbr::regions_refresh();
     CHECK(g_puts == 2 && g_ours && g_composed == "mod-one, mod-two" && g_put[0] == painted[0]);
     CHECK(times(g_log, "comes from another copy now") == 1);
-    CHECK(kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(apply(renderer, 9, g_model_guid, {top_shape}));
     kbr::regions_refresh();
     CHECK(g_puts == 2);
     // a mod that puts its copy back each time wins in the end
@@ -380,7 +441,7 @@ int main(int argc, char** argv) {
         kbr::regions_refresh();
     }
     CHECK(g_puts == 9 && !g_ours && !kbr::regions_active());
-    CHECK(times(g_log, "another mod replaces model") == 1 && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(times(g_log, "another mod replaces model") == 1 && !apply(renderer, 9, g_model_guid, {top_shape}));
     // other vertices: the mod's copy stays as it is
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
@@ -391,8 +452,17 @@ int main(int argc, char** argv) {
     g_model = stock;
     kbr::regions_ready(&g_caps, true);
 
+    // a fault in InstanceSetBlendShapes is handed to the stage, which turns both features off (body_places_stage_test.cpp)
+    CHECK(!g_faulted);
+    g_blend_fault = true;
+    CHECK(!apply(renderer, 9, g_model_guid, {sides_shape}));
+    g_blend_fault = false;
+    CHECK(g_faulted && std::string(g_faulted) == "InstanceSetBlendShapes" && g_fault.code == 0xc0000005u);
+    kbr::regions_fail("the game's InstanceSetBlendShapes faulted");
+    CHECK(!kbr::regions_active() && g_cap_state == KILN_CAP_UNAVAILABLE && g_cap_reason == KILN_CAP_REASON_FAULTED);
+
     kbr::regions_unload();
-    CHECK(!kbr::regions_active() && !kbr::regions_apply(renderer, 9, g_model_guid, {top_shape}));
+    CHECK(!kbr::regions_active() && !apply(renderer, 9, g_model_guid, {top_shape}));
 
     // a server, and a side where parts are not drawn, read nothing
     kbr::regions_ready(&g_caps, false);

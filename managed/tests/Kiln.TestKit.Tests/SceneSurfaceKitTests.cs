@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // World captures (RenderTexture.CaptureWorld) and scene surfaces (Render.DrawSurface / OverrideSurface), 0.2.0-dev.33.3, as
-// a mod sees them under the kit: the kit's kiln.render has no render textures and no scene surfaces, so a capture refuses
-// with the texture's reason and every draw is Unavailable and says why, bad values are still refused up front, and
-// overrides still compose into EffectivePass.
+// a mod sees them under the kit: the kit's kiln.render has no picture of the world and no scene surfaces, so a capture is
+// refused and every draw is Unavailable and says why, bad values are still refused up front, and overrides still compose
+// into EffectivePass. (A mod's own pictures on a texture: RenderTextureFakeTests.)
 using System.Numerics;
 using TkFakes;
 using Xunit;
@@ -29,10 +29,10 @@ public sealed class SceneSurfaceKitTests
             Assert.False(string.IsNullOrEmpty(Capabilities.Why(Render.SurfacePassCapability)));
 
             using var texture = Render.CreateTexture(64, 32);
-            Assert.False(Render.WorldCaptureAvailable);  // Q8: a world capture refuses with the texture's own reason
-            Assert.NotEqual(RenderTextureReason.None, texture.Reason);
-            Assert.Equal(texture.Reason, texture.CaptureWorld());
-            Assert.Equal(texture.Reason, texture.CaptureWorldEvery(TimeSpan.FromSeconds(1)));
+            Assert.False(Render.WorldCaptureAvailable);
+            Assert.Equal((RenderTextureState.Waiting, RenderTextureReason.Unreadable), (texture.State, texture.Reason));
+            Assert.Equal(RenderTextureReason.NoWorldSource, texture.CaptureWorld());
+            Assert.Equal(RenderTextureReason.NoWorldSource, texture.CaptureWorldEvery(TimeSpan.FromSeconds(1)));
             Assert.False(texture.WorldCapture);
             var draw = Render.DrawSurface(At(texture), SurfacePass.Default);
             Assert.Equal((SurfaceDrawState.Unavailable, SurfaceDrawReason.NoBackend), (draw.State, draw.Reason));

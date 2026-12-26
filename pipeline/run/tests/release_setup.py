@@ -57,9 +57,9 @@ class SetupSign(unittest.TestCase):
             **os.environ, "KILN_SETUP_SIGNED": f"{self.t}/dep", "KILN_SETUP_LOG": f"{self.t}/log", "SOURCE_DATE_EPOCH": "1700000000", **env})
         return r.returncode, r.stdout + r.stderr
 
-    def sign(self, word, name, data):
+    def sign(self, word, name, data, **env):
         path = self.put(f"tauri/{name}", data)
-        code, text = self.run_(word, path, KILN_SETUP_UNINSTALLER=f"{self.t}/kept/uninstall.exe")
+        code, text = self.run_(word, path, KILN_SETUP_UNINSTALLER=f"{self.t}/kept/uninstall.exe", **env)
         self.assertEqual(0, code, text)
         return self.read(f"tauri/{name}")
 
@@ -101,6 +101,21 @@ class SetupSign(unittest.TestCase):
                 self.assertEqual(1, code, text)
                 self.assertIn(f"/signed/{kind}/uninstall.exe", text)
                 self.sign("setup", "makensisAb12xZ", program(b"gone"))
+                self.assertEqual((0, f"4 signed files are in the {kind} setup\n"), self.run_("all", kind))
+
+    def test_the_same_uninstaller_signed_twice(self):
+        """Real signatures hold the time: one uninstaller for both setups comes back as two files, and each setup takes its own."""
+        own = {}
+        for kind in ("direct", "nexus"):
+            data = program(b"gone", signed=True)[:-16] + f"signed {kind}".ljust(16).encode()
+            own[kind] = self.read(os.path.relpath(self.put(f"dep/sign-setup-files/signed/{kind}/uninstall.exe", data), self.t))
+        self.assertNotEqual(own["direct"], own["nexus"])
+        for kind in ("direct", "nexus"):
+            with self.subTest(kind):
+                self.put("log", b"")
+                for name, data in (("kiln-launcher.exe", kind.encode()), ("python.exe", b"python"), ("System.dll", b"system")):
+                    self.sign("setup", name, program(data), KILN_SETUP_KIND=kind)
+                self.assertEqual(own[kind], self.sign("setup", "makensisAb12xZ", program(b"gone"), KILN_SETUP_KIND=kind))
                 self.assertEqual((0, f"4 signed files are in the {kind} setup\n"), self.run_("all", kind))
 
     def test_unknown_bytes_end_the_build(self):

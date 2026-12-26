@@ -209,6 +209,31 @@ exit 1
         self.assertEqual(0, r.code, r.out)
         self.assertIn("ran with another KILN_NEXUS_ENABLED than docs/kiln/release-notes/", self.asked(NONE))
 
+    def signed_for_a_test(self):
+        """check-each looks at signatures, and the data file names keys that were made for a test. -> the data file without them"""
+        toml, data = "pipeline/checks/release.toml", f"docs/kiln/release-notes/{V}.toml"
+        self.commit_after(toml, read(f"{self.w.kiln}/{toml}").replace('env = ["KILN_NEXUS_ENABLED"]', 'env = ["KILN_NEXUS_ENABLED", "KILN_TEST_SIGNER"]'))
+        was = read(f"{self.w.kiln}/{data}")
+        self.commit_after(data, was + '\n[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n')
+        return data, was
+
+    def test_a_folder_held_against_keys_made_for_a_test(self):
+        """The data file loses its [test_keys] after the build: the same folder, and a run that was green with them."""
+        data, was = self.signed_for_a_test()
+        self.w.check_whole()
+        self.commit_after(data, was)
+        self.assertIn(f"check-each/kiln-runtime-{V}: it was held against keys made for a test, and such a build never goes out", self.asked(NONE))
+
+    def test_a_shell_names_no_keys(self):
+        data, was = self.signed_for_a_test()
+        self.commit_after(data, was)
+        for t in ("release-gate", "release-checks"):
+            r = self.w.pipe("run", t, "--input", f"release={self.w.release}", KILN_TEST_SIGNER="of a shell")
+            self.assertEqual(0, r.code, r.out)
+        self.asked("checked as a whole", 0)
+        r = self.w.pipe("why", "check-each", KILN_TEST_SIGNER="")
+        self.assertNotIn("of a shell", r.out)
+
 
 class Proved(unittest.TestCase):
     @classmethod
@@ -312,6 +337,32 @@ class Proved(unittest.TestCase):
         os.remove(f"{places[0]}/g-touched/plan.json")
         os.rmdir(f"{places[0]}/g-touched")
         self.assertEqual({full: "f-full", touched: "ef-gone"}, {r["asked"]: r["run"] for r in known.before_freeze(l, built, V, places)[0]})
+        # nobody ran the second one: the full run counts for it, if it has every check that was touched
+        put(f"{self.w.kiln}/pipeline/checks/long.toml", '''schema = 1
+[check.long]
+run = "pipeline/run/check-sums.sh"
+why = "too long for every full check"
+src = ["docs/**"]
+tier = "touched"
+class = "pure"
+owner = "o"
+protects = "p"
+''')
+        self.w.commit("a long check")
+        l.tree.commit = self.w.git("rev-parse", "HEAD")
+        for n in ("ef-gone", "f-full"):
+            shutil.rmtree(next(f"{p}/{n}" for p in places if os.path.exists(f"{p}/{n}")))
+        now = known.touched(self.w.kiln, l.tree.commit, f"v{OLD}")
+        self.assertIn("long", now)
+        made("h-full", "check:full", commit=l.tree.commit, trust="release", steps=[{"step": s} for s in ["x", *sorted(now - {"long"})]])
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual([full], [r["asked"] for r in found])
+        self.assertEqual(f"h-full: it has no long, touched since v{OLD}", open_[touched][0])
+        made("i-full", "check:full", commit=l.tree.commit, trust="release", steps=[{"step": s} for s in ["x", *sorted(now)]])
+        shutil.rmtree(f"{places[0]}/h-full")
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual({}, open_)
+        self.assertEqual([("i-full", touched, [built]), ("i-full", full, [])], sorted((r["run"], r["asked"], r["base"]) for r in found))
 
     def test_one_source_line(self):
         w = self.w
@@ -340,6 +391,8 @@ class Proved(unittest.TestCase):
         self.assertIn(f"WRONG  {steps[0]['step']}: the commit has this check, the receipt does not", r.out)
         r = self.proof(self.other(steps=[{**steps[0], "verdict": "FAIL"}, *steps[1:]]))
         self.assertIn(f"WRONG  {steps[0]['step']}: it is FAIL, and nobody accepted that", r.out)
+        r = self.proof(self.other(steps=[{**steps[0], "env": {"KILN_TEST_SIGNER": "x"}}, *steps[1:]]))
+        self.assertIn(f"WRONG  {steps[0]['step']}: it was held against keys made for a test", r.out)
         r = self.proof({**self.receipt, "checked": self.receipt["checked"][:1]})
         self.assertIn("WRONG  gate-lab: the commit has this check, no run of the receipt does", r.out)
 

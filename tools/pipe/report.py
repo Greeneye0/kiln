@@ -192,7 +192,7 @@ def status(run):
         lines.append("against the release: " + ", ".join(f"{n} {a}" for a, n in others.items() if n))
     twice = [s for s in steps if s["state"] == "again"]
     if twice:
-        lines.append(cut("red once, runs once more: " + ", ".join(f"{s['step']} ({s['message']})" for s in twice[:3])))
+        lines.append(cut("no good answer yet, runs once more: " + ", ".join(f"{s['step']} ({s['message']})" for s in twice[:3])))
     before = [s for s in ended if s["verdict"] == "PASS" and s["message"].startswith(RED_BEFORE)]
     if before:
         lines.append(cut(f"green now, but {RED_BEFORE}: " + ", ".join(f"{s['step']} ({s['message'].removeprefix(RED_BEFORE + ': ')})" for s in before[:3]) +

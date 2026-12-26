@@ -1246,6 +1246,101 @@ class ProductionAllowlists(unittest.TestCase):
             self.assertTrue(ok, "\n".join(lines))
 
 
+class AskedQualifications(unittest.TestCase):
+    """Every "qualified/<name>" asked in non-test native/ code must be qualified on the newest verified build."""
+
+    SHA = "a" * 64
+
+    def _tree(self, root, *, client_features=None, server_features=None, native_files=None):
+        for rel in ("sigdb/symbols/client.d", "sigdb/symbols/server.d", "native/services/visuals"):
+            (root / rel).mkdir(parents=True, exist_ok=True)
+        (root / "sigdb/symbols/client.json").write_text(json.dumps({
+            "format": 1, "symbols": {}, "constants": {}, "features": client_features or {},
+        }), encoding="utf-8")
+        (root / "sigdb/symbols/server.json").write_text(json.dumps({
+            "format": 1, "symbols": {}, "constants": {}, "features": server_features or {},
+        }), encoding="utf-8")
+        for rel, text in (native_files or {}).items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+
+    def test_unqualified_asked_feature_fails_and_inline_or_record_qualifies_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._tree(
+                root,
+                client_features={
+                    "visuals.body_places": {"symbols": [], "constants": ["body/render.instances"]},
+                },
+                native_files={
+                    "native/services/visuals/body_places.cpp": 'bool ok = api->feature("qualified/visuals.body_places");\n',
+                    "native/services/visuals/tests/ignore_test.cpp": 'api->feature("qualified/visuals.never");\n',
+                },
+            )
+            rec = {
+                "verified": True, "steam_build": 27410447, "sha256": self.SHA,
+                "features": {"visuals.body_places": True},
+                "constants": {"body/render.instances": "0xa0"},
+            }
+            probs = br.asked_qualification_problems("client", rec, root / "sigdb/symbols", root)
+            self.assertEqual(len(probs), 1, probs)
+            self.assertIn("visuals.body_places", probs[0])
+            self.assertIn("body_places.cpp", probs[0])
+            # Record qualification clears it.
+            rec_q = {**rec, "qualified": {"visuals.body_places": {"level": "static", "date": "2026-12-25", "evidence": "ok"}}}
+            self.assertEqual([], br.asked_qualification_problems("client", rec_q, root / "sigdb/symbols", root))
+            # A hold also suppresses it.
+            rec_h = {**rec, "holds": [{"feature": "visuals.body_places", "reason": "held"}]}
+            self.assertEqual([], br.asked_qualification_problems("client", rec_h, root / "sigdb/symbols", root))
+            # Inline qualification with matching SHA and constant clears it; mismatched constant fails.
+            self._tree(
+                root,
+                client_features={
+                    "visuals.body_places": {
+                        "symbols": [], "constants": ["body/render.instances"],
+                        "qualification": {"side": "client", "level": "static", "builds": [
+                            {"exe_sha256": self.SHA, "steam_build": 27410447, "constants": {"body/render.instances": 160}},
+                        ]},
+                    },
+                },
+            )
+            self.assertEqual([], br.asked_qualification_problems("client", rec, root / "sigdb/symbols", root))
+            rec_bad_c = {**rec, "constants": {"body/render.instances": "0x98"}}
+            bad_probs = br.asked_qualification_problems("client", rec_bad_c, root / "sigdb/symbols", root)
+            self.assertEqual(len(bad_probs), 1, bad_probs)
+            self.assertIn("body/render.instances", bad_probs[0])
+
+    def test_dynamic_qualified_prefix_and_non_feature_guards_are_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._tree(
+                root,
+                client_features={"render.night_light": {"symbols": [], "constants": []}},
+                native_files={
+                    "native/services/nightlight/nightlight.cpp": (
+                        'std::string q = std::string("qualified/") + f;\n'
+                        'part("render.night_light");\n'
+                    ),
+                    "native/services/tools/tools.cpp": (
+                        '// comment mentioning "qualified/comment.only"\n'
+                        'bool a = api->feature("qualified/tools.presentation");\n'
+                        'bool b = api->feature("qualified/dllmod.binding");\n'
+                    ),
+                },
+            )
+            rec = {
+                "verified": True, "steam_build": 27410447, "sha256": self.SHA,
+                "features": {"render.night_light": True}, "constants": {},
+            }
+            probs = br.asked_qualification_problems("client", rec, root / "sigdb/symbols", root)
+            text = "\n".join(probs)
+            self.assertIn("render.night_light", text)
+            self.assertIn("tools.presentation", text)
+            self.assertNotIn("comment.only", text)
+            self.assertNotIn("dllmod.binding", text)
+
+
 class RepositoryRecords(unittest.TestCase):
     def test_newest_records_list_every_declared_name(self):
         """sigdb gained a name and the record did not: run build_record.py <side> <exe> --refresh."""

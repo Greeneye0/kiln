@@ -56,7 +56,7 @@ enum: None, VoxelSupportSamples, VoxelHeadroomSamples, EntityOrigins, VoxelVolum
 ## BodyPlacementResult `0.2.58` — The status and positive coverage of a bounded placement check.
 - `Candidate { get; } -> BodyPlacementCandidate?` — The placement observation, if the requested coverage passed.
 - `Coverage { get; } -> BodyPlacementCoverage` — The groups of checks that finished and passed in this call.
-- `Reason { get; } -> string?` — The reason for a noncandidate result.
+- `Reason { get; } -> string?` — The reason for a noncandidate result, or an advisory note on a candidate (such as `RegisteredCollidersOnly`).
 - `Status { get; } -> BodyPlacementStatus` — The outcome.
 
 ## BodyPlacementStatus `0.2.58` — The answer of a single placement query.
@@ -345,7 +345,7 @@ enum: None, Cleared, Shroud, Deadly
 ## VoxelRayHit `0.2.3` — Where a voxel ray met the first voxel surface: terrain or building voxels, nothing else.
 - `VoxelRayHit(WorldPosition Position, double Distance, uint Material, ushort Voxel)`
 - `Distance { get; init; } -> double` — Metres from the ray's start to `Position`.
-- `Material { get; init; } -> uint` — The game's material id of the voxel.
+- `Material { get; init; } -> uint` — The kind of surface there, as the game's hash of its name (dirt is 0x8f8dcf01).
 - `Position { get; init; } -> WorldPosition` — Where the segment meets the voxel.
 - `Voxel { get; init; } -> ushort` — The raw packed voxel.
 

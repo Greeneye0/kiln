@@ -134,11 +134,22 @@ class Fresh(world.Running):
         code, said = self.pipe("ready")
         self.assertEqual(code, 3, said)
         self.assertIn("steamcmd brought no whole game: ERROR! Failed to install app '2278520' (Missing configuration)", said)
+        self.assertEqual(self.log.read_text().count("+app_update"), 2, "once more, and then it says so")
         os.environ["STEAMCMD"] = ""
         with mock.patch.object(ready.shutil, "which", lambda name: None), mock.patch.object(ready, "STEAMCMDS", ()):
             code, said = self.pipe("ready")
         self.assertEqual(code, 3, said)
         self.assertIn("--game-from FOLDER or KILN_LAB_GAME", said)
+
+    def test_the_first_run_of_steamcmd_on_a_machine(self):
+        """It knows no app yet and says so; asked again it brings the game. Seen on hz2, 12-25, minutes after its start."""
+        first = STEAM.replace('[ "$BUILD" ] ||', '[ -e "$GAME/../knows" ] || { : >"$GAME/../knows"; BUILD=; }\n[ "$BUILD" ] ||')
+        world.put(self.tmp / "steamcmd", first, 0o755)
+        code, said = self.pipe("ready")
+        self.assertEqual(code, 0, said)
+        self.assertIn("asks once more", said)
+        self.assertIn("game/2000", self.have())
+        self.assertEqual(self.log.read_text().count("+app_update"), 2)
 
     def test_half_a_game_is_none(self):
         """A cut download and an update that Steam is in the middle of: the program is there, and who knows which other files."""

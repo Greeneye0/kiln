@@ -77,8 +77,6 @@ uint64_t GetTickCount64(){return clock_ms;}
 void Sleep(unsigned n){++sleeps;clock_ms+=n;if(on_sleep)on_sleep();}
 HANDLE CreateThread(void*,size_t,DWORD (*fn)(void*),void*,unsigned,void*){thread_fn=fn;return thread_failure?nullptr:reinterpret_cast<HANDLE>(1);}
 void CloseHandle(HANDLE){}
-namespace emf_loader {constexpr const wchar_t* kRunningVar=L"KILN_TEST_EMF_RUNNING";}
-void SetEnvironmentVariableW(const wchar_t*,const wchar_t*){}
 struct Channel {
  first_pass::State status=first_pass::State::Expected;uint64_t start=100;
  bool open(bool){return !channel_failure;}

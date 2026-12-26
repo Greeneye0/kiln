@@ -351,7 +351,7 @@ class RelayTest(unittest.TestCase):
                 job, relay = self.start(f'relay_sign updater "{there}" && echo signed')
                 self.assertEqual("signed\n", job.communicate(timeout=40)[0])
                 self.assertEqual(0, relay.wait(timeout=20), self.log())
-                self.assertEqual(f"sig of {name}\n", open(there + ".sig").read())
+                self.assertEqual(f"sig of {name} for 1.0.0\n", open(there + ".sig").read())
                 asked = [l for l in open(self.d + "/asked") if l.startswith("rsync --server --sender") and l.rstrip().endswith(f"{self.out}/linux/")]
                 self.assertEqual(fetched, len(asked), open(self.d + "/asked").read())
                 self.assertEqual([{"path": there, "updater": sr.sha(APP + b"app")}],

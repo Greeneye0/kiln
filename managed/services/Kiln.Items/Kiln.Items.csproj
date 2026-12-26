@@ -43,6 +43,9 @@
          was (ItemSockets.GiveLike) -->
     <InternalsVisibleTo Include="Kiln.Build" />
     <InternalsVisibleTo Include="Kiln.Ui.Preview" />
+    <!-- PlayerRules.LootReach and InstantPickup (1.0): Kiln.Rules sets each player's reach and marks what it collects.
+         CreativeCatalog uses ItemCatalog.Ships to distinguish the game's own items from mods' items. -->
+    <InternalsVisibleTo Include="Kiln.Rules" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- player storage's client copy (since 0.2.0-dev.30.7): the channel kiln:storage, the players in game, a hosting game's
          own player (PlayerStorageMirror.cs) -->

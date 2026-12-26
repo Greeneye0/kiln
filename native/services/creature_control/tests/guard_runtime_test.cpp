@@ -112,6 +112,18 @@ int main(int argc, char** argv) {
             std::cerr << "the movement state moved: " << moved.line << '\n';
             return 1;
         }
+        // A moved ability mask costs only the giving back of moving and turning.
+        auto& base = types.at("keen::ecs::BaseActor").row.at("fields");
+        auto abilities = std::find_if(base.begin(), base.end(), [](const Json& f) { return f.at("name") == "currentAbilityMask"; });
+        if (abilities == base.end()) return 1;
+        const auto at = abilities->at("offset");
+        (*abilities)["offset"] = 3076;
+        const auto shifted = check();
+        (*abilities)["offset"] = at;
+        if (!good.abilities_ok || shifted.abilities_ok || !shifted.broker_ok || !shifted.ground_ok) {
+            std::cerr << "the ability mask moved: " << shifted.line << '\n';
+            return 1;
+        }
         auto& action = types.at("keen::actor::ActionSequence").row.at("size");
         const auto old_size = action;
         action = 1;

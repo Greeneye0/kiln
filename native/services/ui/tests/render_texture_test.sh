@@ -10,7 +10,17 @@ mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$here/../../../core/abi" \
     -I"$here/../../../third_party/imgui/vulkan-headers/include" "$here/render_texture_test.cpp" -o "$out/render_texture_test"
 "$out/render_texture_test"
-# The glue's world-capture wiring (render_texture.cpp is not host-compilable: it records into the game's command buffer).
+# The glue itself (render_texture.cpp) over a fake Vulkan driver, the real external texture registry and vk.cpp's frame
+# order: pictures a mod sets beside captures, memory, frames in flight, ends, mods' threads. Again under ThreadSanitizer.
+glue=(g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -pthread '-D__declspec(x)=' -I"$here/stubs" -I"$here/.."
+    -I"$here/../../../core/abi" -I"$here/../../../third_party/imgui" -I"$here/../../../third_party/imgui/vulkan-headers/include"
+    "$here/render_texture_glue_test.cpp")
+"${glue[@]}" -fsanitize=address,undefined -o "$out/render_texture_glue_test" &
+"${glue[@]}" -fsanitize=thread -o "$out/render_texture_glue_tsan_test"
+wait $!
+"$out/render_texture_glue_test"
+"$out/render_texture_glue_tsan_test" threads
+# The glue's world-capture wiring, read from the source.
 python3 -I - "$here/../render_texture.cpp" <<'PY'
 import pathlib, sys
 src = pathlib.Path(sys.argv[1]).read_text()
@@ -35,16 +45,11 @@ check('vkwork::gate.enter()' in world and world.index('vkwork::gate.enter()') < 
       "the world copy records without the overlay's stop gate")
 # a presented capture that replaces a world record abandons its unpublished copy (it would publish a picture never shown)
 check('if (g->world) t->world_pending = false;' in rec, 'a world copy abandoned by a presented capture still publishes')
-# a world capture on a texture holding a presented picture keeps showing it (and reading it back) until the first world
-# copy is published; refused or stopped before one, the presented record is the texture's again: never Ready and blank
-begin, end_ = body('void frame_begin(const Frame& f) {'), body('void frame_end(uint64_t serial, bool submitted) {')
-check('g->held = old;' in begin and 't.gpu = g = held;' in begin, 'a world capture drops the presented picture it replaces')
-check('if (g->held) retire_locked(std::exchange(g->held, nullptr));' in end_ and
-      'if (g->held) retire_locked(std::exchange(g->held, nullptr));' in body('void retire_locked(Gpu* g) {'),
-      'a published or retired world record keeps the presented picture it held')
-for sig in ('bool surface_source(KilnHandle texture, SurfaceSource* out) {', 'KilnResult KILN_CALL read(KilnHandle texture,',
-            'KilnResult KILN_CALL info(KilnHandle texture,'):
-    check('g->world && g->shown < 0 && g->held) g = g->held;' in body(sig), f'{sig.split("(")[0]} ignores the presented picture held')
+# what a texture shows until its next picture is in is the record it holds: every reader of it asks showing() (what they
+# answer then: render_texture_glue_test.cpp and vk_oom_test.cpp)
+for sig in ('bool texture_sample(KilnHandle image, uint64_t* tex_id) {', 'bool surface_source(KilnHandle texture, SurfaceSource* out) {',
+            'KilnResult KILN_CALL read(KilnHandle texture,', 'KilnResult KILN_CALL info(KilnHandle texture,'):
+    check('showing(' in body(sig), f'{sig.split("(")[0]} ignores the picture held')
 # scene surfaces sample the overlay's external texture set (its own view): a presented texture makes no second view that
 # nothing reads, and surface_source does not gate on one
 source = body('bool surface_source(KilnHandle texture, SurfaceSource* out) {')

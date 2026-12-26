@@ -424,8 +424,12 @@ BAD_BYTES = [
 ]
 
 
+# in an env file beside the login to a registry, and no secret: the address everybody pulls the server image from, as the docs name it
+PUBLIC_NAMES = {b"REGISTRY_HOST", b"REGISTRY_REPO"}
+
+
 def secrets_from_files(paths):
-    """Literal secrets (the updater key's password, credential values) to look for, never printed."""
+    """Literal secrets (the updater key's password, credential values) to look for, never printed. All but PUBLIC_NAMES."""
     out = []
     for p in paths:
         p = os.path.expanduser(p)
@@ -441,8 +445,9 @@ def secrets_from_files(paths):
         elif p.endswith(".env"):
             for line in text.splitlines():
                 if b"=" in line and not line.lstrip().startswith(b"#"):
-                    v = line.split(b"=", 1)[1].strip().strip(b"\"'")
-                    if len(v) >= 8:
+                    k, v = line.split(b"=", 1)
+                    v = v.strip().strip(b"\"'")
+                    if len(v) >= 8 and not PUBLIC_NAMES.intersection(k.split()[-1:]):
                         out.append(v)
         else:
             v = text.strip()

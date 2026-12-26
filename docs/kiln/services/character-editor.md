@@ -145,7 +145,7 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     styles and colours. Until the editor finishes, `Appearance.Of` keeps the previous look for a matching
     update and `Appearance.GameLook` exposes the game component. With nothing staged, the game's own
     update is the player's pick, as without `SetDraft`.
-    If the carried layer is unreadable, the draft waits for the next successful read for that player.
+    If the character's saved data can't be read right now, the draft waits for the next successful read for that player.
     A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
     matching changes keep the approved parts, even after a failed write, or restore the prior look on
     cancellation. A different change or the next barber opening ends this matching.

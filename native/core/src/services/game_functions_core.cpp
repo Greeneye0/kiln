@@ -1222,17 +1222,21 @@ struct GameFunctionsCore::Impl {
         if (why.empty() && env.call_blocker) why = env.call_blocker(env.ctx, site, callee);
         const uint32_t to = find_func_idx(cc.desc.callee_id);
         const uint32_t count = static_cast<uint32_t>(call_wraps(call_idx).size());
-        *out = KilnGameCallPointInfo{};
-        out->size = sizeof(KilnGameCallPointInfo);
-        out->func_id = cold_funcs[cc.func_idx].desc.stable_id;
-        out->call_index = call_idx - cold_funcs[cc.func_idx].call_offset;
-        out->callee_id = cc.desc.callee_id;
-        out->available = why.empty() ? 1u : 0u;
-        out->wrappers = count;
-        copy_field(out->name, cc.name);
-        copy_field(out->display_name, cc.display_name);
-        if (to != kNoIndex) copy_field(out->callee, cold_funcs[to].id);
-        copy_field(out->reason, why);
+        KilnGameCallPointInfo full{};
+        // a caller built before 1.0 has no room for symbol: it gets what it knows and nothing past it
+        full.size = out->size >= sizeof full ? static_cast<uint32_t>(sizeof full)
+                                             : static_cast<uint32_t>(offsetof(KilnGameCallPointInfo, symbol));
+        full.func_id = cold_funcs[cc.func_idx].desc.stable_id;
+        full.call_index = call_idx - cold_funcs[cc.func_idx].call_offset;
+        full.callee_id = cc.desc.callee_id;
+        full.available = why.empty() ? 1u : 0u;
+        full.wrappers = count;
+        copy_field(full.name, cc.name);
+        copy_field(full.display_name, cc.display_name);
+        if (to != kNoIndex) copy_field(full.callee, cold_funcs[to].id);
+        copy_field(full.reason, why);
+        copy_field(full.symbol, cc.symbol);
+        std::memcpy(out, &full, full.size);
     }
 
     // Host-admitted dynamic community functions (cold miss path only; never touches built-in HotFunc/LUT).
@@ -4414,7 +4418,7 @@ KilnResult GameFunctionsCore::wrap_call(KilnOwner owner, KilnStr name, const Kil
 }
 
 KilnResult GameFunctionsCore::find_call(KilnStr name, KilnGameCallPointInfo* out) {
-    if (!out || out->size < sizeof(KilnGameCallPointInfo) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < offsetof(KilnGameCallPointInfo, symbol) || !str_valid(name)) return KILN_ERR_INVALID_ARGUMENT;
     const auto found = impl_->call_by_name.find(std::string(sv(name)));
     if (found == impl_->call_by_name.end()) return KILN_ERR_NOT_FOUND;
     impl_->fill_call_info(found->second, out);
@@ -4422,7 +4426,7 @@ KilnResult GameFunctionsCore::find_call(KilnStr name, KilnGameCallPointInfo* out
 }
 
 KilnResult GameFunctionsCore::call_at(uint32_t stable_id, uint32_t index, KilnGameCallPointInfo* out) {
-    if (!out || out->size < sizeof(KilnGameCallPointInfo)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!out || out->size < offsetof(KilnGameCallPointInfo, symbol)) return KILN_ERR_INVALID_ARGUMENT;
     const uint32_t idx = impl_->find_func_idx(stable_id);
     if (idx == kNoIndex || index >= impl_->cold_funcs[idx].call_count) return KILN_ERR_NOT_FOUND;
     impl_->fill_call_info(impl_->cold_funcs[idx].call_offset + index, out);

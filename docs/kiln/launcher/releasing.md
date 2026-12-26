@@ -480,7 +480,8 @@ the notices. The scan is stricter than the old one: it opens archives by their c
 FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
 image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
 ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
-the old way by themselves and say why. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
+the old way by themselves and say why. So does every 1.0 build for now: the steps don't check yet the runtime that its direct
+launchers download, nor the pin of it in them. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
 that makes its files is done, beside the build ("Files that come early" below).
 
 A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it

@@ -1261,10 +1261,15 @@ KilnStr KILN_CALL internal_boot_id() {
     return g_boot_id.empty() ? KilnStr{nullptr, 0} : KilnStr{g_boot_id.data(), g_boot_id.size()};
 }
 
+KilnResult KILN_CALL internal_after_late(void(KILN_CALL* fn)(void*), void* user) {
+    return native_mods::after_late(fn, user) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
 const KilnBootInternalApi g_boot_internal_api = {
     {sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION},
     &internal_boot_id,
     &internal_copy_world,
+    &internal_after_late,
 };
 
 }  // namespace

@@ -15,12 +15,13 @@ public sealed unsafe class RenderFakeTests
     private static readonly EntityId Bench = new(4200);
 
     [Fact]
-    public void TheTableIsTheHeadersV2()
+    public void TheTableIsTheHeaders()
     {
-        // kiln_render.h v2: the header, v1's thirteen functions and the five outline functions
+        // kiln_render.h as of 1.0: the kit answers v1's thirteen functions, the outlines and the render textures (v6 and the
+        // three for a mod's own picture); the rest of the table is null
         var t = (uint*)KitBackend.Instance.Service("kiln.render", 1);  // KilnServiceHeader { size, version }
         Assert.True(t != null);
-        Assert.Equal((152u, 3u), (t[0], t[1]));  // v3 (0.2.0-dev.30.5): through walls, no new member
+        Assert.Equal((480u, 6u), (t[0], t[1]));
     }
 
     [Fact]

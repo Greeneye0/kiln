@@ -1121,6 +1121,14 @@
           "members": 1
         },
         {
+          "name": "items.loot.filter",
+          "members": 1
+        },
+        {
+          "name": "items.loot.knowledge",
+          "members": 1
+        },
+        {
           "name": "items.move",
           "members": 10
         },
@@ -1134,6 +1142,10 @@
         },
         {
           "name": "items.rename",
+          "members": 1
+        },
+        {
+          "name": "items.salvage",
           "members": 1
         },
         {
@@ -2195,6 +2207,10 @@
         },
         {
           "name": "ui.item_detail",
+          "members": 2
+        },
+        {
+          "name": "ui.native_pass",
           "members": 2
         },
         {

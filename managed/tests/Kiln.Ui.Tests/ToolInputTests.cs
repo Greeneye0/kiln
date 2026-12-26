@@ -76,7 +76,7 @@ public sealed class ToolInputTests : IDisposable
         Assert.Contains("Wheel", Assert.Throws<ArgumentException>(() => Begin(new ToolInputOptions { Keys = [MouseKeys.WheelUp] })).Message);
         Assert.Throws<ArgumentException>(() => Begin(new ToolInputOptions { Chords = [new KeyChord(0x200, KeyMods.None)] }));
         Assert.Throws<ArgumentException>(() => Begin(new ToolInputOptions { Keys = [0] }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => Begin(new ToolInputOptions { HoldActions = [(GameAction)10] }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Begin(new ToolInputOptions { HoldActions = [(GameAction)GameInputNative.ActionCount] }));
         Assert.Throws<InvalidOperationException>(() => ToolInput.Begin(new ToolInputOptions { Wheel = true }));  // not mod code
         Assert.Empty(_host.Calls);
     }

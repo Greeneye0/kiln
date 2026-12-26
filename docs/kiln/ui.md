@@ -618,10 +618,12 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
   mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
   tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
-- **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
-  `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
-  per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
-  every list has a heading (`AddTab(..., [], ...)` then `AddSubcategoryTo` per heading).
+- **Headings in a mod's tab.** The game heads each list "Tab — Subcategory", except a tab's first one, which it knows by
+  its place: it never reads that list's label and heads it "Unassorted", or with the tab's name alone when the tab has no
+  other list. A list with no recipe to show gets no heading and takes no room. A mod's tab has its own list first (the
+  `recipes` given to `AddTab`), empty when you give none, then one list per subcategory added to it: so a tab of headings
+  is `AddTab(..., [], ...)` then `AddSubcategoryTo` per heading, each under its own name. `Tabs` lists the tab's own list
+  only when it has recipes or the tab has nothing else. (Read in the game's code; not yet seen in a running game.)
 - **Reading the menu back:** `Ui.Crafting.Tabs(workshop, language = null)` gives the tabs as the menu shows them once it
   rebuilds: `CraftingMenuTab` (`Workshop`, `Index` = what `AddSubcategory` takes, `Group` = the tab's GUID, the one
   `CraftingGroups` constants name, `Label` / `DisplayName` in the game's language or the one asked, `Mod` = the id of the
@@ -2499,7 +2501,9 @@ if (!session.Ok) Warn(session.Reason);
   listener, `KeyListenFlags.Own` above); `IsDown(code)` says whether one is held. `Wheel`: the notches go to `OnWheel`
   with the modifiers held. While Kiln's menu, a Kiln screen or a Kiln text field has the input, the session takes nothing.
 - **What it holds whatever the binding.** `Hotbar`: the game's action bar keeps its slot, from the wheel, the slot keys
-  or a pad (kiln.client.game_input's hold, [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
+  or a pad, and since 1.0.0 also its page (the swap to the other bar, Alt by default); a swap key held past the session's
+  end does not swap when it is let go (kiln.client.game_input's hold,
+  [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
   The wheel only reaches the game through window input Kiln edits first, so `Wheel` alone already stops wheel cycling;
   `Hotbar` also covers every other binding. `HoldActions`: those game actions stay released at every input sample, so a
   held tool never swings or draws the bow even when the game sees a button some other way.
@@ -2509,7 +2513,9 @@ if (!session.Ok) Warn(session.Reason);
   either, so nothing is left held. One session at a time in the game: `Begin` while another is active is not `Ok`, and
   its `Reason` names the other.
 - **Where.** `ToolInput.Available`: a game client with kiln.ui.input and the game's screens (row `ui.tool_input`).
-  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build).
+  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build). The
+  page needs row `client.actionbar_page_hold` as well; where only that one is off, `HotbarAvailable` stays true and the
+  page can still change.
   `HoldActions` needs `client.game_input`. A session that asks for a piece that is off does not begin, and its `Reason`
   names the row; the other options still work on their own.
 - **Threads.** `Begin` and `Dispose` from any thread. `OnKey` and `OnWheel` run on the game's window thread before the

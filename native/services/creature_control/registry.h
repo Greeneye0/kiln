@@ -69,6 +69,9 @@ public:
     virtual BodyRead read(KilnEntity entity) = 0;
     // The body's whole SteeringAgent as it is now; false when it has none or it could not be read.
     virtual bool steering_bytes(KilnEntity entity, std::vector<uint8_t>* out) = 0;
+    // CanMove and CanRotate as far as the creature's own AI would give them (movement_abilities): ORs them into
+    // Actor.currentAbilityMask and returns the bits that were missing (0: none, or the body cannot be read).
+    virtual uint32_t give_movement(KilnEntity entity) = 0;
     // The broker's own AI-off layer (kiln.creatures ai_switch under the broker's owner).
     virtual KilnResult ai_layer(KilnEntity entity, bool off) = 0;
     // The creature's AI as it runs now: 1 on, 0 off (some owner holds it off), -1 no AI the broker can switch.
@@ -251,6 +254,7 @@ private:
         bool have_base = false, base_steering = false;
         std::vector<uint8_t> steering;
         bool ai_layer = false;         // the broker's AI-off layer is held
+        bool movement_due = false;     // an input lease took the body from its brain: CanMove / CanRotate back once no action runs
         bool steering_out = false;     // the baseline's SteeringAgent is absent now (as of the last read)
         uint64_t seq = 0;              // transition_sequence counter
         uint32_t winner = kNone;       // lease slot that is Active (verified)

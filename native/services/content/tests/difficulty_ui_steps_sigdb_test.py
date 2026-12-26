@@ -10,7 +10,7 @@ maxItems 32 for every list; this test proves, from the code of each build, that 
 
   1. reflection: the offset of every option's steps header in keen::FbUiBundle;
   2. every instruction that addresses such a header leads, at its next call, to one copy helper; every option but durability and
-     worldRefreshTime (no reader: unproven rows) is read at least once;
+     worldRefreshTime (no reader: read "never" rows) is read at least once;
   3. the helper grows the array only when the list holds more than its capacity, through the array's grow callback, with no
      "may fail" flag;
   4. each reading function (or the constructor it calls) builds the array with the inline storage, capacity 32, the grow callback and
@@ -43,7 +43,7 @@ SCHEMA = ROOT / "schema/registry/difficultyUi.json"
 ARCHIVE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")  # the archived static copies (runners get them synced)
 NO_ALLOCATOR = b"No allocator set in BaseDynamicArray"
 NO_CHANGE = b"Cannot increase slice capacity"
-UNREAD = {"durability", "worldRefreshTime"}  # no located reader: unproven rows in regmap/common/difficultyUi.json
+UNREAD = {"durability", "worldRefreshTime"}  # no located reader: read "never" rows in regmap/common/difficultyUi.json
 
 # reflection records (tools/kfc/kfc/refl.py): qualified name, its length, the hash of the name, fields
 REC_QNAME, REC_COUNT, REC_HASH, REC_FIELDS = 0x20, 0x48, 0x50, 0x58

@@ -67,6 +67,7 @@ internal static class GameReads
         reads.Cancel();
         var until = Environment.TickCount64 + (long)StopWait.TotalMilliseconds;
         WorldIndex.Stopped(until);
+        PlacedIndex.Stopped(until);
         KnowledgeCategoryIndex.Stopped(until);
     }
 

@@ -117,8 +117,9 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal(ToolsHotbarNative.HotbarSlotOffset, Offset(&k, &k.HotbarSlot));
         Assert.Equal(1u, GameInputNative.HoldActionbar);
         // KILN_GAME_ACTION_* and KILN_GAME_HELD_* (Kiln.ActionKind's numbers)
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }, Enum.GetValues<GameAction>().Select(a => (int)a));
-        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special", "Glide" },
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, Enum.GetValues<GameAction>().Select(a => (int)a));
+        Assert.Equal(new[] { "PrimaryAttack", "SecondaryAttack", "Block", "Dodge", "Jump", "Interact", "Sneak", "Sprint", "Special", "Glide",
+                "SecondaryButton" },
             Enum.GetNames<GameAction>());
         Assert.Equal((0, 1, 2), ((int)ActionKind.Melee, (int)ActionKind.Bow, (int)ActionKind.Tool));
     }
@@ -136,7 +137,7 @@ public sealed unsafe class GameInputTests : IDisposable
         hold!.Dispose();
         hold.Dispose();
         Assert.Equal(new[] { handle }, FakeGameInputTable.Unsubscribed);
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Hold(_mod, false, [(GameAction)10], out _));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Hold(_mod, false, [(GameAction)GameInputNative.ActionCount], out _));
     }
 
     [Fact]
@@ -264,7 +265,7 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump] }));
         Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump], Tap = [GameAction.Jump], HoldTime = TimeSpan.Zero }));
         Assert.Throws<ArgumentException>(() => GameInput.TapOrHold(new() { Source = [GameAction.Jump], Tap = [GameAction.Jump], TapGap = TimeSpan.FromSeconds(11) }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.TapOrHold(new() { Source = [(GameAction)10], Tap = [GameAction.Jump] }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.TapOrHold(new() { Source = [(GameAction)GameInputNative.ActionCount], Tap = [GameAction.Jump] }));
         var options = new GameTapOrHoldOptions { Source = [GameAction.Jump], Tap = [GameAction.Jump] };
         FakeGameInputTable.Rc = GameInputNative.Unavailable;
         Assert.Contains("no input on this game build", Assert.Throws<InvalidOperationException>(() => GameInput.TapOrHold(options)).Message);
@@ -357,7 +358,7 @@ public sealed unsafe class GameInputTests : IDisposable
     public void Arguments_and_native_refusals()
     {
         Assert.Throws<ArgumentNullException>(() => GameInput.OnSample(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)10, TimeSpan.FromMilliseconds(100)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameInput.Repeat((GameAction)GameInputNative.ActionCount, TimeSpan.FromMilliseconds(100)));
         FakeGameInputTable.Rc = 5;  // BUFFER_TOO_SMALL
         Assert.Contains("64 subscriptions", Assert.Throws<InvalidOperationException>(() => GameInput.OnSample((ref GameInputSample s) => { })).Message);
         FakeGameInputTable.Rc = 3;  // UNAVAILABLE (a refused install)
@@ -508,7 +509,7 @@ public sealed unsafe class GameInputTests : IDisposable
         {
             try
             {
-                x.Press((GameAction)10);
+                x.Press((GameAction)GameInputNative.ActionCount);
             }
             catch (Exception e)
             {
@@ -724,7 +725,7 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.All(FakeGameInputTable.Steps, x => Assert.Equal(FakeGameInputTable.HandleOf(0), x.Play));
         Assert.Equal(9, FakeGameInputTable.Steps.Select(x => x.User).Distinct().Count());  // each step its own answer
         // the arguments Kiln.Client checks before native does
-        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)10); });
+        Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press((GameAction)GameInputNative.ActionCount); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 0); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Jump, 36001); });
         Assert.Throws<ArgumentOutOfRangeException>(() => { _ = player.Press(GameAction.Dodge, new Vector2(1.5f, 0f)); });
@@ -779,7 +780,7 @@ public sealed unsafe class GameInputTests : IDisposable
         Assert.Equal((true, true, false), (player.IsHeld(GameAction.Block), player.IsHeld(GameAction.Jump),
             player.IsHeld(GameAction.PrimaryAttack)));  // another player's hold is not this one's
         Assert.True(other.IsHeld(GameAction.PrimaryAttack));
-        Assert.False(player.IsHeld((GameAction)10));  // not an action: false, never a throw
+        Assert.False(player.IsHeld((GameAction)GameInputNative.ActionCount));  // not an action: false, never a throw
         Assert.False(player.IsHeld((GameAction)(-1)));
         // native errors read false: UNAVAILABLE (the row off), NOT_FOUND (the play ended: a revoked owner)
         FakeGameInputTable.HeldRc = 3;

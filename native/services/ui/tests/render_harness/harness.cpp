@@ -83,6 +83,7 @@ void vk_extent(uint32_t* w, uint32_t* h) {
     *w = static_cast<uint32_t>(g_w);
     *h = static_cast<uint32_t>(g_h);
 }
+uint64_t vk_presents() { return 0; }
 // kiln.render's outlines are Windows glue (outline.cpp); the table's members are stand-ins here
 KilnResult KILN_CALL outline_add(KilnOwner, KilnEntity, const KilnRenderOutline*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_info(KilnHandle, KilnRenderOutlineInfo*) { return KILN_ERR_NOT_FOUND; }
@@ -109,6 +110,9 @@ KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_E
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set_pixels(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set_png(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL reads(KilnHandle, KilnRenderTextureReads*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace rtex
 // kiln.render's world faces are the overlay's Vulkan glue (faces.cpp, 0.2.0-dev.32.16): none draw here, and the table's
 // members are stand-ins

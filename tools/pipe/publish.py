@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -147,6 +148,35 @@ def faults_of(tree, version):
     return bad
 
 
+TO_MEND = """A commit's message can be changed until it is pushed and built. A word that means something else gets a table in {path}:
+[[accept]]
+check = "check-commit-words"
+file = "…"       # as above, up to the first colon
+finding = "…"    # the rest
+reason = "…\""""
+
+
+def worded(tree, version):
+    """[(file, finding)] that check-commit-words would stop the release for, before anything is built: after that no message can change without a
+    new build. The messages that the remote does not have yet, and the notes; what the data file accepts is left out."""
+    read, remote, step = reader(tree), release.private()["kiln.remote"], "check-commit-words"
+    seen = subprocess.run(["git", "-C", tree.repo, "for-each-ref", "--count=1", f"refs/remotes/{remote}/"], capture_output=True, env=tree.env)
+    if seen.returncode or not seen.stdout:
+        raise PipeError(f"which commits {remote} has is not known here: git fetch {remote}, then the same command again", "INFRA")
+    with tempfile.TemporaryDirectory(prefix="pipe-words-") as d:
+        formats.write_atomic(f"{d}/notes.md", (read(release.notes_path(version)) or "").encode())
+        r = subprocess.run([sys.executable, "-I", f"{tree.repo}/tools/release/lib/publish_git.py", "words", f"kiln={tree.repo}:{remote}:{tree.commit}", "--", f"{d}/notes.md"],
+                           env={**os.environ, "PIPE_REPORT": f"{d}/report.json"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        told = formats.read_report(f"{d}/report.json")
+    if r.returncode and not told.get("findings"):
+        raise PipeError(f"the words of the commits could not be looked at: {told.get('message') or r.stdout[-300:]}")
+    found, text = [said(f) for f in told.get("findings", [])], read(release.data_path(version))
+    for x in release.parse_data(text, version)["accept"] if found and text else ():
+        if x["check"] == step and (x["file"], x["finding"]) in found:
+            found.remove((x["file"], x["finding"]))
+    return found
+
+
 def plan(pipe, a):
     version = release_of(a.target)
     if a.only or a.fresh or a.anew or a.ahead or a.post or a.json or a.machines > 1:
@@ -154,8 +184,11 @@ def plan(pipe, a):
     machine = runs_.Machine(a.cores, a.ram_gb, [*a.has, "pc"])
     with pipe.Loaded(a.input) as l:
         faults = faults_of(l.tree, version)
-        for path, text in faults:
+        words = worded(l.tree, version) if os.environ.get(release.PRIVATE_ENV) else []
+        for path, text in [*faults, *words]:
             print(f"FAULT    {path}: {text}")
+        if words:
+            print(TO_MEND.format(path=release.data_path(version)))
         if not faults:
             print(f"{release.data_path(version)}, the notes and every place that names the version are in order")
         try:
@@ -171,7 +204,7 @@ def plan(pipe, a):
             print(f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}")
         if data.get("unchecked"):
             print(f"goes without its full check, if that is missing: {data['unchecked']}")
-        code = EXIT["FAIL"] if faults else 0
+        code = EXIT["FAIL"] if faults or words else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
             state = release.State(p["state"], version)
@@ -273,7 +306,7 @@ def run(pipe, a):
                         "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
     if not a.input:
-        code, a.input = build(version)
+        code, a.input = build(pipe, version)
         if code:
             return code
     given = runs_.folders_of(a.input)
@@ -350,11 +383,16 @@ def full_check(pipe, l, built, data):
     return found
 
 
-def build(version):
+def build(pipe, version):
     """(exit code, the --input words) of a release that nobody gave a folder of: the one a build left where the private file says, or a new one."""
     p = release.private()
     at = f"{os.path.abspath(os.path.expanduser(p['build.to']))}/{version}"
     if not os.path.isdir(f"{at}/release"):
+        with pipe.Loaded([]) as l:
+            words = worded(l.tree, version)
+        if words:
+            raise PipeError(f"nothing is built yet: {len(words)} of the private lists' words would become public\n" + "".join(f"  {f}: {x}\n" for f, x in words) +
+                            TO_MEND.format(path=release.data_path(version)), "FAIL")
         print(f"no {at}/release yet: {p['build.start']}", flush=True)
         r = subprocess.run(["bash", "-c", p["build.start"]], env={**os.environ, "VERSION": version})
         if r.returncode:

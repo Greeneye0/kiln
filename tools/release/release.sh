@@ -265,6 +265,7 @@ if ((!host_build)); then
   disjoint_dirs "$glibc" "$out"
 fi
 key=$HOME/.config/kiln-release/updater.key
+unset KILN_AUTHENTICODE_CA   # (authenticode.sh verify: a release is held against the root in the repository, whatever this shell has)
 # (the preflight alone signs nothing)
 # (KILN_SIGN_RELAY: this runs on a rented machine, without any key; the PC signs: remote-build.sh, lib/sign-relay.sh)
 ((preflight_only)) || [[ -n ${KILN_SIGN_RELAY:-} ]] || [[ -f $key && -f $key.password ]] || { echo "no updater key at $key (+ .password): see releasing.md" >&2; exit 1; }

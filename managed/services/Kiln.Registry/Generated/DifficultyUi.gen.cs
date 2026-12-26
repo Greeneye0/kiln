@@ -82,7 +82,7 @@ public sealed partial class DifficultyUiEntry : IRegistryEntry
     [RegistryField("difficultyUi.shroudTime", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public RegistryValueList<double> ShroudTime => new(_c, DifficultyUiFields.ShroudTime, static (c, i) => RegistryCells.Double(c, DifficultyUiFields.ShroudTime, i), static (c, i, v) => RegistryCells.Set(c, DifficultyUiFields.ShroudTime, i, v));
 
-    /// <summary>The steps the world settings menu's slider for item durability offers, in the menu's order (2 down to .5 on this build). No game code reads this list on this build: an edit of it is refused. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>The steps the world settings menu's slider for item durability offers, in the menu's order (2 down to .5 on this build). The game is not known to read this list on this build: Kiln takes edits of it and logs once in kiln.log. Since 0.2.0-dev.32.2.</summary>
     [RegistryField("difficultyUi.durability", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public RegistryValueList<double> Durability => new(_c, DifficultyUiFields.Durability, static (c, i) => RegistryCells.Double(c, DifficultyUiFields.Durability, i), static (c, i, v) => RegistryCells.Set(c, DifficultyUiFields.Durability, i, v));
 
@@ -114,7 +114,7 @@ public sealed partial class DifficultyUiEntry : IRegistryEntry
     [RegistryField("difficultyUi.perkUpgradeRecyclingFactor", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public RegistryValueList<double> PerkUpgradeRecyclingFactor => new(_c, DifficultyUiFields.PerkUpgradeRecyclingFactor, static (c, i) => RegistryCells.Double(c, DifficultyUiFields.PerkUpgradeRecyclingFactor, i), static (c, i, v) => RegistryCells.Set(c, DifficultyUiFields.PerkUpgradeRecyclingFactor, i, v));
 
-    /// <summary>The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on this build). No game code reads this list on this build: an edit of it is refused. Since 0.2.0-dev.32.2.</summary>
+    /// <summary>The steps the world settings menu's slider for how soon the world refreshes offers, in the menu's order (.5 to 5 on this build). The game is not known to read this list on this build: Kiln takes edits of it and logs once in kiln.log. Since 0.2.0-dev.32.2.</summary>
     [RegistryField("difficultyUi.worldRefreshTime", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public RegistryValueList<double> WorldRefreshTime => new(_c, DifficultyUiFields.WorldRefreshTime, static (c, i) => RegistryCells.Double(c, DifficultyUiFields.WorldRefreshTime, i), static (c, i, v) => RegistryCells.Set(c, DifficultyUiFields.WorldRefreshTime, i, v));
 

@@ -862,6 +862,9 @@ bool placements_tree(const OwnWorkshop& m, Blob tabs, const Geometry& g, MenuIo&
         if (std::find(list.begin(), list.end(), p.id) == list.end()) list.push_back(p.id);
     }
     if (used.empty()) return false;
+    // The game heads a tab's first list by its place, never by the list's own label (client 27410447: walker 0xd787b0, headings
+    // 0xc08bf0), and draws nothing for a list without a recipe: each tab keeps its first list in front, empty when no recipe is there.
+    for (auto& [t, subs] : used) subs.try_emplace(0);
     auto* groups = static_cast<uint8_t*>(io.alloc(anchor, used.size() * gs));
     if (!groups) return false;
     *bytes += used.size() * gs;
@@ -884,15 +887,15 @@ bool placements_tree(const OwnWorkshop& m, Blob tabs, const Geometry& g, MenuIo&
         uint32_t si = 0;
         for (const auto& [s, rids] : subs) {
             uint8_t* set = sets + size_t(si) * ss;
-            auto* list = static_cast<uint32_t*>(io.alloc(anchor, rids.size() * 4));
+            auto* list = static_cast<uint32_t*>(io.alloc(anchor, std::max<size_t>(4, rids.size() * 4)));
             if (!list || !io.read(os.data + s * uintptr_t(ss), set, ss)) return false;
             *bytes += rids.size() * 4;
             if (g.labels()) {
                 char key[48];
                 std::snprintf(key, sizeof key, "kiln.own:%x:%u:%u", m.workshop, t, s);
-                io.guid(key, set + g.s_id);
+                io.guid(rids.empty() ? kKeptFirst : key, set + g.s_id);  // (only the first list kept in front above is empty)
             }
-            std::memcpy(list, rids.data(), rids.size() * 4);
+            if (!rids.empty()) std::memcpy(list, rids.data(), rids.size() * 4);
             if (!point(set + g.sub_recipes, S + si * uintptr_t(ss) + g.sub_recipes, reinterpret_cast<uintptr_t>(list),
                        static_cast<uint32_t>(rids.size())))
                 return false;

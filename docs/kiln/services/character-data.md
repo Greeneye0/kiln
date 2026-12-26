@@ -160,14 +160,13 @@ On a supported build, missing `world.entity_incarnation` coverage returns `Owned
 Keep the record on either refusal. Once both checks pass, Kiln returns the existing live body if it
 has one or checks the proposed site before spawning.
 
-Placement accepts full clearance. Where the build's collider registration is unqualified
-(`ColliderRegistrationUnverified`), it also accepts *registered-collider clearance*: the voxel samples, the whole voxel
-volume and the entity-origin check passed, and the engine's overlap found no registered collider in the body's box
-while the touched cells stayed loaded. That is less than full clearance: a shape from a neighbouring scene part that is
-not loaded, or one the engine has not registered yet in this step, can be missed
-([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
-unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
-applies only to owned body restore, never to rider placement or recovery.
+Placement accepts full clearance. Since 0.2.0-dev.33.36, `Queries.CheckBodyPlacement` returns a full-clearance
+candidate with advisory reason `RegisteredCollidersOnly` once the voxel samples, the whole voxel volume and the
+entity-origin check pass and the engine's overlap finds no registered collider in the body's box while the touched
+cells stay loaded. That is still registered-only physics: a shape from a neighbouring scene part that is not loaded,
+or one the engine has not registered yet in this step, can be missed ([why](../../re/collider-registration.md)).
+`OwnedEntityRecords.Restore` also keeps the legacy `ColliderRegistrationUnverified` fallback for older native builds.
+Any collider contact, an unloaded cell, an exhausted budget or an unverified lifetime still declines the site.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
 

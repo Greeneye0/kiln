@@ -31,7 +31,14 @@ void session_stopping(uint32_t, uint32_t) {}
 void tick_hops(uint32_t) {}
 bool tasks_window(uint32_t, bool, kiln::tasks_stats::WindowSnapshot*) { return false; }  // no pool: lines keep their older shape
 }  // namespace tasks_svc
+// The prediction probe has no local player or game functions in this test host.
+namespace svc {
+const void* find(std::string_view, uint32_t) { return nullptr; }
+}  // namespace svc
 namespace gate {
+namespace game_functions {
+const KilnGateFunctionsApi* table() { return nullptr; }
+}  // namespace game_functions
 // kiln.gate (services/gate_service.cpp, gate_core.cpp) is not part of this probe: no mod's writes or holds are queued, so a
 // world's Gate turn (tick.cpp gate_turn, after its last Pre subscriber) has nothing to apply. The probe checks the tick's own
 // fault recovery; a fault inside the Gate's turn is the Gate's (gate_turn catches it, the step goes on).

@@ -56,6 +56,13 @@
           "mode": "observe",
           "reads": [],
           "notes": "Mid-site at GameUiFrame+0x69b after UI pieces are built with the outer layout scope still open."
+        },
+        {
+          "name": "screenBegin",
+          "symbol": "ui/NativeScreenBegin",
+          "mode": "observe",
+          "reads": [],
+          "notes": "Before dispatch to the active screen, with the UI context published and the outer scope open."
         }
       ]
     },
@@ -1513,6 +1520,7 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
+        "call",
         "before",
         "after"
       ],
@@ -19619,6 +19627,15 @@
           ],
           "notes": "At LocalProducer+0x97: forces AL = 1 when Kiln has active offscreen character preview renders so the render-graph pass runs even when vanilla inventory preview is closed."
         }
+      ],
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Character Preview Local Producer: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "preview/LocalProducer.RowsBeginCall",
+          "notes": "Starts the walk over the rows of the game's program local_player_ui_render_setup."
+        }
       ]
     },
     {
@@ -27296,7 +27313,7 @@
       "displayName": "Bind Render Instances",
       "side": "client",
       "thread": "any",
-      "symbol": "render/InstanceBind",
+      "symbol": "body/InstanceBindPose",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -28486,6 +28503,7 @@
       "modes": [
         "observe",
         "before",
+        "after",
         "override"
       ],
       "doc": "Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.",
@@ -29302,7 +29320,7 @@
       "modes": [
         "observe"
       ],
-      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.",
+      "doc": "Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.",
       "params": [
         {
           "name": "context",
@@ -29312,6 +29330,40 @@
       ],
       "returns": "void",
       "notes": "Nothing calls it directly: the game reaches it through its table of systems.",
+      "taps": [
+        {
+          "name": "hold",
+          "symbol": "world/TeleportApplyHold",
+          "mode": "modify",
+          "checked": true,
+          "capability": "world.teleport_wait",
+          "reads": [
+            {
+              "name": "programCtx",
+              "reg": "rsi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "frameBase",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "nextIp",
+              "reg": "rip",
+              "type": "u64"
+            }
+          ],
+          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+        }
+      ],
       "calls": [
         {
           "name": "firstRow",
@@ -29822,7 +29874,7 @@
       "displayName": "Skeleton Group Pose",
       "side": "client",
       "thread": "render",
-      "symbol": "render/GroupPose",
+      "symbol": "anim/PoseSubmit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -29913,7 +29965,7 @@
       "displayName": "Skeleton Pose Submit",
       "side": "client",
       "thread": "render",
-      "symbol": "render/SkeletonSubmit",
+      "symbol": "ownpose/Submit",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
@@ -31351,7 +31403,7 @@
       "displayName": "Scene Instance Transform",
       "side": "client",
       "thread": "any",
-      "symbol": "render/SceneInstanceTransform",
+      "symbol": "body/InstanceSetTransformsThunk",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [],
@@ -32691,10 +32743,20 @@
       "symbol": "ui/TextInputDialog",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
-      "doc": "Draws the dialog that asks for a text. Listed for the named calls inside it.",
-      "params": [],
-      "returns": "void",
+      "modes": [
+        "call",
+        "before",
+        "after"
+      ],
+      "doc": "Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists the named calls inside it.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "s32",
       "calls": [
         {
           "name": "firstFieldState",
@@ -32910,52 +32972,163 @@
       "returns": "void"
     },
     {
-      "id": "world.teleportLanding",
-      "displayName": "World: Teleport Landing",
-      "side": "both",
+      "id": "client.cursor",
+      "displayName": "Cursor System",
+      "side": "client",
       "thread": "jobWorker",
-      "symbol": "world/TeleportApply",
+      "symbol": "client/CursorSystem",
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [],
-      "capability": "world.teleport_wait",
-      "doc": "Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.",
-      "taps": [
+      "doc": "The game's program client_cursor. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
         {
-          "name": "hold",
-          "symbol": "world/TeleportApplyHold",
-          "mode": "modify",
-          "checked": true,
-          "capability": "world.teleport_wait",
-          "reads": [
-            {
-              "name": "programCtx",
-              "reg": "rsi",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "frameBase",
-              "reg": "rbp",
-              "type": "opaquePtr"
-            },
-            {
-              "name": "stack",
-              "reg": "rsp",
-              "type": "opaquePtr"
-            }
-          ],
-          "writes": [
-            {
-              "name": "nextIp",
-              "reg": "rip",
-              "type": "u64"
-            }
-          ],
-          "notes": "Once per pending traveller, before the game reads its ground-snap flag. Writing nextIp = world/TeleportApplyNext leaves the entity and its Teleport component as they are for this step, as the game's own ground search does."
+          "name": "rowsBegin",
+          "displayName": "Cursor System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "client/CursorSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.actionbarSetup",
+      "displayName": "Action Bar Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/ActionbarSetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program setup_actionbar. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Action Bar Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/ActionbarSetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "visuals.collectionModels",
+      "displayName": "Collection Models System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "visuals/CollectionModelsSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program render_collection_models. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Collection Models System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "visuals/CollectionModelsSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetup",
+      "displayName": "Inventory Setup System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "items.inventorySetupInit",
+      "displayName": "Inventory Setup Init System",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "items/InventorySetupInitSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program inventory_setup_init. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Inventory Setup Init System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "items/InventorySetupInitSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "ui.unlockedRecipes",
+      "displayName": "Unlocked Recipes UI System",
+      "side": "client",
+      "thread": "jobWorker",
+      "symbol": "ui/UnlockedRecipesSystem",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "doc": "The game's program unlocked_recipes_ui. Listed for the named calls inside it.",
+      "params": [],
+      "returns": "void",
+      "calls": [
+        {
+          "name": "rowsBegin",
+          "displayName": "Unlocked Recipes UI System: Rows Begin",
+          "callee": "world.iterBegin",
+          "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall",
+          "notes": "Starts the walk over the program's rows."
+        }
+      ]
+    },
+    {
+      "id": "ui.settingOptionBool",
+      "displayName": "Setting Option Widget (Bool)",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SettingOptionBool",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.native_pass.option",
+      "doc": "Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "value",
+          "type": "opaquePtr",
+          "reg": "rdx"
         }
       ],
-      "params": [],
-      "returns": "void"
+      "returns": "bool"
     }
   ]
 }

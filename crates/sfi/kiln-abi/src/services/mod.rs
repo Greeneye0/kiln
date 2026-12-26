@@ -140,6 +140,7 @@ pub mod kiln_ui_hudpanels;
 pub mod kiln_ui_input;
 pub mod kiln_ui_inventory;
 pub mod kiln_ui_item_detail;
+pub mod kiln_ui_native;
 pub mod kiln_ui_playerbars;
 pub mod kiln_ui_screenrows;
 pub mod kiln_ui_slots;

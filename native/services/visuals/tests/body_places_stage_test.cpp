@@ -48,6 +48,15 @@ bool copy_in(uintptr_t addr, void* dst, size_t n) {
     std::memcpy(dst, reinterpret_cast<const void*>(addr), n);
     return true;
 }
+bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
+    try {
+        fn(ctx);
+        return true;
+    } catch (uintptr_t at) {
+        if (fault) *fault = {0xc0000005u, at};
+        return false;
+    }
+}
 }  // namespace kvis::seh
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_own_poses;  // (character, bone set)
 namespace kop {
@@ -92,8 +101,18 @@ static Model& model_of(const Guid& g) {
     if (!m) m = std::make_unique<Model>(Model{g, 0});
     return *m;
 }
-static bool g_in_program = false, g_scene_full = false;
+static bool g_in_program = false, g_scene_full = false, g_no_models = false;
 static int g_calls = 0;
+// Every call Kiln makes of the game starts here. The one named in g_fault_in dies 16 bytes behind its start.
+static std::string_view g_fault_in;
+static int g_asked = 0, g_asked_at_fault = 0;
+template <class F>
+static void enter(const char* name, F* self) {
+    ++g_asked;
+    if (g_fault_in != name) return;
+    g_asked_at_fault = g_asked;
+    throw reinterpret_cast<uintptr_t>(self) + 16;
+}
 
 struct Renderer {
     void* pad[2]{};
@@ -175,29 +194,50 @@ static uint32_t one(const Span* s) {
     return *static_cast<const uint32_t*>(s->data);
 }
 static uint32_t game_create(void* r, const uint8_t* guid, const void*) {
+    enter("CreateInstance", &game_create);
     return g_scene_full ? (r_of(r), 0u) : r_of(r).create(Guid::of(guid));
 }
-static void game_remove(void* r, const Span* h) { r_of(r).remove(one(h)); }
-static void game_bind(void* r, const Span* h, uint32_t pose) { r_of(r).bind(one(h), pose); }
-static void game_place(void* r, const Span* h, const Span*) { r_of(r).at(one(h)).placed = true; }
-static void game_teleport(void* r, const Span* h, const Span*) { r_of(r).at(one(h)).jumped = true; }
-static void game_color(void* r, uint32_t h, uint8_t i, uint32_t v) { r_of(r).at(h).color[i] = v; }
+static void game_remove(void* r, const Span* h) {
+    enter("RemoveInstances", &game_remove);
+    r_of(r).remove(one(h));
+}
+static void game_bind(void* r, const Span* h, uint32_t pose) {
+    enter("InstanceBindPose", &game_bind);
+    r_of(r).bind(one(h), pose);
+}
+static void game_place(void* r, const Span* h, const Span*) {
+    enter("InstanceSetTransforms", &game_place);
+    r_of(r).at(one(h)).placed = true;
+}
+static void game_teleport(void* r, const Span* h, const Span*) {
+    enter("InstanceTeleport", &game_teleport);
+    r_of(r).at(one(h)).jumped = true;
+}
+static void game_color(void* r, uint32_t h, uint8_t i, uint32_t v) {
+    enter("InstanceSetColor", &game_color);
+    r_of(r).at(h).color[i] = v;
+}
 static void game_gradient(void* r, uint32_t h, uint32_t) { (void)r_of(r).at(h); }
 static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
+    enter("InstanceSetVisibility", &game_visible);
     CHECK(views == 0xffffffffu);
     r_of(r).at(one(h)).visible = on;
 }
 static void* game_acquire(void* models, const uint8_t* guid) {
+    enter("AcquireModel", &game_acquire);
     CHECK(g_in_program && models == &g_models);
+    if (g_no_models) return nullptr;
     Model& m = model_of(Guid::of(guid));
     ++m.refs;
     return &m;
 }
 static void game_release(void* models, void* model) {
+    enter("ReleaseModel", &game_release);
     CHECK(g_in_program && models == &g_models);
     CHECK(--static_cast<Model*>(model)->refs >= 0);
 }
 static void* game_lookup(void* r, uint32_t h) {
+    enter("InstanceLookup", &game_lookup);
     Renderer& renderer = r_of(r);
     const auto i = renderer.instances.find(h);
     return i == renderer.instances.end() ? nullptr : i->second.bytes;
@@ -207,6 +247,7 @@ static void set_blend(Instance& i, const std::vector<kbr::Blend>& list) {
     if (!list.empty()) std::memcpy(i.bytes + kEntries, list.data(), list.size() * sizeof(kbr::Blend));
 }
 static void game_blend(void* r, uint32_t h, const void* span) {
+    enter("InstanceSetBlendShapes", &game_blend);
     const auto* s = static_cast<const Span*>(span);
     CHECK(s->count <= 4);
     const auto* first = static_cast<const kbr::Blend*>(s->data);
@@ -248,15 +289,25 @@ struct Character {
 static std::map<uint32_t, Character> g_characters;
 static uint64_t g_session = 5, g_step = 100;
 static size_t g_slice = 16;  // characters in a slice
+static std::function<void()> g_before_stage;  // runs between the game's worker and Kiln's stage
 
-// The game's equipment worker for one row, with Kiln's equipment hook in its resolve (visuals_core.cpp's two halves).
+// ResolveEquipmentVisuals with Kiln's hook on it (visuals.cpp, visuals_core.cpp's two halves), called from kWorker or kDoll.
+constexpr uintptr_t kWorker = 0x38e61e, kDoll = 0x38db9e;
+static void resolve(const Character& c, uintptr_t return_address, uint32_t& hide, uint32_t& fits) {
+    uint32_t h = 0, f = 0;
+    hide = c.hides;
+    fits = c.fits;
+    kpl::places_caller(return_address);
+    if (!kpl::places_masks_wanted() || !kpl::places_masks(c.entity, &h, &f, nullptr)) return;
+    if (h) kpl::places_added(c.entity, h & ~hide, nullptr);
+    hide |= h;
+    fits |= f;
+}
+
+// The game's equipment worker for one row.
 static void worker(Character& c) {
-    uint32_t hide = c.hides, fits = c.fits, h = 0, f = 0;
-    if (kpl::places_masks_wanted() && kpl::places_masks(c.entity, &h, &f, nullptr)) {
-        if (h) kpl::places_added(c.entity, h & ~hide, nullptr);
-        hide |= h;
-        fits |= f;
-    }
+    uint32_t hide = 0, fits = 0;
+    resolve(c, kWorker, hide, fits);
     Equipment& e = c.equipment;
     Renderer& r = *g_renderer;
     for (uint32_t s = 0; s < kSlotsUsed; ++s) {
@@ -299,7 +350,7 @@ static std::map<KilnHandle, Wrap> g_wraps;
 static std::vector<std::pair<KilnTaskFn, void*>> g_posted;
 static KilnHandle g_next_handle = 1;
 static std::string g_log;
-static uint32_t g_places_state = 99;
+static uint32_t g_places_state = 99, g_regions_state = 99;
 static bool g_on_world_thread = false;
 struct Scene {
     void* pad = nullptr;
@@ -325,6 +376,7 @@ static void step() {
     for (size_t at = 0; at < ids.size(); at += g_slice) {
         const size_t n = std::min(g_slice, ids.size() - at);
         for (size_t i = 0; i < n; ++i) worker(g_characters.at(ids[at + i]));
+        if (g_before_stage) g_before_stage();
         std::vector<std::array<uint32_t, 4>> rows(n);
         for (size_t i = 0; i < n; ++i) rows[i] = {ids[at + i], 1, 2, 3};
         for (const auto& [handle, w] : std::map(g_wraps)) {
@@ -469,8 +521,9 @@ static const std::vector<FakeType> kTypes = {
     {"keen::ecs::PlayerInput", KILN_TYPE_STRUCT, 64, {{"fromClient", 8, 32}}, {}},
     {"keen::ecs::ClientPlayerInputData", KILN_TYPE_STRUCT, 32, {{"mask", 4, 2}}, {}},
     {"keen::RenderModel", KILN_TYPE_STRUCT, 352,
-     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 16},
+     {{"meshes", 108, 8}, {"lods", 116, 8}, {"blendShapes", 144, 8}, {"blendShapeMask", 152, 4}, {"renderData", 272, 32},
       {"indexData", 304, 8}, {"meshletData", 312, 8}, {"vertexData", 320, 8}, {"skinningData", 328, 8}, {"blendShapeData", 336, 8}}, {}},
+    {"keen::ResourceContentReference", KILN_TYPE_STRUCT, 32, {{"hash", 0, 16}}, {}},
     {"keen::RenderModelMesh", KILN_TYPE_STRUCT, 56,
      {{"vertexCount", 20, 4}, {"indexOffset", 24, 4}, {"indexCount", 28, 4}, {"vertexDataByteOffset", 40, 4},
       {"blendShapeByteOffset", 44, 4}, {"skinVertexOffset", 48, 4}, {"vertexFormat", 52, 1}, {"vertexStride", 53, 1},
@@ -551,6 +604,7 @@ static void api_setup() {
     g_caps.header = {sizeof g_caps, KILN_CAPS_VERSION};
     g_caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr) -> KilnResult {
         if (sv(name) == "visuals.body_places") g_places_state = state;
+        if (sv(name) == "visuals.body_regions") g_regions_state = state;
         return KILN_OK;
     };
     g_api.size = sizeof g_api;
@@ -570,6 +624,7 @@ static void api_setup() {
             {"body/InstanceSetGradient", reinterpret_cast<uintptr_t>(&game_gradient)},
             {"body/InstanceSetVisibility", reinterpret_cast<uintptr_t>(&game_visible)},
             {"body/InstanceLookup", reinterpret_cast<uintptr_t>(&game_lookup)},
+            {"preview/SubjectResolveReturn", kWorker},
             {"body/InstanceSetBlendShapes", reinterpret_cast<uintptr_t>(&game_blend)}};
         const auto i = all.find(sv(name));
         if (i == all.end()) return KILN_ERR_NOT_FOUND;
@@ -874,6 +929,16 @@ static void hides_the_head() {
         step();
         CHECK(!head_shown(1) && part_of(kPartA)->visible && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
     }
+    // The inventory's doll draws no part, so it keeps the head and the fits the game gave it. It is resolved between the
+    // worker and Kiln's stage, or at any other time, and what the worker was told stands: the part is not hidden with the head.
+    for (int i = 0; i < 4; ++i) {
+        uint32_t hide = 0, fits = 0;
+        g_before_stage = [&] { resolve(c, kDoll, hide, fits); };
+        step();
+        g_before_stage = nullptr;
+        CHECK(hide == c.hides && fits == c.fits);
+        CHECK(!head_shown(1) && part_of(kPartA)->visible && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    }
     // a hood that hides the head hides both, for as long as it is worn
     c.hides = 1u << kHead;
     for (int i = 0; i < 4; ++i) {
@@ -921,12 +986,98 @@ static void world_end() {
     spawn(1);
     step();
     CHECK(parts_up() == 1 && raised(head_of(1)) == std::vector<Guid>{g_top});
-    // and one in which nobody has a list any more
+    // and one in which nobody has a list any more while a model reference was still held (scene full / loading)
+    set_list(1, {});
+    step();
+    CHECK(parts_up() == 0 && model_of(kPartA).refs == 0);
+    g_scene_full = true;
+    set_list(1, {{kPlaceA, 100}});
+    step();
+    CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_SCENE_FULL && model_of(kPartA).refs == 1);
+    g_scene_full = false;
     set_list(1, {});
     new_world();
     spawn(1);
     steps(3);
-    CHECK(quiet() && raised(head_of(1)).empty());
+    CHECK(quiet() && model_of(kPartA).refs == 0 && raised(head_of(1)).empty());
+    all_off();
+}
+
+// Eight characters at once: creation spreads across two steps (kMakesPerStep == 4) with no lost parts or leaked refs.
+static void eight_characters() {
+    set_defs({{100, kPlaceA, kPartA}});
+    for (uint32_t e = 10; e < 18; ++e) {
+        spawn(e);
+        set_list(e, {{kPlaceA, 100}});
+    }
+    step();
+    CHECK(parts_up() == 4);
+    step();
+    CHECK(parts_up() == 8);
+    for (uint32_t e = 10; e < 18; ++e) CHECK(state_of(e, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    for (uint32_t e = 10; e < 18; ++e) {
+        despawn(e);
+        set_list(e, {});
+    }
+    steps(3);
+    CHECK(quiet());
+}
+
+// A model that isn't there when the character comes back: said once, tried again without the mod doing anything, and said
+// once that the part is drawn after all.
+static void late_model() {
+    set_defs({{100, kPlaceA, kPartA}});
+    spawn(1);
+    spawn(2);  // somebody else, or the program has nobody to run for while the first is away
+    set_list(1, {{kPlaceA, 100}});
+    steps(2);
+    CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN);
+    const size_t missing = times("is not drawn now: its model"), back = times("is drawn on character 1 now");
+    for (int i = 0; i < 2; ++i) {
+        despawn(1);
+        steps(2);
+        CHECK(parts_up() == 0);
+        g_no_models = true;
+        spawn(1);
+        steps(10);
+        CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_NOT_LOADED && head_shown(1));
+        g_no_models = false;
+        steps(60);
+        CHECK(state_of(1, kPlaceA) == KILN_VISUALS_PLACED_DRAWN && parts_up() == 1);
+        CHECK(times("is not drawn now: its model") == missing + 1 && times("is drawn on character 1 now") == back + 1);
+    }
+    despawn(2);
+    all_off();
+}
+
+// Off-thread slices must not call the lock-free renderer and must warn once.
+static void off_thread_slice() {
+    set_defs({{100, kPlaceA, kPartA}});
+    set_list(1, {{kPlaceA, 100}});
+    step();
+    CHECK(parts_up() == 1);
+    const int before = g_calls;
+    const size_t warns_before = times("off the client world's thread");
+    std::vector<std::array<uint32_t, 4>> rows = {{1, 1, 2, 3}};
+    g_in_program = true;
+    for (int i = 0; i < 2; ++i) {
+        for (const auto& [handle, w] : std::map(g_wraps)) {
+            KilnGameSlice slice{};
+            slice.size = sizeof slice;
+            slice.world_kind = KILN_WORLD_CLIENT;
+            slice.count = 1;
+            slice.thread_is_world = 0;
+            slice.entity_ids = rows[0].data();
+            slice.entity_stride = sizeof rows[0];
+            slice.step = ++g_step;
+            slice.stage = KILN_WRAP_AFTER;
+            slice.internal = &rows;
+            w.fn(&slice, w.user);
+        }
+    }
+    g_in_program = false;
+    CHECK(g_calls == before);
+    CHECK(times("off the client world's thread") - warns_before == 1);
     all_off();
 }
 
@@ -941,6 +1092,47 @@ static void owner_gone() {
     CHECK(head_shown(1) && raised(head_of(1)).empty());
     steps(2);
     CHECK(quiet());
+}
+
+static void ready() {
+    kpl::places_ready(&g_caps, &g_world);
+    kbr::regions_ready(&g_caps, kpl::places_drawn());
+    CHECK(g_places_state == KILN_CAP_AVAILABLE && g_regions_state == KILN_CAP_AVAILABLE && kbr::regions_active());
+}
+
+// One of the game's calls faults: no other is made after it, for this character, for the next one or in a later step. Both
+// features say they are off and which call it was, the stage and the Pre go (the Pre takes the stage's lock), and the head
+// a part had replaced is there again.
+static void faults(const char* call, bool parts_first) {
+    set_defs({{100, kPlaceA, kPartA, 1u << kHead}});
+    spawn(1);
+    spawn(2);
+    const auto wear = [] {
+        for (uint32_t e = 1; e < 3; ++e) set_list(e, {{kPlaceA, 100}}, {g_top});
+    };
+    if (parts_first) {  // it faults on parts that are there
+        wear();
+        steps(3);
+        CHECK(parts_up() == 2 && !head_shown(1));
+        g_characters.at(1).teleport[4] = 1;
+        if (std::string_view(call) == "RemoveInstances")
+            for (uint32_t e = 1; e < 3; ++e) set_list(e, {});
+    } else {
+        wear();
+    }
+    g_log.clear();
+    g_fault_in = call;
+    g_asked = g_asked_at_fault = 0;
+    step();
+    CHECK(g_places_state == KILN_CAP_UNAVAILABLE && g_regions_state == KILN_CAP_UNAVAILABLE && !kbr::regions_active());
+    const std::string what = "the game's " + std::string(call) + " faulted (0xc0000005, +0x10 from its start)";
+    CHECK(times(("are not drawn here: " + what).c_str()) == 1 && times(("body regions are off here: " + what).c_str()) == 1);
+    g_fault_in = {};
+    steps(3);
+    CHECK(g_asked_at_fault && g_asked == g_asked_at_fault && g_pre.empty() && g_wraps.empty() && head_shown(1) && raised(head_of(1)).empty());
+    new_world();
+    ready();
+    for (uint32_t e = 1; e < 3; ++e) set_list(e, {});
 }
 
 int main(int argc, char** argv) {
@@ -972,9 +1164,7 @@ int main(int argc, char** argv) {
     g_renderer = std::make_unique<Renderer>();
     kpl::places_init(&g_api, 7);
     kbr::regions_init(&g_api, 7);
-    kpl::places_ready(&g_caps, &g_world);
-    kbr::regions_ready(&g_caps, kpl::places_drawn());
-    CHECK(g_places_state == KILN_CAP_AVAILABLE && kbr::regions_active());
+    ready();
 
     nobody();
     one_part();
@@ -985,9 +1175,19 @@ int main(int argc, char** argv) {
     hides_the_head();
     first_person();
     world_end();
+    eight_characters();
+    late_model();
+    off_thread_slice();
     owner_gone();
 
+    new_world();
+    for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",
+                             "InstanceSetColor", "InstanceSetVisibility", "InstanceLookup", "InstanceSetBlendShapes"})
+        faults(call, false);
+    for (const char* call : {"RemoveInstances", "InstanceTeleport", "InstanceLookup", "InstanceSetBlendShapes"}) faults(call, true);
+
     // the service goes in the middle of a world: nothing of the game is called, and what is up goes with its world
+    spawn(1);
     set_defs({{100, kPlaceA, kPartA}});
     set_list(1, {{kPlaceA, 100}});
     steps(2);

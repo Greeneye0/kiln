@@ -174,6 +174,7 @@ internal static unsafe class BootPhase
                 log(LogLevel.Warn, $"boot: the generation is {Name(st.Status)} already; Kiln.Host does not commit it");
                 return [];
             }
+            using var timed = StartTimes.Measure(log, "the boot phase (the boot mods' files and OnBoot)");
             var session = new BootSession(t, host, st.Generation, mods, log);
             session.RunAuthors();
             session.Commit();
@@ -743,6 +744,7 @@ internal sealed partial class ModManager
         {
             EndStart(startMark);
             alc.Unload();
+            ModCodeRan();
         }
     }
 

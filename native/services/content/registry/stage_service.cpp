@@ -1545,6 +1545,7 @@ void bind_service() {
         in.publish_visibility = &nc_registry_publish_visibility;
         if (h.pre_refused) in.pre_refused = *h.pre_refused;
         if (h.boot_fields) in.boot_fields = *h.boot_fields;
+        if (h.not_read_logged) in.not_read_logged = *h.not_read_logged;
         in.check = h.check;
         in.report = h.report;
         in.changed = h.changed;

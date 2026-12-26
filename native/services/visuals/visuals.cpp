@@ -80,6 +80,10 @@ struct EquipmentFrame {
 };
 thread_local EquipmentFrame t_eq_stack[kEqStackCap]{};
 thread_local size_t         t_eq_depth = 0;
+// The parts' masks of the resolve on_equipment_after just finished, for on_equipment_placed. That one runs last: kiln.preview
+// (at 100) pictures the character from the same masks, without the parts, so it has to read them before the parts' own go in.
+thread_local EquipmentFrame t_eq_placed{};
+constexpr int32_t kEqPlacedOrder = 1000;  // kiln-game-value: not a game value: its place among the AFTER subscribers
 thread_local uint64_t       t_preview_epoch = 0;
 
 struct VisualHookSubs {
@@ -91,6 +95,7 @@ struct VisualHookSubs {
     bool colors_layout_ok = false;
     bool armed = false;
     gf::Subscription preview_after;
+    gf::Subscription eq_placed;
     gf::Subscription eq_after;
     gf::Subscription eq_before;
     gf::Subscription glider_mid;
@@ -608,9 +613,11 @@ void KILN_CALL visual_entities_program(KilnProgramCtx* ctx, uint64_t* iter, Kiln
 void on_equipment_before(gf::visuals::resolveEquipmentVisuals::BeforeEvent& ev) {
     const uint64_t ep = g_eq_arm_epoch.load(std::memory_order_acquire);
     t_preview_epoch = 0;
+    t_eq_placed.pending.active = false;
     if (t_eq_depth > 0 && t_eq_stack[t_eq_depth - 1].epoch != ep) t_eq_depth = 0;
     if (t_eq_depth >= kEqStackCap) return;
     kvis::EquipmentPending pending{};
+    kpl::places_caller(ev.caller());
     if (g_store.prepare_equipment_visuals(
             g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
             static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, &pending) &&
@@ -642,16 +649,32 @@ void on_equipment_after(gf::visuals::resolveEquipmentVisuals::AfterEvent& ev) {
         return;
     }
     if (top.out_slots != ev.outSlots || top.params != ev.params || top.caller != ev.caller()) return;
-    const kvis::EquipmentPending pending = top.pending;
+    kvis::EquipmentPending pending = top.pending;
     t_eq_stack[--t_eq_depth] = EquipmentFrame{};
     // Unwinding (the game's resolve threw or faulted): its out slots hold no result to finish (main's single hook never
     // reached its after-part then either). The frame is popped above, so the stack stays paired.
     if (!pending.active || ev.cancelled() || ev.unwinding()) return;
+    if (pending.take_placed(&t_eq_placed.pending)) {
+        t_eq_placed.out_slots = ev.outSlots;
+        t_eq_placed.params = ev.params;
+        t_eq_placed.caller = ev.caller();
+        t_eq_placed.epoch = ep;
+    }
     g_store.finish_equipment_visuals(
         g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
         static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, pending);
     t_preview_epoch = ep;
     log_color_cap_refusals();
+}
+
+void on_equipment_placed(gf::visuals::resolveEquipmentVisuals::AfterEvent& ev) {
+    if (!t_eq_placed.pending.active) return;
+    if (t_eq_placed.epoch == g_eq_arm_epoch.load(std::memory_order_acquire) && t_eq_placed.out_slots == ev.outSlots &&
+        t_eq_placed.params == ev.params && t_eq_placed.caller == ev.caller() && !ev.cancelled() && !ev.unwinding())
+        g_store.finish_equipment_visuals(
+            g_layout, kLiveMemOps, ev.outSlots, static_cast<uint32_t*>(ev.inOutHideMask),
+            static_cast<uint32_t*>(ev.optOutBlendMask), ev.params, t_eq_placed.pending);
+    t_eq_placed.pending.active = false;
 }
 
 // preview.appearancePrefix AFTER (out records, out blend mask, CharacterSetup, selections, item and preset registries): the
@@ -762,6 +785,7 @@ void sync_visual_hooks(bool force_disarm = false) {
         // Disarm before before after so an in-flight call can finish matching its after, then preview and glider.
         g_subs.eq_before.reset();
         g_subs.eq_after.reset();
+        g_subs.eq_placed.reset();
         g_subs.preview_after.reset();
         g_subs.glider_mid.reset();
         g_subs.armed = false;
@@ -786,16 +810,22 @@ void sync_visual_hooks(bool force_disarm = false) {
             }
         }
         // Subscribe after before before so an in-flight call can never leave t_eq_stack unmatched.
-        g_subs.eq_after = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_after>(
-            g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
+        g_subs.eq_placed = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_placed>(
+            g_owner, kEqPlacedOrder, 0, "visuals/ResolveEquipmentVisuals");
+        if (g_subs.eq_placed) {
+            g_subs.eq_after = gf::visuals::resolveEquipmentVisuals::after<&on_equipment_after>(
+                g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
+        }
         if (g_subs.eq_after) {
             g_subs.eq_before = gf::visuals::resolveEquipmentVisuals::before<&on_equipment_before>(
                 g_owner, 0, 0, "visuals/ResolveEquipmentVisuals");
         }
         if (!g_subs.eq_after || !g_subs.eq_before) {
-            const KilnResult rc = !g_subs.eq_after ? g_subs.eq_after.status() : g_subs.eq_before.status();
+            const KilnResult rc = !g_subs.eq_placed ? g_subs.eq_placed.status()
+                                  : !g_subs.eq_after ? g_subs.eq_after.status() : g_subs.eq_before.status();
             g_subs.eq_before.reset();
             g_subs.eq_after.reset();
+            g_subs.eq_placed.reset();
             g_subs.preview_after.reset();
             g_subs.can_eq = false;  // g_layout untouched (read by in-flight bodies): these hooks are never armed again
             if (g_subs.can_preview) {

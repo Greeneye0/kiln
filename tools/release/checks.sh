@@ -455,4 +455,6 @@ run_checks() {
     python3 "$lib/release.py" scan "$out" --tmp "$ck" --secret-file "$key.password" --secret-file "$key" \
     --secret-file "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}" \
     --secret-file "$HOME/.config/kiln-release/nexus.env"
+  check "another loader's walk through the import tables of Kiln's .NET DLLs ends in the DLL, at any load address" \
+    python3 -I "$src/tools/package/import_tables.py" "$out/runtime/kiln-runtime-$version.zip"
 }

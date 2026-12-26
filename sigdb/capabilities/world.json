@@ -2332,7 +2332,7 @@
         "PlayerRules.TravelWaitForGround"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/world-teleport-wait.json#symbols",
+        "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold",
         "native/services/world/wait_core.h#Holds",
         "native/services/world/wait.cpp#pending_teleport"
       ],

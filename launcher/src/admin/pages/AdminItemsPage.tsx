@@ -92,7 +92,7 @@ function GiveForm({ item, players }: { item: ItemRow; players: AdminPlayer[] }) 
   const where = whereSel || (players[0] ? `p:${players[0].entity}` : "coords");
   const [coords, setCoords] = useState<CoordText>(coordText(null));
   const [amount, setAmount] = useState(1);
-  const give = useAdminCall<GiveResult>("give_item", { onSuccess: (r) => toastOk(t("admin.players.gave", { given: r.given, item: item.name }), r.given < r.requested ? t("admin.items.onlyRoom", { given: r.given }) : undefined), onError: (e) => toastError(e) });
+  const give = useAdminCall<GiveResult>("give_item", { onSuccess: (r) => toastOk(t("admin.players.gave", { given: r.given, item: item.name }), r.given < r.requested ? (r.message || t("admin.items.onlyRoom", { given: r.given })) : undefined), onError: (e) => toastError(e) });
   const drop = useAdminCall<{ entity: number }>("spawn_item", { onSuccess: (r) => toastOk(t("admin.items.dropped", { item: item.name }), t("admin.items.entityDetail", { entity: r.entity })), onError: (e) => toastError(e) });
   const hasGive = useHasOp("give_item");
   const hasDrop = useHasOp("spawn_item");

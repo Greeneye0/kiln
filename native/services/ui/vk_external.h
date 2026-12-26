@@ -52,8 +52,8 @@ struct Desc {
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkExtent2D extent{};
     VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    // Counted in kMaxExternal. A render texture (render_texture.cpp, 0.2.0-dev.32.14) is not: its descriptor set is one of
-    // kiln.ui's images (its image record counts in image_budget.h's kMaxImages).
+    // Counted in kMaxExternal. A render texture (render_texture.cpp, 0.2.0-dev.32.14) is not: its sets come out of
+    // image_budget.h's kTextureSets.
     bool counted = true;
 };
 
@@ -110,14 +110,13 @@ class Registry {
 
 public:
     // ---- any thread ----
-    // 0: refused (no image, a view of its own with no format, or kMaxExternal textures exist, released ones included
-    // until their view and set are gone).
+    // 0: refused (no image, a view of its own with no format, or kMaxExternal counted ones or kTextureSets render textures'
+    // exist, released ones included until their view and set are gone).
     uint64_t add(const Desc& d) {
         if (!d.image || (!d.view && d.view_info.format == VK_FORMAT_UNDEFINED) || !d.extent.width || !d.extent.height) return 0;
         std::lock_guard lk(mu_);
-        if (d.counted && std::count_if(entries_.begin(), entries_.end(), [](const auto& kv) { return kv.second.d.counted; }) >=
-                             static_cast<std::ptrdiff_t>(kMaxExternal))
-            return 0;
+        const auto alike = std::count_if(entries_.begin(), entries_.end(), [&](const auto& kv) { return kv.second.d.counted == d.counted; });
+        if (alike >= static_cast<std::ptrdiff_t>(d.counted ? kMaxExternal : kui::img::kTextureSets)) return 0;
         Entry e;
         e.d = d;
         e.d.view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;

@@ -24,7 +24,7 @@ namespace kw {
 namespace {
 
 namespace gf = kiln::gate::functions;
-using HoldTap = gf::world::teleportLanding::tap_hold;
+using HoldTap = gf::world::guardedTeleportUpdate::tap_hold;
 
 constexpr const char* kRow = "world.teleport_wait";
 constexpr int kPlaceTries = 40;  // a checked hook is refused while a thread stands in its bytes: tried again each tick

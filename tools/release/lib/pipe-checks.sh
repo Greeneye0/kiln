@@ -18,6 +18,9 @@ pipe_checks_refused() {
   elif ((host_build)); then echo "a build with this machine's own glibc"
   elif [[ -n ${KILN_RELEASE_OVERLAY:-} ]]; then echo "a build with other build scripts (KILN_RELEASE_OVERLAY)"
   elif [[ $feed_url != "https://frostdev.io/kiln/downloads/$name/sdk/feed/" ]]; then echo "another address for the NuGet feed (KILN_FEED_URL)"
+  # (1.0) goes as soon as a step of release.toml reads the pin and the download as checks.sh does (check_runtime_pack, --runtime-pin)
+  elif [[ -e $repo/tools/release/lib/runtimepack.py ]] && ! grep -qsF runtimepack.py "$repo/pipeline/checks/release.toml"; then
+    echo "the direct launchers download their runtime, and the steps do not check that download and its pin yet"
   elif [[ -n $(git -C "$repo" status --porcelain -- . "${pipe_checks_tools[@]}") ]]; then echo "this checkout has uncommitted files (git status)"
   elif ! git -C "$repo" diff --quiet "$full" HEAD -- . "${pipe_checks_tools[@]}"; then
     echo "this checkout's sources are not the ones of ${full:0:7}, and the steps read them"

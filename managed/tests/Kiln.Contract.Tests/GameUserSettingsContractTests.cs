@@ -66,6 +66,7 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
         Assert.Equal("Left mouse button", Binding(GameAction.PrimaryAttack).DisplayName);
         Assert.Equal("Right mouse button", Binding(GameAction.SecondaryAttack).DisplayName);
         Assert.Equal("Right mouse button", Binding(GameAction.Block).DisplayName);
+        Assert.Equal("Right mouse button", Binding(GameAction.SecondaryButton).DisplayName);
         var dodge = Binding(GameAction.Dodge);
         Assert.Null(dodge.Keys);  // unknown, not "no key"
         Assert.Null(dodge.Pad);
@@ -107,6 +108,7 @@ public sealed unsafe class GameUserSettingsContractTests : FakeTableTest
                 + Entry("RangedCombatArm", """{ "primary": { "operation": { "id": "ShoulderLeftLower" } } }""")));
         Assert.Equal([new KeyChord('V', KeyMods.None)], Binding(GameAction.SecondaryAttack).Keys);
         Assert.Equal([new KeyChord('V', KeyMods.None)], Binding(GameAction.Block).Keys);
+        Assert.Equal([new KeyChord('V', KeyMods.None)], Binding(GameAction.SecondaryButton).Keys);
         Assert.Equal(PadButtons.LT, Binding(GameAction.SecondaryAttack).Pad);
         Assert.Equal(PadButtons.LB, Binding(GameAction.Block).Pad);
     }

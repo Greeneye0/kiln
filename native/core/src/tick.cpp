@@ -2,6 +2,7 @@
 // gate: binder tick (the world clock and step every binder reads; the Gate turn runs here after each world's Pre)
 #include "tick.h"
 #include "tick_control.h"
+#include "tick_corrections.h"
 #include "tick_hold.h"
 #include "tick_idle.h"
 #include "tick_post.h"
@@ -22,13 +23,16 @@
 #include <vector>
 
 #include "api.h"
+#include "game_functions/world.g.h"
 #include "guard.h"
 #include "image.h"
 #include "log.h"
 #include "registry.h"
+#include "services/game_functions_host.h"
 #include "services/gate_host.h"
 #include "services/hooks_internal.h"
 #include "services/hooks_chain.h"
+#include "services/kiln_client.h"
 #include "services/service.h"
 #include "services/window_clock.h"
 #include "sigdb.h"
@@ -119,11 +123,19 @@ thread_local uint32_t g_typed_pre = 0;
 // kiln.internal.tickstats.host: the managed host's slowest handler in the step running on this thread, read when the step
 // ends (account_worst). Each step starts it empty and gives an outer step on the same thread its own back at its end.
 thread_local stats::HostSlow t_host_slow;
+thread_local corrections::StepTop t_step_top;  // slowest handler in this step (even < 50 ms), for prediction_corrections
 thread_local recent::Ring t_recent_slow;  // this thread's slow parts with when they ended (tickstats.host v4 slow_within)
 struct HostSlowScope {
     const stats::HostSlow outer = t_host_slow;
-    HostSlowScope() { t_host_slow.ms = t_host_slow.gc_ms = 0; }
-    ~HostSlowScope() { t_host_slow = outer; }
+    const corrections::StepTop outer_top = t_step_top;
+    HostSlowScope() {
+        t_host_slow.ms = t_host_slow.gc_ms = 0;
+        t_step_top.clear();
+    }
+    ~HostSlowScope() {
+        t_host_slow = outer;
+        t_step_top = outer_top;
+    }
 };
 struct TypedPreScope {
     bool active;
@@ -142,6 +154,16 @@ stats::RecentGap g_gaps;  // the server world's longest recent gap (prediction_s
 // PredictionWatch reads them). A rollback is a step whose clock did not go forward: the game went back to a tick it had
 // already run, and each replay has exactly one such step, its first.
 std::atomic<uint64_t> g_rollbacks{0}, g_prediction_ns{0};
+// Hosted-world rollback correction measurement (tick_corrections.h, tickstats.host v5): server thread records recent
+// server steps into g_srv_steps; prediction thread compares server vs predicted local-player position and records
+// corrections > 0.25 m into g_corr_acc; PredictionWatch drains g_corr_acc ~1 Hz on the server thread.
+corrections::ServerStepRing g_srv_steps;
+corrections::CorrectionAccumulator g_corr_acc;
+corrections::PredictionTracker g_pred_corr;  // prediction world's thread only
+uint32_t g_pred_local = 0;                   // client/prediction main thread only
+bool g_pred_probe_faulted = false;           // main thread only: one-strike disable on game-read fault/unresolved
+bool g_pred_tc_unavailable = false;          // main thread only: stop calling GetComponent if unresolved on this build
+std::atomic<const KilnClientApi*> g_client_svc{nullptr};
 
 uint64_t g_version = 0;
 uint64_t g_post_gate_version = 0;
@@ -402,6 +424,7 @@ void KILN_CALL tickstats_note_slow(const char* name, size_t len, float ms) {
         return;
     }
     stats::note(t_host_slow, name, len, ms);
+    t_step_top.note(name, len, ms);
 }
 
 uint64_t KILN_CALL tickstats_enter_hold(const char* name, size_t len) {
@@ -440,6 +463,23 @@ size_t KILN_CALL tickstats_slow_within(float age_ms, char* out, size_t cap, floa
     return t_recent_slow.longest(now_ms() - age_ms, out, cap, ms_out);
 }
 
+void KILN_CALL tickstats_note_step_top(const char* name, size_t len, float ms) { t_step_top.note(name, len, ms); }
+
+KilnResult KILN_CALL tickstats_prediction_corrections(KilnPredictionCorrections* out) {
+    if (!out || out->size < sizeof(KilnPredictionCorrections)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    const corrections::CorrectionSummary s = g_corr_acc.take();
+    out->count = s.count;
+    out->max_m = s.max_m;
+    out->server_step_ms = s.server_step_ms;
+    out->server_gap_ms = s.server_gap_ms;
+    out->handler_ms = s.handler_ms;
+    out->handler_len = s.handler_len;
+    out->reserved = 0;
+    std::memcpy(out->handler, s.handler, sizeof out->handler);
+    return KILN_OK;
+}
+
 const KilnTickStatsHostApi kTickStatsHost = {
     {sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION},
     &tickstats_note_slow,
@@ -450,7 +490,98 @@ const KilnTickStatsHostApi kTickStatsHost = {
     &tickstats_prediction_state,
     &tickstats_note_gc,
     &tickstats_slow_within,
+    &tickstats_note_step_top,
+    &tickstats_prediction_corrections,
 };
+
+// Client/prediction main thread: reads local player entity id from kiln.client once per frame while hosting.
+uint32_t refresh_pred_local() noexcept {
+    const KilnClientApi* c = g_client_svc.load(std::memory_order_acquire);
+    if (!c) {
+        c = static_cast<const KilnClientApi*>(svc::find(KILN_CLIENT_SERVICE, 1));
+        if (!c || !c->state) return 0;
+        g_client_svc.store(c, std::memory_order_release);
+    }
+    KilnClientState st{};
+    st.size = sizeof st;
+    if (c->state(&st) != KILN_OK || !(st.flags & KILN_CLIENT_LOCAL_PLAYER)) return 0;
+    return st.local_player;
+}
+
+// Client/prediction main thread: reads the local player's 32.32 fixed-point position from prediction storage via
+// world.getEntityTransform (unhooked: never triggers mod hooks on the prediction world). One-strike disable on fault
+// or unresolved symbol.
+bool read_pred_pos(uintptr_t world, uint32_t entity, int64_t pos[3]) noexcept {
+    const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
+    if (!gf_api || !world || !entity) return false;
+    const auto r = gate::functions::world::getEntityTransform::call_unhooked(gf_api, 0, reinterpret_cast<void*>(world), entity);
+    if (r.status == KILN_GF_ERR_FAULTED || r.status == KILN_ERR_UNAVAILABLE) {
+        g_pred_probe_faulted = true;
+        KLOG_W("prediction corrections: GetEntityTransform %s on the prediction world; position measurement disabled",
+               r.status == KILN_GF_ERR_FAULTED ? "faulted" : "is unavailable");
+        return false;
+    }
+    if (!r.ok() || !r.value) return false;
+    if (!guard::copy(pos, reinterpret_cast<uintptr_t>(r.value), 3 * sizeof(int64_t))) {
+        g_pred_probe_faulted = true;
+        KLOG_W("prediction corrections: reading local player transform faulted; position measurement disabled");
+        return false;
+    }
+    return corrections::coords_sane(pos);
+}
+
+// Client/prediction main thread: reads keen::ecs::TeleportCount (first byte) from prediction storage via world.getComponent.
+// Only called once per entity to seed the baseline and lazily when a Pre correction exceeds 0.25 m.
+bool read_pred_tc(uintptr_t world, uint32_t entity, uint8_t* out) noexcept {
+    if (g_pred_tc_unavailable) return false;
+    const KilnGateFunctionsApi* gf_api = gate::game_functions::table();
+    if (!gf_api || !world || !entity || !out) return false;
+    struct Slice {
+        const void* ptr;
+        uint64_t size;
+    } s{nullptr, 0};
+    const auto r = gate::functions::world::getComponent::call_unhooked(gf_api, 0, &s, reinterpret_cast<void*>(world),
+                                                                       corrections::kTeleportCountHash, entity);
+    if (r.status == KILN_GF_ERR_FAULTED) {
+        g_pred_probe_faulted = true;
+        KLOG_W("prediction corrections: GetComponent(TeleportCount) faulted; position measurement disabled");
+        return false;
+    }
+    if (r.status == KILN_ERR_UNAVAILABLE) {
+        g_pred_tc_unavailable = true;
+        return false;
+    }
+    if (!r.ok() || !s.ptr || s.size < 1) return false;
+    return guard::copy(out, reinterpret_cast<uintptr_t>(s.ptr), 1);
+}
+
+// Server thread: records this completed server step and its dominant contributor into g_srv_steps (no allocation, no
+// owner-name lookup: uses cached hold_label on subscribers and t_step_top from managed PreTiming).
+void record_server_step_ring(double end_ms, float total_ms, float gap_ms, float step_ms, float wait_ms,
+                             bool post_ran) noexcept {
+    constexpr std::string_view kHostLabel = "kiln service host";
+    float host_ms = 0.0f, native_ms = 0.0f;
+    std::string_view native_label;
+    auto scan = [&](const std::vector<std::shared_ptr<reg::TickSub>>& subs, const std::vector<stats::Slot>& slots) {
+        const size_t n = std::min(subs.size(), slots.size());
+        for (size_t i = 0; i < n; ++i) {
+            const float cur = slots[i].cur;
+            if (!(cur > 0.0f)) continue;
+            const std::string_view label = subs[i]->hold_label;
+            if (label == kHostLabel) {
+                if (cur > host_ms) host_ms = cur;
+            } else if (cur > native_ms) {
+                native_ms = cur;
+                native_label = label;
+            }
+        }
+    };
+    scan(g_pre, g_slots.pre);
+    if (post_ran) scan(g_post, g_slots.post);
+    const corrections::Dominant dom = corrections::pick_dominant(
+        step_ms, wait_ms, native_ms, native_label, host_ms, t_step_top, t_host_slow.name, t_host_slow.len, t_host_slow.ms);
+    g_srv_steps.record(end_ms, total_ms, gap_ms, dom.ms, dom.name, dom.len);
+}
 
 // The sections for the server world's line (write_line), in the order they were added. A section that throws, returns
 // nothing or more than the buffer, or whose owner is gone, is left out; section_ok checks the text when it is written.
@@ -629,6 +760,13 @@ void begin_world(uint32_t kind, uintptr_t world) {
         g_gaps = stats::RecentGap{};
         g_hold.clear();
         g_last_slow.clear();
+        g_srv_steps.clear();
+        g_corr_acc.clear();
+    } else if (kind == KILN_WORLD_PREDICTION) {
+        g_pred_corr.reset();
+        g_pred_local = 0;
+    } else if (kind == KILN_WORLD_CLIENT) {
+        g_pred_local = 0;
     }
     g_idle.publish([&] { worldinfo::set_world(kind, world); });  // after a running run_idle fn, before anything else
     if (session > 1) {  // tick-stats windows per session: a window must not span the main menu between two worlds
@@ -883,12 +1021,14 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         // the pool, never runs one here
         tasks_svc::post_edge(KILN_WORLD_SERVER, g_sessions[KILN_WORLD_SERVER].load(), info.step);
         const double t3 = now_ms();
+        float non_paused_gap = 0;
         if (g_step > 1 && info.wall_delta_ms > 0) {
             const float gap = static_cast<float>(t0 - g_prev_start);
             if (stats::paused_gap(gap, info.clock_delta)) g_win.paused.add(gap);
             else {
                 g_win.interval.push_back(gap);
                 g_gaps.add(gap, t0);
+                non_paused_gap = gap;
             }
         }
         g_win.step.push_back(static_cast<float>(t2 - t1));
@@ -897,6 +1037,9 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         g_win.post.push_back(static_cast<float>(t3 - t2));
         account_worst(g_win, g_slots, static_cast<float>(t1 - t0), static_cast<float>(t2 - t1), static_cast<float>(t3 - t2),
                       wait_ms, windows_ms, post_ran);
+        if (image().side == KILN_SIDE_CLIENT)
+            record_server_step_ring(t3, static_cast<float>(t3 - t0), non_paused_gap, static_cast<float>(t2 - t1), wait_ms,
+                                    post_ran);
         g_win.clock += info.clock_delta;
         ++g_win.steps;
         g_prev_clock = info.clock;
@@ -980,11 +1123,13 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
     KindState& K = g_kind[kind];
     const double t0 = now_ms();
     KilnTickInfo info{};
+    uintptr_t world = 0;
+    bool hosted_pred_probe = false;
     const HostSlowScope host_slow;
     try {
         hooks::chain::timing_snapshot(K.win.hook_start);
         TypedPreScope safe(kind == KILN_WORLD_CLIENT && !worldinfo::server_world());
-        const uintptr_t world = storage - static_cast<uintptr_t>(g_world_storage);
+        world = storage - static_cast<uintptr_t>(g_world_storage);
         bool fresh = false;
         if (world != K.world || worldinfo::world(kind) != world) {
             K.world = world;
@@ -1016,6 +1161,26 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         g_last_step_ms[kind].store(static_cast<int64_t>(t0), std::memory_order_relaxed);
         if (!K.pre.empty()) run_subs(K.pre, K.slots.pre, info, now_ms());
         gate_turn(kind, info.step);  // the Gate turn of this world, after its last Pre subscriber
+        // Hosted-world rollback correction probe: zero cost on remote clients (single atomic check).
+        if (!g_pred_probe_faulted && worldinfo::server_world() != 0) {
+            if (kind == KILN_WORLD_CLIENT) {
+                g_pred_local = refresh_pred_local();
+            } else if (kind == KILN_WORLD_PREDICTION) {
+                if (fresh) g_pred_corr.reset();
+                if (g_pred_local == 0) g_pred_local = refresh_pred_local();
+                if (g_pred_local != 0) {
+                    hosted_pred_probe = true;
+                    if (g_pred_corr.wants_pre(g_pred_local, info.clock)) {
+                        int64_t pos[3]{};
+                        if (read_pred_pos(world, g_pred_local, pos))
+                            g_pred_corr.check_pre(
+                                g_pred_local, info.clock, pos,
+                                [&](uint8_t* tc) { return read_pred_tc(world, g_pred_local, tc); }, now_ms(),
+                                g_srv_steps, g_corr_acc);
+                    }
+                }
+            }
+        }
     } catch (...) {
         disable("client/prediction Pre");
         return g_hook.call<uintptr_t>(storage, ticked, r8, r9);
@@ -1027,6 +1192,14 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
     if (g_faulted.load()) return result;
 
     try {
+        if (hosted_pred_probe && !g_pred_probe_faulted) {
+            int64_t pos[3]{};
+            if (read_pred_pos(world, g_pred_local, pos)) {
+                uint8_t tc = 0;
+                const bool has_tc = !g_pred_corr.has_teleports(g_pred_local) && read_pred_tc(world, g_pred_local, &tc);
+                g_pred_corr.record_post(g_pred_local, info.clock, pos, has_tc, tc);
+            }
+        }
         const bool post_ran = !K.post.empty();
         if (post_ran) run_subs(K.post, K.slots.post, info, t2);  // a client-side world's step finished its own jobs
         // kiln.tasks' AFTER_STEP and NextGateWindow of the client world: its Post ran (a scheduling hint)

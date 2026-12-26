@@ -54,6 +54,7 @@ SAYS = re.compile(r"\s*(?:\d\d:\d\d:\d\d(?:\.\d+)? +|\d+(?:\.\d+)?s? +)?(?:\[(?!
 ENDS = re.compile(r"\bRESULT:? \d+ passed, (\d+) failed\b(.*)|\bdone:? pass=\d+ fail=(\d+)\b")
 WORDS = 200  # of a line, as the name of a fact
 TAIL = 25    # lines of each log, when a server did not come up
+CLEARED_S = 45.0  # the longest that a keeper takes to clear away what a server left (keeper.py: wineserver, what does not go by itself, what is stuck)
 ENDED = (0, *(c for s in (2, 9, 15) for c in (-s, 128 + s)))  # exit codes of a server that ended, or that somebody ended: Ctrl-C, kill -9, kill
 
 
@@ -245,11 +246,23 @@ class Driver:
                 pass
 
     # ---- what a driver may ask, in the words of the old labs ----
+    def died(self):
+        """The server's exit code is in its file, for whoever waits for it, before the last of the server is cleared away and its keeper says that it ended."""
+        return bool(self.bench.keeper) and (self.bench.folder / "kiln/state/exit-code.txt").is_file()
+
+    def ended_by_itself(self):
+        """Whether the server ended before it was asked to. When it died just now, this waits until nothing of it is left: else a start would find it running."""
+        b, end = self.bench, time.monotonic() + CLEARED_S
+        while b.keeper and not b.keeper.ended() and self.died() and time.monotonic() < end:
+            self.lab.heed()
+            time.sleep(0.02)
+        return bool(b.keeper and b.keeper.ended())
+
     def pid(self):
-        return (str(p) if (p := pid_of(self.bench)) else ""), 0
+        return (str(p) if not self.died() and (p := pid_of(self.bench)) else ""), 0
 
     def status(self):
-        return f"lab {self.name}: " + (f"running pid {p}" if (p := pid_of(self.bench)) else "stopped"), 0
+        return f"lab {self.name}: " + (f"running pid {p}" if (p := self.pid()[0]) else "stopped"), 0
 
     def begin(self):
         """A start. What is said about it is printed when the runner itself wanted it."""
@@ -265,7 +278,7 @@ class Driver:
 
     def start(self):
         b, lab, began = self.bench, self.lab, time.monotonic()
-        if b.keeper and b.keeper.ended():
+        if self.ended_by_itself():
             self.over()
         if b.keeper:
             return f"{self.machine}{self.name} runs already (pid {pid_of(b)})", 0
@@ -305,7 +318,7 @@ class Driver:
 
     def stop(self):
         b, said = self.bench, ""
-        if b.keeper and b.keeper.ended():
+        if self.ended_by_itself():
             self.over()
         elif b.keeper:
             try:

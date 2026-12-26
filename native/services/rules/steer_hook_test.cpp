@@ -7,8 +7,26 @@
 
 #include <cstdlib>
 #include <string>
+#include <thread>
+
+// the other late hooks the world ticks call (their own tests run them)
+namespace kiln_rules_falls { uint32_t tick() { return 0; } }
+namespace kiln_rules_flight { void refresh() {} }
+namespace kiln_rules_noclip { void tick() {} }
 
 namespace {
+// rules.cpp's world ticks (its Windows-only part; test-rules.sh cuts them out), with what they read
+std::atomic<uint32_t> g_hooks{0};
+std::mutex g_detail_mu;
+std::string g_detail = "every hook installed";
+uint32_t g_client_guards = 0;
+void resolve_build_programs() {}
+void refresh_player_from_server() {}
+#include "rules_ticks.inc"
+uint32_t session_state = KILN_SESSION_REMOTE;
+KilnResult KILN_CALL session(KilnSessionInfo* out) { out->state = session_state; return KILN_OK; }
+void KILN_CALL log_line(KilnOwner, int32_t, KilnStr) {}  // rules.cpp's log once g_api is set
+
 int failures = 0, lookups = 0;
 bool throw_lookup = false;
 void check(bool ok, const char* why) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", why); failures += !ok; }
@@ -257,6 +275,65 @@ int main() {
     set_rule(3, &rule);
     check(std::fabs(-29.5f * kD + step(-max, -29.5f * kD) + 30 * kD) < 1e-6f, "the rule's limit is the player's (30 degrees)");
     set_rule(3, nullptr);
+
+    // the world ticks: a joined game has no server world stepping, so its own world's tick places the hook
+    g_api = &api;
+    api.log = &log_line;
+    api.session = &session;
+    set_rule(3, &rule);
+    auto boot = [&] {
+        off.clear();
+        rebuild_gf();
+        g_hooks = KILN_RULES_HOOK_GLIDE_STEER;
+        g_detail = "every hook installed";
+        check(st::install(&api, 0, off) == KILN_RULES_HOOK_GLIDE_STEER && !st::active(), "boot: nothing placed yet");
+        st::world_started();
+    };
+    boot();
+    session_state = KILN_SESSION_HOST;
+    on_client_pre(nullptr, nullptr);
+    check(!st::active(), "a hosting game's client tick places nothing (its server world's tick does)");
+    on_pre(nullptr, nullptr);
+    check(st::active(), "the server world's tick places the steering hook");
+    boot();
+    session_state = KILN_SESSION_REMOTE;
+    on_client_pre(nullptr, nullptr);
+    check(st::active() && (g_hooks & KILN_RULES_HOOK_GLIDE_STEER), "a joined game's world tick places the steering hook");
+    boot();
+    g_gf.fail_all = true;
+    on_client_pre(nullptr, nullptr);
+    check(!st::active() && !(g_hooks & KILN_RULES_HOOK_GLIDE_STEER) &&
+              g_detail == "off on this build: glider steering (hook failed)",
+          "a joined game's hook that fails is said, and the game no longer reports it to the server");
+    g_gf.fail_all = false;
+    set_rule(3, nullptr);
+
+    // The client world steps on the main thread, a hosted server world on its own, and the session reads as joined while only the
+    // client world has stepped. The game starts a hosted server world first; should both ticks ask at once, one places the hook.
+    {
+        std::atomic<int> round{0}, done{0};
+        std::atomic<int> placed{0};
+        constexpr int kRounds = 20000;
+        const auto tick_thread = [&] {
+            for (int r = 1; r <= kRounds; ++r) {
+                while (round.load(std::memory_order_acquire) < r) std::this_thread::yield();
+                if (st::tick() == 1) placed.fetch_add(1);
+                done.fetch_add(1, std::memory_order_release);
+            }
+        };
+        std::thread client_tick(tick_thread), server_tick(tick_thread);
+        int wrong = 0;
+        for (int r = 1; r <= kRounds; ++r) {
+            st::g_tried = false;
+            placed = done = 0;
+            round.store(r, std::memory_order_release);
+            while (done.load(std::memory_order_acquire) < 2) std::this_thread::yield();
+            wrong += placed != 1;
+        }
+        client_tick.join();
+        server_tick.join();
+        check(!wrong, "two world ticks at the same moment place the hook once");
+    }
 
     // a hook that fails when it is placed leaves steering off, tried once
     off.clear();

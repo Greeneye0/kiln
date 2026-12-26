@@ -602,4 +602,194 @@ public sealed class PredictionWatchTests
             PreTiming.ResetForTests();
         }
     }
+
+    // ---- rollback correction measurement (Point 3: at most one line a minute) ----
+
+    [Fact]
+    public void Zero_corrections_above_threshold_stays_silent()
+    {
+        var w = new World();
+        var corrLines = new List<PredictionRule.Line>();
+        for (var i = 0; i < 180; i++)
+        {
+            w.Ms += 1000;
+            w.Watch.Sample(w.Ms, Start.AddSeconds(i), new((ulong)i * 60, (ulong)i * 60, (ulong)i * 108, (ulong)i * 48, (ulong)i * 33_000_000, 0, 0),
+                w.Player, default, out var corrLine);
+            if (corrLine is { } l) corrLines.Add(l);
+        }
+        Assert.Empty(corrLines);
+        Assert.Null(w.Watch.FlushCorrections(w.Ms + 5000));
+    }
+
+    [Fact]
+    public void Rollback_corrections_write_at_most_one_line_a_minute_with_largest_and_server_step()
+    {
+        var watch = new PredictionWatch(new PredictionHistory());
+        var player = new PredictionWatch.Player(7, false, 0);
+        long ms = 1_000_000;
+        var lines = new List<PredictionRule.Line>();
+        PredictionWatch.Counters c = new(60, 60, 108, 48, 30_000_000, 0, 0);
+
+        // First sample establishes the entity (skipped).
+        watch.Sample(ms, Start, in c, in player, new(2, 5.0f, 10, 10, 5, "spawn"), out var first);
+        Assert.Null(first);
+
+        // Minute 1: two bursts (3 x 0.45 m, then 11 x 1.12 m) -> one summary line at +60 s naming count 14 & largest 1.12 m.
+        for (var s = 1; s <= 61; s++)
+        {
+            ms += 1000;
+            var corr = s switch
+            {
+                15 => new PredictionWatch.Corrections(3, 0.45f, 48f, 50f, 44f, "mod small (Post)"),
+                40 => new PredictionWatch.Corrections(11, 1.12f, 61f, 63f, 58f, "mod heavy (Post)"),
+                _ => default,
+            };
+            watch.Sample(ms, Start.AddSeconds(s), in c, in player, in corr, out var cl);
+            if (cl is { } l) lines.Add(l);
+        }
+        var line1 = Assert.Single(lines);
+        Assert.False(line1.Warning);
+        Assert.Equal(
+            "prediction: 14 corrections over 0.25 m in 60 s (largest 1.12 m; longest server step in the 0.5 s before: 61 ms, 58 ms in mod heavy (Post))",
+            line1.Text);
+
+        // Minute 2: single correction with a between-step server gap (gap > step + 16).
+        for (var s = 62; s <= 121; s++)
+        {
+            ms += 1000;
+            var corr = s == 80
+                ? new PredictionWatch.Corrections(1, 0.35f, 7f, 185f, 5f, "game step")
+                : default;
+            watch.Sample(ms, Start.AddSeconds(s), in c, in player, in corr, out var cl);
+            if (cl is { } l) lines.Add(l);
+        }
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(
+            "prediction: 1 correction over 0.25 m in 60 s (largest 0.35 m; longest server step in the 0.5 s before: 7 ms, 5 ms in game step; server gap 185 ms)",
+            lines[1].Text);
+
+        // Closing only 20 s after minute 2's line obeys the at-most-one-per-minute cap.
+        ms += 20_000;
+        Assert.Null(watch.FlushCorrections(ms, new(2, 0.90f, 40f, 42f, 35f, "mod heavy (Post)")));
+    }
+
+    [Fact]
+    public void Short_session_flushes_pending_corrections_on_world_stop_and_handles_missing_server_step()
+    {
+        var watch = new PredictionWatch(new PredictionHistory());
+        var player = new PredictionWatch.Player(7, false, 0);
+        PredictionWatch.Counters c = new(60, 60, 108, 48, 30_000_000, 0, 0);
+        long ms = 1_000_000;
+        watch.Sample(ms, Start, in c, in player, default, out _);  // entity spawn
+        ms += 1000;
+        watch.Sample(ms, Start.AddSeconds(1), in c, in player, default, out _);  // window starts at 1_001_000
+        ms += 37_000;
+        var line = watch.FlushCorrections(ms, new(2, 0.80f, 0f, 0f, 0f, ""));
+        Assert.NotNull(line);
+        Assert.Equal("prediction: 2 corrections over 0.25 m in 37 s (largest 0.80 m; no server step ended in the 0.5 s before)",
+            line!.Value.Text);
+    }
+
+    [Fact]
+    public void Corrections_while_dead_or_on_teleport_or_respawn_sample_are_ignored()
+    {
+        var watch = new PredictionWatch(new PredictionHistory());
+        PredictionWatch.Counters c = new(60, 60, 108, 48, 30_000_000, 0, 0);
+        long ms = 1_000_000;
+        watch.Sample(ms, Start, in c, new(7, false, 0), default, out _);  // spawn
+        ms += 1000;
+        watch.Sample(ms, Start.AddSeconds(1), in c, new(7, false, 0), default, out _);  // window start
+        ms += 1000;
+        watch.Sample(ms, Start.AddSeconds(2), in c, new(7, true, 0), new(5, 3.0f, 20f, 20f, 15f, "dead"), out _);
+        ms += 1000;
+        watch.Sample(ms, Start.AddSeconds(3), in c, new(7, false, 0), new(4, 9.0f, 20f, 20f, 15f, "respawn"), out _);
+        ms += 1000;
+        watch.Sample(ms, Start.AddSeconds(4), in c, new(7, false, 1), new(3, 50.0f, 20f, 20f, 15f, "teleport"), out _);
+        ms += 60_000;
+        watch.Sample(ms, Start.AddSeconds(64), in c, new(7, false, 1), default, out var cl);
+        Assert.Null(cl);
+    }
+
+    private static string? s_stepTopName;
+    private static float s_stepTopMs;
+    private static int s_corrCalls;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void FakeNoteStepTop(byte* name, nuint len, float ms)
+    {
+        s_stepTopName = System.Text.Encoding.UTF8.GetString(name, (int)len);
+        s_stepTopMs = ms;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int FakePredictionCorrections(PredictionCorrectionsNative* outCorr)
+    {
+        s_corrCalls++;
+        if (outCorr->Size < (uint)sizeof(PredictionCorrectionsNative)) return 1;
+        outCorr->Count = 4;
+        outCorr->MaxM = 0.77f;
+        outCorr->ServerStepMs = 54f;
+        outCorr->ServerGapMs = 56f;
+        outCorr->HandlerMs = 49f;
+        var bytes = "mod heavy (Post)"u8;
+        outCorr->HandlerLen = (uint)bytes.Length;
+        for (var i = 0; i < bytes.Length; i++) outCorr->Handler[i] = bytes[i];
+        outCorr->Handler[bytes.Length] = 0;
+        return 0;
+    }
+
+    [Fact]
+    public unsafe void The_host_hands_step_top_above_2ms_and_reads_v5_prediction_corrections()
+    {
+        var stats = new HostRuntime.TickStatsHostApi
+        {
+            Size = (uint)sizeof(HostRuntime.TickStatsHostApi),
+            Version = 5,
+            NoteStepTop = &FakeNoteStepTop,
+            PredictionCorrections = &FakePredictionCorrections,
+        };
+        var api = new KilnApi { Service = &FakeService };
+        try
+        {
+            s_tickStats = &stats;
+            s_stepTopName = null;
+            s_stepTopMs = 0;
+            s_corrCalls = 0;
+
+            var host = Runtime(&api);
+            PreTiming.ResetForTests();
+            PreTiming.BeginStep();
+            var fast = new PreTiming.Label("mod fast (Post)", "Post", "mod fast");
+            PreTiming.Account(fast, PreTiming.TicksOf(1.0));
+            host.NoteStepTop();
+            Assert.Null(s_stepTopName);  // below 2 ms: nothing handed to native
+
+            var slow = new PreTiming.Label("mod heavy (Post)", "Post", "mod heavy");
+            PreTiming.Account(slow, PreTiming.TicksOf(35.0));
+            host.NoteStepTop();
+            Assert.Equal("mod heavy (Post)", s_stepTopName);
+            Assert.Equal(35.0f, s_stepTopMs, 2);
+
+            var got = HostRuntime.ReadPredictionCorrections(&stats);
+            Assert.Equal(1, s_corrCalls);
+            Assert.Equal(4u, got.Count);
+            Assert.Equal(0.77f, got.MaxM, 3);
+            Assert.Equal(54f, got.ServerStepMs, 3);
+            Assert.Equal(56f, got.ServerGapMs, 3);
+            Assert.Equal(49f, got.HandlerMs, 3);
+            Assert.Equal("mod heavy (Post)", got.Handler);
+
+            stats.Version = 4;  // an older v4 core has neither NoteStepTop nor PredictionCorrections
+            s_stepTopName = null;
+            var older = Runtime(&api);
+            older.NoteStepTop();
+            Assert.Null(s_stepTopName);
+            Assert.Equal(default, HostRuntime.ReadPredictionCorrections(&stats));
+        }
+        finally
+        {
+            s_tickStats = null;
+            PreTiming.ResetForTests();
+        }
+    }
 }

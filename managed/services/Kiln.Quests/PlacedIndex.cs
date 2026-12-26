@@ -3,7 +3,8 @@
 // 1.6 million of them, some 32 MB). It exists only while a mod that asked WorldFinds something is loaded (WorldFindsUsers.cs):
 // a server without such a mod reads and keeps nothing more than before. Its own background thread reads the scene one chunk
 // at a time, the areas asked about first, and the rest once the world progress index (WorldIndex.cs, whose templates and
-// route it shares) has finished.
+// route it shares) has finished. A server that stops ends its reads as it ends those of that index (GameReads): the chunks
+// read stay, and the next ask reads the rest.
 using System.Collections.Concurrent;
 
 namespace Kiln;
@@ -75,9 +76,36 @@ internal sealed class PlacedIndex
         lock (_gate)
         {
             if (_thread is not null || Idle) return;
+            var end = GameReads.UntilServerStop();
+            if (Lifecycle.Phase == ServerPhase.Stopping) return;   // the game closes its data next
             if (_state == WorldIndexState.NotStarted) _state = WorldIndexState.Building;
-            _thread = new Thread(Run) { IsBackground = true, Name = "kiln world finds", Priority = ThreadPriority.BelowNormal };
+            _thread = new Thread(() => Run(end)) { IsBackground = true, Name = "kiln world finds", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
+        }
+    }
+
+    /// <summary>The server stopped and the reads were told to end (<see cref="GameReads"/>): waits for the one in flight. What
+    /// was read stays, and the next <see cref="Started"/> goes on with the rest. A thread left behind keeps its index to
+    /// itself: the next one is a new one.</summary>
+    internal static void Stopped(long until)
+    {
+        PlacedIndex index;
+        Thread? thread;
+        lock (WorldFindsUsers.Gate) index = _current;
+        lock (index._gate) thread = index._thread;
+        if (thread is not null) GameReads.WaitFor(thread, until, "world finds");   // without the locks: its end takes one
+        lock (WorldFindsUsers.Gate)
+        {
+            if (_current != index) return;   // the last mod that asked unloaded meanwhile
+            lock (index._gate)
+                if (index._thread is null)
+                {
+                    if (index._state != WorldIndexState.Building) return;
+                    index._state = WorldIndexState.NotStarted;
+                    index._next = 0;   // the pass comes by the chunk it was ended in again; those read are not read twice
+                    return;
+                }
+            Drop();
         }
     }
 
@@ -103,16 +131,19 @@ internal sealed class PlacedIndex
         return true;
     }
 
-    private void Run()
+    private void Run(CancellationToken end)
     {
+        GameReads.EndsWith(end);
         try
         {
             while (!_stop)
             {
+                GameReads.ThrowIfEnded();
                 // the places are listed once the route and the scene are chosen
-                if (WorldIndex.PlacesState == WorldIndexState.Building) { Thread.Sleep(20); continue; }
+                if (WorldIndex.PlacesState == WorldIndexState.Building) { GameReads.Pause(20); continue; }
                 if (WorldIndex.PlacesState != WorldIndexState.Ready || WorldIndex.Scene is not { Width: > 0 } scene)
                 {
+                    GameReads.ThrowIfEnded();   // the stop set the places back: that is no failure
                     _state = WorldIndexState.Failed;
                     _asked.Clear();
                     break;
@@ -128,10 +159,14 @@ internal sealed class PlacedIndex
                     break;
                 }
                 // the whole pass waits for the world progress scan, which has read the templates by then
-                if (WorldIndex.BossesState == WorldIndexState.Building) { Thread.Sleep(20); continue; }
+                if (WorldIndex.BossesState == WorldIndexState.Building) { GameReads.Pause(20); continue; }
                 part = _next++;
                 if (Wanted(part)) Read(part);
             }
+        }
+        catch (Exception) when (end.IsCancellationRequested)
+        {
+            QuestsInternals.Info("world finds: the server is stopping, so the index build ended early");
         }
         catch (Exception e)
         {
@@ -153,6 +188,7 @@ internal sealed class PlacedIndex
         try
         {
             var placements = WorldIndex.EveryPlacement(part);
+            GameReads.ThrowIfEnded();   // the last read may have failed for the stop
             var records = new Record[placements.Count];
             var n = 0;
             foreach (var p in placements)
@@ -165,6 +201,7 @@ internal sealed class PlacedIndex
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException)
         {
+            GameReads.ThrowIfEnded();   // failed for the stop: the next world's asks read it
             var msg = $"chunk {part} of the world scene did not read: {e.Message}";
             Chunks[part] = new([], msg, Environment.TickCount64 + (long)ChunkRetry.TotalMilliseconds);
             WorldIndex.Problem(msg);

@@ -240,6 +240,12 @@
       "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
       "joinedClient": "now"
     },
+    "instantPickup": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Loose items are picked up at once within the pickup distance instead of flying to the player. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,

@@ -13,7 +13,7 @@ steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nex
          "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
          "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
          "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
-         "check-third-party-compiler", "check-shroudforge-source"]
+         "check-import-tables", "check-third-party-compiler", "check-shroudforge-source"]
 
 [check.check-sig]
 run     = "pipeline/run/check-sig.sh"
@@ -572,6 +572,19 @@ est_s   = 20
 owner   = "release"
 protects = "that nobody gets a file with game data, a login or a path of ours in it"
 why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
+
+[check.check-import-tables]
+run     = "pipeline/run/check-import-tables.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/package/import_tables.py", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 5
+owner   = "release"
+protects = "players with Ultimate ASI Loader beside the game"
+why     = "another loader's walk through the import tables of Kiln's .NET DLLs ends in the DLL, at any load address"
 
 # Two checks that checks.sh does not have.
 [check.check-third-party-compiler]

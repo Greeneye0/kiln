@@ -5778,6 +5778,287 @@
       ],
       "confidence": "checked",
       "note": "Published by kiln-items.dll next to kiln.items. Server-authoritative fishing catch count factors, layered catch rules and cancelable FishCaughtEvent."
+    },
+    "items.loot.reach": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/AreaLootSystem",
+          "items/AreaLootBoxSite",
+          "items/AreaLootRadiusSite",
+          "world/CurrentEntityId"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/AreaLootSystem",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp"
+        },
+        {
+          "symbol": "items/AreaLootBoxSite",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp#install_locked"
+        },
+        {
+          "symbol": "items/AreaLootRadiusSite",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp#install_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the search box's half extent (xmm5) and the two pickup radii (xmm13, xmm14) in the registers of one player's loot pass",
+          "via": [
+            "items/AreaLootBoxSite",
+            "items/AreaLootRadiusSite"
+          ],
+          "literals": [
+            "native/services/items/loot_core.h#at_radius the box half extent (xmm5) and the pickup radii (xmm13, xmm14) are 4-byte floats in those registers at the two sites"
+          ],
+          "at": "native/services/items/loot.cpp#source_wrapper"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.PlayerRules.LootReach"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/items-loot.json",
+        "native/services/items/loot_core.h",
+        "native/services/items/tests/loot_sigdb_test.py"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. Hooks go in on the first player with a reach of their own and stay. Each job worker runs one player's pass, so the numbers live in that pass's registers: no lock, two players in one step each get their own."
+    },
+    "items.loot.instant": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/AreaLootSystem",
+          "items/AreaLootPullSite",
+          "world/CurrentEntityId"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/AreaLootSystem",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp"
+        },
+        {
+          "symbol": "items/AreaLootPullSite",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp#install_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "CF and ZF at the game's jbe after the collect-now distance test, so a drop is picked up at once instead of flying to the player",
+          "via": [
+            "items/AreaLootPullSite"
+          ],
+          "literals": [
+            "native/services/items/loot_core.h#kCarryFlag x86 RFLAGS: CF = 0x1, ZF = 0x40 (the jbe is not taken with both clear)"
+          ],
+          "at": "native/services/items/loot.cpp#box_body"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.PlayerRules.InstantPickup"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/items-loot.json",
+        "native/services/items/loot_core.h",
+        "native/services/items/tests/loot_sigdb_test.py"
+      ],
+      "confidence": "checked",
+      "note": "Server world only, per player. Hook goes in on the first player with instant pickup and stays."
+    },
+    "items.loot.filter": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/AreaLootSystem",
+          "items/AreaLootSystem.LootSearchCall",
+          "items/LootAction",
+          "items/LootAction.SourceInventoryCall",
+          "world/CurrentEntityId",
+          "world/EntityRecord",
+          "items/JobStorage"
+        ],
+        "constants": [
+          "taming/InteractionOfferRuntime.lastAcceptGuest"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/AreaLootSystem",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp"
+        },
+        {
+          "symbol": "items/AreaLootSystem.LootSearchCall",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp#install_locked"
+        },
+        {
+          "symbol": "items/LootAction.SourceInventoryCall",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp#install_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the rows of the pass's own item search (drops a filter leaves are taken out of the list) and a copy of a marked container's stacks with the unwanted item ids cleared; no component is written",
+          "via": [
+            "items/AreaLootSystem.LootSearchCall",
+            "items/LootAction.SourceInventoryCall"
+          ],
+          "literals": [
+            "native/services/items/loot.cpp#wanted_only the copy of a container is 8 x {u32 item; u32 count; u32 item entity}"
+          ],
+          "at": "native/services/items/loot.cpp#drop_unwanted"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.Loot"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/items-loot.json",
+        "native/services/items/loot_core.h",
+        "native/services/items/tests/loot_core_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. Hooks go in on the first filter and stay; with no filter in force a pass costs one atomic load. A marked container's rules apply only while its interaction offer names the marked player."
+    },
+    "items.loot.knowledge": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "items/AreaLootSystem",
+          "items/AreaLootKnowledge",
+          "world/KnowledgeOps",
+          "world/CurrentEntityId"
+        ],
+        "constants": [
+          "items/loot.ctx_knowledge"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "items/AreaLootSystem",
+          "mode": "steer",
+          "at": "native/services/items/loot.cpp"
+        }
+      ],
+      "writes": [
+        {
+          "what": "nothing: the game's own knowledge function writes into a zeroed buffer of Kiln's",
+          "via": [
+            "world/KnowledgeOps"
+          ],
+          "literals": [
+            "native/services/items/loot.cpp#knowledge_of a knowledge row is {u32 id; u32 type; u32 value}, the buffer is {entries, count}"
+          ],
+          "at": "native/services/items/loot.cpp#knowledge_of"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.Loot.KnowledgeOf"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/items-loot.json",
+        "native/services/items/tests/loot_sigdb_test.py"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. Answered on the asking player's next loot pass."
+    },
+    "items.salvage": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "types.systems"
+        ],
+        "symbols": [
+          "GetComponent",
+          "items/JobStorage"
+        ],
+        "constants": [
+          "world.storage",
+          "gameplay/pi.item.slot",
+          "gameplay/pi.item.version",
+          "gameplay/pi.item.type",
+          "gameplay/scpi.item",
+          "gameplay/pi.transfer.version",
+          "gameplay/scpi.transfer",
+          "gameplay/pi.sort.version",
+          "gameplay/scpi.sort",
+          "world/job.entity_list",
+          "world/job.entity_count"
+        ],
+        "literals": [
+          "native/services/items/salvage.cpp#kStacks Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots); the item action is 24 bytes with its version at 0x10 and type at 0x14"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the game's own Trash request written into one player's PlayerInput item action for one run of inventory_actions; after the run the player's last action and its consumed version are put back",
+          "via": [
+            "GetComponent"
+          ],
+          "constants": [
+            "gameplay/pi.item.slot",
+            "gameplay/pi.item.version",
+            "gameplay/pi.item.type",
+            "gameplay/scpi.item"
+          ],
+          "at": "native/services/items/salvage.cpp#put_in"
+        }
+      ],
+      "api": [
+        "kiln.items",
+        "Kiln.Items.Salvage"
+      ],
+      "evidence": [
+        "native/services/items/salvage.cpp#run_before",
+        "native/services/items/tests/salvage_runtime_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "Server world only. A system hook on inventory_actions (kiln.types; needs types.systems) goes in on the first salvage; with nothing waiting it costs one atomic load. The game does the salvaging: what comes out, the swap and the 'no room' refusal are its own."
     }
   }
 }

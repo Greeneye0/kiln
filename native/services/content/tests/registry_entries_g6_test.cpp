@@ -844,8 +844,10 @@ void adoption_that_does_not_wait() {
     g6(adoptions == 2 && !g.adopt_due && !names_unknown_entry(json{{"ability", "x:cast"}}), "a definition naming one adopts first: " + why);
     g_ready_waits.store(true);
     g6(registry_live_status().world == 0 && !registry_live_build_report(), "a joined world that waits for its callbacks is none yet for the host");
+    g6(registry_live_world() == 0, "nor for a stable view, which reads the composed values until then");
     g_ready_waits.store(false);
     g6(registry_live_status().world != 0, "and is one after them");
+    g6(registry_live_world() == registry_live_status().world, "for a stable view too");
     registry_live_world_stop();
     g_stage_extra = nullptr;
 }

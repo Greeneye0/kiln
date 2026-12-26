@@ -220,6 +220,12 @@ class Rules(unittest.TestCase):
                             ([("UNSURE", d)], ("end", "UNSURE")), ([("STOPPED", d)], ("end", "STOPPED"))):
             with self.subTest(tries):
                 self.assertEqual(want, self.decide(*tries))
+        U = "UNSURE"
+        for tries, want in (([(U, d)], ("again", d)), ([(U, d), (P, d)], ("end", P)), ([(U, d), (U, d)], ("end", U)), ([(U, d), (F, d)], ("again", w)),
+                            ([(U, d), (F, d), (U, w)], ("end", F)), ([(U, d), (F, d), (P, w), (P, d)], ("end", U)), ([(F, d), (U, w)], ("end", F)),
+                            ([(I, d), (U, d)], ("again", d)), ([(U, d), (I, d)], ("again", d)), ([(U, d), (I, d), (U, d)], ("end", U))):
+            with self.subTest(tries, kind="lab"):
+                self.assertEqual(want, self.decide(*tries, kind="lab"))
         self.assertEqual(("end", F), self.decide((F, d), kind="effect"))
         self.assertEqual(("end", I), self.decide((I, d), kind="effect"))
 

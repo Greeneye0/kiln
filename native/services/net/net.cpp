@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: binder net (channel 12 of the game's connections, the Gameplay Ready gate, withholding from replication; the
 // Gate's own channel kiln:gate rides it, DESIGN 2.6, 8.1 G1b)
-// gate: raw-function epilogue jump target net/SessionReceiveExit for session receive budget
+// gate: raw-function epilogue jump target net/SessionReceiveExit for session receive budget; raw_detour on steam_api64.dll shutdown export
 // kiln.net: Kiln frames between clients and the server over game channel 12 (docs/re/network.md,
 // native/core/abi/services/kiln_net.h).
 //
@@ -2507,6 +2507,31 @@ void KILN_CALL steam_row_tick(const KilnTickInfo*, void*) {
 // The core's owner-retiring notification: the retiring owner's leases close (no Steam call, never waits).
 void KILN_CALL on_steam_owner_retiring(KilnOwner owner, void*) { knet::steam::owner_retired(owner); }
 
+struct SteamShutdownCtx {
+    const KilnHooksApi* hooks;
+    const char* label;
+};
+
+// Raw detour on SteamGameServer_Shutdown / SteamAPI_Shutdown inside steam_api64.dll (no import-table change).
+bool steam_detour_shutdown(void* target, void* detour, void** original, void* user) {
+    const auto* ctx = static_cast<const SteamShutdownCtx*>(user);
+    const KilnHooksApi* hooks = ctx ? ctx->hooks : nullptr;
+    if (!hooks || hooks->header.version < 2 ||
+        hooks->header.size < offsetof(KilnHooksApi, open_module) + sizeof(hooks->open_module) ||
+        !hooks->open_module || !hooks->raw_detour)
+        return false;
+    KilnHooksModule mod{};
+    mod.size = sizeof mod;
+    static const char kSteamDll[] = "steam_api64.dll";
+    if (hooks->open_module(g_owner, KilnStr{kSteamDll, sizeof(kSteamDll) - 1}, &mod) != KILN_OK) return false;
+    KilnHookOrder order{};
+    order.size = sizeof order;
+    if (ctx->label) order.label = KilnStr{ctx->label, std::strlen(ctx->label)};
+    KilnHandle handle = 0;
+    return hooks->raw_detour(g_owner, reinterpret_cast<uintptr_t>(target), &order, detour, original, &handle) ==
+           KILN_OK;
+}
+
 void init_steam_messages() {
     // steam_api64.dll is a static import of both game executables: it is loaded before Kiln, or not at all. Looked up
     // once, here; no member calls GetModuleHandle or GetProcAddress.
@@ -2560,6 +2585,8 @@ void init_steam_messages() {
         logf(KILN_LOG_WARN, "net: steam messages: %s; no Steam messages", text);
         return;
     }
+    SteamShutdownCtx shutdown_ctx{hooks, config.server ? "net/SteamGameServer_Shutdown" : "net/SteamAPI_Shutdown"};
+    const bool shutdown_watched = knet::steam::watch_shutdown(&steam_detour_shutdown, &shutdown_ctx);
     report_steam_row(KILN_CAP_PENDING, KILN_CAP_REASON_SESSION,
                      "waits for Steam: available once a lease member finds it initialised");
     KilnHandle h = 0;
@@ -2567,9 +2594,10 @@ void init_steam_messages() {
     if (g_world_api && g_side == KILN_SIDE_CLIENT)
         g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &steam_row_tick, nullptr, &h);
     logf(KILN_LOG_INFO, "net: steam messages: %s exports found; leases open for the designated owner (%s) and for owners "
-         "the managed host admitted (%s)",
+         "the managed host admitted (%s); Steam shutdown %s",
          config.server ? "GameServer" : "user", config.dialect_owner ? "kiln.internal.launch resolved" : "none here",
-         config.owner_grants ? "kiln.internal.owners resolved" : "none here");
+         config.owner_grants ? "kiln.internal.owners resolved" : "none here",
+         shutdown_watched ? "watched" : "exit-only");
 }
 
 // Kiln's own exit step: every Steam messages member answers unavailable from now on and calls nothing. No

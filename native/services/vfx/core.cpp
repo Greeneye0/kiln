@@ -141,6 +141,23 @@ KilnVfxUsage g_usage{};
 uint64_t g_usage_ms = 0;
 constexpr uint64_t kUsageStaleMs = 2000;
 
+}  // namespace
+
+bool pool_use(const PoolRead& r, PoolUse* out) {
+    constexpr uint64_t kMost = 1u << 20;
+    if (!r.chunks || r.chunks > kMost || !r.chunk || r.chunk > kMost || r.chunks * r.chunk > kMost || r.live > r.chunks * r.chunk ||
+        !r.inst_cap || r.inst_cap > kMost || r.inst > r.inst_cap || !r.sim_cap || r.sim_cap > r.inst_cap || r.sim > r.sim_cap)
+        return false;
+    out->effects = static_cast<uint32_t>(r.live);
+    out->effects_max = static_cast<uint32_t>(r.chunks * r.chunk);
+    out->instances = r.inst;
+    out->instances_max = static_cast<uint32_t>(r.inst_cap);
+    out->simulating = r.sim;
+    out->simulating_max = static_cast<uint32_t>(r.sim_cap);
+    return true;
+}
+
+namespace {
 void sample_usage(Game& game, void* fxc, bool new_world) {
     PoolUse u;
     const bool read = game.usage(fxc, &u);
@@ -150,7 +167,8 @@ void sample_usage(Game& game, void* fxc, bool new_world) {
         g_usage_ms = 0;
         return;
     }
-    g_usage.effects = u.effects, g_usage.effects_max = u.effects_max, g_usage.effects_peak = u.effects_peak;
+    g_usage.effects = u.effects, g_usage.effects_max = u.effects_max;
+    g_usage.effects_peak = std::max(g_usage.effects_peak, u.effects);
     g_usage.instances = u.instances, g_usage.instances_max = u.instances_max;
     g_usage.instances_peak = std::max(g_usage.instances_peak, u.instances);
     g_usage.simulating = u.simulating, g_usage.simulating_max = u.simulating_max;

@@ -37,6 +37,8 @@ class Helper:
         if s.kind not in self.kinds or not set(s.needs) <= self.offers:
             return 0
         used = [] if empty else list(self.tasks.values())
+        if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):
+            return 0   # one that measures time has nothing beside it
         want = min(s.cores, self.cores)
         cores = min(want, int(self.cores * OVERSELL) - sum(x[1] for x in used))
         return cores if cores >= (want + 1) // 2 and s.ram_gb * t.next[1] <= self.ram_gb - sum(x[2] for x in used) else 0
@@ -109,8 +111,8 @@ class Far:
         return False if time.monotonic() - t.waits < PC_WAIT_S else None
 
     def _may_go(self, t):
-        s = t.step   # one that measures time has nothing beside it, and only the engine at home can see to that
-        return not s.inputs and s.cls != "timing" and t.next[0] == "declared" and t.lost < LOST.get(s.kind, 1) and all(x["verdict"] == "INFRA" for x in t.tries) and \
+        s = t.step
+        return not s.inputs and t.next[0] == "declared" and t.lost < LOST.get(s.kind, 1) and all(x["verdict"] in ("INFRA", "UNSURE") for x in t.tries) and \
             (s.kind not in ("build", "pack") or shareable(s, self.engine.image(s)))
 
     def give(self, t):

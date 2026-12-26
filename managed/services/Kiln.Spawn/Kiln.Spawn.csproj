@@ -26,6 +26,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Abilities" />
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
+    <InternalsVisibleTo Include="Kiln.Content" />
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
   </ItemGroup>

@@ -348,7 +348,7 @@
     "fuel": {
       "type": "struct",
       "applies": "worldLoad",
-      "doc": "What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.",
+      "doc": "What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.",
       "fields": {
         "burnTime": {
           "type": "time",

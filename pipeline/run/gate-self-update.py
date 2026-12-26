@@ -4,7 +4,9 @@
 
     gate-self-update.py launcher frostdev|github    on a clean Ubuntu without a network: the last released launcher finds this release at its real
                                                     address, is told to update and does the rest by itself: it installs the new one, restarts into
-                                                    it, and that one puts its Kiln into the game. github: frostdev.io does not answer
+                                                    it, and that one puts its Kiln into the game. github: frostdev.io does not answer.
+                                                    A release that is signed with a key made for a test (KILN_TEST_UPDATER) is right only when that
+                                                    launcher refuses it for its signature and leaves everything as it was
     gate-self-update.py server linux|wine           the last kilnctl and this one put this Kiln over the last one in a server's folder
     gate-self-update.py setup                       this release's Windows setup over the last one's, as the launcher's updater starts it, under Wine
 
@@ -61,8 +63,21 @@ def of_facts(facts, what):
 
 # ---------------------------------------------------------------- the launcher
 
-def judge(seen, manifest):
-    """(verdict, message, facts) of what the container saw. manifest: the one that is published."""
+def refused(seen, last_line, source, last):
+    """The facts of a release that nobody may get: the last launcher has the real key in it."""
+    word = next((x for x in reversed(seen["log"]) if re.search(r"task: update_install\S* failed", x)), last_line)
+    settings = {k: seen["settings"].get(k) for k in ("savesKeep", "updateCheck")}
+    return [fact(f"it refuses the file from {s} for its signature", f"{s}: the signature does not match the file" in word, word[-300:])
+            for s in (("frostdev.io", "GitHub") if source == "frostdev.io" else ("GitHub",))] + [
+        fact("it puts nothing into its place", not seen["in_place"], "in place" if seen["in_place"] else "nothing"),
+        fact("the last launcher is still the player's", seen.get("file") == last, seen.get("file")),
+        fact("the game's Kiln is as it was", seen["game_after"] == seen["game_before"], seen["game_after"]),
+        fact("the player's settings are kept", settings == {"savesKeep": 7, "updateCheck": True}, settings)]
+
+
+def judge(seen, manifest, last=None):
+    """(verdict, message, facts) of what the container saw. manifest: the one that is published. last: the SHA-256 of the last launcher, when this
+    release is signed with a key made for a test."""
     new, source, log = manifest["version"], {"frostdev": "frostdev.io", "github": "GitHub"}[seen["source"]], "\n".join(seen["log"])
     last_line = next((x for x in reversed(seen["log"]) if "update" in x or "automatic check" in x), "it says nothing about updates")
     if seen.get("trouble") or not seen.get("started"):
@@ -78,6 +93,9 @@ def judge(seen, manifest):
         return "FAIL", f"the last released launcher read {answered[0]} and does not offer {new}: {last_line}", facts
     if not (seen.get("pressed") and seen.get("heard")):
         return "UNSURE", f"nobody could press Update: the buttons that were seen: {', '.join(seen.get('buttons') or []) or 'none'}", facts
+    if last:
+        facts += refused(seen, last_line, source, last)
+        return *of_facts(facts, f"{new} is signed with a key made for a test, and the last released launcher refuses it"), facts
     platform = manifest["platforms"]["linux-x86_64-appimage"]
     came = re.search(rf"{re.escape(new)} from (\S+) is in place", log)
     settings = {k: seen["settings"].get(k) for k in ("savesKeep", "updateCheck", "updateChannel")}
@@ -131,7 +149,11 @@ def launcher(source):
             seen = json.load(f)
     except (OSError, ValueError):
         return report("INFRA", f"the container ended with {r.returncode} and says nothing")
-    return report(*judge(seen, manifest))
+    last_sha = None
+    if os.environ.get("KILN_TEST_UPDATER"):
+        with open(app, "rb") as f:
+            last_sha = hashlib.sha256(f.read()).hexdigest()
+    return report(*judge(seen, manifest, last_sha))
 
 
 # ---------------------------------------------------------------- a server

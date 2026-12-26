@@ -643,8 +643,9 @@ binding = EcsPrograms.TryBind("weapon_pose", c =>
   change there: a prediction wrap ([systems.md](systems.md#the-prediction-storage-worldkindprediction-since-020-dev2918)).
 - **Only a real client shows** that the write moves the model on screen (no guided check writes `SlotAttachment` yet:
   `programs.client-visual` writes a placed barrel's `RenderTransform`, which the game does not draw from, see Writes
-  above), that a prediction wrap's stages run there (a client-world wrap's ran on client 27410447,
-  [systems.md](systems.md#limits)), and that a joined client's ids match in practice.
+  above) and that a joined client's ids match in practice. Wraps have run there: a client-world wrap's stages
+  ([systems.md](systems.md#limits)) and a prediction wrap's After stage on a joined client
+  ([systems.md](systems.md#the-prediction-storage-worldkindprediction-since-020-dev2918)), both on client 27410447.
 
 ## Native (other services)
 

@@ -116,7 +116,7 @@ enum: Copied, Refused, Busy, Unavailable
 - `Normal { get; init; } -> Vector3?` — The surface normal at the hit, unit length.
 - `static operator !=(CrosshairHit left, CrosshairHit right) -> bool`
 - `static operator ==(CrosshairHit left, CrosshairHit right) -> bool`
-- `Position { get; init; } -> WorldPosition?` — The hit point in world metres: the game's own point, moved 1 cm either against the surface normal (into the surface...
+- `Position { get; init; } -> WorldPosition?` — The hit point in world metres: the game's own ray hit on the voxel or physics collider surface, moved 1 cm either...
 - `Sequence { get; init; } -> ulong` — Game traces copied since the game started; never 0 for a sample.
 - `VoxelMaterial { get; init; } -> byte?` — The voxel material id the game reports for the hit surface (terrain and voxel building cells; some colliders carry...
 
@@ -124,7 +124,7 @@ enum: Copied, Refused, Busy, Unavailable
 enum: None, NoSample, Busy, Stale, Faulted
 
 ## GameAction `0.2.28` — The game's own digital actions, after its rebinding and controller mapping, decoded from the local player's input record.
-enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`, Glide `1.0.0`
+enum: PrimaryAttack, SecondaryAttack, Block, Dodge, Jump, Interact, Sneak `0.2.56`, Sprint `0.2.62`, Special `0.2.68`, Glide `1.0.0`, SecondaryButton `1.0.0`
 
 ## GameInput `0.2.28` — Reads and changes the local player's game actions where the game has resolved its own input (rebinding, controllers, menus and focus included).
 - `static Available { get; } -> bool` — A client with a local player, and the game's input sites resolved here (capability `client.game_input`).

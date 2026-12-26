@@ -7,7 +7,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_1
     using System;
     using System.Numerics;
     using Kiln;
-#line 17 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 18 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 
 
@@ -56,6 +56,53 @@ public sealed class BillboardMod : Mod
         // the unload ends them too; disposing says so in the code
         _warm?.Dispose();
         _board?.Dispose();
+        _picture?.Dispose();
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_2
+{
+    using System.IO;
+    using System.Numerics;
+    using System.Threading.Tasks;
+    using Kiln;
+#line 76 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+
+
+
+public sealed class PosterMod : Mod
+{
+    private RenderTexture? _picture;
+    private SurfaceDraw? _poster;
+
+    // right points to the right as the player looks at the wall
+    public async Task Hang(string pngFile, WorldPosition at, Vector3 right)
+    {
+        if (!Render.TexturesUploadAvailable || !Render.SurfacesAvailable) return;
+        // on a worker: a big PNG takes a part of a second to read, and the game goes on meanwhile
+        var picture = await Task.Run(() => Render.CreateTextureFromPng(File.ReadAllBytes(pngFile), "Poster"));
+        _picture?.Dispose();
+        _picture = picture;
+        var wall = new SceneSurface(at, right, Vector3.UnitY, 2, 2f * picture.Height / picture.Width, picture, "Poster");
+        if (_poster is null) _poster = Render.DrawSurface(wall, SurfacePass.Default);
+        else _poster.Update(wall, SurfacePass.Default);
+    }
+
+    // the next slide: a file of the same size. The old one stays on the wall until the new one is ready
+    public async Task Next(string pngFile)
+    {
+        if (_picture is not { } picture) return;
+        var refused = await Task.Run(() => picture.SetPng(File.ReadAllBytes(pngFile)));
+        if (refused != RenderTextureReason.None) Log.Warn($"the next slide was refused: {refused.DisplayName()}, {picture.Detail}");
+    }
+
+    public override void OnUnload()
+    {
+        _poster?.Dispose();
         _picture?.Dispose();
     }
 }

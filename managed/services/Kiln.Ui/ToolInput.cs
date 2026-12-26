@@ -70,7 +70,9 @@ public sealed class ToolInputOptions
     public bool Pointer { get; init; }
 
     /// <summary>The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot
-    /// keys, a pad (capability <c>client.actionbar_hold</c>, <see cref="ToolInput.HotbarAvailable"/>). Combine it with
+    /// keys, a pad (capability <c>client.actionbar_hold</c>, <see cref="ToolInput.HotbarAvailable"/>). Since 1.0.0 the bar
+    /// also keeps its page (the swap to the other bar, Alt by default), a swap key held past the session's end included
+    /// (capability <c>client.actionbar_page_hold</c>; where it is off, only the page can still change). Combine it with
     /// <see cref="Wheel"/> to get the notches as well.</summary>
     public bool Hotbar { get; init; }
 

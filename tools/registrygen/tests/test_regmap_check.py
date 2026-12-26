@@ -1614,6 +1614,18 @@ class ClientLooksMarkers(ClientLooks):
         self.assertTrue(any("entries.id markerId" in e for e in bad.errors), bad.errors)
 
 
+class ReadNever(unittest.TestCase):
+    def test_read_never_row_is_allowed_as_mapped(self):
+        t = Tree()
+        self.addCleanup(t.close)
+        common = json.loads((t.root / "regmap" / "common" / "things.json").read_text(encoding="utf-8"))
+        common["rows"]["size"]["read"] = "never"
+        (t.root / "regmap" / "common" / "things.json").write_text(json.dumps(common), encoding="utf-8")
+        r = rc.check(t.root, rc.TypeDb.from_refl(dict(TYPES, side="server")))
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.rows["things.size"], "ok")
+
+
 class Repository(unittest.TestCase):
     def test_committed_records_are_bound_to_the_trees_common(self):
         self.assertEqual(rc.record_problems(REPO), [])

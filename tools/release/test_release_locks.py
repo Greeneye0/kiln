@@ -238,5 +238,44 @@ class CargoKeepsAnOlderDatedChange(Scratch):
         self.assertEqual(build_and_run(), "older commit")
 
 
+class LinuxImage(unittest.TestCase):
+    """linux-build/image.sh, with a docker that keeps its images as files. Two checks of one release met on a fresh machine, 12-25."""
+    DOCKER = """#!/bin/bash
+case $1 in
+  info) ;;
+  image) [[ -e $S/image ]] ;;
+  build) echo x >>"$S/builds"; sleep "${TAKES:-0}"; [[ -z ${OTHER:-} ]] || : >"$S/image"
+         [[ -z ${FAILS:-} ]] || { echo "failed to solve: image already exists" >&2; exit 1; }; : >"$S/image" ;;
+esac
+"""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = Path(d.name)
+        (self.d / "docker").write_text(self.DOCKER)
+        (self.d / "docker").chmod(0o755)
+
+    def start(self, *args, **env):
+        return subprocess.Popen([HERE / "linux-build/image.sh", *args], env={**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), **env},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def test_two_that_miss_it_build_it_once(self):
+        both = [self.start(TAKES="1") for _ in range(2)]
+        said = [p.communicate(timeout=60) for p in both]
+        self.assertEqual([p.returncode for p in both], [0, 0], said)
+        self.assertEqual(said[0][0], said[1][0])
+        self.assertRegex(said[0][0], r"^kiln-linux-build:[0-9a-f]{12}\n$")
+        self.assertEqual((self.d / "builds").read_text(), "x\n")
+
+    def test_somebody_without_the_lock_was_faster(self):
+        for env, args, code in (({"FAILS": "1", "OTHER": "1"}, (), 0), ({"FAILS": "1"}, (), 1), ({"FAILS": "1", "OTHER": "1"}, ("--rebuild",), 1)):
+            with self.subTest(env=env, args=args):
+                (self.d / "image").unlink(missing_ok=True)
+                p = self.start(*args, **env)
+                out, err = p.communicate(timeout=60)
+                self.assertEqual((p.returncode, bool(out)), (code, code == 0), err)
+
+
 if __name__ == "__main__":
     unittest.main()

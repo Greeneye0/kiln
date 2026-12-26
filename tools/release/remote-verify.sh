@@ -9,7 +9,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 lib=$here/lib
-unset KILN_SIGN_RELAY
+unset KILN_SIGN_RELAY KILN_AUTHENTICODE_CA
 version="" commit="" out="" work="" last="" beta=""
 while (($#)); do
   case $1 in

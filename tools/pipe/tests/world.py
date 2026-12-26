@@ -521,6 +521,7 @@ why = "no secret in any file"
         put(f"{self.release}/README.txt", f"Kiln {self.v}\nBuilt 2026-12-25 from commit {self.build[:7]} ({self.channels[0]} channel).\n")
         put(f"{self.release}/THIRD-PARTY-NOTICES.txt", "notices\n")
         put(f"{self.release}/sdk/Kiln.Api.{self.plain}.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{self.plain}</version>".encode()}))
+        put(f"{self.release}/runtime/kiln-runtime-{self.plain}.tar.zst", os.urandom(300))   # what the direct launchers download (since 1.0)
         put(f"{self.release}/samples/hello.txt", "hello\n")
         put(f"{self.release}/sdk/kiln-vscode.vsix", os.urandom(200))
         put(f"{self.release}/source/third-party-source.tar.xz", "source\n")
@@ -597,7 +598,7 @@ why = "no secret in any file"
             "site.may_differ": ["^src/data/"], "public.repo": f"{b}/public", "public.remote": "origin", "public.main": "main", "public.files": ["^src/data/", "^content/"],
             "public.unlisted": ["hidden-page-[0-9]+"], "registry.image": "registry.invalid/kiln/server", "registry.url": self._registry.base_url, "registry.env": f"{b}/registry.env",
             "nexus.api": f"http://127.0.0.1:{self.nexus_port}", "nexus.mod": MOD, "nexus.page": "https://mods.example.invalid/1", "nexus.env": f"{b}/nexus.env", "nexus.state": f"{b}/nexus-state.json",
-            "mcp.deploy": f"basename \"$RELEASE\"/sdk/kiln-mcp-data-*.zip .zip | sed s/kiln-mcp-data-// | ssh {HOST} \"cat >{self.web}/mcp/program\"", "mcp.health": f"http://127.0.0.1:{self.port}/health",
+            "mcp.deploy": f"test -f \"$RELEASE\"/README.txt && basename \"$RELEASE\"/sdk/kiln-mcp-data-*.zip .zip | sed s/kiln-mcp-data-// | ssh {HOST} \"cat >{self.web}/mcp/program\"", "mcp.health": f"http://127.0.0.1:{self.port}/health",
             "symbols.to": f"{b}/kept-symbols", "words.attribution": ["^made-with: "], "words.banned": [r"\bdarn\b"], "words.unpublished": ["Secret Mod"],
             **{k.replace("__", "."): v for k, v in more.items()}}
         tables = {}

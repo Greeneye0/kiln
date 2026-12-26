@@ -1204,7 +1204,7 @@ void craft_tabs() {
     check(said("[owner 9] kiln.craftmenu: subcategory 'Late' for tab 7 of workshop 0xc86873f9 not shown: that menu has 4 tab(s)") == 1,
           "the rebuild says the refusal once, under the mod's name, naming the subcategory and the tab");
 
-    // the menu as written: the game's two tabs, then Spells (four headings, no unnamed list) and Extra (its own list)
+    // the menu as written: the game's two tabs, then Spells (its unnamed list, empty, and four headings) and Extra (its own list, two headings)
     const auto groups = kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1]));
     check(groups.count == 4, "four tabs: the game's two, then Kiln's two");
     // the tabs as the header shows them now (each rebuild writes a new copy: never the first one's)
@@ -1231,19 +1231,33 @@ void craft_tabs() {
         return a && !std::memcmp(label_of(i, k).data(), a->label, 16);
     };
     check(sets_of(0).count == 2 && recipes_of(0, 0) == ids({502}) && recipes_of(0, 1) == ids({503}), "the game's first tab as it was");
-    check(sets_of(1).count == 2 && recipes_of(1, 0) == ids({504}) && recipes_of(1, 1) == ids({11}) && same_label(1, 1, old),
-          "-1 before any Kiln tab: the game's last tab");
+    check(sets_of(1).count == 2 && recipes_of(1, 0) == ids({504}) && !std::memcmp(label_of(1, 0).data(), c.sets[3].label, 16) &&
+              recipes_of(1, 1) == ids({11}) && same_label(1, 1, old),
+          "-1 before any Kiln tab: the game's last tab, its own first list still in front");
     check(!std::memcmp(reinterpret_cast<const void*>(group(2) + 0x20), add(spells)->label, 16) &&
               !std::memcmp(reinterpret_cast<const void*>(group(2) + 0x10), c.tabs[1].icon, 16),
           "Spells: its label, the icon of the game's tab 0");
-    check(sets_of(2).count == 4 && same_label(2, 0, core) && recipes_of(2, 0) == ids({1, 2}) && recipes_of(2, 1) == ids({3}) &&
-              same_label(2, 2, last) && recipes_of(2, 2) == ids({4}) && recipes_of(2, 3) == ids({5}),
-          "Spells: Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label, no unnamed list");
+    // the game heads a tab's first list by its place, the tab's label alone or "<tab> — Unassorted", never by the list's own label
+    // (client 27410447: walker 0xd787b0, headings 0xc08bf0), and draws nothing for a list without a recipe: a tab of headings keeps its
+    // own unnamed list in front, empty, so that each heading stands under its own name; all four (the menu's limit) still fit
+    const std::array<uint8_t, 16> unnamed{};
+    check(sets_of(2).count == 5 && label_of(2, 0) == unnamed && recipes_of(2, 0).empty() && same_label(2, 1, core) &&
+              recipes_of(2, 1) == ids({1, 2}) && recipes_of(2, 2) == ids({3}) && same_label(2, 3, last) && recipes_of(2, 3) == ids({4}) &&
+              recipes_of(2, 4) == ids({5}),
+          "Spells: an empty unnamed list, then Core, Evocation, Last (-1 after it), ByIndex (index 2), each under its own label");
     check(sets_of(3).count == 3 && recipes_of(3, 0) == ids({9}) && label_of(3, 0) == std::array<uint8_t, 16>{} && recipes_of(3, 1) == ids({12}) &&
               label_of(3, 1) != std::array<uint8_t, 16>{} && recipes_of(3, 2) == ids({13}),
           "Extra: its own unnamed list first, then its headings in add order");
     check(kc::g_cm_recipes == std::set<uint32_t>{1, 2, 3, 4, 5, 9, 11, 12, 13} && !kc::g_cm_recipes.count(70),
           "Kiln lists those recipes, and not the refused one's (no other tab took it)");
+    {
+        std::string d(8192, '\0');
+        size_t n = 0;
+        const bool read = kc::cm_describe(kAlch, d.data(), d.size(), &n) == KILN_OK;
+        const kc::json dj = read ? kc::json::parse(d.c_str()) : kc::json::object();
+        check(read && dj["kilnSubcategories"] == 8 && dj["kilnTabs"] == 2,
+              "describe: eight lists (Old, Spells' four, Extra's own and its two), as before; Spells' empty one is not counted");
+    }
     // a rebuild says nothing again; removing a tab tells the owner of another mod's heading in it, once, and nobody else
     check(kc::cm_remove(extra) == KILN_OK, "Extra removed");
     check(said("[owner 7] kiln.craftmenu: subcategory 'ExtraGuest' of workshop 0xc86873f9 removed: it was in tab 'Extra'") == 1 &&
@@ -1269,7 +1283,7 @@ void craft_tabs() {
           "tabs: the game's tab 0, its GUID bytes, an unnamed and a named list");
     check(tabs[2]["index"] == 2 && tabs[2]["kiln"] == spells && tabs[2]["label"] == "Spells" && tabs[2]["sets"].size() == 4 &&
               tabs[2]["sets"][0]["kiln"] == core && tabs[2]["sets"][0]["label"] == "Core",
-          "tabs: Spells at index 2, by its handle, with its headings in order");
+          "tabs: Spells at index 2, by its handle, with its headings in order (the empty list the game doesn't show is not one)");
     check(t["refused"].size() == 1 && t["refused"][0]["why"].get<std::string>().find("'Late'") != std::string::npos && t["maxTabs"] == 4,
           "tabs: the refused one and why; the limits");
     check(kc::cm_tabs(0x1234, j.data(), j.size(), &len) == KILN_ERR_NOT_FOUND, "tabs: a workshop the menu has not: NOT_FOUND");
@@ -1294,14 +1308,88 @@ void craft_tabs() {
     check(set_to(7, bare, "Only", ids({20})) == KILN_OK && h, "Bare: one heading");
     const KilnHandle only = h;
     kc::cm_sync(static_cast<int32_t>(kAlch));
-    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3 && sets_of(2).count == 2 && recipes_of(2, 0) == ids({5}) &&
-              same_label(2, 0, by_index) && same_label(2, 1, only),
-          "Bare is tab 2 now: ByIndex (index 2) lands in it, then Bare's heading; no unnamed list");
+    check(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).count == 3 && sets_of(2).count == 3 && recipes_of(2, 0).empty() &&
+              label_of(2, 0) == unnamed && recipes_of(2, 1) == ids({5}) && same_label(2, 1, by_index) && same_label(2, 2, only),
+          "Bare is tab 2 now: its empty unnamed list, ByIndex (index 2), then Bare's heading");
     check(kc::cm_remove(only) == KILN_OK && kc::cm_remove(by_index) == KILN_OK, "Bare's headings removed");
     kc::cm_sync(static_cast<int32_t>(kAlch));
     check(sets_of(2).count == 1 && label_of(2, 0) == std::array<uint8_t, 16>{} && recipes_of(2, 0).empty(),
           "Bare with no heading left: one unnamed list again, never a tab with no list");
     check(kc::cm_remove(bare) == KILN_OK, "Bare removed");
+
+    // a recipe id 0 stays accepted (the game skips it while it fills a list): a mod whose tab's own list holds only that, in front of
+    // its headings, gets the same menu as before
+    check(tab(7, "Zero", ids({0})) == KILN_OK && h, "a tab with the recipe id 0: accepted");
+    const KilnHandle zero = h;
+    check(set_to(7, zero, "Under", ids({21})) == KILN_OK && h, "Zero: one heading");
+    kc::cm_sync(static_cast<int32_t>(kAlch));
+    check(sets_of(2).count == 2 && recipes_of(2, 0) == ids({0}) && label_of(2, 0) == unnamed && recipes_of(2, 1) == ids({21}),
+          "Zero: its own list with the id 0 in front, then the heading; no second empty list");
+    check(kc::cm_remove(zero) == KILN_OK, "Zero removed");
+}
+
+// A station's own menu made of placed recipes (menulayout.cpp, placements_tree) keeps a tab's first list in front, empty: the tabs a mod
+// reads and the room in the tab are as without it, while the game gets it in front of what a mod adds.
+void craft_tabs_station() {
+    std::printf("== crafting menu: a station's own menu whose first list is kept in front, empty\n");
+    static fake::Craft before;  // the other cases' menu
+    auto& c = fake::craft;
+    before = c;
+    constexpr uint32_t kOwn = 0x5a5a0001;
+    c.ws[1] = kOwn;
+    c.max_groups = 4, c.max_sets = 2;
+    c.used = 0;
+    c.workshops.point_to(c.ws, 2);
+    c.trees.point_to(c.tree, 2);
+    c.tree[0].point_to(&c.tabs[0], 1);
+    c.tree[1].point_to(&c.tabs[1], 1);
+    c.tabs[0].sets.point_to(&c.sets[0], 1);
+    c.tabs[1].sets.point_to(&c.sets[1], 2);
+    std::memset(c.sets[1].label, 0, 16);
+    kc::cm_guid(kc::ml::kKeptFirst, c.sets[1].id);
+    std::memset(c.sets[2].label, 0x52, 16), std::memset(c.sets[2].id, 0x42, 16);
+    c.sets[0].entries.point_to(&c.entries[0], 1);
+    c.sets[1].entries.point_to(&c.entries[1], 0);
+    c.sets[2].entries.point_to(&c.entries[2], 1);
+    const uintptr_t cfg = reinterpret_cast<uintptr_t>(&c);
+    uintptr_t app = reinterpret_cast<uintptr_t>(&cfg);
+    struct Restore {
+        uintptr_t was_ui_app = kc::N.ui_app;
+        bool was_menu = kc::N.menu;
+        ~Restore() {
+            kc::N.ui_app = was_ui_app, kc::N.menu = was_menu;
+            kc::g_cm_adds.clear(), kc::g_cm_trees.clear(), kc::g_cm_recipes.clear(), kc::g_cm_headers.clear(), kc::g_cm_groups.clear();
+            fake::craft = before;
+        }
+    } restore;
+    kc::N.ui_app = reinterpret_cast<uintptr_t>(&app);
+    kc::N.menu = true;
+    kc::cm_layout();
+    const auto lists = [&] {
+        std::string j(8192, '\0');
+        size_t len = 0;
+        if (kc::cm_tabs(kOwn, j.data(), j.size(), &len) != KILN_OK) return kc::json::array();
+        return kc::json::parse(j.c_str())["tabs"][0]["sets"];
+    };
+    const auto is_named = [](const kc::json& s) { return s["id"] == "42424242424242424242424242424242" && s["labelTag"] != 0; };
+    kc::json l = lists();
+    check(l.size() == 1 && is_named(l[0]), "tabs: the list with the recipe is the tab's list 0; the empty one in front is not listed");
+    const uint32_t recipe = 600, more = 601;
+    KilnHandle h = 0;
+    check(kc::cm_set_add(7, kOwn, 0, KilnStr{"Mine", 4}, &recipe, 1, &h) == KILN_OK && h, "a menu that holds two lists a tab: one more fits, the empty one takes no room");
+    KilnHandle no = 0;
+    check(kc::cm_set_add(7, kOwn, 0, KilnStr{"Full", 4}, &more, 1, &no) == KILN_ERR_UNAVAILABLE && !no, "a third: UNAVAILABLE");
+    kc::cm_sync(static_cast<int32_t>(kOwn));
+    l = lists();
+    check(l.size() == 2 && is_named(l[0]) && l[1]["kiln"] == h, "tabs: then a mod's list at 1");
+    const auto sets = kc::blob_at(kc::blob_at(reinterpret_cast<uintptr_t>(&c.tree[1])).data + 0x30);
+    const auto entries = [&](uint32_t k) { return kc::blob_at(sets.data + k * 0x28ull + 0x20).count; };
+    check(sets.count == 3 && entries(0) == 0 && entries(1) == 1 && entries(2) == 1, "the game still gets the empty list in front, then the two");
+    // an empty first list of anybody else's (the game's data, a kiln.stationmenus layout) is listed as before
+    std::memset(c.sets[1].id, 0, 16);
+    c.max_sets = 4;
+    l = lists();
+    check(l.size() == 3 && l[0]["labelTag"] == 0, "tabs: an empty first list that is not that one is listed, as before");
 }
 
 // The loader's two size instructions where the game's code has them (client build 27410447), with these numbers.
@@ -1810,6 +1898,7 @@ int main() {
     menu_order();
     craft_menu_tree();
     craft_tabs();
+    craft_tabs_station();
     recipe_lists();
     craft_tabs_far_apart();
     own_trees_far_apart();

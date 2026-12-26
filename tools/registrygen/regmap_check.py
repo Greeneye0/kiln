@@ -1039,8 +1039,10 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                     errs.append(f"{q}: the game's read time is not traced: the row is unproven until it is")
                 if spec_row.applies == "now":
                     errs.append(f"{q}: the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now")
+            elif read == "never":
+                pass  # game never reads this member on this build: edits are taken and logged once in kiln.log
             elif read not in READ_RANK:
-                errs.append(f"{q}: read is now, worldLoad, restart or unknown")
+                errs.append(f"{q}: read is now, worldLoad, restart, never or unknown")
             elif READ_RANK[read] > READ_RANK[spec_row.applies] and not (row_live(name, path, row) in LIVE_OVERLAYS and backend == "boot"):
                 # (a live overlay's row: its own read is the template's at the start; the overlay applies a later value now)
                 errs.append(f"{q}: the schema promises it applies {spec_row.applies} but the game reads it at {read} only")

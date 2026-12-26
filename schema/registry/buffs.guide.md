@@ -93,4 +93,6 @@ A pack of buff edits is `clients: none`, or `kiln` for `magnitude`'s tooltip ([c
 - A food buff's amounts are its food's (the buff reads `null`); see the items fields above for the buffs items fill.
 - `tick.interval` covers only the programs Kiln has read; a game update that changes a mapped program under the same id is checked
   by `regmap_check.py --exe`, not by the proof.
-- Not yet seen in a real game: a buff's timing on a joined client, a changed magnitude or tick rate in play.
+- Seen on a joined client (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): buff clones made with kiln.gamedata,
+  with their own values and icons, work on enemies with their effects, timing and icons.
+- Not yet seen in a real game: a registry edit's changed magnitude or tick rate in play.

@@ -844,9 +844,9 @@ stayed where it stood. Why, from the client's program catalog (`sigdb/programs/c
   registering and running were seen (`14-client-world-programs`, client 27410447, 0.2.0-dev.33.22); no guided check
   writes `SlotAttachment` yet: `programs.client-visual` writes a placed barrel's `RenderTransform`, which is not drawn
   (section above).
-- That a prediction wrap's stages run there (no guided check yet; a client-world wrap's ran on client 27410447 with
-  0.2.0-dev.33.22, `06a-wraps.client`) and that a prediction `EquipmentAnimationSets` write is what the local player's
-  animation uses.
+- That a prediction `EquipmentAnimationSets` write is what the local player's animation uses. (A prediction wrap's After
+  stage and its writes work on a joined client: a mod author's report of 2026-12-26, client 27410447, 0.2.0-dev.33.36,
+  `NetworkRangedWeapon` in `server_player_ranged_weapon`, seen on the reticle's charge circle. No guided check yet.)
 - That the entity ids match on a joined client in practice (one log line: a character's id in the server's
   `players:` line and in a joined client's program), and what `attachedToEntityId` resolves to for dagger children.
 
@@ -1685,8 +1685,8 @@ mods ask at once. A request the player made in the same step is left alone.
 Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
 Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
 
-The game's apply step for `keen::ecs::Teleport` (`world/TeleportApply`: client `0x282120`, server `0x92880`) takes one
-pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+The game's apply step for `keen::ecs::Teleport` (`world/GuardedTeleportUpdate`: client `0x282120`, server `0x92880`)
+takes one pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
 the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
 player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
 ground search has no answer it goes straight on to the next traveller and comes back the next step.

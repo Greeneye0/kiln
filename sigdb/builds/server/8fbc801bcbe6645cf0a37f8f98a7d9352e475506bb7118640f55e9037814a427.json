@@ -37,6 +37,11 @@
       "date": "2026-12-15",
       "evidence": "Game build 1326332, timestamp 1797334266. combat_xp_static.py verified the body and call site against 27235125. Hit remains off."
     },
+    "set.hit": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "static disasm of set/Hit (0x1941d0) and its sole caller impact_hit_conclusion (0x199050, 3 stack-frame r9 call sites): health_read +0x3e7, event_post +0x861, health_copy +0x97f (shifted +0x30 by movups HitEvent copy); all 5 HitEvent field offsets verified; set_catalog_sigdb_test.py pass"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-15",
@@ -44,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1583,
-    "constants": 1612,
-    "features": 365
+    "symbols": 1592,
+    "constants": 1613,
+    "features": 370
   },
   "features": {
     "abilities.attributes": true,
@@ -198,6 +203,10 @@
     "items.give_equip.instance_ammo": true,
     "items.instances": true,
     "items.lock_sources": true,
+    "items.loot.filter": true,
+    "items.loot.instant": true,
+    "items.loot.knowledge": true,
+    "items.loot.reach": true,
     "items.move": true,
     "items.move.pickup": true,
     "items.names": true,
@@ -207,6 +216,7 @@
     "items.received": true,
     "items.recipe": true,
     "items.rename": true,
+    "items.salvage": true,
     "items.scan": true,
     "items.sort_workspace_growth": true,
     "items.storage": true,
@@ -744,6 +754,8 @@
     "impact/PoolAlloc": "0x9a7250",
     "impact/ReportUsage": "0x9ae610",
     "impact/ScheduleEnd": "0x9a0bb0",
+    "items/ActionbarSetupSystem": "0x14a730",
+    "items/ActionbarSetupSystem.RowsBeginCall": "0x14a747",
     "items/ActorSpawnUpdate": "0x46360",
     "items/AddComponent": "0x6000c0",
     "items/ApplyBuffDuration": "0x16106f",
@@ -754,6 +766,10 @@
     "items/AreaDepositTriggerSystem": "0x89990",
     "items/AreaDepositTriggerSystem.DepositEventsCall": "0x89aa8",
     "items/AreaDepositTriggerSystem.StationPropCall": "0x89b12",
+    "items/AreaLootBoxSite": "0xdf587",
+    "items/AreaLootKnowledge": "0xdff42",
+    "items/AreaLootPullSite": "0xdfea6",
+    "items/AreaLootRadiusSite": "0xdf891",
     "items/AreaLootSystem": "0xdf520",
     "items/AreaLootSystem.LootSearchCall": "0xdf7f3",
     "items/ArmorSlot": "0x145220",
@@ -787,6 +803,10 @@
     "items/InventoryPageFetch": "0x1b9220",
     "items/InventoryRemoveItems": "0x1b4010",
     "items/InventoryRollback": "0x1bb590",
+    "items/InventorySetupInitSystem": "0x1abac0",
+    "items/InventorySetupInitSystem.RowsBeginCall": "0x1abada",
+    "items/InventorySetupSystem": "0x1ab4b0",
+    "items/InventorySetupSystem.RowsBeginCall": "0x1ab4ce",
     "items/InventoryTxCtor": "0x3fb90",
     "items/InventoryTxInit": "0x1bc580",
     "items/ItemPower": "0x196600",
@@ -1178,6 +1198,7 @@
     "set/CombatXp.ret": "0x948c5c",
     "set/Hit": "0x1941d0",
     "set/Hit.event_post": "0x194a31",
+    "set/Hit.health_copy": "0x194b4f",
     "set/Hit.health_read": "0x1945b7",
     "settings/DaytimeSetDurations": "0x97bb40",
     "settings/SendServerInfo": "0x7cce80",
@@ -1397,7 +1418,6 @@
     "world/SliceTaskFn": "0x68edf0",
     "world/SpatialQuery": "0x67e500",
     "world/StepPrograms": "0x64db20",
-    "world/TeleportApply": "0x92880",
     "world/TeleportApplyHold": "0x92b8c",
     "world/TeleportApplyNext": "0x93031",
     "world/TeleportApplyTarget": "0x92b17",
@@ -2069,6 +2089,7 @@
     "items/item.gem_override": "0x798",
     "items/item.max_stack": "0x14",
     "items/item.pid_entity": "0x550",
+    "items/loot.ctx_knowledge": "0x4b0",
     "items/op.amount": "0x24",
     "items/op.emptied": "0x30",
     "items/op.item": "0x8",
@@ -3508,10 +3529,16 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@items/LootSourceInventory.caller": "static",
+        "items/ActionbarSetupSystem": "static",
+        "items/ActionbarSetupSystem.RowsBeginCall": "static",
         "items/AreaDepositTriggerSystem": "static",
         "items/AreaDepositTriggerSystem.DepositEventsCall": "static",
         "items/AreaDepositTriggerSystem.StationPropCall": "static",
         "items/AreaLootSystem.LootSearchCall": "static",
+        "items/InventorySetupInitSystem": "static",
+        "items/InventorySetupInitSystem.RowsBeginCall": "static",
+        "items/InventorySetupSystem": "static",
+        "items/InventorySetupSystem.RowsBeginCall": "static",
         "items/LootAction.SourceInventoryCall": "static",
         "items/LootSourceInventory": "static",
         "players/ControlLocomotionSystem": "static",
@@ -5218,6 +5245,27 @@
         "items.volume": "static"
       }
     },
+    "items-loot": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/AreaLootBoxSite": "static",
+        "items/AreaLootKnowledge": "static",
+        "items/AreaLootPullSite": "static",
+        "items/AreaLootRadiusSite": "static"
+      },
+      "constants": {
+        "items/loot.ctx_knowledge": "static"
+      },
+      "features": {
+        "items.loot.filter": "static",
+        "items.loot.instant": "static",
+        "items.loot.knowledge": "static",
+        "items.loot.reach": "static",
+        "items.salvage": "static"
+      }
+    },
     "items-toolwear": {
       "level": "static",
       "date": "2026-12-15",
@@ -6801,14 +6849,11 @@
         "set/CombatXp.ret": "static",
         "set/Hit": "static",
         "set/Hit.event_post": "static",
-        "set/Hit.health_copy": "unresolved",
+        "set/Hit.health_copy": "static",
         "set/Hit.health_read": "static"
       },
       "constants": {},
-      "features": {},
-      "unresolved": {
-        "set/Hit.health_copy": "set/Hit.health_copy.find[0]: 0 matches"
-      }
+      "features": {}
     },
     "settings": {
       "level": "static",
@@ -7829,7 +7874,6 @@
       "date": "2026-12-25",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "world/TeleportApply": "static",
         "world/TeleportApplyHold": "static",
         "world/TeleportApplyNext": "static",
         "world/TeleportApplyTarget": "static"

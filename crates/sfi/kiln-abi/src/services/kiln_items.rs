@@ -175,9 +175,34 @@ pub const KILN_ITEMS_UPGRADE_MAX_COUNT: u32 = 100000;
 pub const KILN_ITEMS_UPGRADE_MAX_PAYERS: u32 = 8;
 pub const KILN_ITEMS_UPGRADE_WRITE: i32 = 1;
 pub const KILN_ITEMS_VERSION: u32 = 9;
+pub const KILN_LOOT_CAN_FILTER_CONTAINERS: u32 = 2;
+pub const KILN_LOOT_CAN_FILTER_GROUND: u32 = 1;
+pub const KILN_LOOT_CAN_INSTANT: u32 = 8;
+pub const KILN_LOOT_CAN_KNOWLEDGE: u32 = 16;
+pub const KILN_LOOT_CAN_REACH: u32 = 4;
+pub const KILN_LOOT_CHEST: u32 = 4;
+pub const KILN_LOOT_CORPSE: u32 = 2;
+pub const KILN_LOOT_COUNTED_ANY: u32 = 0;
+pub const KILN_LOOT_COUNTED_NEVER: u32 = 2;
+pub const KILN_LOOT_COUNTED_ONLY: u32 = 1;
+pub const KILN_LOOT_GROUND: u32 = 1;
+pub const KILN_LOOT_LEFT_COUNTED: u32 = 3;
+pub const KILN_LOOT_LEFT_FILTER: u32 = 1;
+pub const KILN_LOOT_LEFT_LIMIT: u32 = 2;
+pub const KILN_LOOT_MAX_FILTERS: u32 = 64;
+pub const KILN_LOOT_MAX_ITEMS: u32 = 8192;
+pub const KILN_LOOT_PENDING: u32 = 4294967295;
+pub const KILN_LOOT_PLANT: u32 = 8;
 pub const KILN_MOVE_ALL: i32 = 2;
 pub const KILN_MOVE_QUICK_STACK: i32 = 1;
 pub const KILN_MOVE_STACK: i32 = 0;
+pub const KILN_SALVAGE_DONE: u32 = 1;
+pub const KILN_SALVAGE_GONE: u32 = 3;
+pub const KILN_SALVAGE_GOT: u32 = 16;
+pub const KILN_SALVAGE_NOT_RUN: u32 = 4;
+pub const KILN_SALVAGE_PENDING: u32 = 0;
+pub const KILN_SALVAGE_REFUSED: u32 = 2;
+pub const KILN_SALVAGE_WORN: u32 = 5;
 pub const KILN_SET_CANCELED: u32 = 3;
 pub const KILN_SET_COMMIT_ROLLED_BACK: u32 = 6;
 pub const KILN_SET_DONE: u32 = 0;
@@ -1025,6 +1050,68 @@ pub struct KilnItemsConfigState {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnLootRule {
+    pub size: u32,
+    pub sources: u32,
+    pub categories: u32,
+    pub rarities: u32,
+    pub counted: u32,
+    pub take_up_to: u32,
+    pub item_count: u32,
+    pub node_count: u32,
+    pub except_count: u32,
+    pub below_level: u32,
+    pub items: *const KilnItemId,
+    pub nodes: *const u32,
+    pub except: *const KilnItemId,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnLootPlayer {
+    pub size: u32,
+    pub instant: u32,
+    pub reach: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnLootLeft {
+    pub item: KilnItemId,
+    pub source: u32,
+    pub why: u32,
+    pub rule: u32,
+    pub filter: u64,
+    pub step: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnLootKnowledge {
+    pub knowledge: u32,
+    pub r#type: u32,
+    pub value: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnSalvageGot {
+    pub item: KilnItemId,
+    pub count: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnSalvageResult {
+    pub size: u32,
+    pub state: u32,
+    pub item: KilnItemId,
+    pub got_count: u32,
+    pub got: [KilnSalvageGot; 16],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnItemsApi {
     pub header: KilnServiceHeader,
     pub give: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsRequest, KilnItemsDoneFn, *mut core::ffi::c_void, *mut u64) -> KilnResult>,
@@ -1081,4 +1168,15 @@ pub struct KilnItemsApi {
     pub perk_slots_write: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsPerkSlots) -> KilnResult>,
     pub item_configs_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut KilnItemsConfigState) -> KilnResult>,
     pub item_configs_write: Option<unsafe extern "C" fn(KilnOwner, *const KilnItemsConfigState) -> KilnResult>,
+    pub loot_status: Option<unsafe extern "C" fn() -> u32>,
+    pub loot_filter_add: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnLootRule, u32, *mut u64) -> KilnResult>,
+    pub loot_filter_end: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub loot_player_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnLootPlayer) -> KilnResult>,
+    pub loot_left: Option<unsafe extern "C" fn(KilnEntity, *mut KilnLootLeft, u32) -> u32>,
+    pub loot_judge_container: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, u32, u32, *const KilnItemId, u32, *mut u32, *mut u32) -> KilnResult>,
+    pub loot_knowledge_ask: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, *mut u64) -> KilnResult>,
+    pub loot_knowledge_take: Option<unsafe extern "C" fn(u64, *mut KilnLootKnowledge, u32, *mut u32) -> KilnResult>,
+    pub salvage_status: Option<unsafe extern "C" fn() -> u32>,
+    pub salvage: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u64, *mut u64) -> KilnResult>,
+    pub salvage_take: Option<unsafe extern "C" fn(u64, *mut KilnSalvageResult) -> KilnResult>,
 }

@@ -37,6 +37,7 @@ INFRA_TRIES = 3
 PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
 GROWS_S = 30             # so long after its start a step's memory may not show yet in what the machine has free
 RED_BEFORE = "red before with the same inputs"
+NO_ANSWER_BEFORE = "no answer the first time"   # how the message of a lab begins that was played twice
 NO_TEST = "ran no test"
 LEFT_OUT = "left out"    # how the message of a check begins that is green and did not check everything
 GOING_S = 3              # after a step was ended by a signal from outside: so long the engine waits to hear whether it is to end too
@@ -316,12 +317,15 @@ def judge(ended, report, limits, bad_report="", bad_outputs=""):
 def decide(kind, tries):
     """What follows from the tries so far, each {verdict, view, message, seen?}. Returns ("end", verdict, message) or
     ("again", view, message). One retry rule, README.md: INFRA again at most twice; a red step once more, alone and with the
-    whole repository in view, so that a red test, a flaky one and a forgotten input can be told apart."""
+    whole repository in view, so that a red test, a flaky one and a forgotten input can be told apart; a lab that gave no answer
+    once more, beside the others."""
     last = tries[-1]
     v, message = last["verdict"], last["message"]
     if v in ("BROKEN", "STOPPED"):
         return "end", v, message
     if v == "UNSURE":
+        if kind == "lab" and all(t["verdict"] == "INFRA" for t in tries[:-1]):   # a server that was slow, or that ended badly after all had held
+            return "again", last["view"], message
         return "end", *settle(tries, v, message)
     if v == "INFRA":
         if sum(t["verdict"] == "INFRA" for t in tries) < INFRA_TRIES and kind != "effect":
@@ -331,7 +335,8 @@ def decide(kind, tries):
     red = [t for t in answers if t["verdict"] == "FAIL"]
     if v == "PASS":
         if not red:
-            return "end", "PASS", message
+            unsure = next((t for t in tries if t["verdict"] == "UNSURE"), None)
+            return "end", "PASS", f"{NO_ANSWER_BEFORE}: {unsure['message']}" if unsure else message
         if last["view"] == "whole":
             return "again", "declared", "green with the whole repository in view: once more with its declared files"
         return "end", "UNSURE", f"red, then green with the same inputs. First: {named(red[0])}"
@@ -612,7 +617,7 @@ class Engine:
         """Longest remaining way first. What does not fit now lets smaller ones pass, but not for ever."""
         while not self.stop.is_set() and not self.halt:
             changed = any([self._look_at(t) for t in self.tasks.values() if t.state == "waiting" and not t.ready])
-            if self.alone or self.halt:
+            if self.halt or (self.alone and not self.far):
                 return
             again = [t for t in self.tasks.values() if t.state == "again"]
             waiting = sorted((t for t in self.tasks.values() if t.state == "waiting" and t.ready), key=lambda t: -t.way)
@@ -623,11 +628,17 @@ class Engine:
                 if self.halt:
                     return
                 # a lab goes to a helper first: here is where the compilers are, and the lab mods and the labs stay beside each other there
-                if (full or t.step.kind == "lab") and self.far and self.far.give(t) or not full and self._start(t, running):
+                if self.alone:   # nothing starts here beside that one, the helpers go on
+                    changed |= self.far.give(t)
+                elif (full or t.step.kind == "lab") and self.far and self.far.give(t) or not full and self._start(t, running):
                     changed = True
                 elif t.held and time.monotonic() - t.held > PATIENCE_S:
                     full = True  # nothing smaller goes past it any more, only to other machines
+            if not changed and self.far and any([self.far.give(t) for t in alone if t.step.cls == "timing"]):
+                continue   # each has a helper for itself that had nothing to do
             if not changed:
+                if self.alone:
+                    return
                 # alone: also without the build beside the engine, which may be why the step was red or its machine had no room
                 if alone and not running and not self.halt and not (self.grows and self.grows.beside):
                     if self._start(alone[0], running, alone=True) and not self.alone:
@@ -1111,7 +1122,8 @@ class Engine:
                 findings.append(f)
         # whoever accepted these findings accepts nothing that was cut off before it could tell all, and no red try that says nothing
         told = list(findings) if all(x["why"] == "exit" and (x["exit"] or 0) < 128 and x["report"].get("findings") for x in red) else []
-        if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) and not any(f["message"] == message for f in findings):
+        tell = message and (verdict != "PASS" or message.startswith((RED_BEFORE, NO_ANSWER_BEFORE)))
+        if tell and not any(f["message"] == message for f in findings):
             findings = [{"message": message}, *findings]
         fields = {k: report[k] for k in formats.LAB_FIELDS if k in report}
         image = keys.image_of(s, self.machine.name)
@@ -1132,7 +1144,7 @@ class Engine:
         self.run.journal.write("end", step=s.name, key=r["key"], verdict=verdict, wall_s=r["wall_s"], message=message)
         if verdict not in ("STOPPED", "INFRA"):
             self.run.forget_tries(s.name)
-        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if message and (verdict != "PASS" or message.startswith(RED_BEFORE)) else "") +
+        self.say(f"{verdict:<7} {s.name}  {r['wall_s']:.1f} s" + (f"  {message}" if tell else "") +
                  (f"  (on {tried['machine']})" if "machine" in tried else ""))
         why = self.excuse(r, told) if verdict in ("FAIL", "UNSURE") else None
         if why:
