@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Gameplay" />
+    <!-- Creatures.FootingOf reads a body's actor flags (PlayerStates.FootingOf) -->
+    <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Combat" />
     <InternalsVisibleTo Include="Kiln.TestKit" />
     <!-- PlayerIdentity.cs over a fake roster, without a game. -->

@@ -246,7 +246,7 @@ public static unsafe partial class PlayerStates
     // ---- native mirror (kiln_playerstate.h) ----
     internal static class Native
     {
-        public const int Sources = 24, Slots = 24, ClientActions = 48, KnownClientActions = 23;
+        public const int Sources = 24, Slots = 24, ClientActions = 48, KnownClientActions = 23, KnownSeeksGround = 24;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct Action
@@ -415,7 +415,7 @@ public static unsafe partial class PlayerStates
         /// <summary>The native table has the function at this field (a kiln-players.dll of an older release has fewer).</summary>
         public static bool Has(Table* t, void* field) => t != null && (byte*)field - (byte*)t + sizeof(nint) <= t->Header.Size;
 
-        public const uint WantActor = 1, WantExtra = 2, WantVitals = 4, WantBaseZone = 8, WantMotion = 16, WantInput = 32;
+        public const uint WantActor = 1, WantExtra = 2, WantVitals = 4, WantBaseZone = 8, WantMotion = 16, WantInput = 32, WantGround = 64;
         public const uint WantBase = WantActor | WantMotion | WantInput;
         public const int Ok = 0, NotFound = 2, Unavailable = 3, WrongThread = 4, BufferTooSmall = 5;
     }

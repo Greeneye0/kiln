@@ -110,6 +110,8 @@ struct Entity {
         std::memcpy(&v, movement_comp + 8 + 4 * 4, 4);
         return v;
     }
+    // keen::ecs::Actor: the current state flags at +8
+    uint8_t actor_comp[16] = {};
     // DynamicEnemyScaling component (resizable for shifted-offset tests)
     std::vector<uint8_t> scaling_comp;
     // Health and stamina state updated by enemy_scaling
@@ -387,6 +389,10 @@ void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
     if (hash == H::Scaling) {
         if (size) *size = static_cast<uint32_t>(it->second.scaling_comp.size());
         return it->second.scaling_comp.data();
+    }
+    if (hash == H::Actor) {
+        if (size) *size = sizeof it->second.actor_comp;
+        return it->second.actor_comp;
     }
     if (hash == ecs_hash("Health")) {
         if (size) *size = sizeof it->second.health_comp;
@@ -879,6 +885,197 @@ void test_the_run_speed_from_before_a_speed_change() {
     CHECK(e.run_speed() == 9 && !kcr::layers_own_run(70, &own));
 }
 
+KilnResult set_number(KilnOwner o, KilnEntity e, uint32_t field, double v) {
+    KilnCreatureValue c{};
+    c.number = v;
+    return kcr::layer_set(o, e, field, 0, &c);
+}
+
+// ---- a top speed (since mod API 0.2.80): beside the speed factor, from the same original speeds ----
+
+constexpr int kSlots[] = {2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15};
+// sneak, walk, run, sprint, combat, custom, patrol, flee, then the swim and dive speeds
+constexpr float kOwn[] = {.5f, 2.f, 7.f, 10.f, 5.f, 3.f, 1.5f, 8.f, 1.f, 2.f, 1.5f, 3.f};
+
+float speed_slot(const kcr::test::Entity& e, int slot) {
+    float v = 0;
+    std::memcpy(&v, e.movement_comp + 8 + 4 * slot, 4);
+    return v;
+}
+void give_speeds(kcr::test::Entity& e) {
+    for (int i = 0; i < 16; ++i) {
+        const float other = 100.f + static_cast<float>(i);  // a slot that is no speed
+        std::memcpy(e.movement_comp + 8 + 4 * i, &other, 4);
+    }
+    for (size_t i = 0; i < std::size(kSlots); ++i) std::memcpy(e.movement_comp + 8 + 4 * kSlots[i], &kOwn[i], 4);
+}
+// Every speed against its own: none above the top, the sprint at it, the factor on top, the other slots untouched.
+bool speeds_are(const kcr::test::Entity& e, double top, double factor = 1) {
+    for (size_t i = 0; i < std::size(kSlots); ++i) {
+        double want = kOwn[i];
+        if (top >= 0) want = kSlots[i] == 5 ? top : std::min<double>(want, top);
+        if (std::abs(speed_slot(e, kSlots[i]) - want * factor) > 1e-4) return false;
+    }
+    for (const int other : {0, 1, 10, 11})
+        if (speed_slot(e, other) != 100.f + static_cast<float>(other)) return false;
+    return true;
+}
+double read_number(KilnEntity e, uint32_t field) {
+    KilnCreatureValue v{};
+    v.number = -99;
+    CHECK(kcr::layer_get(e, field, 0, &v) == KILN_OK);
+    return v.number;
+}
+double speed_info(KilnEntity e) {
+    KilnCreatureInfo i{};
+    i.speed_factor = 1;
+    kcr::layers_info(e, &i);
+    return i.speed_factor;
+}
+
+void test_a_top_speed_beside_the_speed_factor() {
+    constexpr KilnOwner kA = 301, kB = 302;
+    for (const bool factor_first : {false, true}) {
+        kcr::test::reset_state();
+        auto& e = kcr::test::g_w.add_entity(80);
+        give_speeds(e);
+        CHECK(read_number(80, KILN_CF_TOP_SPEED) < 0);  // none
+        if (factor_first) CHECK(set_number(kB, 80, KILN_CF_SPEED, 0.5) == KILN_OK);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+        if (!factor_first) CHECK(set_number(kB, 80, KILN_CF_SPEED, 0.5) == KILN_OK);
+        CHECK(speeds_are(e, 4, 0.5));
+        CHECK(read_number(80, KILN_CF_TOP_SPEED) == 4 && read_number(80, KILN_CF_SPEED) == 0.5 && speed_info(80) == 0.5);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 14) == KILN_OK);  // faster than its own sprint
+        CHECK(speeds_are(e, 14, 0.5));
+        CHECK(set_number(kB, 80, KILN_CF_TOP_SPEED, 3) == KILN_OK);  // two mods: the newest counts
+        CHECK(speeds_are(e, 3, 0.5) && read_number(80, KILN_CF_TOP_SPEED) == 3);
+        CHECK(kcr::layer_reset(kB, 80, KILN_CF_TOP_SPEED, 0, nullptr) == KILN_OK);  // then the one before
+        CHECK(speeds_are(e, 14, 0.5) && read_number(80, KILN_CF_TOP_SPEED) == 14);
+        CHECK(set_number(kB, 80, KILN_CF_TOP_SPEED, 2) == KILN_OK);
+        CHECK(set_number(kA, 80, KILN_CF_TOP_SPEED, 9) == KILN_OK);  // set again: newest again
+        CHECK(speeds_are(e, 9, 0.5));
+        CHECK(kcr::release_owner_now(kB) == 2);  // a mod's unload: its top speed and its factor
+        CHECK(speeds_are(e, 9) && read_number(80, KILN_CF_SPEED) == 1);
+        CHECK(kcr::release_owner_now(kA) == 1);
+        CHECK(speeds_are(e, -1) && read_number(80, KILN_CF_TOP_SPEED) < 0);
+    }
+    // the factor goes while the top speed stays
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(81);
+    give_speeds(e);
+    CHECK(set_number(kA, 81, KILN_CF_SPEED, 2) == KILN_OK);
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 6) == KILN_OK);
+    CHECK(kcr::layer_reset(kA, 81, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, 6) && read_number(81, KILN_CF_SPEED) == 1);
+    CHECK(kcr::layer_reset(kA, 81, 0, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, -1));
+    // 0 holds it in place
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 0) == KILN_OK);
+    CHECK(speeds_are(e, 0) && read_number(81, KILN_CF_TOP_SPEED) == 0);
+    CHECK(kcr::layer_reset(kA, 81, KILN_CF_TOP_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, -1));
+    // what each body with a top speed goes at, for the jump: the top speed times the factor
+    std::vector<kcr::TopSpeed> tops;
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    CHECK(set_number(kA, 81, KILN_CF_TOP_SPEED, 6) == KILN_OK && set_number(kB, 81, KILN_CF_SPEED, 0.5) == KILN_OK);
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.size() == 1 && tops[0].entity == 81 && tops[0].cap == 3.f);
+}
+
+void test_a_top_speed_that_is_refused_changes_nothing() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(82);
+    give_speeds(e);
+    for (const double bad : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e39})
+        CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(0, 82, KILN_CF_TOP_SPEED, 5) == KILN_ERR_INVALID_ARGUMENT);  // a top speed is somebody's
+    CHECK(speeds_are(e, -1) && read_number(82, KILN_CF_TOP_SPEED) < 0);
+    // beyond what was tried: said once, used
+    kcr::g_log.clear();
+    CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, 80) == KILN_OK);
+    CHECK(set_number(kModOwner, 82, KILN_CF_TOP_SPEED, 90) == KILN_OK);
+    CHECK(speeds_are(e, 90) && kcr::g_log.size() == 1);
+    // a factor the two can't be worked out with is refused and the top speed stays
+    CHECK(set_number(kModOwner, 82, KILN_CF_SPEED, 1e38) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, 90));
+    CHECK(set_number(kModOwner, 999, KILN_CF_TOP_SPEED, 5) == KILN_ERR_NOT_FOUND);
+}
+
+// The Gate's factor stays above every mod's: a mod's own value is still looked at and kept beneath it.
+void test_a_speed_set_beneath_the_gates_is_checked_too() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(85);
+    give_speeds(e);
+    KilnCreatureValue gate{};
+    gate.number = 2;
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, &gate) == KILN_OK && speeds_are(e, -1, 2));
+    for (const double bad : {-1.0, 20.5, std::numeric_limits<double>::quiet_NaN(), 1e39})
+        CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, bad) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, -1, 2));
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, 15) == KILN_OK);
+    CHECK(speeds_are(e, -1, 2));
+    CHECK(set_number(kVillagerOwner, 85, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+    CHECK(speeds_are(e, 4, 2));
+    CHECK(kcr::layer_gate_set(85, KILN_CF_SPEED, 0, nullptr) == KILN_OK);
+    CHECK(speeds_are(e, 4, 15));
+    // a refused value leaves what the same mod had set
+    CHECK(set_number(kModOwner, 85, KILN_CF_SPEED, -1) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(speeds_are(e, 4, 15) && read_number(85, KILN_CF_SPEED) == 15);
+}
+
+// 14 is a later mod API's field: nothing is set, nothing is read, the top speed beside it works.
+void test_the_field_before_the_top_speed_is_not_there() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(86);
+    give_speeds(e);
+    KilnCreatureValue v{};
+    CHECK(set_number(kModOwner, 86, 14, 5) == KILN_ERR_UNAVAILABLE);
+    CHECK(kcr::layer_get(86, 14, 0, &v) == KILN_ERR_UNAVAILABLE);
+    CHECK(set_number(kModOwner, 86, KILN_CF_COUNT, 5) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(set_number(kModOwner, 86, KILN_CF_TOP_SPEED, 5) == KILN_OK && speeds_are(e, 5));
+}
+
+// A flight without limits of its own asks for the body's own run speed: a top speed doesn't change that.
+void test_the_run_speed_from_before_a_top_speed() {
+    kcr::test::reset_state();
+    auto& e = kcr::test::g_w.add_entity(87);
+    give_speeds(e);
+    float own = -1;
+    CHECK(!kcr::layers_own_run(87, &own));
+    CHECK(set_number(kModOwner, 87, KILN_CF_TOP_SPEED, 3) == KILN_OK);
+    CHECK(e.run_speed() == 3 && kcr::layers_own_run(87, &own) && own == 7);
+}
+
+void test_a_top_speed_ends_with_the_creature() {
+    kcr::test::reset_state();
+    kcr::L.actor_state = 8;
+    auto& e = kcr::test::g_w.add_entity(83);
+    give_speeds(e);
+    CHECK(set_number(kModOwner, 83, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+    CHECK(set_number(kVillagerOwner, 83, KILN_CF_TOP_SPEED, 6) == KILN_OK);
+    CHECK(set_number(kModOwner, 83, KILN_CF_SPEED, 2) == KILN_OK);
+    kcr::layers_pre();
+    CHECK(speeds_are(e, 6, 2));
+    const uint64_t dead = 1ull << 7;
+    std::memcpy(e.actor_comp + 8, &dead, 8);
+    kcr::layers_pre();  // gone at death, for every mod; the factor is not a top speed and stays
+    CHECK(speeds_are(e, -1, 2) && read_number(83, KILN_CF_TOP_SPEED) < 0 && read_number(83, KILN_CF_SPEED) == 2);
+    std::vector<kcr::TopSpeed> tops;
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    // the creature goes: nothing is left of it, nothing is written into what is there now
+    auto& other = kcr::test::g_w.add_entity(84);
+    give_speeds(other);
+    CHECK(set_number(kModOwner, 84, KILN_CF_TOP_SPEED, 4) == KILN_OK);
+    other.template_info = 0x2000;  // the id names another creature now
+    kcr::layers_pre();
+    kcr::layers_top_speeds(&tops);
+    CHECK(tops.empty());
+    CHECK(speed_slot(other, 5) == 4.f);
+    kcr::L.actor_state = -1;
+}
+
 }  // namespace
 
 int main() {
@@ -891,6 +1088,12 @@ int main() {
     test_noop_changes_keep_a_raised_max_health();
     test_a_component_without_template_settings_is_said_once();
     test_the_run_speed_from_before_a_speed_change();
+    test_a_top_speed_beside_the_speed_factor();
+    test_a_top_speed_that_is_refused_changes_nothing();
+    test_a_speed_set_beneath_the_gates_is_checked_too();
+    test_the_field_before_the_top_speed_is_not_there();
+    test_the_run_speed_from_before_a_top_speed();
+    test_a_top_speed_ends_with_the_creature();
     kcr::test::free_all_copies();
     std::printf("scaling: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
