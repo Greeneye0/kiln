@@ -575,3 +575,86 @@ fn a_declared_number_needs_the_pinned_field_in_the_selected_package() {
     }
     check(&format!("{original}{}", " ".repeat(256 * 1024)), false);
 }
+
+#[test]
+fn large_mod_limits_keep_sizes_past_four_gib() {
+    use kiln_manage::{modpack, nexus, quick};
+    let mut source = std::io::Read::take(std::io::repeat(0), (10u64 << 30) + 17);
+    let size = std::io::copy(&mut source, &mut std::io::sink()).unwrap();
+    for limit in [quick::MAX_IMPORT_FILE, quick::MAX_IMPORT_BYTES, modpack::pack::MAX_FILE,
+        modpack::pack::MAX_EXPANDED, modpack::check::MAX_PACK, modpack::MAX_DOWNLOAD,
+        nexus::MAX_DOWNLOAD, nexus::install::MAX_UNPACKED] {
+        assert!(limit > size, "{limit} cuts off {size}");
+    }
+    #[cfg(feature = "http")]
+    assert!(kiln_manage::install_link::MAX_PACKAGE_BYTES > size);
+}
+
+#[test]
+fn large_mod_zip64_directory_is_accepted_but_an_excessive_count_is_not() {
+    let s = scratch("zip64");
+    let path = s.0.join("mod.zip");
+    zip(&path, &[("M.dll", b"abc")]);
+    let mut b = std::fs::read(&path).unwrap();
+    let mut end = b.split_off(b.len() - 22);
+    let offset = b.len() as u64;
+    b.extend_from_slice(b"PK\x06\x06");
+    b.extend_from_slice(&44u64.to_le_bytes());
+    b.extend_from_slice(&[45, 0, 45, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    b.extend_from_slice(&1u64.to_le_bytes());
+    b.extend_from_slice(&1u64.to_le_bytes());
+    for field in [&end[12..16], &end[16..20]] {
+        b.extend_from_slice(&u64::from(u32::from_le_bytes(field.try_into().unwrap())).to_le_bytes());
+    }
+    b.extend_from_slice(b"PK\x06\x07\0\0\0\0");
+    b.extend_from_slice(&offset.to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes());
+    end[8..20].fill(255);
+    b.extend_from_slice(&end);
+    std::fs::write(&path, &b).unwrap();
+    kiln_manage::quick::validate_import_path(&path).unwrap();
+    b[offset as usize + 32..offset as usize + 40].copy_from_slice(&10001u64.to_le_bytes());
+    std::fs::write(&path, b).unwrap();
+    assert!(kiln_manage::quick::validate_import_path(&path).is_err());
+}
+
+#[test]
+fn large_mod_checks_space_before_staging_and_unpacking() {
+    use kiln_manage::{fetch::with_free_space_for_tests, mod_package};
+    let s = scratch("space");
+    let p = s.0.join("test.kiln");
+    zip(&p, &[("kiln.mod.json", MANIFEST), ("Mod.dll", b"code")]);
+    let c = mod_package::content(&p).unwrap();
+    let target = s.0.join("content");
+    let parent = s.0.join("library");
+    with_free_space_for_tests(Some(1), || {
+        let error = mod_package::stage(&p, &parent).err().expect("no room for another copy");
+        assert!(error.message.contains("free") && error.message.contains("1 B"), "{error}");
+        assert!(c.unpack(&p, &target).is_err());
+    });
+    assert!(!target.exists() && !parent.exists());
+    assert!(p.exists());
+}
+
+#[test]
+fn large_mod_cancel_during_import_leaves_no_entry() {
+    struct Cancel(bool);
+    impl kiln_manage::task::Progress for Cancel {
+        fn report(&mut self, _: Option<f32>, text: &str) {
+            if text.contains("MiB") { self.0 = true; }
+        }
+        fn canceled(&self) -> bool { self.0 }
+    }
+    let s = scratch("stop");
+    let p = s.0.join("test.kiln");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("kiln.mod.json", opts).unwrap();
+    w.write_all(MANIFEST).unwrap();
+    w.start_file("Mod.dll", opts).unwrap();
+    std::io::copy(&mut std::io::Read::take(std::io::repeat(1), 9 << 20), &mut w).unwrap();
+    w.finish().unwrap();
+    let d = DataDirs::at(s.0.join("data"));
+    assert_eq!(library::import(&d, &[p], &mut Cancel(false)).unwrap_err().code, kiln_manage::ErrorCode::Canceled);
+    assert!(library::list(&d, None).unwrap().is_empty());
+}
