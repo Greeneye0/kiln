@@ -1267,8 +1267,7 @@ pub mod ini {
     }
 
     /// (start, end) byte offsets of the key's line (end excludes the line ending), and of the section's last line.
-    fn locate(text: &str, path: &str) -> (Option<(usize, usize, usize)>, Option<usize>, bool) {
-        let (sec, key) = split(path);
+    fn locate(text: &str, sec: Option<&str>, key: &str) -> (Option<(usize, usize, usize)>, Option<usize>, bool) {
         let mut current: Option<String> = None;
         let mut found = None;
         let mut section_end = None;
@@ -1313,11 +1312,17 @@ pub mod ini {
         }
     }
 
-    /// `text` with `path` (`section.key`, or `key` before any section) set to `value`.
+    /// `text` with `path` (`section.key`, or `key` before any section) set to `value`. The path splits at its first dot:
+    /// for a section or key with a dot in its name use [`set_in`].
     pub fn set(text: &str, path: &str, value: &str) -> String {
         let (sec, key) = split(path);
+        set_in(text, sec, key, value)
+    }
+
+    /// `text` with `key` of section `sec` (None: before any section) set to `value`.
+    pub fn set_in(text: &str, sec: Option<&str>, key: &str, value: &str) -> String {
         let nl = eol(text);
-        let (found, section_end, section_seen) = locate(text, path);
+        let (found, section_end, section_seen) = locate(text, sec, key);
         if let Some((_, eq_end, line_end)) = found {
             let after = &text[eq_end..line_end];
             let pad = &after[..after.len() - after.trim_start().len()];
@@ -1344,9 +1349,15 @@ pub mod ini {
         out
     }
 
-    /// `text` without the line of `path`.
+    /// `text` without the line of `path` (split as [`set`] splits it).
     pub fn remove(text: &str, path: &str) -> String {
-        let (found, _, _) = locate(text, path);
+        let (sec, key) = split(path);
+        remove_in(text, sec, key)
+    }
+
+    /// `text` without the line of `key` in section `sec` (None: before any section).
+    pub fn remove_in(text: &str, sec: Option<&str>, key: &str) -> String {
+        let (found, _, _) = locate(text, sec, key);
         let Some((start, _, end)) = found else { return text.to_string() };
         let b = text.as_bytes();
         let mut e = end;
