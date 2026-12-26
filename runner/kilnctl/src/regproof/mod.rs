@@ -691,7 +691,7 @@ const PYTHON_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 
 
 /// Runs a tool of the Kiln tree: isolated (`-I`), writing no bytecode into the tree (`-B`), its output into `out/<log>`,
 /// stopped (by its own pid) after [`PYTHON_TIMEOUT`].
-fn python(tree: &Path, script: &str, args: &[&std::ffi::OsStr], out: &Path, log: &str) -> Result<std::process::ExitStatus> {
+pub(crate) fn python(tree: &Path, script: &str, args: &[&std::ffi::OsStr], out: &Path, log: &str) -> Result<std::process::ExitStatus> {
     let tool = tree.join(script);
     if !tool.is_file() {
         bail!("{} not found in the Kiln tree", tool.display());
