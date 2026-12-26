@@ -957,14 +957,15 @@ pub struct Thin {
     pub to_download: u64,
 }
 
-/// What an update needs of a version, put together as a thin pack (`<data>/crucible/packs/<vid>.update.kilnpack`, or
-/// `.plan.kilnpack` for the update screen): the signed index, the layer and the overrides, and the client mods the
+/// What an update of profile `pid` needs of a version, put together as a thin pack
+/// (`<data>/crucible/packs/<vid>.<pid>.update.kilnpack`, or `.plan.kilnpack` for the update screen; per profile, as a
+/// pack installed twice may have one update waiting while the other runs): the signed index, the layer and the overrides, and the client mods the
 /// Library lacks (downloaded, [`PARALLEL_DOWNLOADS`] at once). A mod the Library has as imported is left out (no copy of
 /// it, no second hash of its files: the update takes it from the Library, [`pack::update_with`]). `mods: false` (the
 /// screen's plan): no mod at all, only the layer and overrides downloaded; `to_download` says what the update will.
 /// With `mods`, a version that needs a newer Kiln is refused before anything is downloaded; the plan names it instead
 /// ([`pack::UpdatePlan::kiln`]).
-pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
+pub fn fetch_update(dirs: &DataDirs, c: &Crucible, pid: &str, version_id: &str, mods: bool, progress: &mut dyn Progress) -> Result<Thin> {
     progress.stage("download");
     progress.report(Some(0.0), "reading the pack");
     let (ix, raw) = c.index(version_id)?;
@@ -987,7 +988,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     progress.report(Some(0.85), "checking the pack");
     // in the thin pack: the mods just downloaded (by their stored file: two kinds of mod may share an id)
     let carried = |m: &pack::PackMod| mods && m.file.as_ref().is_some_and(|f| now.iter().any(|(id, x)| id == &m.id && x.sha256 == f.sha256));
-    let out = root(dirs).join("packs").join(format!("{version_id}.{}.{}", if mods { "update" } else { "plan" }, pack::EXTENSION));
+    let out = root(dirs).join("packs").join(format!("{version_id}.{pid}.{}.{}", if mods { "update" } else { "plan" }, pack::EXTENSION));
     let file = pack::assemble_with(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok(Thin { index: ix, file, downloaded, to_download: if mods { 0 } else { to_download } })
@@ -1340,7 +1341,7 @@ pub fn update_plan(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn 
     let head = c.head(&pack_id)?;
     let v = head.version.ok_or_else(|| err(ErrorCode::NotFound, "This pack is no longer on Crucible."))?;
     // the screen opens on the index, the layer and the settings only: the mods download when the player says Update
-    let thin = fetch_update(dirs, c, &v.id, false, progress)?;
+    let thin = fetch_update(dirs, c, pid, &v.id, false, progress)?;
     let planned = same_crucible_pack(&inst, &thin.index)
         .and_then(|_| pack::plan_update_with(dirs, pid, &thin.file.file, Some(&thin.file.sha256), &BTreeMap::new(), &|_| true));
     let _ = std::fs::remove_file(&thin.file.file);
@@ -1399,7 +1400,7 @@ pub fn update_now(dirs: &DataDirs, c: &Crucible, req: &UpdateRequest, running: &
     }
     let t0 = std::time::Instant::now();
     let inst = pack::instance(dirs, &req.profile)?.ok_or_else(|| Error::not_found(format!("profile {} is no Crucible pack", req.profile)))?;
-    let thin = fetch_update(dirs, c, &req.version_id, true, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
+    let thin = fetch_update(dirs, c, &req.profile, &req.version_id, true, &mut Scaled { inner: progress, from: 0.0, to: 0.6 })?;
     let file = thin.file.file.clone();
     if let Err(e) = same_crucible_pack(&inst, &thin.index) {
         let _ = std::fs::remove_file(&file);

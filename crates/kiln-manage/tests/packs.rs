@@ -1234,7 +1234,7 @@ fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() 
     let (dirs, ip, v2) = installed_and_v2(&t);
     let alpha = std::fs::read(dirs.profile(&ip).join("config/alpha.json")).unwrap();
     // put together by the launcher that queued it: gone with the queue. The player's own file stays.
-    let ours = dirs.root.join("crucible/packs/v2.update.kilnpack");
+    let ours = dirs.root.join(format!("crucible/packs/v2.{ip}.update.kilnpack"));
     std::fs::create_dir_all(ours.parent().unwrap()).unwrap();
     for (what, file, stays) in [("from Crucible", ours, false), ("from a file", t.0.join("newer.kilnpack"), true)] {
         let file = with_kiln(&v2.file, file, Some(">=999"));
