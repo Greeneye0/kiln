@@ -228,9 +228,20 @@ class Lab:
         """Raises when the server is gone."""
         if not self.bench.alive():
             self.read()
-            last = next((x for x in reversed(self.tails["game"].text.splitlines()) if x.strip()), "")
-            raise ServerGone(f"the server ended by itself (code {self.bench.keeper.ended()['ended']}) while {self.doing}"
-                             + (f"; the last line of its log: {last[:200]}" if last else ""))
+            raise ServerGone(f"the server ended by itself (code {self.bench.keeper.ended()['ended']}) while {self.doing}{self.last_words()}")
+
+    def last_words(self):
+        """What the server said at its end: the game's own error ([X ...], after which it ends with code 41), else its log's last line."""
+        t = self.tails["game"]
+        log = [x for x in [*t.text.splitlines(), t.rest.decode("utf-8", "replace")] if x.strip()]  # the last line may lack its end
+        try:
+            out = (Path(self.bench.evidence) / "server-output.txt").read_text("utf-8", "replace").splitlines()
+        except OSError:
+            out = []
+        for lines in (log, out):
+            if error := next((x for x in reversed(lines) if x.lstrip().startswith("[X")), None):
+                return f"; the game's error: {error.strip()[:300]}"
+        return f"; the last line of its log: {log[-1].strip()[:200]}" if log else ""
 
     def call(self, f, *args, **kw):
         """A question to the server; its refusals sorted into the scenario's mistakes and the rest."""
