@@ -144,6 +144,7 @@ typedef struct KilnVisualsStatus {
 /* KilnVisualsAttachment.flags */
 enum KilnVisualsAttachmentFlags {
     KILN_VISUALS_ATTACH_RIGID         = 1u << 2, /* known: its RenderModel has no skeleton (kiln.internal.model_ref) */
+    KILN_VISUALS_ATTACH_PLAYER_BACK   = 1u << 3, /* hide only: match the current child by player, back slot and model */
     KILN_VISUALS_ATTACH_SERVER_SLOT   = 1u << 4, /* the slot came from ServerSlotAttachment (else SlotAttachment) */
     KILN_VISUALS_ATTACH_DYNAMIC       = 1u << 5  /* independent model with a dynamic visibility input */
 };
@@ -306,6 +307,18 @@ typedef struct KilnVisualsPlacedPart {
     uint32_t color2;
 } KilnVisualsPlacedPart;
 
+/* Since 1.0. An optional suffix selected by base.flags bit 3 and row_size. A separate model at
+ * a joint of the player's pose. It never shares the player's skin palette. */
+#define KILN_VISUALS_PLACED_RIGID 8u
+typedef struct KilnVisualsRigidPart {
+    KilnVisualsPlacedPart base;
+    uint8_t model[16];
+    uint32_t joint; /* player skeleton, 0..101 */
+    float offset[3]; /* joint space, metres */
+    float rotation[4]; /* unit quaternion, xyzw */
+    float scale;
+} KilnVisualsRigidPart;
+
 typedef struct KilnVisualsPlacedPartState {
     uint32_t place_id;
     uint32_t item_id;
@@ -404,6 +417,18 @@ typedef struct KilnVisualsApi {
                                               uint32_t* count);
 } KilnVisualsApi;
 
+/* Since 1.0. Replace this owner's wing turns in the current client world. No rows releases the owner. */
+typedef struct KilnVisualsWing {
+    uint32_t player;
+    uint8_t template_guid[16];
+    float rotation[4];
+} KilnVisualsWing;
+
+typedef struct KilnVisualsWingsApi {
+    KilnVisualsApi base;
+    KilnResult (KILN_CALL* wings)(KilnOwner owner, const KilnVisualsWing* rows, uint32_t count);
+} KilnVisualsWingsApi;
+
 #ifdef __cplusplus
 static_assert(sizeof(KilnVisualOverride) == 32, "KilnVisualOverride ABI v1 size mismatch");
 static_assert(sizeof(KilnVisualsStatus) == 148, "KilnVisualsStatus ABI v1 size mismatch");
@@ -424,6 +449,8 @@ static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlac
                   offsetof(KilnVisualsPlacedPartDef, regions) == 48,
               "placed part def layout (x64)");
 static_assert(sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "placed part layouts");
+static_assert(sizeof(KilnVisualsRigidPart) == 76 && sizeof(KilnVisualsWing) == 36, "player model layouts");
+static_assert(sizeof(KilnVisualsRigidPart) == 76 && offsetof(KilnVisualsRigidPart, rotation) == 56, "rigid part layout");
 static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
               "creature model row layout");
 static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, drawn_model) == 32,

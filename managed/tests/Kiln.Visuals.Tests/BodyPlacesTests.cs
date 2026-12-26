@@ -555,6 +555,179 @@ public sealed class BodyPlacesTests : IDisposable
         Assert.False(_shown[^1].TryOn);
     }
 
+    [Fact]
+    public void Player_models_follow_two_ranged_slots_and_coalesce_without_saving_or_spawning()
+    {
+        Join();
+        var a = PreviewMod("one", 1);
+        var b = PreviewMod("two", 2);
+        var saves = _host.Saves;
+        var calls = 0;
+        var bow = new ItemId(100);
+        var other = new EntityId(20);
+        var frames = new List<byte[]>();
+        var model = Guid.NewGuid();
+        var back = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon) { HideWhenDrawn = true };
+        PlayerModels.ResolveOverride = (player, choice) =>
+        {
+            calls++;
+            Assert.Equal(EquipmentSlot.RangedWeapon, choice.Slot);
+            return (player == P ? bow : new ItemId(200), model);
+        };
+        PlayerModels.SendOverride = frames.Add;
+        PlayerModels.Pump(1);
+        Assert.Equal(0, calls);
+        Assert.Empty(frames);
+        AsMod(a, () =>
+        {
+            for (int i = 1; i <= 20; ++i)
+                Assert.True(PlayerAttachments.Set(P, "m:back", back with { Scale = i / 10f }));
+            Assert.True(PlayerAttachments.Set(other, "m:back", back));
+        });
+        PlayerModels.Pump(1);
+        Assert.Equal(2, calls);
+        Assert.Equal(2, frames.Count);
+        Assert.Equal(2f, PlayerAttachments.Of(P, "m:back")!.Attachment.Scale);
+        Assert.Equal(200u, PlayerAttachments.Of(other, "m:back")!.Item.Value);
+        Assert.False(string.IsNullOrEmpty(PlayerAttachments.Of(P, "m:back")!.DisplayName));
+        PlayerModels.Pump(1);
+        Assert.Equal(2, frames.Count);
+        bow = new ItemId(300);
+        PlayerModels.Pump(1);
+        Assert.Equal(3, frames.Count);
+        var snapshot = PlayerModels.Snapshot();
+        Assert.Equal(2, snapshot.Length);
+        Assert.Contains(snapshot, frame => frame.SequenceEqual(frames[^1]));
+        for (int n = 0; n <= 4; n++)
+            Assert.Equal(n <= 3, PlayerModelWire.Decode([.. frames[^1], .. new byte[n]], out _, out _));
+        Assert.False(PlayerModelWire.Decode([.. frames[^1], 1], out _, out _));
+        Assert.False(PlayerModelWire.Decode(frames[^1].AsSpan(0, frames[^1].Length - 1), out _, out _));
+        Assert.False(PlayerModels.Receive(false, frames[^1]));
+        AsMod(b, () => Assert.True(PlayerAttachments.Set(P, "m:back", back with { Scale = 3 })));
+        PlayerModels.Pump(1);
+        Assert.Equal(3, PlayerAttachments.Of(P, "back")!.Attachment.Scale);
+        b.Retire();
+        PlayerModels.Pump(1);
+        Assert.Equal(2, PlayerAttachments.Of(P, "back")!.Attachment.Scale);
+        bow = default;
+        PlayerModels.Pump(1);
+        Assert.True(PlayerAttachments.Of(P, "back")!.Item.IsNone);
+        PlayerModels.Purge(other);
+        PlayerModels.Pump(1);
+        Assert.Null(PlayerAttachments.Of(other, "back"));
+        a.Retire();
+        PlayerModels.Pump(1);
+        Assert.Empty(PlayerModels.Snapshot());
+        Assert.Equal(saves, _host.Saves);
+        Assert.Empty(_changing);
+        var before = calls;
+        PlayerModels.Pump(1);
+        Assert.Equal(before, calls);
+    }
+
+    [Fact]
+    public void Remote_model_snapshots_survive_loading_and_clear_on_disconnect_with_no_work_for_unrelated_players()
+    {
+        _host.Joined = true;
+        _visuals.IsClient = true;
+        _visuals.ClientWorldSession = 0;
+        var writes = 0;
+        BodyPlacesClient.Write = (_, _) => ++writes;
+        PlayerModels.Purge(new(23));
+        var place = Number("back");
+        var part = new PlayerAttachment("j1_Pelvis", Item: new(212)) { Offset = new(0, 0.5f, 0) };
+        var row = PlayerModelRow.Part(place, part, part.Item, new VisualColors(Copper, Copper, Copper));
+        Assert.False(PlayerModels.Receive(true, PlayerModelWire.Encode(P, [row, row])));
+        Assert.False(PlayerModels.Receive(true, PlayerModelWire.Encode(P, [row with { Rotation = default }])));
+        Assert.False(PlayerModels.Receive(true, PlayerModelWire.Encode(P, [row with { Source = byte.MaxValue }])));
+        Assert.False(PlayerModels.Receive(true, PlayerModelWire.Encode(new(3000), [row])));
+        Assert.True(PlayerModels.Receive(true, PlayerModelWire.Encode(P, [row])));
+        PlayerModels.ClientPump();
+        Assert.Equal(0, writes);
+        _visuals.ClientWorldSession = 1;
+        PlayerModels.ClientPump();
+        Assert.Equal(part, PlayerAttachments.Of(P, "back")!.Attachment);
+        Assert.Equal(1, writes);
+        PlayerModels.ClientPump();
+        Assert.Equal(1, writes);
+        PlayerModels.Disconnect();
+        Assert.Null(PlayerAttachments.Of(P, "back"));
+        Assert.Empty(PlayerModels.Snapshot());
+    }
+
+    [Fact]
+    public void Local_fit_tracks_the_server_item_and_drawn_hand_and_restores_the_underlying_look()
+    {
+        _host.Joined = true;
+        var mod = PreviewMod("one", 1);
+        var drawn = false;
+        PlayerModels.InHandOverride = _ => drawn;
+        var part = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon) { HideWhenDrawn = true };
+        var model = Guid.NewGuid();
+        var item = new ItemId(102);
+        PlayerModels.ResolveOverride = (_, _) => (item, model);
+        PlayerModels.SendOverride = _ => { };
+        PlacedDraw? rendered = null;
+        BodyPlacesClient.Write = (_, d) => rendered = d;
+        var underlying = new PlacedDraw([new PlacedRow(Number("back"), Pack, 0, 0, 0, 0)], []);
+        BodyPlacesClient.Received(P.Value, underlying);
+        AsMod(mod, () =>
+        {
+            Assert.False(PlayerAttachments.Set(P, "back", part with { Scale = float.NaN }));
+            Assert.False(PlayerAttachments.Set(P, "back", part with { Joint = "Arms" }));
+            Assert.False(PlayerAttachments.Set(P, "back", part with { Item = item }));
+            Assert.True(PlayerAttachments.Set(P, "back", part));
+        });
+        PlayerModels.Pump(1);
+        PlayerModels.ClientPump();
+        Assert.Equal(model, Assert.Single(rendered!.Parts).Rigid!.Model);
+        AsMod(mod, () => Assert.True(PlayerAttachments.TryOn(P, "back", part with { Scale = 0.5f })));
+        item = new(112);
+        PlayerModels.Pump(1);
+        PlayerModels.ClientPump();
+        Assert.Equal(0.5f, Assert.Single(rendered.Parts).Rigid!.Scale);
+        Assert.Equal(item, PlayerAttachments.Shown(P, "back")!.Item);
+        Assert.Equal(1, PlayerAttachments.Of(P, "back")!.Attachment.Scale);
+        drawn = true;
+        PlayerModels.ClientPump();
+        Assert.Null(PlayerAttachments.Shown(P, "back"));
+        Assert.Same(underlying, rendered);
+        drawn = false;
+        AsMod(mod, () => Assert.True(PlayerAttachments.EndTryOn(P, "back")));
+        PlayerModels.ClientPump();
+        Assert.Equal(1, Assert.Single(rendered.Parts).Rigid!.Scale);
+        mod.Retire();
+        PlayerModels.Pump(1);
+        PlayerModels.ClientPump();
+        Assert.Same(underlying, rendered);
+        Assert.Equal(0, _host.Saves);
+        Assert.Empty(_changing);
+    }
+
+    [Fact]
+    public void Wing_turns_are_transient_per_player_and_share_the_late_join_snapshot()
+    {
+        var a = PreviewMod("one", 1);
+        var b = PreviewMod("two", 2);
+        var frames = new List<byte[]>();
+        PlayerModels.SendOverride = frames.Add;
+        PlayerModels.WingOverride = _ => Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var roll = new System.Numerics.Quaternion(0, 0, 1, 0);
+        AsMod(a, () => Assert.True(GliderWing.Set(P, roll)));
+        AsMod(b, () => Assert.True(GliderWing.Set(P, System.Numerics.Quaternion.Identity)));
+        PlayerModels.Pump(1);
+        Assert.Equal(System.Numerics.Quaternion.Identity, GliderWing.Of(P));
+        AsMod(b, () => Assert.True(GliderWing.Clear(P)));
+        PlayerModels.Pump(1);
+        Assert.Equal(roll, GliderWing.Of(P));
+        Assert.Equal(frames[^1], Assert.Single(PlayerModels.Snapshot()));
+        a.Retire();
+        b.Retire();
+        PlayerModels.Pump(1);
+        Assert.Null(GliderWing.Of(P));
+        Assert.Empty(PlayerModels.Snapshot());
+    }
+
     private static ModContext PreviewMod(string id, ulong owner) =>
         HostAccess.CreateContext(new ModInfo(id, "Preview", "1.0.0", Path.GetTempPath()), owner, Path.GetTempPath());
 

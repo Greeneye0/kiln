@@ -666,3 +666,10 @@ pub struct KilnWorldTemplateReadApi {
     pub base: KilnWorldBoundedFindApi,
     pub template_read: Option<unsafe extern "C" fn(KilnEntity, u32, *mut core::ffi::c_void, u32, *mut u32) -> KilnResult>,
 }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnWorldClientLifetimeApi {
+    pub base: KilnWorldTemplateReadApi,
+    pub client_incarnation: Option<unsafe extern "C" fn(KilnOwner, KilnEntity) -> u32>,
+}

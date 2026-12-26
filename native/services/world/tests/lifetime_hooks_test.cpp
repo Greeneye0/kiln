@@ -52,6 +52,7 @@ uintptr_t function_start(uintptr_t) noexcept { return g_caller_function; }
 namespace gf = kiln::gate::functions;
 struct Entry { void* record; uint8_t fresh; };
 static uint32_t process_side;
+static uintptr_t client_world;
 static bool on_server = true;
 static bool qualified = true;
 static bool fail_install = true, fault_retire = false, fault_destroy = false;
@@ -115,6 +116,11 @@ int main(int argc, char**) {
     kw::g_api = kq::g_api = &api;
     api.on_tick_thread = [] { return on_server; };
     uint8_t server[256]{}, client[256]{};
+    client_world = reinterpret_cast<uintptr_t>(client);
+    api.session = [](KilnSessionInfo* s) -> KilnResult {
+        s->worlds[KILN_WORLD_CLIENT] = client_world;
+        return KILN_OK;
+    };
     kw::L.world_storage = 128;
     kw::L.storage_kind = 4;
     client[128 + kw::L.storage_kind] = KILN_WORLD_CLIENT;
@@ -252,6 +258,39 @@ int main(int argc, char**) {
         assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
         assert(ledger.epoch() == before && kw::t_same(id, first));
     }
+    // The very same key and record on both sides. Idle hooks have not started any client tracking.
+    assert(!kw::g_client_tracking.load());
+    client[128 + kw::L.storage_kind] = KILN_WORLD_CLIENT;
+    assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+    assert(!kw::t_client_incarnation(3, id));
+    if (process_side == KILN_SIDE_CLIENT) {
+        assert(kw::g_client_tracking.load());
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        const auto one = kw::t_client_incarnation(3, id);
+        assert(one && kw::t_client_incarnation(4, id) == one);
+        kw::client_lifetime_retire(3);
+        assert(kw::t_client_incarnation(4, id) == one);
+        assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
+        assert(!kw::t_client_incarnation(4, id));
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        auto two = kw::t_client_incarnation(4, id);
+        assert(two && two != one);
+        client[128 + kw::L.storage_kind] = KILN_WORLD_PREDICTION;
+        assert(gf::world::entityRetire::invoke_for_test(client + 128, &id, 0).ok());
+        assert(kw::t_client_incarnation(4, id) == two);
+        client[128 + kw::L.storage_kind] = KILN_WORLD_CLIENT;
+        predicted.fresh = 2;
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        assert(!kw::t_client_incarnation(4, id));
+        predicted.fresh = 1;
+        assert(gf::world::entityMapEmplace::invoke_for_test(predicted_map, &predicted, &id).ok());
+        assert(kw::t_client_incarnation(4, id));
+        stop(KILN_WORLD_CLIENT, client_world);
+        assert(!kw::t_client_incarnation(4, id));
+        kw::client_lifetime_retire(4);
+        assert(!kw::t_client_incarnation(3, id)); // retired caller cannot start it up again
+    }
+    assert(!kw::g_client_tracking.load() && ledger.epoch() == before && kw::t_same(id, first));
     stop(KILN_WORLD_SERVER, kw::g_world.load());
     ledger.inserted(storage, id, 1, true, before);  // late return from before STOPPING
     assert(kw::lifetime_current(id, &serial) == KILN_ERR_NOT_FOUND);

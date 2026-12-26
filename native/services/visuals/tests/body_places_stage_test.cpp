@@ -59,6 +59,13 @@ bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
 }
 }  // namespace kvis::seh
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_own_poses;  // (character, bone set)
+namespace kbl {
+bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* m) {
+    if (!scene || !pose || joint != 15) return false;
+    m[0] = m[5] = m[10] = m[15] = 1;
+    return true;
+}
+}
 namespace kop {
 uint32_t pose_for(uint32_t entity, uint32_t set) {
     const auto i = g_own_poses.find({entity, set});
@@ -206,8 +213,10 @@ static void game_bind(void* r, const Span* h, uint32_t pose) {
     enter("InstanceBindPose", &game_bind);
     r_of(r).bind(one(h), pose);
 }
-static void game_place(void* r, const Span* h, const Span*) {
+static kpl::Transform last_placement;
+static void game_place(void* r, const Span* h, const Span* transforms) {
     enter("InstanceSetTransforms", &game_place);
+    std::memcpy(&last_placement, transforms->data, sizeof last_placement);
     r_of(r).at(one(h)).placed = true;
 }
 static void game_teleport(void* r, const Span* h, const Span*) {
@@ -429,23 +438,25 @@ static const Instance* part_of(const Guid& model) {
 
 static KilnWorldApi g_world{};
 static const std::vector<const char*>& declared(int32_t list) {
-    static const std::vector<const char*> write{"RenderEquipment"}, read{"RenderTransform", "RenderTeleportCount", "CharacterSetup"},
+    static const std::vector<const char*> write{"RenderEquipment"}, read{"RenderTransform", "RenderTeleportCount", "CharacterSetup", "ModelComponent"},
         scene{"g38::RenderScene"}, none;
     return list == KILN_GAME_LIST_WRITE ? write : list == KILN_GAME_LIST_READ ? read : list == KILN_GAME_LIST_SYS_WRITE ? scene : none;
 }
 static void world_setup() {
     g_world.header = {sizeof g_world, KILN_WORLD_VERSION};
     g_world.game_world_session = [](uint32_t kind) { return kind == KILN_WORLD_CLIENT ? g_session : uint64_t{1}; };
-    g_world.game_program_find = [](uint32_t, KilnStr name) -> int32_t { return sv(name) == "render_equipment_models_ag2" ? 4 : -1; };
+    g_world.game_program_find = [](uint32_t, KilnStr name) -> int32_t {
+        return sv(name) == "render_equipment_models_ag2" ? 4 : sv(name) == "move_model" ? 5 : -1;
+    };
     g_world.game_program_list = [](uint32_t, int32_t program, int32_t list, KilnStr* names, uint32_t n) -> int32_t {
-        CHECK(program == 4);
+        CHECK(program == 4 || program == 5);
         const auto& all = declared(list);
         for (uint32_t i = 0; i < all.size() && i < n; ++i) names[i] = ks(all[i]);
         return static_cast<int32_t>(all.size());
     };
     g_world.game_program_wrap = [](KilnOwner owner, uint32_t kind, int32_t program, int32_t stage, int32_t, KilnWrapStageFn fn,
                                    void* user, KilnHandle* out) -> KilnResult {
-        CHECK(owner == 7 && kind == KILN_WORLD_CLIENT && program == 4 && stage == KILN_WRAP_AFTER && !g_in_program);
+        CHECK(owner == 7 && kind == KILN_WORLD_CLIENT && (program == 4 || program == 5) && stage == KILN_WRAP_AFTER && !g_in_program);
         *out = g_next_handle++;
         g_wraps[*out] = {fn, user};
         return KILN_OK;
@@ -478,6 +489,7 @@ static void world_setup() {
         };
         if (name == "RenderEquipment") return give(&c.equipment, sizeof c.equipment);
         if (name == "RenderTransform") return give(c.transform, sizeof c.transform);
+        if (name == "ModelComponent") return give(c.equipment.handles, sizeof(uint32_t));
         if (name == "RenderTeleportCount") return give(c.teleport, sizeof c.teleport);
         if (name == "CharacterSetup") return give(c.setup, sizeof c.setup);
         return give(&g_scene, sizeof g_scene);
@@ -485,6 +497,11 @@ static void world_setup() {
     g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
         if (!g_characters.count(static_cast<uint32_t>(e))) return KILN_ERR_NOT_FOUND;
         ref->entity = e;
+        ref->generation = e == 8001 ? 1 : 2;
+        return KILN_OK;
+    };
+    g_world.ecs_template_uuid = [](KilnOwner, const KilnObjectRef*, uint8_t guid[16]) -> KilnResult {
+        Guid{73, 0}.put(guid);
         return KILN_OK;
     };
     // PlayerInput: only the player's own character (entity 1) has it on a client
@@ -788,6 +805,56 @@ static void nobody() {
     steps(40);
     CHECK(quiet() && g_calls == 0 && g_log.empty());
     CHECK(!kpl::places_masks_wanted());
+}
+
+static void rigid_row() {
+    KilnVisualsRigidPart row{};
+    row.base.place_id = kPlaceA;
+    row.base.item_id = 777;
+    row.base.flags = KILN_VISUALS_PLACED_RIGID;
+    row.joint = 15;
+    row.rotation[3] = 1;
+    row.scale = 0.75f;
+    kPartA.put(row.model);
+    CHECK(kpl::placed_parts(kMods, 1, &row.base, 1, sizeof row.base, nullptr, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(kpl::placed_parts(kMods, 1, &row.base, 1, sizeof row, nullptr, 0) == KILN_OK);
+    kpl::Transform at{};
+    std::memcpy(g_characters.at(1).transform, &at, sizeof at);
+    steps(2);
+    const auto* part = part_of(kPartA);
+    CHECK(part && part->visible && !part->pose && part->jumped && last_placement.scale.x == 0.75f);
+    all_off();
+}
+
+static void wing_stage() {
+    auto& child = spawn(8001);
+    kpl::Transform at{};
+    std::memcpy(child.transform, &at, sizeof at);
+    spawn(8002);
+    std::memcpy(g_characters.at(8002).transform, &at, sizeof at);
+    KilnVisualsWing row{};
+    row.player = 1;
+    row.template_guid[0] = 73;
+    CHECK(kpl::wings(77, &row, 1) == KILN_ERR_INVALID_ARGUMENT);
+    row.rotation[2] = 1;
+    CHECK(kpl::wings(77, &row, 1) == KILN_OK);
+    step();
+    CHECK(g_wraps.size() == 1 && last_placement.turn.z == -1);
+    CHECK(!std::memcmp(child.transform, &at, sizeof at));
+    CHECK(g_renderer->at(head_of(8001)).placed && !g_renderer->at(head_of(8002)).placed);
+    row.template_guid[0] = 74;
+    CHECK(kpl::wings(78, &row, 1) == KILN_OK);
+    g_renderer->at(head_of(8001)).placed = false;
+    step();
+    CHECK(!g_renderer->at(head_of(8001)).placed);
+    kpl::places_retire(78);
+    step();
+    CHECK(g_renderer->at(head_of(8001)).placed);
+    kpl::places_retire(77);
+    steps(3);
+    CHECK(quiet());
+    despawn(8001);
+    despawn(8002);
 }
 
 static void one_part() {
@@ -1202,6 +1269,8 @@ int main(int argc, char** argv) {
     ready();
 
     nobody();
+    wing_stage();
+    rigid_row();
     one_part();
     pose_replaced();
     two_characters();

@@ -403,6 +403,32 @@ internal static unsafe class VisualsNative
         public uint Place, Item, Flags, Color0, Color1, Color2;
     }
 
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct RigidPartData
+    {
+        internal PlacedPartData Part;
+        internal GuidBytes Model;
+        internal uint Joint;
+        internal System.Numerics.Vector3 Offset;
+        internal System.Numerics.Quaternion Rotation;
+        internal float Scale;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct WingData
+    {
+        internal uint Player;
+        internal GuidBytes Template;
+        internal System.Numerics.Quaternion Rotation;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableWings
+    {
+        internal TablePlaced Placed;
+        internal delegate* unmanaged[Cdecl]<ulong, WingData*, uint, int> Wings;
+    }
+
     /// <summary>KilnVisualsPlacedPartState (32 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct PlacedStateData
