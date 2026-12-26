@@ -8457,7 +8457,7 @@ RegistryLiveStatus registry_live_status() {
 }
 uint64_t registry_live_world() {
     std::lock_guard lock(store_mutex());
-    return g.world;
+    return content_held() ? 0 : g.world;  // as registry_live_status
 }
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle) {
     std::lock_guard lock(store_mutex());

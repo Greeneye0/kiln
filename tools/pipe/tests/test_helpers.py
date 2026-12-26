@@ -51,6 +51,33 @@ ram_gb = 0.25
         with open(f"{self.home}/games", encoding="ascii") as f:
             self.assertEqual(["/a/game"] * 2 + ["/another"] * 2, f.read().split())
 
+    def test_a_lab_that_gave_no_answer_is_played_once_more_while_the_others_run(self):
+        self.write("run/lab.sh", f'''#!/bin/sh
+echo x >>{self.home}/played-$1
+[ $1 = 1 ] && [ "$(wc -l <{self.home}/played-1)" = 2 ] && exit 0
+echo '{{"verdict": "UNSURE", "message": "the server ended with code 1"}}' >"$PIPE_REPORT"; exit 1
+''')
+        labs = "".join(f'''
+[step.lab{n}]
+run = "run/lab.sh {n}"
+why = "lab {n}"
+kind = "lab"
+deps = ["slow1"]
+cores = 1
+ram_gb = 0.25
+''' for n in (1, 2))
+        self.slow("$(($1 * $1 * 2 + 1))", SLOW.replace("cores = 2", "cores = 1\nram_gb = 0.25") + labs, target='"slow1", "slow2", "lab1", "lab2"')   # 3 and 9 seconds
+        h = self.helper("two")
+        self.home_run(want=2)
+        self.ended(h, "two")
+        self.assertEqual({"lab1": "two", "lab2": "two"}, {s: m for s, m in self.where().items() if s.startswith("lab")}, "the second time too")
+        r = self.made()["lab1"]
+        self.assertEqual(("PASS", ["UNSURE"], "no answer the first time: the server ended with code 1"),
+                         (r["verdict"], [t["verdict"] for t in r["tries"]], r["findings"][0]["message"]))
+        self.assertEqual(("UNSURE", 1), (self.made()["lab2"]["verdict"], len(self.made()["lab2"]["tries"])))
+        self.assertIn("no answer the first time: the server ended with code 1", self.said("one"))
+        self.assertEqual("slow2", [e["step"] for e in self.lines() if e["ev"] == "end"][-1], "they did not wait until it had ended")
+
     def test_a_helper_that_vanishes(self):
         self.slow(4)
         h = self.helper("two")

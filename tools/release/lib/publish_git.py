@@ -225,6 +225,12 @@ def check_public(private, commit, repo, base, new, patterns, unlisted):
     return bad
 
 
+def _reasons(v):
+    """Why somebody accepted something, wherever a receipt has it."""
+    own = [v["reason"]] if isinstance(v, dict) and "reason" in v else []
+    return own + [x for one in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()) for x in _reasons(one)]
+
+
 def words(lists, ranges, files):  # lists: {"attribution": [pattern…], "banned": …, "unpublished": …}
     """check-commit-words. A finding never repeats the word: the lists are private, and what a check prints gets copied around."""
     texts = []
@@ -237,7 +243,8 @@ def words(lists, ranges, files):  # lists: {"attribution": [pattern…], "banned
         with open(path, encoding="utf-8") as f:
             text = f.read()
         if os.path.basename(path) == "receipt.json":   # its lists of files and steps are names that the build gave, not words that a person wrote
-            text = json.dumps({k: v for k, v in json.loads(text).items() if k not in ("files", "inputs", "steps", "checked", "pc-checks")}, ensure_ascii=False, indent=1)
+            named, all_ = ("files", "inputs", "steps", "checked", "pc-checks"), json.loads(text)
+            text = json.dumps({**{k: v for k, v in all_.items() if k not in named}, "accepted": _reasons([all_.get(k) for k in named])}, ensure_ascii=False, indent=1)
         texts.append((os.path.basename(path), text, False))
     bad = []
     for where, text, message in texts:

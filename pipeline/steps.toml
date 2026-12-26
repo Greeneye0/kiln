@@ -950,7 +950,8 @@ why     = "both Windows launchers as a setup holds them"
 run     = "pipeline/run/sign.py runtime"
 verify  = "pipeline/run/sign.py runtime --verify"
 src     = ["pipeline/run/signed-names.txt", "tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/lib/sign_relay.py", "tools/release/lib/pe_equiv.py",
-           "tools/release/lib/release.py", "tools/release/lib/signed-once.sh", "tools/release/lib/sign-relay.sh", "tools/release/authenticode.sh"]
+           "tools/release/lib/release.py", "tools/release/lib/signed-once.sh", "tools/release/lib/sign-relay.sh", "tools/release/authenticode.sh",
+           "tools/release/authenticode-root.pem"]
 deps    = ["release-stage:unsigned/**"]
 kind    = "effect"
 out     = ["signed/**", "signed.jsonl"]
@@ -1033,7 +1034,7 @@ like    = "sign-runtime"
 run     = "pipeline/run/sign.py updater"
 verify  = "pipeline/run/sign.py updater --verify"
 src     = ["pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/lib/sign_relay.py",
-           "tools/release/lib/pe_equiv.py", "tools/release/lib/release.py", "tools/release/authenticode.sh", "launcher/package.json", "launcher/bun.lock",
+           "tools/release/lib/pe_equiv.py", "tools/release/lib/release.py", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "launcher/package.json", "launcher/bun.lock",
            "launcher/bunfig.toml", "launcher/packages/**", "launcher/src-tauri/tauri.conf.json"]
 deps    = ["launcher-appimage", "sign-setup-direct", "fetch-launcher-bun"]
 out     = ["release/linux/*.sig", "release/windows/*.sig", "signed.jsonl", "updater.pub"]

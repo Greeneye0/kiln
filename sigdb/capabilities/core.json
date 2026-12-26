@@ -447,6 +447,62 @@
       "confidence": "checked",
       "note": "the offset is captured twice by sigdb client.actionbar_input (the input sample's call of its client-only fill and the action-bar update's read) and checked against the build's reflection at the first use; a mismatch turns only this row off (client.game_input stays on)"
     },
+    "client.actionbar_page": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "core",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "client.input_observation"
+        ]
+      },
+      "api": [
+        "ToolInputOptions.Hotbar"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/client-actionbar.json",
+        "native/core/src/services/client_game_input_service.cpp#ready_swap",
+        "tools/sigport/tests/test_client_actionbar_input.py#ActionbarSignatures.test_the_page_swap_question_is_in_the_update_before_the_read"
+      ],
+      "confidence": "checked",
+      "note": "read only: locates the action-bar update's question about ActionbarSwapPage and where the input mapper keeps an action's binding down; what answers it is client.actionbar_page_hold's"
+    },
+    "client.actionbar_page_hold": {
+      "kind": "core",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.client.game_input",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "client.actionbar_hold",
+          "client.actionbar_page"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "client/ActionbarPageQuery",
+          "mode": "steer",
+          "at": "native/core/src/services/client_game_input_service.cpp#install_swap_hook"
+        }
+      ],
+      "api": [
+        "kiln.client.game_input hold",
+        "ToolInputOptions.Hotbar"
+      ],
+      "evidence": [
+        "native/core/src/services/caps.cpp#set_actionbar_page_hold_locked",
+        "native/core/src/services/client_game_input.cpp#swap_query",
+        "native/core/src/services/client_game_input_service.cpp#install_swap_hook"
+      ],
+      "confidence": "checked",
+      "note": "one mid link in the action-bar update, at the first action-bar hold; it changes the query's answer (a register), writes no game memory, and reads the input mapper only while a hold asks or a press from one is not over. Off: the hold still holds the selection, the page can change"
+    },
     "client.actionbar_input": {
       "kind": "sigdb-feature",
       "sides": [

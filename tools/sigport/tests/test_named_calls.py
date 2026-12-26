@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import sys
 import unittest
@@ -35,6 +36,28 @@ def calls(side):
         for call in entry.get("calls", []):
             if call.get("side", entry["side"]) in (side, "both"):
                 yield f"{entry['id']}#{call['name']}", entry, call, by_id[call["callee"]]
+
+
+# since 1.0: the row walk at the start of seven of the game's programs, by the name its program table gives each body
+ROW_WALKS = {"client.cursor": "client_cursor", "items.actionbarSetup": "setup_actionbar",
+             "preview.localProducer": "local_player_ui_render_setup", "visuals.collectionModels": "render_collection_models",
+             "items.inventorySetup": "inventory_setup", "items.inventorySetupInit": "inventory_setup_init",
+             "ui.unlockedRecipes": "unlocked_recipes_ui"}
+ON_SERVER = {"items.actionbarSetup", "items.inventorySetup", "items.inventorySetupInit"}
+
+
+def program_body(image, name):
+    """The function the game's program table runs for the program `name`, None where it holds none."""
+    lo, size = image.sections[".text"]
+    for m in re.finditer(re.escape(name.encode()) + rb"\0", image.img):
+        pointer = struct.pack("<Q", image.base + m.start())
+        at = image.img.find(pointer)
+        while at >= 0:
+            body = struct.unpack_from("<Q", image.img, at + 16)[0] - image.base  # name, then flags, then the body
+            if lo <= body < lo + size:
+                return body
+            at = image.img.find(pointer, at + 8)
+    return None
 
 
 def pieces(image):
@@ -66,6 +89,13 @@ class Names(unittest.TestCase):
                     seen.add(name)
                     self.assertTrue(call["displayName"].strip())
                     self.assertIn(callee["side"], (side, "both"))
+
+    def test_the_seven_row_walks_have_names(self):
+        for side, functions in (("client", ROW_WALKS), ("server", ON_SERVER)):
+            to = {name: callee["id"] for name, _entry, _call, callee in calls(side)}
+            for function in functions:
+                with self.subTest(side=side, function=function):
+                    self.assertEqual("world.iterBegin", to.get(f"{function}#rowsBegin"))
 
 
 class Patterns(unittest.TestCase):
@@ -135,6 +165,16 @@ class Exe:
                 if target != start:
                     self.assertEqual(0xE9, self.image.img[target], "not its callee, so a jump to it")
                     self.assertEqual(start, rel_target(self.image, target))
+
+    def test_the_row_walks_are_in_the_programs_they_say(self):
+        symbols = {entry["id"]: entry["symbol"] for entry in ENTRIES}
+        for function, program in ROW_WALKS.items():
+            with self.subTest(function):
+                body = program_body(self.image, program)
+                if self.side == "server" and function not in ON_SERVER:
+                    self.assertIsNone(body)  # the server's table names it and runs nothing: no name there
+                else:
+                    self.assertEqual(self.rva(symbols[function]), body)
 
     def test_no_two_names_share_a_call(self):
         at = {}

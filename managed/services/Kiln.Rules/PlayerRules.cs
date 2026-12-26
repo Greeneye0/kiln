@@ -4,6 +4,25 @@ using System.Text.Json.Serialization;
 
 namespace Kiln;
 
+/// <summary>How far a player collects (<see cref="PlayerRules.LootReach"/>), in metres above 0; a null number is the game's.
+/// Any distance is taken as asked. Above 50 metres, the farthest Auto Loot offers its players, a line in the log says so: every
+/// step searches that much of the world. Since 1.0.</summary>
+/// <param name="Loose">Items lying loose: the pickup radius of the game's own loot pass.</param>
+/// <param name="Corpses">Corpses of creatures: Kiln collects them by itself within this distance.</param>
+/// <param name="Chests">Chests with the world's loot: Kiln opens and collects them by itself within this distance.</param>
+/// <param name="Plants">Ripe wild plants: Kiln gathers them by itself within this distance.</param>
+public sealed record LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)
+{
+    // Greeneye0's Auto Loot, where the methods come from, goes up to 50 metres: beyond that nobody has tried them
+    internal const double TriedMetres = 50;
+
+    internal IEnumerable<(string Name, double? Metres)> Each() =>
+        [("loose", Loose), ("corpses", Corpses), ("chests", Chests), ("plants", Plants)];
+
+    /// <summary>Whether Kiln collects anything by itself (corpses, chests or plants).</summary>
+    internal bool Collects => Corpses is not null || Chests is not null || Plants is not null;
+}
+
 /// <summary>
 /// What a rule set asks of the game for the players it applies to. Every member is optional: null means "no opinion",
 /// and the game's own rule stands unless another rule set says otherwise. Several rule sets can apply to one player at
@@ -311,6 +330,24 @@ public sealed record PlayerRules
     /// hook (<c>noLandingRollUnavailable</c>; <see cref="RulesStatus.NoLandingRoll"/>). Since 1.0.</summary>
     public bool? NoLandingRoll { get; init; }
 
+    // ---- loot (since 1.0; kiln.items' loot, server side) ----
+
+    /// <summary>How far this player collects, in metres, with a number each for loose items, corpses, chests and plants; null
+    /// numbers are the game's. A <see cref="LootReachRule.Loose"/> number is the reach of the game's own pickup (holding the
+    /// loot key, or its auto-collect option). A corpse, chest or plant number makes Kiln collect those by itself within that
+    /// distance (the game collects none of them on its own): only loot of the world (never a player's storage, a lost
+    /// backpack, a locked chest or a crop), and never anything a quest, a collection or the map counts. What
+    /// <see cref="Loot.SetFilter"/> leaves stays behind. Among rule sets the largest of each wins. Works for a player whose
+    /// game has no Kiln. Denied where this build cannot do it (<c>lootReachUnavailable</c>, <c>lootCollectUnavailable</c>).
+    /// Since 1.0.</summary>
+    public LootReachRule? LootReach { get; init; }
+
+    /// <summary>Loose items are picked up at once within the pickup distance instead of flying to the player. Combined as a
+    /// switch: an explicit false from any rule set wins. Works for a player whose game has no Kiln (that game may still
+    /// show the item flying until the server's pickup arrives). Denied where this build cannot do it
+    /// (<c>instantPickupUnavailable</c>). Since 1.0.</summary>
+    public bool? InstantPickup { get; init; }
+
     // ---- character flight (needs Kiln in the player's game: the flight runs in the game's prediction too) ----
 
     /// <summary>The character itself flies (not the building spark): airborne, it takes off; jump climbs, sneak sinks,
@@ -528,6 +565,7 @@ public sealed record PlayerRules
         AirJumps = other.AirJumps ?? AirJumps, AirJumpSpeed = other.AirJumpSpeed ?? AirJumpSpeed,
         UpdraftsPerFlight = other.UpdraftsPerFlight ?? UpdraftsPerFlight,
         NoLandingRoll = other.NoLandingRoll ?? NoLandingRoll,
+        LootReach = other.LootReach ?? LootReach, InstantPickup = other.InstantPickup ?? InstantPickup,
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         CharacterFlightTakeoff = other.CharacterFlightTakeoff ?? CharacterFlightTakeoff,
@@ -562,6 +600,9 @@ public sealed record PlayerRules
             yield return turn;
         if (AirJumpSpeed is > AirJumpSpeedNoted)
             yield return $"airJumpSpeed: {AirJumpSpeed} m/s is taken as asked; a character thrown up that fast can leave the world";
+        foreach (var (name, metres) in LootReach?.Each() ?? [])
+            if (metres is > LootReachRule.TriedMetres)
+                yield return $"lootReach.{name}: {metres} m is taken as asked; nobody has tried more than {LootReachRule.TriedMetres} m, and every step searches that far";
         if (GlideBoost is not { } g) yield break;
         if (g.MinSpeed > GlideBoostRule.SpeedLimit)
             yield return $"glideBoost.minSpeed: {g.MinSpeed} m/s flies as {GlideBoostRule.SpeedLimit} m/s";
@@ -607,6 +648,10 @@ public sealed record PlayerRules
         if (UpdraftsPerFlight is < 0) p.Add($"updraftsPerFlight: {UpdraftsPerFlight} is not a number of updrafts (0 or more)");
         if (AirJumpSpeed is { } js && !(double.IsFinite(js) && js >= 0) && !double.IsPositiveInfinity(js))
             p.Add($"airJumpSpeed: {js} is not a speed (0 or more m/s)");
+        if (LootReach is { } reach)
+            foreach (var (name, v) in reach.Each())
+                if (v is { } m && !(m > 0 && float.IsFinite((float)m)))
+                    p.Add($"lootReach.{name}: {m} is not a distance (metres above 0)");
         if (FlightPose is { } pose && !Enum.IsDefined(pose)) p.Add($"flightPose: {(int)pose} is not a flight pose");
         if (FlightVerticalSpeed is { } vs && !(double.IsFinite(vs) && vs >= 0))
             p.Add($"flightVerticalSpeed: {vs} is not a speed (0 or more m/s)");
@@ -933,6 +978,11 @@ public sealed record EffectiveRules
     /// <summary>The character does not roll when a glide ends on the ground (<see cref="PlayerRules.NoLandingRoll"/>).
     /// Since 1.0.</summary>
     public bool NoLandingRoll { get; init; }
+    /// <summary>The loot reach in force (<see cref="PlayerRules.LootReach"/>); null when no rule set asks for one.
+    /// Since 1.0.</summary>
+    public LootReachRule? LootReach { get; init; }
+    /// <summary>Loose items are picked up at once (<see cref="PlayerRules.InstantPickup"/>). Since 1.0.</summary>
+    public bool InstantPickup { get; init; }
     /// <summary>The water refill in force (<see cref="PlayerRules.Water"/>); null when no rule set asks for one.</summary>
     public WaterRule? Water { get; init; }
     /// <summary>The character flight mode in force (<see cref="PlayerRules.CharacterFlight"/>); <see cref="CharacterFlightMode.Off"/> when none.</summary>
@@ -1024,7 +1074,7 @@ public sealed record EffectiveRules
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null &&
                              !NoGlider && FallSpeed == 1 && AirJumps is null && AirJumpSpeed is null && UpdraftsPerFlight is null &&
-                             !NoLandingRoll &&
+                             !NoLandingRoll && LootReach is null && !InstantPickup &&
                              Water is null &&
                              CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1 &&
                              PlayerCompassDistance is null && PlayerNameplateDistance is null && PlayerNearDistance is null &&
@@ -1149,6 +1199,13 @@ public sealed record EffectiveRules
         if (AirJumpSpeed is { } up and > 0) parts.Add($"a jump from a fall at {up:0.##} m/s or more");
         if (UpdraftsPerFlight is { } u) parts.Add($"updrafts per flight: {u}");
         if (NoLandingRoll) parts.Add("no landing roll");
+        if (LootReach is { } lr)
+        {
+            var reaches = new[] { ("loose items", lr.Loose), ("corpses", lr.Corpses), ("chests", lr.Chests), ("plants", lr.Plants) }
+                .Where(x => x.Item2 is not null).Select(x => $"{x.Item1} {x.Item2:0.##} m");
+            parts.Add("loot reach: " + string.Join(", ", reaches));
+        }
+        if (InstantPickup) parts.Add("instant pickup");
         if (Water is { } w) parts.Add("water: " + w);
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add((CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas" : "character flight (anywhere") +
@@ -1287,6 +1344,8 @@ internal static class RulesMath
             AirJumpSpeed = LargestSpeed(sets.Select(s => s.Rules.AirJumpSpeed)),
             UpdraftsPerFlight = Largest(sets.Select(s => s.Rules.UpdraftsPerFlight)),
             NoLandingRoll = Switch(r => r.NoLandingRoll),
+            LootReach = Reach(sets.Select(s => s.Rules.LootReach)),
+            InstantPickup = Switch(r => r.InstantPickup),
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             CharacterFlightTakeoff = Takeoff(sets.Select(s => s.Rules.CharacterFlightTakeoff)) ?? pick,
@@ -1315,6 +1374,15 @@ internal static class RulesMath
         foreach (var v in values)
             if (v is { } x && x >= 0) result = result is { } r ? Math.Max(r, x) : x;
         return result;
+    }
+
+    // LootReach: the largest of each number any rule set asks for; null when none asks for any.
+    private static LootReachRule? Reach(IEnumerable<LootReachRule?> rules)
+    {
+        var all = rules.Where(r => r is not null).Select(r => r!).ToArray();
+        double? Most(Func<LootReachRule, double?> of) => all.Select(of).Where(v => v is > 0).DefaultIfEmpty(null).Max();
+        var reach = new LootReachRule(Most(r => r.Loose), Most(r => r.Corpses), Most(r => r.Chests), Most(r => r.Plants));
+        return reach is { Loose: null, Corpses: null, Chests: null, Plants: null } ? null : reach;
     }
 
     private static double? LargestSpeed(IEnumerable<double?> values)

@@ -632,6 +632,27 @@ void set_actionbar_hold_locked(std::vector<Event>& ev) {
                               "reflection at the first use"};
     set_core_locked("client.actionbar_hold", kService, v.state, v.reason, v.text, "core", 0, ev);
 }
+// That hold's page swap (game_input::swap_query, docs/re/game-input.md "The action bar's page"): the hold's row above,
+// and sigdb client.actionbar_page; hooked at the first action-bar hold. Off: a hold still holds the selection (the slot
+// keys, the wheel) and HotbarAvailable stays true; only the page can change. Followed with client.game_input.
+void set_actionbar_page_hold_locked(std::vector<Event>& ev) {
+    const char* why = nullptr;
+    bool hooked = false;
+    const bool page = game_input::swap_usable(&why, &hooked);
+    const std::string off = std::string("the action bar's page can still change while a hold asks: ") + (why ? why : "");
+    const Verdict v =
+        !g_hooks ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "not started in safe idle: " + g_safe_idle}
+        : image().side != KILN_SIDE_CLIENT
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "the action bar's input belongs to a game client"}
+        : !g_game_input_service.load(std::memory_order_acquire)
+            ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.client.game_input did not start"}
+        : !page ? Verdict{KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, off}
+        : hooked ? Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                           "the action-bar update's page swap is hooked: a held action bar keeps its page"}
+                 : Verdict{KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
+                           "the page swap is proven on this build; it is hooked at the first action-bar hold"};
+    set_core_locked("client.actionbar_page_hold", kService, v.state, v.reason, v.text, "core", 0, ev);
+}
 // kiln.client.game_input's play stick (v3, KILN_GAME_STEP_STICK, Kiln.GameInputPlayer's directions;
 // docs/kiln/services/client-game-input.md "Plays"): client.game_input, and the record's movement stick from sigdb
 // client.movement_input, checked against the build's reflection at the first use. Followed with client.game_input.
@@ -663,6 +684,7 @@ void refresh_game_input() {
     op([&](std::vector<Event>& ev) {
         set_game_input_locked(ev);
         set_actionbar_hold_locked(ev);
+        set_actionbar_page_hold_locked(ev);
         set_game_input_stick_locked(ev);
         return 0;
     });
@@ -1263,6 +1285,7 @@ void core_rows(bool hooks, bool verified, const std::string& safe_idle) {
         }), std::memory_order_release);
         set_game_input_locked(ev);
         set_actionbar_hold_locked(ev);
+        set_actionbar_page_hold_locked(ev);
         set_game_input_stick_locked(ev);
         // kiln.client.skill_input (set_skill_input_locked; refresh_skill_input follows the producer)
         g_skill_input_service.store(std::any_of(services.begin(), services.end(), [](const Svc& s) {

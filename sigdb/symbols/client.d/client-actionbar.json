@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "The game client's action-bar selection input, for kiln.client.game_input's action-bar hold (KILN_GAME_HOLD_ACTIONBAR, Kiln.ToolInput's Hotbar; docs/re/game-input.md 'The action bar's selection'; since 0.2.0-dev.32.16). The input sample (client/InputSample, inside the local input writer, before kiln.client's observation point client/InputObserved) hands keen::ecs::ClientPlayerInput.clientOnlyPlayerInput to its client-only fill (client/ActionbarFill), which first zeroes the record's actionbarSelection (keen::ecs::SelectionInput: isAbsolute, then the signed selection) and then sets it from the game's own mapped actions: previous and next slot (the mouse wheel in the game's default preset) add up as a relative step, a slot key as an absolute slot. After the input message the client frame runs the action-bar update, which reads exactly that field (client/ActionbarSelectionRead) and, when the slot changes, writes data.actionbarSelectionAction (index and version) for the server. So a zero written at the observation point is the game's own 'no selection input this step' for every binding (wheel, slot keys, a pad). The captured offsets are checked against the build's reflection at the first use (keen::ecs::ClientPlayerInput.clientOnlyPlayerInput + keen::ecs::ClientOnlyPlayerInput.actionbarSelection). Checked on clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447 by tools/sigport/tests/test_client_actionbar_input.py (read only); since 0.2.0-dev.33.18 kiln.client.game_input's plays also write it (KILN_GAME_STEP_SELECT).",
+  "comment": "The game client's action-bar selection input, for kiln.client.game_input's action-bar hold (KILN_GAME_HOLD_ACTIONBAR, Kiln.ToolInput's Hotbar; docs/re/game-input.md 'The action bar's selection'; since 0.2.0-dev.32.16). The input sample (client/InputSample, inside the local input writer, before kiln.client's observation point client/InputObserved) hands keen::ecs::ClientPlayerInput.clientOnlyPlayerInput to its client-only fill (client/ActionbarFill), which first zeroes the record's actionbarSelection (keen::ecs::SelectionInput: isAbsolute, then the signed selection) and then sets it from the game's own mapped actions: previous and next slot (the mouse wheel in the game's default preset) add up as a relative step, a slot key as an absolute slot. After the input message the client frame runs the action-bar update, which reads exactly that field (client/ActionbarSelectionRead) and, when the slot changes, writes data.actionbarSelectionAction (index and version) for the server. So a zero written at the observation point is the game's own 'no selection input this step' for every binding (wheel, slot keys, a pad). The captured offsets are checked against the build's reflection at the first use (keen::ecs::ClientPlayerInput.clientOnlyPlayerInput + keen::ecs::ClientOnlyPlayerInput.actionbarSelection). Checked on clients 26430625, 27054636, 27063612, 27093864, 27234833 and 27410447 by tools/sigport/tests/test_client_actionbar_input.py (read only); since 0.2.0-dev.33.18 kiln.client.game_input's plays also write it (KILN_GAME_STEP_SELECT). The page swap (feature client.actionbar_page, since 1.0; docs/re/game-input.md 'The action bar's page') is not that field: before the read, the same update asks its action list for ActionbarSwapPage (local action 0) and, when it fired, submits the other page's slot. A hold answers that question (no memory written); the captures say where the input mapper keeps 'a binding of the action is down', so a press from during a hold cannot swap after it. Checked on client 27410447 by tools/sigport/tests/test_client_actionbar_input.py (read only).",
   "symbols": {
     "@client/InputSample.actionbar": {
       "comment": "the input sample hands &ClientPlayerInput + cpi.actionbar_selection (r14 = the record) to the client-only fill; the same capture as the action-bar update's read; client/ActionbarFill is the input sample's client-only fill (rcx = &ClientPlayerInput.clientOnlyPlayerInput): its first stores zero actionbarSelection and inventoryStockSelection (one dword at +0), songSelection (+4) and zoomInputDelta (+6) before it reads the game's mapped actions",
@@ -27,6 +27,55 @@
         }
       ]
     },
+    "client/ActionbarPageQuery": {
+      "comment": "the action-bar update, right after it asks its action list (the context's, +swap.list) whether local action 0 (ActionbarSwapPage) fired and was not consumed (al) and before it acts: on a yes it loads the current slot (r15 = the player's action bar), takes the slot 8 before it in the 16 slots (sub bl,8; and bl,0Fh), submits it and consumes the action. kiln.client.game_input's action-bar hold hooks this instruction (r12 = the context)",
+      "find": [
+        {
+          "pattern": "33 D2 49 8D 4C 24 {client/swap.list:d8} E8 ?? ?? ?? ?? 84 C0 74 ?? 41 0F B6 9F ?? ?? 00 00 48 8D 94 24 ?? ?? 00 00 80 EB 08 48 8D 8C 24 ?? ?? 00 00 80 E3 0F",
+          "offset": 12
+        }
+      ]
+    },
+    "@client/ActionbarPageQuery.list": {
+      "comment": "the call before the update's: it fills the same action list (the context's +swap.list) from the input mapper the context holds (+swap.mapper), list kind 1",
+      "find": [
+        {
+          "pattern": "49 8B 57 {client/swap.mapper:d8} 49 8D 4F {client/swap.list:d8} 41 B9 01 00 00 00 4C 8B C6 E8"
+        }
+      ]
+    },
+    "client/ActionbarSwapId": {
+      "comment": "the list's local action to the game's action number: local 0 is ActionbarSwapPage (next ActionbarPreviousSlot 0x53 and ActionbarNextSlot 0x54, as the game's own action name table numbers them)",
+      "find": [
+        {
+          "pattern": "B0 {client/action.swap_page:d8} C3 B0 53 C3 B0 54 C3 B0 18 C3"
+        }
+      ]
+    },
+    "@client/InputMapper.records": {
+      "comment": "the input mapper's update walks its action records from mapper + action.first",
+      "find": [
+        {
+          "pattern": "4D 8D 6F {client/action.first:d8} 44 8B B4 24 ?? ?? 00 00 44 8B E3"
+        }
+      ]
+    },
+    "@client/InputMapper.walk": {
+      "comment": "one record per action: action.stride bytes each, action.count of them",
+      "find": [
+        {
+          "pattern": "44 8B C6 49 8B CD 44 88 64 24 20 E8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 49 FF C4 49 81 C5 {client/action.stride:d32} 49 81 FC {client/action.count:d32}"
+        }
+      ]
+    },
+    "@client/InputMapper.record": {
+      "comment": "one record's update: the keyboard and mouse's block (the record's start) sets its 'a binding is down' byte (+action.down) with the press and release times, then the controller's block follows at +action.pad",
+      "find": [
+        {
+          "pattern": "80 7E {client/action.down:d8} 00 75 18 C6 46 {client/action.down:d8} 01 48 89 5E 10 EB 0E 80 7E {client/action.down:d8} 00 74 08 C6 46 {client/action.down:d8} 00 48 89 5E 18 4C 8D A6 {client/action.pad:d32}"
+        }
+      ]
+    },
     "client/ActionbarSelectionRead": {
       "comment": "the action-bar update (the client frame's call after the input message, r14 = the local player's ClientPlayerInput): cmp byte [r14 + cpi.actionbar_selection], 0 (isAbsolute) picks an absolute slot (page start + selection) or a relative step (the selection, wrapped in the page), add bl, [r14 + cpi.actionbar_selection_value] (the selection). Nothing hooks it: Kiln only reads its two displacements",
       "find": [
@@ -42,6 +91,30 @@
     },
     "client/cpi.actionbar_selection_value": {
       "comment": "its selection byte (sint8), as the update reads it: cpi.actionbar_selection + 1"
+    },
+    "client/swap.list": {
+      "comment": "the action-bar update's context: its action list (0x28), where the question about the swap is asked and where the list is filled"
+    },
+    "client/swap.mapper": {
+      "comment": "the same context: the input mapper pointer (0x18)"
+    },
+    "client/action.swap_page": {
+      "comment": "the game's number of ActionbarSwapPage (0x52)"
+    },
+    "client/action.first": {
+      "comment": "the input mapper: its first action record (8)"
+    },
+    "client/action.stride": {
+      "comment": "one action record (0x118)"
+    },
+    "client/action.count": {
+      "comment": "how many actions the mapper walks (0x8e)"
+    },
+    "client/action.down": {
+      "comment": "a record block: the byte that is 1 while a binding of the action is down (8)"
+    },
+    "client/action.pad": {
+      "comment": "a record: the controller's block (0x88)"
     }
   },
   "features": {
@@ -56,6 +129,26 @@
       "constants": [
         "client/cpi.actionbar_selection",
         "client/cpi.actionbar_selection_value"
+      ]
+    },
+    "client.actionbar_page": {
+      "symbols": [
+        "client/ActionbarPageQuery",
+        "@client/ActionbarPageQuery.list",
+        "client/ActionbarSwapId",
+        "@client/InputMapper.records",
+        "@client/InputMapper.walk",
+        "@client/InputMapper.record"
+      ],
+      "constants": [
+        "client/swap.list",
+        "client/swap.mapper",
+        "client/action.swap_page",
+        "client/action.first",
+        "client/action.stride",
+        "client/action.count",
+        "client/action.down",
+        "client/action.pad"
       ]
     }
   }

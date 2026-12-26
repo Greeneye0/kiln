@@ -36,6 +36,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 lib=$here/lib
 unset KILN_SIGN_RELAY   # (the machine's side only: here authenticode.sh has the key)
+unset KILN_AUTHENTICODE_CA   # (a release is held against the root in the repository, whatever this shell has)
 die() { echo "remote-build: $*" >&2; exit 1; }
 say() { printf '\n== %s (%s)\n' "$*" "$(date '+%-I:%M:%S %p')"; }
 version="" commit="" out="" work="" notes="" resume=0 preflight=0 to_publish=0 beta="" want_channel=""

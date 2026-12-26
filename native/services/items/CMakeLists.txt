@@ -1,6 +1,6 @@
 kiln_service(items items.cpp engine.cpp pide.cpp moves.cpp xfer.cpp sort_workspace.cpp names.cpp stamps.cpp instances.cpp equip.cpp wear.cpp toolwear.cpp toolwear_table.cpp
              setsnap.cpp sets.cpp setexec.cpp gems.cpp stations.cpp gear.cpp scale.cpp perks.cpp item_configs.cpp rename.cpp dyes.cpp storage.cpp storage_engine.cpp storage_ammo.cpp client_stations.cpp client_items.cpp client_bases.cpp client_places.cpp costs.cpp
-             gate_items.cpp gate_items_front.cpp gate_items_live.cpp basestock.cpp received.cpp fishing.cpp)
+             gate_items.cpp gate_items_front.cpp gate_items_live.cpp basestock.cpp received.cpp fishing.cpp loot.cpp salvage.cpp)
 
 add_executable(items-storage-logic-test tests/storage_logic_test.cpp)
 target_include_directories(items-storage-logic-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
@@ -26,6 +26,18 @@ target_include_directories(items-pide-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi
                                                    "${KILN_GENERATED_DIR}")
 target_link_libraries(items-pide-test PRIVATE kiln-safetyhook)
 set_target_properties(items-pide-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
+# kiln.items loot (loot.cpp, in the test's own file) over a fake game
+add_executable(items-loot-test tests/loot_runtime_test.cpp)
+target_include_directories(items-loot-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party"
+                                                   "${KILN_GENERATED_DIR}")
+target_link_libraries(items-loot-test PRIVATE kiln-safetyhook)
+set_target_properties(items-loot-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
+# kiln.items salvage (salvage.cpp, in the test's own file) over a fake game
+add_executable(items-salvage-test tests/salvage_runtime_test.cpp)
+target_include_directories(items-salvage-test PRIVATE "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party"
+                                                      "${KILN_GENERATED_DIR}")
+target_link_libraries(items-salvage-test PRIVATE kiln-safetyhook)
+set_target_properties(items-salvage-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 add_executable(items-results-test tests/completed_results_test.cpp)
 set_target_properties(items-results-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/items-tests")
 add_executable(items-unmoved-abi-test tests/unmoved_abi_test.cpp)

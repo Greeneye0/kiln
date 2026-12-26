@@ -615,6 +615,13 @@
      "readOnly": false,
      "type": "bool"
     },
+    "instantPickup": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
     "invulnerable": {
      "applies": "now",
      "joinedClient": "serverOnly",

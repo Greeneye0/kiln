@@ -46,6 +46,8 @@ def again(steps, tree, folders, rows, who):
                 key = keys.key_of(keys.material(s, tree, folders, {**digests, **part}, image=row["image"], env=row["env"]))
                 if key != row["key"]:
                     bad.append(f"{s.name}: its inputs give the key {key[:12]}, {who} says {row['key'][:12]}")
+                if any(row["env"].get(name) for name in release.TEST_KEYS):   # its data file may have lost them since: the folder is the same
+                    bad.append(f"{s.name}: it was held against keys made for a test, and such a build never goes out")
             if row["verdict"] != "PASS" and not row["accepted"]:
                 bad.append(f"{s.name}: it is {row['verdict']}, and nobody accepted that")
     return bad + [f"{name}: {who} has it, the commit does not" for name in rows], untold

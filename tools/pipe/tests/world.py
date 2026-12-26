@@ -521,6 +521,7 @@ why = "no secret in any file"
         put(f"{self.release}/README.txt", f"Kiln {self.v}\nBuilt 2026-12-25 from commit {self.build[:7]} ({self.channels[0]} channel).\n")
         put(f"{self.release}/THIRD-PARTY-NOTICES.txt", "notices\n")
         put(f"{self.release}/sdk/Kiln.Api.{self.plain}.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{self.plain}</version>".encode()}))
+        put(f"{self.release}/runtime/kiln-runtime-{self.plain}.tar.zst", os.urandom(300))   # what the direct launchers download (since 1.0)
         put(f"{self.release}/samples/hello.txt", "hello\n")
         put(f"{self.release}/sdk/kiln-vscode.vsix", os.urandom(200))
         put(f"{self.release}/source/third-party-source.tar.xz", "source\n")

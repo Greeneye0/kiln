@@ -1,5 +1,26 @@
 #nullable enable
 Kiln.AltarClassStatus.ModUnloaded = 4 -> Kiln.AltarClassStatus
+Kiln.EffectiveRules.InstantPickup.get -> bool
+Kiln.EffectiveRules.InstantPickup.init -> void
+Kiln.EffectiveRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.EffectiveRules.LootReach.init -> void
+Kiln.LootReachRule
+Kiln.LootReachRule.<Clone>$() -> Kiln.LootReachRule!
+Kiln.LootReachRule.Chests.get -> double?
+Kiln.LootReachRule.Chests.init -> void
+Kiln.LootReachRule.Corpses.get -> double?
+Kiln.LootReachRule.Corpses.init -> void
+Kiln.LootReachRule.Deconstruct(out double? Loose, out double? Corpses, out double? Chests, out double? Plants) -> void
+Kiln.LootReachRule.Equals(Kiln.LootReachRule? other) -> bool
+Kiln.LootReachRule.Loose.get -> double?
+Kiln.LootReachRule.Loose.init -> void
+Kiln.LootReachRule.LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null) -> void
+Kiln.LootReachRule.Plants.get -> double?
+Kiln.LootReachRule.Plants.init -> void
+Kiln.PlayerRules.InstantPickup.get -> bool?
+Kiln.PlayerRules.InstantPickup.init -> void
+Kiln.PlayerRules.LootReach.get -> Kiln.LootReachRule?
+Kiln.PlayerRules.LootReach.init -> void
 Kiln.RuleZoneStatus.ModUnloaded = 5 -> Kiln.RuleZoneStatus
 Kiln.EffectiveRules.AirJumps.get -> int?
 Kiln.EffectiveRules.AirJumps.init -> void
@@ -67,3 +88,8 @@ Kiln.PlayerRules.TravelWaitForGround.get -> bool?
 Kiln.PlayerRules.TravelWaitForGround.init -> void
 Kiln.EffectiveRules.TravelWaitForGround.get -> bool
 Kiln.EffectiveRules.TravelWaitForGround.init -> void
+override Kiln.LootReachRule.Equals(object? obj) -> bool
+override Kiln.LootReachRule.GetHashCode() -> int
+override Kiln.LootReachRule.ToString() -> string!
+static Kiln.LootReachRule.operator !=(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool
+static Kiln.LootReachRule.operator ==(Kiln.LootReachRule? left, Kiln.LootReachRule? right) -> bool

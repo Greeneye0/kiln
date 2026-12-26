@@ -345,7 +345,7 @@ enum: None, Cleared, Shroud, Deadly
 ## VoxelRayHit `0.2.3` — Where a voxel ray met the first voxel surface: terrain or building voxels, nothing else.
 - `VoxelRayHit(WorldPosition Position, double Distance, uint Material, ushort Voxel)`
 - `Distance { get; init; } -> double` — Metres from the ray's start to `Position`.
-- `Material { get; init; } -> uint` — The game's material id of the voxel.
+- `Material { get; init; } -> uint` — The kind of surface there, as the game's hash of its name (dirt is 0x8f8dcf01).
 - `Position { get; init; } -> WorldPosition` — Where the segment meets the voxel.
 - `Voxel { get; init; } -> ushort` — The raw packed voxel.
 

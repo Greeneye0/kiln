@@ -307,7 +307,7 @@ void catalog_and_production() {
     const size_t next = at == std::string::npos ? at : cat.find("{\"action\":", at + 1);
     const std::string e = at == std::string::npos ? "" : cat.substr(at, next == std::string::npos ? std::string::npos : next - at);
     check(has(e, R"("pending":true)") && has(e, R"("step":{"type":"enum","required":false,"values":["press","hold","release","select","selectAmmo"])") &&
-              has(e, R"("action":{"type":"enum","required":false,"values":["primaryAttack","secondaryAttack","block","dodge","jump","interact","sneak","sprint","special","glide"])") &&
+              has(e, R"("action":{"type":"enum","required":false,"values":["primaryAttack","secondaryAttack","block","dodge","jump","interact","sneak","sprint","special","glide","secondaryButton"])") &&
               has(e, R"("samples":{"type":"int","required":false,"min":1,"max":36000,)") &&
               has(e, R"("directionX":{"type":"number","required":false,"min":-1,"max":1,)") &&
               has(e, R"("slot":{"type":"int","required":false,"min":-128,"max":127,)") && has(e, R"("whileUnfocused":{"type":"bool")") &&

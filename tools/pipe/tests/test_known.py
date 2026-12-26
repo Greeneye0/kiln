@@ -209,6 +209,31 @@ exit 1
         self.assertEqual(0, r.code, r.out)
         self.assertIn("ran with another KILN_NEXUS_ENABLED than docs/kiln/release-notes/", self.asked(NONE))
 
+    def signed_for_a_test(self):
+        """check-each looks at signatures, and the data file names keys that were made for a test. -> the data file without them"""
+        toml, data = "pipeline/checks/release.toml", f"docs/kiln/release-notes/{V}.toml"
+        self.commit_after(toml, read(f"{self.w.kiln}/{toml}").replace('env = ["KILN_NEXUS_ENABLED"]', 'env = ["KILN_NEXUS_ENABLED", "KILN_TEST_SIGNER"]'))
+        was = read(f"{self.w.kiln}/{data}")
+        self.commit_after(data, was + '\n[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n')
+        return data, was
+
+    def test_a_folder_held_against_keys_made_for_a_test(self):
+        """The data file loses its [test_keys] after the build: the same folder, and a run that was green with them."""
+        data, was = self.signed_for_a_test()
+        self.w.check_whole()
+        self.commit_after(data, was)
+        self.assertIn(f"check-each/kiln-runtime-{V}: it was held against keys made for a test, and such a build never goes out", self.asked(NONE))
+
+    def test_a_shell_names_no_keys(self):
+        data, was = self.signed_for_a_test()
+        self.commit_after(data, was)
+        for t in ("release-gate", "release-checks"):
+            r = self.w.pipe("run", t, "--input", f"release={self.w.release}", KILN_TEST_SIGNER="of a shell")
+            self.assertEqual(0, r.code, r.out)
+        self.asked("checked as a whole", 0)
+        r = self.w.pipe("why", "check-each", KILN_TEST_SIGNER="")
+        self.assertNotIn("of a shell", r.out)
+
 
 class Proved(unittest.TestCase):
     @classmethod
@@ -340,6 +365,8 @@ class Proved(unittest.TestCase):
         self.assertIn(f"WRONG  {steps[0]['step']}: the commit has this check, the receipt does not", r.out)
         r = self.proof(self.other(steps=[{**steps[0], "verdict": "FAIL"}, *steps[1:]]))
         self.assertIn(f"WRONG  {steps[0]['step']}: it is FAIL, and nobody accepted that", r.out)
+        r = self.proof(self.other(steps=[{**steps[0], "env": {"KILN_TEST_SIGNER": "x"}}, *steps[1:]]))
+        self.assertIn(f"WRONG  {steps[0]['step']}: it was held against keys made for a test", r.out)
         r = self.proof({**self.receipt, "checked": self.receipt["checked"][:1]})
         self.assertIn("WRONG  gate-lab: the commit has this check, no run of the receipt does", r.out)
 

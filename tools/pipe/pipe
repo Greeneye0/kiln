@@ -236,9 +236,11 @@ class Loaded:
     def asked_by_hand(self):
         """The checks of a finished folder get the values of its data file, but for those that somebody gives them, and what it accepts."""
         version = release.newest(self.tree.files)
+        release.set_values(dict.fromkeys(release.TEST_KEYS), over=True)   # those are the data file's alone
         if version:
             data = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
             self.accepts = data["accept"]
+            release.set_values(release.test_keys(data), over=False)
             if data["build"]:
                 release.set_values(release.build_values(data), over=False)
 

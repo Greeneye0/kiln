@@ -485,7 +485,8 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
         var named = Mod("late-named", ++owner);
         named.Retire();
         Assert.Equal(Nothing, Under(named, null, () => Answer(Items.Give(Player, "no_such_item"))));
-        Assert.Equal("UnknownItem", Under(named, named, () => Answer(Items.Give(Player, "no_such_item"))));
+        // the lookup, reached: with no item list read it cannot say that the name does not exist (33.35, GiveByNameTests)
+        Assert.Equal("Unavailable unloaded False", Under(named, named, () => Answer(Items.Give(Player, "no_such_item"))));
         // Replace: the late shapes answer before any check
         var replaced = Mod("late-replace", ++owner);
         replaced.Retire();

@@ -2017,7 +2017,7 @@ namespace render::instanceBind {
 
 inline constexpr const char* kId = "render.instanceBind";
 inline constexpr uint32_t kStableId = 0x003602d4u;
-inline constexpr const char* kSymbol = "render/InstanceBind";
+inline constexpr const char* kSymbol = "body/InstanceBindPose";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
 inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
@@ -4082,7 +4082,7 @@ namespace render::groupPose {
 
 inline constexpr const char* kId = "render.groupPose";
 inline constexpr uint32_t kStableId = 0x00360322u;
-inline constexpr const char* kSymbol = "render/GroupPose";
+inline constexpr const char* kSymbol = "anim/PoseSubmit";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
 inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
@@ -4285,7 +4285,7 @@ namespace render::skeletonSubmit {
 
 inline constexpr const char* kId = "render.skeletonSubmit";
 inline constexpr uint32_t kStableId = 0x00360325u;
-inline constexpr const char* kSymbol = "render/SkeletonSubmit";
+inline constexpr const char* kSymbol = "ownpose/Submit";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
 inline constexpr uint32_t kModes = KILN_GF_MODE_OBSERVE;
@@ -6921,7 +6921,7 @@ namespace render::sceneInstanceTransform {
 
 inline constexpr const char* kId = "render.sceneInstanceTransform";
 inline constexpr uint32_t kStableId = 0x0036040eu;
-inline constexpr const char* kSymbol = "render/SceneInstanceTransform";
+inline constexpr const char* kSymbol = "body/InstanceSetTransformsThunk";
 inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
 inline constexpr uint32_t kThread = KILN_GF_THREAD_ANY;
 inline constexpr uint32_t kModes = 0u;

@@ -85,6 +85,7 @@ enum: None, Call, Observe, Before, After, Cancel, Override
 - `FunctionId { get; } -> string` — Canonical id of the function the call is in.
 - `Name { get; } -> string` — The name to wrap it by: the function the call is in, `#`, the call's name.
 - `Reason { get; } -> string` — Why it is not available; empty when it is.
+- `Symbol { get; } -> string` — The call's place as the signature database names it (it ends in `Call`), the same `symbol` a native mod reads; never...
 - `WrapperCount { get; } -> int` — Wrappers on it now.
 
 ## GameFunctionNamedCallWrapper `1.0.0` — One native wrapper on a named call.

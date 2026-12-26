@@ -73,7 +73,7 @@ rarity weights**.
   level, which for a creature's death container is the creature's: set it with `EntityDropsEvent.LootLevel` or
   `CreatureRef.Loot.Level` (since 0.2.0-dev.32.37). A `game:world_*` table's loot tags also pick which tagged groups of a drop
   table drop (an enemy's tier groups); the last 8 hex digits of its id are a loot node to give a container with
-  `EntityDropsEvent.LootNode` or `CreatureRef.Loot.Node`, and `LootTier` / `Loot.Tier` pick such a node by tier number
+  `EntityDropsEvent.LootNode` or `CreatureRef.Loot.Node`, and `LootTier` / `CreatureRef.Loot.Tier` pick such a node by tier number
   ([combat](../../services/combat.md)).
 - Select tables by the id prefixes and their values (`where`), not by a full id from another build: a table's id stays with it
   across game updates, but a table whose first chest changes gets a new id.

@@ -190,6 +190,15 @@ def set_values(values, over):
             os.environ[name] = value
 
 
+TEST_KEYS = {"KILN_TEST_SIGNER": "authenticode", "KILN_TEST_UPDATER": "updater"}   # what the checks of the signatures read, and its name in [test_keys]
+
+
+def test_keys(d):
+    """The keys made for a test that a build is signed with: its signatures are held against those, and it can never go out (publish.run, known.again).
+    The data file alone says so. For every other build these are None, whatever the shell or the machine has."""
+    return {name: d["test_keys"].get(key) for name, key in TEST_KEYS.items()}
+
+
 def build_values(d):
     """{name: value, or None for one that must not be set}: what the steps of a run that builds a release may see in their environment, from its data
     file alone. So every machine of the run has the same, and whoever has the commit can work out every key again (publish.known)."""
@@ -200,8 +209,7 @@ def build_values(d):
     return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
-            # a build that is signed with keys made for a test: its signatures are held against those, and it can never go out (publish.run)
-            "KILN_TEST_SIGNER": d["test_keys"].get("authenticode"), "KILN_TEST_UPDATER": d["test_keys"].get("updater"),
+            **test_keys(d),
             "KILN_BUILD_HOME": SEALED_HOME,   # the one that no file may name
             # of the machine's own: a search for secrets with the real ones is the publishing machine's (pipeline/checks/pc.toml)
             "KILN_SECRET_FILES": None, "KILN_GLIBC_DIR": None, "KILN_LINUX_IMAGE": None}

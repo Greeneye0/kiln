@@ -698,6 +698,24 @@
       "confidence": "checked",
       "note": "Typed held Sneak in a dedicated or hosted server world."
     },
+    "players.input.secondary_button": {
+      "kind": "service-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.playerstate",
+      "class": 1,
+      "api": [
+        "PlayerStates.InputOf",
+        "PlayerStates.InputFields"
+      ],
+      "evidence": [
+        "native/services/players/player_input.cpp#Buttons"
+      ],
+      "confidence": "checked",
+      "note": "The right mouse button (with keyboard and mouse) or the aim trigger (controller) of a player, held, in a dedicated or hosted server world (since 1.0)."
+    },
     "players.jump_selection": {
       "kind": "managed-row",
       "sides": [

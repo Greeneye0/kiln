@@ -191,9 +191,10 @@
             "sneak",
             "sprint",
             "special",
-            "glide"
+            "glide",
+            "secondaryButton"
           ],
-          "doc": "The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input.",
+          "doc": "The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input. secondaryButton is the right mouse button (or the controller's aim trigger) as itself, whatever is in hand (since 1.0).",
           "required": false
         },
         "samples": {

@@ -29,7 +29,9 @@ why      = "no rule script opens a file that its entry does not name"
 
 [check.api-record]
 run      = "pipeline/run/rule.py --find '^  ' tools/release/api-gate.sh record --worktree"
-src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py"]
+# the three files outside managed/ hold the record of the final 0.x mod API (tools/release/lib/apigate.py)
+src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py", "crates/kiln-manage/src/profile.rs",
+            "crates/kiln-manage/src/semver.rs", "schema/fixtures/semver/api-requirement.json"]
 tier     = "edit"
 class    = "pure"
 est_s    = 1
@@ -49,7 +51,9 @@ protects = "that a feature is not called good on a game build nobody checked"
 why      = "every build record lists each declared name with a level"
 
 [check.registry-schemas]
-run      = "pipeline/run/rule.py tools/registrygen/registrygen.py --check"
+# registry-check.sh holds the registry freeze against the last release's sources: a step has no release tags
+run      = "pipeline/run/rule.py pipeline/run/registry-check.sh"
+deps     = ["fetch-last-source"]
 fix      = "pipeline/run/generate.py tools/registrygen/registrygen.py"
 fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs",
             "managed/services/Kiln.Gate/Generated/*.gen.cs", "managed/services/Kiln.Hooks/Generated/*.gen.cs",
@@ -58,7 +62,8 @@ fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "m
 src      = ["schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
             "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
             "docs/kiln/modding/**",
-            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]
+            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json", "pipeline/run/registry-check.sh",
+            "tools/release/lib/*.py"]
 tier     = "edit"
 class    = "pure"
 est_s    = 2

@@ -246,6 +246,14 @@ class Release(Base):
                          (self.d / "asked").read_text().split())
         self.assertFalse(planted.exists())
 
+    def test_no_shell_says_what_a_release_is_held_against(self):
+        """KILN_AUTHENTICODE_CA is for the checks of a build with made-up keys, which set it themselves (pipeline/run/check-authenticode.sh)."""
+        for name in ("release.sh", "remote-build.sh", "remote-verify.sh"):
+            text = (HERE / name).read_text()
+            gone = re.search(r"^unset .*\bKILN_AUTHENTICODE_CA\b", text, re.M)
+            self.assertTrue(gone, name)
+            self.assertNotRegex(text[:gone.start()], r"authenticode\.sh\"? verify", name)
+
 
 if __name__ == "__main__":
     unittest.main()

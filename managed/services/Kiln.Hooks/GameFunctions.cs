@@ -198,6 +198,10 @@ public sealed class GameFunctionNamedCall
     /// <summary>Human-readable name, never null or empty.</summary>
     public string DisplayName { get; }
 
+    /// <summary>The call's place as the signature database names it (it ends in <c>Call</c>), the same <c>symbol</c> a
+    /// native mod reads; never an address. Empty on a Kiln older than 1.0.</summary>
+    public string Symbol { get; internal init; } = "";
+
     /// <summary>Canonical id of the function the call goes to; a wrapper has that function's signature.</summary>
     public string CalleeId { get; }
 
@@ -697,7 +701,8 @@ public static unsafe partial class GameFunctions
             var displayName = GameFunctionsNative.ReadCString(r->DisplayName, 96);
             if (displayName.Length == 0) displayName = DisplayNames.FromKilnName(hash < 0 ? name : name[(hash + 1)..]);
             return new GameFunctionNamedCall(name, functionId, displayName, GameFunctionsNative.ReadCString(r->Callee, 96),
-                r->Available != 0, GameFunctionsNative.ReadCString(r->Reason, 248), (int)r->Wrappers);
+                r->Available != 0, GameFunctionsNative.ReadCString(r->Reason, 248), (int)r->Wrappers)
+            { Symbol = GameFunctionsNative.ReadCString(r->Symbol, 96) };
         }
     }
 

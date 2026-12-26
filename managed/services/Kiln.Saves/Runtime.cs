@@ -265,10 +265,11 @@ internal static unsafe partial class SavesRuntime
         {
             if (!Ensure()) return true;
             if (Store.LoadDeferred) return false;  // the world's folder could not be read yet
+            if (_loadedEventSeen) return true;     // the usual case, asked for every player at every tick: no call into native
             var st = SavesNative.ReadStatus();
             var hosted = _labHosted || (st is { } h && (h.Features & SavesNative.ClientHosted) != 0);
             // a lab's hosted close without the native status (the offline tests) waits for its load as a hosted game does
-            return !hosted || _loadedEventSeen || (_boundFromSave && Store.WorldId != null);
+            return !hosted || (_boundFromSave && Store.WorldId != null);
         }
     }
 

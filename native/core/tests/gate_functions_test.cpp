@@ -5877,6 +5877,20 @@ void test_reads_while_nobody_wraps() {
               first.callee_id == kTarget && std::string(first.display_name) == "Around: First" &&
               std::string(first.callee) == "test.target" && first.reason[0] == '\0',
           "calls: what a name is");
+    check(std::string(first.symbol) == "calls/First" && first.size == sizeof(KilnGameCallPointInfo), "calls: its symbol");
+    // a caller built before 1.0 passes the size without symbol: it gets what it knows and nothing past it
+    constexpr uint32_t kOldSize = 592;
+    KilnGameCallPointInfo old;
+    std::memset(&old, 0x5A, sizeof old);
+    old.size = kOldSize;
+    check(api->find_call(str("test.around#first"), &old) == KILN_OK && old.size == kOldSize &&
+              std::string(old.name) == "test.around#first" && old.reason[0] == '\0' && old.symbol[0] == 0x5A &&
+              old.symbol[95] == 0x5A,
+          "calls: the older size is answered without the symbol");
+    old.size = kOldSize - 1;
+    check(api->find_call(str("test.around#first"), &old) == KILN_ERR_INVALID_ARGUMENT &&
+              api->call_at(kAround, 0, &old) == KILN_ERR_INVALID_ARGUMENT,
+          "calls: shorter than that is refused");
     KilnGameCallPointInfo at{};
     at.size = sizeof(at);
     check(api->call_at(kAround, 1, &at) == KILN_OK && std::string(at.name) == "test.around#next" && at.call_index == 1,

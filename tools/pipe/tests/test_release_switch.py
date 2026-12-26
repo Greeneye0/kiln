@@ -93,6 +93,17 @@ class TheCatalogue(Catalogue):
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout.splitlines()
 
+    # What checks.sh looks at in 1.0's launchers, which download their runtime, and the line the steps say today (None: they have none).
+    # While something is in here release.sh asks checks.sh (pipe_checks_refused).
+    NOT_YET = {
+        "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater "
+        "plugin; no .sig; no pin): AppImage, deb, setup, installed exe":
+            "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe",
+        "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime":
+            "the direct builds still hold their self-update (feeds, updater key, plugin)",
+        "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte": None,
+    }
+
     def test_the_same_lines_in_the_same_order_as_checks_sh_and_two_new_ones(self):
         lines = []
         for s in self.graph._names("release-checks"):
@@ -100,8 +111,13 @@ class TheCatalogue(Catalogue):
             if why not in lines:
                 lines.append(why)
         old = self.old_lines()
-        self.assertEqual(30, len(old))
-        self.assertEqual(old + NEW, lines)
+        self.assertEqual(31, len(old))
+        self.assertLessEqual(self.NOT_YET.keys(), set(old))
+        self.assertEqual([x for x in (self.NOT_YET.get(x, x) for x in old) if x] + NEW, lines)
+
+    def test_the_old_checks_run_while_the_steps_do_not_look_at_the_runtimes_download(self):
+        with open(f"{KILN}/pipeline/checks/release.toml", encoding="utf-8") as f:
+            self.assertEqual("runtimepack.py" in f.read(), not self.NOT_YET, "pipe_checks_refused goes by that name: empty NOT_YET with the new step")
 
     def test_the_scan_sees_every_file_once(self):
         seen = {}
@@ -136,6 +152,15 @@ class TheCatalogue(Catalogue):
     def test_every_program_that_lies_in_the_folder_has_its_signature_checked(self):
         self.assertEqual({f for f in FILES if f.endswith((".exe", ".dll"))},
                          {f for f in dict(self.graph.steps["check-authenticode-files"].inputs)["release"] if not f.startswith("runtime/kiln-runtime-")})
+
+    def test_who_looks_at_signatures_has_the_root_they_end_at(self):
+        """A step sees only the files it names. The signing steps look at what they signed too, and a build that tries the pipeline does not show it: it has a signer of its own."""
+        for path in ("pipeline/steps.toml", "pipeline/checks/release.toml", "pipeline/checks/pc.toml"):
+            with open(f"{KILN}/{path}", "rb") as f:
+                doc = tomllib.load(f)
+            asks = {n: s["src"] for kind in ("step", "check") for n, s in doc.get(kind, {}).items() if "tools/release/authenticode.sh" in s.get("src", ())}
+            self.assertTrue(asks, path)
+            self.assertEqual([], [n for n, src in asks.items() if "tools/release/authenticode-root.pem" not in src], path)
 
     def test_the_tag_of_enshwick_and_the_rust_it_pins_move_together(self):
         """Enshwick's own rust-toolchain.toml is not in this repository, and a release only sees at its end that the two don't fit."""
@@ -322,6 +347,14 @@ class TheSwitch(MadeUp):
                               ("feed_url=https://example.invalid/", "KILN_FEED_URL")):
             self.assertIn(words, self.refused(change), change)
         self.assertIn("KILN_RELEASE_OVERLAY", self.refused(KILN_RELEASE_OVERLAY="/x"))
+        # the launchers' runtime download: the steps have to read it before they may answer for a release that has one
+        self.write("tools/release/lib/runtimepack.py", "")
+        self.write("pipeline/checks/release.toml", 'src = ["tools/release/lib/release.py"]\n')
+        self.commit()
+        self.assertIn("do not check that download and its pin yet", self.refused())
+        self.write("pipeline/checks/release.toml", 'src = ["tools/release/lib/runtimepack.py"]\n')
+        self.commit()
+        self.assertEqual("", self.refused())
         self.write("b.txt", "nobody added it\n")
         self.assertIn("uncommitted files", self.refused())
         self.commit()
@@ -628,10 +661,10 @@ class TheSwitch(MadeUp):
         self.assertEqual("PASS  lab a (accepted: gate-lab-a: looked at by hand, somebody)", self.go_on(before, "checks gate")[0][2])
 
     def test_no_answer_of_the_labs_beside_the_build_is_asked_for_again(self):
-        """The build may have been what made the server slow: the labs alone are played again, not the checks."""
+        """The build may have been what made the server slow, both times: the labs alone are played again, not the checks."""
         slow = f"""[[ -e {self.home}/work/early/lists/folder.json ]] || echo '{{"verdict": "UNSURE", "message": "slow"}}' >$PIPE_REPORT; true"""
         lines, log = self.go(self.gate(slow), self.early(self.ENDED + "\n" + self.LABS_ENDED), "checks files gate")
-        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "late"]),
+        self.assertEqual((self.BOTH + ["PASS  lab a (red before: UNSURE)", "PASS  lab b"], ["early"], ["early", "early", "late"]),
                          (self.short(lines), self.count(), self.gate_count()), log)
         with open(f"{self.home}/work/checks/gate/early/gate-lab-a/lab/kiln.log", encoding="ascii") as f:
             self.assertEqual("a server\n", f.read())

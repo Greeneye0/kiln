@@ -1685,8 +1685,8 @@ mods ask at once. A request the player made in the same step is left alone.
 Client 27410447 and server 27410843 [static, not yet seen in the game]. Embervale Teleport, Town Portals and Hollow
 Halls Progression (Greeneye0, MIT) showed that a pending teleport can be left for a later step.
 
-The game's apply step for `keen::ecs::Teleport` (`world/TeleportApply`: client `0x282120`, server `0x92880`) takes one
-pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
+The game's apply step for `keen::ecs::Teleport` (`world/GuardedTeleportUpdate`: client `0x282120`, server `0x92880`)
+takes one pending traveller at a time: it skips an applied one (queued for removal), copies the component to its stack, works out
 the target (with the target entity, if any) and, for a player's entity (ids 1 to 1023), makes the destination that
 player's second streaming point, so the server starts to load it. Then it looks at the ground-search flag. While its own
 ground search has no answer it goes straight on to the next traveller and comes back the next step.

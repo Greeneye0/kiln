@@ -2499,7 +2499,9 @@ if (!session.Ok) Warn(session.Reason);
   listener, `KeyListenFlags.Own` above); `IsDown(code)` says whether one is held. `Wheel`: the notches go to `OnWheel`
   with the modifiers held. While Kiln's menu, a Kiln screen or a Kiln text field has the input, the session takes nothing.
 - **What it holds whatever the binding.** `Hotbar`: the game's action bar keeps its slot, from the wheel, the slot keys
-  or a pad (kiln.client.game_input's hold, [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
+  or a pad, and since 1.0.0 also its page (the swap to the other bar, Alt by default); a swap key held past the session's
+  end does not swap when it is let go (kiln.client.game_input's hold,
+  [client-game-input.md](services/client-game-input.md#holds-since-020-dev3216)).
   The wheel only reaches the game through window input Kiln edits first, so `Wheel` alone already stops wheel cycling;
   `Hotbar` also covers every other binding. `HoldActions`: those game actions stay released at every input sample, so a
   held tool never swings or draws the bow even when the game sees a button some other way.
@@ -2509,7 +2511,9 @@ if (!session.Ok) Warn(session.Reason);
   either, so nothing is left held. One session at a time in the game: `Begin` while another is active is not `Ok`, and
   its `Reason` names the other.
 - **Where.** `ToolInput.Available`: a game client with kiln.ui.input and the game's screens (row `ui.tool_input`).
-  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build).
+  `ToolInput.HotbarAvailable`: also row `client.actionbar_hold` (sigdb `client.actionbar_input` on this game build). The
+  page needs row `client.actionbar_page_hold` as well; where only that one is off, `HotbarAvailable` stays true and the
+  page can still change.
   `HoldActions` needs `client.game_input`. A session that asks for a piece that is off does not begin, and its `Reason`
   names the row; the other options still work on their own.
 - **Threads.** `Begin` and `Dispose` from any thread. `OnKey` and `OnWheel` run on the game's window thread before the

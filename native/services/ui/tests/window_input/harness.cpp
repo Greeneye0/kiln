@@ -1810,6 +1810,20 @@ void replay_pointer_cases() {
     // pointer-api end
 }
 
+// A window closes with its text field in use and nothing else is drawn: no frame builds ImGui's flag again, so the end of the
+// capture lets go of it. A capture that goes on keeps it.
+void replay_typing() {
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    kui::g_text_input = true;  // the last drawn frame's io.WantTextInput
+    kui::input_capture_changed();
+    check(kui::g_text_input.load(), "a text field keeps the keyboard while its window is open");
+    kui::g_interactive = 0;
+    kui::input_capture_changed();  // the present that draws nothing (vk.cpp)
+    check(!kui::g_text_input.load(), "no text field has the keyboard once the last window closed");
+    pump();
+}
+
 // The system arrow: hidden on Windows as a capture starts (Kiln draws its cursor; Windows sends no WM_SETCURSOR while a
 // window holds the mouse capture), shown under Wine (it ends XWayland's pointer lock), the window's cursor back after.
 void replay_arrow() {
@@ -2099,6 +2113,7 @@ void replay_screen_opens() {
     send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
     // pointer-api end
     replay_arrow();
+    replay_typing();
     replay_pointer_frames();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();

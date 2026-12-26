@@ -192,7 +192,8 @@ def main():
             facts["pressed"], facts["buttons"] = p.returncode == 0, p.stdout.strip().splitlines()[-1:]
         if facts.get("pressed"):
             facts["heard"] = until("update: install requested", 5, alive)
-            facts["in_place"] = until(rf"{n} from \S+ is in place", PATIENCE, alive)
+            until(rf"{n} from \S+ is in place|task: update_install\S* failed", PATIENCE, alive)   # a launcher that says no does not try again by itself
+            facts["in_place"] = until(rf"{n} from \S+ is in place", 0.5, alive)
             screen("2-in-place")
             facts["file"] = sha256(app)
             facts["restarted"] = facts["in_place"] and until(rf"restarting into {n}\b", PATIENCE, alive)

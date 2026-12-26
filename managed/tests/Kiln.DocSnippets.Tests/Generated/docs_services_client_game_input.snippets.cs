@@ -42,7 +42,7 @@ namespace DocSnippets.docs_services_client_game_input_2
     {
         public async Task Run()
         {
-#line 205 "docs/kiln/services/client-game-input.md"
+#line 231 "docs/kiln/services/client-game-input.md"
 
 
 
@@ -70,7 +70,7 @@ namespace DocSnippets.docs_services_client_game_input_3
     {
         public async Task Run()
         {
-#line 338 "docs/kiln/services/client-game-input.md"
+#line 364 "docs/kiln/services/client-game-input.md"
 if (GameInput.Movement is { } m) Log.Info($"the player pushes {m.Player}, the game goes on with {m.Game}");
 #line default
         }
@@ -88,7 +88,7 @@ namespace DocSnippets.docs_services_client_game_input_4
     {
         public async Task Run()
         {
-#line 353 "docs/kiln/services/client-game-input.md"
+#line 379 "docs/kiln/services/client-game-input.md"
 var split = GameInput.TapOrHold(new()
 {
     Source = [GameAction.Jump, GameAction.Glide],   // what the jump key carries in the air

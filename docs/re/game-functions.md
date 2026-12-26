@@ -725,7 +725,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.errorWindow` | Error Window | client | clientMain | internal | observe, before, after | `-` | `ui/ErrorWindow` | - |
 | `vfx.destroyInstance` | Destroy Effect Instance | client | any | internal | call | `-` | `vfx/DestroyInstance` | - |
 | `vfx.setSettings` | Set Effect Settings | client | any | internal | call | `-` | `vfx/SetSettings` | - |
-| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `render/InstanceBind` | - |
+| `render.instanceBind` | Bind Render Instances | client | any | internal | call | `-` | `body/InstanceBindPose` | - |
 | `render.instanceTransform` | Move Render Instances | client | any | internal | call | `-` | `render/InstanceTransform` | - |
 | `render.instanceStage` | Stage Render Instances | client | render | internal | call, observe, before | `-` | `render/InstanceStage` | - |
 | `render.sdfDelete` | Delete Distance Field Instance | client | any | internal | call | `-` | `render/SdfDelete` | - |
@@ -785,7 +785,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `abilities.startSequence` | Start Sequence | both | jobWorker | internal | observe | `-` | `abilities/StartSequence` | - |
 | `world.collectEvents` | Collect Events | both | jobWorker | internal | observe | `-` | `world/CollectEvents` | - |
 | `world.entityComponent` | Entity Component | both | any | service | call | `-` | `items/ReadOtherImpl` | - |
-| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | `world/GuardedTeleportUpdate` | - |
+| `world.guardedTeleportUpdate` | Teleport System | both | jobWorker | service | observe | `-` | `world/GuardedTeleportUpdate` | hold |
 | `world.despawnCheck` | Despawn Check | both | jobWorker | service | observe | `-` | `world/DespawnCheck` | - |
 | `render.outlineColour` | Outline Colour | client | render | service | observe, before, after, override | `-` | `outline/ColorConvert` | - |
 | `camera.transform` | Player Camera Transform | client | any | service | observe, before, after | `-` | `rules/client.CameraTransform` | - |
@@ -803,10 +803,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.projectionDescription` | Projection Description | client | render | internal | call, observe, after | `-` | `render/ProjectionDescription` | - |
 | `render.projectionMatrix` | Projection Matrix | both | any | internal | call, observe, after | `-` | `render/ProjectionMatrix` | - |
 | `render.groupCreate` | Skeleton Group Create | client | render | internal | call | `-` | `render/GroupCreate` | - |
-| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `render/GroupPose` | - |
+| `render.groupPose` | Skeleton Group Pose | client | render | internal | call | `-` | `anim/PoseSubmit` | - |
 | `render.groupDestroy` | Skeleton Group Destroy | client | render | internal | call | `-` | `render/GroupDestroy` | - |
 | `render.instanceFlag` | Render Instance Flag | client | any | internal | call | `-` | `visuals/SetUnanimated` | - |
-| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `render/SkeletonSubmit` | - |
+| `render.skeletonSubmit` | Skeleton Pose Submit | client | render | internal | observe | `-` | `ownpose/Submit` | - |
 | `render.brickTreeCreate` | Terrain Brick Tree Create | client | render | internal | call, observe, before, after | `-` | `render/BrickTreeCreate` | - |
 | `render.brickTreeDestroy` | Terrain Brick Tree Destroy | client | any | internal | observe | `-` | `render/BrickTreeDestroy` | - |
 | `render.fogTilesCreate` | Fog Tile Pool Create | client | clientMain | internal | observe, before | `-` | `render/FogTilesCreate` | - |
@@ -852,7 +852,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.bufferFill` | Buffer Range Fill | client | render | internal | taps only | `-` | `render/BufferFill` | - |
 | `render.cullPixelScale` | Cull Pixel Scale | client | any | internal | taps only | `-` | `render/CullPixelScale` | - |
 | `render.cullViewCopy` | Cull View Copy | client | any | internal | taps only | `-` | `render/CullViewCopy` | - |
-| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `render/SceneInstanceTransform` | - |
+| `render.sceneInstanceTransform` | Scene Instance Transform | client | any | internal | taps only | `-` | `body/InstanceSetTransformsThunk` | - |
 | `render.matrixClear` | Matrix Clear | client | any | internal | taps only | `-` | `render/MatrixClear` | - |
 | `render.vfxPass` | Effect Pass | client | render | internal | taps only | `-` | `render/VfxPass` | - |
 | `client.inputDigital` | Input Buttons | client | clientMain | internal | taps only | `-` | `client/InputDigital` | - |
@@ -905,7 +905,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.localTravelRefusal` | Local Travel Refusal | client | clientMain | internal | taps only | `-` | `players/LocalTravelRefusal` | - |
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
-| `world.teleportLanding` | World: Teleport Landing | both | jobWorker | internal | taps only | `world.teleport_wait` | `world/TeleportApply` | hold |
+| `client.cursor` | Cursor System | client | jobWorker | internal | taps only | `-` | `client/CursorSystem` | - |
+| `items.actionbarSetup` | Action Bar Setup System | both | jobWorker | internal | taps only | `-` | `items/ActionbarSetupSystem` | - |
+| `visuals.collectionModels` | Collection Models System | client | jobWorker | internal | taps only | `-` | `visuals/CollectionModelsSystem` | - |
+| `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
+| `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
+| `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
 
 ## Signatures and taps
 
@@ -6454,6 +6459,10 @@ Render-graph local producer gating whether the character preview pass executes.
 |---|---|---|---|---|---|---|
 | `predicateResult` | `preview/PredicateResult` | modify | no | `ui.character_preview_backend` | active:u8 (al) | active:u8 (al) |
 
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `preview.localProducer#rowsBegin` | Character Preview Local Producer: Rows Begin | `world.iterBegin` | client | `preview/LocalProducer.RowsBeginCall` | Starts the walk over the rows of the game's program local_player_ui_render_setup. |
+
 ### `preview.clientTeardown`
 
 Client shutdown teardown; tapped before GPU/UI resource destruction so character preview releases its render targets cleanly.
@@ -8749,7 +8758,7 @@ Copies a 0x40-byte settings block (colour, size, brightness; same layout as vfx.
 Binds render instances in handles ({u32* pointer, usize count}) on scene to skeleton group handle group (stored at instance +0x130) so they follow its animated pose. Watch out: not internally locked; call only when the scene is not concurrently staging or rendering, with a live skeleton group handle. Kiln's own way: CreatureAttachments and Visuals.
 
 - Stable id: `0x003602d4`
-- Symbol: `render/InstanceBind` (client, any, win64)
+- Symbol: `body/InstanceBindPose` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), group: u32 (r8d)
 - Returns: `void`
@@ -9399,13 +9408,17 @@ Finds a component of an entity by the component's type. type points to the type'
 
 ### `world.guardedTeleportUpdate`
 
-Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, and GameSystems.Hook to run code around the system.
+Carries out the queued teleports: it moves each entity and puts its state right. Watch out: it is a system of the game that runs once in every step for a whole batch of entities, on a job thread, and is here for watching only. Kiln's own way: Blink.To and ProtectedTeleport.To, TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround to land only where the ground is loaded, and GameSystems.Hook to run code around the system.
 
 - Stable id: `0x00360310`
 - Symbol: `world/GuardedTeleportUpdate` (both, jobWorker, win64)
 - Stability: service; capability: `-`
 - Parameters: context: opaquePtr (rcx)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -9587,7 +9600,7 @@ Makes a group of instances that share one skeleton (skeleton points to its 16-by
 Gives a skeleton group its joints for the frame. pose is {pointer to the joints, u64 count}. Watch out: the count has to be the one of the skeleton the group was made with. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360322`
-- Symbol: `render/GroupPose` (client, render, win64)
+- Symbol: `anim/PoseSubmit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -9617,7 +9630,7 @@ Sets the one-byte switch at 0x13c of a render instance and marks the instance fo
 Gives a skeleton group of a view its joints for the frame: render.groupPose on the scene of the view. Watch out: it runs for every animated model in every frame, so keep a hook short. Kiln's own way: Abilities.PlaySequence plays an animation of the game.
 
 - Stable id: `0x00360325`
-- Symbol: `render/SkeletonSubmit` (client, render, win64)
+- Symbol: `ownpose/Submit` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: view: opaquePtr (rcx), group: u32 (edx), pose: constOpaquePtr (r8)
 - Returns: `void`
@@ -10097,7 +10110,7 @@ Copies a culling view's 0x60 bytes from view to viewOut.
 The render scene's way to render.instanceTransform: it passes scene's renderer and no teleport on. handles and transforms are slices {pointer, count}.
 
 - Stable id: `0x0036040e`
-- Symbol: `render/SceneInstanceTransform` (client, any, win64)
+- Symbol: `body/InstanceSetTransformsThunk` (client, any, win64)
 - Stability: internal; capability: `-`
 - Parameters: scene: opaquePtr (rcx), handles: constOpaquePtr (rdx), transforms: constOpaquePtr (r8)
 - Returns: `void`
@@ -10794,17 +10807,87 @@ Scope anchor for the three places in the player system where a travel request is
 | `started` | `world/TravelStarted` | observe | yes | `world.travel_casts` | input:opaquePtr (rdi), programCtx:opaquePtr (rsi) | - |
 | `passEnd` | `world/TravelPassEnd` | observe (mutates memory) | yes | `world.travel_casts` | frameBase:opaquePtr (rbp) | - |
 
-### `world.teleportLanding`
+### `client.cursor`
 
-Scope anchor for the place in the game's teleport apply system where a traveller can be left for the next step. Kiln's own way: TeleportOptions.WaitForGround and PlayerRules.TravelWaitForGround.
+The game's program client_cursor. Listed for the named calls inside it.
 
-- Stable id: `0x00360386`
-- Symbol: `world/TeleportApply` (both, jobWorker, win64)
-- Stability: internal; capability: `world.teleport_wait`
+- Stable id: `0x00360474`
+- Symbol: `client/CursorSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
 - Parameters: none
 - Returns: `void`
 
-| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
-|---|---|---|---|---|---|---|
-| `hold` | `world/TeleportApplyHold` | modify | yes | `world.teleport_wait` | programCtx:opaquePtr (rsi), frameBase:opaquePtr (rbp), stack:opaquePtr (rsp) | nextIp:u64 (rip) |
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `client.cursor#rowsBegin` | Cursor System: Rows Begin | `world.iterBegin` | client | `client/CursorSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.actionbarSetup`
+
+The game's program setup_actionbar. Listed for the named calls inside it.
+
+- Stable id: `0x00360475`
+- Symbol: `items/ActionbarSetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.actionbarSetup#rowsBegin` | Action Bar Setup System: Rows Begin | `world.iterBegin` | both | `items/ActionbarSetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `visuals.collectionModels`
+
+The game's program render_collection_models. Listed for the named calls inside it.
+
+- Stable id: `0x00360476`
+- Symbol: `visuals/CollectionModelsSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `visuals.collectionModels#rowsBegin` | Collection Models System: Rows Begin | `world.iterBegin` | client | `visuals/CollectionModelsSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetup`
+
+The game's program inventory_setup. Listed for the named calls inside it.
+
+- Stable id: `0x00360477`
+- Symbol: `items/InventorySetupSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetup#rowsBegin` | Inventory Setup System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `items.inventorySetupInit`
+
+The game's program inventory_setup_init. Listed for the named calls inside it.
+
+- Stable id: `0x00360478`
+- Symbol: `items/InventorySetupInitSystem` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `items.inventorySetupInit#rowsBegin` | Inventory Setup Init System: Rows Begin | `world.iterBegin` | both | `items/InventorySetupInitSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.unlockedRecipes`
+
+The game's program unlocked_recipes_ui. Listed for the named calls inside it.
+
+- Stable id: `0x00360479`
+- Symbol: `ui/UnlockedRecipesSystem` (client, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: none
+- Returns: `void`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
 

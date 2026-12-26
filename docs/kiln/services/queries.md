@@ -61,7 +61,7 @@ A ray result (`VoxelRayResult`) is one of:
 
 | `Ok` | `Hit` | Meaning |
 |---|---|---|
-| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, material id, raw voxel |
+| `true` | a `VoxelRayHit` | the first voxel surface: position, distance from the start, the kind of surface (`Material`, a hash) and the raw voxel (its low byte is the cell's material id) |
 | `true` | `null` | the whole segment was read and is clear |
 | `false` | `null` | nothing is known; `Reason` says why |
 

@@ -173,6 +173,7 @@ why      = "on a real server: {dir}"
 
 [check.gate-self-update]
 run      = "pipeline/run/gate-self-update.py launcher frostdev"
+env      = ["KILN_TEST_UPDATER"]
 src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
 deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
 out      = ["*.log", "*.xwd", "facts.json"]
@@ -189,6 +190,7 @@ why      = "the last released launcher finds this release at its real address an
 
 [check.gate-self-update-github]
 run      = "pipeline/run/gate-self-update.py launcher github"
+env      = ["KILN_TEST_UPDATER"]
 src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
 deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
 out      = ["*.log", "*.xwd", "facts.json"]

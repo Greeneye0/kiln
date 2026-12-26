@@ -87,6 +87,8 @@ struct QueueIdleFlags {
 #include "gate_items_live.h"   // the Gate: itemState and inventoryState (lane G8)
 #include "scale.h"
 #include "item_configs.h"
+#include "loot.h"
+#include "salvage.h"
 #include "perks.h"
 #include "gems.h"
 #include "stations.h"
@@ -184,7 +186,8 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 // 0.2.0-dev.32.12 (take-unchanged): read_marked appended (a table before it ends at 400)
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
-              offsetof(KilnItemsApi, item_configs_write) == 432 && sizeof(KilnItemsApi) == 440);
+              offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 528);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -1311,6 +1314,8 @@ void drop_world(const char* why) {
     rename_world_closed();    // v9: waiting renames end as dropped
     perks_world_reset();
     item_configs_world_reset();
+    loot_game::world_reset();  // loot rules and asks named entities of the world that went
+    salvage::world_reset();
     scale_world_reset();      // v8 (P7): power and armour scales named entities of the world that went
     sets_world_closed();      // v6: every set snapshot named this world
     int expected = KILN_ITEMS_PROGRAM_RUNNING;
@@ -1792,6 +1797,8 @@ void KILN_CALL t_cancel_owner(KilnOwner owner) {
     pide_rarity_rolls(owner, nullptr, 0, 0);  // v8 (P5): the owner's rarity rolls
     // Draining a running transfer callback must not hold the request mutex: that callback may queue a request.
     xfer_end_owner(owner);
+    loot_game::end_owner(owner);
+    salvage::end_owner(owner);
     craft_sources_cancel_owner(owner);
     storage_cancel_owner(owner);
     fishing_cancel_owner(owner);
@@ -2165,6 +2172,9 @@ const KilnItemsApi kTable = {
     &t_read_marked,  // 0.2.0-dev.32.12 (take-unchanged)
     &perk_slots_read, &perk_slots_write,
     &item_configs_read, &item_configs_write,
+    &loot_game::t_status, &loot_game::t_filter_add, &loot_game::t_filter_end, &loot_game::t_player_set, &loot_game::t_left,
+    &loot_game::t_judge_container, &loot_game::t_knowledge_ask, &loot_game::t_knowledge_take,
+    &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
 };
 
 // ============================================================================================= self-test =======
@@ -2709,6 +2719,8 @@ void resolve() {
     gear_resolve();      // v8: gear writes (after the tracked writes and the item instances)
     perks_resolve(g_api, g_owner);
     item_configs_resolve(g_api, g_owner);
+    loot_game::resolve(g_api, g_owner);
+    salvage::resolve(g_api, g_owner);
     scale_resolve(g_api, g_owner);  // v8 (P7): power and armour scales (hooks only at the first scale)
     fishing_resolve();              // 1.0 (kiln#331): fishing.catch_count (lazy mid-hook on WaitForLootFish)
 }

@@ -729,7 +729,8 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
   `SteamMessages.Available` says whether it works now; `SteamMessages.Status` never throws. `Open` throws
   `KilnUnavailableException` only when the row is unavailable (safe idle, kiln-net.dll not started, steam_api64.dll or an
   export missing) or this Kiln has no Steam messages; while it is pending a lease opens and answers `SteamNotReady`.
-- **Threads.** Every member: any thread, never waits.
+- **Threads.** Every member: any thread, never waits. After the game begins to close Steam, calls answer as when Steam is
+  not there (`ClosedForExit`) without calling Steam.
 - Tested: `managed/tests/Kiln.Network.Tests/SteamMessagesTests.cs` over a fake kiln.net; the native side's host tests and
   a two-process test over a stand-in Steam library. Not run with real Steam yet.
 

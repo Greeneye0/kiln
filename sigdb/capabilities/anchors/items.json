@@ -686,6 +686,37 @@
     "native/services/items/items_internal.h#KILN_ITEMS_INTERNAL_SERVICE": [
       "#define KILN_ITEMS_INTERNAL_SERVICE"
     ],
+    "native/services/items/loot.cpp": [
+      "\nbool install_system() {"
+    ],
+    "native/services/items/loot.cpp#box_body": [
+      "void box_body(KilnRegisters"
+    ],
+    "native/services/items/loot.cpp#drop_unwanted": [
+      "// Takes the drops the"
+    ],
+    "native/services/items/loot.cpp#install_locked": [
+      "want &= g_can & ~in;",
+      "if ((want & KILN_LOOT_CAN_KNOWLEDGE",
+      "wrap(&gf::items::lootAction",
+      "g_source))",
+      "if ((want & KILN_LOOT_CAN_REACH"
+    ],
+    "native/services/items/loot.cpp#knowledge_of": [
+      "// The knowledge taking"
+    ],
+    "native/services/items/loot.cpp#source_wrapper": [
+      "guarded([&] { out = wanted_only"
+    ],
+    "native/services/items/loot.cpp#wanted_only": [
+      "const uint8_t* offer"
+    ],
+    "native/services/items/loot_core.h#at_radius": [
+      "// items/AreaLootRadiusSite"
+    ],
+    "native/services/items/loot_core.h#kCarryFlag": [
+      "// kiln-game-value: not"
+    ],
     "native/services/items/moves.h#kLinkCustomization": [
       "constexpr uint8_t kLinkCustomization"
     ],
@@ -744,6 +775,15 @@
     ],
     "native/services/items/recipe_layout.h#recipe_station": [
       "struct Level { uint32_t"
+    ],
+    "native/services/items/salvage.cpp#kStacks": [
+      "constexpr uint32_t kStacks"
+    ],
+    "native/services/items/salvage.cpp#put_in": [
+      "bool put_in(uintptr_t world, Request"
+    ],
+    "native/services/items/salvage.cpp#run_before": [
+      "if (!world || world !="
     ],
     "native/services/items/scale.cpp#armor_base": [
       "bool armor_base(const",
@@ -1294,6 +1334,9 @@
     ],
     "sigdb/symbols/server.d/gem-sources.json#crafting.gem_sources": [
       "\"crafting.gem_sources"
+    ],
+    "sigdb/symbols/server.d/items-loot.json": [
+      "\"format\": 1,"
     ],
     "sigdb/symbols/server.d/items.json#items.recipe": [
       "\"items.recipe\": {"
