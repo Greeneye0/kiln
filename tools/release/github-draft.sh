@@ -56,6 +56,10 @@ if [[ -n $beta ]]; then
 fi
 built=$(sed -n 's/.*from commit \([0-9a-f]\{7,40\}\).*/\1/p' "$dir/README.txt" | head -1)
 [[ -n $built ]] || { echo "$dir was not built from a commit (a test build of a working tree?): not for GitHub" >&2; exit 1; }
+# a build of a commit with other build scripts (release.sh KILN_RELEASE_OVERLAY) names the commit too, then says it is a test build
+if grep -qF '(a test build, not a release)' "$dir/README.txt" 2>/dev/null; then
+  echo "$dir is a test build (README.txt says so): not for GitHub" >&2; exit 1
+fi
 target=${target:-$(git -C "$repo_dir" rev-parse --verify "$built^{commit}")}
 [[ $(git -C "$repo_dir" rev-parse --short=7 "$target") == "$built" ]] || { echo "--target $target is not the commit $built the folder was built from" >&2; exit 1; }
 python3 "$here/lib/release.py" sums "$dir" --check

@@ -179,12 +179,17 @@ def release_version(folder):
 
 def built_from_commit(folder):
     """The commit README.txt names ("Built ... from commit <sha>"), as github-draft.sh reads it; None for a test build
-    of a working tree (release.sh --worktree: "from the working tree at <sha> (a test build, not a release)")."""
+    of a working tree (release.sh --worktree: "from the working tree at <sha> (a test build, not a release)") and for a
+    build of a commit with other build scripts (KILN_RELEASE_OVERLAY: "from commit <sha> with build scripts from ...
+    (a test build, not a release)")."""
     try:
         with open(os.path.join(folder, "README.txt"), encoding="utf-8") as f:
-            m = re.search(r"from commit ([0-9a-f]{7,40})", f.read())
+            text = f.read()
     except OSError:
         return None
+    if "(a test build, not a release)" in text:
+        return None
+    m = re.search(r"from commit ([0-9a-f]{7,40})", text)
     return m.group(1) if m else None
 
 

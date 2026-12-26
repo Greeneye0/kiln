@@ -68,6 +68,10 @@ done
 # reads it, or nothing is done
 grep -Eq 'from commit [0-9a-f]{7,40}' "$dir/README.txt" 2>/dev/null ||
   { echo "$dir was not built from a commit (a test build of a working tree?): never published" >&2; exit 1; }
+# a build of a commit with other build scripts (release.sh KILN_RELEASE_OVERLAY) names the commit too, then says it is a test build
+if grep -qF '(a test build, not a release)' "$dir/README.txt" 2>/dev/null; then
+  echo "$dir is a test build (README.txt says so): never published" >&2; exit 1
+fi
 ask() { ((yes)) && return 0; read -r -p "$1 [y/N] " a; [[ $a == y || $a == Y ]]; }
 # every remote command goes through r: printed instead of run in a dry run
 r() { if ((dry)); then printf 'would run:'; printf ' %q' "$@"; echo; else "$@"; fi; }
