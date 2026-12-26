@@ -308,9 +308,13 @@ internal static unsafe class NavigationCheck
     private static string KeysCap(string id) => "##kiln.clash." + id + ".k.cap";
     private static string KeysName(string id) => "##kiln.clash." + id + ".k.name";
 
-    private static readonly string[] KeysButtons =
+    // Unlike ###, ## hides the suffix from the label but keeps the visible words in ImGui's hash.
+    // The Controller slot used in this walk is empty, so the first button adds its second slot.
+    private static string[] KeysButtons =>
     [
-        "##kiln.keys.unbind", "##kiln.keys.reset", "##kiln.keys.addkey", "##kiln.keys.resetowner", "##kiln.keys.raw",
+        KilnText.T("keyspage.add_button") + "##kiln.keys.addkey",
+        KilnText.T("keyspage.add_button_short") + "##kiln.keys.addkey",
+        KilnText.T("keyspage.show_raw") + "##kiln.keys.raw",
     ];
 
     // A setting that holds items: its page opened, items removed until none is left and the page left again, the focus never lost.
