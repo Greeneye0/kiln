@@ -1339,6 +1339,13 @@ pub mod ini {
         (found, section_end, section_seen)
     }
 
+    /// The value of `key` in section `sec` (None: before any section), found as [`set_in`] finds it: names in any letter
+    /// case, the last line of the key.
+    pub fn get_in(text: &str, sec: Option<&str>, key: &str) -> Option<String> {
+        let (found, _, _) = locate(text, sec, key);
+        found.map(|(_, eq_end, line_end)| text[eq_end..line_end].trim().to_string())
+    }
+
     fn eol(text: &str) -> &'static str {
         if text.contains("\r\n") { "\r\n" } else { "\n" }
     }
