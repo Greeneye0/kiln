@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localAudio (client mixer voice gains, admission and sample references via generated bindings)
 // Included once by audio.cpp. Only the mixer owns its buses, sample cache and current block.
 // No calls to the main-thread service, managed handlers, logging or g_mu in a mixer callback.
 namespace mix {
@@ -55,11 +56,15 @@ std::atomic<float> multiplier{1.f};
 float gain() { return multiplier.load(std::memory_order_relaxed); }
 std::mutex snapshots; // only for exchanging value snapshots, never across game calls
 std::vector<Track> tracks;
-std::vector<uint32_t> fresh;
+// A command may reach the mixer before the next main-thread list of Kiln instances.
+// Keep that exclusion until the generation-bearing voice has left the bus.
+std::unordered_map<uint32_t, uint64_t> fresh;
+std::atomic<uint64_t> generation{1};
 thread_local Layer* arming = nullptr;
 thread_local bool starting = false;
 
 struct Block {
+    uint64_t generation = 0;
     std::vector<uint32_t> paused, music;
     std::vector<Track> report;
 };
@@ -80,7 +85,7 @@ void on_queue(fn::queueAudio::BeforeEvent& ev) {
     if (arming && !arming->ticket.load()) arming->ticket.store((uint64_t{bus} << 32) | id);
     if (starting) {
         std::lock_guard lock(snapshots);
-        fresh.push_back(id);
+        fresh[id] = pass.load() + 2;
     }
 }
 
@@ -175,6 +180,7 @@ float scale(uint32_t id, bool music, bool mod) { return id && music && !mod ? ga
 void on_loads(const fn::updateLoads::AfterEvent& ev) {
     if (ev.unwinding() || ev.cancelled()) return;
     auto current = plan.load();
+    block.generation = generation.load();
     block.paused.clear();
     block.music.clear();
     block.report.clear();
@@ -196,19 +202,29 @@ void on_loads(const fn::updateLoads::AfterEvent& ev) {
             auto clip = read<uint32_t>(v, L.clip);
             // A resource-less voice is a stream (including sampler input). Kiln's new resources
             // use the synthetic namespace from native/services/assets/assets.h.
-            if (!id || !clip || clip >= 0x70000000u || (read<uint16_t>(v, L.flags) & 8u) ||
-                contains(current->mods, id)) return;
+            if (!id || !clip || clip >= 0x70000000u || (read<uint16_t>(v, L.flags) & 8u)) return;
             block.report.push_back({id, clip, read<int64_t>(v, L.started)});
         });
         std::lock_guard lock(snapshots);
-        std::erase_if(block.report, [](const Track& t) { return contains(fresh, t.voice); });
+        const auto now = pass.load();
+        std::erase_if(block.report, [&](const Track& t) {
+            auto seen = fresh.find(t.voice);
+            if (seen != fresh.end()) seen->second = now + 2;
+            return seen != fresh.end() || contains(current->mods, t.voice);
+        });
+        std::erase_if(fresh, [now](const auto& pair) { return pair.second <= now; });
         for (auto& t : block.report) block.music.push_back(t.voice);
         tracks.swap(block.report);
+    } else {
+        std::lock_guard lock(snapshots);
+        tracks.clear();
+        fresh.clear();
     }
     pass.fetch_add(1);
 }
 
 void on_voice(fn::mixVoice::BeforeEvent& ev) {
+    if (block.generation != generation.load(std::memory_order_relaxed)) return;
     auto id = read<uint32_t>(reinterpret_cast<uintptr_t>(ev.voice));
     if (contains(block.paused, id)) ev.cancel(false);
     else ev.gain *= scale(id, contains(block.music, id), false);
@@ -254,6 +270,7 @@ void disable() {
     loads.reset();
     voice.reset();
     queue.reset();
+    ++generation;
     std::lock_guard lock(snapshots);
     fresh.clear();
     tracks.clear();

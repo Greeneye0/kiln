@@ -76,6 +76,23 @@ public sealed class GameMusicTests : FakeTableTest
     }
 
     [Fact]
+    public void Off_tick_retirement_sends_one_release_for_the_player_on_the_next_tick()
+    {
+        var channel = AudioRelay.Register(new NetChannel(AudioRelay.ChannelName, AudioRelay.ChannelVersion, false, null, 65536));
+        Swap(typeof(AudioRelay), "_channel", channel);
+        Backend.TickThread = true;
+        AudioRelay.Flush();
+        var hold = Audio.HoldGameMusicFor(new EntityId(7), .25f, reason: "fight");
+        Backend.TickThread = false;
+        Mod.Retire();
+        hold.Dispose();
+        Assert.Equal(1, AudioRelay.Queued);
+        Backend.TickThread = true;
+        AudioRelay.Flush();
+        Assert.Equal(0, AudioRelay.Queued);
+    }
+
+    [Fact]
     public unsafe void A_33_client_or_server_without_the_slots_gets_a_clear_answer()
     {
         var old = new AudioNative.Table { Header = new() { Size = 160, Version = 1 } };

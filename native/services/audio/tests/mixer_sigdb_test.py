@@ -15,7 +15,14 @@ symbols, constants, features = Resolver(Image(sys.argv[1]), doc).run()
 for name, result in symbols.items():
     if not result["ok"]:
         print(name, result)
-print("mixer", features["audio.mixer"], {n: v for n, v in constants.items() if n.startswith("audio/mix.")})
+# Check the nine anchors against the recorded build, including rel32 captures.
+import json
+records = Path(__file__).resolve().parents[4] / "sigdb/builds/client"
+record = json.loads(next(records.glob("189a2b130a91*.json")).read_text())
+for name in ("MixVoice", "QueueAudio", "UpdateLoads", "BusLookup", "SceneLookup", "CacheIndex",
+             "SoundClock", "RetainSample", "ReleaseSample"):
+    key = f"audio/{name}"
+    assert symbols[key]["rva"] == int(record["symbols"][key], 16), key
 assert features["audio.mixer"]
 expected = dict(clip=8, cache=0x2bb8, capacity=0x2bc8, values=0x2bf8, status=4, bus=0x18, list=0x18,
                 count=0x20, flags=4, started=0x1d0, command_voice=0x10, command_bus=0x14,
@@ -23,4 +30,4 @@ expected = dict(clip=8, cache=0x2bb8, capacity=0x2bc8, values=0x2bf8, status=4, 
 for name, offset in expected.items():
     assert constants["audio/mix." + name]["value"] == offset, name
 assert not any("audio.mixer" in d.get("features", {}) for _, d, _ in compose("server"))
-print(f"mixer sigdb: {len(expected)} fields verified, no sound service on server")
+print(f"mixer sigdb: 9 anchors and {len(expected)} fields verified, no sound service on server")

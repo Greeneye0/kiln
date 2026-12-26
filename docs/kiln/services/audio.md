@@ -181,7 +181,9 @@ Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
 kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
 since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs}, 5 `Position` {u32 token, f64 x y z} and 6 `Pitch`
-{u32 token, f32 pitch, i64 fadeNs}. Tokens have bit 31
+{u32 token, f32 pitch, i64 fadeNs}. Since 1.0, message 7 `Music` carries a u32 token, f32 volume, i64
+fade-out, fade-in and timeout in nanoseconds, then the mod ID and reason as strings. A negative timeout releases the
+hold. Tokens have bit 31
 set. 4, 5 and 6 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
 know and plays on as before (its sound keeps its volume and place), and a server from before 0.2.0-dev.33.28 never sends them. A
 client applies them only to a sound it got from that server, while it is live.
@@ -428,7 +430,9 @@ The default wait is two seconds. A zero wait fails on a still-loading take at th
 A missing cue, a refused voice or an expired wait cancels the other layers. Check `group.Failure` after
 the pending state ends for the handle and reason. Use `Sound.Info` and `Sound.SetVolume` on individual
 handles in `group.Layers`. `group.Stop()` or disposal stops them all. The ordinary finished-handle history lasts
-at least a minute. Keep each cue to a single simultaneous voice.
+at least a minute. Keep each cue to a single simultaneous voice. The observed scene budgets are eight
+voices for Music, 128 each for Ui, Game and Ambience, and two for LoreVoiceover. The game shares these
+with its own sounds. Kiln warns when a list exceeds those counts and lets the game decide.
 
 `Audio.Preload(cue)` retains a cue's direct takes. Its `State` is Loading, Loaded or Missing. Keep it alive
 until you start playback. When you dispose it or the mod unloads, the game can evict the data on the first

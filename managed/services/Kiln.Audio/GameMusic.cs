@@ -185,7 +185,16 @@ internal static unsafe class MusicControl
         }
     }
 
-    internal static void Remove(ModContext mod)
+    private static void Retire(ModContext mod)
+    {
+        lock (Gate)
+        {
+            Remove(mod);
+            mod.CallbackFaulted -= Remove;
+            Watched.Remove(mod);
+        }
+    }
+    private static void Remove(ModContext mod)
     {
         lock (Gate)
         {
@@ -206,9 +215,8 @@ internal static unsafe class MusicControl
             Active.RemoveAll(h => !h.Live);
             if (mod != null && !Watched.Contains(mod))
             {
-                if (!mod.TryOnRetiring(() => { lock (Gate) { Remove(mod); Watched.Remove(mod); } })) return Empty;
+                if (!mod.TryOnRetiring(() => Retire(mod))) return Empty;
                 Watched.Add(mod);
-                mod.CallbackFaulted -= Remove;
                 mod.CallbackFaulted += Remove;
             }
             var id = t->HoldMusic(mod?.Owner ?? 0, volume, AudioCore.FadeNs(down), AudioCore.FadeNs(up),

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localAudio (client sound resources and instances behind the kiln.audio owner queue)
 // Included by audio.cpp. The audio service owns requests under g_mu. The mixer sees only mix::plan.
 struct Hold {
     KilnOwner owner;
@@ -40,11 +41,7 @@ void sweep_holds(bool leaving) {
     mix::multiplier.store(volume_at(attenuation, now, &done));
     if (done) attenuation.fade_ns = 0;
 }
-void leave_music() {
-    sweep_holds(true);
-    for (auto& [_, e] : g_entries)
-        if (e.group && !final_state(e.state)) e.stop_req = true;
-}
+void leave_music() { sweep_holds(true); }
 KilnHandle KILN_CALL hold_music(KilnOwner owner, float volume, int64_t down, int64_t up, int64_t timeout, uint32_t menu) {
     if (!std::isfinite(volume) || down < 0 || up < 0 || timeout < 0) return 0;
     std::lock_guard lk(g_mu);
@@ -93,8 +90,16 @@ bool parse_play(const KilnAudioPlay& r, KilnOwner owner, Entry& e) {
 KilnResult KILN_CALL play_group(KilnOwner owner, const KilnAudioPlay* req, uint32_t n, int64_t wait, KilnSound* ids) {
     if (!req || !ids || !n || wait < 0 || n > kMaxLive) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<Entry> parsed(n);
-    for (uint32_t i = 0; i < n; ++i)
+    // Observed scene voice counts (docs/re/audio.md). The game decides which starts it admits.
+    constexpr uint32_t observed[KILN_AUDIO_SCENES] = {8, 128, 128, 128, 128, 32, 2};
+    uint32_t counts[KILN_AUDIO_SCENES]{};
+    for (uint32_t i = 0; i < n; ++i) {
         if ((req[i].flags & KILN_AUDIO_MUSIC_SLOT) || !parse_play(req[i], owner, parsed[i])) return KILN_ERR_INVALID_ARGUMENT;
+        auto scene = req[i].scene;
+        if (++counts[scene] == observed[scene] + 1)
+            KA_W("audio: group exceeds the %u voices seen on %s. The game may refuse a layer.",
+                 observed[scene], kSceneNames[scene]);
+    }
     std::lock_guard lk(g_mu);
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (n > kMaxLive - g_live || !mix::enable()) return KILN_ERR_UNAVAILABLE;
@@ -117,11 +122,29 @@ KilnResult KILN_CALL play_group(KilnOwner owner, const KilnAudioPlay* req, uint3
 void KILN_CALL stop_group(KilnSound first) {
     if (!first) return;
     std::lock_guard lk(g_mu);
-    for (auto& [_, e] : g_entries)
-        if (e.group == first && !final_state(e.state)) {
-            e.stop_req = true;
-            e.stop_fade = 0;
-        }
+    std::vector<Entry*> running;
+    for (auto& [_, e] : g_entries) {
+        if (e.group != first || final_state(e.state) || e.stop_req) continue;
+        e.stop_req = true;
+        e.stop_fade = 0;
+        if (e.state == KILN_SOUND_PLAYING) running.push_back(&e);
+    }
+    for (auto& b : batches) {
+        if (b->layers.front().id != first) continue;
+        b->stage.store(mix::Cancelled);
+        return;
+    }
+    // After admission the start hooks can be asleep. Publish the whole stop before submitting
+    // the first individual stop, so a command drain cannot leave a sibling playing alone.
+    if (running.empty() || !mix::enable()) return;
+    auto stop = std::make_shared<mix::Batch>(static_cast<uint32_t>(running.size()));
+    for (size_t i = 0; i < running.size(); ++i) {
+        stop->layers[i].id = running[i]->id;
+        stop->layers[i].ticket.store(running[i]->ticket);
+    }
+    stop->stage.store(mix::Cancelled);
+    batches.push_back(std::move(stop));
+    mix::active = true;
 }
 KilnHandle KILN_CALL preload(KilnOwner owner, const uint8_t cue[16]) {
     if (!cue || zero16(cue)) return 0;
@@ -201,7 +224,7 @@ void collect_tracks() {
     auto& l = mix::L;
     std::unordered_map<uint32_t, uint32_t> cue;
     auto node = mix::read<uintptr_t>(sys, l.head);
-    auto count = mix::read<uint32_t>(sys, l.instances);
+    auto count = mix::read<uint64_t>(sys, l.instances);
     while (node && count--) {
         cue[mix::read<uint32_t>(node, l.voice)] = mix::read<uint32_t>(node, l.container);
         node = mix::read<uintptr_t>(node, l.next);
@@ -241,7 +264,9 @@ void publish_music() {
             }
         }
     }
-    mix::plan.store(std::move(next));
+    auto old = mix::plan.load();
+    if (!old || old->music != next->music || old->mods != next->mods ||
+        old->batches != next->batches || old->pins != next->pins) mix::plan.store(std::move(next));
 }
 
 // Stop all admitted instances before retiring the barrier. The cached block can still be rendering.
@@ -286,10 +311,12 @@ bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
         }
     }
     if (stage == mix::Waiting) return false;
+    if (stage == mix::Cancelled) publish_music();
     for (uint32_t i = 0; i < b.layers.size(); ++i) {
         auto& e = entry(i);
         if (stage == mix::Playing) {
             e.state = KILN_SOUND_PLAYING;
+            e.ticket = b.layers[i].ticket.load();
             e.started_ms = now_ms();
             if (e.fade_in) e.fade_start = fade_clock();
         } else {
@@ -298,7 +325,8 @@ bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
             else finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_STOPPED);
         }
     }
-    if (stage == mix::Playing || mix::fake) return true;
+    if (stage == mix::Playing || mix::fake ||
+        std::none_of(b.layers.begin(), b.layers.end(), [](auto& l) { return l.ticket.load() != 0; })) return true;
     b.retire = mix::pass.load() + 2;
     return false;
 }
@@ -314,7 +342,9 @@ void drain_music(bool client_tick, uintptr_t world) {
         }
         return false;
     });
-    if (!mix::fake && g_sys.load()) collect_tracks();
+    if (!mix::fake && g_sys.load() && (!holds.empty() || attenuation.fade_ns || fade_clock() < observe_until))
+        collect_tracks();
+    else current_tracks.clear();
     for (auto it = batches.begin(); it != batches.end(); ) {
         if (step_batch(**it, client_tick, world)) it = batches.erase(it);
         else ++it;

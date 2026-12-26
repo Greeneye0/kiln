@@ -75,6 +75,7 @@ const char* const kSlotNames[5] = {"en", "de", "fr", "es", "zh"};
 
 struct Entry {
     KilnSound id = 0, group = 0;
+    uint64_t ticket = 0; // the mixer voice that started with this group
     KilnOwner owner = 0;
     uint32_t kind = KILN_AUDIO_KIND_SOUND;
     uint32_t state = KILN_SOUND_PENDING;
@@ -593,6 +594,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     g_vo_queue.clear();
     for (auto& [id, e] : g_entries)
         if (e.kind != KILN_AUDIO_KIND_SOUND) finish(e, KILN_SOUND_STOPPED, KILN_AUDIO_END_WORLD_ENDED);
+        else if (e.group && !final_state(e.state)) e.stop_req = true;
     g_local_pos_ok = false;
     vibration_listener(false, {});
     KA_I("audio: client world ended: Kiln's voice-over lines ended with it");

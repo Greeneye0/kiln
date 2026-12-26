@@ -114,13 +114,13 @@ public enum SoundEndReason
     StartFailed = 4,
     /// <summary>Failed: the game's sound system was never captured, so nothing can play.</summary>
     NoSoundSystem = 5,
-    /// <summary>Failed: the sound waited 10 s and never started (no client world for a followed sound, no voice-over manager, or a voice-over resource that never loaded).</summary>
+    /// <summary>The sound waited for the group deadline, or 10 s for a world, voice-over manager or resource.</summary>
     TimedOut = 6,
     /// <summary>Another line took the voice-over channel or the music slot.</summary>
     Replaced = 7,
     /// <summary>Voice-over: the line has no take for the player's voice language (the mod's cooked data).</summary>
     Silent = 8,
-    /// <summary>Narration: the lore queue did not take it (auto-play "never", queue full).</summary>
+    /// <summary>The mixer refused a layer or the lore queue declined a narration.</summary>
     Refused = 9,
     /// <summary>The client world ended: Game and Ambience sounds, followed sounds and voice-over lines stop with it.</summary>
     WorldEnded = 10,

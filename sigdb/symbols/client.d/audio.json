@@ -590,6 +590,7 @@
         "audio/SoundClock",
         "audio/InstanceLookup",
         "@audio/SoundSetPosition.voices",
+        "@audio/SoundSetPosition.voices2",
         "@audio/SoundPlay.position",
         "audio/SoundPlayVibration"
       ],
@@ -613,6 +614,8 @@
         "audio/mix.instances",
         "audio/mix.entries",
         "audio/inst.voice",
+        "audio/inst.voice2",
+        "audio/inst.voice3",
         "audio/vib.entry_sound"
       ]
     },

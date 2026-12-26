@@ -105,12 +105,16 @@ void exercise_hooks() {
     loading = 4;
     render();
     check(gain(mod) >= 0 && gain(second) >= 0 && pin->state == 2 && retained == 2, "same pass plus retained takes");
+    b->stage = mix::Cancelled;
+    render();
+    check(gain(mod) == -1 && gain(second) == -1, "group stop gates both while individual stops drain");
     pin->ending = true;
     render();
     check(retained == 0 && pin->released, "last release returns both references exactly once");
     mix::multiplier = 1;
     check(near(gain(game), .8), "normal gain restored on the same voice");
-    mix::plan.store(nullptr);
+    mix::disable();
+    check(near(gain(mod), .8), "a later subscription cannot inherit paused voices from the previous block");
     gf::bind(nullptr);
 }
 } // namespace
@@ -187,6 +191,18 @@ int main() {
     mix::simulate({4, 4, 3});
     drain_at(g_ns + kMs);
     check(g_alive.empty() && g_entries[ids[2]].reason == KILN_AUDIO_END_NOT_FOUND, "missing sample names third layer");
+    submit(100 * kMs);
+    mix::simulate({4, 1, 4});
+    drain_at(g_ns + 110 * kMs);
+    mix::simulate({4, 1, 4});
+    drain_at(g_ns + kMs);
+    check(g_alive.empty() && g_entries[ids[1]].reason == KILN_AUDIO_END_TIMEOUT, "bounded wait names the loading layer");
+    submit(500 * kMs);
+    kTable.stop_group(ids[0]);
+    mix::simulate({4, 4, 4});
+    check(mix::blocked_count() == 3, "stop racing readiness cancels a pending start");
+    drain_at(g_ns + kMs);
+    check(g_alive.empty() && !mix::active, "cancel releases the last mixer user");
     exercise_hooks();
     std::printf("audio music_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
