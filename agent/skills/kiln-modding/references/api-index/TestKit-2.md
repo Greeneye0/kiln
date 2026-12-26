@@ -1,5 +1,13 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
+## TestKit.FakeVoxelAnswer `0.2.3` — What the fake answers a voxel ray: `FakeVoxelAnswer.Clear`, `FakeVoxelAnswer.Hit`, or `FakeVoxelAnswer.Refused` with one of the service's reasons (`NotLoaded`...
+- `static Clear { get; } -> TestKit.FakeVoxelAnswer` — Loaded, and nothing on the segment.
+- `Equals(TestKit.FakeVoxelAnswer other) -> bool`
+- `static Hit(WorldPosition at, uint material = 1, ushort voxel = 65281) -> TestKit.FakeVoxelAnswer` — The first voxel surface is at `at`.
+- `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
+- `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
+- `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
+
 ## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
 - `FakeVoxelRay()`
 - `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
@@ -236,14 +244,17 @@
 - `Reads { get; } -> int` — How many times Kiln read a table of this harness (a table is read once, then kept).
 
 ## TestKit.HarnessGrapple `0.2.61` — The scripted world of a harness behind `GrappleTargets` (`KilnHarness.Grapple`).
+- `Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) -> void` `upcoming` — Script a body root, or its named joint or slot, with identity rotation.
 - `ConnectClient(EntityId player, bool sameMods = true) -> void` — On the authority (hosting or a dedicated server): a client connects as `player`.
 - `DisconnectClient(EntityId player) -> bool` — The client of `player` leaves.
 - `DisplayName { get; } -> string` — A name for logs, never null or empty.
 - `Eligible(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> bool` — Whether the game would treat `target` as a pull target for `player` after the subscriptions (`HarnessGrapple.Offer`...
+- `Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) -> bool` `upcoming` — Take hold if this player can reach and use the point.
 - `Linked { get; set; } -> bool` — The game's pull-target check resolves here (row `gameplay.grapple_eligibility`).
 - `LocalPlayer { get; set; } -> EntityId` — This client's own player while hosting or joined (default player 1).
 - `Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> GrappleDecision` — Asks about one pull-target candidate as the game's link would, on the calling thread: the answer of the...
 - `Offers { get; } -> int` — How many candidates `HarnessGrapple.Offer` and `HarnessGrapple.Eligible` asked about in this harness.
+- `Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) -> void` `upcoming` — Script the game's next feet or interruption.
 - `Role { get; set; } -> ClientState` — What runs: `ClientState.Hosting` (default), `ClientState.DedicatedServer`, `ClientState.Remote` (a joined client) or...
 - `ServerMatches { get; set; } -> bool` — While joined (`ClientState.Remote`): the server declares this side's registrations (the same mods, revisions and facts).
 
@@ -414,6 +425,3 @@
 - `Queued { get; } -> int` — How many changes wait for the next step.
 - `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
 - `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
-
-## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
-enum: DedicatedServer, HostingClient, JoinedClient

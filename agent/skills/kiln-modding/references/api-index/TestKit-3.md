@@ -1,5 +1,8 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
+enum: DedicatedServer, HostingClient, JoinedClient
+
 ## TestKit.HarnessSpawn `0.2.2` — The fake kiln.spawn of a harness (`KilnHarness.Spawned`): Kiln.Spawn's own code (`Spawn`, `EntitySpawnedEvent`, `EntityDestroyedEvent`, `EntityRef` stamps) runs on...
 - `AddTemplate(string name, TemplateKind kind = TemplateKind.Creature, string displayName = "", Guid id = default(Guid)) -> Guid` — Says the game has a template loaded, so a mod can spawn it by name, display name or GUID (and `Spawn.Lookup`...
 - `All { get; } -> IReadOnlyList<TestKit.FakeSpawned>` — The entities Kiln.Spawn made that are still in the world, in the order they were spawned.
