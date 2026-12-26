@@ -1733,7 +1733,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // a game update warn and fall back to serving the plain unmodified base resource (never a broken one).
     {
         std::set<std::string> copy_not_boot;
-        std::map<std::string, std::string> copy_targets;
+        std::map<std::string, std::string> copy_targets;  // "<GUID>|<type>|<part>" -> whose
         std::set<std::pair<std::string, std::string>> copy_names;
         const std::string too_many =
             "more than " + std::to_string(kMaxSets) + " changes (field writes, lists cleared, replaced or appended to, components) in one boot generation";
@@ -1807,10 +1807,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 return refused("", "\"guid\": a resource copy cannot use the base resource's own GUID (omit \"guid\" for a derived GUID, or use resourcePatches)");
             if (empty_guid(cp.dest.guid)) return refused("guid", "the copy GUID is empty");
             if (!copy_names.emplace(d.owner, name).second) return refused("", "Conflict: two files name the same resource copy");
-            if (const auto it = copy_targets.find(cp.dest_guid); it != copy_targets.end())
+            // the game's key is GUID, type and part: a clip and its root motion, or the parts of one resource, share a GUID
+            if (const auto [it, fresh] = copy_targets.emplace(cp.dest_guid + "|" + cp.base.type + "|" + std::to_string(part), d.owner + "/" + name); !fresh)
                 return refused("", "Conflict: " + it->second + " already defines a resource copy with GUID " + cp.dest_guid + " (" + cp.base.type +
-                                       "); two copies cannot share one GUID");
-            copy_targets.emplace(cp.dest_guid, d.owner + "/" + name);
+                                       ", part " + std::to_string(part) + "); two copies of one type and part cannot share one GUID");
             cp.client_only = dedicated && rescopy::is_client_only_type(cp.base.type);
             if (doc.contains("omitVfxLayers")) {
                 if (cp.base.type != rescopy::kVfxType || !doc["omitVfxLayers"].is_array())
@@ -2989,6 +2989,10 @@ KilnResult KILN_CALL copies_state(char* buf, size_t cap, size_t* out_len) {
         std::lock_guard lock(g_copies_mutex);
         st = g_copies;
     }
+    // Mods load before the game's resources are up: the GUIDs of the copies to come are known from the published plan.
+    if (!st.applied)
+        if (const auto* plan = static_cast<const BootPlan*>(kiln::boot::published(g_api, "patches")))
+            for (const CopyPatch& cp : plan->copies) st.planned.push_back({cp.mod, cp.name, cp.dest_guid, cp.base.type});
     const std::string text = rescopy::state_json(st).dump();
     if (out_len) *out_len = text.size();
     if (!buf || cap <= text.size()) return KILN_ERR_BUFFER_TOO_SMALL;

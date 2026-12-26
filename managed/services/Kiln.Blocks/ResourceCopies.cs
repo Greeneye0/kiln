@@ -194,7 +194,32 @@ public static class ResourceCopies
     /// <summary>Every boot resource copy recorded in this process: whose, of what, its GUID, whether it was served, and
     /// whether every field fit (or fell back to the unmodified base). Empty when none exist or before resources-ready.</summary>
     [AnyThread]
-    public static IReadOnlyList<ResourceCopyInfo> All() => ResourceCopiesReader.From(ResourceCopiesNative.State());
+    public static IReadOnlyList<ResourceCopyInfo> All() => Read().Copies;
+
+    /// <summary>What kiln.content answered: the copies, and before the game's resources are up the ones to come.</summary>
+    internal sealed record Answer(bool Applied, IReadOnlyList<ResourceCopyInfo> Copies, IReadOnlyList<(string Mod, string Name, string Type, Guid Guid)> Planned)
+    {
+        /// <summary>Tests: the stand-in for the native table this came from.</summary>
+        public Func<string?>? Source { get; init; }
+    }
+
+    // The copies are made once in a process, so the first answer after that stays: a play that names its effect by VfxIdOf parses nothing.
+    private static volatile Answer? _made;
+
+    private static Answer Read()
+    {
+        var source = ResourceCopiesNative.StateOverrideForTests;
+        if (_made is { } made && ReferenceEquals(made.Source, source)) return made;
+        var answer = ResourceCopiesReader.From(ResourceCopiesNative.State()) with { Source = source };
+        if (answer.Applied) _made = answer;
+        return answer;
+    }
+
+    private static (string? Mod, string Name) Split(string name, string? mod)
+    {
+        var colon = name.IndexOf(':');
+        return colon > 0 ? (name[..colon], name[(colon + 1)..]) : (mod, name);
+    }
 
     /// <summary>Finds one boot resource copy by name (<c>"soft-dragon-fire"</c> in <paramref name="mod"/> or the calling mod,
     /// or <c>"mod:name"</c>), or null when none matches.</summary>
@@ -202,18 +227,19 @@ public static class ResourceCopies
     public static ResourceCopyInfo? Find(string name, string? mod = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var colon = name.IndexOf(':');
-        var owner = colon > 0 ? name[..colon] : mod ?? BlocksBridge.CallerModId;
-        var local = colon > 0 ? name[(colon + 1)..] : name;
+        var (owner, local) = Split(name, mod);
+        owner ??= BlocksBridge.CallerModId;
         if (string.IsNullOrEmpty(owner)) return null;
         return All().FirstOrDefault(c => string.Equals(c.Mod, owner, StringComparison.Ordinal) &&
                                          string.Equals(c.Name, local, StringComparison.Ordinal));
     }
 
-    /// <summary>Finds one boot resource copy by its served GUID, or null when none matches.</summary>
+    /// <summary>Finds one boot resource copy by its served GUID, or null when none matches. Copies of different types or
+    /// parts can share a GUID: name the <paramref name="type"/> (such as <see cref="VfxType"/>) to ask for that one. Without
+    /// it the first is given.</summary>
     [AnyThread]
-    public static ResourceCopyInfo? Find(Guid guid) =>
-        guid == Guid.Empty ? null : All().FirstOrDefault(c => c.Guid == guid);
+    public static ResourceCopyInfo? Find(Guid guid, string? type = null) =>
+        guid == Guid.Empty ? null : All().FirstOrDefault(c => c.Guid == guid && (type is null || string.Equals(c.Type, type, StringComparison.Ordinal)));
 
     /// <summary>The deterministic GUID Kiln assigns to a copy when <see cref="ResourceCopyBlock.Guid"/> is omitted:
     /// UUIDv5 under Kiln's block namespace with kind <c>"vfx"</c> for <see cref="VfxType"/> (matching
@@ -228,8 +254,9 @@ public static class ResourceCopies
         return BlockIds.Derive(modId, kind, name);
     }
 
-    /// <summary>The <see cref="VfxId"/> of a copied game VFX (<see cref="VfxType"/>): uses the copy's configured GUID if
-    /// recorded in this process, otherwise <see cref="DeriveGuid"/>. Pass to <see cref="Vfx"/> play calls,
+    /// <summary>The <see cref="VfxId"/> of a copied game VFX (<see cref="VfxType"/>): the GUID the copy was given, else
+    /// <see cref="DeriveGuid"/>. Works from <c>OnLoad</c> on, also before the copy is made. In <c>OnBoot</c> only a copy
+    /// without a GUID of its own is known here. Cheap enough for every play. Pass to <see cref="Vfx"/> play calls,
     /// <see cref="Vfx.Layout"/> or <see cref="VfxCloneExtensions.WithVfxParameters"/>.</summary>
     /// <exception cref="InvalidOperationException">Kiln recorded a failure serving this effect.</exception>
     [AnyThread]
@@ -237,13 +264,18 @@ public static class ResourceCopies
     {
         ArgumentException.ThrowIfNullOrEmpty(modId);
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (Find(name, modId) is { Type: VfxType } info)
+        var (owner, local) = Split(name, modId);
+        var state = Read();
+        foreach (var info in state.Copies)
         {
+            if (info.Mod != owner || info.Name != local || info.Type != VfxType) continue;
             if (!info.Served && !info.ClientOnly)
                 throw new InvalidOperationException($"{info.QualifiedName}: {info.Error ?? "this effect copy was not served"}");
             return VfxId.Of(info.Guid);
         }
-        return VfxId.Of(DeriveGuid(modId, name, VfxType));
+        foreach (var planned in state.Planned)
+            if (planned.Mod == owner && planned.Name == local && planned.Type == VfxType) return VfxId.Of(planned.Guid);
+        return VfxId.Of(DeriveGuid(owner!, local, VfxType));
     }
 
     /// <inheritdoc cref="VfxIdOf(string, string)"/>
@@ -277,15 +309,21 @@ public static class ResourceCopies
     };
 }
 
-/// <summary>Parses <c>kiln.resource_copies</c> state JSON into <see cref="ResourceCopyInfo"/> rows (pure: tested offline).</summary>
+/// <summary>Parses <c>kiln.resource_copies</c> state JSON (pure: tested offline).</summary>
 internal static class ResourceCopiesReader
 {
-    internal static IReadOnlyList<ResourceCopyInfo> From(string? json)
+    internal static ResourceCopies.Answer From(string? json)
     {
-        if (string.IsNullOrEmpty(json)) return [];
+        if (string.IsNullOrEmpty(json)) return new(false, [], []);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        if (!root.TryGetProperty("copies", out var copies) || copies.ValueKind != JsonValueKind.Array) return [];
+        var applied = root.TryGetProperty("applied", out var done) && done.ValueKind == JsonValueKind.True;
+        var planned = new List<(string, string, string, Guid)>();
+        if (root.TryGetProperty("planned", out var toCome) && toCome.ValueKind == JsonValueKind.Array)
+            foreach (var p in toCome.EnumerateArray())
+                if (p.TryGetProperty("guid", out var id) && Guid.TryParse(id.GetString(), out var to))
+                    planned.Add((p.GetProperty("mod").GetString() ?? "", p.GetProperty("name").GetString() ?? "", p.GetProperty("type").GetString() ?? "", to));
+        if (!root.TryGetProperty("copies", out var copies) || copies.ValueKind != JsonValueKind.Array) return new(applied, [], planned);
         var list = new List<ResourceCopyInfo>();
         foreach (var c in copies.EnumerateArray())
         {
@@ -313,6 +351,6 @@ internal static class ResourceCopiesReader
                 Warning: OptStr(c, "warning"),
                 Error: OptStr(c, "error")));
         }
-        return list;
+        return new(applied, list.AsReadOnly(), planned);
     }
 }

@@ -16,7 +16,10 @@
  *       "type": "<qualified type name>", "part": 0, "personal": false,
  *       "served": true|false, "allFieldsFit": true|false, "fallback": true|false, "clientOnly": true|false,
  *       "changes": 2, "dataBytes": 4096, "warning": "...", "error": "..."}
- *    ]}
+ *    ],
+ *    "planned": [{"mod": "<mod id>", "name": "<key>", "guid": "<copy GUID>", "type": "<qualified type name>"}]}
+ * "planned" is there only while "applied" is false: the copies of the published boot generation, which are made when the
+ * game's resources are up. Mods load before that and may ask for a copy's GUID then.
  * Returns KILN_ERR_BUFFER_TOO_SMALL (with *out_len the length without the NUL) when cap is too small.
  *
  * Threads: any thread (copied under kiln.content's mutex; no game memory read).
