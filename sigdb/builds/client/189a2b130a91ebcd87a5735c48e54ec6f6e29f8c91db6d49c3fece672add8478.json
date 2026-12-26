@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3148,
+    "symbols": 3149,
     "constants": 3116,
-    "features": 619
+    "features": 620
   },
   "features": {
     "abilities.attributes": true,
@@ -717,7 +717,8 @@
     "world.write": true,
     "worldtables.preview_layout": true,
     "render.fog_fade": true,
-    "render.fog_noise": true
+    "render.fog_noise": true,
+    "ui.game_hud_play_hide": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2750,7 +2751,8 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc"
+    "worldtables/PreviewSizeCheck": "0x523bc",
+    "ui/PlayStateUiOpacity": "0xc715d7"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -15041,6 +15043,18 @@
         "world.travel_casts": "static",
         "world.travel_rules": "static",
         "world.travel_rules.glide": "static"
+      }
+    },
+    "ui-game-hud-play-hide": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/PlayStateUiOpacity": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.game_hud_play_hide": "static"
       }
     }
   }

@@ -33130,6 +33130,38 @@
         }
       ],
       "returns": "bool"
+    },
+    {
+      "id": "ui.playStateUiOpacity",
+      "displayName": "Play State UI Opacity Scope",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlayStateUiOpacity",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hud_play_hide",
+      "doc": "Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "opacity",
+          "symbol": "ui/PlayStateUiOpacity",
+          "mode": "modify",
+          "checked": false,
+          "capability": "ui.game_hud_play_hide",
+          "reads": [],
+          "writes": [
+            {
+              "name": "opacity",
+              "reg": "xmm0",
+              "type": "f32"
+            }
+          ],
+          "notes": "At PlayStateUi's outer opacity scope push (movaps xmm1, xmm0; lea rcx, [rbp+0x228]; call OpacityPush): overwrites xmm0.f32[0] with 0.0f while a play-display hold is active and hud_screen == InGame."
+        }
+      ]
     }
   ]
 }

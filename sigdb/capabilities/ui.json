@@ -802,7 +802,8 @@
           "ui.game_hints",
           "ui.game_compass",
           "ui.game_hud_parts",
-          "ui.game_hud_scale"
+          "ui.game_hud_scale",
+          "ui.game_hud_play_hide"
         ]
       },
       "writes": [
@@ -812,6 +813,10 @@
         },
         {
           "what": "HUD parts moved, hidden and scaled (ui.game_hud_parts, ui.game_hud_scale): set_part_edits; parts is a read",
+          "at": "native/core/abi/services/kiln_ui_gamehud.h"
+        },
+        {
+          "what": "whole in-game play display hidden via PlayStateUi's outer opacity scope (ui.game_hud_play_hide): set_play_hidden; play_hidden is a read",
           "at": "native/core/abi/services/kiln_ui_gamehud.h"
         }
       ],
@@ -2170,6 +2175,49 @@
       ],
       "confidence": "guess",
       "note": "After EMF's HUD editor (live on EMF's builds 1287369 and 1317040, 4408 pushes and 4408 pops in its spike). Static analysis only for Kiln's definition on client 27234833: not seen in a running game. ui/xform.entry_size is a fixed value, checked against UiPopTransform's index arithmetic by ui_game_hud_parts_sigdb_test.py."
+    },
+    "ui.game_hud_play_hide": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui.gamehud",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUiOpacity",
+          "mode": "steer",
+          "at": "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide"
+        }
+      ],
+      "writes": [
+        {
+          "what": "sets PlayStateUi's outer opacity scope float (xmm0) to 0.0f while a play-display hold is active and hud_screen == InGame; menus, dialogs, pause, chat, and death screen are untouched",
+          "via": [
+            "ui/PlayStateUiOpacity",
+            "ui/UiApp"
+          ],
+          "constants": [
+            "ui/ui.data",
+            "ui/state.ui_state",
+            "ui/state.play",
+            "ui/play.hud_screen"
+          ],
+          "at": "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply"
+        }
+      ],
+      "api": [
+        "kiln.ui.gamehud: set_play_hidden",
+        "kiln.ui.gamehud: play_hidden"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-game-hud-play-hide.json",
+        "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide",
+        "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply",
+        "native/core/tests/ui_game_hud_parts_sigdb_test.py"
+      ],
+      "confidence": "guess",
+      "note": "Static analysis only across client builds 26430625..27410447: PlayStateUiOpacity matches once in PlayStateUi on every build; not yet seen in a running game."
     },
     "ui.language": {
       "kind": "sigdb-feature",

@@ -912,6 +912,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
 | `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
 | `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
+| `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
 
 ## Signatures and taps
 
@@ -10902,4 +10903,18 @@ Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into 
 - Stability: internal; capability: `ui.native_pass.option`
 - Parameters: desc: opaquePtr (rcx), value: opaquePtr (rdx)
 - Returns: `bool`
+
+### `ui.playStateUiOpacity`
+
+Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.
+
+- Stable id: `0x00360492`
+- Symbol: `ui/PlayStateUiOpacity` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_play_hide`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `opacity` | `ui/PlayStateUiOpacity` | modify | no | `ui.game_hud_play_hide` | - | opacity:f32 (xmm0) |
 

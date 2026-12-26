@@ -44060,6 +44060,47 @@
               "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall"
             }
           ]
+        },
+        "ui.playStateUiOpacity": {
+          "id": 1170,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PlayStateUiOpacity",
+          "modes": [],
+          "taps": [
+            "opacity"
+          ],
+          "thread": "clientMain",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "opacity",
+              "mode": "modify",
+              "checked": false,
+              "reads": [],
+              "writes": [
+                "opacity:f32@xmm0"
+              ]
+            }
+          ],
+          "capability": "ui.game_hud_play_hide",
+          "tapCapabilities": [
+            "ui.game_hud_play_hide"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "ui/PlayStateUiOpacity",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ]
         }
       },
       "retired": {},
