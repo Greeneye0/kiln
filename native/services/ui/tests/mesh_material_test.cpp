@@ -2,8 +2,9 @@
 #include "../mesh_material.h"
 #include <cassert>
 #include <cstdio>
+#include <fstream>
 using namespace kui::mesh;
-int main() {
+int main(int argc, char** argv) {
     Source s{};
     s.depth=s.ground=true;
     auto light=cook::make(s,1);
@@ -41,5 +42,14 @@ int main() {
     mutate(50,3,99); // unapproved expression
     bad=*p; bad.fragment.pop_back(); assert(!cook::linked(bad));
     bad=*p; bad.source.vertex={}; assert(!cook::linked(bad));
+    if (argc==2) {
+        int n=0;
+        for (const auto& program:{light,p,flat}) for (const auto* stage:{&program->vertex,&program->fragment}) {
+            std::ofstream file(std::string(argv[1])+"/mesh-"+std::to_string(n++)+".spv",std::ios::binary);
+            file.write(reinterpret_cast<const char*>(stage->data()),stage->size()*sizeof(uint32_t));
+            file.close();
+            assert(file.good());
+        }
+    }
     std::puts("mesh material: ground, two programs, bad types, resources, capability, storage, linkage and damaged modules passed");
 }

@@ -18,6 +18,10 @@ struct Mem {
 };
 Mem scope, graph, container, writer, backend, graphics, methods, camera, texture, picture, vertices, heap, ring, memory;
 Mem inputs, z[2], small, vectors;
+Mem material_vertices;
+int material_builds{}, projections{};
+bool reject_program{};
+void (*during_flush)(){};
 unsigned depth_slot{};
 std::string passes;
 alignas(8) uint8_t bytes[512];
@@ -67,13 +71,33 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
     }
     case game::bindingLayoutCreate::kStableId: assert(first == graphics.ptr()); ret=100; break;
     case game::meshLayoutCreate::kStableId: assert(first == backend.ptr()); ret=101; break;
-    case game::vertexLayoutCreate::kStableId: assert(first == graphics.ptr()); ret=vertices.ptr(); break;
-    case game::meshPipelineCreate::kStableId: assert(first == backend.ptr()); ret=102; break;
-    case game::uploadRange::kStableId:
-        assert((first == scope.ptr() && read_arg<uint8_t,2>(f) == 6 && read_arg<uint64_t,3>(f) == 120));
-        *reinterpret_cast<Range*>(second) = Range{graph.ptr(),3,64,120,memory.data};
+    case game::vertexLayoutCreate::kStableId: {
+        assert(first == graphics.ptr());
+        const auto count=reinterpret_cast<const Graphics::Span*>(second)->count;
+        assert(count==3 || count==5);
+        ret=count==3 ? vertices.ptr() : material_vertices.ptr();
+        break;
+    }
+    case game::meshPipelineCreate::kStableId: {
+        assert(first==backend.ptr());
+        auto& p=*reinterpret_cast<const Pipeline*>(second);
+        Word layout{};
+        std::memcpy(&layout,p.data+96,sizeof layout);
+        ret=102;
+        if (layout==material_vertices.ptr()) {
+            ++material_builds;
+            if (p.data[123]==8) ++projections;
+            if (reject_program) ret=0;
+        }
+        break;
+    }
+    case game::uploadRange::kStableId: {
+        auto amount=read_arg<uint64_t,3>(f);
+        assert((first == scope.ptr() && read_arg<uint8_t,2>(f) == 6 && (amount==120 || amount==216)));
+        *reinterpret_cast<Range*>(second) = Range{graph.ptr(),3,64,amount,memory.data};
         ret=second;
         break;
+    }
     case game::meshBuffer::kStableId: assert(reinterpret_cast<Range*>(first)->id==3); ret=103; break;
     case game::descriptorSet::kStableId: {
         assert(first == graph.ptr() && second == 42);
@@ -93,7 +117,10 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
         assert(first==scope.ptr()); ++draws;
         assert(reinterpret_cast<Image*>(second)->id==6 || reinterpret_cast<Image*>(second)->id==4+depth_slot);
         passes+=reinterpret_cast<Image*>(second)->id==6 ? 'H' : 'Z'; break;
-    case game::passFlushBarriers::kStableId: assert(draws == ended+1); break;
+    case game::passFlushBarriers::kStableId:
+        assert(draws == ended+1);
+        if (during_flush) during_flush();
+        break;
     case game::passEnd::kStableId: assert(draws == ++ended); break;
     case game::bindingLayoutRelease::kStableId:
     case game::meshObjectRelease::kStableId: assert(first==graphics.ptr()); ++released; break;
@@ -132,6 +159,13 @@ void run() {
     visit(f,s);
     assert(!room_for_picture(graph.ptr(),heap.ptr(),4));
     assert(!calls && !watches && !checks && !links && !borrows && !pools);
+    // A material cannot register a model or resolve fields, even if its program is valid.
+    KilnRenderMaterial mat{};
+    mat.size=sizeof mat;
+    mat.kind=KILN_MATERIAL_GROUND;
+    mat.parameters[0]=mat.parameters[3]=1;
+    assert(material(11,1,&mat)==KILN_ERR_NOT_FOUND && *mat.detail);
+    assert(!calls && !watches && !checks && !links && !borrows && !pools && !renderer.recorder.pending());
     KilnRenderMeshVertex v[3]{};
     uint32_t indices[]{0,1,2};
     KilnRenderMesh d{};
@@ -287,13 +321,73 @@ void run() {
     d.depth=KILN_MESH_DEPTH_TEST; d.motion=0; d.stage=KILN_RENDER_BEFORE_AA;
     assert(submit(11,a,&d,&next)==KILN_OK);
     step(); aa(); assert(passes=="C" && status.effective_depth==1);
+    material_vertices.put(34,uint8_t{72});
+    assert(!material_builds && !projections);
+    assert(material(22,a,&mat)==KILN_ERR_NOT_FOUND && *mat.detail);
+    assert(material(11,a,&mat)==KILN_OK && !*mat.detail);
+    step(); aa(); assert(passes=="C" && status.drawn && material_builds==1 && projections==1);
+    mat.kind=KILN_MATERIAL_PROGRAM;
+    mat.vertex[0]=16; mat.fragment[0]=1;
+    assert(material(11,a,&mat)==KILN_ERR_INVALID_ARGUMENT && *mat.detail);
+    mat.vertex[0]=1; mat.fragment[0]=16;
+    assert(material(11,a,&mat)==KILN_OK);
+    reject_program=true;
+    step(); aa(); assert(passes=="C" && status.drawn && *status.detail && material_builds==2);
+    step(); aa(); assert(passes=="C" && *status.detail && material_builds==2);
+    reject_program=false;
+    assert(material(11,a,&mat)==KILN_OK);
+    step(); aa(); assert(passes=="C" && !*status.detail && material_builds==3);
+    std::weak_ptr<const Artifact> last_good=queue.find(11,a)->model->material->good.load()->code;
+    auto geometry=queue.find(11,a)->model->geometry;
+    mat.parameters[0]=.5f;
+    assert(material(11,a,&mat)==KILN_OK);
+    assert(queue.find(11,a)->model->geometry==geometry);
+    step(); aa(); assert(passes=="C" && material_builds==3);
+    MaterialVertex sent{};
+    std::memcpy(&sent,memory.data,sizeof sent);
+    assert(sent.parameters[0]==.5f && sent.frame[0]>0);
+    assert(submit(22,0,&d,&b)==KILN_OK && material(22,b,&mat)==KILN_OK);
+    step(); aa(); assert(passes=="CC" && material_builds==4);
+    retire(22);
+    step(); texture.put(13,uint8_t{37}); aa(); texture.put(13,uint8_t{97});
+    assert(passes.empty() && !status.drawn && *status.detail);
+    step(); feedback=true; aa(); feedback=false; assert(passes.empty());
+    static KilnHandle changing{};
+    changing=a;
+    during_flush=[] {
+        KilnRenderMaterial reset{};
+        reset.size=sizeof reset;
+        assert(material(11,changing,&reset)==KILN_OK);
+    };
+    step(); aa(); during_flush=nullptr;
+    assert(!chunk.count && passes=="C" && draws==ended && !last_good.expired());
+    step(); aa(); assert(passes=="C" && chunk.count==4 && status.drawn);
+    assert(!last_good.expired());
+    step(); aa(); assert(last_good.expired());
     d.depth=0; assert(submit(11,a,&d,&next)==KILN_OK);
+    mat.fragment[0]=22;
+    assert(material(11,a,&mat)==KILN_ERR_INVALID_ARGUMENT && *mat.detail);
     step(); camera.put(160,2u); aa(); assert(passes=="C" && !status.effective_depth);
     retire(11); closing(&c,cookie); assert(!links && !watches && !pools);
+    const auto idle=calls+checks+borrows;
+    assert(material(11,a,&mat)==KILN_ERR_NOT_FOUND && *mat.detail);
+    visit(f,s);
+    assert(calls+checks+borrows==idle && !links && !watches && !pools && !renderer.recorder.pending());
+    assert(submit(11,0,&d,&a)==KILN_OK);
+    mat.fragment[0]=16;
+    assert(material(11,a,&mat)==KILN_OK);
+    step(); aa(); assert(passes=="C" && status.drawn);
+    kui::vkwork::gate.stop();
+    step(); visit(f,s); assert(passes.empty());
+    assert(material(11,a,&mat)==KILN_ERR_UNAVAILABLE && *mat.detail);
+    invalidate(KILN_RENDER_STAGES_DEVICE);
+    assert(read(11,a,&status)==KILN_ERR_NOT_FOUND && !watches && !pools);
+    closing(&c,cookie);
+    assert(!links && !renderer.recorder.pending());
     shutdown();
     assert(submit(11,0,&d,&next)==KILN_ERR_REVOKED);
     gf::bind(nullptr);
-    std::puts("mesh draw: zero idle work, graph close, menu drain, alternating depth, strict and Auto, motion and half passed");
+    std::puts("mesh draw: zero idle work, graph close, menu drain, depth, motion, half, light, material fallback and reload passed");
 }
 }
 namespace kui {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14, bindings, pipeline and descriptor packets)
 // Copyright (c) 2026 Greeneye0 (The Worst Map Mod 1.4.7, ring accounting and vertex commands)
 #pragma once
+#include "mesh_material.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -25,6 +26,12 @@ struct Image {
 struct Vertex {
     float clip[4], uv[2], tint[4];
 };
+struct MaterialVertex {
+    Vertex vertex;
+    std::array<float,4> parameters, frame;
+};
+// kiln-game-value: kept: Kiln vertex record of five attributes consumed by mesh.vert.
+static_assert(sizeof(MaterialVertex)==72);
 struct Matrix {
     float v[16]{};
     bool valid() const {
@@ -95,10 +102,13 @@ struct Pose {
 };
 // Mutated only inside the single render recorder, never by the publishing thread.
 struct History { Pose current{}, previous{}; };
-struct Model {
-    Matrix transform{Matrix::identity()};
+struct Geometry {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
+};
+struct Model {
+    Matrix transform{Matrix::identity()};
+    std::shared_ptr<const Geometry> geometry;
     std::shared_ptr<const Pixels> pixels;
     std::shared_ptr<const uint64_t> picture;
     std::shared_ptr<const uint64_t> watch;
@@ -106,9 +116,12 @@ struct Model {
     bool motion{};
     std::shared_ptr<History> history;
     std::shared_ptr<uint64_t> consumed;
+    std::shared_ptr<Selection> material;
     bool valid() const {
+        if (!geometry) return false;
+        const auto& [vertices, indices]=*geometry;
         if (!transform.valid() || vertices.empty() || indices.empty() || indices.size() % 3 ||
-            indices.size() > UINT32_MAX || indices.size() > SIZE_MAX / sizeof(Vertex) ||
+            indices.size() > UINT32_MAX || indices.size() > SIZE_MAX / sizeof(MaterialVertex) ||
             (pixels && !pixels->valid())) return false;
         for (const auto& v : vertices) {
             for (float f : v.clip) if (!std::isfinite(f)) return false;
@@ -179,7 +192,8 @@ public:
     bool keep(uint64_t id, uint64_t revision) const {
         if (!id) return active(); // the shared stock pipeline
         if (auto p = snapshot()) for (const auto& d : *p)
-            if (d->live && d->id == id && d->revision == revision) return true;
+            if (d->live && d->id == id)
+                return d->model->material ? d->model->material->keep(revision) : d->revision == revision;
         return false;
     }
     void clear() {
@@ -241,7 +255,7 @@ public:
 };
 
 enum class Reason { ready, dead, input, device, target, space, pipeline, image, upload, binding, command, pass,
-                    depth, projection, exposure, viewport, motion, history, half };
+                    depth, projection, exposure, viewport, motion, history, half, rejected };
 inline const char* text(Reason why) {
     switch (why) {
     case Reason::ready: return "";
@@ -263,6 +277,7 @@ inline const char* text(Reason why) {
     case Reason::motion: return "The motion attachment is missing, incompatible or aliases a sampled image.";
     case Reason::history: return "No continuous previous pose less than 200 ms old.";
     case Reason::half: return "The downsampled depth was unavailable before the second effects pass.";
+    case Reason::rejected: return "The device rejected the new material. The previous program is in use.";
     }
     return "Unknown drawing error.";
 }
@@ -334,6 +349,7 @@ struct Target {
     float exposure{1};
     Projection previous{};
     Matrix before{Matrix::identity()};
+    uint32_t stage{};
     bool samples_depth() const { return pass == Pass::test || pass == Pass::motion; }
 };
 struct Objects {
@@ -343,6 +359,9 @@ struct Objects {
     uint32_t format{};
     uint64_t key{}, revision{}, last{};
     Pass pass{};
+    uint32_t stage{};
+    bool ground{};
+    std::shared_ptr<const Artifact> artifact;
 };
 
 // A new set of owned resources is built before replacing the old one. Vertex layouts
@@ -358,7 +377,10 @@ template<class Graphics> void release(Graphics& g, Objects& o) {
 
 
 // The shader provider owns these words. No binary program can be passed through the draw API.
-struct Program { std::span<const uint32_t> vertex, fragment; };
+struct Program {
+    std::span<const uint32_t> vertex, fragment;
+    const Material* material{};
+};
 template<size_t N> struct alignas(8) Record {
     uint8_t data[N]{};
     template<size_t At, class T> void put(T v) {
@@ -383,7 +405,10 @@ inline Pipeline description(const Objects& o, const Program& program) {
     std::memcpy(d.data + 122, over, sizeof over);
     d.put<176>(uint32_t{0xff00}); d.put<180>(uint32_t{7});
     d.put<184>(uint32_t{0x070000ff}); d.put<188>(uint32_t{0x01000000}); d.put<192>(uint32_t{0x00070000});
-    if (o.pass == Pass::write) {
+    if (o.ground) {
+        const uint8_t multiply[]{1,8,1,1,0,1}; // source * destination + destination, keep alpha
+        std::memcpy(d.data + 122, multiply, sizeof multiply);
+    } else if (o.pass == Pass::write) {
         std::memset(d.data + 120, 0, 56);
         d.put<176>(uint32_t{0xff00} | o.format);
         d.put<192>(uint32_t{0x01060000}); // reverse-Z, greater or equal, depth writes
@@ -406,7 +431,13 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     // Borrowed images have their own completion clock and never live in this cache.
     // Their descriptors change per draw. All draws using the stock program can share
     // one layout and pipeline for this backend, graph and colour format.
-    if (!draw.model->picture) { o.key = draw.id; o.revision = draw.revision; }
+    if (prog.material) {
+        o.artifact=prog.material->code;
+        o.key=draw.id;
+        o.revision=prog.material->code->revision;
+        o.stage=t.stage;
+        o.ground=prog.material->code->source.ground;
+    } else if (!draw.model->picture) { o.key = draw.id; o.revision = draw.revision; }
     o.pass = t.pass;
     constexpr Entry entries[]{{0,3,2},{0,3,2}}; // one samplerless image per binding, in slot order
     o.bindings = g.bindings(std::span{entries}.first(t.samples_depth() ? 2 : 1));
@@ -416,9 +447,10 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     layout.put<32>(uint32_t{1});
     o.layout = g.layout(layout);
     if (!o.layout) return Reason::pipeline;
-    constexpr Attribute attributes[]{{0,3},{1,1},{2,3}};
-    o.vertices = g.vertices(std::span{attributes});
-    if (!o.vertices || g.stride(o.vertices) != sizeof(Vertex)) return Reason::pipeline;
+    constexpr Attribute attributes[]{{0,3},{1,1},{2,3},{3,3},{4,3}};
+    o.vertices = g.vertices(std::span{attributes}.first(prog.material ? 5 : 3));
+    if (!o.vertices || g.stride(o.vertices) != (prog.material ? sizeof(MaterialVertex) : sizeof(Vertex)))
+        return Reason::pipeline;
     o.pipeline = g.pipeline(description(o, prog));
     if (!o.pipeline) return Reason::pipeline;
     if (!draw.model->picture) {
@@ -472,9 +504,16 @@ public:
         if (t.samples_depth() && (!t.depth || t.depth.graph != t.graph || t.depth == t.colour)) return Reason::depth;
         const auto& model = *draw.model;
         if (!t.camera.view.valid() || !t.camera.projection.valid()) return Reason::target;
-        const uint64_t bytes = model.indices.size() * sizeof(Vertex);
+        const auto* material=prog.material;
+        if (material && (!material->code || !model.picture || !t.stage ||
+            (t.pass!=Pass::colour && t.pass!=Pass::test) ||
+            t.samples_depth()!=material->code->source.depth)) return Reason::pipeline;
+        const auto stride=material ? sizeof(MaterialVertex) : sizeof(Vertex);
+        const auto& [vertices,indices]=*model.geometry;
+        const uint64_t bytes = indices.size() * stride;
         auto it = std::find_if(resources.begin(), resources.end(), [&](const Objects& o) {
-            const bool match = model.picture ? !o.key : (o.key == draw.id && o.revision == draw.revision);
+            const bool match = material ? (o.key==draw.id && o.revision==material->code->revision && o.stage==t.stage) :
+                               model.picture ? !o.key : (o.key == draw.id && o.revision == draw.revision);
             return match && same(t,o) && o.format == t.format && o.pass == t.pass;
         });
         constexpr uint64_t room = sizeof(Packet) + 8;
@@ -482,18 +521,18 @@ public:
         if (!g.space().room(bytes, make && !model.picture ? 2 : 1)) return Reason::space;
         if (!g.preflight(room)) return Reason::command;
         std::vector<Vertex> projected;
-        try { projected.resize(model.vertices.size()); }
+        try { projected.resize(vertices.size()); }
         catch (...) { return Reason::space; }
         for (size_t i = 0; i < projected.size(); ++i) {
             auto& v = projected[i];
-            if (!t.camera.project(model.transform, model.vertices[i], v)) return Reason::input;
+            if (!t.camera.project(model.transform, vertices[i], v)) return Reason::input;
             if (t.pass == Pass::motion) {
                 Vertex old{};
-                if (!t.previous.project(t.before, model.vertices[i], old)) return Reason::history;
+                if (!t.previous.project(t.before, vertices[i], old)) return Reason::history;
                 for (unsigned j = 0; j < 2; ++j)
                     v.tint[j] = old.clip[j] + (t.camera.projection.v[8+j] - t.previous.projection.v[8+j]) * old.clip[3];
                 v.tint[2] = old.clip[3];
-            } else for (unsigned j = 0; j < 3; ++j) v.tint[j] *= t.exposure;
+            } else if (!material) for (unsigned j = 0; j < 3; ++j) v.tint[j] *= t.exposure;
             for (float c : v.tint) if (!std::isfinite(c)) return Reason::input;
         }
         if (make) {
@@ -511,7 +550,7 @@ public:
         if (!g.current(t)) return Reason::device;
         const Image picture = g.sample(o.image);
         if (!picture || picture.graph != t.graph || picture == t.colour || picture == t.depth) return Reason::target;
-        if (g.stride(o.vertices) != sizeof(Vertex)) return Reason::pipeline;
+        if (g.stride(o.vertices) != stride) return Reason::pipeline;
         const auto available = g.space();
         if (!available.room(bytes, 1)) return Reason::space;
         const auto range = g.upload(bytes);
@@ -522,9 +561,13 @@ public:
         if (!buffer) return Reason::upload;
         if (!draw.live) return Reason::dead;
         auto* dst = static_cast<uint8_t*>(range.mapped);
-        for (auto idx : model.indices) {
-            std::memcpy(dst, &projected[idx], sizeof(Vertex));
-            dst += sizeof(Vertex);
+        for (auto idx : indices) {
+            if (material) {
+                const auto& p=t.camera.projection.v;
+                const MaterialVertex v{projected[idx], material->parameters, {t.exposure,p[10],p[14],0}};
+                std::memcpy(dst,&v,sizeof v);
+            } else std::memcpy(dst, &projected[idx], sizeof(Vertex));
+            dst += stride;
         }
         const auto set = g.descriptor(o.bindings, picture);
         if (!set) return Reason::binding;
@@ -532,7 +575,7 @@ public:
         p.pipeline.pipeline = o.pipeline;
         p.sets.layout = o.layout; p.sets.sets[0] = set;
         p.bind.buffer = buffer; p.bind.offset = range.offset; p.bind.bytes = bytes;
-        p.draw.vertices = uint32_t(model.indices.size());
+        p.draw.vertices = uint32_t(indices.size());
         if (!g.current(t)) return Reason::device;
         if (!draw.live) return Reason::dead;
         o.last = std::max(o.last, t.number);

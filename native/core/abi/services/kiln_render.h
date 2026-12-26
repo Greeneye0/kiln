@@ -855,6 +855,19 @@ typedef struct KilnRenderMeshState {
     uint32_t motion_requested;
 } KilnRenderMeshState;
 
+/* 1.0. One private program per mesh. Stages are straight-line programs padded
+ * with zero. UV ops 1..6 and RGB ops 16..23 are listed in scene-textures-and-surfaces.
+ * No user-supplied descriptors, addresses, shader bytecode or output state. */
+#define KILN_MATERIAL_STOCK   0u
+#define KILN_MATERIAL_GROUND  1u
+#define KILN_MATERIAL_PROGRAM 2u
+typedef struct KilnRenderMaterial {
+    uint32_t size, kind;
+    uint32_t vertex[4], fragment[4];
+    float parameters[4];   /* ground mode uses linear gain RGB and positive reach */
+    char detail[128];      /* written on return, empty on acceptance */
+} KilnRenderMaterial;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -1072,6 +1085,8 @@ typedef struct KilnRenderApi {
      * this caller. mesh_read polls its current generation or releases it when out is NULL. */
     KilnResult(KILN_CALL* mesh_draw)(KilnOwner owner, KilnHandle handle, const KilnRenderMesh* model, KilnHandle* out);
     KilnResult(KILN_CALL* mesh_read)(KilnOwner owner, KilnHandle handle, KilnRenderMeshState* out);
+    /* Cook against this model's depth and texture layout. Poll mesh_read for driver rejection. */
+    KilnResult(KILN_CALL* mesh_material)(KilnOwner owner, KilnHandle handle, KilnRenderMaterial* material);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1113,7 +1128,8 @@ static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_
               "surface depth readings (1.0) are appended at 480");
 static_assert(sizeof(KilnRenderMesh) == 144 && sizeof(KilnRenderMeshState) == 184 && sizeof(KilnRenderMeshVertex) == 36 &&
               offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_read) == 520);
-static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504 && sizeof(KilnRenderApi) == 528,
+static_assert(sizeof(KilnRenderMaterial) == 184 && offsetof(KilnRenderApi, mesh_material) == 528 && sizeof(KilnRenderApi) == 536);
+static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504,
               "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
               "KilnRenderTextureReads is 24 bytes");

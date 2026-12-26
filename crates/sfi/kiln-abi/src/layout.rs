@@ -8436,7 +8436,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, motion) == 172);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, priority) == 176);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMeshState, motion_requested) == 180);
-    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 528);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderMaterial>() == 184);
+    assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderMaterial>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, kind) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, vertex) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, fragment) == 24);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, parameters) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderMaterial, detail) == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_render::KilnRenderApi>() == 536);
     assert!(core::mem::align_of::<crate::services::kiln_render::KilnRenderApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, status) == 8);
@@ -8504,6 +8512,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, stages_read) == 504);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_draw) == 512);
     assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_read) == 520);
+    assert!(core::mem::offset_of!(crate::services::kiln_render::KilnRenderApi, mesh_material) == 528);
     assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 120);
     assert!(core::mem::align_of::<crate::services::kiln_repl::KilnReplPeerStats>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplPeerStats, size) == 0);

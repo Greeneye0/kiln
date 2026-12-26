@@ -73,10 +73,11 @@ struct Fake {
 const uint32_t shader[] = {1}; // these stand in for the cooked stages behind a fake factory
 const Program stock{shader,shader};
 Target target{1,2,3,10,7,{3,4},1280,720,1,97,true};
-auto triangle(int colour = 0) {
+auto triangle(int colour = 0, std::shared_ptr<Geometry> data = std::make_shared<Geometry>()) {
     auto m = std::make_shared<Model>();
-    m->vertices = {{{-1,-1,0,1},{0,0},{1,1,1,1}},{{1,-1,0,1},{1,0},{1,1,1,1}},{{0,1,0,1},{0,1},{1,1,1,1}}};
-    m->indices = {2,0,1};
+    data->vertices = {{{-1,-1,0,1},{0,0},{1,1,1,1}},{{1,-1,0,1},{1,0},{1,1,1,1}},{{0,1,0,1},{0,1},{1,1,1,1}}};
+    data->indices = {2,0,1};
+    m->geometry = std::move(data);
     m->pixels = std::make_shared<Pixels>(Pixels{1,1,{uint8_t(colour),0,0,255}});
     return m;
 }
@@ -96,8 +97,9 @@ void idle() {
 }
 void check_inputs() {
     Queue many;
-    auto large = triangle();
-    large->indices.resize(3 * 131072);
+    auto big = std::make_shared<Geometry>();
+    auto large = triangle(0,big);
+    big->indices.resize(3 * 131072);
     for (size_t i=0; i<65; ++i) assert(many.submit(i < 17 ? 11 : 22,large,0));
     assert(many.usage(11).owner == 17 && many.usage(11).total == 65);
     many.clear();
@@ -116,23 +118,24 @@ void check_inputs() {
     assert(!inspect(0).room(1,1));
     heap[3] = 1; heap[1] = UINTPTR_MAX - 7;
     assert(!inspect(6).room(1,1));
-    auto model = triangle();
+    auto data = std::make_shared<Geometry>();
+    auto model = triangle(0,data);
     assert(model->valid());
     Projection camera;
     camera.view.v[12] = -20;
     camera.projection.v[0] = 2;
     model->transform.v[12] = 21;
     Vertex projected{};
-    assert(camera.project(model->transform,model->vertices[1],projected));
+    assert(camera.project(model->transform,data->vertices[1],projected));
     assert(projected.clip[0] == 4 && projected.clip[3] == 1 && projected.uv[0] == 1);
     camera.projection.v[0] = std::numeric_limits<float>::max();
-    assert(!camera.project(model->transform,model->vertices[1],projected));
+    assert(!camera.project(model->transform,data->vertices[1],projected));
     model->transform.v[12] = NAN; assert(!model->valid()); model->transform = Matrix::identity();
-    model->indices[2] = UINT32_MAX; assert(!model->valid());
-    model->indices.clear(); assert(!model->valid());
-    model->indices = {0,1,2}; model->vertices[1].clip[2] = NAN; assert(!model->valid());
-    model->vertices[1].clip[2] = 1; model->vertices[0].uv[1] = INFINITY; assert(!model->valid());
-    model->vertices[0].uv[1] = 0; model->vertices[0].tint[3] = NAN; assert(!model->valid());
+    data->indices[2] = UINT32_MAX; assert(!model->valid());
+    data->indices.clear(); assert(!model->valid());
+    data->indices = {0,1,2}; data->vertices[1].clip[2] = NAN; assert(!model->valid());
+    data->vertices[1].clip[2] = 1; data->vertices[0].uv[1] = INFINITY; assert(!model->valid());
+    data->vertices[0].uv[1] = 0; data->vertices[0].tint[3] = NAN; assert(!model->valid());
     Ring r{1024,1020,0,16,1024};
     assert(r.consume(32) && r.live == 36);
     r = {1024,240,1024,16,1024}; assert(!r.consume(1));
@@ -206,7 +209,7 @@ void replacement() {
         assert(g.out[16]==56 && g.out[18]==7 && g.out[24]==12 && g.out[32]==17 && g.out[64]==1);
         assert(g.out[72]==32 && g.out[74]==9 && g.out[80]==16 && g.out[88]==128 && g.out[96]==120);
         assert(g.out[104]==24 && g.out[106]==13 && g.out[108]==3 && g.out[112]==1);
-        assert(!std::memcmp(g.memory,&m->vertices[2],sizeof(Vertex)));
+        assert(!std::memcmp(g.memory,&m->geometry->vertices[2],sizeof(Vertex)));
     };
     q.each(t.number,run);
     assert((ids==std::vector<unsigned>{71,72}));

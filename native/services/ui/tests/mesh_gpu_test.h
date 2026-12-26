@@ -8,11 +8,19 @@
 namespace mesh_test {
 template<class Allocate>
 void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, VkDescriptorSetLayout layout,
-          Allocate allocate, kui::mesh::Pass mode = kui::mesh::Pass::colour) {
+          Allocate allocate, kui::mesh::Pass mode = kui::mesh::Pass::colour, unsigned variant=0) {
     using namespace kui::mesh;
     constexpr uint32_t side = 16;
     const VkExtent2D size{side,side};
     const bool motion=mode==Pass::motion, depth=mode==Pass::write, sampled=motion || mode==Pass::test;
+    const bool ground=variant==1, animated=variant==3;
+    Source source{};
+    source.depth=sampled;
+    source.ground=ground;
+    if (animated) source.vertex={1};
+    else if (!ground) { source.vertex={4,6}; source.fragment={21,16}; }
+    auto program=variant ? cook::make(source,1) : nullptr;
+    REQUIRE(!variant || program);
     const VkFormat linear=motion ? VK_FORMAT_R16G16_SNORM : depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
     VkMemoryRequirements req{};
     const VkImageSubresourceRange one{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -42,7 +50,7 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         OK(vkCreateDescriptorSetLayout(d,&l,nullptr,&layout));
     }
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,nullptr,0,4096,
-                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT|VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
     VkBuffer buffer{};
     OK(vkCreateBuffer(d,&bi,nullptr,&buffer));
     vkGetBufferMemoryRequirements(d,buffer,&req);
@@ -58,6 +66,9 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         if (motion) { v.tint[0]=v.clip[0]+.25f; v.tint[1]=v.clip[1]; }
     }
     std::memcpy(data,verts,sizeof verts);
+    // Two columns, opaque red and green. The readback at 256 ends before this range.
+    const uint32_t stripes[]{0xff0000ff,0xff00ff00,0xff0000ff,0xff00ff00};
+    std::memcpy(static_cast<uint8_t*>(data)+3072,stripes,sizeof stripes);
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,nullptr,pool,1,&layout};
     VkDescriptorSet set{};
     OK(vkAllocateDescriptorSets(d,&ai,&set));
@@ -101,11 +112,15 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     if (motion) frag=kMotion;
     if (depth) frag=kWriteDepth;
     if (mode==Pass::test) frag=kTestDepth;
-    VkPipelineShaderStageCreateInfo shaders[]{stage(VK_SHADER_STAGE_VERTEX_BIT,kVertex), stage(VK_SHADER_STAGE_FRAGMENT_BIT,frag)};
-    VkVertexInputBindingDescription vb{0,sizeof(Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
+    std::span<const uint32_t> vert=kVertex;
+    if (program) { vert=program->vertex; frag=program->fragment; }
+    VkPipelineShaderStageCreateInfo shaders[]{stage(VK_SHADER_STAGE_VERTEX_BIT,vert), stage(VK_SHADER_STAGE_FRAGMENT_BIT,frag)};
+    VkVertexInputBindingDescription vb{0,uint32_t(program ? sizeof(MaterialVertex) : sizeof(Vertex)),VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription a[]{{0,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Vertex,clip)},
-        {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(Vertex,uv)},{2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Vertex,tint)}};
-    VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,nullptr,0,1,&vb,3,a};
+        {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(Vertex,uv)},{2,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(Vertex,tint)},
+        {3,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(MaterialVertex,parameters)},
+        {4,0,VK_FORMAT_R32G32B32A32_SFLOAT,offsetof(MaterialVertex,frame)}};
+    VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,nullptr,0,1,&vb,program ? 5u : 3u,a};
     VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,nullptr,0,
                                                 VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkViewport viewport{0,0,float(side),float(side),0,1};
@@ -117,6 +132,8 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     VkPipelineColorBlendAttachmentState blend{VK_TRUE,VK_BLEND_FACTOR_ONE,VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,VK_BLEND_OP_ADD,
                                               VK_BLEND_FACTOR_ONE,VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,VK_BLEND_OP_ADD,15};
     VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,nullptr,0,VK_FALSE,{},1,&blend};
+    if (ground) blend={VK_TRUE,VK_BLEND_FACTOR_DST_COLOR,VK_BLEND_FACTOR_ONE,VK_BLEND_OP_ADD,
+                       VK_BLEND_FACTOR_ZERO,VK_BLEND_FACTOR_ONE,VK_BLEND_OP_ADD,15};
     VkGraphicsPipelineCreateInfo pipe{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,nullptr,0,2,shaders,&input,&ia,nullptr,
                                       &vp,&rs,&ms,nullptr,&bs,nullptr,pl,pass};
     VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,nullptr,0,
@@ -130,13 +147,26 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     VkPipeline pipeline{};
     OK(vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&pipe,nullptr,&pipeline));
     for (int frame : {0,1}) {
+        if (program) for (int i=0;i<3;++i) {
+            MaterialVertex v{verts[i],{.5f,.5f,ground ? 1.f : .5f,1},{frame ? 1.f : 2.f,0,.25f,0}};
+            if (animated) {
+                v.vertex.uv[0]=.25f;
+                v.parameters={frame ? 0.f : .5f,0,0,0};
+                v.frame[0]=1;
+            }
+            std::memcpy(static_cast<uint8_t*>(data)+i*sizeof v,&v,sizeof v);
+        }
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         OK(vkBeginCommandBuffer(cb,&begin));
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,nullptr,0,VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_QUEUE_FAMILY_IGNORED,VK_QUEUE_FAMILY_IGNORED,src.image,one};
         vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&b);
         VkClearColorValue pixels{{float(!frame),float(frame),0,1}};
-        vkCmdClearColorImage(cb,src.image,b.newLayout,&pixels,1,&one);
+        if (ground) pixels={{0,0,1,1}};
+        if (animated) {
+            VkBufferImageCopy upload{3072,0,0,{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},{},{2,2,1}};
+            vkCmdCopyBufferToImage(cb,buffer,src.image,b.newLayout,1,&upload);
+        } else vkCmdClearColorImage(cb,src.image,b.newLayout,&pixels,1,&one);
         b.oldLayout=b.newLayout; b.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         b.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
         vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&b);
@@ -178,6 +208,13 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
                 REQUIRE(delta[0]==(frame ? 0 : 4096) && delta[1]==0);
             } else if (sampled && frame) {
                 REQUIRE(!rgba[0] && !rgba[1] && rgba[2]==0x3c00 && rgba[3]==0x3c00);
+            } else if (ground) {
+                REQUIRE(!rgba[0] && !rgba[1] && rgba[2]==0x3d00 && rgba[3]==0x3c00);
+            } else if (animated) {
+                REQUIRE(rgba[1-frame]==0x3800 && rgba[frame]==0 && rgba[2]==0x3800 && rgba[3]==0x3c00);
+            } else if (program) {
+                REQUIRE(rgba[0]==(frame ? 0x3400 : 0) && !rgba[1] &&
+                        rgba[2]==(frame ? 0x3800 : 0x3c00) && rgba[3]==0x3c00);
             } else {
                 REQUIRE(rgba[frame] == 0x3800 && rgba[1-frame] == 0 && rgba[2] == 0x3800 && rgba[3] == 0x3c00);
             }
@@ -200,8 +237,13 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         vkDestroyImage(d,p.image,nullptr);
         vkFreeMemory(d,p.ram,nullptr);
     }
-    std::printf("mesh_gpu: mode %u, 512 pixel checks passed\n",unsigned(mode));
-    if (mode==Pass::colour)
+    std::printf("mesh_gpu: mode %u material %u, 512 pixel checks passed\n",unsigned(mode),variant);
+    if (mode==Pass::colour && !variant) {
         for (auto next : {Pass::test,Pass::write,Pass::motion}) draw(d,queue,cb,pool,layout,allocate,next);
+        draw(d,queue,cb,pool,layout,allocate,Pass::test,1);
+        draw(d,queue,cb,pool,layout,allocate,Pass::test,2);
+        draw(d,queue,cb,pool,layout,allocate,Pass::colour,2);
+        draw(d,queue,cb,pool,layout,allocate,Pass::colour,3);
+    }
 }
 } // namespace mesh_test

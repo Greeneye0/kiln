@@ -159,13 +159,15 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
         model->history=std::make_shared<History>();
         model->consumed=old ? old->model->consumed : std::make_shared<uint64_t>(0);
         std::memcpy(model->transform.v,d->transform,sizeof d->transform);
-        model->vertices.reserve(d->vertex_count);
+        auto geometry=std::make_shared<Geometry>();
+        geometry->vertices.reserve(d->vertex_count);
         for (uint32_t i = 0; i < d->vertex_count; ++i) {
             const auto& v = d->vertices[i];
-            model->vertices.push_back({{v.position[0],v.position[1],v.position[2],1},{v.uv[0],v.uv[1]},
+            geometry->vertices.push_back({{v.position[0],v.position[1],v.position[2],1},{v.uv[0],v.uv[1]},
                                       {v.tint[0],v.tint[1],v.tint[2],v.tint[3]}});
         }
-        model->indices.assign(d->indices,d->indices+d->index_count);
+        geometry->indices.assign(d->indices,d->indices+d->index_count);
+        model->geometry=std::move(geometry);
         if (!model->valid()) return KILN_ERR_INVALID_ARGUMENT;
         const auto rc = make_picture(owner,*d,*model);
         if (rc != KILN_OK) return rc;
@@ -190,6 +192,58 @@ KilnResult KILN_CALL submit(KilnOwner owner, KilnHandle id, const KilnRenderMesh
             logf(KILN_LOG_WARN,"render: a mesh exceeds 131072 triangles and may run out of upload space");
         return KILN_OK;
     } catch (...) { return KILN_ERR_INTERNAL; }
+}
+KilnResult KILN_CALL material(KilnOwner owner, KilnHandle id, KilnRenderMaterial* m) {
+    if (!m || m->size<sizeof *m) return KILN_ERR_INVALID_ARGUMENT;
+    auto refuse=[&](KilnResult rc,const char* why) {
+        std::snprintf(m->detail,sizeof m->detail,"%s",why);
+        return rc;
+    };
+    const auto request=epoch.load();
+    if (!owner || stopped || owner_gone(owner)) return refuse(KILN_ERR_REVOKED,"The owner has stopped.");
+    if (failed || vkwork::gate.stopped()) return refuse(KILN_ERR_UNAVAILABLE,"The renderer stopped after a graphics failure.");
+    try {
+        auto old=queue.find(owner,id);
+        if (!old) return refuse(KILN_ERR_NOT_FOUND,"This owner has no such mesh.");
+        const auto& model=*old->model;
+        Source source{};
+        source.depth=model.depth!=0;
+        source.ground=m->kind==KILN_MATERIAL_GROUND;
+        std::copy_n(m->vertex,4,source.vertex.begin());
+        std::copy_n(m->fragment,4,source.fragment.begin());
+        if (m->kind>KILN_MATERIAL_PROGRAM || (!m->kind && (source.vertex!=Ops{} || source.fragment!=Ops{})))
+            return refuse(KILN_ERR_INVALID_ARGUMENT,"Invalid material kind or unexpected stages.");
+        for (auto f:m->parameters) if (!std::isfinite(f))
+            return refuse(KILN_ERR_INVALID_ARGUMENT,"Material parameters must be finite.");
+        if (source.ground && (m->parameters[3]<=0 || m->parameters[0]<0 || m->parameters[1]<0 || m->parameters[2]<0))
+            return refuse(KILN_ERR_INVALID_ARGUMENT,"Supply nonnegative light gain and positive reach.");
+        std::shared_ptr<Selection> selection;
+        if (m->kind) {
+            if (model.motion || model.depth==KILN_MESH_DEPTH_WRITE)
+                return refuse(KILN_ERR_INVALID_ARGUMENT,"Custom coverage requires motion and depth writes off.");
+            if (const auto* why=cook::validate(source)) return refuse(KILN_ERR_INVALID_ARGUMENT,why);
+            auto pick=std::make_shared<Material>();
+            auto previous=model.material ? model.material->good.load() : nullptr;
+            // Changing a parameter neither recompiles nor rekeys the shader pair.
+            const auto same=[&](const auto& p){ return p && p->code->source==source; };
+            if (same(previous)) pick->code=previous->code;
+            else if (model.material && !model.material->rejected && same(model.material->requested))
+                pick->code=model.material->requested->code;
+            else pick->code=cook::make(source,old->revision+1);
+            if (!pick->code) return refuse(KILN_ERR_UNAVAILABLE,"Material modules did not match the fixed interface.");
+            std::copy_n(m->parameters,4,pick->parameters.begin());
+            selection=std::make_shared<Selection>();
+            selection->requested=pick;
+            selection->good.store(previous);
+        }
+        auto next=std::make_shared<Model>(model);
+        next->material=std::move(selection);
+        if (stopped || owner_gone(owner) || request!=epoch ||
+            !queue.submit(owner,next,old->priority,id,old->revision))
+            return refuse(KILN_ERR_NOT_FOUND,"This mesh was replaced or retired while cooking.");
+        *m->detail=0;
+        return KILN_OK;
+    } catch (...) { return refuse(KILN_ERR_INTERNAL,"Could not allocate the mesh material."); }
 }
 KilnResult KILN_CALL read(KilnOwner owner, KilnHandle id, KilnRenderMeshState* out) {
     if (!id || !owner || (out && out->size < sizeof *out)) return KILN_ERR_INVALID_ARGUMENT;
@@ -261,7 +315,24 @@ Reason emit(Graphics& g,const Draw& d) {
     case Pass::write: frag=kWriteDepth; break;
     case Pass::motion: frag=kMotion; break;
     }
-    const auto rc=renderer.recorder.record(g,d,g.target,{kVertex,frag});
+    auto record=[&](const Material* m) {
+        const Program p=m ? Program{m->code->vertex,m->code->fragment,m} : Program{kVertex,frag};
+        return renderer.recorder.record(g,d,g.target,p);
+    };
+    const auto& slot=d.model->material;
+    auto chosen=slot ? (slot->rejected ? slot->good.load() : slot->requested) : nullptr;
+    auto rc=record(chosen.get());
+    if (slot && !g.broken && d.live) {
+        if (rc==Reason::ready && !slot->rejected) slot->good.store(chosen);
+        if (rc==Reason::pipeline && chosen && !slot->rejected) {
+            // Pipeline creation precedes declarations, pass begin, and command writes.
+            // A refused candidate may fall back here without blending a second time.
+            slot->rejected=true;
+            auto previous=slot->good.load();
+            if (previous && previous->code==chosen->code) { previous.reset(); slot->good.store(nullptr); }
+            rc=record(previous.get());
+        }
+    }
     if (g.broken) stop_graph();
     return g.broken ? Reason::device : rc;
 }
@@ -317,6 +388,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) {
         if (why!=Reason::ready) return skip(why);
         if (model.depth && !base.target.depth) return skip(Reason::depth);
         Graphics g=base;
+        g.target.stage=s.bit;
         renderer.drain=links;
         uint64_t id{};
         if (!native_images::graph_picture(d.owner,*model.picture,f.graph,f.number,id)) {
@@ -346,6 +418,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) {
             history.current={f.state,f.graph,f.number,ms,f.session,g.target.width,g.target.height,
                              g.target.camera,model.transform,g.target.exposure,g.target.depth};
             publish(d,f.number,Reason::ready,s.bit);
+            if (model.material && model.material->rejected) missed(d,Reason::rejected);
             {
                 std::lock_guard lock(d.status);
                 d.depth=model.depth ? KILN_MESH_DEPTH_TEST : KILN_MESH_DEPTH_OFF;
