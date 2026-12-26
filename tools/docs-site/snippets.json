@@ -16,7 +16,10 @@
     "docs/kiln/modding/packages.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
-      "2": { "wrap": "method" }
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method", "stubs": ["Player player"] },
+      "4": { "wrap": "method", "stubs": ["Player player", "float radians", "bool doingTrick"] },
+      "5": { "wrap": "method", "stubs": ["Player player", "bool castingStarted", "bool interrupted"] }
     } },
     "docs/kiln/modding/character-bones.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },

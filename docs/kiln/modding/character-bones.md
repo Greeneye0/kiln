@@ -278,5 +278,8 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 costs nothing.
 
 **Not covered:** a whole skeleton of your own with the game's animations; springs of your own (more than 8 bones in a line, wind,
-changes while running); the glider's wing, which is a model of its own without bones; clips, turns and swinging in the game's
+changes while running); clips, turns and swinging in the game's
 character previews (inventory, creator, barber) and in the launcher's 3D preview. See [limits.md](limits.md).
+
+The glider wing has its own model. Use [GliderWing](player-body.md#turn-a-glider) to turn it.
+For a one-shot cast on the player's arms, see [a casting clip](player-body.md#cast-with-an-animation-of-your-own).
