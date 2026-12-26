@@ -625,6 +625,8 @@
     "ui.model_colors": true,
     "ui.model_overlay": true,
     "ui.native_images": true,
+    "ui.native_pass": true,
+    "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
@@ -713,9 +715,7 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true,
-    "ui.native_pass": true,
-    "ui.native_pass.option": true
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2464,6 +2464,7 @@
     "ui/MenuWindow": "0xd63c70",
     "ui/MeshAllocate": "0x11cd690",
     "ui/MeshSubmit": "0x11d6d60",
+    "ui/NativeScreenBegin": "0xbdcbeb",
     "ui/NativeTextDraw": "0xb2bf80",
     "ui/NativeTextLine": "0xb244f0",
     "ui/NativeTextLineBody": "0xb2450c",
@@ -2513,6 +2514,7 @@
     "ui/ScrollLayoutWheelTarget": "0xa472d7",
     "ui/ScrollParamsInit": "0xa45d00",
     "ui/ScrollbarParamsInit": "0xa44d70",
+    "ui/SettingOptionBool": "0xae5230",
     "ui/Slider": "0xcb71b0",
     "ui/SlotAppearance": "0xd32a70",
     "ui/SlotBarDraw": "0xc10de8",
@@ -2746,9 +2748,7 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc",
-    "ui/NativeScreenBegin": "0xbdcbeb",
-    "ui/SettingOptionBool": "0xae5230"
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -5216,9 +5216,11 @@
     "ui/compass.y": "0x2c",
     "ui/ctx.clip": "0x21d0",
     "ui/ctx.clip_depth": "0x1b0",
+    "ui/ctx.draw_key": "0x6ce8",
     "ui/ctx.draw_list": "0x6ce0",
     "ui/ctx.kind": "0x8",
     "ui/ctx.kind_draw": "0x4",
+    "ui/ctx.pass": "0x6cec",
     "ui/ctx.xform_count": "0x4210",
     "ui/ctx.xform_index": "0x4208",
     "ui/ctx.xforms": "0x21e0",
@@ -5246,6 +5248,7 @@
     "ui/detail.scrollScope": "0x1048",
     "ui/detail.unlocked": "0x2e",
     "ui/detail.view": "0x18",
+    "ui/dl.draw_key": "0x35214",
     "ui/dl.xform_flag": "0x352d2",
     "ui/dl.xform_index": "0x3522c",
     "ui/dmg.anim_alpha": "0xc",
@@ -5390,7 +5393,12 @@
     "ui/held.pide_stack": "0x58",
     "ui/hint.binding_size": "0xc4",
     "ui/hint.copy": "0x100",
+    "ui/hint.count": "0x338e8",
+    "ui/hint.drop_at": "0x8",
+    "ui/hint.entry": "0x50",
     "ui/hint.flags": "0x1a",
+    "ui/hint.list": "0x333e8",
+    "ui/hint.max": "0x10",
     "ui/hint.record_last": "0xc0",
     "ui/hint.shown": "0x4",
     "ui/hint.size": "0x50",
@@ -5838,15 +5846,7 @@
     "worldtables/preview.inline": "0x48",
     "worldtables/preview.inline_bytes": "0x800",
     "worldtables/preview.inline_cap": "0x400",
-    "worldtables/rotate.allocator": "0x40",
-    "ui/ctx.draw_key": "0x6ce8",
-    "ui/ctx.pass": "0x6cec",
-    "ui/dl.draw_key": "0x35214",
-    "ui/hint.count": "0x338e8",
-    "ui/hint.drop_at": "0x8",
-    "ui/hint.entry": "0x50",
-    "ui/hint.list": "0x333e8",
-    "ui/hint.max": "0x10"
+    "worldtables/rotate.allocator": "0x40"
   },
   "services": {
     "core": {
@@ -13950,6 +13950,33 @@
         "ui.slots.click": "static"
       }
     },
+    "ui-native-pass": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/HintList.base": "static",
+        "@ui/HintList.count": "static",
+        "@ui/HintList.entry": "static",
+        "@ui/SettingOptionBool.call": "static",
+        "ui/NativeScreenBegin": "static",
+        "ui/SettingOptionBool": "static"
+      },
+      "constants": {
+        "ui/ctx.draw_key": "static",
+        "ui/ctx.pass": "static",
+        "ui/dl.draw_key": "static",
+        "ui/hint.count": "static",
+        "ui/hint.drop_at": "static",
+        "ui/hint.entry": "static",
+        "ui/hint.list": "static",
+        "ui/hint.max": "static"
+      },
+      "features": {
+        "ui.native_pass": "static",
+        "ui.native_pass.option": "static"
+      }
+    },
     "ui-panel-widgets": {
       "level": "static",
       "date": "2026-12-24",
@@ -14966,33 +14993,6 @@
         "world.travel_casts": "static",
         "world.travel_rules": "static",
         "world.travel_rules.glide": "static"
-      }
-    },
-    "ui-native-pass": {
-      "level": "static",
-      "date": "2026-12-26",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@ui/HintList.base": "static",
-        "@ui/HintList.count": "static",
-        "@ui/HintList.entry": "static",
-        "@ui/SettingOptionBool.call": "static",
-        "ui/NativeScreenBegin": "static",
-        "ui/SettingOptionBool": "static"
-      },
-      "constants": {
-        "ui/ctx.draw_key": "static",
-        "ui/ctx.pass": "static",
-        "ui/dl.draw_key": "static",
-        "ui/hint.count": "static",
-        "ui/hint.drop_at": "static",
-        "ui/hint.entry": "static",
-        "ui/hint.list": "static",
-        "ui/hint.max": "static"
-      },
-      "features": {
-        "ui.native_pass": "static",
-        "ui.native_pass.option": "static"
       }
     }
   }

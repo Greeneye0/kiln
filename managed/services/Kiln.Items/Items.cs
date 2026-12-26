@@ -312,7 +312,7 @@ public static unsafe partial class Items
         if (SkillPointItems.IsSkillPoint(item))
         {
             Require("Items.Give");
-            return SkillPointItems.Give(target, count, options);
+            return SkillPointItems.Give(mod, target, count, options);
         }
         if (options.HasFlag(GiveOptions.Notify)) r.Flags |= ItemsNative.Notify;
         if (options.HasFlag(GiveOptions.AllOrNothing)) r.Flags |= ItemsNative.AllOrNothing;

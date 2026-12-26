@@ -313,7 +313,7 @@ enum: MainMenu, PauseMenu
 enum: Play, SpatialHud, Map, MapFilter, Skills, TextDialog, MainMenu, Loading, AirborneHints
 
 ## NativeUiPass `1.0.0` — A live native UI pass registered by `NativePanel.AddPass`.
-- `Active { get; } -> bool` — True while this pass has not been disposed.
+- `Active { get; } -> bool` — True while this pass is registered and its owner is active.
 - `Dispose() -> void` — Unregisters this pass.
 - `Handle { get; } -> ulong` — Native handle (0 if registration was refused as a late call).
 - `Order { get; } -> int` — Sort order among passes in the same part and phase (lower runs first).
@@ -517,6 +517,7 @@ enum: Health, Mana, Stamina, Focus
 - `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
 - `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
+- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
 - `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
 - `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
 - `const FaceDepthCapability = "ui.world_faces.depth" -> string` `0.2.44` — The game's scene depth for world faces (`WorldFaceDepth.Tested`): the sigdb feature that finds the game's upscaler...
@@ -540,6 +541,8 @@ enum: Health, Mana, Stamina, Focus
 - `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
+- `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
+- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
 - `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
 - `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
 - `const WorldImageCapability = "ui.world_image" -> string` `0.2.42` — Images on planes in the world (`WorldDraw.Image`) and four-cornered image draws (`RenderDraw.ImageQuad`)...

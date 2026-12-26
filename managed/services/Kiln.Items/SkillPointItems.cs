@@ -12,7 +12,7 @@ internal static class SkillPointItems
 
     internal static bool IsSkillPoint(ItemId item) => item.Value == ItemId;
 
-    internal static Task<ItemsResult> Give(EntityId target, int count, GiveOptions options)
+    internal static Task<ItemsResult> Give(ModContext? mod, EntityId target, int count, GiveOptions options)
     {
         var item = new ItemId(ItemId);
         if (count is < 1 or > 100000)
@@ -61,7 +61,7 @@ internal static class SkillPointItems
                 Shortfall(givable - would, ask < count && would == ask, null), 0, 0, true));
         }
 
-        return GiveAsync(target, item, count, ask, ModContext.CurrentMod);
+        return GiveAsync(target, item, count, ask, mod);
     }
 
     private static async Task<ItemsResult> GiveAsync(EntityId target, ItemId item, int count, int ask, ModContext? mod)

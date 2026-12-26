@@ -41855,6 +41855,31 @@
             }
           ]
         },
+        "ui.settingOptionBool": {
+          "id": 945,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/SettingOptionBool",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "desc:opaquePtr@rcx",
+            "value:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.native_pass.option",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "world.actorRotation": {
           "id": 1030,
           "since": "1.0.0",
@@ -43712,31 +43737,6 @@
               "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall"
             }
           ]
-        },
-        "ui.settingOptionBool": {
-          "id": 945,
-          "since": "1.0.0",
-          "kind": "function",
-          "side": "client",
-          "stability": "internal",
-          "symbol": "ui/SettingOptionBool",
-          "modes": [
-            "call"
-          ],
-          "taps": [],
-          "thread": "clientMain",
-          "params": [
-            "desc:opaquePtr@rcx",
-            "value:opaquePtr@rdx"
-          ],
-          "returns": "bool",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": [],
-          "capability": "ui.native_pass.option",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
         }
       },
       "retired": {},

@@ -2,6 +2,11 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_ui_chest.h — service `kiln.ui.chest`
+### KilnUiChestApi — 24 bytes
+- kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
+- kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
+
 ## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
 ### KilnUiChromeApi — 88 bytes
 - kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `0.2.35` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
@@ -141,7 +146,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_native.h `KilnUiNativeApi.draw_text_field` @184 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.set_text_field_value` @192 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.release_text_input` @200 `1.0.0`
-- kiln_ui_native.h `KilnUiNativeApi.begin_scroll` @208 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_scroll` @208 `1.0.0` — in_out_offset seeds new state and receives the current offset before this call returns.
 - kiln_ui_native.h `KilnUiNativeApi.end_scroll` @216 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.push_draw_order` @224 `1.0.0`
 - kiln_ui_native.h `KilnUiNativeApi.pop_draw_order` @232 `1.0.0`
