@@ -41,3 +41,32 @@ for name, kind, offset in holes:
     changed[offset] ^= 1
     assert not enabled(changed), name              # each captured offset must agree with the fixed layout
 print('render_sigdb: all checks passed')
+
+# Recreate the calling pattern with one relative call, followed by its callee. A second
+# match, a disagreement about the result field or a changed predicate must fail closed.
+stages = json.loads((root / 'sigdb/symbols/client.d/frame-stages.json').read_text())
+fixture = bytearray(64)
+starts, fields = {}, {}
+for key, symbol in stages['symbols'].items():
+    starts[key] = len(fixture)
+    for token in symbol['find'][0]['pattern'].split():
+        if token.startswith('{'):
+            name, kind = token[1:-1].split(':')
+            fields[name] = len(fixture)
+            fixture += struct.pack('<I', 0 if kind == 'rel32' else 8)
+        else:
+            fixture.append(0 if token == '??' else int(token, 16))
+    fixture += bytes(16)
+site = fields['stages/UsesOutput']
+struct.pack_into('<i', fixture, site, starts['@stages/Predicate'] - site - 4)
+
+def output(data):
+    return Resolver(Image(data), copy.deepcopy(stages)).run()[2]['render.frame_output']
+
+assert output(fixture)
+assert not output(fixture + fixture)
+for pos in (site, starts['@stages/Predicate'] + 14, fields['stages/view.output'], fields['stages/view.aa']):
+    changed = fixture.copy()
+    changed[pos] ^= 1
+    assert not output(changed), pos
+print('frame stages: changed target, predicate, AA state, output and ambiguous caller rejected')

@@ -28,6 +28,10 @@
 namespace kui::upscale::reentry {
 inline bool inside() { return false; }
 }
+namespace kui::stages {
+unsigned losses{};
+void invalidate(uint32_t why) { if (why == KILN_RENDER_STAGES_DEVICE) ++losses; }
+}
 namespace kui {
 void upscale_device_destroy(VkDevice) {}
 }
@@ -1137,7 +1141,10 @@ struct TestSession {
 
     void teardown(bool check_clean_live = true) {
         g_drv.in_drain_call = true;
+        const unsigned losses = stages::losses;
+        const bool active = g_swap_device.load() == dev;
         hk_destroy_device(dev, nullptr);
+        check(stages::losses == losses + active, "only loss of the swap device invalidates frame watches");
         g_drv.in_drain_call = false;
         g_swaps.clear();
         g_retired_swaps.clear();

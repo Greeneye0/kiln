@@ -98,6 +98,7 @@ native/services/ui/chat_log.cpp	symbol_lookup 1
 native/services/ui/chat_offline.cpp	symbol_lookup 1
 native/services/ui/chat_rich.cpp	symbol_lookup 3
 native/services/ui/dinput_pad.cpp	raw_hook 1, symbol_lookup 1
+native/services/ui/frame_stages.cpp	fn_cast 1
 native/services/ui/game.cpp	symbol_lookup 5
 native/services/ui/gpu_frames.cpp	symbol_lookup 2
 native/services/ui/graphics.cpp	fn_cast 1, raw_hook 4

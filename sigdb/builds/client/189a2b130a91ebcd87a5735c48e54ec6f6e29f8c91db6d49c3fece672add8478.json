@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3183,
-    "constants": 3135,
-    "features": 625
+    "symbols": 3191,
+    "constants": 3141,
+    "features": 628
   },
   "features": {
     "abilities.attributes": true,
@@ -110,6 +110,7 @@
     "assets.resources": true,
     "assets.ui_icons": true,
     "audio.game_sounds": true,
+    "audio.mixer": true,
     "audio.narration": true,
     "audio.pitch": true,
     "audio.play": true,
@@ -454,6 +455,9 @@
     "render.fog_height": true,
     "render.fog_live": true,
     "render.fog_noise": true,
+    "render.frame_glow": true,
+    "render.frame_output": true,
+    "render.frame_stages": true,
     "render.gpu_frames": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
@@ -722,8 +726,7 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true,
-    "audio.mixer": true
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -772,10 +775,18 @@
     "assets/UiTexturePopulate": "0xa5d040",
     "attach/SlotAttachmentCompute": "0x3254f0",
     "attach/SlotWorldTap": "0x32575b",
+    "audio/BusLookup": "0x1083a70",
+    "audio/CacheIndex": "0x10829c0",
     "audio/FxSoundAt": "0x2a3000",
     "audio/FxSoundAttached": "0x2a3240",
     "audio/InstanceLookup": "0x1083af0",
+    "audio/MixVoice": "0x1088930",
     "audio/NotifierEvents": "0x310730",
+    "audio/QueueAudio": "0x108e680",
+    "audio/ReleaseSample": "0x1097f70",
+    "audio/RetainSample": "0x1097dd0",
+    "audio/SceneLookup": "0x1083e00",
+    "audio/SoundClock": "0x8a3ba0",
     "audio/SoundIsPlaying": "0x1086e50",
     "audio/SoundPlay": "0x109bf30",
     "audio/SoundPlayVibration": "0x109c5d7",
@@ -784,6 +795,7 @@
     "audio/SoundSetVolume": "0x1092230",
     "audio/SoundStart": "0x10974e0",
     "audio/SoundStop": "0x10982f0",
+    "audio/UpdateLoads": "0x109ecb0",
     "audio/VoiceSetPitch": "0x10956c0",
     "audio/VoiceoverLorePush": "0x1261ca0",
     "audio/VoiceoverRequest": "0x1261c30",
@@ -2043,6 +2055,7 @@
     "speed/SeqClock": "0x21ce2f",
     "speed/SeqServerRet": "0x21ccde",
     "speed/SlotToWorld": "0xfa4350",
+    "stages/UsesOutput": "0x11bf00",
     "stations/AddToBaseStock": "0x4775d0",
     "stations/AddToBaseStockReach": "0x47771a",
     "stations/AreaDepositStockCall": "0x4186be",
@@ -2767,16 +2780,7 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc",
-    "audio/BusLookup": "0x1083a70",
-    "audio/CacheIndex": "0x10829c0",
-    "audio/MixVoice": "0x1088930",
-    "audio/QueueAudio": "0x108e680",
-    "audio/ReleaseSample": "0x1097f70",
-    "audio/RetainSample": "0x1097dd0",
-    "audio/SceneLookup": "0x1083e00",
-    "audio/SoundClock": "0x8a3ba0",
-    "audio/UpdateLoads": "0x109ecb0"
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -5004,6 +5008,12 @@
     "speed/impact.stream": "0xc0",
     "speed/seq.modrm": "0xa7",
     "speed/seq.time": "0x180",
+    "stages/client.scene": "0x188",
+    "stages/scene.view": "0xa8",
+    "stages/view.aa": "0xf38",
+    "stages/view.colour": "0x140",
+    "stages/view.output": "0x180",
+    "stages/view.post": "0x1120",
     "stations/action.amount": "0xc",
     "stations/action.type": "0x40",
     "stations/action.version": "0x3c",
@@ -9120,6 +9130,34 @@
         "render.fog_height": "static",
         "render.fog_live": "static",
         "render.fog_noise": "static"
+      }
+    },
+    "frame-stages": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@stages/Final": "static",
+        "@stages/Glow": "static",
+        "@stages/GlowInput": "static",
+        "@stages/Inputs": "static",
+        "@stages/Predicate": "static",
+        "@stages/Primary": "static",
+        "@stages/ViewState": "static",
+        "stages/UsesOutput": "static"
+      },
+      "constants": {
+        "stages/client.scene": "static",
+        "stages/scene.view": "static",
+        "stages/view.aa": "static",
+        "stages/view.colour": "static",
+        "stages/view.output": "static",
+        "stages/view.post": "static"
+      },
+      "features": {
+        "render.frame_glow": "static",
+        "render.frame_output": "static",
+        "render.frame_stages": "static"
       }
     },
     "gamedata": {

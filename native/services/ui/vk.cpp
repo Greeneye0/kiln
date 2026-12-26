@@ -59,6 +59,7 @@
 #include "image_budget.h"
 #include "render_texture_vk.h"
 #include "scene_surface.h"
+#include "frame_stages.h"
 #include "faces.h"
 #include "fog_shader.h"
 #include "mesh_glow_shader.h"
@@ -158,6 +159,7 @@ bool fail(int level, const char* reason, const char* detail_fmt, ...) {
         }
     }
     vkwork::gate.stop(); // auxiliary depth copies must finish CPU recording before the failure is published
+    stages::invalidate(KILN_RENDER_STAGES_DEVICE);
     g_failed.store(true, std::memory_order_release);
     g_ext.stop_polling(); // completion readers on other threads must not make more calls on a failed device
     return false;
@@ -1340,7 +1342,7 @@ void VKAPI_CALL hk_destroy_device(VkDevice dev, const VkAllocationCallbacks* a) 
     if (upscale::reentry::inside()) return R.destroy_device.load()(dev, a);  // the backend's own (upscale_reentry.h)
     upscale_device_destroy(dev);  // the upscaler backend's Vulkan objects on this device go first (it waits for the GPU)
     VkDevice was = dev;
-    g_swap_device.compare_exchange_strong(was, VK_NULL_HANDLE);
+    if (g_swap_device.compare_exchange_strong(was, VK_NULL_HANDLE)) stages::invalidate(KILN_RENDER_STAGES_DEVICE);
     {
         std::lock_guard<std::mutex> lk(g_mu);
         g_unseen_queues.erase(dev);

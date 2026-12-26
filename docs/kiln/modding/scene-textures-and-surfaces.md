@@ -165,6 +165,28 @@ there is no estimate. The camera sees a darker wall at night, so the picture dar
 person walking in front can have the same effect. This estimate gives the whole picture one brightness.
 It adds no game material, shadows or highlights.
 
+## Watch for a drawing stage (native, since 1.0)
+
+For a native mod with the client's `KilnRenderApi`, keep a watch across frames.
+Pass zero in `handle` on the first call. See the [stage list](../services/scene-textures-and-surfaces.md#primary-frame-stages-native-since-10)
+for what each bit means. Pass `end = true` when done.
+
+```cpp
+bool hasGlow(const KilnRenderApi* api, KilnOwner owner, KilnHandle& handle, bool end) {
+    if (!api || api->header.size < offsetof(KilnRenderApi, stages_read) + sizeof(api->stages_read)
+        || !api->stages_watch || !api->stages_read) return false;
+    if (end) {
+        if (handle) api->stages_read(owner, handle, nullptr);
+        handle = 0;
+        return false;
+    }
+    if (!handle && api->stages_watch(owner, KILN_RENDER_BEFORE_GLOW, &handle) != KILN_OK) return false;
+    KilnRenderStages frame{};
+    frame.size = sizeof frame;
+    return api->stages_read(owner, handle, &frame) == KILN_OK && frame.available != 0;
+}
+```
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's

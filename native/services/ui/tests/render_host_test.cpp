@@ -73,6 +73,12 @@ KilnResult KILN_CALL status(KilnRenderFacesStatus*) { return KILN_ERR_UNAVAILABL
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace gpu_frames
+namespace stages {
+KilnResult KILN_CALL watch(KilnOwner, uint32_t, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL read(KilnOwner, KilnHandle, KilnRenderStages*) { return KILN_ERR_NOT_FOUND; }
+void retire(KilnOwner) {}
+void invalidate(uint32_t) {}
+}
 // scene_surface.cpp is Windows glue (its logic is scene_surface_core.h, tests/scene_surface_test.cpp): the scene surfaces
 namespace scene {
 KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
@@ -172,7 +178,7 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 496 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 512 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
@@ -186,7 +192,8 @@ int main() {
            kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status &&
            kTable.texture_set_pixels == &kui::rtex::set_pixels && kTable.texture_set_png == &kui::rtex::set_png &&
            kTable.texture_reads == &kui::rtex::reads && kTable.surface_probe == &kui::scene::probe &&
-           kTable.surface_probe_read == &kui::scene::probe_read);
+           kTable.surface_probe_read == &kui::scene::probe_read && kTable.stages_watch == &kui::stages::watch &&
+           kTable.stages_read == &kui::stages::read);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op

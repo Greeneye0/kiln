@@ -36,6 +36,34 @@ reports them, and no type or member names them until they qualify (see Held).
 Hosted worlds work like any client: a host's game client draws its own surfaces and captures its own frame. Nothing here
 runs on a server, touches the server world, replicates, or changes what the server streams or makes relevant.
 
+## Primary frame stages (native, since 1.0)
+
+On a client, `stages_watch` requests a mask of places in the player's own world view.
+Only the requested links are shared. The last release removes them. Registration
+works in the middle of a world because each view is compared with the current
+client's scene, world, view state and device. A cached read takes no game sample.
+The picture can still be missing while the world loads.
+
+| Mask in `kiln_render.h` | What was observed |
+|---|---|
+| `KILN_RENDER_BEFORE_WATER` | The last pass before water shading |
+| `KILN_RENDER_BEFORE_EFFECTS` | At least one of three effect calls for this view |
+| `KILN_RENDER_BEFORE_GLOW` | The glow preparation call with this view's post object and colour |
+| `KILN_RENDER_BEFORE_AA` | The scene colour at the entrance to the anti-aliasing recorder |
+| `KILN_RENDER_AFTER_SCENE` | The recorder returned through the game link and the scene's output selector picked a valid colour handle |
+
+The native v9 table appends `stages_watch` and `stages_read` at 496 and 504.
+Test the length and both pointers. Use the same owner for every call. The frame
+number is the GPU clock's `next` during recording. A nonzero number means the view
+reported a draw. It says nothing about GPU completion. Compare `requested` with
+`supported` for missing build support and `available` for skipped stages.
+`reason` and `detail` describe the first gap. When upscaling is off, the final
+colour is the scene input. A replacement that bypasses the recorder has no
+verified final colour. The watch ends on release or owner retirement. A new
+world invalidates the sample and leaves the watch waiting for the next view.
+No command is added by a watch. Checks so far use archived clients and host
+frames. A 33.x server needs no update. A 33.x client lacks this table extension.
+
 ## World capture
 
 `CaptureWorld(area, readBack)` queues one copy; `CaptureWorldEvery(interval, area, readBack)` repeats it (16 ms to one

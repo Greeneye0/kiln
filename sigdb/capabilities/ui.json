@@ -1178,6 +1178,39 @@
       "confidence": "checked",
       "note": "the game's camera for world-space drawing: rendered-frame pose and lens at camera/VisualFrameReady (stamped with vk_presents()), with render/client.CameraWritten supplying distance and fallback; both read only"
     },
+    "render.frame_stages": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.gpu_frames"]},
+      "api": ["kiln_render.h stages_watch", "kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout", "native/services/ui/frame_stages.cpp#view"],
+      "confidence": "checked",
+      "note": "World scene and colour fields. The owner's supported mask also requires the named links and a live GPU frame for availability."
+    },
+    "render.frame_glow": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#load_layout"],
+      "confidence": "checked",
+      "note": "Two independent reads of the view's glow object agree."
+    },
+    "render.frame_output": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 1,
+      "inputs": {"capabilities": ["render.frame_stages"]},
+      "api": ["kiln_render.h stages_read"],
+      "evidence": ["native/services/ui/frame_stages.cpp#record", "native/services/ui/frame_stages.cpp#witness"],
+      "confidence": "checked",
+      "note": "The scene's output selector and both colour slots match. Require a completed pass before use."
+    },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
       "sides": [

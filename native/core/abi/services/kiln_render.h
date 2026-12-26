@@ -798,6 +798,32 @@ typedef struct KilnRenderModelColorsStatus {
     char detail[160]; /* why they are off; empty while available */
 } KilnRenderModelColorsStatus;
 
+/* Places in a primary world frame (1.0). These bits describe recording opportunities.
+ * They do not grant access to the game's command list. */
+#define KILN_RENDER_BEFORE_WATER   1u
+#define KILN_RENDER_BEFORE_EFFECTS 2u
+#define KILN_RENDER_BEFORE_GLOW    4u
+#define KILN_RENDER_BEFORE_AA      8u
+#define KILN_RENDER_AFTER_SCENE   16u
+
+#define KILN_RENDER_STAGES_READY       0u
+#define KILN_RENDER_STAGES_NO_FRAME    1u
+#define KILN_RENDER_STAGES_UNSUPPORTED 2u
+#define KILN_RENDER_STAGES_MISSING     3u
+#define KILN_RENDER_STAGES_DEVICE      4u
+#define KILN_RENDER_STAGES_LAYOUT      5u
+
+typedef struct KilnRenderStages {
+    uint32_t size;         /* sizeof(KilnRenderStages) */
+    uint32_t requested;    /* the bits passed to stages_watch */
+    uint32_t supported;    /* requested places with working links on this build */
+    uint32_t available;    /* supported places seen in this primary frame */
+    uint32_t reason;       /* KILN_RENDER_STAGES_* */
+    uint32_t session;      /* client world number, zero without a frame */
+    uint64_t frame;        /* gpu_frames.next when recording, zero without a frame */
+    char detail[128];      /* first missing prerequisite */
+} KilnRenderStages;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -1006,6 +1032,11 @@ typedef struct KilnRenderApi {
      * Check header.size through surface_probe_read and both pointers first. */
     KilnResult(KILN_CALL* surface_probe)(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out);
     KilnResult(KILN_CALL* surface_probe_read)(KilnOwner owner, KilnHandle probe, KilnRenderProbe* out);
+    /* 1.0. Check header.size through stages_read and both members. Watch a nonempty mask on this
+     * client, poll the cached result with the same owner. NULL out in stages_read ends the watch.
+     * A read alone never subscribes. An ended watch or a different owner returns KILN_ERR_NOT_FOUND. */
+    KilnResult(KILN_CALL* stages_watch)(KilnOwner owner, uint32_t mask, KilnHandle* out);
+    KilnResult(KILN_CALL* stages_read)(KilnOwner owner, KilnHandle watch, KilnRenderStages* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1043,8 +1074,10 @@ static_assert(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnR
 static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_set_png) == 464 &&
               offsetof(KilnRenderApi, texture_reads) == 472,
               "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
-static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && sizeof(KilnRenderApi) == 496,
+static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496,
               "surface depth readings (1.0) are appended at 480");
+static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504 && sizeof(KilnRenderApi) == 512,
+              "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
               "KilnRenderTextureReads is 24 bytes");
 static_assert(sizeof(KilnRenderModelColors) == 56 && offsetof(KilnRenderModelColors, fade_ms) == 32 &&
