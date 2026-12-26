@@ -1839,3 +1839,34 @@ fn walk_size(p: &Path) -> u64 {
         if m.is_dir() { walk_size(&e.path()) } else { m.len() }
     }).sum()
 }
+
+/// Two downloads of one file into the content-addressed cache (two launcher processes, or the launcher and kilnctl, share
+/// the data folder): neither truncates, takes or deletes the other's partial file. One fixed `<file>.part` let the second
+/// download truncate the first one's bytes, rename them away when it finished, or delete them when it failed.
+#[test]
+fn a_download_leaves_another_download_of_the_same_file_alone() {
+    use sha2::Digest;
+    let t = tmp("download-part");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let bytes = b"the blob's own bytes, as Crucible's CDN serves them".to_vec();
+    let sha = crate::hash::hex(sha2::Sha256::digest(&bytes).as_slice());
+    fake.s.lock().unwrap().files.insert(format!("blob:{sha}"), bytes.clone());
+    let c = Crucible::new(&ep, &fake, "0");
+    let dest = t.0.join("cache").join("b").join(&sha);
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    // the other download, half way: its partial file under the name a download used to take
+    let other = crate::util::with_suffix(&dest, ".part");
+    std::fs::write(&other, b"the other download's first half").unwrap();
+    let f = StoredFile { sha256: sha.clone(), size: bytes.len() as u64, url: None };
+    c.download(None, "blob", &f, &dest, &mut |_| {}).unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), bytes);
+    assert_eq!(std::fs::read(&other).ok().as_deref(), Some(&b"the other download's first half"[..]), "the other download's partial file was taken");
+    // a failed download cleans up its own partial file only
+    std::fs::remove_file(&dest).unwrap();
+    fake.s.lock().unwrap().tamper = Some(sha.clone());
+    assert_eq!(c.download(None, "blob", &f, &dest, &mut |_| {}).unwrap_err().code, ErrorCode::HashMismatch);
+    assert_eq!(std::fs::read(&other).ok().as_deref(), Some(&b"the other download's first half"[..]), "a failed download deleted the other's partial file");
+    let left: Vec<_> = std::fs::read_dir(dest.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 1, "a download left its own partial file behind: {left:?}");
+}
