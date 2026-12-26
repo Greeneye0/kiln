@@ -107,9 +107,10 @@ def _under(mod, target):
     """`target` as (parts below the mod's folder, its full path); parts None when it is not below it."""
     _no_climb_out_of_a_link(target)
     full = os.path.normpath(os.path.abspath(target))
-    for base in (os.path.normpath(os.path.abspath(mod)), os.path.realpath(mod)):
+    pfull = Path(full)
+    for base in (os.path.normpath(os.path.abspath(mod)), None):
         try:
-            parts = Path(full).relative_to(base).parts
+            parts = pfull.relative_to(os.path.realpath(mod) if base is None else base).parts
         except ValueError:
             continue
         return (None if ".." in parts else parts), full
@@ -121,15 +122,31 @@ def _spelled(mod, parts):
     cur, out = Path(mod), []
     for part in parts:
         actual = part
-        # A new output has no on-disk spelling. In particular, don't list every sibling
-        # of every new clip. lexists includes dangling links. Never reuse an earlier lookup.
-        if os.path.lexists(fs_path(cur / part)):
-            try:
-                names = os.listdir(fs_path(cur))
-            except OSError:
-                names = []
-            if part not in names:
-                actual = next((n for n in names if n.lower() == part.lower()), part)
+        cand = fs_path(cur / part)
+        # Never reuse an earlier lookup: check every component on disk, without O(N) os.listdir per existing file.
+        if os.path.lexists(cand):
+            if os.path.islink(cand):
+                raise Refused(f"{cur / part} is a link. A cook writes into the mod's own folders only, never through a link")
+            need_list = False
+            if os.name == "nt":
+                try:
+                    real = os.path.basename(os.path.realpath(cand))
+                    if real.lower() == part.lower():
+                        actual = real
+                    else:
+                        need_list = True
+                except OSError:
+                    need_list = True
+            else:
+                alt = part.swapcase()
+                need_list = alt != part and os.path.lexists(fs_path(cur / alt))
+            if need_list:
+                try:
+                    names = os.listdir(fs_path(cur))
+                except OSError:
+                    names = []
+                if part not in names:
+                    actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
         if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
