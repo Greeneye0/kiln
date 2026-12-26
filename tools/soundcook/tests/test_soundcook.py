@@ -419,6 +419,12 @@ class RecipeTests(unittest.TestCase):
         self.assertIn(second, after)
         self.assertIn(own, after)
         self.assertEqual(len(after), len(man["entries"]) + 1)
+        # and so does a change of the file's own entry
+        listed.write_text(json.dumps({"format": 1, "entries": [second, *(dict(e, mode="other") if e == own else e for e in man["entries"])]}))
+        self.assertEqual({e["file"] for e in self.run_recipe()["manifest"]["mismatched"]}, {own["file"]})
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertEqual([e for e in after if e["file"] == own["file"]], [second, own])
         # without the file's own entry the second one may be an old id of the cook: it is replaced
         listed.write_text(json.dumps({"format": 1, "entries": [second if e == own else e for e in man["entries"]]}))
         self.assertTrue(self.run_recipe(update_manifest=True)["ok"])

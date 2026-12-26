@@ -33,6 +33,18 @@
         }
       ]
     },
+    "@gamedata/RegisterTemplateInfo.flags": {
+      "comment": "Copies TemplateResource.farCulling (+0x0a) -> TemplateInfo+0xa5, TemplateResource.omitTransformReplication (+0x0b) -> TemplateInfo+0xa7, and alwaysRelevant -> TemplateInfo+0xa4 once at registration. Updating TemplateResource later does not refresh TemplateInfo unless Kiln mirrors the flag byte there.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "gamedata/RegisterTemplateInfo",
+            "size": 2048
+          },
+          "pattern": "0F 92 C0 41 88 84 24 {gamedata/tinfo.always_relevant:d32} 0F B6 43 {gamedata/tmplres.far_culling:d8} 41 88 84 24 {gamedata/tinfo.far_culling:d32} 0F B6 43 {gamedata/tmplres.omit_transform:d8} 41 88 84 24 {gamedata/tinfo.omit_transform:d32}"
+        }
+      ]
+    },
     "gamedata/LoadBalancingTable": {
       "comment": "Resident BalancingTable loader, server RVA 0x966da0 / client RVA 0xebef00 (builds 26430253 / 26430625). +0x06 tests the pointer and skips resolving an already-loaded table; +0x7d stores the resolved pair, +0x81 reads its pointer. All three field captures must agree at +0x20. Evidence: dev32 rbal research, Q1 Resident object.",
       "find": [
@@ -509,6 +521,21 @@
     },
     "gamedata/tinfo.world_data": {
       "min_votes": 1
+    },
+    "gamedata/tinfo.always_relevant": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.far_culling": {
+      "min_votes": 1
+    },
+    "gamedata/tinfo.omit_transform": {
+      "min_votes": 1
+    },
+    "gamedata/tmplres.far_culling": {
+      "min_votes": 1
+    },
+    "gamedata/tmplres.omit_transform": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -689,6 +716,25 @@
         "spawn/record.id",
         "world/registry.templates",
         "world/storage.entities"
+      ]
+    },
+    "gamedata.template_flags": {
+      "symbols": [
+        "gamedata/RegisterTemplateInfo",
+        "@gamedata/RegisterTemplateInfo.entry",
+        "@gamedata/RegisterTemplateInfo.flags"
+      ],
+      "constants": [
+        "world.storage",
+        "gamedata/tmpl.array",
+        "gamedata/tarr.count",
+        "gamedata/tarr.cap",
+        "gamedata/tinfo.size",
+        "gamedata/tinfo.always_relevant",
+        "gamedata/tinfo.far_culling",
+        "gamedata/tinfo.omit_transform",
+        "gamedata/tmplres.far_culling",
+        "gamedata/tmplres.omit_transform"
       ]
     }
   }

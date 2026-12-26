@@ -483,6 +483,16 @@ public sealed class NpcBodyLoweringTests : IDisposable
         Assert.Equal(1.5, (double)low.Json["templateTweak"]!["ScaleComponent.uniformScale"]!);
     }
 
+    [Fact]
+    public void A_creature_tweak_lowers_far_culling_and_omit_transform_replication()
+    {
+        using var fixture = new CookedBody();
+        var low = fixture.LowerCreatureJson("""{"tweak":{"farCulling":true,"omitTransformReplication":true}}""");
+        var tweak = low.Json["templateTweak"]!;
+        Assert.True((bool)tweak["farCulling"]!);
+        Assert.True((bool)tweak["omitTransformReplication"]!);
+    }
+
     [Theory]
     [InlineData("""{"addComponents":["GenericFeetIKComponent"]}""", "addComponents")]
     [InlineData("""{"tweak":{"ScaleComponent.uniformScale":2}}""", "tweak")]
