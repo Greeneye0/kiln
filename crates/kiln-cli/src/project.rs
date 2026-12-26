@@ -143,9 +143,25 @@ pub fn jsonc(text: &str) -> Result<Value> {
                 i += 2;
             }
             b',' => {
+                // what comes next, past whitespace and comments: a comment before the closing bracket keeps a comma trailing
                 let mut j = i + 1;
-                while j < b.len() && (b[j] as char).is_whitespace() {
-                    j += 1;
+                loop {
+                    while j < b.len() && (b[j] as char).is_whitespace() {
+                        j += 1;
+                    }
+                    if b.get(j) == Some(&b'/') && b.get(j + 1) == Some(&b'/') {
+                        while j < b.len() && b[j] != b'\n' {
+                            j += 1;
+                        }
+                    } else if b.get(j) == Some(&b'/') && b.get(j + 1) == Some(&b'*') {
+                        j += 2;
+                        while j + 1 < b.len() && !(b[j] == b'*' && b[j + 1] == b'/') {
+                            j += 1;
+                        }
+                        j += 2;
+                    } else {
+                        break;
+                    }
                 }
                 if j < b.len() && (b[j] == b'}' || b[j] == b']') {
                     i += 1; // trailing comma
@@ -168,6 +184,18 @@ pub fn jsonc(text: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A comment between the last comma and the closing bracket made the comma look like it was not trailing:
+    /// `"version": "1.0", // note` before `}` failed to parse.
+    #[test]
+    fn jsonc_takes_a_comma_before_a_comment_and_the_end_as_trailing() {
+        let v = jsonc("{\"version\": \"1.0\", // note\n}").unwrap();
+        assert_eq!(v["version"], "1.0");
+        let v = jsonc("[1, 2, /* the end */ ]").unwrap();
+        assert_eq!(v, serde_json::json!([1, 2]));
+        let v = jsonc("[1, /* not the end */ 2]").unwrap();
+        assert_eq!(v, serde_json::json!([1, 2]));
+    }
 
     #[test]
     fn jsonc_strips_comments_and_trailing_commas() {
