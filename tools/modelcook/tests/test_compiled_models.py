@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Byte comparison with the Python model maker. Set KILN_TEST_MODELS to a built kiln to exercise its pipe."""
+import base64
 import json
 import os
 import random
@@ -71,6 +72,34 @@ class Compiled(M.Base):
                 mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
             self.assertEqual(make(4), reference)
         return reference[0]
+
+    @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
+    def test_external_buffers_integer_weights_and_halfway_uvs(self):
+        jobs = []
+        for width in (1, 2):
+            path = self.root / f"outside{width}.gltf"
+            points = [(0., -0., 0.), (0., .5, 1.), (.25, 1., .75)]
+            part = dict(positions=points, indices=[0, 1, 2], joints=[(2, 0, 1, 2)] * 3, weights=[(.25,) * 4] * 3,
+                        uvs=[(-0., 2**-25), (3 * 2**-25, 1 + 2**-11), (0., 1.)])
+            nodes = [dict(mesh=0, skin=0)] + [dict(name=f"j{i}") for i in range(3)]
+            C.write_gltf(path, [[part]], nodes, [dict(joints=[1, 2, 3], ibm=[C.translate(0, 0, 0)] * 3)])
+            doc = json.loads(path.read_text())
+            buf = doc["buffers"][0]
+            data = bytearray(base64.b64decode(buf["uri"].split(",")[1]))
+            prim = doc["meshes"][0]["primitives"][0]
+            if width == 1:
+                del prim["indices"]
+            w = doc["accessors"][prim["attributes"]["WEIGHTS_0"]]
+            w.update(componentType=5121 if width == 1 else 5123, normalized=True)
+            offset = doc["bufferViews"][w["bufferView"]]["byteOffset"]
+            struct.pack_into("<12" + ("B" if width == 1 else "H"), data, offset, *([100, 100, 100, 0] + [1, 1, 1, 255] + [1] * 4))
+            path.with_suffix(".bin").write_bytes(data)
+            buf["uri"] = path.with_suffix(".bin").name
+            path.write_text(json.dumps(doc))
+            args = ([str(path)], None)
+            kw = dict(guid=C.NEW, material=C.fakegame.MATERIAL, target=W.target_with())
+            jobs.append((args, kw, width))
+        self.compare(jobs)
 
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_body_and_server(self):
