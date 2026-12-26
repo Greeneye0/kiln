@@ -31,6 +31,25 @@ public static unsafe class Entry
         }
     }
 
+    /// <summary>Dedicated server only: checks due mod cooks and cooks them before native plugins initialize. Never stops
+    /// server startup when a mod's cook fails: that mod stays off with its reason.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    public static int PrepareServerCook(void* pointer)
+    {
+        var api = (KilnApi*)pointer;
+        try
+        {
+            if (api == null || api->AbiVersion != KilnAbi.Version) return 2;
+            ServerCookPreflight.Prepare(api);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            try { if (api != null) HostRuntime.EmergencyLog(api, "server cook preflight failed: " + e); } catch { }
+            return 1;
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int Init(void* api)
     {
