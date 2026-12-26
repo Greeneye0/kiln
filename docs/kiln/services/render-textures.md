@@ -79,7 +79,7 @@ The picture the game presents: its 3D view with the game's HUD and menus, and Ki
 backdrop behind Kiln's menus when they show (`Covered` tells). Never Kiln's own overlay: its windows, HUD lines and
 render-event drawings. So a capture shows the world as the player saw it at that frame, from the player's own camera.
 A mod that wants the far side of a portal captures it while the player is there (on arrival, when the portal is placed)
-and keeps the texture; it cannot move the camera to take the picture (see [Not here](#not-here)).
+and keeps the texture; it cannot move the camera to take the picture (see [Pictures in the world](#pictures-in-the-world)).
 
 A texture keeps the swapchain's pixel format and encoding (8-bit sRGB, HDR10 or scRGB), so it draws back as it was
 captured. If the game's picture format changes (the player switches HDR on or off), the texture goes back to `Waiting`
