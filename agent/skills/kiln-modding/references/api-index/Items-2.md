@@ -1,5 +1,19 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearResult `0.2.12` — The result of a gear write.
+- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
+- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
+- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
+- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
+- `Item { get; init; } -> ItemInstanceRef` — The item.
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
+- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
+- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
+- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
+- `Status { get; init; } -> GearStatus` — The outcome.
+- `Steps { get; init; } -> int` — Sim steps between the call and the write.
+
 ## GearState `0.2.12` — One item's rarity, enhancements, level and durability as the server's world has them now (`Items.GearOf`).
 - `GearState(ItemInstanceRef Item, ItemId Type, ItemRarity Rarity, ItemRarity TypeRarity, ItemRarity MaxRarity, int Level, int BaseLevel, int Enhancements, int Unlocked, int MaxLevel, bool HasSocket, int? Durability, int? DurabilityMax, IReadOnlyList<PerkSlot> Perks)`
 - `BaseLevel { get; init; } -> int` — `GearState.Level` without the unlocked enhancements: the level it was made at, inside the type's level range.
@@ -261,6 +275,9 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
 - `static ContainerNamesAvailable { get; } -> bool` — True when `Items.ContainerName` can read names on this game build (capability `items.names`).
 - `static ContainerRenameAvailable { get; } -> bool` `0.2.13` — True when `Items.SetContainerName` can rename here now: capability `items.rename` (the game build's rename is...
+- `static DepositArea(EntityId player, DepositTarget target, DepositOptions? options = null) -> Task<AreaDepositResult>` `1.0.0` — Quick-stack the player's bags into matching chests in the same base, in one game transaction.
+- `static DepositAreaAvailable { get; } -> bool` `1.0.0` — Whether this runtime supports area deposits.
+- `static DepositTargets(EntityId player, DepositTarget target) -> IReadOnlyList<EntityId>` `1.0.0` — The storage chests that accept deposits in this base, in the order tried.
 - `static Description(ItemId item) -> string?` `0.2.22` — The item's description in the player's game language: `Items.DescriptionIn` with `null`.
 - `static DescriptionIn(ItemId item, string? language) -> string?` `0.2.22` — The item's description in `language` without game markup.
 - `static DisplayName(ItemId item) -> string?` `0.2.7` — The item's name for players (since 0.2.0-dev.29.15).
@@ -332,6 +349,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static ShownAs(ItemId item) -> ItemId` `0.2.34` — The item the game shows for `item` in an inventory, a tooltip and the hotbar (since 0.2.0-dev.32.1): the item...
 - `static SourceOriginsAvailable { get; } -> bool` `0.2.40` — True when `ItemsReceivedEvent.SourceOrigin` can say `SourceOrigin.Mod` here: received events are available...
 - `static StackReplacesAvailable { get; } -> bool` `1.0.0` — True when `Items.ReplaceStack` works here: kiln.items (capability `kiln.items`) takes a stack replacement (since...
+- `static StationUseListening { get; } -> bool` `1.0.0` — True while the client has a listener for `StationUsedEvent`.
 - `static Status() -> ItemsServiceStatus?` — The service's state, or null when it is not loaded.
 - `static Status3() -> ItemsV3Status?` — The v3 parts' state (moves, names, transfer hooks, counters), or null on an older runtime.
 - `static Take(EntityId target, ItemId item, int count = 1, SlotId? from = null, bool exactSlot = false, EntityId? itemEntity = null, bool dryRun = false) -> Task<ItemsResult>` — Takes `count` x `item` out of `target`'s inventory, all or nothing.

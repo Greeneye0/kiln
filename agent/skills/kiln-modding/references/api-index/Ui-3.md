@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayerBar `0.2.56` — One of the local player's own HUD bars.
+enum: Health, Mana, Stamina, Focus
+
 ## PlayerBarAnchor `0.2.56` — Where and how the game drew one of the player's bars in the latest UI frame.
 - `Bar { get; init; } -> PlayerBar` — Which bar.
 - `CanvasPosition { get; init; } -> Vector2` — The bar's top-left corner in the game's UI canvas units.
@@ -270,6 +273,9 @@ enum: Left, Right, Pad `0.2.14`
 - `Pad { get; init; } -> KeyChord?` `0.2.14` — A game controller's button or combination instead of a mouse click (`KeyChord.Parse("Pad:LS")`, `"Pad:LB+A"`...
 - `Take { get; init; } -> bool` — The game never sees the press (no pick-up, no move).
 
+## SlotCorner `1.0.0` — Where a sign goes inside an inventory slot.
+enum: TopLeft, TopRight, BottomLeft, BottomRight
+
 ## SlotMark `0.2.12` — A mark on a slot: drawn over the game's slot, in this player's game only.
 - `SlotMark()`
 - `SlotMark(Color Color, SlotMarkStyle Style = SlotMarkStyle.Border, float Thickness = 3)`
@@ -286,6 +292,12 @@ enum: Border, Fill, Corner
 
 ## SlotModifiers `0.2.12` — Modifier keys held with a click (exact: Ctrl alone is not Ctrl+Shift).
 enum: None, Ctrl, Shift, Alt
+
+## SlotSign `1.0.0` — A tinted game icon in the corner of an item slot.
+- `SlotSign(NativeUiImageRef image)`
+- `Corner { get; init; } -> SlotCorner` — Where to draw it.
+- `Image { get; } -> NativeUiImageRef` — The game's UI image reference.
+- `Tint { get; init; } -> Color` — The sign's colour.
 
 ## StatusLine — A status line of a mod (see `StatusLines`).
 - `Dispose() -> void` — Removes the line.

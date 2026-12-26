@@ -537,6 +537,3 @@ enum: Normal, Big, Huge
 
 ## UiStyle — The look of a Kiln window or screen.
 enum: Kiln, Game, Player `0.2.8`
-
-## UiStyleVar — A spacing or rounding of the current look (`UiDraw.PushVar`); pixels (multiply by `UiDraw.Scale`), the `Align` ones 0..1.
-enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding, FrameBorderSize, ChildRounding, ChildBorderSize, SelectableTextAlign, ButtonTextAlign, ScrollbarSize, WindowBorderSize

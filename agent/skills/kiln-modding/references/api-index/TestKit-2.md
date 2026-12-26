@@ -1,12 +1,5 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.
-
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -384,6 +377,13 @@
 - `Rays { get; } -> IReadOnlyList<TestKit.FakeVoxelRay>` — Every ray that was admitted, in order.
 - `Voxels { get; set; } -> Func<TestKit.FakeVoxelRay, TestKit.FakeVoxelAnswer>?` — What a voxel ray answers.
 - `WithoutSpawnTime(EntityId entity) -> void` — Makes `entity` an anchor without a SpawnTime marker (as a saved entity or an item is in the game): a path request...
+
+## TestKit.HarnessRangedWeapons `1.0.0` — Client observations before the next step, including the local player.
+- `HarnessRangedWeapons(TestKit.KilnHarness harness)`
+- `ChangeWorld() -> void` — Start a fresh client world with no players.
+- `Reads { get; } -> int` — Number of single reads and whole roster reads so far.
+- `Remove(EntityId player) -> void` — Unload a player.
+- `Set(EntityId player, RangedWeapon weapon, ulong occupant = 1, uint travel = 0) -> void` — Set a hand now.
 
 ## TestKit.HarnessRenderTextures `1.0.0` — The render textures of a harness (`KilnHarness.RenderTextures`): Kiln.Ui's own `RenderTexture` runs on them.
 - `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.

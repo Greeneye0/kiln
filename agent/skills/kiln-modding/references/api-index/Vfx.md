@@ -34,11 +34,16 @@
 - `Brightness { get; init; } -> float` — The average picture brightness the game measured, log2.
 - `Drawing { get; init; } -> bool` — A picture of the world went through the night light in the last second.
 - `Exposure { get; init; } -> float` — The exposure the game chose for it, before Kiln's limit.
-- `Known { get; init; } -> bool` — The numbers below were read.
+- `Known { get; init; } -> bool` — The numbers below were read during a hold or its fade, including a hold with all strengths 1.
 - `Limit { get; init; } -> float` — The limit in force, where `NightLightEye.LimitShare` is above 0.
 - `LimitShare { get; init; } -> float` — 0: no limit; 1: a limit applies; between them while a hold eases in or out.
+- `LimitSource { get; init; } -> NightLightLimitSource` `1.0.0` — Why this screen chose its limit.
 - `Night { get; init; } -> float` — The game's night in that picture: 0 day, 1 night; -1 when none was seen.
+- `OpenSky { get; init; } -> float?` `1.0.0` — The smoothed share of open sky above this camera, 0 under cover to 1 in the open.
 - `Used { get; init; } -> float` — The exposure the picture was drawn with.
+
+## NightLightLimitSource `1.0.0` — Why this screen chose its current night exposure limit.
+enum: None, Mod, Sky, Default
 
 ## NightLightOptions `0.2.79` — A night as a mod asks for it.
 - `Ambient { get; init; } -> float` — The sky light bounced into shade.

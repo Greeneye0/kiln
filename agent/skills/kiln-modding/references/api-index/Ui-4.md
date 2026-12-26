@@ -49,7 +49,7 @@
 ## Ui.GameHud `0.2.59` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
 - `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
 - `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
-- `static HidePlayDisplay(PlayDisplayHoldOptions? options = null) -> IDisposable` `1.0.0` — Hides everything the game draws while playing (all HUD parts, floating stamina ring, interaction prompts, names and...
+- `static HidePlayDisplay(PlayDisplayHoldOptions? options = null) -> IDisposable` `1.0.0` — Hides everything the game draws while playing (all play HUD parts including the floating stamina ring, interaction...
 - `static Parts { get; } -> IReadOnlyList<GameHudPartInfo>` — A copy of every part, in `GameHudPart` order: where the game laid it out and where it is drawn now.
 - `static PartsAvailable { get; } -> bool` — The parts can be read, moved and hidden here (capability `ui.game_hud_parts`): a game client whose HUD scopes Kiln...
 - `static PlayDisplay { get; } -> PlayDisplayState` `1.0.0` — Current state of the whole play-display hold: whether it is hidden, whether Kiln's own play-time overlays are hidden...
@@ -88,10 +88,13 @@
 - `static MarkOf(EntityId item) -> SlotMark?` `0.2.71` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
 - `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
 - `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
+- `static OnPointedChanged(Action<VisibleSlot?> handler) -> UiValueRegistration` `1.0.0` — Called after the game UI frame on entering, changing or leaving an occupied slot.
 - `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
+- `static Pointed { get; } -> VisibleSlot?` `1.0.0` — The occupied slot under the pointer, or the last drawn focused slot while using a pad.
 - `static Screen { get; } -> InventoryScreen?` — The game's backpack or chest screen open now, or null (any thread).
 - `static ScreenChanged -> Action<InventoryScreen?, InventoryScreen?>?` — (previous, current) on the game's UI thread right after the UI frame in which a backpack or chest screen opened...
 - `static Selected { get; } -> VisibleSlot?` `0.2.14` — The slot the game's own selection is on in its latest UI frame, on a screen with a pointer (the backpack and...
+- `static SignWhen(Func<VisibleSlot, SlotSign?> rule) -> NativeUiPass` `1.0.0` — A sign for each occupied slot, chosen by item, inventory page and slot index or other slot data.
 - `const TintCapability = "ui.slots.tint" -> string` `0.2.17` — Native background colour rules for the game's own inventory slots.
 - `static TintWhen(Func<UiItemView, Color?> rule, ItemId item = default(ItemId)) -> IDisposable` `0.2.17` — Changes the game's own slot background, not an overlay mark.
 - `static Unmark(EntityId item) -> void` — Removes your mod's mark from the item's slots (see `Inventory.Mark`).
@@ -107,6 +110,7 @@
 - `static AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase = NativeUiPhase.After, int order = 0) -> NativeUiPass` — Registers a per-frame callback inside `part`, before or after the game's content, ordered by `order` (lower runs first).
 - `static Available { get; } -> bool` — True when `kiln.ui.native` is available on this game client.
 - `const Capability = "ui.native_pass" -> string` — The capability row for native game-UI drawing: `ui.native_pass`.
+- `static CreatePicture(int width, int height, ReadOnlySpan<byte> rgba) -> NativeUiPicture?` — Copies a mod's own tightly packed RGBA8 picture, up to 4096 by 4096.
 - `static Passes(bool ownOnly = false) -> IReadOnlyList<NativeUiPassInfo>` — Reads back registered passes and recorded lists, ordered by part, phase and sort order.
 - `static Status { get; } -> NativeUiStatus` — Current status, active counts, fault/clean-up counters and measured timings.
 - `static UnavailableReason { get; } -> string` — Why `NativePanel.Available` is false in plain words; empty when available.

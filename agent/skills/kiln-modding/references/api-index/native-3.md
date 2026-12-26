@@ -203,6 +203,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_native_image.h `KilnNativeImageApi.set_idle` @56 `0.2.49` — 56 hint: hidden layer, evict first
 - kiln_native_image.h `KilnNativeImageApi.status` @64 `0.2.49` — 64 any thread
 
+## services/kiln_native_reload.h — service `kiln.native.reload`
+### KilnNativeReloadApi — 56 bytes
+- kiln_native_reload.h `KilnNativeReloadApi.count` @8 `1.0.0` — Number of discovered native mods (reloadable and non-reloadable).
+- kiln_native_reload.h `KilnNativeReloadApi.get` @16 `1.0.0` — Snapshot of native mod 'index' (0..count-1).
+- kiln_native_reload.h `KilnNativeReloadApi.find` @24 `1.0.0` — Snapshot of native mod 'id'.
+- kiln_native_reload.h `KilnNativeReloadApi.reload` @32 `1.0.0` — Attempts a hot reload of native mod 'id' now.
+- kiln_native_reload.h `KilnNativeReloadApi.poll_triggers` @40 `1.0.0` — Checks '\<mod folder>/reload' trigger files for reloadable native mods, deleting each found trigger and...
+- kiln_native_reload.h `KilnNativeReloadApi.trigger_folder` @48 `1.0.0` — The discovered directory of an enabled, opt-in mod at get() index, including pending world starts.
+
 ## services/kiln_net.h — service `kiln.net`
 ### KilnNetApi — 184 bytes
 - kiln_net.h `KilnNetApi.status` @8
@@ -522,65 +531,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry_view.h `KilnRegistryViewApi.entry_json` @40 `0.2.33` — Every field of one entry: {"view", "id", "tier", "fields": {"\<path>": value}, "refused": {"\<path>"...
 - kiln_registry_view.h `KilnRegistryViewApi.kind_fields_json` @48 `0.2.33` — (since 0.2.0-dev.32 J1d; header.size >= 56) The fields of one kind of a variant field, kind =...
 - kiln_registry_view.h `KilnRegistryViewApi.read_many_json` @56 `0.2.33` — (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each...
-
-## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 480 bytes
-- kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
-- kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
-- kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
-- kiln_render.h `KilnRenderApi.camera` @32 `0.2.0` — camera: KILN_ERR_UNAVAILABLE when feature render.camera is off (out->available = 0, the rest zero)....
-- kiln_render.h `KilnRenderApi.world_to_screen` @40 `0.2.0`
-- kiln_render.h `KilnRenderApi.line` @48 `0.2.0`
-- kiln_render.h `KilnRenderApi.rect` @56 `0.2.0`
-- kiln_render.h `KilnRenderApi.circle` @64 `0.2.0` — segments 0 = automatic
-- kiln_render.h `KilnRenderApi.triangle` @72 `0.2.0`
-- kiln_render.h `KilnRenderApi.polyline` @80 `0.2.0` — xy = count pairs; filled draws a convex polygon
-- kiln_render.h `KilnRenderApi.text` @88 `0.2.0` — size 0 = the default font size; flags KILN_RENDER_TEXT_*
-- kiln_render.h `KilnRenderApi.text_size` @96 `0.2.0`
-- kiln_render.h `KilnRenderApi.image` @104 `0.2.0` — an image from kiln.ui image_load, stretched over the rectangle; uv 0..1; tint 0xFFFFFFFF = as is
-- kiln_render.h `KilnRenderApi.outline` @112 `0.2.13` — outlines (v2, since 0.2.0-dev.30.3; check header.size, see "Outlines" above; any thread) ---- outline: a...
-- kiln_render.h `KilnRenderApi.outline_info` @120 `0.2.13`
-- kiln_render.h `KilnRenderApi.outline_remove` @128 `0.2.13`
-- kiln_render.h `KilnRenderApi.outline_clear` @136 `0.2.13`
-- kiln_render.h `KilnRenderApi.outline_status` @144 `0.2.13`
-- kiln_render.h `KilnRenderApi.text_styled` @152 `0.2.35` — styled text (v4, since 0.2.0-dev.32.2; inside a frame callback) ---- Check header.size >=...
-- kiln_render.h `KilnRenderApi.outline_shape` @160 `0.2.41` — mesh shapes (v5, since 0.2.0-dev.32.13; any thread) ---- Check header.size >= offsetof(KilnRenderApi...
-- kiln_render.h `KilnRenderApi.outline_shape_status` @168 `0.2.41`
-- kiln_render.h `KilnRenderApi.image_quad` @176 `0.2.42` — v6 (since 0.2.0-dev.32.14; check header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*))...
-- kiln_render.h `KilnRenderApi.texture_create` @184 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_capture` @192 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_info` @200 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_image` @208 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_read` @216 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_release` @224 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_clear` @232 `0.2.42`
-- kiln_render.h `KilnRenderApi.texture_status` @240 `0.2.42`
-- kiln_render.h `KilnRenderApi.faces_create` @248 `0.2.44` — v7 (since 0.2.0-dev.32.16; check header.size >= offsetof(KilnRenderApi, faces_status) + sizeof(void*))...
-- kiln_render.h `KilnRenderApi.faces_set` @256 `0.2.44`
-- kiln_render.h `KilnRenderApi.faces_options` @264 `0.2.44`
-- kiln_render.h `KilnRenderApi.faces_info` @272 `0.2.44`
-- kiln_render.h `KilnRenderApi.faces_release` @280 `0.2.44`
-- kiln_render.h `KilnRenderApi.faces_clear` @288 `0.2.44`
-- kiln_render.h `KilnRenderApi.faces_status` @296 `0.2.44`
-- kiln_render.h `KilnRenderApi.gpu_frames` @304 `0.2.45` — v8 (since 0.2.0-dev.32.17; check header.size >= offsetof(KilnRenderApi, gpu_frames) + sizeof(void*)) ----...
-- kiln_render.h `KilnRenderApi.surface_create` @312 `0.2.61` — scene surfaces (0.2.0-dev.33.3, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.surface_info` @320 `0.2.61`
-- kiln_render.h `KilnRenderApi.surface_release` @328 `0.2.61`
-- kiln_render.h `KilnRenderApi.surface_clear` @336 `0.2.61`
-- kiln_render.h `KilnRenderApi.surface_status` @344 `0.2.61`
-- kiln_render.h `KilnRenderApi.glow_set` @352 `0.2.65` — held-weapon mesh glow (0.2.0-dev.33.10, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.glow_clear` @360 `0.2.65`
-- kiln_render.h `KilnRenderApi.glow_clear_owner` @368 `0.2.65`
-- kiln_render.h `KilnRenderApi.glow_status` @376 `0.2.65`
-- kiln_render.h `KilnRenderApi.overlay_image_create` @384 `1.0.0` — whole-character overlays (1.0, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.overlay_image_destroy` @392 `1.0.0`
-- kiln_render.h `KilnRenderApi.overlay_set` @400 `1.0.0`
-- kiln_render.h `KilnRenderApi.overlay_clear_owner` @408 `1.0.0`
-- kiln_render.h `KilnRenderApi.overlay_status` @416 `1.0.0`
-- kiln_render.h `KilnRenderApi.model_colors_set` @424 `0.2.74` — colours of one entity's model (0.2.0-dev.33.28, appended without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
-- kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
-- kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
-- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `1.0.0` — pixel upload (1.0, issue #440, appended at 456 without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.texture_set_png` @464 `1.0.0`
-- kiln_render.h `KilnRenderApi.texture_reads` @472 `1.0.0`
