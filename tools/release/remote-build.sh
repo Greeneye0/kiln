@@ -247,16 +247,23 @@ whole=(--whole-machine "Kiln $rel, the release build")
 setsid "$tools/run" exec "$repo" "${whole[@]}" --only "$runner" --need py314 --need docker -- \
   bash tools/release/lib/remote-vm.sh build "$USER" "$name" >"$r/build.log" 2>&1 &
 job=$!
-python3 -I - "$r/relay.json" "${#ssh[@]}" "${ssh[@]}" "${signer[@]}" <<PY
-import json, sys
+# (the values reach Python through its environment, never pasted into its code: a quote or a backslash in a path stays itself)
+R_HOST=${host:-} R_RUNNER=${runner:-} R_TOOLS=${tools:-} R_BASE=${base:-} R_NAME=${name:-} R_VM_WORK=${vm_work:-} R_GOT=${got:-} \
+R_VERSION=${version:-} R_REL=${rel:-} R_BUILD_ID=${build_id:-} R_DIR=$r R_JOB=$job R_LAST_RUNTIME=${last_runtime:-} \
+R_ALLOW_NEW=${KILN_REMOTE_SIGN_NEW:-} R_ONCE=${once:-} R_PYZIP=${pyzip:-} R_NSIS=${nsis:-} R_KEY=${key:-} R_TAURI=${tauri:-} \
+R_EARLY=${early:-0} \
+python3 -I - "$r/relay.json" "${#ssh[@]}" "${ssh[@]}" "${signer[@]}" <<'PY'
+import json, os, sys
+e = os.environ
 n = int(sys.argv[2])
-json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": "$host", "runner": "$runner", "tools": "$tools",
-  "relay": "$base/$name/relay", "vm_work": "$vm_work", "vm_out": "$base/$name/out", "out": "$got", "version": "$version",
-  "name": "$rel", "build_id": "$build_id",
-  "tmp": "$r/tmp", "log": "$r/signed.jsonl", "pid": $job, "last_runtime": "$last_runtime",
-  "allow_new": "${KILN_REMOTE_SIGN_NEW:-}".split(),
-  "signer_once": ["$once", "sign-once"] if "$once" else None, "foreign_zips": ["$pyzip"],
-  "foreign_dirs": ["$nsis/share/nsis/Plugins/x86-unicode", "$r/last"], "key": "$key", "tauri": ["$tauri"], "early": $early == 1},
+json.dump({"ssh": sys.argv[3:3 + n], "signer": sys.argv[3 + n:], "host": e["R_HOST"], "runner": e["R_RUNNER"], "tools": e["R_TOOLS"],
+  "relay": e["R_BASE"] + "/" + e["R_NAME"] + "/relay", "vm_work": e["R_VM_WORK"], "vm_out": e["R_BASE"] + "/" + e["R_NAME"] + "/out",
+  "out": e["R_GOT"], "version": e["R_VERSION"], "name": e["R_REL"], "build_id": e["R_BUILD_ID"],
+  "tmp": e["R_DIR"] + "/tmp", "log": e["R_DIR"] + "/signed.jsonl", "pid": int(e["R_JOB"]), "last_runtime": e["R_LAST_RUNTIME"],
+  "allow_new": e["R_ALLOW_NEW"].split(),
+  "signer_once": [e["R_ONCE"], "sign-once"] if e["R_ONCE"] else None, "foreign_zips": [e["R_PYZIP"]],
+  "foreign_dirs": [e["R_NSIS"] + "/share/nsis/Plugins/x86-unicode", e["R_DIR"] + "/last"], "key": e["R_KEY"], "tauri": [e["R_TAURI"]],
+  "early": e["R_EARLY"] == "1"},
   open(sys.argv[1], "w"), indent=1)
 PY
 if ((preflight)); then
