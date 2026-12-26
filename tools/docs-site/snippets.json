@@ -1,7 +1,9 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/offers.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "EntityId player"]}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
+    "docs/kiln/services/game-hud.md": {"cover": "listed", "fences": {"2": {"wrap": "members"}}},
     "docs/kiln/services/queries.md": {
       "cover": "listed",
       "fences": {
@@ -33,7 +35,8 @@
       "6": { "wrap": "members" },
       "7": { "wrap": "members" },
       "8": { "wrap": "members" },
-      "9": { "wrap": "members" }
+      "9": { "wrap": "members" },
+      "10": { "wrap": "members" }
     } },
     "agent/skills/kiln-modding/references/api-server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
     "docs/kiln/services/loot-chests.md": { "cover": "all", "fences": {
@@ -51,7 +54,7 @@
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
-    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "members" }, "7": { "wrap": "file" } } },
+    "docs/kiln/modding/animations.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "file" }, "3": { "wrap": "file" }, "4": { "wrap": "file" }, "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "members" }, "8": { "wrap": "file" } } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "method", "types": ["public sealed class GameInputSettings { public bool HoldToAttack { get; set; } }"],
@@ -232,7 +235,7 @@
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
       "4": { "wrap": "file" }
     } },
-    "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" } } },
+    "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },

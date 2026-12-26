@@ -66,6 +66,18 @@
     "native/services/creatures/anim_state.cpp#write_numbers": [
       "bool write_numbers(const"
     ],
+    "native/services/creatures/anim_time.cpp#read_build": [
+      "const char* read_build"
+    ],
+    "native/services/creatures/anim_time.cpp#read_time": [
+      "void read_time(uintptr_t"
+    ],
+    "native/services/creatures/anim_time.h#Walk": [
+      "struct Walk {"
+    ],
+    "native/services/creatures/anim_time.h#time_of": [
+      "Answer time_of(const"
+    ],
     "native/services/creatures/arsenal.cpp#arsenal_init": [
       "void arsenal_init() {"
     ],
@@ -84,6 +96,9 @@
     "native/services/creatures/motion.cpp#npc_go_to_api": [
       "KilnResult KILN_CALL npc_go_to_api"
     ],
+    "native/services/creatures/record_read.h#record_of": [
+      "uintptr_t record_of("
+    ],
     "native/services/creatures/rules.cpp#rules_ensure_attack_hooks": [
       "s.select = gf::creatures",
       "s.find = gf::creatures",
@@ -101,6 +116,9 @@
     ],
     "native/services/creatures/stats_values.h#read_stats_values": [
       "// sym(const char* name"
+    ],
+    "sigdb/symbols/server.d/anim-time.json#creatures.animation_time": [
+      "\"creatures.animation_time"
     ],
     "sigdb/symbols/server.d/creature-stats.json": [
       "\"symbols\": {"

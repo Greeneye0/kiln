@@ -152,6 +152,7 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.SelfTest", // Arsenals.SelfTest(): via Creatures.Tick(string)
         "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.AttachmentHandle.get_Arrival", // AttachmentHandle.Arrival.get: via AttachmentHandle.Current.get
         "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.Caller(string)
         "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.Caller(string)
@@ -836,8 +837,10 @@ internal static partial class KilnApis
         "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
         "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
         "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.Get(Kiln.EntityId)", // Offers.Get(EntityId): via Offers.Status(EntityId)
         "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.Status(EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
+        "M:Kiln.Offers.PickOf(Kiln.EntityId)", // Offers.PickOf(EntityId): Services.RequireTickThread
         "M:Kiln.Offers.Remove(Kiln.EntityId)", // Offers.Remove(EntityId): Services.RequireTickThread
         "M:Kiln.Offers.Replace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Replace(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryReplace(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): Services.RequireTickThread
@@ -1507,6 +1510,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.GameCompass.Available=ui.game_compass", // [CapabilityGuard("ui.game_compass")]
         "P:Kiln.Ui.GameHints.Available=ui.game_hints", // [CapabilityGuard("ui.game_hints")]
         "P:Kiln.Ui.GameHud.PartsAvailable=ui.game_hud_parts", // [CapabilityGuard("ui.game_hud_parts")]
+        "P:Kiln.Ui.GameHud.PlayDisplayAvailable=ui.game_hud_play_hide", // [CapabilityGuard("ui.game_hud_play_hide")]
         "P:Kiln.Ui.GameHud.ScaleAvailable=ui.game_hud_scale", // [CapabilityGuard("ui.game_hud_scale")]
         "P:Kiln.Ui.ItemIconsAvailable=kiln.assets", // via Kiln.ResourceStore.HasTextureRgba
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]

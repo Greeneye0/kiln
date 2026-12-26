@@ -2448,7 +2448,8 @@
       "crosshair": "Crosshair",
       "chat": "Chat",
       "notifications": "Notifications",
-      "multitool": "Multitool"
+      "multitool": "Multitool",
+      "stamina_ring": "Stamina ring"
     }
   }
 }

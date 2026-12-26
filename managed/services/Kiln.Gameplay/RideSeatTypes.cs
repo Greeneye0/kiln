@@ -103,6 +103,10 @@ public readonly record struct RideSeat(
     /// ever; a wand gives its heavy spell for a held key. A player whose game has an older Kiln, or none, keeps today's blows.
     /// Since 0.2.0-dev.33.31.</summary>
     public bool GroundBlows { get; init; }
+
+    /// <summary>Draw the rider going from their last picture to the seat on each screen. Null sits at once.
+    /// A root with a Slot can ease in too. A server point always sits at once. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public AttachmentEase? EaseIn { get; init; }
 }
 
 /// <summary>Identifies one ride of one body generation in a server world.</summary>
@@ -243,4 +247,11 @@ public readonly record struct RideSnapshot(
     /// <summary>The seat has its rider strike as on the ground (<see cref="RideSeat.GroundBlows"/>). Since
     /// 0.2.0-dev.33.31.</summary>
     public bool GroundBlows { get; init; }
+
+    /// <summary>The start requested on the seat. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public AttachmentEase? EaseIn { get; init; }
+
+    /// <summary>The rider's own last reported picture. A joined player's answer takes time to arrive.
+    /// Each other screen has its own <see cref="Attachments.ScreenArrival"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public AttachmentArrival Arrival { get; init; }
 }
