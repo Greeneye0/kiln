@@ -617,8 +617,10 @@ class ModelCacheTests(Base):
         self.assertEqual((rep, snap), self.cook_at(r, mod, cache_dir=False))
 
     def test_two_concurrent_cooks_share_cache_safely(self):
-        r1, mod1 = self.mod(STEPS)
-        r2, mod2 = self.mod(STEPS)
+        r, mod = self.mod(STEPS)
+        # two mods: one folder would only show two cooks replacing the same files, which Windows refuses
+        mod1, mod2 = (Path(shutil.copytree(mod, self.root / name / "mod")) for name in ("first", "second"))
+        r1, r2 = (m / r.relative_to(mod) for m in (mod1, mod2))
         exe = self.root / "client" / "enshrouded.exe"
         env = dict(os.environ, KILN_OUT=str(self.root / "out"), KILN_MODEL_CACHE=str(self.cache_dir))
         cmd = lambda rec: [sys.executable, "-I", str(HERE.parent / "modelcook.py"), "--game", str(self.root / "client"),
