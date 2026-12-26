@@ -56,6 +56,13 @@
           "mode": "observe",
           "reads": [],
           "notes": "Mid-site at GameUiFrame+0x69b after UI pieces are built with the outer layout scope still open."
+        },
+        {
+          "name": "screenBegin",
+          "symbol": "ui/NativeScreenBegin",
+          "mode": "observe",
+          "reads": [],
+          "notes": "Before dispatch to the active screen, with the UI context published and the outer scope open."
         }
       ]
     },
@@ -1513,6 +1520,7 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
+        "call",
         "before",
         "after"
       ],
@@ -28495,6 +28503,7 @@
       "modes": [
         "observe",
         "before",
+        "after",
         "override"
       ],
       "doc": "Draws the box with the marker filters on the world map for one frame. Watch out: a hook that skips it also takes the clicks on the filters away. Kiln's own way: MapGameMarkers.SetRules and Map.AddLayer.",
@@ -32734,10 +32743,20 @@
       "symbol": "ui/TextInputDialog",
       "callingConvention": "win64",
       "stability": "internal",
-      "modes": [],
-      "doc": "Draws the dialog that asks for a text. Listed for the named calls inside it.",
-      "params": [],
-      "returns": "void",
+      "modes": [
+        "call",
+        "before",
+        "after"
+      ],
+      "doc": "Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists the named calls inside it.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "s32",
       "calls": [
         {
           "name": "firstFieldState",
@@ -33083,6 +33102,33 @@
           "notes": "Starts the walk over the program's rows."
         }
       ]
+    },
+    {
+      "id": "ui.settingOptionBool",
+      "displayName": "Setting Option Widget (Bool)",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/SettingOptionBool",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "ui.native_pass.option",
+      "doc": "Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.",
+      "params": [
+        {
+          "name": "desc",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "value",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "bool"
     }
   ]
 }

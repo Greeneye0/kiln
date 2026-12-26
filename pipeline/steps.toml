@@ -145,11 +145,11 @@ est_s   = 20
 why     = "the crates of Enshwick's loader"
 
 [step.fetch-shroudforge]
-run     = "pipeline/run/fetch.py fork https://github.com/frostdev-ops/shroudforge.git third_party/shroudforge.commit 65316aaa4fff592812dff91a8ad1e4dfdf6d0a4d"
+run     = "pipeline/run/fetch.py fork https://github.com/frostdev-ops/shroudforge.git third_party/shroudforge.commit 6940c74bd216b210051357631abd4de850f31c28"
 src     = ["third_party/shroudforge.commit"]
 kind    = "fetch"
 net     = true
-sha256  = "ec692f6ed462bb49f87aa96f12996f45ee6c79f6ab03df1ad1c5b71a5c541c5f"
+sha256  = "854099f02d5964b3b5b76b4fee25791f1f3aaedbb2d5a73a81e629a7756121a5"
 out     = ["*"]
 ram_gb  = 2
 est_s   = 20

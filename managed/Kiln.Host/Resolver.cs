@@ -19,11 +19,13 @@ internal sealed class ModCandidate
 
     public static ModCandidate Read(string directory) => Read(directory, null);
 
-    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false)
+    /// <param name="taken">The package as an earlier look of this same step read it (ModManager.ReadPackagesOnce): the file
+    /// is not opened again.</param>
+    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false, ModPackage? taken = null)
     {
         try
         {
-            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? ModPackage.Read(directory, previous) : null;
+            var package = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory) ? taken ?? ModPackage.Read(directory, previous) : null;
             var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
             var manifest = Manifest.Parse(json);
             var image = manifest.Libraries is null ? null : package is null

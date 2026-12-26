@@ -32,6 +32,9 @@
       "private static void ReportRenderTextures",
       "Capabilities.Report(Kiln.Render.TextureCapability"
     ],
+    "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads": [
+      "private static void ReportTextureUploads"
+    ],
     "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportToolInput": [
       "private static void ReportToolInput"
     ],
@@ -629,6 +632,18 @@
     ],
     "native/services/ui/native_images.cpp#ready": [
       "destroy_sub = kiln::"
+    ],
+    "native/services/ui/native_pass.cpp#native_pass_table": [
+      "const KilnUiNativeApi*"
+    ],
+    "native/services/ui/native_pass.cpp#t_draw_key_hint": [
+      "KilnResult KILN_CALL t_draw_key_hint"
+    ],
+    "native/services/ui/native_pass.cpp#t_draw_toggle": [
+      "KilnResult KILN_CALL t_draw_toggle"
+    ],
+    "native/services/ui/native_pass.cpp#t_subscribe": [
+      "KilnResult KILN_CALL t_subscribe"
     ],
     "native/services/ui/outline.cpp#fail": [
       "caps->report(g_owner, ks(\"ui.world_outline\"),"

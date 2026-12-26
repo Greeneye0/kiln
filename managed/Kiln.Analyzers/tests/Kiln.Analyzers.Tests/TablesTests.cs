@@ -181,6 +181,8 @@ public sealed class TablesTests
         ["P:Kiln.ClientNightLight.Available"] = "a native status read (kiln.nightlight's read: the night light found on this client build), no row lookup",
         ["P:Kiln.ClientNightLight.FogGlowAvailable"] = "a native status read (kiln.nightlight's read: the fog glow found on this client build), no row lookup",
         ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
+        // 1.0.0's boot resource copies: checks the native kiln.resource_copies service table directly (or a test stub), no row lookup
+        ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
     };
 
     [Fact]

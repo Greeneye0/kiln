@@ -38,7 +38,11 @@ internal static class PreTiming
     /// <summary>The shortest call that counts as the step's worst for tick-stats (its "over50" mark).</summary>
     public const double NoteMs = 50;
 
-    internal static long WarnTicks = TicksOf(WarnMs), NoteTicks = TicksOf(NoteMs);
+    /// <summary>The shortest call handed to the core's per-step top handler (for hosted rollback attribution, even below
+    /// <see cref="NoteMs"/>).</summary>
+    internal const double StepTopMinMs = 2;
+
+    internal static long WarnTicks = TicksOf(WarnMs), NoteTicks = TicksOf(NoteMs), StepTopMinTicks = TicksOf(StepTopMinMs);
 
     /// <summary>Tests: a clock in Stopwatch ticks in place of <see cref="Stopwatch.GetTimestamp"/>.</summary>
     internal static Func<long>? Clock;
@@ -49,6 +53,8 @@ internal static class PreTiming
     private static int _session;
     private static Label? _worst;
     private static long _worstTicks;
+    private static Label? _stepTop;
+    private static long _stepTopTicks;
 
     /// <summary>Now, in Stopwatch ticks.</summary>
     public static long Now() => Clock is null ? Stopwatch.GetTimestamp() : Clock();
@@ -68,6 +74,11 @@ internal static class PreTiming
     private static bool AccountCore(Label label, long ticks)
     {
         Total(label, ticks);
+        if (ticks > _stepTopTicks)
+        {
+            _stepTopTicks = ticks;
+            _stepTop = label;
+        }
         if (ticks < NoteTicks) return false;
         if (ticks > _worstTicks)
         {
@@ -138,6 +149,8 @@ internal static class PreTiming
         _bytesAt = GC.GetAllocatedBytesForCurrentThread();
         _worst = null;
         _worstTicks = 0;
+        _stepTop = null;
+        _stepTopTicks = 0;
         _stepPause = Pause();
     }
 
@@ -225,6 +238,13 @@ internal static class PreTiming
         return _worst;
     }
 
+    /// <summary>This step's longest managed call (across Pre and Post, even below <see cref="NoteMs"/>); null when none.</summary>
+    internal static Label? StepTop(out double ms)
+    {
+        ms = MsOf(_stepTopTicks);
+        return _stepTop;
+    }
+
     /// <summary>A new session (a hosted world started): each handler may warn once more.</summary>
     public static void NewSession() => _session++;
 
@@ -237,6 +257,7 @@ internal static class PreTiming
     {
         WarnTicks = TicksOf(WarnMs);
         NoteTicks = TicksOf(NoteMs);
+        StepTopMinTicks = TicksOf(StepTopMinMs);
         Clock = null;
         Warn = DefaultWarn;
         Pause = GC.GetTotalPauseDuration;

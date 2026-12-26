@@ -337,6 +337,32 @@ class Proved(unittest.TestCase):
         os.remove(f"{places[0]}/g-touched/plan.json")
         os.rmdir(f"{places[0]}/g-touched")
         self.assertEqual({full: "f-full", touched: "ef-gone"}, {r["asked"]: r["run"] for r in known.before_freeze(l, built, V, places)[0]})
+        # nobody ran the second one: the full run counts for it, if it has every check that was touched
+        put(f"{self.w.kiln}/pipeline/checks/long.toml", '''schema = 1
+[check.long]
+run = "pipeline/run/check-sums.sh"
+why = "too long for every full check"
+src = ["docs/**"]
+tier = "touched"
+class = "pure"
+owner = "o"
+protects = "p"
+''')
+        self.w.commit("a long check")
+        l.tree.commit = self.w.git("rev-parse", "HEAD")
+        for n in ("ef-gone", "f-full"):
+            shutil.rmtree(next(f"{p}/{n}" for p in places if os.path.exists(f"{p}/{n}")))
+        now = known.touched(self.w.kiln, l.tree.commit, f"v{OLD}")
+        self.assertIn("long", now)
+        made("h-full", "check:full", commit=l.tree.commit, trust="release", steps=[{"step": s} for s in ["x", *sorted(now - {"long"})]])
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual([full], [r["asked"] for r in found])
+        self.assertEqual(f"h-full: it has no long, touched since v{OLD}", open_[touched][0])
+        made("i-full", "check:full", commit=l.tree.commit, trust="release", steps=[{"step": s} for s in ["x", *sorted(now)]])
+        shutil.rmtree(f"{places[0]}/h-full")
+        found, open_ = known.before_freeze(l, built, V, places)
+        self.assertEqual({}, open_)
+        self.assertEqual([("i-full", touched, [built]), ("i-full", full, [])], sorted((r["run"], r["asked"], r["base"]) for r in found))
 
     def test_one_source_line(self):
         w = self.w

@@ -1178,6 +1178,134 @@ def production_allowlist_problems(side, record, symbols_dir=SYMBOLS, repo=REPO):
     return problems
 
 
+# Non-feature "qualified/<name>" guards that native code asks for but are intentionally unqualified on current builds.
+# Each entry names why it stays off; adding a new guard without qualifying it on the verified build fails check().
+UNQUALIFIED_GUARDS = {
+    "dllmod.binding": "its one binding is compiled for client 26430625's addresses, which no other build has",
+}
+_NATIVE_QUAL_SKIP = {"tests", "test", "third_party", "spikes", "build"}
+_NATIVE_QUAL_EXTS = {".cpp", ".h", ".hpp", ".c", ".inl", ".inc"}
+_QUAL_LITERAL_RE = re.compile(r'"qualified/([A-Za-z0-9._-]{1,96})(?:"|/)')
+_QUAL_DYNAMIC_RE = re.compile(r'"qualified/(?:%s)?"')
+_STR_LITERAL_RE = re.compile(r'"([A-Za-z0-9._-]{1,96})"')
+
+
+def _native_asked_qualifications(repo, known_features):
+    """{name: [rel_path, ...]} for every "qualified/<name>" asked in non-test native/ code (comments stripped)."""
+    native_dir = Path(repo) / "native"
+    if not native_dir.is_dir():
+        return {}
+    asked = {}
+    for p in sorted(native_dir.rglob("*")):
+        if not p.is_file() or p.suffix not in _NATIVE_QUAL_EXTS:
+            continue
+        rel = p.relative_to(native_dir)
+        if any(part in _NATIVE_QUAL_SKIP for part in rel.parts[:-1]):
+            continue
+        txt = _strip_cpp_comments(p.read_text(encoding="utf-8", errors="replace"))
+        rel_str = str(Path("native") / rel)
+        for m in _QUAL_LITERAL_RE.finditer(txt):
+            asked.setdefault(m.group(1), []).append(rel_str)
+        # Outside core (sigdb.cpp/api.cpp), a file that formats "qualified/" dynamically (e.g. nightlight.cpp,
+        # skills/look.cpp) asks for the sigdb features named as string literals in that file.
+        if (not rel.parts or rel.parts[0] != "core") and _QUAL_DYNAMIC_RE.search(txt):
+            for m in _STR_LITERAL_RE.finditer(txt):
+                cand = m.group(1)
+                if cand in known_features:
+                    asked.setdefault(cand, []).append(rel_str)
+    return {k: sorted(set(v)) for k, v in asked.items()}
+
+
+def _inline_qualification_entry(feat_def, sha):
+    """(has_qual, entry_or_none, malformed) matching native/core/src/sigdb.cpp parse_qualification."""
+    if not isinstance(feat_def, dict) or "qualification" not in feat_def:
+        return False, None, False
+    q = feat_def["qualification"]
+    if not isinstance(q, dict):
+        return True, None, True
+    raw_builds = q.get("builds") if "builds" in q else [q]
+    if not isinstance(raw_builds, list) or not raw_builds:
+        return True, None, True
+    matched = None
+    for b in raw_builds:
+        if not isinstance(b, dict):
+            return True, None, True
+        bsha = b.get("exe_sha256")
+        if not isinstance(bsha, str) or not re.fullmatch(r"[0-9a-f]{64}", bsha):
+            return True, None, True
+        consts = b.get("constants")
+        if consts is not None and (
+            not isinstance(consts, dict) or any(type(v) is not int for v in consts.values())
+        ):
+            return True, None, True
+        if bsha == sha:
+            matched = b
+    return True, matched, False
+
+
+def asked_qualification_problems(side, record, symbols_dir=SYMBOLS, repo=REPO):
+    """Fail when non-test native/ code asks for "qualified/<name>" that is not qualified on `record` (newest verified)."""
+    if record.get("verified") is not True:
+        return []
+    symbols_dir = Path(symbols_dir)
+    repo = Path(repo)
+    side_file = symbols_dir / f"{side}.json"
+    if not side_file.is_file():
+        return []
+    doc = merged(side_file)
+    side_features = doc.get("features", {})
+    all_features = set(side_features)
+    other = "server" if side == "client" else "client"
+    other_file = symbols_dir / f"{other}.json"
+    if other_file.is_file():
+        all_features |= set(merged(other_file).get("features", {}))
+
+    asked = _native_asked_qualifications(repo, side_features)
+    if not asked:
+        return []
+    held = _held_names(record)
+    sha = record.get("sha256", "")
+    steam_build = record.get("steam_build", "?")
+    rec_qual = record.get("qualified") if isinstance(record.get("qualified"), dict) else {}
+    rec_features = record.get("features") if isinstance(record.get("features"), dict) else {}
+    rec_consts = record.get("constants") if isinstance(record.get("constants"), dict) else {}
+    check_guards = symbols_dir.resolve() == (repo / "sigdb" / "symbols").resolve()
+
+    problems = []
+    for name, files in sorted(asked.items()):
+        if name in held:
+            continue
+        where = ", ".join(files)
+        if name in side_features:
+            if rec_features.get(name) is not True:
+                continue
+            has_q, entry, malformed = _inline_qualification_entry(side_features[name], sha)
+            if malformed and name not in rec_qual:
+                problems.append(
+                    f"asked qualification {name} ({where}): malformed inline qualification for {side} {steam_build}"
+                )
+                continue
+            if entry is not None:
+                for cname, want in (entry.get("constants") or {}).items():
+                    got = rec_consts.get(cname)
+                    if got is None or _norm(got) != (want & 0xFFFFFFFFFFFFFFFF):
+                        problems.append(
+                            f"asked qualification {name} ({where}): constant {cname} on {side} {steam_build} is "
+                            f"{got!r}, not the measured {hex(want)}"
+                        )
+            elif name not in rec_qual:
+                problems.append(
+                    f"asked qualification {name} ({where}): not qualified on {side} {steam_build} "
+                    "(neither inline qualification nor build record qualified lists this build)"
+                )
+        elif name not in all_features and check_guards and name not in UNQUALIFIED_GUARDS:
+            if name not in rec_qual:
+                problems.append(
+                    f"asked qualification {name} ({where}): non-feature guard not qualified on {side} {steam_build}"
+                )
+    return problems
+
+
 def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, must_port_list=must_port.LIST,
           capability_roots=None):
     """-> (ok, lines). The newest record of each side must list every declared name once, each with a valid level, and
@@ -1205,6 +1333,7 @@ def check(sides=("server", "client"), symbols_dir=SYMBOLS, builds_dir=BUILDS, mu
             if vfx_issue:
                 verified_issues.append(vfx_issue)
             verified_issues.extend(production_allowlist_problems(side, record, symbols_dir, REPO))
+            verified_issues.extend(asked_qualification_problems(side, record, symbols_dir, REPO))
         features = holdable_features(side, symbols_dir) if any("holds" in r for _p, r in recs) else set()
         for p, r in recs:
             if p != top_path:

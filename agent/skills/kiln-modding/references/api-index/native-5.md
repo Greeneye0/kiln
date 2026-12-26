@@ -2,26 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_ui_activity.h — service `kiln.ui.activity`
-### KilnUiActivityApi — 16 bytes
-- kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
-
-## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
-### KilnUiAmmoApi — 40 bytes
-- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
-- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
-- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
-
-## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
-### KilnUiBlocksApi — 56 bytes
-- kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
-- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
-- kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `0.2.67` — appended in 0.2.0-dev.33.17 (header.size >= 56)
-
 ## services/kiln_ui_chest.h — service `kiln.ui.chest`
 ### KilnUiChestApi — 24 bytes
 - kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
@@ -138,6 +118,39 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_ui_item_detail.h — service `kiln.ui.item_detail`
 ### KilnUiItemDetailApi — 16 bytes
 - kiln_ui_item_detail.h `KilnUiItemDetailApi.copy` @8 `0.2.14` — Any thread.
+
+## services/kiln_ui_native.h — service `kiln.ui.native`
+### KilnUiNativeApi — 248 bytes
+- kiln_ui_native.h `KilnUiNativeApi.status` @8 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.subscribe` @16 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.unsubscribe` @24 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_passes` @32 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_set` @40 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_update` @48 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_remove` @56 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.list_count` @64 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_layer` @72 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.end_layer` @80 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_box` @88 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.end_box` @96 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_rect` @104 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_fancy_box` @112 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_nine_slice` @120 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_text` @128 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_image` @136 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_image_ref` @144 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.resolve_image` @152 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_button` @160 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_slider` @168 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_toggle` @176 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_text_field` @184 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.set_text_field_value` @192 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.release_text_input` @200 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.begin_scroll` @208 `1.0.0` — in_out_offset seeds new state and receives the current offset before this call returns.
+- kiln_ui_native.h `KilnUiNativeApi.end_scroll` @216 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.push_draw_order` @224 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.pop_draw_order` @232 `1.0.0`
+- kiln_ui_native.h `KilnUiNativeApi.draw_key_hint` @240 `1.0.0`
 
 ## services/kiln_ui_playerbars.h — service `kiln.ui.playerbars`
 ### KilnUiPlayerBarsApi — 88 bytes

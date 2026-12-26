@@ -495,7 +495,9 @@ to a game node so it gets a slot; learn E, then S, and N is locked.
     (`#286`) keep working. Joined remote clients follow the server's live bridge state via handshake property
     `kiln.skilltree.bridges` and `GameShadowMessage`, defaulting to one-way on vanilla or pre-33.9 servers.
   - **Verification:** host tests (`tests/unlock_cost_test.sh`, `tests/tree_edit_test.sh`, `tests/canvas_test.sh` /
-    `test_page_overflow.cpp`). **Not yet seen in a real game.**
+    `test_page_overflow.cpp`). In a real game, learned nodes of a tree with 69 links to shadow nodes stay over later
+    sessions ([below](#the-skills-page-past-256-nodes-skillspage_overflow-since-020-dev33)); a game node reached only through
+    a shadow node, and the repair after the mod is removed, have not been reported yet.
 - **Per-node `"shadow": true` (option b):** not added. A section is shadow all through now, so there is nothing to opt out of
   there; in a plain mod a forced shadow node would leave its native neighbours waiting for their own native anchors, the shape
   this change keeps out of sections. It can come with a mod that needs it.
@@ -928,8 +930,11 @@ hooks eight of the page's functions (`skills/TreePageInit`, `Update`, `RootWalk`
 27410447. We measured hook behaviour on 27093864. On the other four builds the hooked functions and every function they
 call are the same instructions (`native/services/skills/tests/page_overflow_sigdb_test.py`); 26430625 stays off.
 The host emulator (`native/services/skills/tests/test_page_overflow.cpp`) compares frames under the caps, checks all
-264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256. In-game
-confirmation is pending. The game's request to centre the page on opening still finds only the first 256 nodes.
+264 drawn nodes and their links, and exercises hover, learning and refunds on selected nodes beyond slot 256.
+**Seen in a real game** (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36, hosted and joined to a dedicated
+server): a tree of 320 nodes (243 of the game's and 77 shadow nodes, 69 added links) is drawn whole, nodes of both kinds
+can be learned, and they are still there in later sessions. Refunds past 256 nodes have not been reported yet. The
+game's request to centre the page on opening still finds only the first 256 nodes.
 
 **A game tree another mod made bigger than 256 nodes** (kiln#395; not yet seen in a real game). Kiln builds on such a
 tree: every game node goes into Kiln's copy byte for byte, whatever its position, and every node a mod adds is a shadow

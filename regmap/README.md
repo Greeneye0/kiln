@@ -70,7 +70,7 @@ flattened fields name its elements; the index must be below the array's length.
 
 A row: `paths` (the game's member paths from the entry's root; for a field of a list's elements, from the element; from a
 template root the first part names a component by its type, `Level.dataStorage[0]`, and `name[i]` is element i of an array),
-`conv` (below), `read` (when the game reads the member: now, worldLoad, restart, unknown), `backend` (live: kiln.content's
+`conv` (below), `read` (when the game reads the member: now, worldLoad, restart, never, unknown), `backend` (live: kiln.content's
 store at world load; boot: the boot resource patch before the game reads it; hook: a hooks registry's value, below; none:
 read-only), `clientNeeds` (a client
 shows or predicts from its own copy), `state` (mapped, unproven, unmapped; the last two with a `reason`), `evidence`, and for a
@@ -149,7 +149,7 @@ them by calling the game's function with Kiln's hook answering a probe (P69).
 **The routing rule.** The schema's `applies` is the contract. A row's `read` may not be later than its field's
 `applies` (now < worldLoad < restart); a `boot` back-end serves only restart fields and `live` only now and worldLoad
 ones, with one exception: a boot row with a live overlay (`live`, above) serves a now field (its own read stays the
-template's at the start, the overlay applies a later value now) and needs no joinedClient restart; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
+template's at the start, the overlay applies a later value now) and needs no joinedClient restart; a read-only field has back-end `none`; `read` `never` marks a mapped game member that this game version never reads (Kiln takes the edit and logs once per field in `kiln.log`, and the generated registry page notes the same); a read time that is not traced (`unknown`) makes the row unproven, and its field ships the
 cautious `applies` (worldLoad or restart, never now). regmap_check.py fails on a row that breaks it; the native reader
 (`load_dir`) loads such a row as unproven (refused per entry, its reason the rule it breaks) and names it in its errors.
 

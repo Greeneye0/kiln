@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 
+import catalogue
 import formats
 import graph as graphs
 import keys
@@ -234,9 +235,16 @@ def find(l, built, store, places, scratch):
     return list(out.values())
 
 
+def touched(repo, commit, base):
+    """The checks that `pipe check --base` would run at that commit."""
+    with tempfile.TemporaryDirectory(prefix="pipe-touched-") as scratch:
+        tree = keys.Tree.at(repo, commit, scratch)
+        return set(catalogue.asked(graphs.load(tree, {}), tree, [], base=[base]).names)
+
+
 def before_freeze(l, built, version, places):
     """The newest whole green runs of the two checks that a release asks for before its commit is frozen: `pipe check --full`, and `pipe check --base` the
-    release before, which brings what is too long for every full check and was touched since then. -> (their rows for the receipt, {command nobody knows a green run of:
+    release before, which brings what is too long for every full check and was touched since then. Mostly nothing is, and the full run counts for both. -> (their rows for the receipt, {command nobody knows a green run of:
     what the newest runs of it lack}). They run on other machines: their runs are in the folders that the private file names."""
     def git(*args):
         return subprocess.run(["git", "-C", l.tree.repo, *args], capture_output=True, text=True, env=l.tree.env)
@@ -275,7 +283,7 @@ def before_freeze(l, built, version, places):
                 return f"{x['step']} was accepted there by an [[accept]] that this checkout's data file has no more"
         return ""
 
-    out, near = {}, {}
+    out, near, had = {}, {}, {}
     for run, brought in runs_in(places):
         with contextlib.suppress(PipeError):
             p = run.plan()
@@ -290,4 +298,16 @@ def before_freeze(l, built, version, places):
             else:
                 out[what] = {"run": run.name, "asked": asked[what], "commit": p["commit"], "base": p.get("base", []), "steps": len(p["steps"]),
                              "excused": [{k: x[k] for k in ("step", "verdict", "reason")} for x in red]}
+                had[what] = {s["step"] for s in p["steps"]}
+    if last and "check:full" in out and "check:changed" not in out:
+        full = out["check:full"]
+        try:
+            lacks_ = sorted(touched(l.tree.repo, full["commit"], tags[last]) - had["check:full"])
+            why = f"it has no {lacks_[0]}{f' and {len(lacks_) - 1} more' if lacks_[1:] else ''}, touched since {tags[last]}" if lacks_ else ""
+        except PipeError as e:
+            why = str(e).splitlines()[0]
+        if why:
+            near.setdefault("check:changed", []).insert(0, f"{full['run']}: {why}")
+        else:
+            out["check:changed"] = {**full, "asked": asked["check:changed"], "base": [git("rev-parse", f"{tags[last]}^{{commit}}").stdout.strip()]}
     return list(out.values()), {command: near.get(what, []) for what, command in asked.items() if what not in out}

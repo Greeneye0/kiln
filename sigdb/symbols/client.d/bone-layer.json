@@ -5,7 +5,7 @@
   "comment": "kiln.visuals bone layer and body proportions (client only, 0.2.0-dev.33.34): the graph instance's fields, the pose stack, the hierarchy, the render scene's poses and the program that turns a pose's local joints into model matrices. Every offset is captured from the instruction that uses it.",
   "symbols": {
     "anim/PoseStackTop": {
-      "comment": "Leaf that gives the arrays of a pose stack's top frame (27410447 0x93e370): depth 0 reads static tables (the rest pose), else buffer + (depth - 1) x frame size with turns at 0, places at 16n, sizes at 32n (n = joints).",
+      "comment": "Leaf that gives the arrays of a pose stack's top frame (27410447 0x93e370): depth 0 reads static tables (the rest pose), else buffer + (depth - 1) x frame size with turns at 0, places at 16n, sizes at 32n (n = ModelPose.alignedJointCount, 104 for the 102-joint player skeleton).",
       "find": [
         {
           "pattern": "4C 8B C1 4C 8B CA 48 8B 4A ?? 48 85 C9 75 ?? 48 8D 05 ?? ?? ?? ?? 49 89 00 48 8D 05 ?? ?? ?? ?? 49 C7 40 08 00 01 00 00"

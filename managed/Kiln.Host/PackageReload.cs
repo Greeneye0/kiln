@@ -143,6 +143,7 @@ internal sealed partial class ModManager
             if (Stopwatch.GetElapsedTime(change.Value) < TimeSpan.FromMilliseconds(200) || !_packageChanges.TryRemove(change)) continue;
             var path = change.Key;
             if (!PackageSourceAllowed(path)) continue;
+            using var step = KeepPackagesRead();
             var previous = _mods.FirstOrDefault(m => SourceComparer.Equals(m.Directory, path));
             // An update of a mod this one depends on can have been refused for this one's sake. It gets another try after this change
             // (a reload takes both), also when this package is gone now. Dependencies only lead one way, so this ends.

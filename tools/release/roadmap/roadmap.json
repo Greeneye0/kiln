@@ -1,6 +1,128 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.36",
+      "date": "2026-12-26",
+      "title": "Large mods start sooner, body parts from mods",
+      "summary": "A patch with bug fixes. Large mods should start much sooner, and body parts from mods should show up.",
+      "patch": true,
+      "features": [
+        {
+          "title": "A character's look from a mod stays saved",
+          "text": "A saved look should no longer get lost when a mod refuses or changes it while the character loads, or when Kiln can't read it.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "The right headings in a mod's crafting tab",
+          "text": "The first heading of a crafting tab that a mod adds should now show its own name instead of \"Unassorted\".",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "A clean stop for servers with ShroudForge mods",
+          "text": "A dedicated server with ShroudForge mods should no longer end with code 1 now and then when it is stopped.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Creatures that a mod takes over can turn again",
+          "text": "A creature that a mod takes over in the middle of a fight should be able to turn again.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "Glider steering on a server you joined",
+          "text": "Where a mod turns on steering with the movement keys, your own game should no longer pull the glider's nose back.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "A clearer text about shared keys",
+          "text": "The key bindings page now says to change a shared key in the list.",
+          "area": "core",
+          "kind": "fix"
+        },
+        {
+          "title": "The start beside Ultimate ASI Loader",
+          "text": "The game should no longer end at the start when Ultimate ASI Loader is in the game folder.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Starting with large mods",
+          "text": "The game, a server and the launcher's Play should start much sooner with large mods.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Longer and shorter arms, legs and bodies",
+          "text": "A mod that changes them should now really show it. Until now the lengths were saved but never drawn.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Body parts from mods",
+          "text": "Parts that a mod adds in places of their own, such as a tail, should now show up on your character.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Mod keys after typing",
+          "text": "Keys that belong to mods should no longer stop working after you close a Kiln window while typing in it.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Skill points in the creative menu",
+          "text": "Taking Skill Point should now give you skill points to spend.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rumble on a wired DualSense",
+          "text": "A long rumble should play to its end, and the game's own haptics should keep working after it. Found and measured by zetsubou-io.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Pictures and shapes in the world",
+          "text": "What a mod places in the world should no longer trail behind when you turn or move.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Safe ground for pets",
+          "text": "Pets should no longer be put on tar, lava or deadly fog when there is safe ground close by.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Getting off a tilted creature",
+          "text": "It should no longer put you into the ground for a moment.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "More that mods can use",
+          "text": "Among others: rules for how many altars count for a base, bait for wild animals, and a check whether a body fits in a place.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.35",
       "date": "2026-12-25",
       "title": "Less memory with large mods",
@@ -9678,21 +9800,6 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.33.36",
-      "status": "next",
-      "title": "Bug fixes",
-      "summary": "The next patch: fixes from players' reports as each is reviewed.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Bug fixes from your reports",
-          "text": "Bugs players report are fixed and shipped as each fix is reviewed.",
-          "area": "core",
-          "kind": "fix"
-        }
-      ]
-    },
-    {
       "version": "1.0.0",
       "status": "planned",
       "title": "A mod API that stays",
@@ -9899,11 +10006,6 @@
           "text": "Building mods can respect protected zones and ask about each base before the first block changes. A refusal names the zone and the place.",
           "area": "api",
           "gamePending": true
-        },
-        {
-          "title": "Placed baits",
-          "text": "Mods can put an animal's favourite bait down for it. Seen with wild dogs on a dedicated server and in a hosted world. Experimental.",
-          "area": "api"
         },
         {
           "title": "Free cameras the player's aim follows",

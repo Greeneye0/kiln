@@ -949,6 +949,19 @@ public static unsafe partial class Spawn
     // Tests: what Template answers for a GUID in place of the build's template list (null: the real list).
     // Since 0.2.0-dev.33.7.
     internal static Func<Guid, TemplateInfo?>? TemplateOverride;
+    // Tests: count of templates in kiln.spawn's catalog in place of the native service (null: native TemplateCount).
+    internal static Func<int>? TemplateCountOverride;
+
+    /// <summary>Number of templates currently known to kiln.spawn's catalog (0 when unavailable). Zero-allocation O(1) read.</summary>
+    internal static int TemplateCount
+    {
+        get
+        {
+            if (TemplateCountOverride is { } f) return f();
+            var t = T;
+            return t != null ? (int)t->TemplateCount() : 0;
+        }
+    }
 
     /// <summary>A template by GUID; null if unknown.</summary>
     [AnyThread]

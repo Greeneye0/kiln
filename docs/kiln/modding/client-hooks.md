@@ -82,5 +82,9 @@ produces a launcher warning. Continue checking your fragment against the current
   Kiln.Sigs' structs (`OptS32`, ...) check a copy with that struct under `"structs"` (Kiln's loader knows them). The
   sample's descriptor: `match` on client 26430625.
 - Game tests (`tools/client-checks`): `06b-typed-hooks.client` (a typed hook installs and runs in
-  a game client) and `ui-hooks.c8` (a client mod's own fragment). Until they pass, client hooks are built and lab-tested,
-  not seen in a real game client.
+  a game client) and `ui-hooks.c8` (a client mod's own fragment). Until they pass, typed client hooks are built and
+  lab-tested, not seen in a real game client.
+- **Seen in a real game:** mid hooks (`Hooks.Mid`) from a client mod's own fragment, hosted and on a client joined to a
+  dedicated server (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36). A register rewrite on the UI thread
+  changed a banner's number, a flag cleared before a call changed an item tooltip, and a hook at the start of an action
+  sequence swapped the local player's attacks.

@@ -64,10 +64,31 @@ print(cli.system.WINDOWS)
 """
 
 
+NAMES = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from lab import scenario
+known = scenario.Known(sys.argv[2], [])
+print(ascii(known.files), ascii(known.grep("lab.*", places=["."])))
+"""
+
+
 class Imports(unittest.TestCase):
     def test_nothing_that_only_linux_has(self):
         r = subprocess.run([sys.executable, "-I", "-c", IMPORTS, str(HERE.parents[1])], capture_output=True, text=True, timeout=30)
         self.assertEqual((r.returncode, r.stdout), (0, "True\n"), r.stderr)
+
+
+class Names(unittest.TestCase):
+    def test_a_name_that_the_systems_own_letters_do_not_have(self):
+        """Windows reads what git says as cp1252 unless it is told otherwise; here a system that only knows ASCII stands in for it."""
+        repo = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (repo / "\u0141 \u00c1.txt").write_text("lab.\u0141\n", "utf-8")
+        for words in (["init", "-q"], ["add", "."]):
+            subprocess.run(["git", "-C", str(repo), *words], check=True)
+        r = subprocess.run([sys.executable, "-X", "utf8=0", "-c", NAMES, str(HERE.parents[1]), str(repo)], capture_output=True, text=True, timeout=30,
+                           env={**os.environ, "LC_ALL": "C", "PYTHONCOERCECLOCALE": "0"})
+        self.assertEqual((r.returncode, r.stdout), (0, r"['\u0141 \xc1.txt'] ['lab.\u0141']" + "\n"), r.stderr)
 
 
 class Locks(unittest.TestCase):

@@ -514,3 +514,39 @@ enum: None, Preload, PreGame, Load, LoreIntro, LoreOutro, Credits, Play
 
 ## HudAnchor — Where HUD text sits.
 enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight
+
+## HudArrangement `0.2.57` — One mod's exclusive layout preview.
+- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
+- `Cancel() -> bool` — Discard pending edits and end the lease.
+- `Dispose() -> void` — Cancel an unfinished lease.
+- `IsActive { get; } -> bool` — Whether the lease is still active.
+- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
+- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
+- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
+- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
+- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
+- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
+
+## HudLine — A HUD line created by `Hud.Show`.
+- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
+- `Color { get; set; } -> Color` — The text colour.
+- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
+- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
+- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
+- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
+- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
+- `Text { get; set; } -> string` — Text shown (any thread).
+- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
+
+## HudPanel `0.2.57` — A panel the registering mod draws itself.
+- `Available { get; } -> bool` — False for an inert, removed or retired handle.
+- `Dispose() -> void` — Unregister this handle.
+- `Id { get; } -> string` — The local registration id.
+- `IsArranging { get; } -> bool` — An editor is arranging panels.
+- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
+- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
+- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
+- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
+- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
+- `Visible { get; set; } -> bool` — Whether the owner has content to show.

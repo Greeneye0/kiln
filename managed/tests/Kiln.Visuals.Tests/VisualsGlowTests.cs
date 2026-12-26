@@ -129,7 +129,7 @@ public sealed unsafe class VisualsGlowTests : IDisposable
         Assert.Contains("offsetof(KilnRenderApi, glow_set) == 352", header);
         Assert.Contains("offsetof(KilnRenderApi, glow_status) == 376", header);
         Assert.Contains("offsetof(KilnRenderApi, overlay_image_create) == 384", header);  // the glow tail ends there
-        Assert.Contains("sizeof(KilnRenderApi) == 456", header);  // the model colours tail follows the overlays
+        Assert.Contains("offsetof(KilnRenderApi, model_colors_set) == 424", header);  // the model colours follow the overlays
         Assert.Contains("sizeof(KilnRenderGlow) == 32", header);
         Assert.Contains("sizeof(KilnRenderGlowStatus) == 192", header);
 

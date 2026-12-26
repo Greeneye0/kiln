@@ -245,6 +245,7 @@ public:
     bool steering_bytes(KilnEntity e, std::vector<uint8_t>* out) override;
     KilnResult ai_layer(KilnEntity e, bool off) override;
     int ai_enabled(KilnEntity e) override;
+    uint32_t give_movement(KilnEntity) override { return 0; }
     bool destroy(KilnEntity e) override;
     bool entity_counter(uint32_t* out) override {
         *out = 10000;
@@ -4109,18 +4110,19 @@ void test_attitude_levelled() {
         double heading = c.heading;
         h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading += 2, 0, 0); };
         double nose = std::abs(c.nose), roll = std::abs(c.roll);
+        const int held = std::max<int>(1, 6 / c.clocks);  // 0.1 s, or one longer step
         int steps = 0;
-        while ((nose > 0.01 || roll > 0.01) && steps < 130) {
+        while ((nose > 0.01 || roll > 0.01) && steps < 140) {
             CHECK(h.fly(t.a, {5, 0, 0}) == KILN_FLIGHT_ACCEPTED);
             h.tick(1, c.clocks);
-            ++steps;
+            const double by = ++steps > held ? c.per_step : 0;
             const double n = std::abs(nose_of(body.orientation)), r = std::abs(roll_of(body.orientation));
-            CHECK(std::abs(nose - n - std::min(nose, c.per_step)) < 0.02);
-            CHECK(std::abs(roll - r - std::min(roll, c.per_step)) < 0.02);
+            CHECK(std::abs(nose - n - std::min(nose, by)) < 0.02);
+            CHECK(std::abs(roll - r - std::min(roll, by)) < 0.02);
             CHECK(std::abs(std::remainder(heading_of(body.orientation) - heading, 360)) < 0.02);
             nose = n, roll = r;
         }
-        CHECK(steps == c.steps);
+        CHECK(steps == held + c.steps);
         // Upright: forgotten. What tilts it now isn't Kiln's to undo.
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(0, 10, 15); };
         const auto marks = h.turning.marks;
@@ -4132,7 +4134,7 @@ void test_attitude_levelled() {
         Tilted t;
         CHECK(t.h.tilt(t.a, turned(40, nose, 0)) == KILN_FLIGHT_ACCEPTED);
         t.h.tick();
-        t.h.tick(2);
+        t.h.tick(6 + 2);
         CHECK(std::abs(std::abs(nose_of(t.body->orientation)) - 87) < 0.05);
         CHECK(std::abs(heading_of(t.body->orientation) - 40) < 0.05);
     }
@@ -4143,17 +4145,45 @@ void test_attitude_levelled() {
         CHECK(h.tilt(t.a, turned(100, -21, 12)) == KILN_FLIGHT_ACCEPTED);
         h.tick();
         h.turning.engine = [](FakeEntity& e) { e.orientation = turned(100, std::min(0.0, nose_of(e.orientation) + 6), 0); };
-        for (int i = 1; i <= 14; ++i) {
+        for (int i = 1; i <= 20; ++i) {
             h.tick();
-            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - 1.5 * i), std::max(0.0, 12 - 1.5 * i))) < 0.05);
+            const double back = 1.5 * std::max(0, i - 6);
+            CHECK(degrees_between(t.body->orientation, turned(100, -std::max(0.0, 21 - back), std::max(0.0, 12 - back))) < 0.05);
         }
     }
 }
 
-// The roll left after each step goes down by 1.5 degrees, to upright, and then nothing is written.
-void check_rolls_back(Harness& h, const FakeEntity& body, double from) {
+// A body whose steering goes from one lease to another misses the orders of a step or two. It stays as it is meanwhile.
+void test_attitude_held_between_orders() {
+    const Quat lies = turned(40, 10, 10);
+    Tilted t;
+    auto& h = t.h;
+    double heading = 40;
+    h.turning.engine = [&](FakeEntity& e) { e.orientation = turned(heading, std::max(0.0, nose_of(e.orientation) - 6), 0); };
+    for (const uint32_t clocks : {1u, 2u, 7u, 60u}) {
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        h.tick(1, clocks);  // no order: one step of any length
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+        CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+        h.tick();
+        CHECK(degrees_between(t.body->orientation, lies) < 0.05);
+    }
+    // Each order starts the 0.1 s anew, and the facing is the engine's all the time.
+    h.tick(5);
+    CHECK(h.tilt(t.a, lies) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    heading = 50;
+    h.tick(6);
+    CHECK(degrees_between(t.body->orientation, turned(50, 10, 10)) < 0.05);
+    h.tick();
+    CHECK(degrees_between(t.body->orientation, turned(50, 8.5, 8.5)) < 0.05);
+}
+
+// After `held` steps the roll left goes down by 1.5 degrees in each, to upright, and then nothing is written.
+void check_rolls_back(Harness& h, const FakeEntity& body, double from, int held = 6) {
     for (double left = from; left > 0.01;) {
-        left = std::max(0.0, left - 1.5);
+        if (held-- <= 0) left = std::max(0.0, left - 1.5);
         h.tick();
         CHECK(std::abs(std::abs(roll_of(body.orientation)) - left) < 0.02);
     }
@@ -4239,14 +4269,14 @@ void test_attitude_from_the_stop_event() {
     CHECK(h.stops() == 0);
     body.collider_ground_distance = 0.02f;
     body.action_active = true;  // the engine holds on to the flight for a while
-    step(28.5);
+    step(30);  // no order counts any more
     CHECK(h.stops() == 1);
-    step(27);
+    step(30);
     body.action_active = false;
     body.actor_flags = kReadyBit | kGroundedBit;
     h.tick();
-    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 25.5) < 0.02);
-    check_rolls_back(h, body, 25.5);
+    CHECK(std::abs(std::abs(roll_of(body.orientation)) - 30) < 0.02);
+    check_rolls_back(h, body, 30, 3);
 }
 
 void test_attitude_only_in_the_air() {
@@ -6774,6 +6804,7 @@ int main() {
     test_attitude_written_with_orders();
     test_attitude_input();
     test_attitude_levelled();
+    test_attitude_held_between_orders();
     test_attitude_levelled_after_the_end();
     test_attitude_from_the_stop_event();
     test_attitude_only_in_the_air();

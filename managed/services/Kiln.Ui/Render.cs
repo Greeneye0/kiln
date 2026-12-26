@@ -110,8 +110,9 @@ public sealed class RenderFrameEvent : KilnEvent
 }
 
 /// <summary>The game's camera: where it is, where it looks, its lens.</summary>
-/// <remarks>World metres, x east, y up, z north. Camera space: x right, y up, z forward. Read where the client writes the
-/// local player's camera each frame; camera shake is not included.</remarks>
+/// <remarks>World metres, x east, y up, z north. Camera space: x right, y up, z forward. Read from the live client
+/// renderer's finalised frame camera (with camera shake and the rendered field of view), falling back to
+/// <c>ClientPlayerInput.camera</c> (which also supplies <see cref="Distance"/>).</remarks>
 public readonly struct RenderCamera
 {
     internal RenderCamera(in RenderNative.Camera c)

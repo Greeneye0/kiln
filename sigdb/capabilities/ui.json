@@ -1157,6 +1157,11 @@
           "symbol": "render/client.CameraWritten",
           "mode": "observe",
           "at": "native/services/ui/render.cpp#render_install"
+        },
+        {
+          "symbol": "camera/VisualFrameReady",
+          "mode": "observe",
+          "at": "native/services/ui/render.cpp#render_install"
         }
       ],
       "api": [
@@ -1166,7 +1171,7 @@
         "native/services/ui/render.cpp#render_install"
       ],
       "confidence": "checked",
-      "note": "the game's camera read at render/client.CameraWritten for world-space drawing; the log line says read only"
+      "note": "the game's camera for world-space drawing: rendered-frame pose and lens at camera/VisualFrameReady (stamped with vk_presents()), with render/client.CameraWritten supplying distance and fallback; both read only"
     },
     "render.gpu_frames": {
       "kind": "sigdb-feature",
@@ -2643,6 +2648,33 @@
       "confidence": "checked",
       "note": "render textures and frame capture (0.2.0-dev.32.14): a Vulkan blit of the swapchain image the game presents into a Kiln-owned image, in Kiln's own overlay command buffer from its present hook; nothing of the game's memory, functions or hooks. Unavailable on a server, with the overlay off, or when the swapchain has no TRANSFER_SRC usage or its format cannot be blitted"
     },
+    "ui.render_texture_upload": {
+      "kind": "service-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "api": [
+        "Render.CreateTextureFromPng",
+        "RenderTexture.SetPng",
+        "RenderTexture.SetPixels",
+        "kiln_render.h texture_set_pixels"
+      ],
+      "evidence": [
+        "native/services/ui/render_texture.cpp#report_capability",
+        "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads"
+      ],
+      "confidence": "checked",
+      "note": "a mod's own picture on a render texture (1.0): a copy into a Kiln-owned image in Kiln's own overlay command buffer; nothing of the game's memory, functions, hooks or picture. Unavailable on a server, with the overlay off, or with a kiln.render older than 1.0"
+    },
     "ui.text_styles": {
       "kind": "managed-row",
       "sides": [
@@ -3759,6 +3791,144 @@
       ],
       "confidence": "checked",
       "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
+    },
+    "kiln.ui.native": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "ui.native_pass"
+        ]
+      },
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_ui_native.h",
+        "native/services/ui/native_pass.cpp#native_pass_table"
+      ],
+      "confidence": "checked",
+      "note": "Client-only service for drawing inside the game's immediate-mode UI passes with automatic widget/layer/scroll/draw-order unwind, UI owner key-hint count restoration, text-field keyboard cleanup, and native recorded draw lists. Idle with zero hooks until a mod subscribes or sets a list. Not yet tried in a real game."
+    },
+    "ui.native_pass": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass"
+        ],
+        "constants": [
+          "ui/hint.entry",
+          "ui/hint.list",
+          "ui/hint.count",
+          "ui/ctx.draw_key",
+          "ui/dl.draw_key",
+          "ui/dl.xform_flag"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/PlayStateUi",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/SpatialHud",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapCanvasDraw",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/MapFilterMenu",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "skills/TreePage",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/TextInputDialog",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        },
+        {
+          "symbol": "ui/GameUiFrame",
+          "mode": "steer",
+          "at": "native/services/ui/native_pass.cpp#t_subscribe"
+        }
+      ],
+      "writes": [
+        {
+          "what": "UI owner settings key-hint count restored to its pre-pass value, UI context/draw-list draw sort key and batch flag temporarily overridden and restored, and text-field keyboard flags cleared on close or fault",
+          "via": [
+            "ui/UiChildFrame",
+            "ui/UiFrameEnd",
+            "ui/NativeTextLine",
+            "ui/NativeTextDraw",
+            "ui/DrawImageColour",
+            "ui/SubLayerPush",
+            "ui/SubLayerPop",
+            "ui/CloseKeyboard"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_key_hint"
+        }
+      ],
+      "api": [
+        "Ui.NativePanel"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass_core.h",
+        "native/services/ui/native_pass.cpp",
+        "managed/services/Kiln.Ui/NativePanel.cs"
+      ],
+      "confidence": "checked",
+      "note": "Lazy per-part hooks installed only while a pass or recorded list is active on that part; not yet tried in a real game."
+    },
+    "ui.native_pass.option": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.native_pass.option"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Draws a Settings-style two-choice toggle row in the game's UI frame",
+          "via": [
+            "ui/SettingOptionBool"
+          ],
+          "at": "native/services/ui/native_pass.cpp#t_draw_toggle"
+        }
+      ],
+      "api": [
+        "NativeUiDraw.Toggle"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/ui-native-pass.json",
+        "native/services/ui/native_pass.cpp#t_draw_toggle"
+      ],
+      "confidence": "checked",
+      "note": "Optional Settings-style two-choice toggle row (doSettingOptionWidget<bool>); when missing on a build, NativeUiDraw.Toggle returns false while all other native UI drawing stays available."
     }
   }
 }

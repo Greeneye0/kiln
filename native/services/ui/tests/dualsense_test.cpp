@@ -534,7 +534,8 @@ int main() {
         m.rescan(0, false, 3);
         t.fail_list = false;
         CHECK(!t.ports["listed"]->stopped && m.open_ports() == 1 && m.status(0) == Slot::Ready);
-        CHECK(t.ports["listed"]->writes.size() == 1 && m.read(0, out, std::size(out)) == before);
+        const auto& writes = t.ports["listed"]->writes;  // the scan sends the running motor's report again, no stop
+        CHECK(writes.size() == 2 && writes[1] == writes[0] && m.read(0, out, std::size(out)) == before);
         // XInput precedence still applies over the last good listing while listings keep failing.
         t.fail_list = true;
         m.rescan(1, true, 4);
@@ -590,6 +591,37 @@ int main() {
         CHECK(others == 0);
         CHECK(motor_byte(0.f) == 0 && motor_byte(1.f) == 255 && motor_byte(2.f) == 255 && motor_byte(-1.f) == 0 &&
               motor_byte(NAN) == 0 && motor_byte(0.5f) == 128);
+        // one motor alone keeps the flags; the stop has none, or the controller ignores haptic audio after it (kiln#463)
+        CHECK(usb_rumble(1, 0)[1] == 0x03 && usb_rumble(0, 1)[1] == 0x03 && usb_rumble(0, 1)[39] == 0x04);
+        const auto stop = usb_rumble(0, 0);
+        CHECK(stop[0] == 0x02 && std::count(stop.begin(), stop.end(), 0) == 47);
+    }
+    // ---- a running motor's report is sent again at each scan: the controller stops its motors ~4.9 s after one (kiln#463) ----
+    {
+        FakeTransport t;
+        t.devices = {usb("long")};
+        Manager m(&t);
+        m.rescan(0, false, 1000);
+        auto& writes = t.ports["long"]->writes;
+        uint32_t res = 0;
+        m.rescan(0, false, 2000);
+        CHECK(writes.empty());  // a controller Kiln never rumbled is not written to
+        CHECK(m.rumble(0, 0.5f, 1.f, &res) && !res && m.rumble(0, 0.25f, 0.f, &res) && !res && writes.size() == 2);
+        for (uint64_t now = 3000; now <= 12000; now += 1000) m.rescan(0, false, now);
+        CHECK(writes.size() == 12 && std::all_of(writes.begin() + 2, writes.end(), [&](const auto& w) { return w == writes[1]; }));
+        m.focus(false, 12100);  // another window in front: nothing starts a motor there
+        m.rescan(0, false, 13000);
+        CHECK(writes.size() == 12);
+        m.focus(true, 13100);
+        t.ports["long"]->write_result = 31;  // a write that fails is tried again at the next scan
+        m.rescan(0, false, 14000);
+        t.ports["long"]->write_result = 0;
+        m.rescan(0, false, 15000);
+        CHECK(writes.size() == 14 && writes.back() == writes[1]);
+        CHECK(m.rumble(0, 0.f, 0.f, &res) && !res && is_zero_report(writes.back()));
+        m.rescan(0, false, 16000);
+        CHECK(writes.size() == 15);  // stopped: nothing more
+        m.shutdown();
     }
 
     // ---- the input report: click byte 10 bit 1, contact 0 active-low at 33, X in 34 and 35's low nibble ----

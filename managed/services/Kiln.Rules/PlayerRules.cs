@@ -495,7 +495,7 @@ public sealed record PlayerRules
 
     /// <summary>Kiln's built-in "creative" preset: free flight and building anywhere outside other players' bases,
     /// nothing costs or runs out, tools break blocks in one hit, no damage, a steered glider that never sinks or tires.
-    /// No levels, XP, skill points or unlocks.</summary>
+    /// The preset itself grants no levels, XP, skill points or unlocks.</summary>
     public static PlayerRules Creative { get; } = new()
     {
         FlyAnywhere = true, FlightCarriesBody = true,

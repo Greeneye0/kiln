@@ -42,9 +42,10 @@ int main(int argc, char** argv) {
         CHECK(src.find("CheckVkResultFn") != std::string::npos);  // a failed allocation is logged, not ignored
     }
     CHECK(kDescriptorPoolSize >= 1024);
-    CHECK(kMaxImages + kReserved <= kDescriptorPoolSize);
+    // every image, both pictures of every render texture and ImGui's own at once
+    CHECK(kTextureSets >= 2 * kMaxImages && kMaxImages + kTextureSets + kReserved <= kDescriptorPoolSize);
     // external textures (vk_external.h, kiln.preview's targets) take their sets from the reserve, never from kMaxImages
-    CHECK(kExternalTextures >= 2 && kExternalTextures * 2 <= kReserved && kMaxImages == kDescriptorPoolSize - kReserved);
+    CHECK(kExternalTextures >= 2 && kExternalTextures * 2 <= kReserved);
     CHECK(kUploadsPerFrame >= 1 && kUploadsPerFrame <= 16);
 
     // admission: live and dying images together stay under kMaxImages

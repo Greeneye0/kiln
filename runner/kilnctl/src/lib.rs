@@ -405,12 +405,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: RegistryCmd,
     },
-    /// The launcher's mod library ($KILN_DATA_DIR or ~/.local/share/kiln): import, list
+    /// The launcher's mod library ($KILN_DATA_DIR or ~/.local/share/kiln): import, list, remove
     Library {
         #[command(subcommand)]
         cmd: LibraryCmd,
     },
-    /// The launcher's profiles: create, add mods, show with the resolved load order
+    /// The launcher's profiles: create, list, delete, add mods and switch them on or off, show with the resolved load
+    /// order
     Profile {
         #[command(subcommand)]
         cmd: ProfileCmd,
@@ -461,6 +462,25 @@ enum LibraryCmd {
     Rollback {
         profile: String,
         entry: String,
+    },
+    /// Remove library versions: kind:id[@version] (the newest by default; of two builds of one version, name one as
+    /// `library list` shows its folder: kind:id@version+hash). Refused while a profile, a game's active profile or a
+    /// play-once file still names one, unless --force; refused outright while a game runs (on a Mac kilnctl can't tell:
+    /// close the game yourself)
+    Remove {
+        #[arg(required = true)]
+        entries: Vec<String>,
+        /// Every version of each entry, the ones kept for a roll back included (no @version then)
+        #[arg(long)]
+        all_versions: bool,
+        /// Past every profile and game that names it, each named in the output; the profiles keep an entry whose files
+        /// are gone
+        #[arg(long)]
+        force: bool,
+        /// The mod's settings too, once its last version in the library goes; some mods store saved progress in them (a
+        /// copy stays in the backups folder)
+        #[arg(long)]
+        settings: bool,
     },
 }
 
@@ -613,6 +633,29 @@ enum ProfileCmd {
         profile: String,
         #[arg(long, default_value = "client")]
         side: String,
+    },
+    /// The profiles: mods by kind, when each changed, and the games it is active on
+    List,
+    /// Delete a profile: its folder (its mods' settings, its own worlds and characters if it has any) moves to
+    /// <data>/backups/profiles/, the library keeps the mods. Refused while a game has it active
+    Delete { profile: String },
+    /// Drop mods from a profile: kind:id (the library keeps its copies)
+    Remove {
+        profile: String,
+        #[arg(required = true)]
+        mods: Vec<String>,
+    },
+    /// Switch mods of a profile on: kind:id (a paired settings mod only when it is named too)
+    Enable {
+        profile: String,
+        #[arg(required = true)]
+        mods: Vec<String>,
+    },
+    /// Switch mods of a profile off: kind:id (they stay in the profile; a paired settings mod only when named too)
+    Disable {
+        profile: String,
+        #[arg(required = true)]
+        mods: Vec<String>,
     },
 }
 
@@ -803,6 +846,7 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
                 LibraryCmd::TakeOver { entry } => profiles::take_over(&entry),
                 LibraryCmd::ReplaceDll { entry, file, profile, confirm } => profiles::replace_dll(&profile, &entry, &file, confirm),
                 LibraryCmd::Rollback { profile, entry } => profiles::rollback(&profile, &entry),
+                LibraryCmd::Remove { entries, all_versions, force, settings } => profiles::remove(&entries, all_versions, force, settings),
             };
         }
         Cmd::Registry { cmd } => {
@@ -819,6 +863,11 @@ fn dispatch(cmd: Cmd) -> anyhow::Result<i32> {
                 ProfileCmd::Create { name, copy_from } => profiles::create(&name, copy_from),
                 ProfileCmd::Add { profile, mods, disabled } => profiles::add(&profile, &mods, disabled),
                 ProfileCmd::Show { profile, side } => profiles::show(&profile, &side),
+                ProfileCmd::List => profiles::list_profiles(),
+                ProfileCmd::Delete { profile } => profiles::delete(&profile),
+                ProfileCmd::Remove { profile, mods } => profiles::drop_mods(&profile, &mods),
+                ProfileCmd::Enable { profile, mods } => profiles::set_enabled(&profile, &mods, true),
+                ProfileCmd::Disable { profile, mods } => profiles::set_enabled(&profile, &mods, false),
             };
         }
         Cmd::Pack { cmd } => return pack::run(cmd),

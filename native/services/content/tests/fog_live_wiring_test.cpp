@@ -399,14 +399,15 @@ void world_load() {
     g_fog_live = &kFake, g_off.clear(), g_check_refuse.clear();
     start();
     std::string why;
-    check(g_regmap->mapping("fog", "height.density", &why) == registry::map::Mapping::Unproven, "no height boot mapping");
+    check(g_regmap->mapping("fog", "height.density", &why) == registry::map::Mapping::Mapped &&
+          g_regmap->field_never_read("fog", "height.density"), "height mapped read-never");
     for (const char* f : kFields) {
         auto boot = gamestart("packmod", f, 0.2);
         std::vector<registry::Refusal> refused;
         registry::refuse_unmapped_edits(*g_regmap, registry_schema(), &boot.batches[0], &refused);
         const bool height = std::string(f).starts_with("height.");
-        check(fog_height_readable(f) == height, std::string("only the live height pair needs the resolved view exception ") + f);
-        check(refused.size() == size_t(height) && boot.batches[0].edits.size() == size_t(!height), std::string("boot ") + f);
+        check(fog_height_readable(f) == height, std::string("only the live height pair is live-height-readable ") + f);
+        check(refused.empty() && boot.batches[0].edits.size() == 1, std::string("boot ") + f);
     }
     auto r = change({{"height.density", R"({"mul":3})"}, {"trees.density", "0.4"}}, nullptr, nullptr, KILN_REGISTRY_LIVE_WORLD_LOAD);
     check(r.outcome == RegistryLiveOutcome::PendingResource && r.accepted == 2 && is(last("trees.density"), 0.4, 1), "WorldLoad pending");
@@ -414,8 +415,18 @@ void world_load() {
     check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5, "live height composition readable");
     check(registry_live_read("fog", "game:fog", "height.density", &v, "change") == KILN_OK && std::stod(v) == 0.5, "reauthor excludes own height");
     g_off["height.density"] = "unqualified";
-    check(!fog_height_readable("height.density"), "unqualified height has no resolved view exception");
-    check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_ERR_UNAVAILABLE, "no height proof, no live read");
+    check(!fog_height_readable("height.density"), "unqualified height is not live-height-readable");
+    check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_OK && std::stod(v) == 1.5,
+          "mapped height resource still readable even when live fog height is unqualified");
+    {
+        auto saved = g.in->regmap;
+        auto modified = std::make_shared<registry::map::RegMap>(*g.in->regmap);
+        modified->registries.at("fog").rows.at("height.density").state = registry::map::RowState::Unproven;
+        modified->build.rows["fog.height.density"] = registry::map::BuildRow::Unproven;
+        g.in->regmap = modified;
+        check(registry_live_read("fog", "game:fog", "height.density", &v) == KILN_ERR_UNAVAILABLE, "unproven + unqualified height: no live read");
+        g.in->regmap = saved;
+    }
     g_off.clear();
     const auto digest = g_regmap->common_digest;
     g_regmap->common_digest = "changed";

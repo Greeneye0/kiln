@@ -178,7 +178,7 @@
       "if (!valid(f.colliders"
     ],
     "native/services/visuals/body_places.cpp#Live::create": [
-      "return g_calls.create"
+      "h = g_calls.create"
     ],
     "native/services/visuals/body_places.cpp#places_ready": [
       "void places_ready(const"

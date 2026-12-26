@@ -144,10 +144,18 @@ struct Registry {
     uint32_t init_state = 0;        // VfxInitResources' state byte: 0 enlist, 1 waiting for mesh and curve data, 2 ready
 };
 
-// What the game's three effect pools hold now (KilnVfxUsage without the peaks Kiln keeps itself).
+// What the game's three effect pools hold now (KilnVfxUsage without the peaks, which Kiln keeps itself).
 struct PoolUse {
-    uint32_t effects = 0, effects_max = 0, effects_peak = 0, instances = 0, instances_max = 0, simulating = 0, simulating_max = 0;
+    uint32_t effects = 0, effects_max = 0, instances = 0, instances_max = 0, simulating = 0, simulating_max = 0;
 };
+// The same as it stands in the game's memory. The FxController's pool keeps a peak too (vfx/pool.peak), which is not read: the
+// game gives it no start value and only ever raises it, so it may be whatever lay in that memory before.
+struct PoolRead {
+    uint64_t live = 0, chunks = 0, chunk = 0, inst_cap = 0, sim_cap = 0;
+    uint32_t inst = 0, sim = 0;
+};
+// false: the layout is not the expected one, and nothing is answered rather than nonsense.
+bool pool_use(const PoolRead& r, PoolUse* out);
 
 // ---- what the queue needs from the game; all called inside an FxController update, with Kiln's lock held ----
 

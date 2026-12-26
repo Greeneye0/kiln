@@ -228,8 +228,9 @@ The anchors stay in sigdb as resolve-time proof of that: their rel32 must name t
   and reused by another actor's graph is cleared at that actor's next bind, which happens before each evaluation, and
   entries older than 250 ms are ignored.
 - **Prediction and presentation compare the row's entity with kiln.client's local player.** On a host the ids are
-  shared (kiln_client.h). For a guest, the same id in the prediction and client worlds is unverified in a real game. If
-  it differs, the guest's own swing stays at server timing, which is the documented fallback.
+  shared (kiln_client.h). For a guest, a mod author's report of 2026-12-26 (client 27410447, 0.2.0-dev.33.36,
+  joined to a dedicated server) shows the guest's own melee swings at the raised speed, so the id is the same in the
+  prediction and client worlds there. If it ever differs, the guest's own swing stays at server timing, the fallback.
 - **The register contract differs per exe** (rdi vs rsi). It is captured from the instruction's ModRM
   (`speed/seq.modrm`, fixed 0xA7 / 0x86), and the service accepts only those two bases.
 

@@ -22,10 +22,15 @@
   <!-- A release build (ContinuousIntegrationBuild, tools/release/release.sh) names no folder of the machine that built it:
        the repository reads /_/ and the build folder /_/out/ in the DLLs' PDB paths, in the PDBs' source paths and in
        [CallerFilePath]. A stack trace keeps its file and line. Not for test projects: they find the repository through
-       [CallerFilePath]. A PathMap from the environment is not added. -->
+       [CallerFilePath]. A PathMap from the environment is not added.
+       Two characters more, /_/out__/, for a project whose name has an odd length: the path stands before the DLL's import table, and
+       with a length that is no multiple of 4 another loader beside the game (Ultimate ASI Loader) can read past that table into memory
+       that is not there and end the game. tools/package/import_tables.py says how, and the release check of that name looks at the DLLs. -->
   <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == 'true' And !$(MSBuildProjectName.EndsWith('Tests'))">
     <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))=/_/</PathMap>
-    <PathMap Condition="'$(ArtifactsPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(ArtifactsPath)'))=/_/out/,$(PathMap)</PathMap>
+    <KilnOutName>/_/out/</KilnOutName>
+    <KilnOutName Condition="$([MSBuild]::Modulo($(MSBuildProjectName.Length), 2)) == 1">/_/out__/</KilnOutName>
+    <PathMap Condition="'$(ArtifactsPath)' != ''">$([MSBuild]::EnsureTrailingSlash('$(ArtifactsPath)'))=$(KilnOutName),$(PathMap)</PathMap>
   </PropertyGroup>
 
   <!-- Public API gate (Microsoft.CodeAnalysis.PublicApiAnalyzers). On for a project exactly when PublicAPI.Shipped.txt

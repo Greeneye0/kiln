@@ -1,5 +1,39 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").
+- `UiText(IReadOnlyDictionary<string, string> texts)` — A text per language: the keys are language keys ("en", "pt-br") or `*` for any language.
+- `UiText(string text)` — A text that is the same in every language.
+- `For(string languageKey) -> string` — The text for a game language key ("de-de", "en-us"; see `GameLanguage`).
+- `static implicit operator UiText(string text) -> UiText` — A plain string as a text for every language.
+- `Languages { get; } -> IReadOnlyCollection<string>` — The languages given ("en", "de", "*", ...).
+- `static Of(params (string Language, string Text)[] texts) -> UiText` — `UiText.Of(("en", "Mods"), ("de", "Mods"), ("fr", "Mods"))`.
+
+## UiTextFieldFlags `0.2.17` — How `UiDraw.TextField` behaves.
+enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
+
+## UiTheme `0.2.8` — A mod's theme (`Themes.Define`): give it to your windows (`UiWindowOptions.Theme`, `UiScreenOptions.Theme`, `CraftingPanelOptions.Theme`) or use it inside your own...
+- `Base { get; } -> UiStyle` — What it starts from (`UiStyle.Game` or `UiStyle.Kiln`).
+- `DisplayName { get; } -> UiText` — Its name in Kiln's Look list.
+- `Dispose() -> void` — Removes the theme (its windows fall back to the player's look; a player who picked it sees the game's look until it...
+- `Id { get; } -> string` — `<mod id>:<name>`: what kiln.json's `ui.theme` names when the player picks it.
+- `IsDisposed { get; } -> bool` — Removed (disposed, or its mod unloaded).
+- `Name { get; } -> string` — The name given to `Themes.Define`.
+- `OfferedToPlayer { get; } -> bool` — Listed in Kiln's Look setting (`UiThemeSpec.OfferToPlayer`), on a game client whose overlay draws.
+
+## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
+enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
+
+## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
+- `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
+- `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.
+- `Colors { get; init; } -> Dictionary<UiColorSlot, Color>` — Single colours (with alpha), set after the roles.
+- `Font { get; init; } -> UiFontFile?` — Its windows' text (`Ui.LoadFont`; null: the base's font, the game's for the game look).
+- `Name { get; init; } -> UiText?` — Its name in Kiln's Look list (per language); null: the name given to `Themes.Define`.
+- `OfferToPlayer { get; init; } -> bool` — Lists it in Kiln's Look setting, where the player may pick it for all of Kiln's UI.
+- `Roles { get; init; } -> Dictionary<UiThemeRole, Color>` — Colours by role over the base's (the alpha is ignored: `UiThemeSpec.Background` is the windows' opacity).
+- `Rounding { get; init; } -> float?` — Every corner (windows, frames, panels, pop-ups, grabs, tabs), pixels at scale 1 (null: the base's).
+- `Vars { get; init; } -> Dictionary<UiStyleVar, (float X, float Y)>` — Spacings and sizes in pixels at UI scale 1 (Kiln applies the scale); the `Align` ones 0..1.
+
 ## UiTitleMark `1.0.0` — The picture at the start of the title row of a window or screen in the game's look (`UiWindowOptions.TitleMark`, `UiScreenOptions.TitleMark`): `UiTitleMark.OwnerIcon`...
 - `Icon { get; } -> ModIcon?` — The mod picture this mark draws when it is one (`UiTitleMark.Of`), else null.
 - `Image { get; } -> UiImage?` — The image this mark draws when it is one (`UiTitleMark.Of`); null for `UiTitleMark.OwnerIcon`...
