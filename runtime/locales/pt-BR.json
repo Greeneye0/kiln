@@ -1434,8 +1434,9 @@
     "key": "Usar painéis do HUD",
     "hold": "Segure {key} · Mouse",
     "press": "Pressione {key} · Mouse",
-    "hold_help": "Segure para usar os painéis do HUD. Você pode continuar andando com o teclado.",
-    "toggle_help": "Pressione uma vez para usar os painéis do HUD e outra para voltar ao jogo. Você pode continuar andando com o teclado.",
+    "hold_help": "Segure para clicar nos painéis.",
+    "toggle_help": "Pressione para ativar ou desativar o mouse.",
+    "sticks": "Mantenha o analógico esquerdo pressionado e aperte o direito.",
     "use_hold": "Mudar para segurar",
     "use_toggle": "Mudar para alternar"
   },

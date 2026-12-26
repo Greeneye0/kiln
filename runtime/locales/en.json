@@ -1562,8 +1562,9 @@
     "key": "Use HUD panels",
     "hold": "Hold {key} · Mouse",
     "press": "Press {key} · Mouse",
-    "hold_help": "Hold to use HUD panels. You can still walk with the keyboard.",
-    "toggle_help": "Press once to use HUD panels and again to return to play. You can still walk with the keyboard.",
+    "hold_help": "Hold to click panels while walking.",
+    "toggle_help": "Press to free the mouse or give it back.",
+    "sticks": "Hold the left stick button, then press the right.",
     "use_hold": "Switch to hold",
     "use_toggle": "Switch to toggle"
   },

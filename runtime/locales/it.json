@@ -1503,8 +1503,9 @@
     "key": "Usa i pannelli dell’HUD",
     "hold": "Tieni premuto {key} · Mouse",
     "press": "Premi {key} · Mouse",
-    "hold_help": "Tieni premuto per usare i pannelli dell’HUD. Puoi continuare a muoverti con la tastiera.",
-    "toggle_help": "Premi una volta per usare i pannelli dell’HUD e di nuovo per tornare al gioco. Puoi continuare a muoverti con la tastiera.",
+    "hold_help": "Tieni premuto per usare il mouse.",
+    "toggle_help": "Premi per attivare o disattivare il mouse.",
+    "sticks": "Tieni premuto lo stick sinistro e premi quello destro.",
     "use_hold": "Usa pressione prolungata",
     "use_toggle": "Usa pressione singola"
   },

@@ -551,6 +551,9 @@ internal static partial class KeysModel
     public static string? PadHowTo(KeyChord pad)
     {
         if (!pad.IsPad || (pad.Mods & PadKeys.Mods) == KeyMods.None) return null;
+        // The HUD key's default. Inserting two button labels like "Left stick press" in a sentence
+        // repeats the verb in several languages and can crowd the other action out of the clash list.
+        if (pad is { VirtualKey: PadKeys.RS, Mods: KeyMods.PadLS }) return KilnText.T("hudmouse.sticks");
         var held = new List<string>(3);
         foreach (var vk in (ReadOnlySpan<uint>)[PadKeys.LB, PadKeys.RB, PadKeys.LT, PadKeys.RT, PadKeys.LS, PadKeys.RS])
             if ((pad.Mods & PadKeys.ModOf(vk)) != 0) held.Add(PadWords(new KeyChord(vk, KeyMods.None)));

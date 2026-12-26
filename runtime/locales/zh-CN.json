@@ -1419,8 +1419,9 @@
     "key": "操作 HUD 面板",
     "hold": "按住 {key} · 鼠标",
     "press": "按下 {key} · 鼠标",
-    "hold_help": "按住即可操作 HUD 面板。仍可用键盘移动。",
-    "toggle_help": "按一次即可操作 HUD 面板，再按一次返回游戏。仍可用键盘移动。",
+    "hold_help": "按住即可点击面板。",
+    "toggle_help": "按下即可切换鼠标操作。",
+    "sticks": "按住左摇杆，再按下右摇杆。",
     "use_hold": "改为按住",
     "use_toggle": "改为按键切换"
   },
