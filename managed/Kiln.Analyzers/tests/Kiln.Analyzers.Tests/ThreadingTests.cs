@@ -130,6 +130,30 @@ public sealed class TickThreadTests
         Ids(d, "KILN101", "KILN101");
     }
 
+    // A compound write (+=, ++) runs the setter too: a property whose setter alone is the tick's (Time.OfDay) is reported
+    // for it as for a plain write; reading it off the tick is fine.
+    [Fact]
+    public async Task A_compound_write_of_a_tick_only_setter_is_reported()
+    {
+        var lib = Library("""
+            namespace Kiln
+            {
+                [AttributeUsage(AttributeTargets.All)] public sealed class TickThreadOnlyAttribute : Attribute { }
+                public static class Clock
+                {
+                    public static double OfDay { get; [TickThreadOnly] set; }
+                }
+            }
+            """, "Kiln.Clock");
+        var d = await Run(A, """
+            public sealed class M : Mod
+            {
+                public override void OnLoad() => Task.Run(() => { var now = Clock.OfDay; Clock.OfDay += 1; Clock.OfDay++; --Clock.OfDay; Clock.OfDay = now; });
+            }
+            """, extra: [lib]);
+        Ids(d, "KILN101", "KILN101", "KILN101", "KILN101");
+    }
+
     [Fact]
     public async Task Fix_wraps_the_statement_in_Scheduler_Post()
     {

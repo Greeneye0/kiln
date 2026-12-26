@@ -31,7 +31,16 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
             start.RegisterOperationAction(ctx =>
             {
                 var member = Member(ctx.Operation);
-                if (member is null || !cache.RequiresTickThread(member)) return;
+                if (member is null) return;
+                // a compound write (+=, ++, ??=) runs the setter after the getter: either one being the tick's counts
+                if (!cache.RequiresTickThread(member))
+                {
+                    if (ctx.Operation is IPropertyReferenceOperation p && IsReadAndWritten(p) && p.Property.SetMethod is { } set
+                        && cache.RequiresTickThread(set))
+                        member = set;
+                    else
+                        return;
+                }
                 // a client-world TryBind is the game's main thread's, not the tick thread's: KILN109 says it (since 0.2.0-dev.29)
                 if (ClientWorldAnalyzer.IsClientWorldBind(ctx.Operation)) return;
                 var where = classifier.Classify(ctx.Operation.Syntax, ctx.Operation.SemanticModel!, ctx.CancellationToken);
@@ -68,6 +77,14 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
 
     private static bool IsWritten(IPropertyReferenceOperation p) =>
         p.Parent is ISimpleAssignmentOperation a && a.Target == p;
+
+    private static bool IsReadAndWritten(IPropertyReferenceOperation p) => p.Parent switch
+    {
+        ICompoundAssignmentOperation c => c.Target == p,
+        ICoalesceAssignmentOperation c => c.Target == p,
+        IIncrementOrDecrementOperation i => i.Target == p,
+        _ => false,
+    };
 
     private static Location ReportAt(SyntaxNode node) => node switch
     {
