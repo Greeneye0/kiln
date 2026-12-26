@@ -14,9 +14,9 @@ The shared model reference is geometry's `GameModelRef` ([prop-geometry-and-atta
 Model particles are VFX blocks: a play on the server is relayed (`vfx.relay`) and each game client draws it, a host once.
 A dedicated server builds the blocks without models, because it draws nothing. There is no dedicated-only hold.
 
-**Held parts have no API.** A public member that can only refuse is permanent API debt, so the held parts of this plan (a
-model per play and the local silhouette) ship no member, no data-file key and no capability row,
-as the scene lane's held parts don't. Each arrives with its evidence.
+**The held part has no API.** A public member that can only refuse is permanent API debt, so the held part of this plan (a
+model per play) ships no member, no data-file key and no capability row,
+as the scene lane's held parts don't. It arrives with its evidence.
 
 ## Model particles
 
@@ -175,19 +175,19 @@ stage without fresh equipment, Kiln hides the image and queues its meshes and ta
 their last use. The same character can resume with the requested size and rotation. It never shows the
 local player as a fallback.
 
-## Local silhouette (not built)
+## Local silhouette
 
-A faint, tinted copy of the local player's animated pose that only this player sees while the body is hidden (the plan's
-`LocalSilhouette(Color tint) -> IDisposable` on `Ui.World` and `ui.local_silhouette`) has no API and no capability row in this
-release. `ui.self_invisible` is unchanged. The plan's design stays for when the evidence exists: leases composed in mod load
-order (newest on top within a mod), ended by disposal, mod retirement and a new client world; no lease, no extra pass; no
-write to the game's Hide, state flags, materials or dissolve, and no network message. A first implementation of those leases
-is in the history (`0031cd8bd`).
+Since 1.0 a player can see a faint outline of their own body and gear while the game hides them for invisibility. The members,
+the status field and the limits: [See your own outline while invisible](../modding/model-presentation.md#see-your-own-outline-while-invisible).
 
-Held because a pass needs four things that aren't proved: the hidden local body's evaluated pose and skin palette before the
-game's visibility discard, a material-independent mask drawn at that pose, a per-frame match of the local body, and scene
-occlusion. kiln.render's mesh silhouette reads a model instance's pose only for a shown instance, as a projected hull. An
-unverified pass is withheld.
+- **What it reads.** The hidden local body's evaluated joints, its world transform and its equipped skinned models, copied under
+  the tick lock from `kiln.preview`'s `local_silhouette`. That call answers only while somebody asks for the outline and a fresh
+  pose is there.
+- **What it draws.** Kiln skins the meshes on the processor, joins their triangles to one shape and draws its edge as faces of its
+  own, behind what is nearer when the scene's depth is known. The game's hiding, state flags, materials and
+  dissolve stay as they are.
+- **Who asks.** `Ui.World.LocalSilhouette` on the player's own PC, or the server for one player (`Visuals.SetInvisibleOutline`, a
+  status with `invisibleOutline`). Requests stack, the newest on top. With none there is no pose read and no drawing.
 
 ## Renderer lifetime and frame facts these rely on
 
