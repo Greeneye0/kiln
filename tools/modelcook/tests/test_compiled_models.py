@@ -33,6 +33,20 @@ class Compiled(M.Base):
                 self.assertEqual(self.cook(jobs=jobs), reference)
 
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
+    def test_cache_is_shared_between_paths(self):
+        from cook import native
+        root = self.root / "models"
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+            reference = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), \
+                mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
+            self.assertEqual(self.cook(jobs=1, cache=root), reference)
+            with mock.patch.object(native, "_exchange", side_effect=AssertionError("unnecessary helper")):
+                self.assertEqual(self.cook(jobs=3, cache=root), reference)
+                with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+                    self.assertEqual(self.cook(jobs=1, cache=root), reference)
+
+    @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_random_meshes(self):
         rnd = random.Random(4301)
         jobs = []
@@ -259,6 +273,7 @@ os.kill(os.getpid(), signal.SIGKILL)
 """)
         exe.chmod(0o700)
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), \
+                mock.patch.object(native.places.Places, "cap", return_value=3), \
                 mock.patch.object(native.places.Places, "take_more", return_value=[-1, -2]), \
                 mock.patch.object(native.Request, "unpack") as unpack:
             self.assertEqual(self.cook(jobs=3), reference)

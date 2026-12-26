@@ -423,7 +423,7 @@ def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None,
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None, packed=None):
+          physics=None, features=frozenset(), mod=None, animated=None, sources=None, bounds=None, shared=None, mesh=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -476,7 +476,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         if made is None:  # another look's materials draw them, in other vertex formats: a mesh of its own
             slots.clear()
             materials.clear()
-    if made is None and packed is not None:
+    packed = shared.compiled.take(mesh) if made is None and shared.compiled else None
+    if packed is not None:
         docs, joint, warnings, read = packed.docs, packed.joint, packed.warnings, packed.read
         lods = [doc["primitives"] for doc in docs]
         for lod in lods:

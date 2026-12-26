@@ -775,8 +775,8 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     miss_jobs = [job for _, job in misses]
     miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
     sizes = _mesh_bytes(miss_jobs) if miss_jobs and jobs != 1 else {}
-    compiled = native.start(k, t, miss_jobs, jobs, sizes) if miss_jobs else None
-    farm = pool.start_models(k, t, miss_jobs, jobs, sizes) if not compiled and miss_jobs and jobs != 1 else None
+    shared.compiled = native.start(k, t, miss_jobs, jobs, sizes) if miss_jobs else None
+    farm = pool.start_models(k, t, miss_jobs, jobs, sizes) if not shared.compiled and miss_jobs and jobs != 1 else None
     n = 0
     attempted = False
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
@@ -795,8 +795,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
                         made = farm.result(miss_pos[n]) if farm else None
                         if made is None:
                             read = set()
-                            packed = compiled.take(mesh) if compiled else None
-                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, packed=packed, **kwargs)
+                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
                         else:
                             *made, read = made
                     except Exception as e:
