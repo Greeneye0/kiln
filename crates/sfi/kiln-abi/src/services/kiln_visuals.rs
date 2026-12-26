@@ -10,6 +10,7 @@ pub const KILN_VISUALS_ATTACH_NOT_A_CREATURE: i32 = 6;
 pub const KILN_VISUALS_ATTACH_NOT_FOUND: i32 = 5;
 pub const KILN_VISUALS_ATTACH_NO_WORLD: i32 = 1;
 pub const KILN_VISUALS_ATTACH_OK: i32 = 0;
+pub const KILN_VISUALS_ATTACH_PLAYER_BACK: i32 = 8;
 pub const KILN_VISUALS_ATTACH_RIGID: i32 = 4;
 pub const KILN_VISUALS_ATTACH_SERVER_SLOT: i32 = 16;
 pub const KILN_VISUALS_ATTACH_SERVICES: i32 = 4;
@@ -34,6 +35,7 @@ pub const KILN_VISUALS_PLACED_HIDDEN: i32 = 1;
 pub const KILN_VISUALS_PLACED_NOT_IN_FIRST_PERSON: i32 = 1;
 pub const KILN_VISUALS_PLACED_NOT_LOADED: i32 = 2;
 pub const KILN_VISUALS_PLACED_NO_POSE: i32 = 3;
+pub const KILN_VISUALS_PLACED_RIGID: u32 = 8;
 pub const KILN_VISUALS_PLACED_SCENE_FULL: i32 = 4;
 pub const KILN_VISUALS_PLACED_UNAVAILABLE: i32 = 5;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
@@ -221,6 +223,17 @@ pub struct KilnVisualsPlacedPart {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsRigidPart {
+    pub base: KilnVisualsPlacedPart,
+    pub model: [u8; 16],
+    pub joint: u32,
+    pub offset: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsPlacedPartState {
     pub place_id: u32,
     pub item_id: u32,
@@ -255,4 +268,19 @@ pub struct KilnVisualsApi {
     pub placed_part_defs: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsPlacedPartDef, u32, u32) -> KilnResult>,
     pub placed_parts: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnVisualsPlacedPart, u32, u32, *const u8, u32) -> KilnResult>,
     pub placed_part_state: Option<unsafe extern "C" fn(u32, *mut KilnVisualsPlacedPartState, u32, *mut u32) -> KilnResult>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsWing {
+    pub player: u32,
+    pub template_guid: [u8; 16],
+    pub rotation: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnVisualsWingsApi {
+    pub base: KilnVisualsApi,
+    pub wings: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsWing, u32) -> KilnResult>,
 }

@@ -3,7 +3,11 @@
   "histories": {
     "one": [{ "kiln": "k", "fingerprint": "f", "steps": [{ "id": "a", "ms": 10000 }, { "id": "b", "ms": 20000, "total": 10 }, { "id": "c", "ms": 5000 }] }],
     "cook": [{ "kiln": "k", "fingerprint": "f", "steps": [{ "id": "cook", "ms": 30000, "total": 2, "parts": [{ "key": "m1", "ms": 10000 }, { "key": "m2", "ms": 20000 }] }] }],
-    "two": [{ "kiln": "k", "fingerprint": "f", "steps": [{ "id": "a", "ms": 10000 }] }, { "kiln": "k", "fingerprint": "f", "steps": [{ "id": "a", "ms": 20001 }] }]
+    "two": [{ "kiln": "k", "fingerprint": "f", "steps": [{ "id": "a", "ms": 10000 }] }, { "kiln": "k", "fingerprint": "f", "steps": [{ "id": "a", "ms": 20001 }] }],
+    "versions": [
+      { "kiln": "k", "fingerprint": "f", "steps": [{ "id": "cook", "ms": 155000, "total": 1, "parts": [{ "key": "m@1", "ms": 141000 }] }] },
+      { "kiln": "k", "fingerprint": "f", "steps": [{ "id": "cook", "ms": 126000, "total": 2, "parts": [{ "key": "m@2", "ms": 119000 }, { "key": "mm@1", "ms": 5000 }] }] },
+      { "kiln": "k", "fingerprint": "f", "steps": [{ "id": "cook", "ms": 26000, "total": 0 }] }]
   },
   "cases": [
     { "name": "a first start has no number", "plan": ["a", "b", "c"], "history": null, "kiln": "k", "fingerprint": "f", "now": 3000, "ready": false,
@@ -27,6 +31,18 @@
     { "name": "the cook mod by mod", "plan": ["cook"], "history": "cook", "kiln": "k", "fingerprint": "x", "now": 15000, "ready": false,
       "steps": [{ "id": "cook", "ms": 0, "done": 1, "total": 2, "keys": ["m1", "m2"], "parts": [{ "key": "m1", "ms": 10000 }, { "key": "m2", "ms": 0 }], "partMs": 10000 }],
       "expect": { "leftMs": 15000, "slow": null, "starts": 1, "same": true, "stepsDone": 0, "usual": [30000] } },
+    { "name": "a mod that changed: its earlier versions' cooks, not the start that had nothing to cook", "plan": ["cook"], "history": "versions", "kiln": "k", "fingerprint": "f", "now": 60000, "ready": false,
+      "steps": [{ "id": "cook", "ms": 0, "done": 0, "total": 1, "keys": ["m@3"], "parts": [{ "key": "m@3", "ms": 0 }], "partMs": 0 }],
+      "expect": { "leftMs": 70000, "slow": null, "starts": 2, "same": false, "stepsDone": 0, "usual": [130000] } },
+    { "name": "a mod never cooked here: no number", "plan": ["cook"], "history": "versions", "kiln": "k", "fingerprint": "f", "now": 60000, "ready": false,
+      "steps": [{ "id": "cook", "ms": 0, "done": 0, "total": 1, "keys": ["n@1"], "parts": [{ "key": "n@1", "ms": 0 }], "partMs": 0 }],
+      "expect": { "leftMs": null, "slow": null, "starts": 0, "same": false, "stepsDone": 0, "usual": [null] } },
+    { "name": "the second mod finished first: the longer changed mod is still cooking", "plan": ["cook"], "history": "versions", "kiln": "k", "fingerprint": "f", "now": 5000, "ready": false,
+      "steps": [{ "id": "cook", "ms": 0, "done": 1, "total": 2, "keys": ["m@3", "mm@1"], "parts": [{ "key": "m@3", "ms": 0 }, { "key": "mm@1", "ms": 5000 }], "partMs": 0 }],
+      "expect": { "leftMs": 125000, "slow": null, "starts": 2, "same": false, "stepsDone": 0, "usual": [135000] } },
+    { "name": "an exact earlier build wins over the more recent build", "plan": ["cook"], "history": "versions", "kiln": "k", "fingerprint": "f", "now": 5000, "ready": false,
+      "steps": [{ "id": "cook", "ms": 0, "done": 0, "total": 1, "keys": ["m@1"], "parts": [{ "key": "m@1", "ms": 0 }], "partMs": 0 }],
+      "expect": { "leftMs": 136000, "slow": null, "starts": 1, "same": true, "stepsDone": 0, "usual": [141000] } },
     { "name": "ready: nothing left", "plan": ["a"], "history": "one", "kiln": "k", "fingerprint": "f", "now": 9000, "ready": true,
       "steps": [{ "id": "a", "ms": 0 }],
       "expect": { "leftMs": 0, "slow": null, "starts": 1, "same": true, "stepsDone": 1, "usual": [10000] } },

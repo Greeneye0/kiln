@@ -452,7 +452,8 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   and write times of what the plan reads) is not even locked. It shows one task, "Cook mods in the background" (kind
   `cook_ahead`, stage `<game>/<mod1>,<mod2>,...`), and every currently cooking mod's row shows "Cooking" with the task's
   small progress; while several mods cook at once the task shows a steady count ("Cooking N mods (done of total done)")
-  whose percentage never moves backwards; nothing comes in front. While Steam updates the game nothing is cooked, and a
+  whose percentage never moves backwards (one mod alone shows its tool's lines and no percentage: there is nothing to
+  count); nothing comes in front. While Steam updates the game nothing is cooked, and a
   cook that runs stops: it would read half an update, and Steam could find a file of the game open. It pauses as well
   while another install of the game runs. A dedicated server on the same PC pauses it only when it loads the same mod
   folder.
@@ -480,7 +481,9 @@ them (dev.27, `shell/cook.ts`, `cook_plan` / `cook_run`, `kiln_manage::cook`; in
   the background cook runs, Play joins it and locks `play` beside the shared places so running cooks open up to all
   threads but one at normal priority (8 GB PCs cap Play at 3 mods at once and Steam Deck at 4 so Play does not swap):
   it waits for the rest of the running round with its progress, cooks whatever remains side by side without cooking
-  anything a second time, and says what could not be cooked itself (`cook::cook_due_after`). The cook first writes the active profile again when it changed since its activation
+  anything a second time, and says what could not be cooked itself (`cook::cook_due_after`). The task list shows the two
+  as one entry while Play waits and while its result covers the cook (`ui/TaskProgress.tsx` `shownTasks`). If Play
+  fails or is canceled, the background cook keeps its own entry. The cook first writes the active profile again when it changed since its activation
   (kilnctl, another window), so it cooks the mods the start then loads, and ends at once when nothing needs a cook. A mod
   needs a cook when it was never cooked for this game (it was installed, or switched on), when it was updated (its
   identity changed), when the game was updated (cooked files are made from the game's data; Steam's build id tells,
@@ -595,7 +598,9 @@ still takes (0.2.0-dev.27; `kiln_manage::start_progress`, commands `launch_begin
 - **Where the time left comes from.** This PC's own earlier starts, in `<data>/state/start-times.json` (the last 10
   starts per game install that reached the main menu, with every step's time, each mod's cook time keyed by the mod
   and its identity). A step's usual time is the median of the last up to 5 starts with the same Kiln and the same
-  mods; else of the last up to 5 starts of the game install, scaled by the number of things the step works through. A
+  mods; else of the last up to 5 starts of the game install, scaled by the number of things the step works through. The
+  cook's is the sum of the mods' median cook times. Each uses up to five latest cooks of the exact build, falling
+  back to other builds of the same mod only if that build has no history. A mod never cooked here has no usual time. A
   running step that counts (13 of 31) also has its own pace; with starts of other mods or another Kiln the larger of
   the two counts. The number is rounded ("about 40 s", to 5 s above 20 s, "a few seconds" below 5 s) and says on hover
   which starts it comes from.

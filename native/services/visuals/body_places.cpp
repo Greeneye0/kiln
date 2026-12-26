@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "body_places_core.h"
+#include "bone_layer.h"
 #include "body_regions.h"
 #include "game_functions/content.g.h"
 #include "game_functions/visuals.g.h"
@@ -125,7 +126,7 @@ std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
 std::map<uint32_t, uint64_t> g_raised;  // characters whose slots carry a region's shape (body_regions.cpp) -> g_steps then
 uint64_t g_steps = 0;                   // steps the stage began
-std::map<std::pair<uint32_t, uint32_t>, bool> g_failed_said;  // (item, place) -> said that it is there after all
+std::map<std::pair<uint32_t, uint32_t>, std::pair<uint32_t, Guid>> g_failed_said;  // (item, place) -> character and model that failed
 bool g_full_said = false;
 std::atomic<bool> g_defs_changed{false};
 void* g_models_seen = nullptr;
@@ -178,6 +179,10 @@ uintptr_t pointer(uintptr_t at) {
 
 // ---- the game, as Runner sees it (only inside the stage) ----
 struct Live {
+    const void* scene = nullptr;
+    bool joint(uint32_t pose, uint32_t index, float* matrix) {
+        return kbl::joint_matrix(scene, pose, index, matrix);
+    }
     void* renderer = nullptr;
     void* models = nullptr;
     const void* gradients = nullptr;
@@ -331,6 +336,7 @@ bool scene_of(Pass& p, const uint64_t* iter) {
     const uintptr_t renderer = scene ? pointer(scene + g_cst.renderer) : 0;
     if (!renderer) return false;
     p.game.renderer = reinterpret_cast<void*>(renderer);
+    p.game.scene = reinterpret_cast<const void*>(scene);
     p.game.models = reinterpret_cast<void*>(pointer(renderer + g_cst.models));
     p.game.gradients = slot(p, iter, g_slots.gradients, &size);
     p.game.items = slot(p, iter, g_slots.items, &size);
@@ -392,10 +398,12 @@ void say_missing(uint32_t entity, const std::vector<Seen>& rows) {
         }
         if (r.state == kDrawn && !g_failed_said.empty()) {
             const auto said = g_failed_said.find({r.item, r.place});
-            if (said != g_failed_said.end() && !std::exchange(said->second, true))
+            if (said != g_failed_said.end() && said->second == std::pair(entity, r.model)) {
+                said->second.first = 0;  // recovery said once
                 logf(KILN_LOG_INFO, "visuals: item %u in place %u is drawn on character %u now", r.item, r.place, entity);
+            }
         }
-        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(std::pair(r.item, r.place), false).second)
+        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(std::pair(r.item, r.place), std::pair(entity, r.model)).second)
             continue;
         uint8_t bytes[16];
         r.model.put(bytes);
@@ -589,7 +597,7 @@ void watch_first_person() {
     for (size_t i = 0; can && i < plan->list.size(); ++i) {
         const PlanEntity& e = plan->list[i];
         bool wants = false;
-        for (const PlanPart& p : e.parts) wants |= p.def && (p.def->flags & kNotFirstPerson);
+        for (const PlanPart& p : e.parts) wants |= !p.part.rigid.model.zero() || (p.def && (p.def->flags & kNotFirstPerson));
         if (!wants) continue;
         KilnObjectRef ref{};
         ref.size = sizeof ref;
@@ -624,6 +632,107 @@ bool slot_of(int32_t program, int32_t list, std::string_view name, Slot* out) {
 // A singleton can sit in either list, as the program asks for it.
 bool singleton(int32_t program, std::string_view name, Slot* out) {
     return slot_of(program, KILN_GAME_LIST_SYS_READ, name, out) || slot_of(program, KILN_GAME_LIST_SYS_WRITE, name, out);
+}
+
+// A wing is an independent, unskinned entity. The game just moved its model and still owns the scene for
+// writing. Submit a copy of this row's transform, only for the glider template and its actual player parent.
+struct Wing {
+    Guid model_template;
+    kbc::Quat turn;
+};
+using WingList = std::map<uint32_t, Wing>;
+struct WingOwner {
+    KilnOwner owner;
+    WingList rows;
+};
+std::mutex g_wing_mu;
+std::vector<WingOwner> g_wing_owners;
+std::shared_ptr<const WingList> g_wings;
+std::atomic<bool> g_wings_wanted{false};
+KilnHandle g_wing_wrap = 0;
+Slot g_wing_component, g_wing_at, g_wing_scene;
+
+KilnResult replace_wings(KilnOwner owner, WingList rows) {
+    std::lock_guard lock(g_wing_mu);
+    if (!rows.empty() && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (!owner) g_wing_owners.clear();
+    const auto removed = std::erase_if(g_wing_owners, [owner](const WingOwner& w) { return w.owner == owner; });
+    if (!removed && owner && rows.empty()) return KILN_OK;
+    if (!rows.empty()) g_wing_owners.push_back({owner, std::move(rows)});
+    auto next = std::make_shared<WingList>();
+    for (const auto& w : g_wing_owners)
+        for (const auto& [player, wing] : w.rows) (*next)[player] = wing;
+    g_wings = next->empty() ? nullptr : std::move(next);
+    g_wings_wanted.store(g_wings != nullptr, std::memory_order_release);
+    return KILN_OK;
+}
+
+struct WingPass {
+    Pass p;
+    const WingList& wings;
+};
+
+uint32_t KILN_CALL move_wing(uint64_t* iter, uint32_t, KilnEntity entity, void* user) {
+    if (entity <= 1023) return 0;
+    auto& pass = *static_cast<WingPass*>(user);
+    auto& p = pass.p;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, g_session, entity, &ref) != KILN_OK) return 0;
+    // generation is record.parent in this world (as in creature_attachments.cpp). No match by proximity.
+    const auto found = pass.wings.find(ref.generation);
+    uint8_t guid[16]{};
+    if (found == pass.wings.end() || g_world->ecs_template_uuid(g_owner, &ref, guid) != KILN_OK ||
+        Guid::of(guid) != found->second.model_template) return 0;
+    uint32_t size = 0, handle = 0;
+    const auto component = reinterpret_cast<uintptr_t>(slot(p, iter, g_wing_component, &size));
+    // ModelComponent starts with its instance handle (creature_model.cpp, move_model).
+    if (size < sizeof handle || !read(component, &handle) || !handle) return 0;
+    const auto transform = reinterpret_cast<uintptr_t>(slot(p, iter, g_wing_at, &size));
+    alignas(16) Transform original{}, result{};
+    if (!transform || size < g_lay.transform + sizeof original || !read(transform + g_lay.transform, &original) ||
+        !turn_wing(original, found->second.turn, result)) return 0;
+    const auto scene = reinterpret_cast<uintptr_t>(slot(p, iter, g_wing_scene, &size));
+    if (!scene) return 0;
+    p.game.renderer = reinterpret_cast<void*>(pointer(scene + g_cst.renderer));
+    if (!p.game.renderer) return 0;
+    p.game.place(handle, &result, false);
+    return p.game.faulted != nullptr;
+}
+
+void KILN_CALL wing_stage(KilnGameSlice* slice, void*) {
+    if (!g_ready.load(std::memory_order_acquire) || !slice || !slice->thread_is_world ||
+        slice->world_kind != KILN_WORLD_CLIENT || !slice->count) return;
+    std::shared_ptr<const WingList> rows;
+    {
+        std::lock_guard lock(g_wing_mu);
+        rows = g_wings;
+    }
+    if (!rows) return;
+    std::lock_guard lock(g_stage_mu);
+    if (!g_session || g_world->game_world_session(KILN_WORLD_CLIENT) != g_session) return;
+    WingPass pass{{slice, nullptr, 0, false, {}}, *rows};
+    (void)g_world->game_slice_iterate(slice, &move_wing, &pass);
+    if (pass.p.game.faulted) {
+        char why[160]{};
+        say_fault(why, pass.p.game);
+        logf(KILN_LOG_WARN, "visuals: taking wing turns off: %s", why);
+        (void)replace_wings(0, {});
+    }
+}
+
+void sync_wings(bool wanted) {
+    if (!wanted && g_wing_wrap) {
+        (void)g_world->game_program_unwrap(g_wing_wrap);
+        g_wing_wrap = 0;
+    }
+    if (!wanted || g_wing_wrap || !g_world->entity_open || !g_world->ecs_template_uuid) return;
+    const auto program = g_world->game_program_find(KILN_WORLD_CLIENT, ks("move_model"));
+    if (program < 0 || !slot_of(program, KILN_GAME_LIST_READ, "ModelComponent", &g_wing_component) ||
+        !slot_of(program, KILN_GAME_LIST_READ, "RenderTransform", &g_wing_at) ||
+        !slot_of(program, KILN_GAME_LIST_SYS_WRITE, "RenderScene", &g_wing_scene)) return;
+    if (g_world->game_program_wrap(g_owner, KILN_WORLD_CLIENT, program, KILN_WRAP_AFTER, 0, &wing_stage, nullptr,
+                                   &g_wing_wrap) != KILN_OK) g_wing_wrap = 0;
 }
 
 void unwrap() {
@@ -675,6 +784,7 @@ void sync_soon();
 
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     if (!tick || !g_ready.load(std::memory_order_acquire)) {
+        sync_wings(false);
         unwrap();
         sync_soon();
         return;
@@ -698,6 +808,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         drawn = g_runner.instances() + g_raised.size();
         has_leftover = !g_leftover.empty();
     }
+    sync_wings(g_wings_wanted.load(std::memory_order_acquire));
     if (g_table.wanted() || drawn || has_leftover) {
         watch_first_person();
         if (!g_wrap) wrap();
@@ -716,7 +827,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
 }
 
 // Whether the Pre is needed: a character has a list, or the stage is still in to take things off.
-bool pre_wanted() { return g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wrap); }
+bool pre_wanted() { return g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wrap || g_wings_wanted || g_wing_wrap); }
 
 // The client world's thread, between steps: the Pre is subscribed when the first list comes and gone after the last.
 void KILN_CALL sync_pre(void*) {
@@ -740,7 +851,7 @@ void KILN_CALL sync_pre(void*) {
 // Any thread, after the table changed, and the Pre itself once it has nothing left to do.
 void sync_soon() {
     std::lock_guard lock(g_sync_mu);
-    const bool wanted = g_ready.load(std::memory_order_acquire) && g_table.wanted();
+    const bool wanted = g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wings_wanted);
     if (g_posted || wanted == (g_pre_sub != 0)) return;
     g_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre, nullptr) == KILN_OK;
 }
@@ -824,6 +935,7 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 bool places_drawn() { return g_ready.load(std::memory_order_acquire); }
 
 void places_retire(KilnOwner owner) {
+    (void)replace_wings(owner, {});
     g_table.retire(owner);
     g_defs_changed.store(true);
 }
@@ -831,6 +943,8 @@ void places_retire(KilnOwner owner) {
 void places_unload() {
     g_ready.store(false, std::memory_order_release);
     g_server.store(false, std::memory_order_release);
+    sync_wings(false);
+    (void)replace_wings(0, {});
     unwrap();
     {
         std::lock_guard lock(g_sync_mu);
@@ -839,6 +953,23 @@ void places_unload() {
     }
     g_table.clear();
     // Instances that are up stay until their world goes: the renderer is only touched from the program's own thread.
+}
+
+KilnResult KILN_CALL wings(KilnOwner owner, const KilnVisualsWing* rows, uint32_t count) {
+    if (!owner || (count && !rows) || count > 1023) return KILN_ERR_INVALID_ARGUMENT;
+    WingList next;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& r = rows[i];
+        const auto& q = r.rotation;
+        const Wing wing{Guid::of(r.template_guid), {q[0], q[1], q[2], q[3]}};
+        if (!r.player || r.player > 1023 || wing.model_template.zero() || !unit(wing.turn) ||
+            !next.emplace(r.player, wing).second) return KILN_ERR_INVALID_ARGUMENT;
+    }
+    if (!accepting()) return KILN_ERR_UNAVAILABLE;
+    if (g_server.load(std::memory_order_acquire)) return KILN_OK;
+    const auto rc = replace_wings(owner, std::move(next));
+    sync_soon();
+    return rc;
 }
 
 bool places_masks_wanted() { return g_ready.load(std::memory_order_acquire) && g_table.masks_wanted(); }
@@ -917,6 +1048,17 @@ KilnResult KILN_CALL placed_parts(KilnOwner owner, uint32_t entity, const KilnVi
         for (const Part& p : in)
             if (p.place == r.place_id) return KILN_ERR_INVALID_ARGUMENT;  // one part in a place
         in.push_back({r.place_id, r.item_id, r.flags, r.color0, r.color1, r.color2});
+        if (r.flags & KILN_VISUALS_PLACED_RIGID) {
+            KilnVisualsRigidPart x{};
+            if (row_size < sizeof x) return KILN_ERR_INVALID_ARGUMENT;
+            std::memcpy(&x, reinterpret_cast<const uint8_t*>(parts) + size_t{i} * row_size, sizeof x);
+            auto& a = in.back().rigid;
+            a = {Guid::of(x.model), x.joint, {x.offset[0], x.offset[1], x.offset[2]},
+                 {x.rotation[0], x.rotation[1], x.rotation[2], x.rotation[3]}, x.scale};
+            if (a.model.zero() || a.joint >= kbl::kJoints || !unit(a.turn) || !std::isfinite(a.scale) || a.scale <= 0 ||
+                !std::isfinite(a.offset.x) || !std::isfinite(a.offset.y) || !std::isfinite(a.offset.z))
+                return KILN_ERR_INVALID_ARGUMENT;
+        }
     }
     std::vector<Guid> shapes;
     shapes.reserve(region_count);

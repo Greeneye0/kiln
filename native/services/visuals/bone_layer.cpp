@@ -1119,6 +1119,19 @@ std::string sizes_missing() {
 
 bool layer_draws_sizes() { return g_size_phase.load() == kOn; }
 
+bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* matrix) {
+    if (!scene || !pose || joint >= kJoints || !matrix || !layer_draws_sizes()) return false;
+    bool copied = false;
+    return guarded([&] {
+        const auto* store = read<const uint8_t*>(static_cast<const uint8_t*>(scene) + g_render_scene_poses);
+        PoseRecord record;
+        if (find_pose(store, pose, g_store_layout, &record) && record.joints == kJoints && record.matrices) {
+            std::memcpy(matrix, record.matrices + size_t{joint} * kMatrixBytes, kMatrixBytes);
+            copied = true;
+        }
+    }) && copied;
+}
+
 void layer_init(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;

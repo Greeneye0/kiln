@@ -79,7 +79,7 @@ The picture the game presents: its 3D view with the game's HUD and menus, and Ki
 backdrop behind Kiln's menus when they show (`Covered` tells). Never Kiln's own overlay: its windows, HUD lines and
 render-event drawings. So a capture shows the world as the player saw it at that frame, from the player's own camera.
 A mod that wants the far side of a portal captures it while the player is there (on arrival, when the portal is placed)
-and keeps the texture; it cannot move the camera to take the picture (see [Not here](#not-here)).
+and keeps the texture; it cannot move the camera to take the picture (see [Pictures in the world](#pictures-in-the-world)).
 
 A texture keeps the swapchain's pixel format and encoding (8-bit sRGB, HDR10 or scRGB), so it draws back as it was
 captured. If the game's picture format changes (the player switches HDR on or off), the texture goes back to `Waiting`
@@ -190,9 +190,16 @@ wait on the CPU.
   keep it waiting for more than about a second.
 - A repeating capture at most every 16 ms; captures that do not fit wait for the next frame (`TextureStats.Deferred`).
 - A mod's own pictures (since 1.0) stand in the same row and count the same: one of the 4, and the pixels of the picture.
-- Tested with 16 textures and 128 MiB a mod, and 64 textures and 512 MiB in all, read-back and waiting pictures included.
+- Tested with 16 textures and 256 MiB a mod, and 64 textures and 512 MiB in all, read-back and waiting pictures included.
   Past that Kiln writes one warning a mod in its log and goes on (since 1.0; it refused before). What still refuses: a
   side over 4096, a graphics card with no memory left, and kiln.ui's 960 overlay images.
+
+The warning counts the picture you asked for. An empty texture costs no pixels. Three 2048 × 2048 pictures with
+mipmaps take about 64 MiB together. Replacing a picture with the same number of levels keeps two images so the old
+one can still draw. Read-back adds a copy of the base level. World captures use two RGBA8 images and presented
+captures use one image in the display format (up to eight bytes per pixel). For the actual allocations, including
+temporary upload buffers, read `MemoryBytes`. The Vulkan test drew and read back 256 MiB per mod for two mods,
+replaced one picture and released both sets on a GeForce RTX 3080 Ti.
 
 A frame with a capture or a set picture due is drawn by the overlay even when nothing else shows; between captures a
 texture costs nothing per frame beyond its draws.
@@ -239,20 +246,16 @@ if (r && r->header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void
 r->texture_clear(owner);
 ```
 
-## Not here
-- **A second camera** (the world drawn from another place: a live view through a portal). Town Portals does this by
-  driving the game's own renderer: it moves the game's camera for a few frames behind a loading screen and, for its live
-  view, renders a second camera inside the game's frame. That depends on the renderer's internal functions, its graphics
-  lock and its render memory, found per client build. Kiln would need those as sigdb symbols checked on every supported
-  build, which this release did not do. A capture here is always the player's own view.
-- **A world-only capture** (without the game's HUD): the game's picture before its HUD is not reachable from Vulkan's
-  present; it needs the same renderer work.
-- **A runtime texture on a game model or material slot**, and **a portal shader or material hook**: Town Portals draws
-  its portal with its own shaders in a pass it adds to the game's frame, with the scene's depth (so the world hides it).
-  Kiln draws world images on its overlay, over the game's picture, with no depth.
+## Pictures in the world
+
+`CaptureWorld` copies the player's view before the HUD. For a picture that a wall or player can hide, use
+[`Render.DrawSurface`](scene-textures-and-surfaces.md). Since 1.0 you can measure the wall's relief with
+`Render.ProbeSurface` and dim the picture with a small world capture through `SurfacePass.LightFrom`.
+The picture stays on a rectangle. A capture here has no second camera, and the rectangle cannot replace
+the material on a decal or model. The game shares texture slots between materials and can free them on reload.
 
 ## Not yet verified
-Host tests, and one run in the game: an 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
+The Vulkan test uses synthetic scene colour and depth. An 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows
 client, game build 1317040 (the devbridge `screenshot`). Not checked in the game: HDR pictures, the capability's changes at
 runtime, Wine and Proton, `WorldDraw.Image`, and the cost per frame.
 

@@ -16,5 +16,7 @@ void layer_retire(KilnOwner owner);
 void layer_unload();
 // Whether lengths and thicknesses (BodyShape.Width among them) are drawn on this PC.
 bool layer_draws_sizes();
+// In a stage with exclusive access to RenderScene. Copies just this pose's current joint, no ongoing watch.
+bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* matrix);
 
 }  // namespace kbl

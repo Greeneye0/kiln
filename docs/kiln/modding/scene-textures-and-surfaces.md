@@ -115,6 +115,56 @@ public sealed class PosterMod : Mod
 Far posters stay calm because the picture has mipmaps. Its transparent parts stay transparent. After another world is loaded
 the texture and the surface have ended: call `Hang` again.
 
+## Hang a picture on a rough wall (since 1.0)
+
+Start with [Crosshair.TryGet](../services/client-crosshair.md) for the point and normal on the wall or prop.
+The collider may be flat even where stones stick out. Ask once with the whole proposed picture in view, then call
+`Hang` on later ticks until the answer leaves `Pending`. Keep the returned draw and dispose the probe when done.
+
+```csharp
+using System.Numerics;
+
+public SurfaceProbe? Aim(RenderTexture photo)
+{
+    if (!Crosshair.TryGet(out var hit) || !hit.IsHit || hit.Position is not { } at || hit.Normal is not { } n) return null;
+    var right = Vector3.Cross(n, Vector3.UnitY);
+    if (right.LengthSquared() < 0.001f) return null;
+    return Render.ProbeSurface(new SceneSurface(at, right, Vector3.Cross(right, n), 2, 1, photo, "Wall picture"));
+}
+public SurfaceDraw? Hang(SurfaceProbe probe)
+{
+    var wall = probe.Read();
+    if (wall.State != SurfaceProbeState.Hit || wall.DepthBias > 0.25f) return null;
+    return Render.DrawSurface(probe.Area, SurfacePass.Default with { DepthBias = wall.DepthBias + 0.01f });
+}
+```
+
+Here 1 cm gives a little room between samples. The example leaves a gap above 25 cm alone because it might be
+a person or a pillar. Pick your own distance. A larger bias paints over anything closer to the picture than that.
+If you change the rectangle or view, measure again. A miss means sky. For `Unknown`, check `Detail`.
+
+## Dim a picture with the wall (since 1.0)
+
+Use one small world capture for all your pictures. Keep the capture and draws while they are on screen.
+Dispose them when done. This example takes a new reading four times a second.
+
+```csharp
+public SurfaceDraw HangWithLight(SceneSurface picture, RenderTexture light)
+{
+    if (!light.Repeating)
+    {
+        var reason = light.CaptureWorldEvery(TimeSpan.FromMilliseconds(250), readBack: true);
+        if (reason != RenderTextureReason.None) return Render.DrawSurface(picture, SurfacePass.Default);
+    }
+    return Render.DrawSurface(picture, SurfacePass.Default with { LightFrom = light });
+}
+```
+
+Make `light` with `Render.CreateTexture(128, 72)`. Check `draw.Brightness` for the multiplier, or null while
+there is no estimate. The camera sees a darker wall at night, so the picture darkens too. Dark wood or a
+person walking in front can have the same effect. This estimate gives the whole picture one brightness.
+It adds no game material, shadows or highlights.
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's

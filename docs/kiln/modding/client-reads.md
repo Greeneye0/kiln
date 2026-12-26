@@ -159,3 +159,46 @@ What an effect takes off the time is on the attribute sheet, `new Player { Entit
 not their numbers. The animation graph a character plays is `ActorAnimations.ScreenGraphOf`. The raw terrain round a
 point and whether it is loaded are [`Queries.ReadCells` and `Queries.IsAreaLoaded`](../services/queries.md#the-cells-themselves-and-what-is-loaded-since-10).
 
+## Main menu and Play Selection (since 1.0)
+
+A client mod can put a button immediately above Play or a tile before the game's Start
+and Join tiles. Lower `order` comes first, with ties in registration order. The row
+shares the available width and keeps keyboard and controller focus in screen order.
+Use a zero-based intro `slide` or pass a `picture` from `Ui.NativePanel.CreatePicture`.
+Keep the picture alive while the tile uses it. The game image appears while it loads.
+Dispose the returned entry to remove it. Kiln also removes it when the mod ends.
+
+```csharp
+_ = Client.Sessions.Ready; // begin watching the menu and successful destinations
+void PlayAgain()
+{
+    if (Client.Sessions.Ready && Client.Sessions.LastWorld is { } world
+        && Client.Sessions.LastCharacter is { } character)
+        Client.Sessions.StartWorld(world, character, WorldMode.Offline);
+}
+Ui.Menus.AddBeforePlay("Play again", PlayAgain);
+Ui.Menus.AddPlayTile("Play again", "Open my last world offline", PlayAgain, order: 10, slide: 2);
+```
+
+Read `Client.Sessions.Worlds` and `Characters` to offer a choice. The first read asks the
+game for its lists. Read again on a later menu frame. Pass each save's `Slot` unchanged,
+including its local or cloud location. Start an existing world in `WorldMode.Offline`
+or `WorldMode.Hosted`. A player who changes the selection can interrupt a pending start.
+
+Call `Client.Sessions.Join(address, password)` inside a button, tile or `Ui.Menus.OnPlayMenu`
+callback. Elsewhere it returns `WrongThread`. Supply an IPv4 address with port or use
+`LastServer`. Pass the password as a span and clear your own input afterwards. Kiln
+passes it directly to the game's queue. The local history in `state/menu-sessions.txt`
+contains only successful destinations observed while the service was active, including
+the server address, world and character slots and mode. Treat addresses as private.
+
+Both actions return `InWorld` while playing, and `Busy` if another request is underway.
+After `Pending`, poll `Client.Sessions.Result` for your own outcome. For `GameError`,
+`Client.Sessions.GameError` gives the game's error kind. The game shows its usual
+translated explanation. `Cancel()` stops your pending selection or retracts a join
+in the same callback. Once the game takes the request it returns `TooLate`.
+
+This uses the game's normal menu commands and leaves version, mod and backup checks
+in place. A server needs no matching mod or update. An older or unsupported client
+returns empty lists, null entries or `Unavailable`. Layout, controller focus and the
+full loading flow still need a live client check.

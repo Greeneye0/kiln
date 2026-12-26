@@ -334,8 +334,8 @@ KilnResult KILN_CALL t_status(KilnWorldStatus* out) {
     return KILN_OK;
 }
 
-const KilnWorldTemplateReadApi kTable = {{{
-    {sizeof(KilnWorldTemplateReadApi), KILN_WORLD_VERSION},
+const KilnWorldClientLifetimeApi kTable = {{{{
+    {sizeof(KilnWorldClientLifetimeApi), KILN_WORLD_VERSION},
     &t_register_program,
     &t_program_slot,
     &t_program_info,
@@ -426,7 +426,8 @@ const KilnWorldTemplateReadApi kTable = {{{
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
     &t_template_component,
-}, &t_find_bounded}, &t_template_read};
+}, &t_find_bounded}, &t_template_read}, &t_client_incarnation};
+static_assert(offsetof(KilnWorldClientLifetimeApi, client_incarnation) == 688 && sizeof(KilnWorldClientLifetimeApi) == 696);
 static_assert(offsetof(KilnWorldBoundedFindApi, find_bounded) == 672 && sizeof(KilnWorldBoundedFindApi) == 680);
 static_assert(offsetof(KilnWorldTemplateReadApi, template_read) == 680 && sizeof(KilnWorldTemplateReadApi) == 688);
 static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_component) == 664 &&

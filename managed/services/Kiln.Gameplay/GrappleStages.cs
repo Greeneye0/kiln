@@ -7,22 +7,20 @@ namespace Kiln;
 
 // An immutable sample crosses from the tick thread to the world's program workers.
 // The authoritative simulation uses the measured point, even when the target turns.
-internal sealed record GrappleFrame(EntityId Player, ulong Sequence, ulong Id, uint Page,
+// Body: what the game's own rope goes to, or 0.
+internal sealed record GrappleFrame(EntityId Player, ulong Sequence, ulong Id, uint Page, uint Body,
     WorldPosition Point, Vector3 Velocity, long Time)
 {
-    internal WorldPosition At(double seconds)
-    {
-        var delta = Velocity * (float)Math.Clamp(seconds, 0, .35);
-        WorldPosition p = new(Point.X + delta.X, Point.Y + delta.Y, Point.Z + delta.Z);
-        return GrappleAnchors.Valid(p) ? p : Point;
-    }
+    // Two 150 ms ways, the wait for a step on either side and a lost sample stay below half a second.
+    internal const double Farthest = .5;
+    internal WorldPosition At(double seconds) => GrappleAnchors.Ahead(Point, Velocity, Math.Clamp(seconds, 0, Farthest));
 
-    internal void Encode(NetWriter w) => w.Entity(Player).UInt64(Sequence).UInt64(Id).UInt32(Page)
+    internal void Encode(NetWriter w) => w.Entity(Player).UInt64(Sequence).UInt64(Id).UInt32(Page).UInt32(Body)
         .Position(Point).Single(Velocity.X).Single(Velocity.Y).Single(Velocity.Z).Int64(Time);
 
     internal static GrappleFrame Decode(ref NetReader r)
     {
-        var f = new GrappleFrame(r.Entity(), r.UInt64(), r.UInt64(), r.UInt32(), r.Position3(),
+        var f = new GrappleFrame(r.Entity(), r.UInt64(), r.UInt64(), r.UInt32(), r.UInt32(), r.Position3(),
             new(r.Single(), r.Single(), r.Single()), r.Int64());
         if (!f.Player.IsPlayer || !GrappleAnchors.Valid(f.Point) || !float.IsFinite(f.Velocity.LengthSquared()) ||
             f.Id != 0 && (f.Page == 0 || new EntityId(f.Page).IsPlayer))
@@ -37,12 +35,13 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
     internal sealed class Line(GrappleFrame frame, ulong session)
     {
         internal readonly ulong Session = session, Id = frame.Id;
-        internal readonly uint Page = frame.Page;
+        internal readonly uint Page = frame.Page, Body = frame.Body;
         internal volatile GrappleFrame? Current = frame;
         internal volatile bool Offered, Taken, Held, Ended;
         internal int Draining;
         internal byte? Travel;
-        internal long Received;
+        internal long Received, Told;
+        internal WorldPosition Last = frame.Point;
         internal double Latency;
         internal WorldPosition? Aim;
 
@@ -142,6 +141,8 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         // Prediction can restore an earlier Update without replaying its Enter.
         if (!line.Taken && world == WorldKind.Server) return;
         var shot = e.WriteBytesUnmarked("HookShot", layout.ShotSize);
+        if (layout.Matches(shot, line.Page))
+            layout.Unshow(e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, line.Body);
         var point = !_ready || line.Current == null ? null : world == WorldKind.Server ? line.Current?.Point : line.Aim;
         if (layout.Refresh(shot, line.Page, point)) line.Held = true;
     }
@@ -152,5 +153,7 @@ internal sealed class GrappleStages(WorldKind world, GrappleLayout layout) : IDi
         var shot = e.ReadBytes("HookShot", layout.ShotSize);
         line.Ended = !layout.Matches(shot, line.Page) || shot[layout.State] == layout.Invalid;
         if (line.Ended) line.Taken = false;
+        else if (_ready && line.Current is { } frame && (world == WorldKind.Server ? frame.Point : line.Aim) is { } point)
+            layout.Show(e.WriteBytesUnmarked("SelectedTargets", layout.SelectedSize), line.Page, line.Body, point);
     }
 }

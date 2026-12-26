@@ -36,7 +36,8 @@ public sealed class CoverageTests
                      "Lifecycle", "Mod loading and reload", "Fault policy", "Tests.RunAsync" })
             Assert.Single(rows, r => r.Area == area);
         Assert.Equal(CoverageKind.RecordingFake, rows.Single(r => r.Capabilities.Contains("kiln.abilities")).Kind);  // its natives (dev.29)
-        Assert.Equal(CoverageKind.Unavailable, rows.Single(r => r.Area == "kiln.audio").Kind);
+        Assert.Equal(CoverageKind.RecordingFake, rows.Single(r => r.Capabilities.Contains("kiln.audio")).Kind);  // opt-in (1.0)
+        Assert.Equal(CoverageKind.Unavailable, rows.Single(r => r.Area == "kiln.bases.client").Kind);
         Assert.Equal(CoverageKind.RecordingFake, rows.Single(r => r.Capabilities.Contains("kiln.ui.slots")).Kind);
         Assert.Equal(CoverageKind.RecordingFake, rows.Single(r => r.Area == "Combat").Kind);
         Assert.Equal(CoverageKind.Unavailable, rows.Single(r => r.Area == "Tests.RunAsync").Kind);

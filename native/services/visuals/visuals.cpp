@@ -1043,8 +1043,8 @@ KilnResult KILN_CALL api_placed_parts(KilnOwner owner, uint32_t entity_id, const
     return rc;
 }
 
-const KilnVisualsApi kVisualsTable = {
-    {sizeof(KilnVisualsApi), KILN_VISUALS_VERSION},
+const KilnVisualsWingsApi kVisualsTable = {{
+    {sizeof(KilnVisualsWingsApi), KILN_VISUALS_VERSION},
     &api_set,
     &api_set_batch,
     &api_clear_slot,
@@ -1067,7 +1067,7 @@ const KilnVisualsApi kVisualsTable = {
     &api_placed_part_defs,  // parts in mods' places: body_places.cpp
     &api_placed_parts,
     &kpl::placed_part_state,
-};
+}, &kpl::wings};
 
 void KILN_CALL on_unload(void*) {
     const KilnHandle cap_sub = g_world_cap_sub.exchange(0);

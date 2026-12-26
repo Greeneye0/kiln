@@ -28,29 +28,41 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { return 0; }
     }
 
-    public WorldPosition? Locate(EntityRef body, OfferOrigin origin, Vector3 offset)
+    public bool? Knows(RideSlot slot) => BodySlots.Readable ? BodySlots.Number(slot.Name) != null : null;
+
+    public AnchorPlace? Locate(EntityRef body, AnchorSpot spot, ref AttachmentOffset? last)
     {
-        try
-        {
-            if (body.IsNone || !body.HasSerial || EntityRef.Of(body.Id) != body ||
-                World.Transform(body.Id) is not { } frame) return null;
-            var point = frame.Position.ToVector3();
-            if (origin.JointName is { } name)
-            {
-                if (OfferReach.Geometry?.Invoke(body.Id, origin) is { } geometry)
-                {
-                    if (geometry.Pose is not { Valid: true } pose) return null;
-                    point = pose.Center;
-                }
-                else
-                {
-                    if (BodySlots.Number(name) is not { } slot || BodySlots.Place(body.Id, slot) is not { } place) return null;
-                    point += Vector3.Transform(place.Position, frame.Rotation);
-                }
-            }
-            return WorldPosition.From(point + Vector3.Transform(offset, frame.Rotation));
-        }
+        try { return body.IsNone || !body.HasSerial || EntityRef.Of(body.Id) != body ? null : Place(body.Id, spot, ref last); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return null; }
+    }
+
+    internal static AnchorPlace? Place(EntityId body, AnchorSpot spot, ref AttachmentOffset? last)
+    {
+        if (World.Transform(body) is not { } frame) return null;
+        if (spot.Slot is { } chosen)
+        {
+            // The joint as it is now, never the model at rest. Until it can be read, the last place it was read at.
+            var now = BodySlots.Number(chosen.Name) is { } number ? BodySlots.Place(body, number) : null;
+            last = now ?? last;
+            return new(last is { } at ? spot.At(frame.Position, frame.Rotation, at) : frame.Position, now != null);
+        }
+        var point = frame.Position.ToVector3();
+        var live = true;
+        if (spot.From.JointName is { } name)
+        {
+            if (OfferReach.Geometry?.Invoke(body, spot.From) is { } geometry)
+            {
+                if (geometry.Pose is not { Valid: true } pose) return null;
+                point = pose.Center;
+                live = !geometry.AtRest;
+            }
+            else
+            {
+                if (BodySlots.Number(name) is not { } slot || BodySlots.Place(body, slot) is not { } place) return null;
+                point += Vector3.Transform(place.Position, frame.Rotation);
+            }
+        }
+        return new(WorldPosition.From(point + Vector3.Transform(spot.Offset, frame.Rotation)), live);
     }
 
     // Use an existing, stationary id already visible in SlotSelection. No write to the
@@ -157,7 +169,8 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
                     continue;
                 }
 
-                var f = new GrappleFrame(p, AnchorSync.Next(), a.Id, page, a.Position, a.Velocity, PlayerStates.ServerTimeNs(p));
+                var f = new GrappleFrame(p, AnchorSync.Next(), a.Id, page, a.ShowsRope ? a.Entity.Id.Value : 0, a.Position, a.Velocity,
+                    PlayerStates.ServerTimeNs(p));
                 if (old == null || old.Id != a.Id || old.Page != page)
                 {
                     _server.Lines[p] = new(f, session) { Travel = Travel(p) };
@@ -169,6 +182,11 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
                     if (local && _host!.Lines.TryGetValue(p, out var prediction)) prediction.Current = f;
                 }
                 if (!local) AnchorSync.Send(f);
+                if (old is { Held: true } && Environment.TickCount64 - old.Told >= 100)
+                {
+                    (old.Told, old.Last) = (Environment.TickCount64, a.Position);
+                    AnchorSync.Tell(GrappleNews.Of(a, p), a.Position);
+                }
             }
         return true;
     }
@@ -211,13 +229,21 @@ internal sealed class LiveAnchorWorld : IAnchorWorld
     {
         if (_server == null || !_server.Lines.TryGetValue(player, out var line) || line.Id != id || line.Current == null) return;
         line.Current = null;
+        Quiet(player, line);
         if (_host != null && _host.Lines.TryGetValue(player, out var prediction)) prediction.Current = null;
-        else AnchorSync.Send(new(player, AnchorSync.Next(), 0, 0, default, default, 0));
+        else AnchorSync.Send(new(player, AnchorSync.Next(), 0, 0, 0, default, default, 0));
+    }
+
+    private static void Quiet(EntityId player, GrappleStages.Line line)
+    {
+        if (line.Told == 0) return;
+        line.Told = 0;
+        AnchorSync.Tell(GrappleNews.End(player), line.Last);
     }
 
     private void Drop(EntityId player)
     {
-        _server?.Lines.TryRemove(player, out _);
+        if (_server != null && _server.Lines.TryRemove(player, out var line)) Quiet(player, line);
         _host?.Lines.TryRemove(player, out _);
     }
 

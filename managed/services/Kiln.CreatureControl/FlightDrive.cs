@@ -29,7 +29,8 @@ public enum FlightPhase
     /// <see cref="LostAuthority"/>) and resumes automatically when the server moves the body again, while
     /// <see cref="FlightReading.Velocity"/> reads zero. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
     /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> keeps reporting the
-    /// underlying phase. Since 1.0.</summary>
+    /// underlying phase. A mod made for mod API 0.2.79 or earlier reads that underlying phase everywhere but in the event,
+    /// with <see cref="FlightResult.NotReady"/>. Since 1.0.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Suspended = 7,
 }
@@ -381,7 +382,7 @@ public static unsafe partial class CreatureControl
         var key = FlightKey(authority);
         var reply = EmptyReading();
         Check(table->ReadFlight(OwnerOf(mod), &key, &reply), "CreatureControl.ReadFlight");
-        return ConvertReading(in reply);
+        return AsKnownTo(mod, ConvertReading(in reply), authority);
     }
 
     // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
@@ -395,6 +396,33 @@ public static unsafe partial class CreatureControl
         var reply = EmptyReading();
         if (lookOnly) reply.Flags = CreatureControlNative.ReadingLookOnly;
         return table->ReadFlight(owner, &key, &reply) == CreatureControlNative.Ok ? ConvertReading(in reply) : default;
+    }
+
+    // FlightPhase.Suspended came after mod API 0.2.79. A mod made for an earlier one can't know it, and one that takes an
+    // unknown phase for a lost flight would give its flight up. It reads the phase under it, as it did before, with the
+    // result NotReady. FlightPhaseChangedEvent is one for all mods and says Suspended.
+    private static readonly Version SuspendedSince = new(0, 2, 80);
+
+    internal static FlightReading AsKnownTo(ModContext? mod, FlightReading reading, ControlLeaseSnapshot authority) =>
+        reading.Phase == FlightPhase.Suspended && MadeBeforeSuspended(mod)
+            ? reading with { Phase = PhaseUnder(mod, authority) } : reading;
+
+    internal static FlightPhase AsKnownTo(ModContext? mod, FlightPhase phase, ControlLeaseSnapshot? authority) =>
+        phase == FlightPhase.Suspended && MadeBeforeSuspended(mod) ? PhaseUnder(mod, authority) : phase;
+
+    // Not known (Kiln's own code, a test) is no: a Version's < would take null for the oldest one.
+    private static bool MadeBeforeSuspended(ModContext? mod) => mod?.BuiltForApi is { } made && made < SuspendedSince;
+
+    // Landing or Airborne. A body the engine flies by itself has no flight to ask for: Airborne.
+    private static FlightPhase PhaseUnder(ModContext? mod, ControlLeaseSnapshot? authority)
+    {
+        var table = FlightTable();
+        if (authority is null || table == null || table->Inspect == null) return FlightPhase.Airborne;
+        var key = FlightKey(authority);
+        CreatureControlNative.FlightState state = default;
+        state.Size = (uint)sizeof(CreatureControlNative.FlightState);
+        return table->Inspect(OwnerOf(mod), &key, &state) == CreatureControlNative.Ok && state.Phase == (uint)FlightPhase.Landing
+            ? FlightPhase.Landing : FlightPhase.Airborne;
     }
 
     // A flight of Kiln's is under way: taken off and not down again. The engine flying a body by itself (a stock flyer) is

@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { Task } from "../src/api/commands";
 import { backgroundPrep, COOK_AHEAD, cookingMod, cookingMods, parsePrepCount, sayOnce } from "../src/shell/cookAhead";
+import { shownTasks } from "../src/ui/TaskProgress";
 import { displayTaskMessage } from "../src/ui/taskTitle";
 import { registerLocale, setLanguage, t } from "../src/i18n";
 import en from "../src/i18n/en.json";
@@ -45,6 +46,15 @@ test("no row says so while the cook waits, before its first mod, during prepass,
   expect(at("steam", task("a", "steam/horse", "running", "cook_run"))).toBeNull();
 });
 
+test("Play takes over the background preparation line only for its own game", () => {
+  const bg = task("bg", "steam/horse", "running", COOK_AHEAD, "Horse: building mesh");
+  const play = task("play", "steam/", "running", "cook_run");
+  const prep = (p: Task) => backgroundPrep({ bg, play: p }, ["play", "bg"], "steam");
+  expect(prep(play)).toBeNull();
+  expect(prep({ ...play, stage: "beta/" })?.task).toBe(bg);
+  expect(prep({ ...play, state: "failed" })?.task).toBe(bg);
+});
+
 test("backgroundPrep formats Mods-page preparation text and hides when nothing is due", () => {
   const prep = (gameId: string, remembered: { done: number; total: number } | null, ...tasks: Task[]) =>
     backgroundPrep(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id), gameId, remembered);
@@ -72,6 +82,33 @@ test("backgroundPrep formats Mods-page preparation text and hides when nothing i
   // Monotonicity: switching from 1-based single-mod cook ("2 of 3") to 0-based multi-mod cook ("1 of 3 done") must never go backward.
   expect(prep("steam", { done: 2, total: 3 }, task("a", "steam/alpha,beta", "running", COOK_AHEAD, "Cooking 2 mods (1 of 3 done)"))?.text)
     .toBe("Preparing mods for the next start: 2 of 3");
+});
+
+test("the task list shows the background cook and the Play that waits for it as one entry, Play's", () => {
+  const shown = (...tasks: Task[]) => shownTasks(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id));
+  const ended = (id: string, joined: boolean): Task => ({ ...task(id, "steam/horse", "done"), result: { gameId: "steam", mods: [], joined } });
+  const other = task("other", undefined, "running", "runtime_install");
+  expect(shown(task("play", "steam/", "running", "cook_run"), other, task("bg", "steam/horse"))).toEqual(["play", "other"]);
+  // another game's Play, "Cook again" (no stage) and a Play that ended stand for no cook but their own
+  expect(shown(task("play", "beta/", "running", "cook_run"), task("bg", "steam/horse"))).toEqual(["play", "bg"]);
+  expect(shown(task("again", undefined, "running", "cook_run"), task("bg", "steam/horse"))).toEqual(["again", "bg"]);
+  expect(shown(task("play", "steam/", "canceled", "cook_run"), task("bg", "steam/horse"))).toEqual(["play", "bg"]);
+  // ended: Play's entry stays, a cook nobody waited for has its own
+  expect(shown(task("play", "steam/", "done", "cook_run"), ended("bg", true))).toEqual(["play"]);
+  expect(shown(ended("bg", true))).toEqual(["bg"]);
+  expect(shown(task("play", "steam/", "done", "cook_run"), { ...ended("bg", true), result: { joined: true } })).toEqual(["play", "bg"]);
+  for (const state of ["failed", "canceled"] as const) {
+    expect(shown(task("play", "steam/", state, "cook_run"), ended("bg", true))).toEqual(["play", "bg"]);
+  }
+  expect(shown(task("play", "beta/", "done", "cook_run"), ended("bg", true))).toEqual(["play", "bg"]);
+  const earlier = { ...task("old", "steam/", "done", "cook_run"), started: "2026-01-01T01:00:00Z", finished: "2026-01-01T01:00:10Z" };
+  expect(shown(earlier, { ...ended("bg", true), started: "2026-01-01T01:00:20Z" })).toEqual(["old", "bg"]);
+  const more = { ...ended("bg", true), result: { gameId: "steam", joined: true, mods: [{ id: "first" }, { id: "next" }] } };
+  const play = { ...task("play", "steam/", "done", "cook_run"), result: { mods: [{ id: "first" }] } };
+  expect(shown(play, more)).toEqual(["play", "bg"]);
+  expect(shown({ ...play, result: more.result }, more)).toEqual(["play"]);
+  expect(shown(ended("bg", false))).toEqual(["bg"]);
+  expect(shown(task("bg", "steam/horse", "failed"))).toEqual(["bg"]);
 });
 
 test("a task's failed mods are said once in a run of the launcher", () => {

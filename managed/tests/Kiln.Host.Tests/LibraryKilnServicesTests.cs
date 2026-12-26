@@ -28,6 +28,17 @@ public sealed class LibraryKilnServicesTests : ModsFixture
             Assert.False(KilnServiceAssemblies.Contains(inside));
     }
 
+    [Fact]
+    public void ClientTrackingStartsBeforeTheVisualsThatUseIt()
+    {
+        var startup = ServiceTick.AutoStart.ToList();
+        var replication = startup.IndexOf(("Kiln.Replication", "Kiln.ReplicationStartup"));
+        Assert.True(replication >= 0 && replication < startup.IndexOf(("Kiln.Visuals", "Kiln.VisualsStartup")));
+        var package = File.ReadAllLines(Path.Combine(Managed(), "..", "pipeline", "run", "signed-names.txt"));
+        Assert.Contains("kiln/host/Kiln.Replication.dll", package);
+        Assert.Contains("kiln/host/Kiln.Visuals.dll", package);
+    }
+
     private static (Manifest Manifest, byte[] Bytes) Entry(bool provider, params string[] references)
     {
         var manifest = Manifest.Parse(provider ? OrchardProviderJson() : OrchardConsumerJson());

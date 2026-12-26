@@ -137,3 +137,39 @@ static Kiln.RangedWeapon.operator !=(Kiln.RangedWeapon left, Kiln.RangedWeapon r
 static Kiln.RangedWeapon.operator ==(Kiln.RangedWeapon left, Kiln.RangedWeapon right) -> bool
 ~override Kiln.RangedWeapon.Equals(object obj) -> bool
 ~override Kiln.RangedWeapon.ToString() -> string
+Kiln.WorldMode
+Kiln.WorldMode.Offline = 0 -> Kiln.WorldMode
+Kiln.WorldMode.Hosted = 2 -> Kiln.WorldMode
+Kiln.MenuResult
+Kiln.MenuResult.Unavailable = 0 -> Kiln.MenuResult
+Kiln.MenuResult.Idle = 1 -> Kiln.MenuResult
+Kiln.MenuResult.Pending = 2 -> Kiln.MenuResult
+Kiln.MenuResult.Started = 3 -> Kiln.MenuResult
+Kiln.MenuResult.Cancelled = 4 -> Kiln.MenuResult
+Kiln.MenuResult.Busy = 5 -> Kiln.MenuResult
+Kiln.MenuResult.InWorld = 6 -> Kiln.MenuResult
+Kiln.MenuResult.NotReady = 7 -> Kiln.MenuResult
+Kiln.MenuResult.Invalid = 8 -> Kiln.MenuResult
+Kiln.MenuResult.SelectionChanged = 9 -> Kiln.MenuResult
+Kiln.MenuResult.GameError = 10 -> Kiln.MenuResult
+Kiln.MenuResult.TooLate = 11 -> Kiln.MenuResult
+Kiln.MenuResult.ModUnloaded = 12 -> Kiln.MenuResult
+Kiln.MenuResult.WrongThread = 13 -> Kiln.MenuResult
+Kiln.MenuSave
+Kiln.MenuSave.Cloud.get -> bool
+Kiln.MenuSave.DisplayName.get -> string!
+Kiln.MenuSave.Slot.get -> ushort
+Kiln.Client.Sessions
+static Kiln.Client.Sessions.Ready.get -> bool
+static Kiln.Client.Sessions.Busy.get -> bool
+static Kiln.Client.Sessions.Result.get -> Kiln.MenuResult
+static Kiln.Client.Sessions.GameError.get -> byte?
+static Kiln.Client.Sessions.LastServer.get -> string?
+static Kiln.Client.Sessions.LastWorld.get -> ushort?
+static Kiln.Client.Sessions.LastCharacter.get -> ushort?
+static Kiln.Client.Sessions.LastMode.get -> Kiln.WorldMode?
+static Kiln.Client.Sessions.Worlds.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
+static Kiln.Client.Sessions.Characters.get -> System.Collections.Generic.IReadOnlyList<Kiln.MenuSave!>!
+static Kiln.Client.Sessions.Join(string! address, System.ReadOnlySpan<char> password = default(System.ReadOnlySpan<char>)) -> Kiln.MenuResult
+static Kiln.Client.Sessions.StartWorld(ushort world, ushort character, Kiln.WorldMode mode) -> Kiln.MenuResult
+static Kiln.Client.Sessions.Cancel() -> Kiln.MenuResult

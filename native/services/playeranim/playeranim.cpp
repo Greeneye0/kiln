@@ -1643,9 +1643,9 @@ StageAnswer decide_define(KilnStr json, std::unique_lock<std::mutex>& lock) {
         const bool timed = doc.value("timed", false);  // ActorAnimations.DefineTimedSequence
         ActorSequenceDefinition next{generation, target, duration, timed};
         if (const auto p = doc.find("part"); p != doc.end()) {
-            if (!timed || !p->contains("to") || !Guid::parse(p->at("clip").get<std::string>(), &next.clip) || next.clip.zero() ||
+            if (!timed || !Guid::parse(p->at("clip").get<std::string>(), &next.clip) || next.clip.zero() ||
                 !read_part(*p, p->at("loop").get<bool>(), &next.part))
-                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a sequence part needs a timed state, a clip, two seconds and positive speed");
+                return refuse_define(KILN_ERR_INVALID_ARGUMENT, prefix + "a sequence part needs a timed state, a clip, two different seconds and positive speed");
         }
         const auto it = g_actor_sequences.find(key);
         if (it == g_actor_sequences.end()) {

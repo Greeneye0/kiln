@@ -61,6 +61,8 @@ internal static partial class AudioRelay
                     if (!mod.TryOnRetiring(Dispose)) return;
                     mod.CallbackFaulted += Fault;
                 }
+                var outer = ModAttribution.Capture();
+                outer.SwitchTo(null);  // Kiln's own handlers, not those of the mod whose call this is
                 try
                 {
                     _left = Events.On<PlayerLeftEvent>(e => { if (e.Player.Entity == player) End(false); });
@@ -68,6 +70,7 @@ internal static partial class AudioRelay
                     Send(msg, player);
                 }
                 catch { End(false); throw; }
+                finally { outer.Restore(); }
             }
         }
 
