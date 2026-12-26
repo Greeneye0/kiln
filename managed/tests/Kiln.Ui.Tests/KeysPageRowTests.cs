@@ -486,9 +486,12 @@ public sealed partial class KeysPageClashTests
                 var layout = ShellLayout.Compute(w, h, pixels, UiGameLook.Tokens);
                 var panel = SystemSplit.Of(layout.Content, layout.Scale).Info;
                 var line = Assert.Single(drawn, t => t.X < panel.X && t.Text == subtitle);
-                var shared = Assert.Single(drawn, t => t.X < panel.X && t.ColorToken == UiToken.Ember && t.Y == line.Y);
-                Assert.True(shared.X > line.X + subtitle.Length * 16 * 0.6f * text * _scale);
+                var shared = Assert.Single(drawn, t => t.X < panel.X && t.ColorToken == UiToken.Ember && t.Text.Contains("Journal"));
+                if (shared.Y == line.Y) Assert.True(shared.X > line.X + subtitle.Length * line.Size * 0.6f * text * _scale);
+                else Assert.True(shared.Y >= line.Y + line.Size * 1.2f * text * _scale && shared.X == line.X);
                 Assert.Contains("Journal", shared.Text);
+                Assert.Equal(KilnText.T("hudmouse.key"), string.Join(" ", drawn.Where(t => t.X == line.X &&
+                    t.Style == (uint)GameTextStyle.UiBody && t.Y < line.Y).Select(t => t.Text)));
                 var heading = Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle && t.Size == 19);
                 Assert.True(heading.Y + 19 * text * _scale < ButtonPlaces.Min(b => b.Y));
                 Assert.Contains("cell " + NameTarget(other), Calls);

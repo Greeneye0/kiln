@@ -18,8 +18,14 @@ internal static unsafe class HudScenes
     public static void Mouse(PlateRun r, bool de, bool keys, bool clash = true)
     {
         var before = PlayerLook.Current;
+        var locales = KilnText.Directory;
+        KilnText.Directory = PlatesSettings.RuntimeLocales();
         PlayerLook.Use(before with { Language = de ? "de" : "en" });
-        r.Owned.Add(new Undo(() => PlayerLook.Use(before)));
+        r.Owned.Add(new Undo(() =>
+        {
+            KilnText.Directory = locales;
+            PlayerLook.Use(before);
+        }));
         if (keys)
         {
             if (clash) r.Owned.Add(KeyBindings.Register("notes.open", "F2", null, de ? "Notizen öffnen" : "Open notes", "Journal"));

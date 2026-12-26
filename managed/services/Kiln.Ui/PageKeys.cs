@@ -1146,6 +1146,19 @@ internal sealed class PageKeys : IKilnPage
         var count = Math.Max(keys, pads);
         var step = d.U(RowHeightUnits(false, PageSettings.Grow(d.T)));
         var h = d.U(RowHeightUnits(twoLines, PageSettings.Grow(d.T))) + (count - 1) * step;
+        float nx = x0 + d.U(10), nameRoom = Math.Max(0, key0 - d.U(12) - nx);
+        // With very little name space, give the HUD shortcut's subtitle and its conflict their own
+        // lines. Keep the two-line layout wherever the same words fit side by side.
+        var stacked = a.Subtitle is { } noteText && clashing &&
+            d.Measure(noteText, GameTextStyle.UiSecondary, 16).W + d.U(16) +
+            d.Measure(shared.Count == 1 ? TextOf(shared[0]).OwnerAndName : rowText.SharedLine,
+                GameTextStyle.UiSecondary, 16).W > nameRoom;
+        var wrapTitle = a.Subtitle != null && d.Measure(a.Name, GameTextStyle.UiBody, 23).W > nameRoom;
+        var titleSize = wrapTitle ? 18 : 23;
+        var titleLines = wrapTitle ? Math.Min(2, d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length) : 1;
+        var noteStep = d.U(22 * PageSettings.Grow(d.T));
+        if (stacked) h += noteStep;
+        if (titleLines > 1) h += d.U(titleSize * 1.3f * PageSettings.Grow(d.T));
         var visible = y + h > view0 && y < view1;
         var cellH = d.U(CellUnits);
         var cy0 = MathF.Round(y + (h - cellH - (count - 1) * step) / 2);
@@ -1174,7 +1187,6 @@ internal sealed class PageKeys : IKilnPage
         if (!d.Ctx.NavVisible && !d.Ctx.ModalUp && !Capture.Armed && !UiEngine.CaptureJustEnded(BoxId) &&
             d.Hit(rowText.InspectHit, x0, y, key0 - d.U(6), y + h).Clicked)
             _inspectClick = a.Id;
-        float nx = x0 + d.U(10), nameRoom = Math.Max(0, key0 - d.U(12) - nx);
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
         var cy = y + h / 2;
         var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
@@ -1184,12 +1196,18 @@ internal sealed class PageKeys : IKilnPage
         bool nameWhole;
         if (a.Subtitle is { } subtitle)
         {
-            var title = d.Fit(a.Name, GameTextStyle.UiBody, 23, nameRoom);
-            d.Text(nx, ny, title, GameTextStyle.UiBody, 23, ink);
-            var note = d.Fit(subtitle, GameTextStyle.UiSecondary, 16, clashing ? nameRoom / 2 : nameRoom);
-            d.Text(nx, sy, note, GameTextStyle.UiSecondary, 16, UiToken.Muted);
-            nameWhole = title == a.Name && note == subtitle;
-            sx = nx + d.Measure(note, GameTextStyle.UiSecondary, 16).W + d.U(16);
+            var titleStep = d.U(titleSize * 1.3f * PageSettings.Grow(d.T));
+            if (stacked) sy -= noteStep / 2;
+            if (titleLines > 1) sy += titleStep / 2;
+            if (stacked || wrapTitle) ny = sy - titleLines * titleStep;
+            d.Paragraph(nx, ny, nameRoom, a.Name, GameTextStyle.UiBody, titleSize, ink,
+                maxLines: 2, lineGap: 1.3f * PageSettings.Grow(d.T));
+            var noteSize = TextFit.SizeFor(d.Measure(subtitle, GameTextStyle.UiSecondary, 16).W, nameRoom, 16, 14);
+            var note = d.Fit(subtitle, GameTextStyle.UiSecondary, noteSize, nameRoom);
+            d.Text(nx, sy, note, GameTextStyle.UiSecondary, noteSize, UiToken.Muted);
+            nameWhole = (!wrapTitle || d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length <= 2) && note == subtitle;
+            sx = stacked ? nx : nx + d.Measure(note, GameTextStyle.UiSecondary, noteSize).W + d.U(16);
+            if (stacked) sy += noteStep;
         }
         else nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
         var sharedLine = rowText.SharedLine;
@@ -1200,7 +1218,7 @@ internal sealed class PageKeys : IKilnPage
             var sharedRoom = Math.Max(0, key0 - d.U(12) - sx);
             if (a.Subtitle != null)
             {
-                d.Text(sx - d.U(11), sy, "·", GameTextStyle.UiSecondary, 16, UiToken.Muted);
+                if (!stacked) d.Text(sx - d.U(11), sy, "·", GameTextStyle.UiSecondary, 16, UiToken.Muted);
                 if (shared.Count == 1 && d.Measure(sharedLine, GameTextStyle.UiSecondary, 16).W > sharedRoom)
                     sharedLine = TextOf(shared[0]).OwnerAndName;
             }
