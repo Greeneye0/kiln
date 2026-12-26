@@ -119,6 +119,7 @@ void original_box(void*, void*) { assert(!scopes); ++originals; }
 void* original_focus(void* g, void*) { return g; }
 void original_size(void*, uint64_t size) { widths.push_back(std::bit_cast<Size>(size).width); }
 void record(KilnHandle h) { assert(callback); clicks.push_back(h); }
+void remove_self(KilnHandle h) { assert(table->remove(1, h) == KILN_OK); }
 
 void mock() {
     static KilnApi api{};
@@ -253,6 +254,18 @@ void buttons() {
     assert(table->remove(1, a) == KILN_OK);
     assert(!active() && !subscriptions && originals == 3);
     assert(fit({305, 190}, 0).width == 305);
+    KilnMenuItem one{sizeof one, KILN_MENU_TILE, 1, 1, 0, {"Once", 4}, {}, &remove_self};
+    assert(table->add(1, &one, &a) == KILN_OK);
+    uint64_t config[4]{4, 0, 0, 2};
+    focus(config, config);
+    tile_box(nullptr, nullptr);
+    assert(hooks.size && hooks.join_size);  // the two built-in tiles must still fit this frame
+    const auto size = std::bit_cast<uint64_t>(Size{305, 190});
+    start_size(nullptr, size);
+    join_size(nullptr, size);
+    assert(!subscriptions && row.items.empty());
+    const auto many = fit({305, 190}, 100);
+    assert(many.width > 0 && many.width * 102 + 10 * 101 <= 620.01f);
     puts("menu sessions: two owners, retirement, focus, both game sizes, image and slide, Play order passed");
 }
 
