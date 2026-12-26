@@ -2566,7 +2566,8 @@
         "spawns": { "type": "array", "items": { "$ref": "#/$defs/creatureSpawn" } },
         "drops": { "oneOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/lootTable" } ], "description": "What it drops when it dies, besides what the game gives it: a lootTables block by name, or a table written here. Kiln rolls it where the death is reported." },
         "addComponents": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Components of the game's types the creature's own template gets, zeroed, when the creature it is made from has none; tweak gives their fields values. Only for a body of your own." },
-        "tweak": { "$ref": "#/$defs/tweak" }
+        "tweak": { "$ref": "#/$defs/tweak" },
+        "visibilityRange": { "type": "number", "minimum": 0, "description": "Server-only horizontal replication visibility range in metres (0 or omitted: game default — 100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Works with unmodified clients; values above 400 m warn once and run as asked." }
       }
     },
     "npcMotions": {

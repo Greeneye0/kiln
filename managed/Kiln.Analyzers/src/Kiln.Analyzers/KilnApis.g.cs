@@ -1300,6 +1300,7 @@ internal static partial class KilnApis
         "M:Kiln.World.ComponentSize(Kiln.EntityId,System.String)", // World.ComponentSize(EntityId, string): via World.Tick(string)
         "M:Kiln.World.Exists(Kiln.EntityId)", // World.Exists(EntityId): via World.Tick(string)
         "M:Kiln.World.Find(System.String)", // World.Find(string): via World.Tick(string)
+        "M:Kiln.World.GetEntityVisibilityRange(Kiln.EntityId)", // World.GetEntityVisibilityRange(EntityId): Services.RequireTickThread
         "M:Kiln.World.GetWaitingTransformScales", // World.GetWaitingTransformScales(): Services.RequireTickThread
         "M:Kiln.World.Has(Kiln.EntityId,System.String)", // World.Has(EntityId, string): via World.Tick(string)
         "M:Kiln.World.KeepAreaLoaded(Kiln.WorldPosition,System.Double,System.Nullable{System.Int32},System.Nullable{System.TimeSpan})", // World.KeepAreaLoaded(WorldPosition, double, int?, TimeSpan?): Services.RequireTickThread
@@ -1561,6 +1562,7 @@ internal static partial class KilnApis
         "P:Kiln.Water.LakesAvailable=kiln.queries,queries.water_lakes", // [CapabilityGuard("queries.water_lakes")]; via Kiln.QueriesNative.LakesAvailable
         "P:Kiln.World.Available=kiln.world", // WorldNative.T != null: Services.Get("kiln.world")
         "P:Kiln.World.KeepAreaAvailable=world.keep_area", // Is("world.keep_area")
+        "P:Kiln.World.RelevanceRangeAvailable=world.relevance_range", // Is("world.relevance_range")
         "P:Kiln.World.SupportsTrackedWrites=world.tracked_writes", // Is("world.tracked_writes")
         "P:Kiln.WorldConcurrent.CanWrite=kiln.world", // WriteMembers() != null: Services.Get("kiln.world")
         "P:Kiln.WorldConcurrent.IsAvailable=kiln.world", // returns false first when the table of kiln.world is null

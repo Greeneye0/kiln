@@ -3,3 +3,5 @@ Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
 static Kiln.Creatures.FootingOf(Kiln.EntityId body) -> Kiln.BodyFooting
 Kiln.CreatureRef.TopSpeed.get -> float?
 Kiln.CreatureRef.TopSpeed.set -> void
+Kiln.CreatureRef.VisibilityRange.get -> float
+Kiln.CreatureRef.VisibilityRangeInfo.get -> Kiln.CreatureVisibilityRange?

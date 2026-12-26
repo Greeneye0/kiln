@@ -143,6 +143,8 @@ bash "$here/registry_stage_test.sh"
 bash "$here/registry_store_test.sh"
 bash "$here/registry_live_test.sh"
 bash "$here/registry_live_transactions_test.sh"
+bash "$here/registry_live_taming_test.sh"
+bash "$here/registry_live_visibility_test.sh"
 bash "$here/registry_live_gamedata_test.sh"  # dev.32: buffs and abilities over kiln.gamedata's entries
 bash "$here/registry_live_reauthor_test.sh"
 bash "$here/registry_live_reauthor_cost_test.sh"

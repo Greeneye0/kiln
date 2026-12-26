@@ -225,9 +225,11 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         }
         row.conv = str(j, "conv");
         if (is_kiln_valued(row.conv)) {
-            // G11b: Kiln's own value (items.toolWear), held by a Kiln service: no game member, so no paths; live, of its one registry
+            // G11b / attr-gear / dev.33.37: Kiln's own value, held by a Kiln service: no game member, so no paths; live, of its one registry
             if (j.contains("paths")) errs->push_back(q + ": a " + row.conv + " row names no game member (no paths)"), ok = false;
-            if (r != "items" || str(j, "backend") != "live") errs->push_back(q + ": a " + row.conv + " row is Kiln's value of items, backend live"), ok = false;
+            const std::string want_reg = row.conv == "visibilityRange" ? "creatures" : "items";
+            if (r != want_reg || str(j, "backend") != "live")
+                errs->push_back(q + ": a " + row.conv + " row is Kiln's value of " + want_reg + ", backend live"), ok = false;
         } else if (!j.contains("paths") || !j["paths"].is_array() || j["paths"].empty()) errs->push_back(q + ": paths names the game's members"), ok = false;
         else
             for (const json& p : j["paths"]) {

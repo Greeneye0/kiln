@@ -1,7 +1,7 @@
 kiln_service(world world.cpp programs.cpp boot_programs.cpp writes.cpp entities.cpp placement_origins.cpp teleport.cpp selftest.cpp seh.cpp rider_focus.cpp
               game_programs.cpp wraps.cpp layout.cpp program_budget.cpp foreign.cpp ecs_reads.cpp ecs_engine.cpp ecs_lookup.cpp ecs_writes.cpp ecs_write_hold.cpp
               ecs_write_policy.cpp ecs_prod.cpp ecs_check.cpp ecs_write_check.cpp named_services.cpp
-              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp attachments.cpp attachment_core.cpp client_attachment_slots.cpp rider_view.cpp flight_lead.cpp rider_fall.cpp rider_recovery.cpp rider_realm.cpp rider_landing.cpp
+              named_service_hold.cpp named_prod.cpp region_win.cpp gate_frame.cpp area.cpp relevance_range.cpp attachments.cpp attachment_core.cpp client_attachment_slots.cpp rider_view.cpp flight_lead.cpp rider_fall.cpp rider_recovery.cpp rider_realm.cpp rider_landing.cpp
               rider_recovery_provider.cpp rider_airborne.cpp rider_pairs.cpp rider_mount_contact.cpp rider_rock_check.cpp rider_departures.cpp
               lifetime_ledger.cpp lifetime.cpp)
 # The engine backend of the ECS reads uses kiln.internal.engine's records (Kiln-internal, same tree).

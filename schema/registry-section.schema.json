@@ -1762,7 +1762,8 @@
             "sight.engageRangeMoving",
             "tameable",
             "tamingSteps",
-            "favoriteBait"
+            "favoriteBait",
+            "visibilityRange"
           ]
         },
         "edit": {

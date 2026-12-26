@@ -223,6 +223,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     ecs_write_check_pre(tick);
     ecs_writes_drain();  // committed-write events of the steps since the last Pre, after their gates were released
     area_pre();          // kiln.world.area: leases past their time end; the hooks see the live ones
+    relevance_range_pre();  // kiln.world.relevance: report capability row changes from worker faults
 }
 
 // ---- the table ----
@@ -452,6 +453,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     client_attachment_slots::world_event(event);
     flight_lead::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area
+    relevance_range_world_event(event);  // clear entity snapshot & template cache for the stopping server world
     if (event && event->event == KILN_WORLD_STOPPING && event->kind < KILN_WORLD_KINDS)
         lifetime_world_stopping(*event);
     // What is left of the stopping server world's committed-write events is delivered now, on the stopping thread.
@@ -476,6 +478,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kiln::gate::functions::bind_from(api);
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            relevance_range_shutdown();
             flight_lead::shutdown();
             client_attachment_slots::shutdown();
         };
@@ -515,6 +518,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             in_program_resolve(program_types());
             gate_frame_init();  // the Gate's frame kind (lane G10)
             area_ready();       // kiln.world.area: kiln.types' WorldTransform, the world.keep_area row
+            relevance_range_ready();  // kiln.world.relevance: report world.relevance_range row
         };
     info->id = KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1};
     info->version = KilnStr{"4", 1};
@@ -524,6 +528,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         api->subscribe_world(owner, &on_world_event, nullptr, &events_handle) == KILN_OK;
     lifetime_init(world_events);  // before anything can create entities through Kiln
     area_resolve();
+    relevance_range_resolve();
     ecs_prod_init();
     named_services_init();
     game_programs_resolve();
@@ -567,6 +572,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc == KILN_OK) program_budget_register();  // kiln.world.budget: a table of its own (since 0.2.0-dev.29)
     // kiln.world.area: a far area kept loaded (since 0.2.0-dev.32.14)
     if (rc == KILN_OK && area_register(api, owner) != KILN_OK) KW_W("kiln.world.area was not published: World.KeepAreaLoaded is off");
+    // kiln.world.relevance: per-template horizontal visibility range (since 0.2.0-dev.33.37)
+    if (rc == KILN_OK && relevance_range_register(api, owner) != KILN_OK)
+        KW_W("kiln.world.relevance was not published: creatures.visibilityRange is off");
     if (rc == KILN_OK && world_events) rider_realm::init();
     if (rc == KILN_OK) rider_fall::init();
     if (rc == KILN_OK) placement_origins_register();

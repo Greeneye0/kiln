@@ -13,7 +13,7 @@ internal static class RegistryHints
         ("arsenals", "0.1.0"),
         ("balance", "0.1.5"),
         ("buffs", "0.1.2"),
-        ("creatures", "0.1.3"),
+        ("creatures", "0.1.4"),
         ("difficulty", "0.1.1"),
         ("difficultyPresets", "0.1.0"),
         ("difficultyUi", "0.2.0"),

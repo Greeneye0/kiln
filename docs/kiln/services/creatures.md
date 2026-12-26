@@ -108,6 +108,7 @@ Since 0.2.0-dev.32.16, `Faction` keeps its public Kiln numbers, but reads and wr
 | `Loot.Level` / `.Node` / `.Tier` (dev.32.37+, nullable) | not on the creature: put on each container it drops (`Level`, `SceneLootNodeId` or `RandomLootContainer.parentNodeId`; a tier picks a node) through `EntityDropsEvent`, at the latest as a player first opens it | the death container takes the creature's level and the area's tier group unless set; see combat.md "What a container fills with". Managed layers (newest mod wins; a node and a tier: the newer; `Reset` and unloading drop them); settable until the loot appears (an `EntityDeathEvent` handler too); the container must not have filled yet |
 | `Features.Enable/Disable` | `DynamicEnemy01BehaviorState.enabledFeatures` / `disabledFeatures` (EnemyFeature bits) | the template mask stays shared |
 | `Home` / `Command.MoveTo` | `DynamicEnemy01BehaviorState.homeZonePosition` | roaming and return-home use it |
+| `VisibilityRange`, `VisibilityRangeInfo` (since 0.2.0-dev.33.37, read-only) | `kiln.world.relevance` (`world.relevance_range`) | from how far away the server sends it, in metres (`100`, `200`, a mod's own range, or `+∞` for `alwaysRelevant`), and where that comes from; set per template with `creatures.visibilityRange` or `CreatureBlock.VisibilityRange` ([world.md](world.md#per-template-visibility-range-since-020-dev3337)) |
 
 The C table has the same as `set(owner, entity, KILN_CF_*, index, value)` / `get` / `reset`; owner 0 writes without a
 layer (nobody reverts it).
@@ -937,5 +938,7 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `CreatureRef.Command.MoveTo(position)` → `CreatureRef.Home` (MoveTo sets the home).
 - `CreatureRef.Command.Guard(target)` and `StopGuarding(target)` → `Creatures.GuardOrders` (Kiln's guard orders in force) and `CreatureRef.Inspect()?.Guard` (the game's guard target).
 - `CreatureRef.Command.Heal(seconds)` → `Combat.GetHealth(entity)`.
+- `creatures.visibilityRange` / `CreatureBlock.VisibilityRange` → `CreatureRef.VisibilityRange`,
+  `CreatureRef.VisibilityRangeInfo` and `World.GetTemplateVisibilityRange` (since 0.2.0-dev.33.37; server only).
 - `Gameplay.ReplaceNaturalSpawns(from, to)` → `NaturalSpawnEvent.Replaced` on each spawn it replaced.
 - `Arsenals.Timing` can be read as well as set (new).

@@ -108,7 +108,7 @@
   },
   "reasons": {},
   "regmap": 1,
-  "regmapDigest": "f700021cf93f1591b102b3a2fcafdc605dddc440a006e6b36073787994ed5e7e",
+  "regmapDigest": "0803376ebb28f5cb4aec28f5ad2684d75b4b3902fc9758a2263b43320030a5fc",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -287,6 +287,7 @@
     "creatures.speed.walk": "ok",
     "creatures.tameable": "ok",
     "creatures.tamingSteps": "ok",
+    "creatures.visibilityRange": "ok",
     "creatures.xp": "ok",
     "difficulty.bossDamageFactor.max": "ok",
     "difficulty.bossDamageFactor.min": "ok",

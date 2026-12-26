@@ -952,6 +952,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.wind | unavailable | `kiln.wind` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.world.area | unavailable | `kiln.world.area` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.world.budget | unavailable | `kiln.world.budget` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.world.relevance | unavailable | `kiln.world.relevance` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 <!-- coverage:end -->
 
 Hooks, memory, Impact programs, AI and rendering stay unfaked.
