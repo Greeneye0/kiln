@@ -501,6 +501,8 @@ public static class Screens
         EnsureTick();
     }
 
+    internal static bool TickSubscribed => _tickHandle != 0;
+
     private static void EnsureTick()
     {
         if (!UiNative.HasGameUi || _tickHandle != 0) return;
@@ -537,6 +539,8 @@ public static class Screens
             SfiSafetyNotice.ScreenChanged(prev, cur);  // entering a world shows the do-not-save banner again
             try { ToolInput.ScreenChanged(cur); }  // a game screen over play ends the tool input session (0.2.0-dev.32.16)
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"tool input: {e}"); }
+            try { GameHudPlayHide.ScreenChanged(prev, cur); }  // returning to main menu releases all play-display holds
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"play display hide: {e}"); }
             foreach (var (h, owner) in Handlers.Snapshot()) UiModCalls.Invoke(owner, x => h(x.prev, x.cur), (prev, cur), "Ui.Screens.Changed");
             if (Events.HasSubscribers<ScreenChangedEvent>()) Events.Enqueue(new ScreenChangedEvent(prev, cur));
         }
@@ -556,6 +560,8 @@ public static class Screens
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hints: {e}"); }
             try { GameHudParts.Tick(cur); }  // the game's HUD parts: the player's layout, mods' hides, one edit set for kiln-core
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hud parts: {e}"); }
+            try { GameHudPlayHide.Tick(cur); }  // whole play-display hold: lazy hook install, timeouts, sync to kiln-core
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"play display hide: {e}"); }
             try { PlayerBarEdits.Tick(); }  // the player's bars (health, mana, stamina): Kiln's own layout, as owner 0 of set_bar_edits
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"player bar edits: {e}"); }
             try { EmfHudImportRun.Live.Tick(); }  // an EMF HUD layout, read once into a profile that has none (EmfHudImport.cs)

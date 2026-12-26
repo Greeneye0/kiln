@@ -173,6 +173,7 @@ internal static class RenderDispatch
                 {
                     Interlocked.Increment(ref sub.Faults);
                     Log(sub, LogLevel.Error, $"render: handler {sub.Name} threw ({sub.Faults}/{Events.MaxFaults}): {error}");
+                    sub.Mod?.NotifyCallbackFault();
                     if (sub.Faults >= Events.MaxFaults) Disable(sub, $"it threw {Events.MaxFaults} times");
                 }
                 if (sub.Active && why != null) Disable(sub, why);

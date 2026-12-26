@@ -304,6 +304,60 @@ public sealed unsafe class SequenceArchetypeTests
         }
     }
 
+    // A creature begins an action of its own in the step in which a mod's was queued: the mod's was never shown, so it waits as
+    // Play promises. It used to end as Interrupted after a step or two.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_sequence_the_game_forestalls_before_it_is_shown_waits_and_plays_afterwards(bool onlyPending)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<ProbeMod>(new ModManifest("seq-forestalled"));
+        kiln.Boot();
+        Native.Table table = default;
+        var animation = InstallNativeTable(kiln, &table);
+        try
+        {
+            ResetState();
+            var request = kiln.As(mod, () => ActorAnimations.Play(new EntityId(16), "shout"));
+            Assert.True(request.Ok, request.Reason);
+            var lease = request.Lease!;
+            kiln.Step();  // queued, not yet seen
+            Assert.Equal(1u, _startCalls);
+            var asset = _activeAsset;
+
+            _activeAsset = onlyPending ? 0 : 0xDEAD0001u;
+            _activeTicket = onlyPending ? default : new(0xDEAD0001u, 99, 200);
+            _pendingTicket = onlyPending ? new(0xDEAD0001u, 99, 200) : default;
+            for (var i = 0; i < 3; i++)
+            {
+                kiln.Step();
+                Assert.Equal(AnimationPlaybackStatus.Waiting, lease.Status);
+                Assert.Equal(1u, _startCalls);
+                if (!onlyPending) Assert.False(string.IsNullOrEmpty(kiln.As(mod, () => lease.Reason)));
+            }
+
+            _activeAsset = 0;
+            _activeTicket = _pendingTicket = default;
+            kiln.Step();
+            Assert.Equal(2u, _startCalls);
+            Assert.Equal(asset, _activeAsset);
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Playing, lease.Status);
+
+            // once it was shown, an action of the game's still ends it
+            _activeAsset = 0xDEAD0001u;
+            _activeTicket = new(0xDEAD0001u, 99, 200);
+            kiln.Step();
+            Assert.Equal(AnimationPlaybackStatus.Interrupted, lease.Status);
+            Assert.Equal(2u, _startCalls);
+        }
+        finally
+        {
+            animation.Dispose();
+        }
+    }
+
     [Fact]
     public void Pose_rejected_before_seen_with_nothing_playing_becomes_unavailable()
     {
