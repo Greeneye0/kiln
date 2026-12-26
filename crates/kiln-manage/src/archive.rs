@@ -59,12 +59,18 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive) -> Result<u64> {
         return Err(Error::new(ErrorCode::Refused, "Too many files in this 7z (limit: 10000 entries)."));
     }
     let mut total = 0u64;
+    let mut folded = std::collections::HashSet::new();
     for e in &archive.files {
         if e.is_anti_item {
             continue;
         }
         let name = e.name.replace('\\', "/");
         let rel = crate::bundle::safe_rel_path(name.trim_end_matches('/'))?;
+        // as a zip's (library::unpack): a name twice once case is folded would replace the first on Windows and macOS,
+        // and a device name (CON, NUL, AUX...) writes to the device, leaving the file missing
+        if !folded.insert(crate::modpack::pack::fold_name(rel)) || rel.split('/').any(crate::modpack::pack::windows_device) {
+            return Err(Error::new(ErrorCode::Refused, format!("{name}: a duplicate or reserved path in this 7z")));
+        }
         let rel_path = Path::new(rel);
         if rel_path.components().count() > MAX_IMPORT_DEPTH {
             return Err(Error::new(ErrorCode::Refused, "Paths in this 7z are too deeply nested."));
@@ -122,7 +128,8 @@ pub(crate) fn unpack_sevenz(path: &Path, dest: &Path) -> Result<()> {
             if let Some(p) = target.parent() {
                 std::fs::create_dir_all(p).map_err(crate::util::io_at(p, "creating"))?;
             }
-            let mut out = std::fs::File::create(&target).map_err(crate::util::io_at(&target, "writing"))?;
+            // a new file only: with the names checked above, one already there means the archive names it twice
+            let mut out = std::fs::File::create_new(&target).map_err(crate::util::io_at(&target, "writing"))?;
             let allowance = file_limit(Path::new(rel)).min(MAX_IMPORT_BYTES - total);
             let cap = entry.size.min(allowance);
             let n = std::io::copy(&mut reader.take(cap + 1), &mut out).map_err(crate::util::io_at(&target, "writing"))?;
@@ -378,5 +385,35 @@ mod tests {
         let e = crate::quick::with_free_space_for_tests(Some(1024), || unpack_sevenz(&sz, &dest)).unwrap_err();
         assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
         assert!(std::fs::read_dir(&dest).unwrap().next().is_none(), "nothing written on low disk space");
+    }
+}
+
+#[cfg(all(test, feature = "sevenz"))]
+mod sevenz_name_tests {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+
+    fn archive(out: &std::path::Path, names: &[&str]) {
+        let mut w = ArchiveWriter::create(out).unwrap();
+        for n in names {
+            w.push_archive_entry(ArchiveEntry::new_file(n), Some(&b"x"[..])).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    /// As a zip's names (library::unpack): one name twice once case is folded (on Windows and macOS the second would
+    /// replace the first) and a Windows device name (the write goes to the device and the file is missing) are refused.
+    #[test]
+    fn a_7z_with_case_twins_or_a_device_name_is_refused() {
+        let dir = std::env::temp_dir().join(format!("kiln-7z-{}", crate::util::uuid_v4().unwrap()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (case, names) in [("twins", &["mods/m/a.dll", "mods/M/A.DLL"][..]), ("device", &["mods/m/con.txt"][..]), ("aux", &["mods/AUX/a.txt"][..])] {
+            let p = dir.join(format!("{case}.7z"));
+            archive(&p, names);
+            assert!(super::validate_sevenz(&p).is_err(), "{case}");
+        }
+        let fine = dir.join("fine.7z");
+        archive(&fine, &["mods/m/a.dll", "mods/m/b.dll", "mods/console/c.txt"]);
+        super::validate_sevenz(&fine).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
