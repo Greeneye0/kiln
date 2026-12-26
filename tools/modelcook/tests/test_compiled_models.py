@@ -198,6 +198,24 @@ class Compiled(M.Base):
             self.assertEqual(self.cook(jobs=0), reference)
         self.assertEqual(sizes, [1] * M.MESHES)
 
+    def test_busy_meter_survives_batches_and_counts_the_waiting_cook(self):
+        from cook import native, places
+        sizes = []
+
+        def decline(exe, batch, play):
+            sizes.append(len(batch))
+            return [None] * len(batch)
+
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable, KILN_COOK_PLACES=str(self.root / "budget")), \
+                mock.patch.object(places, "BusyMeter") as meter, mock.patch.object(places, "is_play", return_value=False), \
+                mock.patch.object(native, "_exchange", side_effect=decline), \
+                mock.patch.object(native.pool, "threads", return_value=16), \
+                mock.patch.object(native.pool, "free_memory", return_value=8 << 30):
+            meter.return_value.busy.return_value = True
+            self.cook(jobs=0)
+            self.assertEqual(sizes, [2, 1])
+            meter.assert_called_once()
+
     def test_failed_batch_returns_its_places(self):
         from cook import native, places
         folder = self.root / "locks"
