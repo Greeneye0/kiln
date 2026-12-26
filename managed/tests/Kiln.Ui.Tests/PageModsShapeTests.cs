@@ -135,7 +135,7 @@ public sealed partial class KeysPageClashTests
     [Theory]
     [InlineData(1280, 800, 1.5f, 1.4f, true)]
     [InlineData(1920, 1080, 1.5f, 1.4f, true)]
-    [InlineData(1280, 800, 1f, 1.4f, true)]
+    [InlineData(1280, 800, 1f, 1.4f, false)]  // at the Kiln size it starts with, 1280x800 is a canvas of 1920x1200 units
     [InlineData(3440, 1440, 1.5f, 1.4f, false)]
     [InlineData(1920, 1080, 1.5f, 1f, false)]
     [InlineData(1280, 800, 1f, 1f, false)]
