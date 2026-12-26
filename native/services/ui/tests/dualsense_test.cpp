@@ -89,7 +89,8 @@ static void make_crash_filter() {}
 static bool owner_gone(KilnOwner) { return false; }
 static uint32_t input_rumble_active_pad() { return 0; }
 void pass();
-static void kick() { pass(); }
+static bool hold_work = false;
+static void kick() { if (!hold_work) pass(); }
 #define logf(...) ((void)0)
 #include "rumble_pass.inc"
 #undef logf
@@ -1530,6 +1531,15 @@ int main() {
         motor.size = sizeof motor;
         motor.high = 1;
         CHECK(kui::rumble_play(31, &motor, &b) == KILN_OK && w.back()[3] == 255 && r2_is(w.back(), kClick));
+        // The scan sends the stop while the mute pass is queued. Focus returns before that pass runs.
+        kui::hold_work = true;
+        kui::rumble_focus(false);
+        m.rescan(0, false, 50);
+        CHECK(w.back()[1] == 0x04 && r2_is(w.back(), off()));
+        kui::rumble_focus(true);
+        kui::hold_work = false;
+        kui::pass();
+        CHECK(w.back()[3] == 255 && r2_is(w.back(), kClick));
         kui::rumble_focus(false);
         CHECK(w.back()[1] == 0x04 && r2_is(w.back(), off()) && !kui::g_any_running.load());  // the mute pass asked for the release
         kui::rumble_focus(true);
