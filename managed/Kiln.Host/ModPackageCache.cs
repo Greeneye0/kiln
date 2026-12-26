@@ -39,10 +39,15 @@ internal static class ModPackageCache
                 Populate(from, staging);
                 // Never expose a partially populated tree. Move a damaged one aside only once staging is complete.
                 var damaged = staging + ".old";
+                NoLinks(staging, parent);
                 if (Directory.Exists(root)) Directory.Move(root, damaged);
                 else if (File.Exists(root) || new FileInfo(root).LinkTarget is not null) File.Delete(root);
-                NoLinks(staging, parent);
-                Directory.Move(staging, root);
+                try { Directory.Move(staging, root); }
+                catch
+                {
+                    if (Directory.Exists(damaged) && !Directory.Exists(root)) Directory.Move(damaged, root);
+                    throw;
+                }
                 if (Directory.Exists(damaged)) Delete(damaged);
             }
             finally
@@ -66,8 +71,7 @@ internal static class ModPackageCache
             NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
             if (name.EndsWith('/')) { Directory.CreateDirectory(path); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var source = package.Open(name))
-            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
+            using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) package.Extract(name, target);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
         });
     }
