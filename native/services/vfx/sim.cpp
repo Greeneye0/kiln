@@ -138,11 +138,9 @@ public:
         uint32_t live = 0, instances = 0;
         for (const auto& kv : fx_)
             if (!kv.second.dead) ++live, instances += kv.second.instance ? 1 : 0;
-        peak_ = std::max(peak_, live);
-        *out = PoolUse{live, 8192, peak_, instances, 8192, instances, 1024};
+        *out = PoolUse{live, 8192, instances, 8192, instances, 1024};
         return true;
     }
-    uint32_t peak_ = 0;
     bool can_move() const override { return can_move_; }
     void set_transform(const Frame&, uint32_t instance, const WorldTransform& t) override {
         last_move_instance = instance;

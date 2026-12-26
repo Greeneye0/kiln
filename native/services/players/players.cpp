@@ -233,6 +233,7 @@ struct SlotState {
     uint32_t handle = 0, peer = 0;
     std::string name;
     uint64_t joined_step = 0, account = 0;
+    uint64_t steam_id = 0;  // of this session: the log frees its slot a moment before the record goes
     KilnPlayer last{};  // as last seen in game
 };
 
@@ -569,6 +570,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
                 s.handle = p->handle;
                 s.peer = peers[i];
                 s.account = p->account_id;
+                s.steam_id = p->steam_id;
                 s.name.assign(name_of(*p));
                 s.joined_step = step;
                 KilnPlayer j = *p;
@@ -579,8 +581,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         uint32_t in = 0;
         for (KilnPlayer& p : now) {
             if (p.slot < g_slot_state.size() && g_slot_state[p.slot].in_game) {
-                p.joined_step = g_slot_state[p.slot].joined_step;
-                g_slot_state[p.slot].last = p;
+                SlotState& s = g_slot_state[p.slot];
+                p.joined_step = s.joined_step;
+                if (!s.steam_id) s.steam_id = p.steam_id;
+                if (s.steam_id) {
+                    p.steam_id = s.steam_id;
+                    p.flags |= KILN_PLAYER_HAS_STEAM_ID;
+                }
+                s.last = p;
             }
             if (p.state == KILN_PLAYER_IN_GAME) ++in;
         }

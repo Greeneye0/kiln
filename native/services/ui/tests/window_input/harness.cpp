@@ -131,6 +131,7 @@ void frame_owner_retired(KilnOwner o) { g_retired.push_back("frame " + std::to_s
 void game_owner_retired(KilnOwner o) { g_retired.push_back("game " + std::to_string(o)); }
 void render_owner_retired(KilnOwner o) { g_retired.push_back("render " + std::to_string(o)); }
 void wheel_owner_retired(KilnOwner o) { g_retired.push_back("wheel " + std::to_string(o)); }
+void native_pass_owner_retired(KilnOwner o) { g_retired.push_back("native_pass " + std::to_string(o)); }
 KilnResult KILN_CALL outline_clear(KilnOwner o) {
     g_retired.push_back("outline " + std::to_string(o));
     return KILN_OK;
@@ -3164,7 +3165,7 @@ void owner_retirement() {
 
     kui::g_retired.clear();
     kui::owner_retiring(dead, nullptr);  // as kiln.hooks calls it when the core revokes the owner
-    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "outline 901"},
+    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "native_pass 901", "outline 901"},
           "retire: the observer also drops its frame callbacks, game-UI subscriptions and menu entries, render-frame "
           "demand, wheel and outlines:%s", join(kui::g_retired).c_str());
     r = run(play, nullptr);

@@ -58,16 +58,18 @@ internal static class ModPackageCache
     {
         var parent = Path.GetDirectoryName(staging)!;
         NoLinks(staging, parent);
-        foreach (var name in package.Names)
+        var names = package.Names.ToArray();
+        OnCores.For(names.Length, i => package.Size(names[i]), i =>
         {
+            var name = names[i];
             var path = Path.Combine(staging, name.Replace('/', Path.DirectorySeparatorChar));
             NoLinks(Path.TrimEndingDirectorySeparator(path), parent);
-            if (name.EndsWith('/')) { Directory.CreateDirectory(path); continue; }
+            if (name.EndsWith('/')) { Directory.CreateDirectory(path); return; }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using (var source = package.Open(name))
             using (var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) source.CopyTo(target);
             File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
-        }
+        });
     }
 
     private static bool Complete(ModPackage package, string root)
@@ -79,31 +81,50 @@ internal static class ModPackageCache
             var key = name.TrimEnd('/');
             while (expected.Add(key) && key.LastIndexOf('/') is var i && i >= 0) key = key[..i];
         }
-        var pending = new Stack<DirectoryInfo>();
-        pending.Push(new DirectoryInfo(root));
-        while (pending.TryPop(out var directory))
-            foreach (var info in directory.EnumerateFileSystemInfos())
+        var files = new List<(string Name, string Path)>();
+        var asPacked = Walk();
+        // Each file the walk met before anything amiss, against its digest, several at a time. As one after the other: the
+        // first file that differs, or cannot be opened, decides.
+        try
+        {
+            OnCores.For(files.Count, i => package.Size(files[i].Name), (i, buffer) =>
             {
-                var name = Path.GetRelativePath(root, info.FullName).Replace(Path.DirectorySeparatorChar, '/');
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
-                if (!expected.Remove(name))
+                using var file = File.OpenRead(files[i].Path);
+                if (!package.Matches(files[i].Name, file, buffer)) throw new Differs();
+            });
+        }
+        catch (Differs) { return false; }
+        return asPacked;
+
+        bool Walk()
+        {
+            var pending = new Stack<DirectoryInfo>();
+            pending.Push(new DirectoryInfo(root));
+            while (pending.TryPop(out var directory))
+                foreach (var info in directory.EnumerateFileSystemInfos())
                 {
-                    // What the launcher's cook (or kiln cook) made here: assets/cooked is made on each machine, never part of the
-                    // package (docs/kiln/modding/cooking.md); kiln.assets loads only what a cook receipt lists. Kept, links refused.
-                    if (!CookOutput(name, info is DirectoryInfo)) return false;
-                    if (info is DirectoryInfo made) pending.Push(made);
-                    continue;
+                    var name = Path.GetRelativePath(root, info.FullName).Replace(Path.DirectorySeparatorChar, '/');
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                    if (!expected.Remove(name))
+                    {
+                        // What the launcher's cook (or kiln cook) made here: assets/cooked is made on each machine, never part of the
+                        // package (docs/kiln/modding/cooking.md); kiln.assets loads only what a cook receipt lists. Kept, links refused.
+                        if (!CookOutput(name, info is DirectoryInfo)) return false;
+                        if (info is DirectoryInfo made) pending.Push(made);
+                        continue;
+                    }
+                    if (info is DirectoryInfo dir) { if (package.Exists(name)) return false; pending.Push(dir); }
+                    else
+                    {
+                        if ((info.Attributes & FileAttributes.ReadOnly) == 0) return false;
+                        files.Add((name, info.FullName));
+                    }
                 }
-                if (info is DirectoryInfo dir) { if (package.Exists(name)) return false; pending.Push(dir); }
-                else
-                {
-                    if ((info.Attributes & FileAttributes.ReadOnly) == 0) return false;
-                    using var file = File.OpenRead(info.FullName);
-                    if (!package.Matches(name, file)) return false;
-                }
-            }
-        return expected.Count == 0;
+            return expected.Count == 0;
+        }
     }
+
+    private sealed class Differs : Exception;
 
     // The same rule as kiln-manage's mod_package::Content::complete: assets/cooked and what is in it, and the assets folder
     // around it for a package without one. The package's own entries there are checked like any other.

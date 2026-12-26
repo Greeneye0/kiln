@@ -56,6 +56,8 @@
     <ProjectReference Include="../services/Kiln.Hooks/Kiln.Hooks.csproj" />
     <!-- dev.32.30: the fake of kiln.visuals (Fakes/Visuals/: equipment and glider visual overrides) -->
     <ProjectReference Include="../services/Kiln.Visuals/Kiln.Visuals.csproj" />
+    <!-- 1.0: the fake render textures (Fakes/Render/) read a mod's PNG as Kiln.Eml's DataImage does -->
+    <ProjectReference Include="../services/Kiln.Eml/Kiln.Eml.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Kiln.TestKit.Xunit: [KilnTest] methods as xunit tests (the extensibility package, not a runner). -->

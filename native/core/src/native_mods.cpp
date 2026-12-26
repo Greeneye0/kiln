@@ -12,6 +12,7 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <utility>
 
 #include "../../proxy/image_match.h"
 #include "api.h"
@@ -32,6 +33,7 @@
 #include "native_unsupported.h"
 #include "nlohmann/json.hpp"
 #include "profile.h"
+#include "progress_state.h"
 #include "registry.h"
 #include "start_guard.h"
 #include "services/gate_host.h"
@@ -132,6 +134,8 @@ struct LateDll {
 std::vector<LateDll> g_late;
 bool g_late_collected = false;
 bool g_late_ran = false;
+void (*g_after_late)(void*) = nullptr;  // after_late()
+void* g_after_late_user = nullptr;
 first_pass::Channel g_first_pass;
 bool g_defer_ready = false, g_defer_worker = false;
 
@@ -1344,7 +1348,7 @@ void plugins_ready() {
 }
 
 void run_late() {
-    std::lock_guard lock(g_mutex);
+    std::unique_lock lock(g_mutex);
     if (g_late_ran) return;
     g_late_ran = true;
     if (!g_late_collected) collect_late();  // safe idle before discover() (the game image cannot be parsed)
@@ -1388,10 +1392,15 @@ void run_late() {
             KLOG_W("late: %s is not loaded: %s", l.row.path.c_str(), l.row.note.c_str());
             continue;
         }
+        // its name in kiln.log and progress.json first: a DLL that ends the game in its start leaves nothing else behind
+        KLOG_I("late: loading %s (if the log ends here, the game ended while this DLL started)", l.row.path.c_str());
+        progress_state::late_dll(u8(path.filename()));
+        log::settle(1000);
         const double t0 = now_ms();
         DWORD error = 0;
         HMODULE h = guarded_load(path.c_str(), &error);
         l.row.ms = now_ms() - t0;
+        progress_state::late_dll({});
         if (!h) {
             l.row.status = "failed";
             l.row.error = static_cast<int32_t>(error);
@@ -1448,6 +1457,18 @@ void run_late() {
         }
     }
     write_state();
+    const auto then = std::exchange(g_after_late, nullptr);
+    void* const user = g_after_late_user;
+    lock.unlock();
+    if (then) then(user);
+}
+
+bool after_late(void (*fn)(void*), void* user) {
+    std::lock_guard lock(g_mutex);
+    if (!fn || g_late_ran || g_late.empty()) return false;
+    g_after_late = fn;
+    g_after_late_user = user;
+    return true;
 }
 
 bool loaded_by_proxy(const std::string& mod_id) {

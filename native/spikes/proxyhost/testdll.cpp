@@ -7,6 +7,7 @@
 //   TEST_LOADS_EMF_X  also starts <game>\mods\emf-x.dll from its DllMain: what EMF's loader does with the DLLs of
 //                     dinput8-chain.ini, so such a DLL is in the process before kiln-core's late phase can load it
 //   TEST_FAIL         DllMain returns FALSE (LoadLibrary fails with ERROR_DLL_INIT_FAILED, 1114)
+//   TEST_ENDS_GAME    DllMain ends the process (exit code 77): what a loader does whose start crashes the game
 //   TEST_SHROUDFORGE  carries ShroudForge's marker text: the proxy must refuse it without loading it
 //   TEST_APPENDS_ADDON_LOG  appends a line to <game>\shroudlink_client.log from DllMain, as shroudlink's client addon
 //                     does once it loaded: the proxy measures that log before the chain (KilnBootInfo.addon_log_size)
@@ -147,6 +148,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
 #endif
 #ifdef TEST_SHROUDFORGE
     ph_log("dll %s: ShroudForge marker %s", g_name, proxyhost_marker);
+#endif
+#ifdef TEST_ENDS_GAME
+    TerminateProcess(GetCurrentProcess(), 77);
 #endif
 #ifdef TEST_FAIL
     return FALSE;

@@ -321,7 +321,7 @@ def steps_a_second(record):
     for x in record.health.get("starts", []):
         try:
             rates.append(x["steps_per_s"] if "steps_per_s" in x else
-                         float(json.loads(record.file(x["start"], "tick-stats.jsonl").read_text().splitlines()[-1])["rate"]))
+                         float(json.loads(record.file(x["start"], "tick-stats.jsonl").read_text("utf-8").splitlines()[-1])["rate"]))
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None
     return min(rates, default=None)

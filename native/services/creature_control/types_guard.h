@@ -28,6 +28,7 @@ enum class GuardUse : uint8_t {
     GroundPivot = 13,   // a turn about a point along the body; leaves direction and gait available
     GroundJump = 3, // the native jump consumer; leaves direction and gait available
     Ground = 2,     // the ground program; leaves the broker available
+    Abilities = 14, // giving a taken-over body back moving and turning; leaves the broker available
     Footprint = 1,  // pets' placement footprint: reported, does not lower creature_control
 };
 
@@ -59,6 +60,11 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::actor::StateFlag", "::IsReadyForGameplay", 50, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::Dead", 7, 0, GuardUse::Broker},
     {"keen::actor::StateFlag", "::Flying", 39, 0, GuardUse::Ground},
+    {"keen::ecs::Actor", "currentAbilityMask", 0xc00, 4, GuardUse::Abilities, "keen::actor::AbilityFlag", KILN_TYPE_BITMASK32},
+    {"keen::actor::AbilityFlag", "::CanMove", 26, 0, GuardUse::Abilities},
+    {"keen::actor::AbilityFlag", "::CanRotate", 27, 0, GuardUse::Abilities},
+    {"keen::ecs::EnemyFeature", "::Move", 3, 0, GuardUse::Abilities},
+    {"keen::ecs::EnemyFeature", "::Rotate", 5, 0, GuardUse::Abilities},
     {"keen::ecs::LocomotionSpeedSelector", "::Zero", 0, 0, GuardUse::Ground},
     {"keen::ecs::LocomotionSpeedSelector", "::Walk", 2, 0, GuardUse::Ground},
     {"keen::ecs::LocomotionSpeedSelector", "::Run", 3, 0, GuardUse::Ground},
@@ -129,7 +135,7 @@ struct Layout {
     uint32_t steering_size = 80, steering_query_id = 0, steering_desired_velocity = 8, steering_velocity = 0x1c;
     uint32_t input_size = 456, input_trigger_sequence = 8, input_trigger_sequence_size = 4;
     uint32_t input_local_move = 0x18c, input_world_move = 0x198, input_look = 0x1b8, input_speed = 0x1c4;
-    uint32_t actor_play_state = 0x1b1, actor_state = 0xbf8;
+    uint32_t actor_play_state = 0x1b1, actor_state = 0xbf8, actor_abilities = 0xc00;
     uint32_t bit_active = 0, bit_ready = 50, bit_dead = 7;
     uint32_t collider_world_ready = 4, collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
     uint32_t transform_scale = 40, orientation = 24;
@@ -153,6 +159,8 @@ struct GuardResult {
     bool pivot_ok = false;
     bool jump_ok = false;
     std::string jump_why;
+    bool abilities_ok = false;  // every Abilities path matched
+    std::string abilities_why;
     bool ground_ok = false;     // every Ground path matched
     std::string ground_why;
     bool footprint_ok = false;  // every Footprint path matched

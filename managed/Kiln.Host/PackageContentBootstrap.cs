@@ -28,6 +28,7 @@ internal static unsafe class PackageContentBootstrap
         ModManagerOptions? options = null)
     {
         using var manager = new ModManager(host, mods, profile.DataDirectory ?? data, options ?? new ModManagerOptions { Profile = profile });
+        using var timed = StartTimes.Measure(host.Log, "reading, checking and unpacking the mod packages");
         manager.PreparePackageFiles();
         if (pin) PinPrepared(manager.TakePackages());
     }

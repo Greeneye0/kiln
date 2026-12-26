@@ -50,13 +50,16 @@ internal static partial class Ops
                     : null;
                 gear = new Gear(level, rarity);
             }
+            var skillPoints = id == SkillPointItemId;
+            GuardOutcome? guard = null;
+            if (skillPoints)
+            {
+                guard = await SteamGuardRelay.LatchFor(player.Entity, "admin bridge give_item");
+                await TickThread();
+            }
             var result = await Items.Give(player.Entity, new ItemId(id), count, gear, GiveOptions.Notify);
             if (!result.Succeeded) throw new AdminError(result.Message.Length > 0 ? result.Message : result.Status.ToString());
-            return new JsonObject
-            {
-                ["given"] = result.Done, ["requested"] = result.Requested, ["stacks"] = result.Changes.Count,
-                ["status"] = result.Status.ToString(),
-            };
+            return GiveItemJson(result, includeMessage: skillPoints, guard);
         });
         // {q, ids?} -> [{id, name, debug, gear, category, rarity, maxStack, levelMin, levelMax, blueprint}]: name is what
         // players see (a mod item's own display name too), debug the game's debug name; a mod item is also found by its
@@ -71,6 +74,18 @@ internal static partial class Ops
     }
 
     private const int ItemSearchLimit = 50;
+    private const uint SkillPointItemId = 4071457557u;
+
+    internal static JsonObject GiveItemJson(ItemsResult result, bool includeMessage, GuardOutcome? guard = null)
+    {
+        var o = new JsonObject
+        {
+            ["given"] = result.Done, ["requested"] = result.Requested, ["stacks"] = result.Changes.Count,
+            ["status"] = result.Status.ToString(),
+        };
+        if (includeMessage && result.Message.Length > 0) o["message"] = result.Message;
+        return guard is { } g ? (JsonObject)Guarded(o, g)! : o;
+    }
 
     /// <summary>The items found by a text, as the admin pages search them (item_search, content_search): by the name
     /// players see or the debug name (Items.Search), then a mod's items by the names their definitions give them. At

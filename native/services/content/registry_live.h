@@ -65,6 +65,7 @@ struct RegistryLive {
     // boot back-end wrote them (they change only at the next start).
     std::vector<registry::Refusal> pre_refused;
     std::map<registry::FieldRef, registry::FieldOutcome> boot_fields;
+    std::set<std::string> not_read_logged;  // unread fields already logged once during startup
     // The stage's mapping check (refuse_unmapped), run on every reloaded batch.
     std::function<void(registry::Batch*, std::vector<registry::Refusal>*)> check;
     // The GUID of an entry a mod added (S11 sets registry::model::added_guid: UUIDv5 of "registry:<registry>:<kiln id>").

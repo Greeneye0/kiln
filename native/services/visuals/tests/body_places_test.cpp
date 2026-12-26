@@ -49,6 +49,7 @@ struct Fake {
     uint32_t next = 1;
     bool full = false;
     int makes = 1000;  // new instances still allowed
+    int asked = 0;     // acquire calls
 
     void say(const std::string& s) { calls += calls.empty() ? s : " " + s; }
     std::string take() {
@@ -59,6 +60,7 @@ struct Fake {
     static std::string n(uint64_t v) { return std::to_string(v); }
 
     const void* acquire(const Guid& g) {
+        ++asked;
         if (unknown.count(g.lo)) return nullptr;
         ++refs[g.lo];
         return reinterpret_cast<const void*>(static_cast<uintptr_t>(g.lo));
@@ -331,6 +333,12 @@ static void gradients() {
     c.hair_gradient = 33;
     w.run({c});
     CHECK_CALLS(w.game, "place:1 gradient:1:33 place:2");
+    // switching to a def without a gradient on the same model clears the bound gradient back to 0
+    Def plain = def(102, 5, 1);
+    w.table.set_defs(kA, {hair, beard, plain});
+    w.table.set_entity(kA, 1, {part(5, 102), part(6, 101)}, {});
+    w.run({c});
+    CHECK_CALLS(w.game, "place:1 gradient:1:0 place:2");
 }
 
 static void places_and_changes() {
@@ -370,6 +378,16 @@ static void places_and_changes() {
     // everything off when the last list goes
     w.runner.drop_all(w.game);
     CHECK(w.game.live.empty() && w.game.held() == 0 && w.runner.seen(1).empty());
+    // step 0 must still begin() cleanly (step_ starts at 0)
+    World z;
+    z.table.set_defs(kA, {def(100, 5, 1)});
+    z.table.set_entity(kA, 1, {part(5, 100)}, {});
+    const auto plan = z.table.plan();
+    CHECK(!z.runner.begun(0));
+    z.runner.begin(0, plan.get(), z.game);
+    CHECK(z.runner.begun(0));
+    z.runner.step(*plan->find(1), character(1), z.game);
+    CHECK(z.state(1) == kDrawn);
 }
 
 static void loading() {
@@ -386,36 +404,85 @@ static void loading() {
     w.run({c});
     CHECK_CALLS(w.game, "create:1 bind:1:7 place:1 " + own_colors(1) + " show:1");
 
-    // a model that does not load is given back and not asked for again
+    // a model that does not load is given back and tried again, less and less often: whoever asked for the part asked once
     World bad;
     bad.table.set_defs(kA, {def(100, 5, 1)});
     bad.table.set_entity(kA, 1, {part(5, 100)}, {});
     bad.game.broken = {1};
-    bad.run({c});
-    CHECK(bad.state(1) == kNotLoaded && bad.game.held() == 0);
-    bad.game.broken.clear();
-    bad.run({c});
+    uint64_t at = 0, last = 0;
+    std::vector<uint64_t> tries;  // the steps from one try to the next
+    for (int had = 0; at < 4 * kMaxRetrySteps; had = bad.game.asked) {
+        ++at;
+        bad.run({c});
+        CHECK(bad.state(1) == kNotLoaded && bad.game.held() == 0);
+        if (bad.game.asked == had) continue;
+        if (last) tries.push_back(at - last);
+        last = at;
+    }
     CHECK_CALLS(bad.game, "");
+    CHECK((tries == std::vector<uint64_t>{60, 120, 240, 480, 960, 1920, 3840, 3840, 3840}));
+    bad.game.broken.clear();
+    for (uint64_t i = 0; i < kMaxRetrySteps && bad.state(1) != kDrawn; ++i) bad.run({c});
+    CHECK_CALLS(bad.game, "create:1 bind:1:7 place:1 " + own_colors(1) + " show:1");
+    CHECK(bad.state(1) == kDrawn && bad.game.held() == 0);
 
-    // one that never finishes: given up after kLoadSteps
+    // the part goes and comes back (the character is away for a step): the next failure waits the short time again
+    bad.game.broken = {1};
+    bad.run({});
+    bad.run({c});
+    CHECK(bad.state(1) == kNotLoaded);
+    bad.game.broken.clear();
+    for (uint64_t i = 1; i < kRetrySteps; ++i) bad.run({c});
+    CHECK(bad.state(1) == kNotLoaded);
+    bad.run({c});
+    CHECK(bad.state(1) == kDrawn);
+
+    // another part, or the mod loaded again: at once
+    World other;
+    other.table.set_defs(kA, {def(100, 5, 1), def(101, 5, 2)});
+    other.table.set_entity(kA, 1, {part(5, 100)}, {});
+    other.game.broken = {1};
+    other.run({c});
+    other.table.set_entity(kA, 1, {part(5, 101)}, {});
+    other.run({c});
+    CHECK(other.state(1) == kDrawn);
+    other.table.set_entity(kA, 1, {part(5, 100)}, {});
+    other.run({c});
+    CHECK(other.state(1) == kNotLoaded && other.game.live.size() == 0);
+    other.game.broken.clear();
+    other.runner.try_again();
+    other.run({c});
+    CHECK(other.state(1) == kDrawn);
+
+    // one that takes long (the game's loader is busy after a far teleport): called missing after kLoadSteps, its load goes on,
+    // and it is drawn in the step in which it is there
     World slow;
     slow.table.set_defs(kA, {def(100, 5, 1)});
     slow.table.set_entity(kA, 1, {part(5, 100)}, {});
     slow.game.loading = {1};
     for (uint64_t i = 0; i <= kLoadSteps; ++i) slow.run({c});
-    CHECK(slow.game.held() == 1);
+    CHECK(!slow.runner.seen(1)[0].failed);
     slow.run({c});
-    CHECK(slow.game.held() == 0);
+    CHECK(slow.runner.seen(1)[0].failed);
+    for (uint64_t i = 0; i < 10 * kLoadSteps; ++i) slow.run({c});
+    CHECK(slow.game.held() == 1 && slow.game.asked == 1 && slow.state(1) == kNotLoaded);
     CHECK_CALLS(slow.game, "");
+    slow.game.loading.clear();
+    slow.run({c});
+    CHECK_CALLS(slow.game, "create:1 bind:1:7 place:1 " + own_colors(1) + " show:1");
+    CHECK(slow.state(1) == kDrawn && !slow.runner.seen(1)[0].failed && slow.game.held() == 0);
 
-    // a model the game does not have
+    // a model the game does not have (yet)
     World none;
     none.table.set_defs(kA, {def(100, 5, 1)});
     none.table.set_entity(kA, 1, {part(5, 100)}, {});
     none.game.unknown = {1};
     none.run({c});
-    CHECK(none.state(1) == kNotLoaded);
+    CHECK(none.state(1) == kNotLoaded && none.runner.seen(1)[0].failed);
     CHECK_CALLS(none.game, "");
+    none.game.unknown.clear();
+    for (uint64_t i = 0; i < kRetrySteps; ++i) none.run({c});
+    CHECK(none.state(1) == kDrawn && none.game.held() == 0);
 }
 
 static void full_scene() {

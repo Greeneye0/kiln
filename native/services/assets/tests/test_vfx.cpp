@@ -532,6 +532,18 @@ void room(uint32_t answer) {
         check(logged(0, "owner 200 resource", "VFX capacity exhausted"), "the refusal says why");
     }
 }
+void room_copies() {
+    static Room r;
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
+    check(store_vfx_need_room(473) == 2048 && !r.calls, "there is room for 473 copies");
+    check(store_vfx_need_room(474) == 4096 && r.calls == 1 && r.need == 2049 && r.unlocked, "copies request the larger table");
+    uint32_t bytes = 0;
+    store_vfx_data_notify({"mod"}, {"one"}, 256);
+    store_vfx_set_data_sink([](KilnStr, KilnStr, uint32_t size, void* user) { *static_cast<uint32_t*>(user) += size; }, &bytes);
+    store_vfx_data_notify({"mod"}, {"two"}, 1024);
+    store_vfx_set_data_sink(nullptr, nullptr);
+    check(bytes == 1280, "reports both early and late copies exactly once");
+}
 void room_late() {
     static Room r;
     check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
@@ -659,6 +671,7 @@ int main(int argc, char** argv) {
     else if (mode == "trim-overridden") trim_overridden();
     else if (mode == "trim-overridden-chain") trim_overridden_chain();
     else if (mode == "room") room(4096);
+    else if (mode == "room-copies") room_copies();
     else if (mode == "room-stock") room(2048);
     else if (mode == "room-late") room_late();
     else if (mode == "room-revoked") room_revoked();

@@ -3446,6 +3446,7 @@
           "applies": "worldLoad",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "now",
           "min": 0,
           "max": 10
         },
@@ -12802,6 +12803,7 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "restart",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "unit": "degrees"
@@ -14694,7 +14696,8 @@
           ],
           "taps": [
             "slotLoaded",
-            "confirmInsert"
+            "confirmInsert",
+            "screenBegin"
           ],
           "thread": "clientMain",
           "params": [
@@ -14720,11 +14723,19 @@
               "checked": false,
               "reads": [],
               "writes": []
+            },
+            {
+              "name": "screenBegin",
+              "mode": "observe",
+              "checked": false,
+              "reads": [],
+              "writes": []
             }
           ],
           "capability": "",
           "tapCapabilities": [
             "ui.character_preview_backend",
+            "",
             ""
           ],
           "callingConvention": "win64",
@@ -14737,6 +14748,11 @@
             },
             {
               "symbol": "ui/ConfirmFrameInsert",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "ui/NativeScreenBegin",
               "mutatesMemory": false,
               "order": null
             }
@@ -15965,6 +15981,7 @@
           "stability": "internal",
           "symbol": "chatui/TextInputProcess",
           "modes": [
+            "call",
             "before",
             "after"
           ],
@@ -39439,6 +39456,7 @@
           "modes": [
             "observe",
             "before",
+            "after",
             "override"
           ],
           "taps": [],
@@ -41836,6 +41854,31 @@
             }
           ]
         },
+        "ui.settingOptionBool": {
+          "id": 945,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/SettingOptionBool",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "desc:opaquePtr@rcx",
+            "value:opaquePtr@rdx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "ui.native_pass.option",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "world.actorRotation": {
           "id": 1030,
           "since": "1.0.0",
@@ -43454,11 +43497,17 @@
           "side": "client",
           "stability": "internal",
           "symbol": "ui/TextInputDialog",
-          "modes": [],
+          "modes": [
+            "call",
+            "before",
+            "after"
+          ],
           "taps": [],
           "thread": "clientMain",
-          "params": [],
-          "returns": "void",
+          "params": [
+            "desc:opaquePtr@rcx"
+          ],
+          "returns": "s32",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [],

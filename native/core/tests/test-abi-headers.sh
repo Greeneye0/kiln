@@ -106,7 +106,8 @@ printf '%s\n' "$ni_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-onl
 # kiln.render v9 (0.2.0-dev.32.28, outline-box-skip): KILN_RENDER_OUTLINE_NO_SHAPES is the next free outline flag bit (append
 # only: PULSE 1, THROUGH_WALLS 2, NO_SHAPES 4); no member is added, so the table stays 312 bytes and only the version says an
 # older core (which refuses unknown flags) is not talking. Members appended since without a version bump: scene surfaces at
-# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10) and character overlays at 384 (1.0). As C11 and C++20
+# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10), character overlays at 384 (1.0), model colours at 424
+# (0.2.0-dev.33.28) and a mod's own pictures on render textures at 456 (1.0). As C11 and C++20
 render_probe='#include <stddef.h>
 #include "services/kiln_render.h"
 #ifdef __cplusplus
@@ -121,7 +122,8 @@ RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRen
 RENDER_ASSERT(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376, "the held-weapon mesh glow is appended at 352 (0.2.0-dev.33.10)");
 RENDER_ASSERT(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416, "character overlays are appended at 384 (1.0)");
 RENDER_ASSERT(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, start_ms) == 48 && sizeof(KilnRenderOverlayStatus) == 192 && KILN_RENDER_OVERLAY_FADE == 1u, "overlay records");
-RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && sizeof(KilnRenderApi) == 456, "model colours are appended at 424 (0.2.0-dev.33.28): 456 bytes");'
+RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) == 456, "model colours are appended at 424 (0.2.0-dev.33.28)");
+RENDER_ASSERT(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480 && sizeof(KilnRenderTextureReads) == 24, "pictures of a mod on a texture are appended at 456 (1.0): 480 bytes");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)

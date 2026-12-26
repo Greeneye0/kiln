@@ -326,7 +326,8 @@ game functions as Kiln or a hosted engine.
 alone; kiln-core loads it after the services, plugins, native boot mods and the managed host. A start that runs without mods (No, or policy `verified-only`) loads none of them. Kiln then
 hooks first and the DLL hooks over it, which Kiln handles. A DLL that fails to load, or whose `DllMain` faults, is a
 warning in kiln.log (`late: <path> failed to load (error 1114: its DllMain failed)`) and an entry in
-`state/native.json` `chain.late`; the game goes on. Some DLLs cannot be moved (EMF's own loader, a DLL EMF's loader already
+`state/native.json` `chain.late`; the game goes on. Its name is in kiln.log (`late: loading <path>`) and in
+`state/progress.json` before it starts, so a start that ends in the DLL names it (since 0.2.0-dev.33.36). Some DLLs cannot be moved (EMF's own loader, a DLL EMF's loader already
 started): see the limits in
 [../engines.md](../engines.md#loading-a-chained-dll-late-late).
 

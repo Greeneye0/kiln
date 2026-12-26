@@ -5,7 +5,8 @@ use crate::bundle::{Printer, data_dirs};
 use crate::util::Km;
 use anyhow::{Result, bail};
 use kiln_manage::manifest::{ModKind, RunSide};
-use kiln_manage::profile::ProfileMod;
+use kiln_manage::paths::DataDirs;
+use kiln_manage::profile::{Profile, ProfileMod};
 use std::path::PathBuf;
 
 pub fn parse_kind(s: &str) -> Result<ModKind> {
@@ -189,5 +190,239 @@ pub fn replace_dll(profile: &str, spec: &str, file: &std::path::Path, confirmed:
     let r = kiln_manage::library::replace_dll(&dirs, profile, &from, file, confirmed).km()?;
     println!("{} {}: {} ({}) — game follows at next activation", kind.as_str(), id, r.entry.version, r.entry.hash);
     for notice in r.notices { println!("  {notice}"); }
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------------------------------ removal
+
+/// The library versions a `kind:id[@version]` names: the newest one that is not kept for a roll back unless a version
+/// is named, or every version of the entry with `all` (the kept ones too). Two builds of one version are told apart by
+/// their folders' names (`<version>+<hash8>`, as `library list` shows them): a removal never picks one of them itself.
+fn versions_of(dirs: &DataDirs, spec: &str, all: bool) -> Result<Vec<kiln_manage::library::LibraryRef>> {
+    let Some((kind, rest)) = spec.split_once(':') else { bail!("{spec:?}: use kind:id[@version]") };
+    let kind = parse_kind(kind)?;
+    let (id, version) = rest.split_once('@').map(|(i, v)| (i, Some(v))).unwrap_or((rest, None));
+    if all && version.is_some() {
+        bail!("{spec:?}: --all-versions takes the whole entry, so no @version");
+    }
+    let entries = kiln_manage::library::list(dirs, Some(kind)).km()?;
+    let Some(e) = entries.iter().find(|e| e.id == id) else { bail!("{} {id} is not in the library", kind.as_str()) };
+    let picked: Vec<_> = if all {
+        e.versions.iter().collect()
+    } else {
+        let build = |v: &kiln_manage::library::LibraryVersion| v.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let named = |builds: &mut dyn Iterator<Item = String>| builds.map(|b| format!("{}:{id}@{b}", kind.as_str())).collect::<Vec<_>>().join(", ");
+        let Some(v) = e.versions.iter().find(|v| version.map_or(v.kept.is_none(), |w| v.version == w || build(v) == w)) else {
+            match version {
+                Some(w) => bail!("{id}: no version {w}"),
+                None => bail!("{} {id}: only versions kept for a roll back are left; name one ({}) or pass --all-versions", kind.as_str(),
+                    named(&mut e.versions.iter().map(|v| v.version.clone()))),
+            }
+        };
+        let same: Vec<_> = e.versions.iter().filter(|o| o.version == v.version).collect();
+        if same.len() > 1 && version.is_none_or(|w| w == v.version) {
+            bail!("{} {id} {}: the library has {} builds of it; name one: {}", kind.as_str(), v.version, same.len(),
+                named(&mut same.iter().map(|v| build(v))));
+        }
+        vec![v]
+    };
+    Ok(picked.into_iter()
+        .map(|v| kiln_manage::library::LibraryRef { kind, id: id.into(), version: v.version.clone(), hash: v.hash.clone() })
+        .collect())
+}
+
+/// `kind:id[@version]...`: the versions go from the Library (kiln_manage::library::{remove_many, remove_and_settings}),
+/// the profiles and game folders are left as they are. One look at the running processes and the profiles for the whole
+/// batch without `--settings`. A version something still names is refused unless `force`; a running game refuses the
+/// batch whole, whatever `force` says. Exit 1 when any version stayed.
+pub fn remove(entries: &[String], all_versions: bool, force: bool, settings: bool) -> Result<i32> {
+    let dirs = data_dirs()?;
+    let mut refs = Vec::new();
+    for spec in entries {
+        for r in versions_of(&dirs, spec, all_versions)? {
+            if !refs.contains(&r) { refs.push(r); }
+        }
+    }
+    let said = |r: &kiln_manage::library::LibraryRef| format!("{} {} {}", r.kind.as_str(), r.id, r.version);
+    // kiln_manage::proc reads /proc, or Windows' process list: on a Mac it finds nothing, so nothing refuses there
+    if cfg!(target_os = "macos") {
+        println!("note     kilnctl can't tell on a Mac whether the game runs: close Enshrouded before you remove a mod");
+    }
+    if force {
+        for r in &refs {
+            let users = kiln_manage::library::users(&dirs, r);
+            if !users.is_empty() {
+                println!("forced   {}: still listed by {}, which will show it as missing (kilnctl profile remove drops it there)", said(r), users.join(", "));
+            }
+        }
+    }
+    let mut stayed = 0;
+    if settings {
+        // one at a time: the settings of a mod go once its last version in the Library has gone
+        for r in &refs {
+            match kiln_manage::library::remove_and_settings(&dirs, r, force, true) {
+                Ok(removal) => {
+                    println!("removed  {}", said(r));
+                    for s in removal.iter().flat_map(|s| s.removed.iter()) {
+                        println!("  settings {s}");
+                    }
+                    for b in removal.iter().filter_map(|s| s.backup.as_ref()) {
+                        println!("  a copy of them is in {b}");
+                    }
+                    for n in removal.iter().flat_map(|s| s.notes.iter()) {
+                        println!("  {n}");
+                    }
+                }
+                Err(e) => {
+                    println!("refused  {}: {}", said(r), e.message);
+                    stayed += 1;
+                }
+            }
+        }
+        let mods: std::collections::BTreeSet<_> = refs.iter().map(|r| (r.kind, r.id.as_str())).collect();
+        for (kind, id) in mods {
+            let left: Vec<String> = kiln_manage::library::list(&dirs, Some(kind)).km()?.into_iter().filter(|e| e.id == id)
+                .flat_map(|e| e.versions).map(|v| v.version).collect();
+            if !left.is_empty() {
+                println!("  {} {id}: its settings stay, {} {} still in the library", kind.as_str(), left.join(", "), if left.len() == 1 { "is" } else { "are" });
+            }
+        }
+    } else {
+        let report = kiln_manage::library::remove_many(&dirs, &refs, force).km()?;
+        for r in &report.removed {
+            println!("removed  {}", said(r));
+        }
+        for f in &report.failed {
+            println!("refused  {}: {}", said(&f.entry), f.error.message);
+            stayed += 1;
+        }
+    }
+    Ok(if stayed == 0 { 0 } else { 1 })
+}
+
+// ------------------------------------------------------------------------------------------------ profiles
+
+pub fn list_profiles() -> Result<i32> {
+    let dirs = data_dirs()?;
+    for p in kiln_manage::profile::list(&dirs).km()? {
+        // the counts are one field per mod kind: the kinds this profile has something of, in the order they are declared
+        let counts = serde_json::to_value(&p.counts).unwrap_or_default();
+        let mods: Vec<String> = counts.as_object().into_iter().flatten()
+            .filter_map(|(kind, n)| n.as_u64().filter(|n| *n > 0).map(|n| format!("{kind} {n}")))
+            .collect();
+        println!("{:<24} {:<28} {:<22} {}{}{}", p.id, p.name, p.updated,
+            if mods.is_empty() { "no mods".to_owned() } else { mods.join(", ") },
+            if p.active.is_empty() { String::new() } else { format!("  (active on {})", p.active.join(", ")) },
+            if p.isolated_saves { "  (its own worlds)" } else { "" });
+    }
+    Ok(0)
+}
+
+/// The profile's folder moves to `<data>/backups/profiles/<id>-<date>/`, so a delete can be undone by hand. Refused
+/// while a game has it active, as the launcher does (the game reads the mods' settings from that folder), and while its
+/// own isolated worlds and characters are the live ones in the game. A pack's profile goes as `pack uninstall`
+/// takes it, the only way the launcher offers for one (its queued update goes too).
+pub fn delete(profile: &str) -> Result<i32> {
+    use kiln_manage::modpack::pack;
+    let dirs = data_dirs()?;
+    let p = kiln_manage::profile::get(&dirs, profile).km()?;
+    let active: Vec<String> = kiln_manage::profile::list(&dirs).km()?.into_iter().filter(|s| s.id == p.id).flat_map(|s| s.active).collect();
+    if !active.is_empty() {
+        bail!("profile {} is active on {}, which reads its mods' settings from the profile's folder: activate another one there first \
+               (kilnctl client activate OTHER, or client activate --deactivate)", p.id, active.join(", "));
+    }
+    let own_saves = dirs.profile(&p.id).join("saves").is_dir();
+    let instance = pack::instance(&dirs, &p.id).ok().flatten();
+    let unused = match &instance {
+        Some(_) => pack::uninstall(&dirs, &p.id).km()?.unused,
+        None => {
+            kiln_manage::profile::delete(&dirs, &p.id).km()?;
+            Vec::new()
+        }
+    };
+    println!("profile {} ({}{}) deleted; its folder is in {}", p.id, p.name, if instance.is_some() { ", a pack" } else { "" },
+        dirs.backups().join("profiles").display());
+    if own_saves {
+        println!("  its own worlds and characters are in there too (saves)");
+    }
+    for u in &unused {
+        println!("  unused in the library: {} {} {}", u.kind.as_str(), u.id, u.version);
+    }
+    Ok(0)
+}
+
+/// `kind:id` of mods the profile lists (an `@version` must be the one it lists). The profile's own list, not the
+/// Library's: a mod whose Library copy is gone can still be switched off or dropped.
+fn in_profile(p: &Profile, specs: &[String]) -> Result<Vec<(ModKind, String)>> {
+    let mut out = Vec::new();
+    for spec in specs {
+        let Some((kind, rest)) = spec.split_once(':') else { bail!("{spec:?}: use kind:id") };
+        let kind = parse_kind(kind)?;
+        let (id, version) = rest.split_once('@').map(|(i, v)| (i, Some(v))).unwrap_or((rest, None));
+        let Some(m) = p.mods.list(kind).iter().find(|m| m.id == id) else {
+            bail!("{} {id} is not in the profile {} (kilnctl profile show {})", kind.as_str(), p.name, p.id)
+        };
+        if let Some(w) = version.filter(|w| *w != m.version) {
+            bail!("the profile {} has {} {id} {}, not {w}", p.name, kind.as_str(), m.version);
+        }
+        if !out.contains(&(kind, id.to_owned())) {
+            out.push((kind, id.to_owned()));
+        }
+    }
+    Ok(out)
+}
+
+/// Switches mods of a profile on or off, each by itself: the launcher's switch takes a paired settings companion along,
+/// here it is named too or stays (a warning says so when it is left on alone). Switching one on also clears its companion
+/// opt-out, as `add` does for an explicit add. Like `add` it saves the profile only: the game's `kiln/profile.json` and
+/// the mods' settings in the game folder follow at the profile's next activation.
+pub fn set_enabled(profile: &str, mods: &[String], on: bool) -> Result<i32> {
+    change(profile, mods, Some(on))
+}
+
+/// Drops mods from a profile, and their companion opt-outs with them, as the launcher's Remove does; the Library keeps its
+/// copies ([`remove`] takes those). Like `add` it saves the profile only: the game folder follows at the profile's next
+/// activation.
+pub fn drop_mods(profile: &str, mods: &[String]) -> Result<i32> {
+    change(profile, mods, None)
+}
+
+/// [`set_enabled`] (`Some(on)`) and [`drop_mods`] (`None`): one read, one save.
+fn change(profile: &str, mods: &[String], enabled: Option<bool>) -> Result<i32> {
+    let dirs = data_dirs()?;
+    let mut p = kiln_manage::profile::get(&dirs, profile).km()?;
+    let before = p.clone();
+    let picks = in_profile(&p, mods)?;
+    for (kind, id) in &picks {
+        let list = p.mods.list_mut(*kind);
+        match enabled {
+            None => list.retain(|m| m.id != *id),
+            Some(on) => if let Some(m) = list.iter_mut().find(|m| m.id == *id) { m.enabled = on; },
+        }
+        if enabled != Some(false) {
+            kiln_manage::companions::clear_opt_out(&mut p.companion_opt_outs, *kind, id);
+        }
+    }
+    // a version this profile asked to keep for a roll back that it no longer lists goes with the save, as in `add`
+    let kept = kiln_manage::kept::prepare_saved(&dirs, &before, &p);
+    let p = match kiln_manage::profile::save(&dirs, &p).km() {
+        Ok(p) => p,
+        Err(e) => {
+            kept.abort();
+            return Err(e);
+        }
+    };
+    println!("profile {} saved (generation {}, fingerprint {})", p.id, p.generation, kiln_manage::profile::fingerprint(&p));
+    let what = match enabled { None => "dropped", Some(true) => "on", Some(false) => "off" };
+    for (kind, id) in &picks {
+        println!("  {what} {} {}", kind.as_str(), id);
+    }
+    for note in kiln_manage::companions::warnings(&dirs, &p.mods) {
+        println!("  warning: {note}");
+    }
+    for line in kept.commit() {
+        println!("  {line}");
+    }
+    println!("  the game follows at the profile's next activation (kilnctl client activate {})", p.id);
     Ok(0)
 }

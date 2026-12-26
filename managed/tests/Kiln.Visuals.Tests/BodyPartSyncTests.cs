@@ -20,14 +20,23 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         public readonly List<(object Peer, ushort Message, byte[] Body)> ToPeer = [];
         public readonly Dictionary<uint, PlacedDraw> Table = [];
         public int Writes;
+        public string? NativeFailure;
         public readonly List<string> Lines = [];
 
         public void Broadcast(ushort message, byte[] body) => Sent.Add((message, body));
         public void Send(object peer, ushort message, byte[] body) => ToPeer.Add((peer, message, body));
 
-        public bool Native(uint entity, PlacedDraw? draw)
+        public bool Native(uint entity, PlacedDraw? draw) => Native(entity, draw, out _);
+
+        public bool Native(uint entity, PlacedDraw? draw, out string? failure)
         {
             Writes++;
+            if (NativeFailure is not null && draw is not null)
+            {
+                failure = NativeFailure;
+                return false;
+            }
+            failure = null;
             if (draw is null) Table.Remove(entity);
             else Table[entity] = draw;
             return true;
@@ -293,5 +302,33 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
             { At(&s, &s.Place), At(&s, &s.Item), At(&s, &s.State), At(&s, &s.BoneSet), At(&s, &s.Model) });
 
         static int At(void* row, void* field) => (int)((byte*)field - (byte*)row);
+    }
+
+    [Fact]
+    public void Native_refusal_messages_explain_result_3_and_limits_in_plain_words()
+    {
+        var unavailWithWhy = BodyPartNative.DescribeFailure(VisualsNative.ErrUnavailable, "this game build's instance calls aren't verified", forDefs: true);
+        Assert.Contains("visuals.body_places is off", unavailWithWhy);
+        Assert.Contains("instance calls aren't verified", unavailWithWhy);
+        Assert.Contains("kiln/state/capabilities.json", unavailWithWhy);
+        Assert.DoesNotContain("result 3", unavailWithWhy);
+
+        var unavailNoWhy = BodyPartNative.DescribeFailure(VisualsNative.ErrUnavailable, null, forDefs: false);
+        Assert.Contains("visuals.body_places is unavailable", unavailNoWhy);
+        Assert.Contains("kiln/state/capabilities.json", unavailNoWhy);
+
+        var full = BodyPartNative.DescribeFailure(VisualsNative.ErrBufferTooSmall, null, forDefs: false);
+        Assert.Contains("too many characters", full);
+        Assert.Contains("1024", full);
+
+        var older = BodyPartNative.DescribeFailure(BodyPartNative.NoTable, null, forDefs: false);
+        Assert.Contains("older core", older);
+
+        var h = Joined();
+        h.NativeFailure = unavailWithWhy;
+        BodyPartSync.Write(A.Value, Draw(1));
+        var logged = Assert.Single(h.Lines);
+        Assert.Equal(unavailWithWhy, logged);
+        Assert.DoesNotContain("older core", logged);
     }
 }

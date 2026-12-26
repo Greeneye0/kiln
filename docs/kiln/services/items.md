@@ -278,6 +278,12 @@ with one slot free, 5,000 logs are `Partial`, `Done` 250/5000 (one stack), `Succ
 exactly 250. So `Requested - Done` is the leftover; give it again elsewhere or use `GiveOrDrop`, which drops it at the
 target's feet (same lab: 20 logs on the full bag were `Dropped` 20 in one pickup, `Ok` true).
 
+**Skill Point (`Token_SkillPoint`, `0xf2ad8315`).** In the game this currency item has no effect in any inventory
+(on players it lands on an unsaved hidden Currency page, and skill points are never read from inventories). Calling
+`Items.Give` for a player grants unspent skill points via `Progression.GiveSkillPoints` instead (no backpack space
+needed, refused for non-player containers, and `Items.GiveOrDrop` never drops a pickup on the ground; not yet seen in
+a real game).
+
 ## Give or drop (since 0.2.0-dev.32.37)
 `Items.GiveOrDrop(target, item, count, gear, options)` is a `Give` that cannot run out of room. What does not fit a full
 inventory drops at the target's feet as the game's own loose pickup (`Spawn.Item`: collected like loot, not saved by the

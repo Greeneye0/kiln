@@ -867,4 +867,66 @@ public sealed class BootFingerprintTests : ModsFixture
         BootPhase.Run((_, _) => 0, 1, mods, (_, _) => { });  // no kiln.boot: not a boot profile
         Assert.Empty(BootFingerprint.Current());
     }
+
+    [Fact]
+    public void Resource_copies_count_in_fingerprint_with_file_over_staged_and_personal_exclusion()
+    {
+        var dir = Path.Combine(Root, "rescopy-mod");
+        Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+        File.WriteAllText(Path.Combine(dir, "blocks", "fx.json"), """
+            {
+              "format": 1,
+              "resourceCopies": {
+                "soft-dragon-fire": {
+                  "resource": "129ddc47-de2b-485d-88fb-79a861718878",
+                  "type": "keen::VfxResource",
+                  "set": { "particles[25].maxCount": 64 }
+                },
+                "local-only": {
+                  "resource": "129ddc47-de2b-485d-88fb-79a861718878",
+                  "type": "keen::VfxResource",
+                  "personal": true,
+                  "set": { "particles[25].maxCount": 16 }
+                }
+              }
+            }
+            """);
+        var stagedDifferent = new JsonObject
+        {
+            ["patches"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["owner"] = "rescopy-mod",
+                    ["key"] = "resourceCopies@soft-dragon-fire",
+                    ["document"] = JsonNode.Parse("""{"resource":"129ddc47-de2b-485d-88fb-79a861718878","type":"keen::VfxResource","set":{"particles[25].maxCount":999}}"""),
+                },
+            },
+        };
+        // File wins over staged copy of the same key
+        Assert.Equal(BootFingerprint.Of("rescopy-mod", dir, new JsonObject()), BootFingerprint.Of("rescopy-mod", dir, stagedDifferent));
+
+        // SharedOf excludes personal: true resourceCopy and sets UsesPersonal = true
+        var shared = BootFingerprint.SharedOf("rescopy-mod", dir, new JsonObject());
+        Assert.True(shared.UsesPersonal);
+
+        var dirNoPersonal = Path.Combine(Root, "rescopy-mod-shared");
+        Directory.CreateDirectory(Path.Combine(dirNoPersonal, "blocks"));
+        File.WriteAllText(Path.Combine(dirNoPersonal, "blocks", "fx.json"), """
+            {
+              "format": 1,
+              "resourceCopies": {
+                "soft-dragon-fire": {
+                  "resource": "129ddc47-de2b-485d-88fb-79a861718878",
+                  "type": "keen::VfxResource",
+                  "set": { "particles[25].maxCount": 64 }
+                }
+              }
+            }
+            """);
+        var sharedNoPersonal = BootFingerprint.SharedOf("rescopy-mod", dirNoPersonal, new JsonObject());
+        Assert.False(sharedNoPersonal.UsesPersonal);
+        Assert.Equal(sharedNoPersonal.Hash, shared.Hash);
+        Assert.NotEqual(BootFingerprint.Of("rescopy-mod", dir, new JsonObject()), BootFingerprint.Of("rescopy-mod", dirNoPersonal, new JsonObject()));
+    }
 }

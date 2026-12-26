@@ -209,7 +209,7 @@
       "type": "struct",
       "applies": "restart",
       "joinedClient": "localOnly",
-      "doc": "Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.",
+      "doc": "Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.",
       "fields": {
         "density": {
           "type": "float",

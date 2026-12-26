@@ -13,6 +13,8 @@ public static class CreativeTools
     /// <summary>Items one request may give at most.</summary>
     public const int MaxGive = 9999;
 
+    internal const uint SkillPointItemId = 4071457557u;
+
     /// <summary>Whether <paramref name="player"/> may take items: creative mode is on for them (which only an admin can
     /// turn on), and this build can give items.</summary>
     public static bool CanGive(EntityId player) => Creative.IsOn(player) && ItemsReady();
@@ -46,7 +48,8 @@ public static class CreativeTools
         if (GiveRefusal(player, item, count, level, rarity, upgrades, gemSlot, out var found) is { } refused)
             return new(false, Creative.IsOn(player), refused);
         var info = found!;
-        if (slot is { } sl && ValidateSlot(BackpackSlots(player), sl, info) is { } slotError) return new(false, true, slotError);
+        var skillPoints = item.Value == SkillPointItemId;
+        if (!skillPoints && slot is { } sl && ValidateSlot(BackpackSlots(player), sl, info) is { } slotError) return new(false, true, slotError);
         if (!Gives.TryEnter(player, Environment.TickCount64, out var ticket)) return new(false, true, "Wait for your previous take, then try again.");
         var name = NameOf(player);  // continuations without a mod scheduler may run off the tick thread
         try
@@ -54,12 +57,18 @@ public static class CreativeTools
             Gear? gear = info.IsGear && (level is not null || rarity is not null || upgrades > 0 || gemSlot)
                 ? new Gear(level, rarity) { Unlocked = upgrades > 0 ? upgrades : null, GemSlot = gemSlot }
                 : null;
-            var r = await Items.Give(player, item, count, gear, GiveOptions.Notify, slot);
+            var r = await Items.Give(player, item, count, gear, GiveOptions.Notify, skillPoints ? null : slot);
+            var on = !Game.IsTickThread || Creative.IsOn(player);
+            if (skillPoints)
+            {
+                RulesRuntime.Log(LogLevel.Info, $"creative: {name} took {r.Done}/{r.Requested} skill point(s) ({info.Name}, {item}): {r.Status}");
+                return GiveReply(r, "", on);
+            }
             var what = $"{r.Done} x {info.Label}" + (gear is { } g ? $" (level {g.Level?.ToString() ?? "rolled"}, {g.Rarity?.ToString() ?? "default rarity"}" +
                                                                      (upgrades > 0 ? (upgrades >= 5 ? ", all upgrades" : $", {upgrades} upgrade(s)") : "") +
                                                                      (gemSlot ? ", gem slot" : "") + ")" : "");
             RulesRuntime.Log(LogLevel.Info, $"creative: {name} took {what} ({info.Name}, {item}): {r.Status}");
-            return GiveReply(r, what);
+            return GiveReply(r, what, on);
         }
         finally { Gives.Complete(player, ticket); }
     }
@@ -81,13 +90,30 @@ public static class CreativeTools
     internal static Func<bool> GiveReady = ItemsReady;
     internal static Func<ItemId, ItemInfo?> GiveItem = static id => Items.Get(id);
 
-    internal static CreativeResult GiveReply(ItemsResult result, string what) => result.Status switch
+    internal static CreativeResult GiveReply(ItemsResult result, string what) => GiveReply(result, what, on: true);
+
+    internal static CreativeResult GiveReply(ItemsResult result, string what, bool on)
     {
-        ItemsStatus.Done => new(true, true, $"Received {what}."),
-        ItemsStatus.Partial => new(true, true, $"Received {what}. The rest did not fit."),
-        ItemsStatus.NoRoom => new(false, true, "No room in your inventory."),
-        _ => new(false, true, $"The game refused it: {result.Message}"),
-    };
+        if (result.Item.Value == SkillPointItemId)
+        {
+            var pts = result.Done == 1 ? "1 skill point" : $"{result.Done} skill points";
+            return result.Status switch
+            {
+                ItemsStatus.Done => new(true, on, result.Message.Length > 0 ? $"Received {pts}. {result.Message}" : $"Received {pts}."),
+                ItemsStatus.Partial => new(true, on,
+                    result.Message.Length > 0 ? $"Received {result.Done} of {result.Requested} skill points. {result.Message}"
+                                              : $"Received {result.Done} of {result.Requested} skill points."),
+                _ => new(false, on, result.Message.Length > 0 ? result.Message : "Could not give skill points."),
+            };
+        }
+        return result.Status switch
+        {
+            ItemsStatus.Done => new(true, on, $"Received {what}."),
+            ItemsStatus.Partial => new(true, on, $"Received {what}. The rest did not fit."),
+            ItemsStatus.NoRoom => new(false, on, "No room in your inventory."),
+            _ => new(false, on, $"The game refused it: {result.Message}"),
+        };
+    }
 
     private static readonly CreativeGiveGate Gives = new();
 
@@ -129,7 +155,7 @@ public static class CreativeTools
 
     internal static string? ValidateGive(ItemInfo info, int count, int? level, ItemRarity? rarity)
     {
-        if (!CreativeCatalog.Listed(info.Name, info.Flags)) return "This item is excluded from the creative catalogue.";
+        if (!CreativeCatalog.Listed(info.Id, info.Name, info.Flags)) return "This item is excluded from the creative catalogue.";
         var max = info.IsGear ? 1 : Math.Min(MaxGive, Math.Max(1, info.MaxStack));
         if (count < 1 || count > max) return $"Take between 1 and {max} items (at most one stack).";
         if (!info.IsGear && (level is not null || rarity is not null)) return "Only gear has a level or rarity.";
@@ -228,7 +254,7 @@ public static class CreativeTools
         var all = Items.All;
         if (!ReferenceEquals(all, _catalogFrom))
         {
-            _catalog = all.Where(i => CreativeCatalog.Listed(i.Name, i.Flags)).OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
+            _catalog = all.Where(i => CreativeCatalog.Listed(i.Id, i.Name, i.Flags)).OrderBy(i => i.Category).ThenBy(i => i.Label, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             _catalogFrom = all;
         }
@@ -570,12 +596,38 @@ internal static class CreativeCatalog
     // one whose placed template has that model (docs/re/build.md, "Placeholder pieces").
     private static readonly HashSet<string> Unfinished = new(StringComparer.OrdinalIgnoreCase) { "Base_Stairs_Secret_Fake" };
 
+    // prefixes and exact names of proven inert base-game non-items: character-creator colour swatches miscategorized as
+    // Equipment (Icon_*), internal skill/movement action descriptors (Ability_*), quest-log reward preview icons
+    // (quest_reward_icon_*), test items (TestItem_*), an internal blueprint without IsBlueprint (_no_blueprint_flag_*),
+    // null-sequence unnamed stubs, inert Materials lore-UI stubs, and the internal default unarmed weapon. Checked ONLY
+    // for base-game item ids (ItemCatalog.Ships), never for items added by mods.
+    private static readonly string[] HiddenBaseGamePrefixes =
+        ["Icon_", "Ability_", "quest_reward_icon_", "TestItem_", "_no_blueprint_flag_"];
+
+    private static readonly HashSet<string> HiddenBaseGameNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Consumable_Orb_Health",
+        "Surprise_Enemy_SkeletonSkull",
+        "8kLoreText_OpenBook_Item",
+        "LoreText_Guidance_BrokenVillage",
+        "_Weapon_Unarmed_Fists_Hand_lvl00",
+    };
+
     public static bool Listed(string name, uint flags)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
         foreach (var h in Hidden)
             if (name.Contains(h, StringComparison.OrdinalIgnoreCase)) return false;
         return !Unfinished.Contains(name);
+    }
+
+    public static bool Listed(ItemId id, string name, uint flags)
+    {
+        if (!Listed(name, flags)) return false;
+        if (id.Value == 0 || !ItemCatalog.Ships(id.Value)) return true;
+        foreach (var p in HiddenBaseGamePrefixes)
+            if (name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return false;
+        return !HiddenBaseGameNames.Contains(name);
     }
 
     /// <summary>Weapons, armour, rings and gems: what "without equipment" leaves out (bombs, arrows, food, potions and

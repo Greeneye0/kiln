@@ -77,6 +77,19 @@
             "keen::actor::StateFlag.Dead"
           ],
           "at": "native/services/creature_control/control.cpp#t_next_request"
+        },
+        {
+          "what": "a taken-over body's CanMove and CanRotate given back once its AI is off and no action runs, as far as the creature's features allow",
+          "layouts": [
+            "keen::ecs::Actor.currentAbilityMask"
+          ],
+          "enums": [
+            "keen::actor::AbilityFlag.CanMove",
+            "keen::actor::AbilityFlag.CanRotate",
+            "keen::ecs::EnemyFeature.Move",
+            "keen::ecs::EnemyFeature.Rotate"
+          ],
+          "at": "native/services/creature_control/control.cpp#LiveGame::give_movement"
         }
       ],
       "api": [

@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_rules_4
     {
         public async Task Run()
         {
-#line 775 "docs/kiln/services/rules.md"
+#line 778 "docs/kiln/services/rules.md"
 Rules.Apply(player, new PlayerRules { TravelFromShroud = true, TravelUnderWater = true });
 var check = Teleport.CanTravel(player);   // server, tick thread: Allowed, Refused, GameRefused, Mounted
 #line default
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_services_rules_5
     {
         public async Task Run()
         {
-#line 802 "docs/kiln/services/rules.md"
+#line 805 "docs/kiln/services/rules.md"
 Rules.Apply(player, new PlayerRules { TravelWaitForGround = true });
 #line default
         }
@@ -50,7 +50,7 @@ namespace DocSnippets.docs_services_rules_6
     {
         public async Task Run()
         {
-#line 881 "docs/kiln/services/rules.md"
+#line 884 "docs/kiln/services/rules.md"
 Rules.Apply(player.Entity.Id, new PlayerRules
 {
     GlideBoost = new GlideBoostRule
@@ -76,7 +76,7 @@ namespace DocSnippets.docs_services_rules_7
     {
         public async Task Run()
         {
-#line 1132 "docs/kiln/services/rules.md"
+#line 1135 "docs/kiln/services/rules.md"
 // three jumps in the air for everyone, and a jump out of a fall leaves the character going up at 8 m/s or more
 RuleSet jumps = Rules.Apply(RuleScope.Everyone, new PlayerRules { AirJumps = 3, AirJumpSpeed = 8 });
 
@@ -103,7 +103,7 @@ namespace DocSnippets.docs_services_rules_8
     {
         public async Task Run()
         {
-#line 1177 "docs/kiln/services/rules.md"
+#line 1180 "docs/kiln/services/rules.md"
 // three updrafts in every flight for everyone, each at least a second after the last
 RuleSet lifts = Rules.Apply(RuleScope.Everyone, new PlayerRules { UpdraftsPerFlight = 3 });
 
@@ -130,7 +130,7 @@ namespace DocSnippets.docs_services_rules_9
     {
         public async Task Run()
         {
-#line 1213 "docs/kiln/services/rules.md"
+#line 1216 "docs/kiln/services/rules.md"
 // this player lands on their feet after a glide, without the game's roll
 RuleSet stand = Rules.Apply(player.Entity.Id, new PlayerRules { NoLandingRoll = true });
 

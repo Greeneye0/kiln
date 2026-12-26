@@ -215,7 +215,7 @@ fn check_chain(game: &Path, rec: &RepairRecord, data: &Backup, undo: bool) -> Re
                 return Err(changed());
             }
         } else {
-            let path = game_file(game, &format!("kiln/{entry}"))?.ok_or_else(changed)?;
+            let path = game_file(game, &chain_file(&entry))?.ok_or_else(changed)?;
             if Some(&verified_loader(&path, rec)?.0) != data.targets.get(&entry) {
                 return Err(changed());
             }

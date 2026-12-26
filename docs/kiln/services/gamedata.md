@@ -54,7 +54,8 @@ creature room: almost full: 126 action sequences left of the 1,926 the game leav
 Kiln Doctor and the support report (a server's too) show it (`creature-room-low`). When a table is full the warning lists
 what each mod uses, up to 12 by name; so does the refusal of a definition that comes after the world's first count.
 
-**Action sequences grow** (since 0.2.0-dev.33.29, not tried in a running game yet). The game makes each world's action
+**Action sequences grow** (since 0.2.0-dev.33.29; the growing itself has not been tried in a running game yet: 15 sequences of a
+mod's data pack, which fit in the game's own map, play in hosted worlds, on a dedicated server and for a joined client). The game makes each world's action
 sequence map for its own sequences with half of it free (2,170 on Patch #2: 8,192 slots, 1,926 for mods). When mods need
 more, Kiln grows it the way it grows the perk list ([perk room](#perk-and-buff-clones)): at its step of that world it has
 the game build a map at least twice as big with the game's own memory, copies every entry, checks that the game finds
@@ -980,7 +981,10 @@ echo "reload gamedata-test" > kiln/control/r.cmd                     # 41 PASS a
   the perk clone with its own texts (the value is the base perk's chance).
 - `/frostbite` (console folder): the buff list showed **"Frostbite"** with its countdown and the base's poison VFX: the
   client resolved the clone id from the replicated buff and drew its own name.
-- Not covered: German / French texts (needs a language switch), a joined client receiving the clones through the sync.
+- Not covered: German / French texts (needs a language switch).
+- On a client joined to a dedicated server (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): buff clones with
+  their own values and icons work on enemies with their effects, timing and icons, and 48 creature template clones
+  spawn and behave as edited, with their own stats, health bar and model scale.
 
 ## Client checklist (needs a joined player)
 1. Fireball I with SpellTweaks on the server only: the mana bar drops 30 per cast; the vanilla client's tooltip says 53

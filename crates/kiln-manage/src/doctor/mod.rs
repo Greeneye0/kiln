@@ -1031,7 +1031,10 @@ fn loader_plans_with_found(
         if !hosted_engine(l.engine) || l.delivery == crate::own_loaders::Delivery::None {
             continue;
         }
-        let name = l.file.replace('\\', "/");
+        let name = match l.file.strip_prefix("kiln/") {
+            Some(line) if l.via == Via::Chain => chain_file(&line.replace('/', "\\")),
+            _ => l.file.replace('\\', "/"),
+        };
         // Classify and hash the same bytes, including chained DLLs. A cached scan is only a hint.
         if l.via == Via::Proxy && !movable(&name) {
             continue;
@@ -1288,6 +1291,15 @@ fn game_file(game: &Path, rel: &str) -> Result<Option<PathBuf>> {
         dir = path;
     }
     Ok(Some(dir))
+}
+
+/// The game-relative file of a relative `kiln/chain.ini` line. `..\x.dll` is a DLL next to the game, as Kiln writes the line for a
+/// loader that was there before it (`install::chain_line`). Any other `..` stays in the name, and [`game_file`] refuses it.
+fn chain_file(line: &str) -> String {
+    match line.strip_prefix("..\\") {
+        Some(beside_the_game) => beside_the_game.to_string(),
+        None => format!("kiln/{line}"),
+    }
 }
 
 fn chain_bytes(game: &Path) -> Result<Option<Vec<u8>>> {

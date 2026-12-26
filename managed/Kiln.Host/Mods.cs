@@ -369,6 +369,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// manifest id is not the profile's id fails; a drop-in whose id the profile lists is skipped (the profile wins).</summary>
     public void LoadAll()
     {
+        using var step = ReadPackagesOnce();  // up to the load itself: the lists below look at the same files
+        using var reading = StartTimes.Measure(_host.Log, "looking at the mod packages before the load");
         var candidates = new List<ModCandidate>();
         var profile = _options.Profile;
         if (profile.LoadsNothing)
@@ -443,6 +445,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
         }
         PublishContentSources();
+        step.Dispose();  // from here the mods' code runs
+        reading.Dispose();
+        using var loading = StartTimes.Measure(_host.Log, "loading the mods (their assemblies and OnLoad)");
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
@@ -1529,6 +1534,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// process is refused before the unload.</summary>
     public ModOperationResult ReloadCore(string id)
     {
+        using var step = KeepPackagesRead();
         var record = RecordById(id);
         if (PendingLibraryUpdate(id, record?.Directory) is { } pending) return new(false, pending, []);
         var mod = Find(id);

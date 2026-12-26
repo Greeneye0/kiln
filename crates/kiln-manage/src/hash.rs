@@ -51,6 +51,8 @@ pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
 }
 
 pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
+    #[cfg(test)]
+    crate::mod_package::fast_read::counters::inc_file_hash();
     let mut f = fs::File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -145,6 +147,12 @@ pub fn mod_identity(root: &Path) -> Result<String> {
     dirhash_records(mod_records(root)?)
 }
 
+/// [`mod_identity`], hashing files across up to `workers` threads and asking `stop` between pieces.
+#[cfg(any(feature = "cooktools", test))]
+pub(crate) fn mod_identity_until(root: &Path, workers: usize, stop: &dyn Fn() -> bool) -> Result<String> {
+    dirhash_records(records_of(root, true, workers, stop)?)
+}
+
 /// The hash a mod folder of `kind` is known by: a Kiln mod's identity, the plain kdh1 of any other kind's folder
 /// (another loader's files are all its own). Plugins are single DLLs with a sha256 and never come here.
 pub fn of_mod(kind: crate::manifest::ModKind, root: &Path) -> Result<String> {
@@ -168,24 +176,33 @@ pub fn is_kiln_mod(root: &Path) -> bool {
 
 /// The files kdh1 counts in a folder on disk (dot entries skipped), with their sizes and hashes.
 pub(crate) fn dir_records(root: &Path) -> Result<Vec<Record>> {
-    records_of(root, false)
+    records_of(root, false, crate::mod_package::fast_read::play_workers(), &|| false)
 }
 
 /// The files a mod's identity counts: [`dir_records`] without a Kiln mod's cook outputs.
 pub(crate) fn mod_records(root: &Path) -> Result<Vec<Record>> {
-    records_of(root, true)
+    records_of(root, true, crate::mod_package::fast_read::play_workers(), &|| false)
 }
 
-fn records_of(root: &Path, mod_files: bool) -> Result<Vec<Record>> {
+fn records_of(root: &Path, mod_files: bool, workers: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Record>> {
     if !fs::metadata(root)?.is_dir() {
         return Err(Error::invalid(format!("{}: not a folder", root.display())));
     }
-    let mut records = Vec::new();
-    walk(root, "", &mut records, mod_files && is_kiln_mod(root))?;
-    Ok(records)
+    let mut files = Vec::new();
+    walk_paths(root, "", &mut files, mod_files && is_kiln_mod(root), stop)?;
+    crate::mod_package::fast_read::hash_file_list(&files, workers, stop)
 }
 
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<Record>, skip_cooked: bool) -> Result<()> {
+fn walk_paths(
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<(std::path::PathBuf, String, u64)>,
+    skip_cooked: bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<()> {
+    if stop() {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled while reading mod files."));
+    }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -206,10 +223,9 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Record>, skip_cooked: bool) -> R
             if skip_cooked && key_of(&rel).as_deref() == Some(COOKED) {
                 continue;
             }
-            walk(&entry.path(), &rel, out, skip_cooked)?;
+            walk_paths(&entry.path(), &rel, out, skip_cooked, stop)?;
         } else if ft.is_file() {
-            let (sha256, size) = sha256_file(&entry.path())?;
-            out.push(Record { path: rel, size, sha256 });
+            out.push((entry.path(), rel, meta.len()));
         } else {
             return Err(bad(format!("{}: not a regular file or folder", entry.path().display())));
         }

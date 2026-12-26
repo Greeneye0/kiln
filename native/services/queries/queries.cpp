@@ -563,6 +563,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         return KILN_OK;
     };
     const char* collider_uncertainty = nullptr;
+    const char* collider_note = nullptr;
     if (checks & 2u) {
         const bool resident = kq::check_collider_residency(clock, realm, req->center, req->half_extents);
         const auto hit = kq::check_collider_volume(*req, excluded, count);
@@ -570,9 +571,10 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
         if (!hit.known) collider_uncertainty = hit.reason;
         else if (!resident || !kq::check_collider_residency(clock, realm, req->center, req->half_extents))
             collider_uncertainty = "ColliderResidencyUnverified";
-        else if (!g_api->feature(KQ_STR("qualified/queries.collider_registration")))
-            collider_uncertainty = "ColliderRegistrationUnverified";
-        else covered |= 2u;
+        else {
+            covered |= 2u;
+            collider_note = "RegisteredCollidersOnly";
+        }
     }
     if (checks & 1u) {
         const auto* build = static_cast<const KilnBuildApi*>(g_api->service(KQ_STR(KILN_BUILD_SERVICE), KILN_BUILD_VERSION));
@@ -588,6 +590,7 @@ KilnResult KILN_CALL t_placement_volume_by(KilnOwner owner, uint32_t realm, cons
     if (!world_ready(after) || after.session != clock.session || after.step != clock.step) return KQ_REFUSE(out, "WorldChanged");
     out->ok = 1;
     out->written = covered;
+    if (collider_note) out->reason = {collider_note, std::strlen(collider_note)};
     return KILN_OK;
 }
 

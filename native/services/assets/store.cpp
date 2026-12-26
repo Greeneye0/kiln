@@ -1914,6 +1914,74 @@ static void vfx_ask_room(const Key& k) {
     }
 }
 
+uint32_t store_vfx_need_room(uint32_t extra_vfx) {
+    if (!extra_vfx || t_vfx_asking) return g_vfx_capacity.load();
+    std::lock_guard asking(g_vfx_ask_mu);
+    VfxRoomFn fn = nullptr;
+    void* user = nullptr;
+    uint32_t need = 0;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        if (!g_vfx_room_fn || g_vfx_room_asked || g_vfx_ready_started || g_S.load() || !g_vfx_known) return g_vfx_capacity.load();
+        const VfxKeys& held = vfx_held_locked({});
+        const uint64_t total = static_cast<uint64_t>(held.size()) + extra_vfx;
+        if (total <= g_vfx_capacity.load()) return g_vfx_capacity.load();
+        need = total > 0xffffffffu ? 0xffffffffu : static_cast<uint32_t>(total);
+        g_vfx_room_asked = true;
+        fn = g_vfx_room_fn, user = g_vfx_room_user;
+    }
+    t_vfx_asking = true;
+    const uint32_t got = fn(user, need);
+    t_vfx_asking = false;
+    StoreLock lock;
+    if (!g_vfx_ready_started && !g_S.load() && got == 4096 && got > g_vfx_capacity.load()) {
+        g_vfx_capacity.store(got);
+        LOGI("assets: VFX capacity raised to %u: %u effects were asked for (including %u boot resource copies)", got, need, extra_vfx);
+    }
+    return g_vfx_capacity.load();
+}
+
+namespace {
+struct VfxDataNote {
+    std::string mod, id;
+    uint32_t bytes = 0;
+};
+using VfxDataSinkFn = void(KILN_CALL*)(KilnStr mod, KilnStr id, uint32_t bytes, void* user);
+std::mutex g_vfx_data_mu;
+VfxDataSinkFn g_vfx_data_sink = nullptr;
+void* g_vfx_data_user = nullptr;
+std::vector<VfxDataNote> g_vfx_data_pending;
+}  // namespace
+
+void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes) {
+    if (id.empty()) return;
+    VfxDataSinkFn sink = nullptr;
+    void* user = nullptr;
+    {
+        std::lock_guard lock(g_vfx_data_mu);
+        if (!g_vfx_data_sink) {
+            g_vfx_data_pending.push_back({std::string(mod), std::string(id), bytes});
+            return;
+        }
+        sink = g_vfx_data_sink;
+        user = g_vfx_data_user;
+    }
+    sink(KilnStr{mod.data(), mod.size()}, KilnStr{id.data(), id.size()}, bytes, user);
+}
+
+void store_vfx_set_data_sink(VfxDataSinkFn fn, void* user) {
+    std::vector<VfxDataNote> flush;
+    {
+        std::lock_guard lock(g_vfx_data_mu);
+        g_vfx_data_sink = fn;
+        g_vfx_data_user = user;
+        if (fn) flush.swap(g_vfx_data_pending);
+    }
+    for (const VfxDataNote& n : flush)
+        fn(KilnStr{n.mod.data(), n.mod.size()}, KilnStr{n.id.data(), n.id.size()}, n.bytes, user);
+}
+
 static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const void* data, size_t len, uint32_t flags,
                                std::string_view mod) {
     if (!key || (!data && len)) return KILN_ERR_INVALID_ARGUMENT;

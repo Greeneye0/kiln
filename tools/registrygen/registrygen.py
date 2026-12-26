@@ -2531,6 +2531,8 @@ def mapping_text(rows, path):
     state = row.get("state", "mapped")
     if state == "mapped" and row.get("meaning") == "unproven":  # a raw map (dev.32 R2d): its mechanics, not its meaning
         return "mapped (raw: what a key means is not proven)"
+    if state == "mapped" and row.get("read") == "never":
+        return "mapped (this game version does not read it; edits are taken and logged once)"
     return state if state == "mapped" else f"{state}: {str(row.get('reason', '')).replace('|', '/')}"
 
 

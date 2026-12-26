@@ -9,7 +9,8 @@ Three pieces:
 
 1. **A render texture** (`Render.CreateTexture`) holds the picture.
 2. **A capture** fills it. `Capture` / `CaptureEvery` copy the presented frame, HUD and mod windows included.
-   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it.
+   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it. Since 1.0
+   your own PNG or pixels can go there instead: see [A picture of your own](#a-picture-of-your-own-since-10).
 3. **A scene surface** (`Render.DrawSurface`) shows the texture on a rectangle in the world, tested against the scene
    depth by default: terrain, walls and characters in front of it cover it.
 
@@ -67,6 +68,53 @@ public sealed class BillboardMod : Mod
 }
 ```
 
+## A picture of your own (since 1.0)
+
+A picture frame, a poster or a slideshow: `Render.CreateTextureFromPng` makes the texture, `SetPng` swaps its picture.
+
+```csharp
+using System.IO;
+using System.Numerics;
+using System.Threading.Tasks;
+using Kiln;
+
+public sealed class PosterMod : Mod
+{
+    private RenderTexture? _picture;
+    private SurfaceDraw? _poster;
+
+    // right points to the right as the player looks at the wall
+    public async Task Hang(string pngFile, WorldPosition at, Vector3 right)
+    {
+        if (!Render.TexturesUploadAvailable || !Render.SurfacesAvailable) return;
+        // on a worker: a big PNG takes a part of a second to read, and the game goes on meanwhile
+        var picture = await Task.Run(() => Render.CreateTextureFromPng(File.ReadAllBytes(pngFile), "Poster"));
+        _picture?.Dispose();
+        _picture = picture;
+        var wall = new SceneSurface(at, right, Vector3.UnitY, 2, 2f * picture.Height / picture.Width, picture, "Poster");
+        if (_poster is null) _poster = Render.DrawSurface(wall, SurfacePass.Default);
+        else _poster.Update(wall, SurfacePass.Default);
+    }
+
+    // the next slide: a file of the same size. The old one stays on the wall until the new one is ready
+    public async Task Next(string pngFile)
+    {
+        if (_picture is not { } picture) return;
+        var refused = await Task.Run(() => picture.SetPng(File.ReadAllBytes(pngFile)));
+        if (refused != RenderTextureReason.None) Log.Warn($"the next slide was refused: {refused.DisplayName()}, {picture.Detail}");
+    }
+
+    public override void OnUnload()
+    {
+        _poster?.Dispose();
+        _picture?.Dispose();
+    }
+}
+```
+
+Far posters stay calm because the picture has mipmaps. Its transparent parts stay transparent. After another world is loaded
+the texture and the surface have ended: call `Hang` again.
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
@@ -78,6 +126,15 @@ public sealed class BillboardMod : Mod
   menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
+- **Placing on walls and pillars (`Crosshair.TryGet`).** `Crosshair.TryGet` gives the game's own ray hit on terrain,
+  building blocks and props (not yet seen in a real game; unlike `Queries.RaycastVoxels`, which sees voxels only, or
+  `Build.PropBounds`, which gives an entity's bounding box). Its `Position` lies on the flat voxel or physics collider surface, whereas
+  drawn stone relief protrudes by about 0.1 m and a pillar or trim away from the centre ray can stand further forward.
+  Raising `SurfacePass.DepthBias` (for example to `0.15f`) keeps a picture clear of displaced stone rows; anything
+  standing closer than that bias in front of the picture is painted over by it.
+- **Moving with the camera.** Surfaces project with the camera that drew the frame (including shake and aiming field of
+  view; not yet seen in a real game). Upscalers (DLSS, FSR) add no delay; with forced-on external frame generation,
+  interpolated frames can still be off by up to half a frame.
 - **World changes.** A surface ends when the client world it was made in stops (`Reason = WorldChanged`): leaving to the
   menu, joining another world. Call `Update` (or `DrawSurface`) again in the new world. Its render texture ends with the
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A

@@ -618,10 +618,12 @@ var now = Ui.Crafting.Current;   // CraftingScreen?: AtStation, Workshop (keen::
   an index into mods' tabs moves when another mod's tab comes or goes. When a subcategory of yours goes with another
   mod's tab, kiln.log says so under your mod's name. Before 33.23 an index past the game's tabs (and `-1` after a mod's
   tab) went into the game's last tab without a word, and a mod's tab had exactly one list.
-- **Headings in a mod's tab.** The game heads every list "Tab — Subcategory". A tab's own list (the `recipes` given to
-  `AddTab`) has no label, so the game heads it "Unassorted", as the first list of its own tabs. A mod's tab gets one list
-  per subcategory added to it; with no recipes of its own and at least one subcategory it shows only its subcategories, so
-  every list has a heading (`AddTab(..., [], ...)` then `AddSubcategoryTo` per heading).
+- **Headings in a mod's tab.** The game heads each list "Tab — Subcategory", except a tab's first one, which it knows by
+  its place: it never reads that list's label and heads it "Unassorted", or with the tab's name alone when the tab has no
+  other list. A list with no recipe to show gets no heading and takes no room. A mod's tab has its own list first (the
+  `recipes` given to `AddTab`), empty when you give none, then one list per subcategory added to it: so a tab of headings
+  is `AddTab(..., [], ...)` then `AddSubcategoryTo` per heading, each under its own name. `Tabs` lists the tab's own list
+  only when it has recipes or the tab has nothing else. (Read in the game's code; not yet seen in a running game.)
 - **Reading the menu back:** `Ui.Crafting.Tabs(workshop, language = null)` gives the tabs as the menu shows them once it
   rebuilds: `CraftingMenuTab` (`Workshop`, `Index` = what `AddSubcategory` takes, `Group` = the tab's GUID, the one
   `CraftingGroups` constants name, `Label` / `DisplayName` in the game's language or the one asked, `Mod` = the id of the

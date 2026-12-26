@@ -112,6 +112,7 @@ export interface GiveResult {
   requested: number;
   stacks: number;
   status: string;
+  message?: string;
 }
 export interface ItemHit {
   id: number;

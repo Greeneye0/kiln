@@ -13,6 +13,9 @@
 //  - Output (rumble): report 0x02, 48 bytes, all zero but valid_flag0 = 0x03 (byte 1), the high-frequency (right) motor at
 //    byte 3, the low-frequency (left) motor at byte 4 and valid_flag2 bit 0x04 (byte 39: the controller's second
 //    compatible-vibration mode). That is the layout the issue (kiln#271) and Linux's hid-playstation driver use.
+//    The report that stops the motors leaves the three flags off: with them on the controller ignores haptic audio, and
+//    without them its motors stop (measured on firmware 0630 in kiln#463). The controller also stops its motors by itself
+//    about 4.9 s after a report, so each scan (once a second) sends a running motor's report again.
 //  - Input (touch): report 0x01, 64 bytes: the touchpad click is byte 10 bit 1; the first contact's byte 33 is its active
 //    bit (bit 7, 0 = a finger is down) and number (bits 0-6); its X is 12 bits in byte 34 and the low nibble of byte 35
 //    (0..1919). Those are the bytes the issue proves. Y (the high nibble of 35 and byte 36) and the second contact (37-40)
@@ -93,6 +96,7 @@ inline uint16_t usb_product(std::string_view parent) {
 inline std::array<uint8_t, kUsbOutputLen> usb_rumble(uint8_t low, uint8_t high) {
     std::array<uint8_t, kUsbOutputLen> r{};
     r[0] = kUsbOutputId;
+    if (!low && !high) return r;  // a stop: no motor flags, so that haptic audio plays again
     r[1] = 0x03;  // valid_flag0: compatible vibration + haptics select
     r[3] = high;  // the right (high-frequency) motor
     r[4] = low;   // the left (low-frequency) motor
@@ -447,6 +451,7 @@ public:
         }
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
         std::vector<std::shared_ptr<Port>> close;
+        std::vector<std::pair<std::shared_ptr<Port>, std::array<uint8_t, kUsbOutputLen>>> again;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
         {
@@ -487,6 +492,7 @@ public:
                     if (c != it->slot && (it->controls[8] & 0x02)) feed_.hold_click(c);
                     if (c != it->slot && it->running) zero_.push_back(it->port), it->running = false;
                     if (it->retry_stop && c == it->slot) zero_.push_back(it->port);
+                    else if (it->running && c == it->slot && !quiet_) again.emplace_back(it->port, it->last);
                     it->retry_stop = false;
                     it->slot = c;
                     ++it;
@@ -503,6 +509,8 @@ public:
             }
         }
         flush_zero();
+        // The controller would stop them by itself (see the top). A failed write is tried again at the next scan.
+        for (auto& [port, report] : again) port->write(report.data(), report.size());
         output.unlock();  // never join a reader that could be waiting to report failure under output_
         for (auto& p : close) p->stop();
         for (auto& [d, token] : open) {
@@ -618,6 +626,7 @@ public:
                 p->running = true;
                 p->retry_stop = false;
                 ran_.insert(p->path);
+                p->last = r;
             }
             port = p->port;
         }
@@ -747,6 +756,7 @@ private:
         int slot = -1;         // the slot it had at the last rescan
         bool retry_stop = false;
         std::array<uint8_t, 9> controls{};
+        std::array<uint8_t, kUsbOutputLen> last{};  // the last report that set a motor above 0
     };
     PortRec* port_of(const std::string& path) {
         for (auto& p : ports_)

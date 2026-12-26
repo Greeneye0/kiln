@@ -138,6 +138,7 @@ internal static unsafe class RegistryHost
                                    "the stage runs in the mod folders' order");
                 return;
             }
+            using var timed = StartTimes.Measure(log, "the registry's load order and the mods' input fingerprints");
             var selected = mods.RegistryCandidates();
             var order = selected.Select(c => c.Manifest).ToList();
             var users = mods.RegistryUsers(selected);

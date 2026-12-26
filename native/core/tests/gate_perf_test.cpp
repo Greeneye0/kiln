@@ -201,7 +201,9 @@ int main() {
             put(1000);
             s.turn(d);
         }
-        for (int i = 0; i < 30 && s.g->stats(0).queued; ++i) s.turn(d);
+        // A turn takes what fits in its 1.0 ms: ~250 records on a slow shared machine, so the 10,000 need 40 turns there. The
+        // fault this looks for (a pass over the whole journal per record) takes one record a turn.
+        for (int i = 0; i < 150 && s.g->stats(0).queued; ++i) s.turn(d);
         line("journal at its bound: 1,000 new records/step", d);
         const auto st = s.g->stats(0);
         std::printf("perf %-44s %zu waiting, %llu dropped, %zu cells\n", "journal at its bound", st.queued,

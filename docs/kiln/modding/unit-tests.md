@@ -601,6 +601,29 @@ public void FilledChestsPulseGreen()
 }
 ```
 
+- **A mod's own pictures** (`kiln.RenderTextures`, since 1.0) <a id="render-textures"></a>. `Render.CreateTexture`,
+  `CreateTextureFromPng`, `SetPng` and `SetPixels` run on the kit's kiln.render. A picture waits until the next `Step()`,
+  and the one before it stays until then. `kiln.RenderTextures.Pixels(texture)` gives what a texture shows, also when the
+  mod did not ask for `readBack`; `All`, `Live` and `Of(texture)` say what the mods made. `RefuseNext = MemoryLimit` or
+  `GpuMemory` refuses the next picture, `EndWorld()` and `EndDevice()` end the textures, and
+  `kiln.Capabilities.Override(Render.TextureUploadCapability, false)` switches it all off. There is no picture of the game
+  to capture: `Capture` answers `Unreadable`, `CaptureWorld` answers `NoWorldSource`, and `Render.TexturesAvailable` is
+  false. Drawing and scene surfaces are not modelled.
+
+```csharp
+[Fact]
+public void TheNextSlideIsOnTheTexture()
+{
+    using var kiln = new KilnHarness();
+    kiln.Step();
+    using var slides = kiln.Run(() => Render.CreateTexture(1, 1, "Slides"));
+    slides.SetPixels([255, 0, 0, 255]);     // one red pixel
+    kiln.Step();                            // the overlay's next frame shows it
+    Assert.Equal(RenderTextureContent.Pixels, slides.Content);
+    Assert.Equal(new byte[] { 255, 0, 0, 255 }, kiln.RenderTextures.Pixels(slides));
+}
+```
+
 - **Live game values** (`kiln.UiSnapshot`, since 0.2.0-dev.31, mod API 0.2.17) <a id="live-game-values"></a>. Kiln.Blocks'
   `BlockUi.ReadWorld` and `DemandWorld` (and a window's `world.*` bindings) run on the kit's kiln.ui.snapshot, so a mod
   that reads the local player's health, position or inventory is tested offline. The test is the game's collector:
@@ -821,7 +844,8 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | Preferred spawn altar | recording fake | `players.preferred_altar`, `players.respawn_choice` | Loaded altars, group rights, scripted veto, shared choice and immediate readback. No game save, native protection rules, gameplay event or character checkpoint. |
 | Queries | recording fake | `kiln.queries`, `queries.voxel_ray`, `queries.ground`, `queries.line_of_sight`, `queries.overlap_origins`, `queries.collider_volume` | Kiln.Queries' own code on the kit's kiln.queries. A voxel ray answers what the test scripts (KilnHarness.Queries.Voxels; without a script every ray is unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. EntitiesInSphere and EntitiesInBox read the harness's fake world: entity origins, closed shapes, nearest first. Body placement uses the ray script and a bounded scan of the fake entity origins (one scan per step). RequestPath, FindPath, CancelPath and CanReach run on a fake queue with the service's rules (8 open per mod and 32 in all, counting results not yet delivered; one terminal per request; an anchor that goes ends OwnerGone): a request answers after KilnHarness.Queries.PathSteps steps what the test scripts (KilnHarness.Queries.Paths; without a script a straight walking route to the target). There is no path grid offline. |
 | Kiln.Registry's RegistryViews (KilnHarness.Views) | recording fake | `kiln.registry.view` | the views and entries a test adds: All, Find, Fields, Select (ids, globs), TryRead (dotted and indexed paths), Entry; read-only; no kinds of value |
-| Outlines in the world | recording fake | `kiln.render`, `ui.world_outline` | Ui.World.Outline's own code on the kit's kiln.render v3: each request is recorded with its entity, colour, pulse, priority, duration and ThroughWalls flag (KilnHarness.Outlines.All, Live, Of, Showing); at the start of the next step the native rules decide its state: on one entity the highest priority, then the newest, shows and the others wait (Outshone); the game's own highlight shows instead (GameHighlight) unless the player's setting is mods-first; off keeps every request waiting; an entity without a model waits (HideModel); two colours at once and a third shares the nearest (ColorShared); a duration ends on the harness's virtual time. Despawn and EndWorld end requests, SetState pins one. Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available is false without kiln.ui) and the camera (render.camera). |
+| Outlines in the world | recording fake | `kiln.render`, `ui.world_outline` | Ui.World.Outline's own code on the kit's kiln.render: each request is recorded with its entity, colour, pulse, priority, duration and ThroughWalls flag (KilnHarness.Outlines.All, Live, Of, Showing); at the start of the next step the native rules decide its state: on one entity the highest priority, then the newest, shows and the others wait (Outshone); the game's own highlight shows instead (GameHighlight) unless the player's setting is mods-first; off keeps every request waiting; an entity without a model waits (HideModel); two colours at once and a third shares the nearest (ColorShared); a duration ends on the harness's virtual time. Despawn and EndWorld end requests, SetState pins one. Offline: the game's highlight itself, RenderFrameEvent's drawing (the draw functions do nothing; Render.Available is false without kiln.ui) and the camera (render.camera). |
+| Render textures | recording fake | `kiln.render`, `ui.render_texture_upload` | Kiln.Ui's own RenderTexture on the kit's kiln.render: a picture a mod sets (SetPixels, SetPng, CreateTextureFromPng) waits until the next step and is then what the texture shows; ReadPixels gives it back when it was set with readBack, KilnHarness.RenderTextures.Pixels always. RefuseNext refuses the next picture (GpuMemory, MemoryLimit), EndWorld and EndDevice end the textures. Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; ui.render_texture is off), drawing, scene surfaces. |
 | Network inspector (Replication) | recording fake | `kiln.repl`, `repl.observe`, `repl.client`, `repl.loopback` | Kiln.Replication's own code on the kit's kiln.repl: the test connects peers to machine slots (KilnHarness.Repl.Connect, ConnectFake, ConnectLocal) and scripts what the server sends them (Send, Destroy, Drop, Count) and what a client receives (Receive, ReceiveDestroy). Replication.Stats holds the counters per owner (the first hold of all starts them from 0, a mod's unload lets go) and reads one row per peer and channel; Replication.Watch and the receive side's watches get one event per message at the start of the next step with the full component values by name (the registry the test adds, AddComponent; names from kiln.types where the kit has it, else #index), Gap after Drop, DESTROYED then ENDED, and ENDED 'id reused' (ReuseId), 'peer left' (Leave) and 'world stopped' (StopWorld, the harness's end) as the last event; Replication.Component reads the registry from the first step. NetPeer stays null on events and rows (the kit has no kiln.net peers): PeerId, Local and Fake say who. The kit's mods run on the server side, so Replication.WatchReceived reports repl.client off (wrong side); the receive watches are faked on a client-side harness only. Offline: the game's send path, codecs and sizes, the capture file (repl capture), the loopback harness (repl.loopback, kiln.repl.lab) |
 | kiln.repl.lab | unavailable | `kiln.repl.lab` | no fake: the loopback harness's payloads and hook cost exist only on a lab server running the game |
 | kiln.repl.net | recording fake | `kiln.repl.net`, `repl.filter`, `repl.touch`, `repl.itemremap`, `repl.messages`, `repl.sidecar`, `repl.schema` | KilnHarness.Repl.Send runs per-peer component filters and scripted item remapping. Watches see the resulting bytes. KilnHarness.ReplNet records touch and inject requests and drives message hooks. Sidecars, the game codec and the simulation that schedules and transports replication are unavailable offline. |
@@ -930,6 +954,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.registry | unavailable | `kiln.registry` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry.declared | unavailable | `kiln.registry.declared` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry.live | unavailable | `kiln.registry.live` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.resource_copies | unavailable | `kiln.resource_copies` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.rules | unavailable | `kiln.rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.screen | unavailable | `kiln.screen` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.settings | unavailable | `kiln.settings` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -953,6 +978,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.ui.gamehud | unavailable | `kiln.ui.gamehud` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudline | unavailable | `kiln.ui.hudline` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.hudpanels | unavailable | `kiln.ui.hudpanels` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.ui.native | unavailable | `kiln.ui.native` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.screenrows | unavailable | `kiln.ui.screenrows` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.theme | unavailable | `kiln.ui.theme` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.ui.tick | unavailable | `kiln.ui.tick` | no fake: the service finds no native table, so its own Available is false and its row says offline |

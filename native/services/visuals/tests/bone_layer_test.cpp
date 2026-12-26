@@ -46,7 +46,11 @@ struct Game {
     std::vector<uint8_t> instance = std::vector<uint8_t>(128);
     alignas(8) uint8_t stack[64] = {};
     std::vector<uint8_t> hierarchy = std::vector<uint8_t>(64 + sizeof(uint16_t) * kbl::kJoints);
-    static constexpr size_t kBytes = size_t{kbl::kJoints} * 3 * 16, kFrame = kBytes + 64;
+    // In the game (initPoseStack 0x920670, PoseStackTop 0x93e370), stack_joints holds ModelPose.alignedJointCount
+    // (104 for the 102-joint player skeleton, rounded up to 4 for SIMD), and each array in the top frame is strided by it.
+    static constexpr uint32_t kStride = (kbl::kJoints + 3u) & ~3u;
+    static constexpr size_t kEach = size_t{kStride} * 16, kBytes = kEach * 3, kFrame = kBytes + 16;
+    static constexpr float kPad = -77.25f;
     std::vector<float> buffer = std::vector<float>(2 * kFrame / sizeof(float));
 
     Game() {
@@ -54,28 +58,41 @@ struct Game {
         write<uint8_t*>(stack + kAt.stack_buffer, reinterpret_cast<uint8_t*>(buffer.data()));
         write<uint64_t>(stack + kAt.stack_frame, kFrame);
         write<uint64_t>(stack + kAt.stack_depth, 2);
-        write<uint64_t>(stack + kAt.stack_joints, kbl::kJoints);
+        write<uint64_t>(stack + kAt.stack_joints, kStride);
         write<uint32_t>(hierarchy.data() + kAt.hierarchy_count, kbl::kJoints);
         write<int32_t>(hierarchy.data() + kAt.hierarchy_parents, 64 - static_cast<int32_t>(kAt.hierarchy_parents));
         std::memcpy(hierarchy.data() + 64, rest.parents, sizeof rest.parents);
         fill();
     }
     uint8_t* top() { return reinterpret_cast<uint8_t*>(buffer.data()) + kFrame; }
-    void fill() {
+    void fill(uint32_t stride = kStride) {
+        const size_t each = size_t{stride} * 16;
+        auto* f = reinterpret_cast<float*>(top());
+        std::fill(f, f + kFrame / sizeof(float), kPad);
         std::memcpy(top(), rest.turns, sizeof rest.turns);
-        std::memcpy(top() + sizeof rest.turns, rest.places, sizeof rest.places);
-        std::memcpy(top() + 2 * sizeof rest.turns, rest.sizes, sizeof rest.sizes);
+        std::memcpy(top() + each, rest.places, sizeof rest.places);
+        std::memcpy(top() + 2 * each, rest.sizes, sizeof rest.sizes);
     }
-    bool untouched() {
-        return !std::memcmp(top(), rest.turns, sizeof rest.turns) &&
-               !std::memcmp(top() + sizeof rest.turns, rest.places, sizeof rest.places) &&
-               !std::memcmp(top() + 2 * sizeof rest.turns, rest.sizes, sizeof rest.sizes);
+    bool padding_intact(uint32_t stride = kStride) {
+        const auto* f = reinterpret_cast<const float*>(top());
+        for (uint32_t part = 0; part < 3; ++part)
+            for (uint32_t j = kbl::kJoints; j < stride; ++j)
+                for (uint32_t k = 0; k < 4; ++k)
+                    if (f[(part * stride + j) * 4 + k] != kPad) return false;
+        return true;
     }
-    skel::Body now() {
+    bool untouched(uint32_t stride = kStride) {
+        const size_t each = size_t{stride} * 16;
+        return padding_intact(stride) && !std::memcmp(top(), rest.turns, sizeof rest.turns) &&
+               !std::memcmp(top() + each, rest.places, sizeof rest.places) &&
+               !std::memcmp(top() + 2 * each, rest.sizes, sizeof rest.sizes);
+    }
+    skel::Body now(uint32_t stride = kStride) {
+        const size_t each = size_t{stride} * 16;
         skel::Body b = rest;
         std::memcpy(b.turns, top(), sizeof b.turns);
-        std::memcpy(b.places, top() + sizeof b.turns, sizeof b.places);
-        std::memcpy(b.sizes, top() + 2 * sizeof b.turns, sizeof b.sizes);
+        std::memcpy(b.places, top() + each, sizeof b.places);
+        std::memcpy(b.sizes, top() + 2 * each, sizeof b.sizes);
         return b;
     }
     kbl::Posed pose(const kbl::Published<kbl::Layer>& table, uint8_t pass) {
@@ -195,13 +212,77 @@ void what_it_never_touches() {
     check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "nothing on the stack");
     write<uint64_t>(g.stack + kAt.stack_depth, 2);
     write<uint64_t>(g.stack + kAt.stack_joints, kbl::kJoints - 1);
-    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a pose of another joint count");
-    write<uint64_t>(g.stack + kAt.stack_joints, kbl::kJoints);
-    write<uint32_t>(g.hierarchy.data() + kAt.hierarchy_count, 150);
-    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a skeleton of another joint count");
+    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a pose stack narrower than the skeleton");
+    write<uint64_t>(g.stack + kAt.stack_joints, kbl::kMaxJoints + 1);
+    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a pose stack past kMaxJoints");
+    write<uint64_t>(g.stack + kAt.stack_joints, Game::kStride);
+    write<uint64_t>(g.stack + kAt.stack_frame, Game::kBytes - 16);
+    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a frame too small for the aligned stride");
+    write<uint64_t>(g.stack + kAt.stack_frame, Game::kFrame);
+    write<uint32_t>(g.hierarchy.data() + kAt.hierarchy_count, Game::kStride);
+    check(g.pose(table, 0) == kbl::Posed::NotThisPose && g.untouched(), "a 104-joint skeleton is not the player's");
     write<uint32_t>(g.hierarchy.data() + kAt.hierarchy_count, kbl::kJoints);
     check(kbl::on_pose(g.instance.data(), nullptr, 0, table, kAt) == kbl::Posed::NotThisPose, "no stack");
-    check(g.pose(table, 0) == kbl::Posed::Applied, "and then it is ours again");
+    check(g.pose(table, 0) == kbl::Posed::Applied && g.padding_intact(), "and then it is ours again");
+}
+
+// The real player pose stack stores alignedJointCount (104) at stack_joints and strides turns/places/sizes by 104 * 16.
+void aligned_pose_stack_and_lengths() {
+    auto layer = std::make_shared<kbl::Layer>();
+    layer->sized = true;
+    for (uint32_t j : {2u, 3u, 4u, 6u, 7u, 8u}) layer->sizes.set(j, 1.4f, 1.f);
+    for (uint32_t j : {39u, 69u}) layer->sizes.set(j, 2.f, 1.f);
+    for (uint32_t j : {40u, 41u, 42u, 43u, 67u, 68u, 70u}) layer->sizes.set(j, 1.5f, 1.f);
+
+    for (uint32_t stride : {kbl::kJoints, Game::kStride, 108u}) {
+        Game g;
+        const size_t frame = size_t{stride} * 3 * 16 + 16;
+        g.buffer.assign(2 * frame / sizeof(float), Game::kPad);
+        write<uint8_t*>(g.stack + kAt.stack_buffer, reinterpret_cast<uint8_t*>(g.buffer.data()));
+        write<uint64_t>(g.stack + kAt.stack_frame, frame);
+        write<uint64_t>(g.stack + kAt.stack_depth, 1);
+        write<uint64_t>(g.stack + kAt.stack_joints, stride);
+        auto* top = reinterpret_cast<uint8_t*>(g.buffer.data());
+        const size_t each = size_t{stride} * 16;
+        std::memcpy(top, g.rest.turns, sizeof g.rest.turns);
+        std::memcpy(top + each, g.rest.places, sizeof g.rest.places);
+        std::memcpy(top + 2 * each, g.rest.sizes, sizeof g.rest.sizes);
+
+        kbl::Published<kbl::Layer> table;
+        publish(table, g.key(), layer);
+        g.instance[kAt.two_pass] = 1;
+        kbl::PoseNote note;
+        check(kbl::on_pose(g.instance.data(), g.stack, 0, table, kAt, kbl::run_plain, &note) == kbl::Posed::NotThisPass &&
+                  note.has_lengths && !note.drew_lengths && note.two_pass,
+              "aligned lengths: skipped on pass 0");
+        write<uint64_t>(g.stack + kAt.stack_depth, 0);
+        check(kbl::on_pose(g.instance.data(), g.stack, 1, table, kAt, kbl::run_plain, &note) == kbl::Posed::NotThisPose &&
+                  note.has_lengths && !note.drew_lengths && note.reject.has_stack && note.reject.depth == 0 &&
+                  note.reject.stride == stride && note.reject.hierarchy_joints == kbl::kJoints,
+              "aligned lengths: rejected depth 0 recorded");
+        write<uint64_t>(g.stack + kAt.stack_depth, 1);
+        check(kbl::on_pose(g.instance.data(), g.stack, 1, table, kAt, kbl::run_plain, &note) == kbl::Posed::Applied &&
+                  note.has_lengths && note.drew_lengths,
+              "aligned lengths: applied on pass 1");
+
+        skel::Body now = g.rest;
+        std::memcpy(now.turns, top, sizeof now.turns);
+        std::memcpy(now.places, top + each, sizeof now.places);
+        std::memcpy(now.sizes, top + 2 * each, sizeof now.sizes);
+        check(!std::memcmp(now.turns, g.rest.turns, sizeof now.turns), "aligned lengths: turns untouched");
+        check(near(now.places[40 * 4], g.rest.places[40 * 4] * 2.f), "aligned lengths: left shoulder widened");
+        check(near(now.places[70 * 4], g.rest.places[70 * 4] * 2.f), "aligned lengths: right shoulder widened");
+        check(near(now.places[41 * 4], g.rest.places[41 * 4] * 1.5f), "aligned lengths: left upper arm lengthened");
+        check(near(now.places[71 * 4], g.rest.places[71 * 4] * 1.5f), "aligned lengths: right upper arm (j70) lengthened");
+        check(near(now.places[3 * 4], g.rest.places[3 * 4] * 1.4f), "aligned lengths: thigh lengthened");
+        check(now.places[1 * 4 + 1] > g.rest.places[1 * 4 + 1] + 0.2f, "aligned lengths: hips lifted for longer legs");
+        const auto* f = reinterpret_cast<const float*>(top);
+        bool pad_ok = true;
+        for (uint32_t part = 0; part < 3; ++part)
+            for (uint32_t j = kbl::kJoints; j < stride; ++j)
+                for (uint32_t k = 0; k < 4; ++k) pad_ok = pad_ok && f[(part * stride + j) * 4 + k] == Game::kPad;
+        check(pad_ok, "aligned lengths: SIMD padding slots untouched");
+    }
 }
 
 void weights_and_fades() {
@@ -439,6 +520,7 @@ int main(int argc, char** argv) {
     } else {
         the_last_evaluation_only();
         what_it_never_touches();
+        aligned_pose_stack_and_lengths();
         weights_and_fades();
         direction_is_kept();
         two_mods_on_one_bone();

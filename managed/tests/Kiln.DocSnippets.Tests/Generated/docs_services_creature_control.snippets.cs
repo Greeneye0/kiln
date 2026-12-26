@@ -7,7 +7,7 @@ namespace DocSnippets.docs_services_creature_control_3
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 186 "docs/kiln/services/creature-control.md"
+#line 195 "docs/kiln/services/creature-control.md"
 
 
 static GroundDriveResult TurnOnTheSpot(ControlLeaseSnapshot authority, Vector2 facing)
@@ -28,7 +28,7 @@ namespace DocSnippets.docs_services_creature_control_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 405 "docs/kiln/services/creature-control.md"
+#line 414 "docs/kiln/services/creature-control.md"
 
 
 private float _heading;   // radians
@@ -51,7 +51,7 @@ namespace DocSnippets.docs_services_creature_control_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 550 "docs/kiln/services/creature-control.md"
+#line 562 "docs/kiln/services/creature-control.md"
 
 
 private const float Above = 8, Fastest = 14;   // metres over the place, m/s

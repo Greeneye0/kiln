@@ -27,7 +27,7 @@ Groups of fields:
 - `trees`: The fog material of the fog around trees. Since 0.2.0-dev.32.2.
 - `weather`: How much the weather thickens the fog: the extinction each kind of weather adds. Since 0.2.0-dev.32.2.
 - `barrier`: The walls of fog at the Shroud's borders: how thick each kind looks (its extinction). Since 0.2.0-dev.32.2.
-- `height`: Controls height fog on clients qualified for live fog. The game recalculates both values from the weather each frame. WorldLoad and live edits use each frame's fresh values. Kiln refuses GameStart edits and edits on unsupported builds. Since 0.2.0-dev.32.2.
+- `height`: Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -46,8 +46,8 @@ Groups of fields:
 | `weather.blizzard` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | localOnly | The fog's extinction in a blizzard (0.0018 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
 | `barrier.dangerous` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | localOnly | The extinction of the wall of dangerous Shroud fog (0.35 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
 | `barrier.deadly` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | localOnly | The extinction of the wall of deadly Shroud fog (0.5 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
-| `height.density` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | unproven: the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing | localOnly | Density scale for live height fog (0.0012 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
-| `height.extinction` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | unproven: the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing | localOnly | Extinction for live height fog (0.15 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
+| `height.density` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | localOnly | Density scale for live height fog (0.0012 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
+| `height.extinction` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | localOnly | Extinction for live height fog (0.15 on this build). Since 0.2.0-dev.32.2. Read by game clients only. |
 
 ## Entries
 
@@ -79,7 +79,9 @@ The table's `restart` timing and mapping status describe startup. Live fog has a
 0.2.0-dev.33.22 or later.
 
 - **Data packs and GameStart** write the 15 ordinary fields before the game copies them. Changing those startup
-  edits requires a restart, including after a data pack reload. Kiln refuses the two height fields at startup.
+  edits requires a restart, including after a data pack reload. GameStart edits of the two height fields are also
+  accepted and written to the resource, with a one-time notice in `kiln.log` that weather overwrites the startup
+  resource value every frame (use WorldLoad or live edits for visible height fog changes).
 - **WorldLoad, HotReload and `Registries.Change`** can edit all 17 fields on qualified clients. A change made before
   a world is available can return `PendingWorld`. A live commit that returns `PendingResource` has queued the
   composition for the next primary fog update. Neither result confirms a visible change. The Gate also reports
