@@ -34,7 +34,7 @@ fn main() {
     let version = std::env::args().nth(1).unwrap().leak();
     program::set(program::Program {
         version, runtime_pin: text, commit: "", channel: "", beta: "", base_release: "",
-        distribution_marker: "gate", self_update: None, context: program::no_context,
+        distribution_marker: "gate", self_update: None, mod_updates: None, context: program::no_context,
     });
     let pin = pair::pin().expect("the checked folder's pin");
     let dirs = DataDirs::at("/player/download-test");

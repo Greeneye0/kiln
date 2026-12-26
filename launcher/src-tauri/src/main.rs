@@ -178,6 +178,7 @@ mod tests {
     fn the_feature_is_the_distribution() {
         let p = this_program::this_program();
         assert_eq!(p.self_update.is_some(), cfg!(feature = "self-update"));
+        assert_eq!(p.mod_updates.is_some(), cfg!(feature = "self-update"));
         assert_eq!(p.distribution_marker, if cfg!(feature = "self-update") { "KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1" }
             else { "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0" });
         // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)

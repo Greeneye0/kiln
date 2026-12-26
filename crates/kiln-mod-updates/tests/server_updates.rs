@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Updating a server's mods (kiln_manage::updates::apply::server) over a fake GitHub and a stand-in Kiln.Admin that
+//! Updating a server's mods (kiln_mod_updates::apply::server) over a fake GitHub and a stand-in Kiln.Admin that
 //! stages, restarts, rolls back and cancels on a real folder, as the server's own does.
 
 use kiln_manage::bundle::{self, CreateOptions};

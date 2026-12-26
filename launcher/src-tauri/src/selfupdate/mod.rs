@@ -30,6 +30,7 @@
 pub mod cleanup;
 pub mod feed;
 pub mod kind;
+pub mod mod_updates;
 #[cfg(test)]
 mod tests;
 
@@ -111,8 +112,34 @@ impl SelfUpdate for DirectUpdate {
     }
 }
 
+impl ModUpdates for DirectUpdate {
+    fn register(&self) {
+        kiln_mod_updates::register();
+    }
+
+    fn startup(&self, app: AppHandle, dirs: &kiln_manage::paths::DataDirs) {
+        mod_updates::startup(app, dirs);
+    }
+
+    fn after_close(&self, app: AppHandle) {
+        mod_updates::after_close(app);
+    }
+
+    fn stop_automatic(&self) {
+        mod_updates::stop_automatic();
+    }
+
+    fn commands(&self) -> &'static [&'static str] {
+        mod_updates::COMMANDS
+    }
+
+    fn invoke(&self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        mod_updates::invoke(invoke)
+    }
+}
+
 use feed::{Channel, Source};
-use kiln_launcher_lib::program::{self, SelfUpdate};
+use kiln_launcher_lib::program::{self, ModUpdates, SelfUpdate};
 use kiln_launcher_lib::{commands, distribution, render, snapshot, state, supervise, watch};
 use kind::InstallInfo;
 use kiln_manage::{Error, ErrorCode};
@@ -301,7 +328,7 @@ fn launcher() -> &'static program::Program {
     {
         static SAID: std::sync::Once = std::sync::Once::new();
         SAID.call_once(|| { program::set(program::Program {
-            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: Some(&DirectUpdate),
+            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: Some(&DirectUpdate), mod_updates: Some(&DirectUpdate),
             context: program::no_context,
         }); });
     }

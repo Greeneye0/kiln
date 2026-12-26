@@ -40,6 +40,8 @@ pub struct Program {
     pub runtime_pin: &'static str,
     /// The self-update; None: this launcher never updates itself (Nexus Mods).
     pub self_update: Option<&'static dyn SelfUpdate>,
+    /// Installing mod updates; None: this launcher never installs mod updates (Nexus Mods).
+    pub mod_updates: Option<&'static dyn ModUpdates>,
     /// The app as tauri.conf.json makes it: `tauri::generate_context!()`, with the pages and a release build's version.
     pub context: fn() -> tauri::Context,
 }
@@ -64,6 +66,9 @@ pub fn set(program: Program) -> &'static Program {
     let version = program.version;
     assert!(PROGRAM.set(program).is_ok(), "the launcher said twice what it is: only its main may call program::set, once");
     kiln_manage::buildinfo::set(version);
+    if let Some(u) = get().mod_updates {
+        u.register();
+    }
     get()
 }
 
@@ -75,6 +80,7 @@ pub fn get() -> &'static Program {
         distribution_marker: "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0",
         runtime_pin: "",
         self_update: None,
+        mod_updates: None,
         context: no_context,
     });
     #[cfg(not(test))]
@@ -135,6 +141,22 @@ pub trait SelfUpdate: Sync {
     fn selftest(&self) -> Result<String, String>;
 }
 
+/// Installing mod updates (direct builds only; implemented by crate `kiln-launcher-update` on top of `kiln-mod-updates`).
+pub trait ModUpdates: Sync {
+    /// Registers `kiln-mod-updates`'s hooks (`BeforeUpdate`, `waiting_updates`) with `kiln-manage`. Called once from [`set`].
+    fn register(&self);
+    /// Startup recovery and any queued updates whose game closed while no launcher ran.
+    fn startup(&self, app: AppHandle, dirs: &kiln_manage::paths::DataDirs);
+    /// Applies updates that waited for a game to close.
+    fn after_close(&self, app: AppHandle);
+    /// Cancels any running automatic mod-update pass (Play does not wait for it).
+    fn stop_automatic(&self);
+    /// Tauri command names this capability handles.
+    fn commands(&self) -> &'static [&'static str];
+    /// Dispatches a Tauri invoke for one of [`commands`](Self::commands).
+    fn invoke(&self, invoke: tauri::ipc::Invoke<Wry>) -> bool;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,12 +164,13 @@ mod tests {
     #[test]
     fn the_library_alone_has_no_capability() {
         assert!(get().self_update.is_none());
+        assert!(get().mod_updates.is_none());
         assert_eq!((get().commit, get().channel, get().beta, get().base_release), ("", "", "", ""));
     }
 
     #[test]
     fn a_beta_number_is_a_number_above_zero() {
-        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, context: no_context }.beta();
+        let beta = |beta| Program { version: "0.2.0-dev", commit: "", channel: "beta", beta, base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, mod_updates: None, context: no_context }.beta();
         assert_eq!([beta("3"), beta("12"), beta(""), beta("0"), beta("x")], [Some(3), Some(12), None, None, None]);
     }
 
@@ -155,7 +178,7 @@ mod tests {
     #[should_panic(expected = "said twice")]
     fn a_second_program_is_refused() {
         get();
-        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, context: no_context });
+        set(Program { version: "0.2.0-dev", commit: "abc1234", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: None, mod_updates: None, context: no_context });
     }
 
     #[test]

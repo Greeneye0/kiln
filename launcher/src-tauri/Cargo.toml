@@ -24,9 +24,9 @@ default = ["self-update", "runtime-fetch", "sfi"]
 # distribution: on = "direct", off = "nexus" (src/distribution.rs, docs/kiln/launcher/releasing.md). A capability that
 # only some programs have goes this way: a trait in src/program.rs, a crate that implements it, an optional dependency
 # here that src/this_program.rs hands to the library.
-# Updating installed mods (kiln_manage::updates::apply) comes with it: the Nexus Mods build only says one is out. It is
-# still a feature of the library (mod-updates) until it is a crate of its own.
-self-update = ["dep:kiln-launcher-update", "dep:tauri-plugin-updater", "kiln-launcher-lib/mod-updates"]
+# Updating installed mods (crate kiln-mod-updates, commands in kiln-launcher-update) comes with it: the Nexus Mods build
+# only says one is out.
+self-update = ["dep:kiln-launcher-update", "dep:tauri-plugin-updater"]
 # Downloading the Kiln runtime the launcher is paired with (src/pair.rs, kiln_manage::runtime_fetch), so a direct build
 # does not carry it: the pin build.rs bakes says which one (KILN_LAUNCHER_RUNTIME_PIN, set by tools/release). On in the
 # direct builds only, with self-update; the Nexus Mods build has neither and ships its runtime.

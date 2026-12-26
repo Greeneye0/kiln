@@ -2,7 +2,7 @@
 //! links. The self-update is in the direct program only (feature `self-update`); without the feature nothing of it is in
 //! here, not even its crate. main.rs and the tests of the program (tests/) use this file.
 
-use kiln_launcher_lib::program::{Program, SelfUpdate};
+use kiln_launcher_lib::program::{ModUpdates, Program, SelfUpdate};
 
 // The release check requires exactly one of these in every launcher program (tools/release/lib/release.py BUILD_MARKERS).
 #[cfg(feature = "self-update")]
@@ -14,6 +14,11 @@ const DISTRIBUTION_MARKER: &str = "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=
 const SELF_UPDATE: Option<&dyn SelfUpdate> = Some(&kiln_launcher_update::DirectUpdate);
 #[cfg(not(feature = "self-update"))]
 const SELF_UPDATE: Option<&dyn SelfUpdate> = None;
+
+#[cfg(feature = "self-update")]
+const MOD_UPDATES: Option<&dyn ModUpdates> = Some(&kiln_launcher_update::DirectUpdate);
+#[cfg(not(feature = "self-update"))]
+const MOD_UPDATES: Option<&dyn ModUpdates> = None;
 
 // The pin of the runtime this launcher downloads, as build.rs wrote it; empty in a developer's build and in a build
 // that carries its runtime.
@@ -32,6 +37,7 @@ pub fn this_program() -> Program {
         distribution_marker: DISTRIBUTION_MARKER,
         runtime_pin: RUNTIME_PIN,
         self_update: SELF_UPDATE,
+        mod_updates: MOD_UPDATES,
         context: || tauri::generate_context!(),
     }
 }

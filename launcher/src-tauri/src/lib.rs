@@ -156,7 +156,7 @@ pub fn run(program: &'static program::Program) {
                 webproc::close_requested(tauri::Manager::app_handle(window));
             }
         })
-        .invoke_handler(gated(tauri::generate_handler![
+        .invoke_handler(gated(program.mod_updates, tauri::generate_handler![
             commands::snapshot::snapshot_status,
             commands::snapshot::snapshot_continue,
             commands::snapshot::launcher_peer_show,
@@ -451,26 +451,6 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_report,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_rows,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_plan,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_update,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_switch,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_apply_queued,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_cancel,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_history,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_undo_preview,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_undo,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_settings,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_set,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_told,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_manage,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_auto,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_news,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_told,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_preview,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_back,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_written,
-            #[cfg(feature = "mod-updates")] commands::mod_updates::mod_updates_server_went_back,
             commands::app::app_desktop_set,
             commands::app::app_locales,
             commands::app::app_usage_last,
@@ -691,8 +671,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
             commands::app::launcher_log("saves", &line);
         }
         // mod updates: a switch or an Undo a stop left half done is finished or taken back before anything uses it
-        #[cfg(feature = "mod-updates")]
-        commands::mod_updates::startup(app.clone(), &d);
+        if let Some(u) = program::get().mod_updates {
+            u.startup(app.clone(), &d);
+        }
     }
     watch::start(app.clone());
     // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)
@@ -757,13 +738,19 @@ fn panic_to_log() {
     }));
 }
 
-fn gated<R: tauri::Runtime>(handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+fn gated(
+    mod_updates: Option<&'static dyn program::ModUpdates>,
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
         // the close path's commands always get through: closing never waits for the folder (webproc.rs)
         let cmd = invoke.message.command();
         if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd)).then(|| folder::current().command_refusal(cmd)).flatten() {
             invoke.resolver.reject(e);
             return true;
+        }
+        if let Some(u) = mod_updates && u.commands().contains(&cmd) {
+            return u.invoke(invoke);
         }
         handler(invoke)
     }
