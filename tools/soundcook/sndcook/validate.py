@@ -44,14 +44,12 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None):
     clipped = stats.get("clipped", 0)
     if checks["qoa_size"]:
         if native is not None and frames * channels > 120 * R.RATE:
-            dec = P.from_bytes(native.decode(qoa, frames, channels))
+            per = P.split(P.samples(native.decode(qoa, frames, channels)), channels)
             info["decoder"] = "kiln-soundcook"
-            inter = dec
         else:
             per = S.decode_qoa(qoa, frames, channels)
             info["decoder"] = "tools/kfc"
-            inter = [per[c][i] for i in range(frames) for c in range(channels)]
-        snrs = [_snr(pcm16[c::channels], inter[c::channels]) for c in range(channels)]
+        snrs = [_snr(pcm16[c::channels], per[c]) for c in range(channels)]
         snrs = [s for s in snrs if s is not None]
         snr = min(snrs) if snrs else None
         info["snr_db"] = None if snr is None else (round(snr, 2) if math.isfinite(snr) else "inf")
