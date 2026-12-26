@@ -375,7 +375,7 @@ const std::set<std::string> kParticleKeys = {"burst",  "rate",     "duration", "
                                              "spawnRadius", "gravity", "acceleration", "drag",    "spin",  "roll",  "size",  "alpha",  "color",
                                              "intensity",   "texture", "sampler",  "flipbook",    "blend", "lit",   "mesh",  "faceCamera", "depthFade",
                                              "emissive", "material", "shape", "align", "stretch", "shader", "model",  "spinAxis",
-                                             "alignAxis", "orbit", "fallbackTexture", "time", "comment"};
+                                             "alignAxis", "orbit", "fallbackTexture", "time", "space", "comment"};
 
 // .NET's char.IsWhiteSpace, what GameModelRef's string.Trim takes off: a prop key starts and ends with none of these.
 bool white_space(uint32_t cp) {
@@ -661,6 +661,10 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         else if (it->is_string() && *it == "real") d->speed_time = false;
         else p.err(at("time"), "expected \"real\" or \"speed\", got " + it->dump());
     }
+    if ((it = find(v, "space")) != v.end()) {
+        if (*it == "local") d->local_space = true;
+        else if (*it != "world") p.err(at("space"), "expected \"world\" or \"local\", got " + it->dump());
+    }
     if ((it = find(v, "lifetime")) != v.end()) {
         p.warn_range(*it, at("lifetime"), 0.f, 0.f, 3600.f, &d->life);
         if (d->life.min <= 0) p.err(at("lifetime"), "must be above 0");
@@ -700,11 +704,14 @@ void parse_particle(P& p, const ojson& v, const std::string& path, ParticleDef* 
         p.warn_number(*it, at("stretch"), 0.f, 0.f, 100.f, &d->stretch);
         if (!d->align_velocity) p.err(at("stretch"), "stretches along the velocity: it needs \"align\": \"velocity\"");
     }
-    if ((it = find(v, "shader")) != v.end()) parse_shader(p, *it, at("shader"), d);
+    if ((it = find(v, "shader")) != v.end()) {
+        if (d->local_space) p.err(at("space"), "shader hooks use world positions and velocities. Leave out shader or use world space");
+        parse_shader(p, *it, at("shader"), d);
+    }
     if ((it = find(v, "acceleration")) != v.end()) p.warn_vec3(*it, at("acceleration"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->accel);
     if ((it = find(v, "gravity")) != v.end()) {
         float g = 0;
-        if (p.warn_number(*it, at("gravity"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &g)) d->accel[1] += g;  // world y, as ParticleBlock.Gravity = -4
+        if (p.warn_number(*it, at("gravity"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &g)) d->accel[1] += g;  // y in the chosen space
     }
     if ((it = find(v, "drag")) != v.end()) p.warn_number(*it, at("drag"), 0.f, 0.f, kHuge, &d->drag);
     if ((it = find(v, "spin")) != v.end() && p.warn_range(*it, at("spin"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, &d->spin)) {
@@ -814,7 +821,8 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
         p.err(path, "expected an object, got " + v.dump());
         return;
     }
-    p.unknown(v, path, {"color", "radius", "brightness", "lifetime", "fadeIn", "fadeOut", "flicker", "fog", "offset", "comment"});
+    if (v.contains("space")) p.err(path + ".space", "lights already follow the effect. Set space on a particle instead");
+    else p.unknown(v, path, {"color", "radius", "brightness", "lifetime", "fadeIn", "fadeOut", "flicker", "fog", "offset", "comment"});
     auto at = [&](const char* k) { return path + "." + k; };
     auto it = find(v, "color");
     if (it != v.end()) p.colour(*it, at("color"), d->color);
@@ -861,8 +869,9 @@ void parse_decal(P& p, const ojson& v, const std::string& path, DecalDef* d) {
         p.err(path, "expected an object, got " + v.dump());
         return;
     }
-    p.unknown(v, path, {"texture", "normal", "color", "alpha", "size", "length", "depth", "lifetime", "fadeIn", "fadeOut", "rotation", "offset",
-                        "roughness", "metallic", "maxSlope", "surfaces", "flattenGrass", "comment"});
+    if (v.contains("space")) p.err(path + ".space", "decals already follow the effect. Set space on a particle instead");
+    else p.unknown(v, path, {"texture", "normal", "color", "alpha", "size", "length", "depth", "lifetime", "fadeIn", "fadeOut", "rotation", "offset",
+                             "roughness", "metallic", "maxSlope", "surfaces", "flattenGrass", "comment"});
     auto at = [&](const char* k) { return path + "." + k; };
     // A decal's image is colour and its normal map is data, whatever "linear" says: it is a particle texture's word.
     auto image = [&](const char* k, std::string* file) {
@@ -1226,9 +1235,12 @@ bool parse_block(const ojson& value, const std::string& name, const std::string&
     if ((it = value.find("gameSpriteModule")) != value.end() && p.boolean(*it, "gameSpriteModule", &def.game_sprite) && def.game_sprite)
         p.note("gameSpriteModule", "a diagnostic: its particles draw with a game module, which takes the first colour and size, the texture and the mesh, and bakes in the rest");
     if (def.game_sprite)
-        for (size_t i = 0; i < def.particles.size(); ++i)
+        for (size_t i = 0; i < def.particles.size(); ++i) {
             if (def.particles[i].is_model())
                 p.err("particles[" + std::to_string(i) + "].model", "gameSpriteModule draws quads with a game sprite module: a model particle can't use it");
+            if (def.particles[i].local_space)
+                p.err("particles[" + std::to_string(i) + "].space", "gameSpriteModule uses world space. Turn it off for local particles");
+        }
     if (def.particles.empty() && !def.light && def.decals.empty()) p.err("particles", "nothing to draw: give it particles, a light or decals");
     const size_t entries = def.particles.size() * 2 + (def.light ? 1 : 0) + def.decals.size();
     const std::string counted = std::to_string(entries) + " particle entries (two for each block, one for a light, one for a decal)";

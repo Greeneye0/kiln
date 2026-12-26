@@ -30,6 +30,12 @@ const uint8_t kDecal[] = {
 const uint8_t kDecalGrass[] = {
 #embed "../shaders/build/kiln_decal_grass.spv"
 };
+const uint8_t kSpriteLocal[] = {
+#embed "../shaders/build/kiln_sprite_local.spv"
+};
+const uint8_t kModelLocal[] = {
+#embed "../shaders/build/kiln_model_local.spv"
+};
 
 // SPIR-V words
 constexpr uint32_t kMagic = 0x07230203;
@@ -46,6 +52,8 @@ const ModuleInfo& starter_module(Module m) {
         {"kiln_model", kModel, sizeof kModel, content_hash(kModel, sizeof kModel)},
         {"kiln_decal", kDecal, sizeof kDecal, content_hash(kDecal, sizeof kDecal)},
         {"kiln_decal_grass", kDecalGrass, sizeof kDecalGrass, content_hash(kDecalGrass, sizeof kDecalGrass)},
+        {"kiln_sprite_local", kSpriteLocal, sizeof kSpriteLocal, content_hash(kSpriteLocal, sizeof kSpriteLocal)},
+        {"kiln_model_local", kModelLocal, sizeof kModelLocal, content_hash(kModelLocal, sizeof kModelLocal)},
     };
     return infos[static_cast<int>(m)];
 }

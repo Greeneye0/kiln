@@ -22,6 +22,14 @@ const unsigned char kData[] = {
 #embed "bindings.json"
 };
 
+// Include both spaces when checking a layout, even when no mod currently uses one of them.
+auto descriptor_modules() {
+    std::array<const ModuleInfo*, kModuleCount + 1> all{};
+    for (Module m : kModules) all[static_cast<int>(m)] = &starter_module(m);
+    all.back() = &linkable_sprite();
+    return all;
+}
+
 template <class T>
 T rd(const uint8_t* p) {
     T v;
@@ -228,9 +236,7 @@ bool parse_binding_layouts(const std::string& text, BindingLayouts* out, std::st
     const BindingLayout* made = r.find(r.made_for);
     if (!made) return fail("madeFor " + hex8(r.made_for) + " is no listed layout");
     std::set<std::pair<uint32_t, uint32_t>> used, declared;
-    const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
-                                &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &hooked})
+    for (const ModuleInfo* m : descriptor_modules())
         for (const auto& sb : module_bindings(m->data, m->size)) used.insert(sb);
     for (const auto& [number, set] : made->sets)
         for (const auto& [name, slot] : set.slots) declared.emplace(number, slot.binding);
@@ -278,9 +284,9 @@ const Committed& committed() {
 // The set-1 bindings of `of` that no module in `besides` (nor a particle module) uses.
 std::set<uint32_t> set1_beyond(const ModuleInfo& of, std::initializer_list<Module> besides) {
     std::set<std::pair<uint32_t, uint32_t>> others;
-    const ModuleInfo& hooked = linkable_sprite();
-    std::vector<const ModuleInfo*> rest = {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light),
-                                           &starter_module(Module::Model), &hooked};
+    std::vector<const ModuleInfo*> rest = {&linkable_sprite()};
+    for (Module m : kModules)
+        if (m != Module::Decal && m != Module::DecalGrass) rest.push_back(&starter_module(m));
     for (Module m : besides) rest.push_back(&starter_module(m));
     for (const ModuleInfo* m : rest)
         for (const auto& sb : module_bindings(m->data, m->size)) others.insert(sb);
@@ -413,16 +419,14 @@ bool module_set_for(const BindingLayouts& all, const BindingLayout& layout, Modu
         }
     }
     // Every descriptor of every module served must have a contract, not just the set-1 bindings that can be moved.
-    const ModuleInfo& hooked = linkable_sprite();
-    for (const ModuleInfo* m : {&starter_module(Module::Emitter), &starter_module(Module::Sprite), &starter_module(Module::Light), &starter_module(Module::Model),
-                                &starter_module(Module::Decal), &starter_module(Module::DecalGrass), &hooked})
+    for (const ModuleInfo* m : descriptor_modules())
         for (const auto& [set, binding] : module_bindings(m->data, m->size))
             if (!declared.count({set, binding})) {
                 *why = std::string(m->name) + " binds set " + std::to_string(set) + " binding " + std::to_string(binding) + ", which is no slot of bindings.json";
                 return false;
             }
     if (!s.moves.empty())
-        for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
+        for (Module m : kModules) {
             if (m == Module::Decal && !s.decals_off.empty()) continue;  // not served
             if (m == Module::DecalGrass && !(s.decals_off.empty() && s.grass_off.empty())) continue;
             const int i = static_cast<int>(m);

@@ -96,8 +96,7 @@ struct Shared {
     std::set<std::string> blobs;  // content hash text
     std::set<Guid> resources;
     bool modules = false;
-    bool model_module = false;  // kiln_model: served with the first VFX that has a model particle, never for quads alone
-    bool decal_module = false;  // kiln_decal: the same, with the first VFX that has a decal
+    bool decal_module = false;  // kiln_decal: served with the first VFX that has a decal
     bool grass_module = false;  // kiln_decal_grass: the same, with the first decal that flattens grass
 };
 
@@ -173,7 +172,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     // A bad decal module costs the decals alone, a bad grass one only the grass under them.
     std::string skip_decals = opt.skip_decals;
     std::string skip_grass = !opt.skip_grass.empty() || !opt.modules ? opt.skip_grass : opt.modules->grass_off;
-    for (Module m : {Module::Emitter, Module::Sprite, Module::Light, Module::Model, Module::Decal, Module::DecalGrass}) {
+    for (Module m : kModules) {
         if (m == Module::DecalGrass && !skip_grass.empty()) continue;   // not served, and not moved for this layout
         const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
         const std::string bad = check_module(info.data, info.size);
@@ -490,7 +489,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         std::vector<std::string> vfx_names;
         BudgetNeed need;
         std::vector<std::string> used_meshes, used_textures;
-        bool uses_model_module = false, uses_decal_module = false, uses_grass_module = false;
+        std::set<Module> particle_modules;
+        bool uses_decal_module = false, uses_grass_module = false;
         struct DecalBuilt {
             BuiltDecal built;
             std::vector<MaterialMap> maps;
@@ -646,6 +646,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             for (const DecalDef& d : b.def.decals) (d.flatten_grass > 0 ? uses_grass_module : uses_decal_module) = true;
             ++need.vfx;
             for (const ParticleDef& p : b.def.particles) {
+                if (p.is_model() || p.local_space) particle_modules.insert(p.module());
                 if (p.is_model()) continue;  // the game's own model: no Kiln mesh
                 const BuiltMesh& m = meshes.at(p.mesh);
                 if (need.meshes.insert(m.guid).second) used_meshes.push_back(p.mesh);
@@ -666,7 +667,6 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.definition = b.definition;
             built_blocks.push_back(info);
             built_vfx.emplace_back(v.guid, std::move(v.resource));
-            uses_model_module |= std::any_of(b.def.particles.begin(), b.def.particles.end(), [](const ParticleDef& p) { return p.is_model(); });
             vfx_names.push_back(mod.id + ":" + b.def.name);
         }
         // Materials: built above, and nothing is kept until the budget says yes.
@@ -832,9 +832,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 add_blob(out, shared, info.hash, info.data, info.size, info.name);
             }
         }
-        if (uses_model_module && !shared.model_module) {
-            shared.model_module = true;
-            const ModuleInfo info = opt.modules ? opt.modules->starter(Module::Model) : starter_module(Module::Model);
+        for (Module m : particle_modules) {  // add_blob shares these across mods
+            const ModuleInfo info = opt.modules ? opt.modules->starter(m) : starter_module(m);
             add_blob(out, shared, info.hash, info.data, info.size, info.name);
         }
         if (uses_decal_module && !shared.decal_module) {

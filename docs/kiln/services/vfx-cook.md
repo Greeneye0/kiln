@@ -46,6 +46,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `duration` | seconds of emission. 0 with a rate: until stopped | |
 | `delay`, `loop` | seconds; restart after the duration, which must be above 0 | 0, false |
 | `time` | since 1.0: `"real"`, or `"speed"`: the emitter's clock runs at the play's `speed` (`delay`, `duration`, `rate`, bursts, loops; `KE_FLAG_SPEED_TIME`) | real |
+| `space` | Since 1.0, `"local"` keeps a model or sprite with the effect, including its [attachment](../modding/vfx.md#keep-a-particle-on-a-joint). Custom hooks and `gameSpriteModule` require `"world"`. | world |
 | `maxCount` | alive at once, 1 to 798914 (warns above 4096) | capacity for count=16, capped at 4096 |
 | `lifetime`, `speed` | seconds, m/s: a number or `[min, max]` | 1, 1 |
 | `spread` | `"up"`, `"sphere"`, `"outward"` (away from the shape's centre), `{"cone": degrees}` | up |
@@ -53,7 +54,7 @@ the build at start (`vfx: <mod>: blocks/<file>.json: vfx.<name>.gameSpriteModule
 | `shape` | `"point"`, `{"sphere": r, "inner": r2}`, `{"shell": r}`, `{"hemisphere": r, "inner": r2}`, `{"box": [x, y, z]}` (full sizes), `{"disc": r, "inner": r2}`, `{"ring": r}`, `{"line": length}` (along x), in the effect's space | point |
 | `align`, `stretch` | `"camera"` or `"velocity"`: a camera-facing quad turns to its motion; metres of extra length per m/s (warns above 100), with `velocity` only | camera, 0 |
 | `shader` | a verified hook module is linked into Kiln's sprite; any refusal uses sprite fallback. Path: `"shaders/build/x.spv"` or `{"file", "constants": [up to 8]}` ([shaders.md](../modding/shaders.md)). | Kiln's sprite |
-| `gravity`, `acceleration` | m/s² on world y; `[x, y, z]`, added together | 0 |
+| `gravity`, `acceleration` | m/s² on y and `[x, y, z]`, added together in the chosen space | 0 |
 | `drag` | per second | 0 |
 | `spin`, `roll` | degrees per second, degrees at spawn: a number or `[min, max]` | 0 |
 | `size` | metres over life: a curve. Clamped at 64 | 0.25 |
@@ -131,6 +132,10 @@ C#. With `was`, the old name decides the id.
 | `keen::RenderMaterialResource` | a block of the `materials` section | [materials.md](../modding/materials.md). GUID from `<mod>:material:<name>`. Its textures are inline, as the game's are: BC7, BC5, BC1, a blob for the chain and one for the mip tail |
 
 Every blob, shader or not, is served under its real `ContentHash`, so the output is a pure function of the input.
+
+A local layer selects `kiln_sprite_local` or `kiln_model_local` for its child entry. Each module is shared by all layers
+that use it. World layers keep the original modules and hashes. Both spaces use the same parameters and state sizes,
+so switching space adds no particle slots, effect data or texture cost.
 
 ## At boot
 The game enumerates VFX resources once, so everything is served in `on_ready`, before its entry point.

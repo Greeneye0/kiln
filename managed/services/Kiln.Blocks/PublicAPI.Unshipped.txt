@@ -284,8 +284,13 @@ Kiln.DecalSurfaces.Characters = 16 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.BuildingDecorations = 32 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.ScatterDecorations = 64 -> Kiln.DecalSurfaces
 Kiln.DecalSurfaces.All = Kiln.DecalSurfaces.Terrain | Kiln.DecalSurfaces.Buildings | Kiln.DecalSurfaces.Roofs | Kiln.DecalSurfaces.Props | Kiln.DecalSurfaces.Characters | Kiln.DecalSurfaces.BuildingDecorations | Kiln.DecalSurfaces.ScatterDecorations -> Kiln.DecalSurfaces
+Kiln.ParticleBlock.Space.get -> Kiln.ParticleSpace?
+Kiln.ParticleBlock.Space.init -> void
 Kiln.ParticleBlock.Time.get -> Kiln.ParticleTime?
 Kiln.ParticleBlock.Time.init -> void
+Kiln.ParticleSpace
+Kiln.ParticleSpace.Local = 1 -> Kiln.ParticleSpace
+Kiln.ParticleSpace.World = 0 -> Kiln.ParticleSpace
 Kiln.ParticleTime
 Kiln.ParticleTime.Real = 0 -> Kiln.ParticleTime
 Kiln.ParticleTime.Speed = 1 -> Kiln.ParticleTime

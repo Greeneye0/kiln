@@ -31,6 +31,8 @@ as the scene lane's held parts don't. Each arrives with its evidence.
   `"fallbackTexture": "vfx/spark.png"` or `"fallbackTexture": {"file": "vfx/spark.png", "linear": true}`.
   The sprite faces the camera. Size is in metres (omitted `size` uses the model's default of 1, so 1 m across), spin is in
   the plane of the sprite and the model's orbit is inactive.
+- Since 1.0, [`ParticleBlock.Space`](../modding/vfx.md#keep-a-particle-on-a-joint) selects the coordinates of the path.
+  A model's fallback sprite uses the same space.
 - `ParticleBlock.SpinAxis : Vector3?`: JSON `"spinAxis": [x, y, z]`, normalized by the builder. A zero or non-finite axis is an
   error.
 - `ParticleBlock.Orbit : ParticleOrbit?`: JSON `"orbit": {"axis": [x, y, z], "radius": m, "degreesPerSecond": n | [min, max],
@@ -53,8 +55,10 @@ orbit rate are drawn from their ranges with the particle's seed, and the orbit a
 1. The simulation is the sprite's: acceleration, drag, then position.
 2. `roll += spin * dt` and `orbitAngle += orbitRate * dt`, both wrapped to [0, 2π) with `a - 2π·floor(a / 2π)`.
 3. Orientation = `instanceRotation * axisAngle(spinAxis, roll)`: the model turns about its own centre first.
-4. Position = `simulated + instanceRotation * (axisAngle(orbitAxis, orbitAngle) * start(orbitAxis)) * radius * instanceScale`,
-   where `start(a)` is +x projected onto the orbit's plane (+z when the axis is ±x).
+4. The orbit arm is `axisAngle(orbitAxis, orbitAngle) * start(orbitAxis) * radius`, where `start(a)` is +x projected
+   onto the orbit's plane (+z when the axis is ±x). In world space the position is `simulated + instanceRotation * arm * instanceScale`.
+   In local space it is `instancePosition + instanceRotation * (simulated + arm) * instanceScale`. The stored path stays in
+   unscaled local metres. A local draw outside ±16,000 m on any axis is skipped until it comes back inside.
 5. Scale = `sizeCurve(t) * instanceScale * play.size`, clamped to `KILN_VFX_MAX_SCALE`. `size` defaults to 1 (the model's own
    size) for a model particle and 0.25 for a quad.
 
@@ -66,8 +70,8 @@ A material without `CanDissolve` is expected to ignore it and draw whole. That i
 
 ### How it draws
 
-`kiln_model` (`native/services/vfx/shaders/kiln_model.hlsl`) is a fourth starter module beside the emitter, the sprite and the
-light. It is served only to a build that has a model particle, so a quads-only build's blobs are as before. For each live,
+`kiln_model` and `kiln_model_local` are built from `native/services/vfx/shaders/kiln_model.hlsl`. Each is served only
+when a model particle uses it. For each live,
 shown particle it appends one `keen::RenderInstanceData` (128 B) as the game's own model modules do (`KR_*` in
 `kiln_vfx_params.h`):
 

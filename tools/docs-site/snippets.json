@@ -1,6 +1,9 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["EntityId player"] }
+    } },
     "docs/kiln/modding/windows-content-and-controller.md": { "cover": "listed", "fences": {
       "4": { "wrap": "method" },
       "5": { "wrap": "file" },
