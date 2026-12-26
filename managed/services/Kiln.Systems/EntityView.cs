@@ -171,6 +171,14 @@ public unsafe ref struct EntityView
         return new Attribute32(p, size, _slice, _iter, list, index, component).Values;
     }
 
+    // A reflected layout with no generated T still has to fit the actual slot,
+    // including in prediction storage. Keep the normal access and tracking checks.
+    internal readonly ReadOnlySpan<byte> ReadBytes(string component, int length) =>
+        new(Need(component, false, length, out _, out _, out _), length);
+
+    internal readonly Span<byte> WriteBytesUnmarked(string component, int length) =>
+        new(Need(component, true, length, out _, out _, out _, mark: false), length);
+
     private readonly byte* Need(string component, bool write, int want, out int list, out int index, out int size, bool mark = true)
     {
         ArgumentException.ThrowIfNullOrEmpty(component);
