@@ -164,6 +164,8 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
         ProgramId = e.ProgramId;
         _materialA = e.MaterialA;
         _materialB = e.MaterialB;
+        HitShapeName = CombatNative.ReadHitShapeName(in e);
+        HitShapeDamageFactor = CombatNative.ReadHitShapeDamageFactor(in e);
         OwnerPlayer = Combat.ResolveOwnerPlayer(Attacker, Source, ImpactId);
         Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
         Step = e.Step;
@@ -181,6 +183,7 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
         HealthMax = healthMax;
         Origin = CombatOrigin.Kiln;
         IsPlayer = isPlayer;
+        HitShapeDamageFactor = 1f;
         OwnerPlayer = Combat.ResolveOwnerPlayer(Attacker, Source, ImpactId);
     }
 
@@ -257,6 +260,15 @@ public abstract class PendingHitEvent : CancelableEvent, IEntityEvent
         get => HitMaterial.FromId(_materialA);
         set => _materialA = value?.Id ?? 0;
     }
+
+    /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public string? HitShapeName { get; }
+
+    /// <summary>Damage factor configured on the custom hit shape that received the hit (already applied to
+    /// <see cref="OriginalAmount"/> and <see cref="Amount"/>; handlers can still adjust <see cref="Amount"/> or cancel).
+    /// Defaults to <c>1</c> when no custom hit shape was hit. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public float HitShapeDamageFactor { get; }
 }
 
 /// <summary>An entity is about to take damage from a hit (Forge: LivingAttackEvent + LivingHurtEvent +
@@ -405,6 +417,8 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
         Position = new WorldPosition(e.Position.X, e.Position.Y, e.Position.Z);
         Step = e.Step;
         Id = e.Id;
+        HitShapeName = CombatNative.ReadHitShapeName(in e);
+        HitShapeDamageFactor = CombatNative.ReadHitShapeDamageFactor(in e);
     }
 
     internal EntityKnockbackEvent(EntityId target, EntityId attacker, EntityId source, int strength, HitReaction reaction, bool isPlayer)
@@ -416,6 +430,7 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
         Reaction = OriginalReaction = reaction;
         Origin = CombatOrigin.Kiln;
         IsPlayer = isPlayer;
+        HitShapeDamageFactor = 1f;
     }
 
     internal ulong Id { get; }
@@ -463,6 +478,11 @@ public sealed class EntityKnockbackEvent : CancelableEvent, IEntityEvent
     public WorldPosition Position { get; }
     /// <summary>The sim step the engine produced the hit in.</summary>
     public ulong Step { get; }
+    /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public string? HitShapeName { get; }
+    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public float HitShapeDamageFactor { get; }
 }
 
 /// <summary>An entity is about to take fall damage (Forge: LivingFallEvent). The game's fall damage bypasses hits
@@ -561,6 +581,8 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
         Reaction = (HitReaction)e.Reaction;
         PushBack = e.PushBack;
         AttackCategory = e.AttackCategory;
+        HitShapeName = CombatNative.ReadHitShapeName(in e);
+        HitShapeDamageFactor = CombatNative.ReadHitShapeDamageFactor(in e);
     }
 
     /// <summary>The entity whose health changed: the creature, or for a hit on a weak spot with health of its own, the weak
@@ -629,6 +651,11 @@ public sealed class EntityDamagedEvent : KilnEvent, IEntityEvent
     public WorldPosition Position { get; }
     /// <summary>The sim step the hit was reported for.</summary>
     public ulong Step { get; }
+    /// <summary>Name of the custom hit shape that received the hit, or <c>null</c> when the hit did not land on a named
+    /// custom hit shape. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public string? HitShapeName { get; }
+    /// <summary>Damage factor configured on the custom hit shape that received the hit, or <c>1</c> when none. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public float HitShapeDamageFactor { get; }
     internal bool RawLethal { get; }
 }
 

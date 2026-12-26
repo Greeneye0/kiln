@@ -26,14 +26,16 @@ static int g_fail = 0;
 // layout, not a game's: the filter reads where the fields say, so any layout inside the record does.
 constexpr HitFields kF = [] {
     HitFields f;
-    f.target = 0x14, f.root_target = 0x28, f.source = 0x3C, f.root_source = 0x08, f.impact = 0x50;
+    f.target = 0x14, f.part = 0x54, f.root_target = 0x28, f.source = 0x3C, f.root_source = 0x08, f.impact = 0x50;
     return f;
 }();
 
 struct Rec {
     uint8_t b[0x200] = {};
-    Rec(uint32_t target, uint32_t root_target, uint32_t source, uint32_t root_source, uint32_t impact = 0) {
+    Rec(uint32_t target, uint32_t root_target, uint32_t source, uint32_t root_source, uint32_t impact = 0,
+        uint32_t part = 0) {
         std::memcpy(b + kF.target, &target, 4);
+        std::memcpy(b + kF.part, &part, 4);
         std::memcpy(b + kF.root_target, &root_target, 4);
         std::memcpy(b + kF.source, &source, 4);
         std::memcpy(b + kF.root_source, &root_source, 4);
@@ -62,6 +64,8 @@ static const Shape kShapes[] = {
     {"Kiln's Combat.Damage on the doll (AsGameHit)", Rec(kDoll, kDoll, kPlayer, kPlayer), {kDoll, kDoll, kPlayer, kPlayer}},
     {"the player's swing on the other", Rec(kOther, kOther, kSwing, kPlayer), {kOther, kOther, kPlayer, kSwing}},
     {"the other's attack on the player", Rec(kPlayer, kPlayer, kOtherClaw, kOther), {kPlayer, kPlayer, kOther, kOtherClaw}},
+    {"the player's hit propagated from a child hit-shape collider (applyDamage overwrote target to root, saved child at part)",
+     Rec(kDoll, kDoll, kArea, kPlayer, 0x1234, kWeakSpot), {kDoll, kWeakSpot, kPlayer, kArea}},
 };
 
 static bool names(const HitEntities& e, uint32_t id) {
@@ -112,13 +116,19 @@ static void counted() {
 static void fields() {
     const HitFields unset;
     CHECK(!unset.fits(0x150));
-    CHECK(kF.fits(0x54) && !kF.fits(0x53));  // the last byte of the last id inside the record, and one past it
+    CHECK(kF.fits(0x58) && !kF.fits(0x57));  // the last byte of `part` (0x54..0x57) inside the record, and one past it
+    HitFields no_part = kF;
+    no_part.part = -1;
+    CHECK(no_part.fits(0x54) && !no_part.fits(0x53));  // optional part unset falls back to target
     HitFields lost = kF;
     lost.impact = -1;  // one capture missing is enough
     CHECK(!lost.fits(0x200));
     HitFields far = kF;
     far.source = INT64_MAX;  // no overflow on a wild offset
     CHECK(!far.fits(0x200));
+    HitFields far_part = kF;
+    far_part.part = INT64_MAX;
+    CHECK(!far_part.fits(0x200));
     CHECK(!kF.fits(0) && !kF.fits(-1));
     std::printf("fields: done\n");
 }

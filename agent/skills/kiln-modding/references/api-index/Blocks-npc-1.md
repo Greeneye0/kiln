@@ -129,6 +129,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Chains { get; init; } -> IReadOnlyList<ModelChainBlock>?` `0.2.17` — Joint chains of `BodyBlock.Model`'s skeleton the game swings, cooked into the model when the mod builds.
 - `Cloth { get; init; } -> IReadOnlyList<ModelClothBlock>?` `0.2.17` — Primitives of `BodyBlock.Model` the game simulates as cloth, cooked into the model when the mod builds (a body in...
 - `Colliders { get; init; } -> IReadOnlyList<ColliderBlock>?` — Its collision: the first shape for hits, the second for what it bumps into; one shape is both.
+- `HitShapes { get; init; } -> IReadOnlyList<HitShapeBlock>?` `upcoming` — Joint-attached combat hit shapes (boxes, capsules, spheres) on this authored body's skeleton, without consuming...
 - `Key { get; init; } -> string` — How JSON names a premade.
 - `Like { get; init; } -> string?` — In JSON, the premade this one starts from.
 - `Model { get; init; } -> string?` — A skinned glTF of the mod (its path in the mod's folder).
@@ -143,6 +144,20 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 
 ## BodyFraming `0.2.58` — Builds an orbit profile from body authoring data.
 - `static Orbit(EntityId target, BodyVisualBounds bounds, float instanceScale, float viewAngleDegrees = 60, float padding = 1.15, float minimumDistance = 1) -> CameraProfile` — Centres a `CameraRotationMode.FreeOrbit` profile on the bounds and fits their enclosing sphere.
+
+## BodyHitShape `upcoming` — A verified hit shape resolved against a creature's cooked skeleton (`CreatureHandle.HitShapes`).
+- `Center { get; } -> Vector3` — Centre in unscaled joint-local game axes (metres).
+- `DamageFactor { get; } -> float` — Configured damage factor (>= 0; default 1).
+- `DisplayName { get; } -> string` — Human-readable label (never null or empty).
+- `Enabled { get; } -> bool` — Initial enabled state at spawn.
+- `HalfLength { get; } -> float` — Half of a capsule's cylinder length in metres (zero for box and sphere).
+- `HalfSize { get; } -> Vector3` — Box half-extents in metres (zero for capsule and sphere).
+- `Joint { get; } -> string` — Skeleton joint name.
+- `JointIndex { get; } -> int` — Joint index in the cooked skeleton.
+- `Name { get; } -> string?` — Optional shape name, or `null` when unnamed.
+- `Orientation { get; } -> Quaternion` — Normalized joint-local rotation quaternion.
+- `Radius { get; } -> float` — Capsule or sphere radius in metres (zero for box).
+- `Shape { get; } -> HitShapeKind` — Geometric primitive.
 
 ## BodyPointBlock `0.2.58` — A name for an animation slot mapped in the body's `BodyBlock.Slots`.
 - `Name { get; init; } -> string` — The case-sensitive lookup name.
@@ -245,6 +260,7 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `DisplayName { get; } -> string` `0.2.58` — The creature's name as players read it: never null or empty, and never the `mod:name` id...
 - `DisplayNameSource { get; } -> DisplayNameSource` `0.2.58` — Where `CreatureHandle.DisplayName` comes from: `DisplayNameSource.Mod` for `CreatureBlock.Name`, the game creature's...
 - `FlightStates { get; } -> CreatureFlightStates?` `0.2.58` — The body's checked flight animation state IDs, when supplied by its cook.
+- `HitShapes { get; } -> IReadOnlyList<BodyHitShape>` `upcoming` — The body's verified joint-attached combat hit shapes, in authored order.
 - `Spawn(WorldPosition at, float yawDegrees = 0, CreatureSpawnOptions? options = null) -> Task<EntityId>` — Spawns one with all its parts.
 - `StartGaits(ControlLeaseId lease, int priority = 0) -> CreatureGaitDriver?` `0.2.58` — Starts selecting authored gaits from this body's measured speed on each authoritative server step.
 - `StartGaits(RideSessionId ride, int priority = 0) -> CreatureGaitDriver?` `0.2.58` — Starts selecting authored gaits for the calling mod's active ride on this creature template.
@@ -252,6 +268,15 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Template { get; } -> string` — The template its creatures are: a game creature's, or a new one for a body of its own.
 - `Variant { get; } -> string` — The kiln.creatures variant every creature of this block is: `/creature spawn` takes it.
 - `VisualBounds { get; } -> BodyVisualBounds?` `0.2.58` — The body's authored visual extents, when supplied.
+
+## CreatureHitShapes `upcoming` — Runtime control and readback for custom joint-attached hit shapes defined on `BodyBlock.HitShapes`.
+Extension members (C# 14): call them on the receiver (`CreatureRef.X`), not on `CreatureHitShapes`.
+- `static Get(EntityId creature) -> IReadOnlyList<LiveHitShape>` — Reads the live state of every custom hit-shape part attached to `creature`, or an empty list when the creature has none.
+- `CreatureRef.GetHitShapes() -> IReadOnlyList<LiveHitShape>` — Reads the live state of every custom hit-shape part on this creature.
+- `static IsEnabled(EntityId creature, string name) -> bool?` — Reads the current enabled state of custom hit shapes named `name` on `creature`: `true` if any matching part is...
+- `CreatureRef.IsHitShapeEnabled(string name) -> bool?` — Reads the current enabled state of custom hit shapes named `name` on this creature, or `null` when none match.
+- `static SetEnabled(EntityId creature, string name, bool enabled) -> int` — Switches every custom hit shape with `name` on `creature` on or off while the creature lives.
+- `CreatureRef.SetHitShapeEnabled(string name, bool enabled) -> int` — Switches every custom hit shape with `name` on this creature on or off.
 
 ## CreatureStats — What a creature is worth in a fight.
 - `Damage { get; init; } -> double?` — Its share of damage dealt, 1 as the game has it.
@@ -298,6 +323,24 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
+## HitShapeBlock `upcoming` — One combat hit shape attached to a skeleton joint on an authored `BodyBlock`.
+- `static Box(string joint, Vector3 halfSize, Vector3 center = default(Vector3), string? name = null, float damageFactor = 1, bool enabled = true, Quaternion? orientation = null) -> HitShapeBlock` — Creates a joint-attached box hit shape.
+- `static Capsule(string joint, float radius, float halfLength, Vector3 center = default(Vector3), string? name = null, float damageFactor = 1, bool enabled = true, Quaternion? orientation = null) -> HitShapeBlock` — Creates a joint-attached capsule hit shape aligned along the joint's local X axis.
+- `Center { get; init; } -> Vector3` — Shape centre in unscaled joint-local game axes (metres).
+- `DamageFactor { get; init; } -> float` — Damage multiplier applied to incoming hits on this shape before combat hooks run (default 1; any finite value >= 0).
+- `Enabled { get; init; } -> bool` — Whether the shape starts enabled when the creature spawns (default `true`).
+- `HalfLength { get; init; } -> float?` — Half of a capsule's cylinder length in metres (default 0; full length is `2 * HalfLength + 2 * Radius`).
+- `HalfSize { get; init; } -> Vector3?` — Box half-extents [hx, hy, hz] in metres.
+- `Joint { get; init; } -> string` — Skeleton joint name on the body's model.
+- `Name { get; init; } -> string?` — Optional free shape name (up to 63 UTF-8 bytes), reported in combat events (`PendingHitEvent.HitShapeName`...
+- `Orientation { get; init; } -> Quaternion?` — Optional joint-local rotation quaternion [x, y, z, w].
+- `Radius { get; init; } -> float?` — Radius in metres.
+- `Shape { get; init; } -> HitShapeKind` — Shape primitive: `HitShapeKind.Box` (default), `HitShapeKind.Capsule`, or `HitShapeKind.Sphere`.
+- `static Sphere(string joint, float radius, Vector3 center = default(Vector3), string? name = null, float damageFactor = 1, bool enabled = true) -> HitShapeBlock` — Creates a joint-attached sphere hit shape.
+
+## HitShapeKind `upcoming` — Geometric primitive of a joint-attached combat hit shape (`HitShapeBlock`).
+enum: Box, Capsule, Sphere
+
 ## IdleTask `0.2.17` — Stand idle, for the time the game's villager rolls for an idle.
 
 ## INpcBlock — The blocks of a creature: what `Blocks.Define` takes for them asks players' games for no more than the parts need.
@@ -319,23 +362,12 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `States { get; init; } -> IDictionary<AnimState, Clip>?` `0.2.74` — An animation or blend of its own for states of this animation, in place of `LayerBlock.Clip`, `LayerBlock.Blend` and...
 - `Weight { get; init; } -> double?` — How strongly the layer applies.
 
-## ModelChainBlock `0.2.17` — A chain of the skeleton's joints the game swings (its chains2): from `ModelChainBlock.RootJoint`, whose parent stays animated, to `ModelChainBlock.TipJoint` along one...
-- `BendStiffness { get; init; } -> double` — The game's own coefficient (known to work in [0, 1000000]).
-- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` `0.2.74` — Spheres the chain does not pass through: a mane against the neck, a tail against the rump.
-- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
-- `ParticleMassKg { get; init; } -> double` — The mass of one moving joint in kg (not of the chain), above 0 (known to work in [0.001, 100]).
-- `ParticleRadius { get; init; } -> double` — Metres, [0, 65.535] (stored in u16 millimetres; known to work in [0, 1]).
-- `RootJoint { get; init; } -> string` — The first joint that swings: a name of the model's skeleton.
-- `Stiffness { get; init; } -> double` — The game's own coefficient (known to work in [1, 1000000]).
-- `TipJoint { get; init; } -> string` — The last joint, below the root.
-
-## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
-- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.
-- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
-- `Gravity { get; init; } -> double` — m/s2 downwards (known to work in [0, 50]).
-- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around...
-- `Mesh { get; init; } -> int` — The glTF mesh, by its index in the file.
-- `ParticleIds { get; init; } -> IReadOnlyList<int>?` — One id (0 or more) per POSITION element of the primitive.
-- `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
-- `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
-- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).
+## LiveHitShape `upcoming` — Live runtime state of one child hit-shape part on a spawned creature (`CreatureHitShapes.Get`).
+- `Active { get; } -> bool` — True when the child entity currently exists with its collider toggle active.
+- `DamageFactor { get; } -> float` — Damage multiplier applied to hits on this part.
+- `DisplayName { get; } -> string` — Human-readable label (never null or empty).
+- `Enabled { get; } -> bool` — Desired enabled state of this part (changed by `CreatureHitShapes.SetEnabled`).
+- `Joint { get; } -> string?` — Skeleton joint name when known from the creature's definition, else `null`.
+- `JointIndex { get; } -> int` — Skeleton joint index driving this part.
+- `Name { get; } -> string?` — Optional shape name, or `null` when unnamed.
+- `PartEntity { get; } -> EntityId` — The spawned child collider entity carrying this hit shape group.

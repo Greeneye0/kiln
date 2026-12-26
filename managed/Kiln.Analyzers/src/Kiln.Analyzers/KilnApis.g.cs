@@ -91,6 +91,7 @@ internal static partial class KilnApis
         "M:Kiln.ActorAnimations.SetLocomotionStates(Kiln.AnimationLease,System.Nullable{System.UInt32},System.Nullable{System.UInt32})", // ActorAnimations.SetLocomotionStates(AnimationLease, uint?, uint?): via ActorAnimations.SetLocomotionCore(AnimationLease, LocomotionStates)
         "M:Kiln.ActorAnimations.SetStart(Kiln.AnimationLease,Kiln.AnimationStart)", // ActorAnimations.SetStart(AnimationLease, AnimationStart): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
         "M:Kiln.ActorAnimations.StartOf(Kiln.AnimationLease)", // ActorAnimations.StartOf(AnimationLease): via ActorAnimations.TryOwn(AnimationLease, out ActorAnimations.Request)
+        "M:Kiln.ActorAnimations.TimeOf(Kiln.EntityId)", // ActorAnimations.TimeOf(EntityId): Game.AssertTickThread
         "M:Kiln.AffixPoolHandle.Roll(Kiln.ItemInstanceRef,System.Random,System.Boolean)", // AffixPoolHandle.Roll(ItemInstanceRef, Random?, bool): via Affixes.Roll(ItemInstanceRef, AffixPoolHandle, Random?, bool)
         "M:Kiln.Affixes.Active(Kiln.EntityId)", // Affixes.Active(EntityId): Services.RequireTickThread
         "M:Kiln.Affixes.Add(Kiln.ItemInstanceRef,System.String,System.Int32,System.Nullable{System.Double},System.Random)", // Affixes.Add(ItemInstanceRef, string, int, double?, Random?): via AffixRuntime.Guarded<T>(string, Func<InstanceKey<AffixData>, T>)
@@ -112,6 +113,11 @@ internal static partial class KilnApis
         "M:Kiln.AiAccess.Set(System.String,System.Double)", // AiAccess.Set(string, double): via AiAccess.Set(string, string)
         "M:Kiln.AiAccess.Set(System.String,System.String)", // AiAccess.Set(string, string): via Creatures.Tick(string)
         "M:Kiln.AiStats.SummonsOf(Kiln.EntityId)", // AiStats.SummonsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrent.Update(Kiln.AirColumn)", // AirCurrent.Update(AirColumn): Game.AssertTickThread
+        "M:Kiln.AirCurrents.Create(Kiln.AirColumn,System.Collections.Generic.IEnumerable{Kiln.EntityId})", // AirCurrents.Create(AirColumn, IEnumerable<EntityId>?): Game.AssertTickThread
+        "M:Kiln.AirCurrents.For(Kiln.EntityId)", // AirCurrents.For(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrents.get_All", // AirCurrents.All.get: via AirRuntime.List(string?)
+        "M:Kiln.AirCurrents.get_Own", // AirCurrents.Own.get: via AirRuntime.List(string?)
         "M:Kiln.AltarClasses.Get(Kiln.EntityId)", // AltarClasses.Get(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Remove(Kiln.EntityId)", // AltarClasses.Remove(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Set(Kiln.EntityId,Kiln.AltarClass)", // AltarClasses.Set(EntityId, AltarClass): via AltarClassRuntime.Require(string)
@@ -175,6 +181,7 @@ internal static partial class KilnApis
         "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool)
         "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
         "M:Kiln.Attributes.TrySet(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TrySet(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, out AttributeReading)
+        "M:Kiln.Audio.HoldGameMusicFor(Kiln.EntityId,System.Single,System.TimeSpan,System.TimeSpan,System.Nullable{System.TimeSpan},System.String)", // Audio.HoldGameMusicFor(EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?): via AudioRelay.HoldMusic(ModContext?, EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?)
         "M:Kiln.Bans.Add(Kiln.PlayerRef,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(PlayerRef, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Add(System.UInt64,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(ulong, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Remove(System.UInt64)", // Bans.Remove(ulong): Game.AssertTickThread
@@ -452,6 +459,12 @@ internal static partial class KilnApis
         "M:Kiln.CreatureGaitDriver.Stop", // CreatureGaitDriver.Stop(): via CreatureGaitDriver.RequireOwner()
         "M:Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId,System.Int32)", // CreatureHandle.StartGaits(ControlLeaseId, int): Game.AssertTickThread
         "M:Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId,System.Int32)", // CreatureHandle.StartGaits(RideSessionId, int): Game.AssertTickThread
+        "M:Kiln.CreatureHitShapes..GetHitShapes", // CreatureHitShapes.extension(CreatureRef).GetHitShapes(): via CreatureHitShapes.Get(EntityId)
+        "M:Kiln.CreatureHitShapes..IsHitShapeEnabled(System.String)", // CreatureHitShapes.extension(CreatureRef).IsHitShapeEnabled(string): via CreatureHitShapes.IsEnabled(EntityId, string)
+        "M:Kiln.CreatureHitShapes..SetHitShapeEnabled(System.String,System.Boolean)", // CreatureHitShapes.extension(CreatureRef).SetHitShapeEnabled(string, bool): via CreatureHitShapes.SetEnabled(EntityId, string, bool)
+        "M:Kiln.CreatureHitShapes.Get(Kiln.EntityId)", // CreatureHitShapes.Get(EntityId): Services.RequireTickThread
+        "M:Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId,System.String)", // CreatureHitShapes.IsEnabled(EntityId, string): via CreatureHitShapes.Get(EntityId)
+        "M:Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId,System.String,System.Boolean)", // CreatureHitShapes.SetEnabled(EntityId, string, bool): Services.RequireTickThread
         "M:Kiln.CreatureModels.TryGet(Kiln.EntityId,Kiln.CreatureModelInfo@)", // CreatureModels.TryGet(EntityId, out CreatureModelInfo): Services.RequireTickThread
         "M:Kiln.CreatureRef.FeatureAccess.Disable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Disable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Enable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
@@ -1137,6 +1150,8 @@ internal static partial class KilnApis
         "M:Kiln.Sound.PlayMusic(Kiln.SoundId,System.Single,System.TimeSpan)", // Sound.PlayMusic(SoundId, float, TimeSpan): via AudioRelay.Play(byte, SoundId, SoundScene, WorldPosition, EntityId, float, float, long, EntityId)
         "M:Kiln.Sound.PlayOn(Kiln.SoundId,Kiln.EntityId,System.Single)", // Sound.PlayOn(SoundId, EntityId, float): Services.RequireTickThread
         "M:Kiln.Sound.Stop(Kiln.SoundHandle,System.TimeSpan)", // Sound.Stop(SoundHandle, TimeSpan): via AudioRelay.Stop(SoundHandle, TimeSpan)
+        "M:Kiln.SoundGroup.Dispose", // SoundGroup.Dispose(): via SoundGroup.Stop(TimeSpan)
+        "M:Kiln.SoundGroup.Stop(System.TimeSpan)", // SoundGroup.Stop(TimeSpan): via Sound.Stop(SoundHandle, TimeSpan)
         "M:Kiln.Spawn.CleanupTracked(System.String,System.String)", // Spawn.CleanupTracked(string?, string?): via Spawn.Require(string)
         "M:Kiln.Spawn.Destroy(Kiln.EntityId)", // Spawn.Destroy(EntityId): via Spawn.Require(string)
         "M:Kiln.Spawn.DestroyIfAlive(Kiln.EntityRef)", // Spawn.DestroyIfAlive(EntityRef): via Spawn.Require(string)

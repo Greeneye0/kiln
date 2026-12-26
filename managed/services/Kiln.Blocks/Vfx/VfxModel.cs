@@ -446,6 +446,22 @@ internal sealed class Vec3Converter : JsonConverter<Vector3>
     }
 }
 
+internal sealed class QuatConverter : JsonConverter<Quaternion>
+{
+    public override Quaternion Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        var a = JsonSerializer.Deserialize<float[]>(ref r, o);
+        return a is { Length: 4 } ? new Quaternion(a[0], a[1], a[2], a[3]) : throw new JsonException("takes [x, y, z, w]");
+    }
+
+    public override void Write(Utf8JsonWriter w, Quaternion v, JsonSerializerOptions o)
+    {
+        w.WriteStartArray();
+        w.WriteNumberValue(v.X); w.WriteNumberValue(v.Y); w.WriteNumberValue(v.Z); w.WriteNumberValue(v.W);
+        w.WriteEndArray();
+    }
+}
+
 // A model particle's model as its GameModelRef.Key: "item:0x1234abcd" (also "item:305441741"), "prop:<template name>". The native cook reads the
 // same keys (cook/define.cpp model_key). "none" names no model, and a live visual reference is never written: it belongs to one entity in one session.
 internal sealed class ModelKeyConverter : JsonConverter<GameModelRef?>

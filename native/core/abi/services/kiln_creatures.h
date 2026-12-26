@@ -496,7 +496,7 @@ enum {
     KILN_GRAPH_INPUT_OUTRANKED = 3 /* another hold of the same number on this creature wins */
 };
 
-/* ---- Joint-attached creature hit shapes: what 1.0's hit_shapes_* take (held rows here) ---- */
+/* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (hit_shapes_*) ---- */
 typedef struct KilnHitShapePartDesc {
     uint32_t size;          /*  0  set to sizeof(KilnHitShapePartDesc) */
     KilnEntity part_entity; /*  4  spawned child collider entity */
@@ -887,14 +887,19 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* graph_input_hide)(KilnOwner owner, KilnEntity entity, uint32_t input);
     KilnResult(KILN_CALL* graph_screen_get)(KilnEntity entity, uint32_t input, KilnCreatureScreenGraph* out);
 
-    /* ---- 1.0's ten rows between graph_screen_get and graph_time_get, here so that graph_time_get sits at 1.0's offset.
-     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
-     * size, a count or a text reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
+    /* ---- since mod API 0.2.80 (0.2.0-dev.33.37): joint-attached creature hit shapes (appended; check header.size >= 576) ----
+     * Drives child collider entities from arbitrary skeleton joints without consuming AttachmentSlots, applies
+     * per-shape damage factors in kiln.combat, follows live creature scale changes, and toggles shapes by name.
+     * Tick thread except hit_shapes_status (any thread). */
     KilnResult(KILN_CALL* hit_shapes_bind)(KilnOwner owner, KilnEntity parent, const KilnHitShapePartDesc* parts, uint32_t count);
     KilnResult(KILN_CALL* hit_shapes_unbind)(KilnEntity parent);
     KilnResult(KILN_CALL* hit_shapes_set_enabled)(KilnEntity parent, KilnStr name, uint8_t enabled, uint32_t* out_matched);
     KilnResult(KILN_CALL* hit_shapes_get)(KilnEntity parent, KilnHitShapePartState* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* hit_shapes_status)(KilnHitShapesStatus* out);
+
+    /* ---- 1.0's five rows between hit_shapes_status and graph_time_get, here so that graph_time_get sits at 1.0's offset.
+     * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
+     * size, a count or a text reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
     KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
     KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
     KilnResult(KILN_CALL* circle_set)(KilnOwner owner, KilnEntity entity, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
@@ -925,11 +930,11 @@ static_assert(offsetof(KilnCreaturesApi, rules_job_handlers) == 448, "KilnCreatu
 static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreaturesApi.graph_input_hold (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
-static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreaturesApi.hit_shapes_bind (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, hit_shapes_unbind) == 544, "KilnCreaturesApi.hit_shapes_unbind (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, hit_shapes_set_enabled) == 552, "KilnCreaturesApi.hit_shapes_set_enabled (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, hit_shapes_get) == 560, "KilnCreaturesApi.hit_shapes_get (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, hit_shapes_status) == 568, "KilnCreaturesApi.hit_shapes_status (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreaturesApi.hit_shapes_bind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_unbind) == 544, "KilnCreaturesApi.hit_shapes_unbind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_set_enabled) == 552, "KilnCreaturesApi.hit_shapes_set_enabled (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_get) == 560, "KilnCreaturesApi.hit_shapes_get (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_status) == 568, "KilnCreaturesApi.hit_shapes_status (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (1.0's row; no managed mirror in this release)");
 static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (1.0's row; no managed mirror in this release)");
 static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (1.0's row; no managed mirror in this release)");
@@ -938,7 +943,7 @@ static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.c
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(sizeof(KilnCreaturesApi) == 632, "KilnCreaturesApi ends after graph_screen_time_get (append rows after it; managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
-static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24, "KilnHitShape* (1.0's rows; no managed mirror in this release)");
+static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24, "KilnHitShape* (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
 static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72, "KilnCreatureNoiseRequest, KilnCreatureLastNoise (1.0's rows; no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160, "KilnCreatureCircleOrder, KilnCreatureCircleState (1.0's rows; no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (1.0's row; no managed mirror in this release)");

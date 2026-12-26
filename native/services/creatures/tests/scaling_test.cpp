@@ -60,6 +60,7 @@ void ai_release_owner(KilnOwner) {}
 void rules_release_owner(KilnOwner) {}
 void brains_release_owner(KilnOwner) {}
 void anim_state_release_owner(KilnOwner) {}
+void hit_shapes_release_owner(KilnOwner) {}
 int64_t rules_ai_switch_offset() { return -1; }
 
 namespace test {

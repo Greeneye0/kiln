@@ -82,20 +82,7 @@ int main() {
     CHECK(kcr::rules_job_handlers_later(&info, 1, &count) == KILN_ERR_UNAVAILABLE && count == 0);
     CHECK(kcr::rules_job_handlers_later(nullptr, 0, nullptr) == KILN_ERR_UNAVAILABLE);
 
-    // the hit shapes, noises and circle orders: nothing is bound, made or ordered, and every out is cleared
-    KilnHitShapePartDesc part{};
-    part.size = sizeof part;
-    CHECK(kcr::hit_shapes_bind_later(1, 7, &part, 1) == KILN_ERR_UNAVAILABLE);
-    CHECK(kcr::hit_shapes_bind_later(1, 7, nullptr, 0) == KILN_ERR_UNAVAILABLE);
-    CHECK(kcr::hit_shapes_unbind_later(7) == KILN_ERR_UNAVAILABLE);
-    count = 9;
-    CHECK(kcr::hit_shapes_set_enabled_later(7, {}, 1, &count) == KILN_ERR_UNAVAILABLE && count == 0);
-    CHECK(kcr::hit_shapes_set_enabled_later(7, {}, 1, nullptr) == KILN_ERR_UNAVAILABLE);
-    count = 9;
-    KilnHitShapePartState state{};
-    CHECK(kcr::hit_shapes_get_later(7, &state, 1, &count) == KILN_ERR_UNAVAILABLE && count == 0);
-    CHECK(kcr::hit_shapes_get_later(7, nullptr, 0, nullptr) == KILN_ERR_UNAVAILABLE);
-    CHECK(cleared<KilnHitShapesStatus>([](KilnHitShapesStatus* out) { return kcr::hit_shapes_status_later(out); }));
+    // the noises and circle orders: nothing is made or ordered, and every out is cleared
     KilnCreatureNoiseRequest noise{};
     noise.size = sizeof noise;
     CHECK(kcr::make_noise_later(&noise) == KILN_ERR_UNAVAILABLE && kcr::make_noise_later(nullptr) == KILN_ERR_UNAVAILABLE);

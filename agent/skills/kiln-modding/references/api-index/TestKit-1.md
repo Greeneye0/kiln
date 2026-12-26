@@ -36,6 +36,17 @@ enum: Real, RecordingFake, Unavailable
 - `Kind { get; init; } -> TestKit.CoverageKind` — Real, a recording fake, or unavailable offline.
 - `Note { get; init; } -> string` — One line: what holds and what does not.
 
+## TestKit.FakeAudio `upcoming` — An opt-in recording table for local audio tests.
+- `FakeAudio()` — Install the table until disposal.
+- `DisplayName { get; } -> string` — The name of this fake in messages.
+- `Dispose() -> void` — Put the previous audio table back and forget all holds.
+- `LastGroup { get; } -> IReadOnlyList<SoundId>` — Layers sent in the last start, in order.
+- `LastStopFade { get; } -> TimeSpan` — The fade of the last `Sound.Stop`, zero when it had none.
+- `LastWait { get; } -> TimeSpan` — How long the last group could wait for its sounds to load.
+- `LeaveWorld() -> void` — Return all holds except those kept through the menu.
+- `Missing { get; set; } -> SoundId` — The cue to report missing on load and play.
+- `Refused { get; set; } -> SoundId` — The next group's cue to refuse.
+
 ## TestKit.FakeBlobRegistration `0.2.3` — A content blob a mod registered with the kit's kiln.assets (`Assets.AddBlob`, `OverrideBlob`).
 - `FakeBlobRegistration()`
 - `FakeBlobRegistration(string Hash, ulong Owner, bool Override)`

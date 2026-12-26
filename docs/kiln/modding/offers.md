@@ -75,12 +75,13 @@ if (Offers.PickOf(player) == creature)
 ```
 
 Kiln measures the skin as the closest point on the body's oriented box. It uses `BodyBlock.VisualBounds`
-when supplied, otherwise the cooked model bounds.
+when supplied. Otherwise it encloses the active [hit shapes on the body's joints](npc-blocks.md#joint-attached-hit-shapes-since-mod-api-0280),
+falling back to the cooked model bounds.
 For game creatures Kiln can read the local targeting bounds in `Enemy01BehaviorState` and use
 an animation slot name as the joint. A box includes the space between the legs. The box follows
-the server's current position, rotation (including pitch and roll) and scale. A joint uses the animation
-slot on it, if it carries one, otherwise its rest position in the model on the moving body. Give an animated joint
-a slot in `Slots` to follow its motion relative to the body. A creature cooked by an older Kiln has only the joints
+the server's current position, rotation (including pitch and roll) and scale. A joint uses an active
+hit shape's joint transform, then an animation slot on that joint, then its rest position in the model on the
+moving body. Give an animated joint a slot or a hit shape to follow its motion relative to the body. A creature cooked by an older Kiln has only the joints
 with a slot: cook the mod again for the others.
 Missing geometry or an unavailable picker leaves the game's normal distance in effect and gives a warning.
 

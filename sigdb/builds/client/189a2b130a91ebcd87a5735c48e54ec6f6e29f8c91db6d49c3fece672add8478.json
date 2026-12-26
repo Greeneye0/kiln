@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2720,
-    "constants": 2960,
-    "features": 575
+    "symbols": 2724,
+    "constants": 2963,
+    "features": 577
   },
   "features": {
     "abilities.attributes": true,
@@ -233,6 +233,7 @@
     "creatures.arsenals": true,
     "creatures.attacks": true,
     "creatures.commands": true,
+    "creatures.hit_shapes": true,
     "creatures.ready": true,
     "creatures.reflection": true,
     "creatures.rules": true,
@@ -700,6 +701,7 @@
     "abilities/SpecialAbilityUpdate": "0x23fb10",
     "abilities/TriggerSequence": "0x21c020",
     "altar/WorkshopCheck": "0x27b77b",
+    "anim/ExportJoints": "0x92b3f0",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
     "anim/NodeFind": "0x936c40",
@@ -2383,6 +2385,7 @@
     "anim/instance.force": "0xf52",
     "anim/instance.force_loop": "0xfc6",
     "anim/instance.nodes": "0x4b0",
+    "anim/instance.pose": "0x5e0",
     "anim/instance.slots": "0x640",
     "anim/instance.states": "0x10",
     "anim/instance.stride": "0xfd0",
@@ -2400,6 +2403,7 @@
     "anim/nodeval.def": "0x8",
     "anim/nodeval.state": "0xc",
     "anim/pose.count": "0xc",
+    "anim/pose.joint_count": "0x38",
     "anim/pose.start": "0x8",
     "anim/render_scene.poses": "0xa0",
     "anim/scene.entry_pose": "0x8",
@@ -2871,6 +2875,7 @@
     "combat/hit.health_change": "0xbc",
     "combat/hit.impact": "0xd4",
     "combat/hit.kind": "0x144",
+    "combat/hit.part": "0x148",
     "combat/hit.root_source": "0x90",
     "combat/hit.root_target": "0xa0",
     "combat/hit.size": "0x150",
@@ -7114,6 +7119,7 @@
       "date": "2026-12-15",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@combat/ApplyDamage.part": "static",
         "@combat/ApplyHit.fields": "static",
         "@combat/AttrAdd.layout": "static",
         "@combat/ClearPendingHits.fields": "static",
@@ -7162,6 +7168,7 @@
         "combat/hit.health_change": "static",
         "combat/hit.impact": "static",
         "combat/hit.kind": "static",
+        "combat/hit.part": "static",
         "combat/hit.root_source": "static",
         "combat/hit.root_target": "static",
         "combat/hit.size": "static",
@@ -8553,15 +8560,22 @@
       "date": "2026-12-26",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "@anim/LookupSlots": "static"
+        "@anim/ExportJoints.poseLayout": "static",
+        "@anim/GraphEval.exportSlots": "static",
+        "@anim/LookupSlots": "static",
+        "anim/ExportJoints": "static"
       },
       "constants": {
+        "anim/instance.pose": "static",
         "anim/instance.slots": "static",
         "anim/instance.stride": "static",
+        "anim/pose.joint_count": "static",
         "anim/sys.generations": "static",
         "anim/sys.instances": "static"
       },
-      "features": {}
+      "features": {
+        "creatures.hit_shapes": "static"
+      }
     },
     "hooks": {
       "level": "static",

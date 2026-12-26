@@ -168,6 +168,13 @@ typedef struct KilnCombatEvent {
      * hit (a player: the chest armour they are seen in, or the shield or weapon that blocked; a creature: its template's).
      * 0: none known (kiln.combat's own damage() hits, or a build where the fields are not found). HURT/HEAL: writable. */
     uint32_t material_a, material_b;
+    /* since mod API 0.2.80: HURT/KNOCKBACK/DAMAGED: custom joint-attached hit shape info when the hit landed on one of a
+     * creature's BodyBlock.HitShapes child colliders (hit_shape_present == 1): hit_shape_damage_factor is the factor
+     * applied (1.0 when none), hit_shape_name is NUL-terminated UTF-8 (empty when unnamed or none). */
+    float hit_shape_damage_factor;
+    uint8_t hit_shape_present;
+    uint8_t reserved4[3];
+    char hit_shape_name[64];
 } KilnCombatEvent;
 
 /* Called on the tick thread in Pre, once per step, with the events gathered since the last call (count may be 0; the
@@ -493,10 +500,12 @@ typedef struct KilnCombatApi {
     /* ---- since 0.2.0-dev.32.37 (kiln#244; appended: check header.size >= offsetof(KilnCombatApi, drop_claim) + sizeof(void*)) ----
      * A player is about to open `container` (Kiln.Combat calls it from kiln.gameplay's interaction event, in Pre, before
      * the game handles the open). Most enemy loot containers fill on that first open, so a drop of a watched corpse
-     * (DROPS interest) that no scan has reported yet is claimed here: `out` (any size field; written whole) is its DROPS
-     * event as a scan would report it (target the corpse, part the container, attacker the killer), and no scan reports
-     * it again. The caller delivers it; destroying a canceled one is the caller's. NOT_FOUND: not a drop of a watched
-     * corpse, or reported already. UNAVAILABLE: no world. WRONG_THREAD: not the tick thread. */
+     * (DROPS interest) that no scan has reported yet is claimed here: set `out->size = sizeof(*out)` before calling; at
+     * most `out->size` bytes are written (`out->size == 0` writes the 0.2.0-dev.32.37 144-byte prefix for
+     * callers before mod API 0.2.80; smaller non-zero sizes return INVALID_ARGUMENT), and `out->size` is updated to the byte count written.
+     * It is the DROPS event as a scan would report it (target the corpse, part the container, attacker the killer), and
+     * no scan reports it again. The caller delivers it; destroying a canceled one is the caller's. NOT_FOUND: not a drop
+     * of a watched corpse, or reported already. UNAVAILABLE: no world. WRONG_THREAD: not the tick thread. */
     KilnResult(KILN_CALL* drop_claim)(KilnEntity container, KilnCombatEvent* out);
 
     /* Optional tail. Check the table size through restore_shroud_time_by. Server Post only, synchronous.
@@ -512,8 +521,11 @@ typedef struct KilnCombatApi {
 #ifdef __cplusplus
 }
 #include <cstddef>
-static_assert(sizeof(KilnCombatEvent) == 152 && offsetof(KilnCombatEvent, program_id) == 140 &&
-                  offsetof(KilnCombatEvent, material_a) == 144 && offsetof(KilnCombatEvent, material_b) == 148,
+static_assert(sizeof(KilnCombatEvent) == 224 && offsetof(KilnCombatEvent, program_id) == 140 &&
+                  offsetof(KilnCombatEvent, material_a) == 144 && offsetof(KilnCombatEvent, material_b) == 148 &&
+                  offsetof(KilnCombatEvent, hit_shape_damage_factor) == 152 &&
+                  offsetof(KilnCombatEvent, hit_shape_present) == 156 &&
+                  offsetof(KilnCombatEvent, hit_shape_name) == 160,
               "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs Event)");
 static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) == 4 && offsetof(KilnMaxHealth, current) == 8 &&
                   offsetof(KilnMaxHealth, max) == 12 && offsetof(KilnMaxHealth, natural) == 16 && offsetof(KilnMaxHealth, bonus) == 20 &&

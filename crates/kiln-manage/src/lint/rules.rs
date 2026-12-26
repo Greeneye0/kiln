@@ -3201,6 +3201,17 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
         "colliders" if n.str_of("shape").unwrap_or("capsule") == "capsule" => {
             check("height", number("height").unwrap_or(2.0) < 2.0 * number("radius").unwrap_or(0.5), "a capsule must be at least as high as it is wide (height >= 2 * radius)".into());
         }
+        "hitShapes" => {
+            if let Some(ori) = n.get("orientation").and_then(Node::as_array)
+                && ori.len() == 4
+            {
+                let norm2: f64 = ori.iter().filter_map(Node::as_f64).map(|x| x * x).sum();
+                check("orientation", !norm2.is_finite() || norm2 <= 1e-12, "orientation quaternion must be finite and non-zero".into());
+            }
+            if let Some(name) = n.str_of("name") {
+                check("name", name.contains('\0') || name.len() > 63, "hit shape name must be at most 63 UTF-8 bytes without NUL".into());
+            }
+        }
         "roam" | "flee" => {
             check("min", number("min").zip(number("max")).is_some_and(|(lo, hi)| lo > hi), "min must be at most max".into());
         }

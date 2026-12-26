@@ -2228,6 +2228,7 @@
         "colliders": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/collider" } },
         "slots": { "type": "object", "description": "The game's attachment slots on joints: { \"HandR\": \"hand_r\" }.", "additionalProperties": { "type": "string" } },
         "attachmentPoints": { "type": "array", "maxItems": 36, "items": { "$ref": "#/$defs/bodyPoint" }, "description": "Case-sensitive names for slots on an authored body's skeleton." },
+        "hitShapes": { "type": "array", "items": { "$ref": "#/$defs/bodyHitShape" }, "description": "Joint-attached combat hit shapes (boxes, capsules, spheres) on an authored body's skeleton, without using attachment slots." },
         "visualBounds": { "$ref": "#/$defs/bodyVisualBounds" },
         "size": {
           "type": "object",
@@ -2239,7 +2240,30 @@
         "tool": { "type": "string" },
         "cloth": { "type": "array", "maxItems": 255, "items": { "$ref": "#/$defs/modelCloth" }, "description": "Primitives of the model the game simulates as cloth, cooked into it when the mod builds (assets/physics.json's form). Needs the cook feature modelcook.cloth (on) and scale 1." },
         "chains": { "type": "array", "items": { "$ref": "#/$defs/modelChain" }, "description": "Joint chains of the model's skeleton the game swings, cooked into it when the mod builds. Needs the cook feature modelcook.chains2 (on) and scale 1." }
-      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}]}}}, {"if": {"required": ["attachmentPoints"], "properties": {"attachmentPoints": {"minItems": 1}}}, "then": {"required": ["model", "slots"], "properties": {"slots": {"maxProperties": 36}}}}] },
+      }, "allOf": [{"anyOf": [{"required": ["model"]}, {"required": ["template"]}, {"required": ["like"]}]}, {"if": {"anyOf": [{"required": ["template"]}, {"required": ["like"]}]}, "then": {"not": {"anyOf": [{"required": ["model"]}, {"required": ["colliders"]}, {"required": ["slots"]}, {"required": ["size"]}, {"required": ["hitShapes"]}]}}}, {"if": {"required": ["attachmentPoints"], "properties": {"attachmentPoints": {"minItems": 1}}}, "then": {"required": ["model", "slots"], "properties": {"slots": {"maxProperties": 36}}}}, {"if": {"required": ["hitShapes"], "properties": {"hitShapes": {"minItems": 1}}}, "then": {"required": ["model"]}}] },
+    "bodyHitShape": {
+      "type": "object",
+      "required": ["joint"],
+      "additionalProperties": false,
+      "description": "One combat hit shape attached to a skeleton joint in unscaled joint-local game axes.",
+      "properties": {
+        "joint": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "Skeleton joint name." },
+        "shape": { "type": "string", "enum": ["box", "capsule", "sphere"], "description": "Shape kind: box (default), capsule (along joint X), or sphere." },
+        "center": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" }, "description": "Shape centre [x, y, z] in unscaled joint-local game axes, default [0, 0, 0]." },
+        "halfSize": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 }, "description": "Box half-extents [hx, hy, hz] in metres (required for box)." },
+        "radius": { "type": "number", "exclusiveMinimum": 0, "description": "Capsule or sphere radius in metres (required for capsule and sphere)." },
+        "halfLength": { "type": "number", "minimum": 0, "description": "Half of the capsule cylinder length in metres (default 0; total length is 2 * halfLength + 2 * radius)." },
+        "orientation": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" }, "description": "Optional joint-local rotation quaternion [x, y, z, w], default [0, 0, 0, 1]." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "\\S", "description": "Optional free shape name reported in combat events and used by runtime enable/disable toggles. Multiple shapes may share a name." },
+        "damageFactor": { "type": "number", "minimum": 0, "description": "Damage multiplier applied before combat hooks (default 1; any finite value >= 0)." },
+        "enabled": { "type": "boolean", "description": "Whether the shape starts enabled when the creature spawns (default true)." }
+      },
+      "allOf": [
+        { "if": { "properties": { "shape": { "const": "capsule" } }, "required": ["shape"] }, "then": { "required": ["radius"], "not": { "required": ["halfSize"] } } },
+        { "if": { "properties": { "shape": { "const": "sphere" } }, "required": ["shape"] }, "then": { "required": ["radius"], "not": { "anyOf": [{ "required": ["halfSize"] }, { "required": ["halfLength"] }] } } },
+        { "if": { "not": { "properties": { "shape": { "enum": ["capsule", "sphere"] } }, "required": ["shape"] } }, "then": { "required": ["halfSize"], "not": { "anyOf": [{ "required": ["radius"] }, { "required": ["halfLength"] }] } } }
+      ]
+    },
     "bodyPoint": {
       "type": "object", "required": ["name", "slot"], "additionalProperties": false,
       "properties": {

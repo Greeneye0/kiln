@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.53, stable
+- Version: 0.1.54, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -255,6 +255,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.behaviorUpdate` | Enemy01 Behavior Update | both | jobWorker | internal | taps only | `-` | `creatures/BehaviorUpdate` | entry |
 | `creatures.entityMapFind` | Entity Hash Map Find | both | serverTick | internal | call | `creatures.slots` | `creatures/EntityMapFind` | - |
 | `creatures.arsenalFind` | Find Enemy Arsenal By GUID | both | serverTick | internal | call | `-` | `creatures/ArsenalFind` | - |
+| `creatures.exportJoints` | Animation Pose Export Joints | both | jobWorker | internal | call, after | `creatures.hit_shapes` | `anim/ExportJoints` | - |
 | `content.typeByHash` | Reflection Type By Hash | both | any | service | call | `-` | `content/TypeByHash` | - |
 | `creatures.constraintEval` | Evaluate Arsenal Rule Constraint | both | jobWorker | internal | observe, before, cancel, override | `creatures.rules` | `creatures/ConstraintEval` | - |
 | `creatures.actionExec` | Execute Arsenal Rule Action | both | jobWorker | internal | observe, before, cancel, override | `creatures.rules` | `creatures/ActionExec` | - |
@@ -3213,6 +3214,16 @@ Looks up an EnemyArsenal record pointer in EnemyArsenalRegistry by 16-byte GUID 
 - Stability: internal; capability: `-`
 - Parameters: registry: opaquePtr (rcx), guid: constOpaquePtr (rdx)
 - Returns: `opaquePtr`
+
+### `creatures.exportJoints`
+
+Exports model-space 4x4 column-major matrices for arbitrary skeleton joint indices from an evaluated animation Pose (native/services/creatures/hit_shapes.cpp).
+
+- Stable id: `0x003602a4`
+- Symbol: `anim/ExportJoints` (both, jobWorker, win64)
+- Stability: internal; capability: `creatures.hit_shapes`
+- Parameters: pose: opaquePtr (rcx), desc: constOpaquePtr (rdx)
+- Returns: `void`
 
 ### `content.typeByHash`
 

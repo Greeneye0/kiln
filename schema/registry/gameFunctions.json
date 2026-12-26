@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.53",
+  "version": "0.1.54",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -8976,6 +8976,35 @@
       ],
       "returns": "opaquePtr",
       "notes": "Captured via rel32 in @creatures/Enemy01Entity.calls."
+    },
+    {
+      "id": "creatures.exportJoints",
+      "displayName": "Animation Pose Export Joints",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "anim/ExportJoints",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "capability": "creatures.hit_shapes",
+      "modes": [
+        "call",
+        "after"
+      ],
+      "doc": "Exports model-space 4x4 column-major matrices for arbitrary skeleton joint indices from an evaluated animation Pose (native/services/creatures/hit_shapes.cpp).",
+      "params": [
+        {
+          "name": "pose",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "desc",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void",
+      "notes": "Verified uniquely across all 11 pinned exes in sigdb/symbols/server.d/hit-shapes.json."
     },
     {
       "id": "content.typeByHash",

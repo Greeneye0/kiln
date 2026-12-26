@@ -13,24 +13,42 @@ namespace kc {
 
 // The entity fields of a HitCandidate: each a u32 entity or impact id. Since 0.2.0-dev.32.16 they come from the build,
 // captured by sigdb from the conclusion's own repeat test and merge key (@combat/HitConclusion.entities:
-// combat/hit.target, .root_target, .source, .root_source, .impact; inputs of combat.hits), with no compiled fallback:
-// -1 until combat.cpp's resolve() reads them, and nothing here runs before it did (combat.hits stays off without them).
+// combat/hit.target, .root_target, .source, .root_source, .impact) plus @combat/ApplyDamage.part (combat/hit.part:
+// original struck child entity saved when applyDamage overwrites target with ImpactHierarchy.parentImpactId; inputs of
+// combat.hits), with no compiled fallback: -1 until combat.cpp's resolve() reads them, and nothing here runs before it
+// did (combat.hits stays off without them).
 struct HitFields {
-    int64_t target = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
-    // every id inside a record of `size` bytes (subtraction, not offset + width: no overflow)
+    int64_t target = -1, part = -1, root_target = -1, source = -1, root_source = -1, impact = -1;
+    // every required id inside a record of `size` bytes, and `part` too when set (subtraction, not offset + width)
     bool fits(int64_t size) const {
         for (const int64_t o : {target, root_target, source, root_source, impact})
             if (o < 0 || size < 4 || o > size - 4) return false;
+        if (part >= 0 && (size < 4 || part > size - 4)) return false;
         return true;
     }
 };
 
+// The entity a hit physically landed on: when applyDamage propagated a hit from a child collider (handleHits == 0,
+// propagateHits == 1 with ImpactHierarchy), it overwrote `target` with the parent and saved the struck child at `part`
+// (+0x148). Ordinary hits leave `part` == 0, so we fall back to `target`.
+inline uint32_t hit_part_id(const uint8_t* rec, const HitFields& f) {
+    if (f.part >= 0) {
+        uint32_t p = 0;
+        std::memcpy(&p, rec + f.part, 4);
+        if (p != 0) return p;
+    }
+    uint32_t t = 0;
+    std::memcpy(&t, rec + f.target, 4);
+    return t;
+}
+
 // The entities a hit names, as kiln.combat's events report them (fill_from_hit) and as the hold filter tests them: one
 // definition for both, so a held hit is always one whose event a filtered handler gets (Kiln.Combat's
 // PendingHitEvent.Involves tests these four). target: the entity whose health the hit changes (the root target when the
-// record has one: a creature, not its weak spot); part: what the hit landed on (a weak spot or the creature itself);
-// attacker: the root source (a player, a creature); source: the direct source (a swing's impact, a projectile, the
-// attacker itself). A creature's own attack on a player names the creature as attacker: it is a hit about it too.
+// record has one: a creature, not its weak spot); part: what the hit landed on (a weak spot, custom hit-shape child
+// collider, or the creature itself); attacker: the root source (a player, a creature); source: the direct source (a
+// swing's impact, a projectile, the attacker itself). A creature's own attack on a player names the creature as
+// attacker: it is a hit about it too.
 struct HitEntities {
     uint32_t target, part, attacker, source;
 };
@@ -41,7 +59,7 @@ inline HitEntities hit_entities(const uint8_t* rec, const HitFields& f) {
     std::memcpy(&rt, rec + f.root_target, 4);
     std::memcpy(&s, rec + f.source, 4);
     std::memcpy(&rs, rec + f.root_source, 4);
-    return HitEntities{rt ? rt : t, t, rs, s};
+    return HitEntities{rt ? rt : t, hit_part_id(rec, f), rs, s};
 }
 
 // The conclusion's merge group of a hit record: its root target (else its target) and its impact. The conclusion applies
