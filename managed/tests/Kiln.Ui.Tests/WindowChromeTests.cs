@@ -160,6 +160,97 @@ public sealed unsafe class WindowChromeTests : IDisposable
         NativeMemory.Free(_table);
     }
 
+    private static int _hudFocus;
+    private static HudScreen _hudScreen;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PanelScreen(UiNative.Screen* s)
+    {
+        s->UiState = (byte)GameUiState.Play;
+        s->HudScreen = (byte)_hudScreen;
+        s->Frame = 41;
+        s->Available = 1;
+        return UiNative.Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void FocusHudWindow() => _hudFocus++;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HudTick(ulong owner, delegate* unmanaged[Cdecl]<UiNative.Screen*, void*, void> tick, void* user, ulong* handle)
+    {
+        *handle = 1;
+        return 0;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HudTake(ulong owner, UiNative.Share* share, delegate* unmanaged[Cdecl]<ulong, uint, void*, void> end,
+        void* user, ulong* handle)
+    {
+        *handle = 2;
+        return owner == 0 ? 0 : -1;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HudEnd(ulong handle) => 0;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HudSet(ulong handle, UiNative.Share* share) => 0;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HudList(UiNative.ShareInfo* rows, uint count, uint size, uint* total) => 0;
+
+    [Fact]
+    public void HudMouse_pad_gives_one_existing_panel_focus_once_and_only_the_participants_take_input()
+    {
+        Backend.Current = new HudReflectionBackend(Backend.Current, FakeHudTypes.Default);
+        UiNative.ResetForTests();
+        _hudScreen = HudScreen.InGame;
+        FakeUiTable.Table->Base.Base.Base.GetScreen = &PanelScreen;
+        var input = new UiNative.InputTable
+        {
+            Header = new ServiceHeader { Size = (uint)sizeof(UiNative.InputTable), Version = 1 },
+            ShareTake = &HudTake, ShareEnd = &HudEnd, ShareSet = &HudSet, ShareList = &HudList,
+        };
+        FakeUiTable.Table->Base.Base.Base.SetNextWindowFocus = &FocusHudWindow;
+        FakeUiTable.Table->Base.Base.Base.SubscribeUiTick = &HudTick;
+        UiNative.SetInputForTests(&input);
+        _hudFocus = 0;
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var ui = UiEngine.DrawContext;
+        ui.Frame = new UiNative.Frame { DpiScale = 1, Number = 41 };
+        using var key = HudMouseKey.Register();
+        static bool Pad(bool down) => UiEngine.Key(new UiNative.Key
+        {
+            Size = 20, Vk = PadKeys.RS, Mods = (uint)KeyMods.PadLS, Down = (byte)(down ? 1 : 0),
+        });
+        try
+        {
+            Assert.False(Pad(true));
+            var options = new UiWindowOptions { Interactive = false, HudMouse = true };
+            using var plain = UiEngine.AddWindow(new UiWindow("Gauge", _ => { }, options with { HudMouse = false }, null));
+            using var a = UiEngine.AddWindow(new UiWindow("Notes", _ => { }, options, null));
+            using var b = UiEngine.AddWindow(new UiWindow("Supplies", _ => { }, options, null));
+            Assert.True(Pad(true));
+            Assert.False(Kiln.Hud.MouseActive);
+            UiKeyDispatch.Drain();
+            Assert.True(Kiln.Hud.MouseActive);
+            UiEngine.DrawWindow(ui, plain);
+            Assert.Equal(ImGuiFlags.NoInputs, Begun[^1].WindowFlags & ImGuiFlags.NoInputs);
+            Assert.Equal(0, _hudFocus);
+            UiEngine.DrawWindow(ui, a);
+            Assert.Equal(0u, Begun[^1].WindowFlags & ImGuiFlags.NoInputs);
+            UiEngine.DrawWindow(ui, b);
+            Assert.Equal(0u, Begun[^1].WindowFlags & ImGuiFlags.NoInputs);
+            UiEngine.DrawWindow(ui, a);
+            Assert.Equal(1, _hudFocus);
+            Pad(false);
+            UiKeyDispatch.Drain();
+            Assert.False(Kiln.Hud.MouseActive);
+            _hudScreen = HudScreen.InGameMenu;
+            Assert.False(Pad(true));
+            UiEngine.DrawWindow(ui, b);
+            Assert.Equal(ImGuiFlags.NoInputs, Begun[^1].WindowFlags & ImGuiFlags.NoInputs);
+        }
+        finally
+        {
+            UiNative.SetInputForTests(null);
+        }
+    }
+
     [Fact]
     public void The_layouts_are_the_c_headers()
     {

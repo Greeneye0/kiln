@@ -736,7 +736,7 @@ public static partial class KeyBindings
     }
 
     /// <summary><paramref name="id"/> can never have <paramref name="key"/>: the Kiln menu's key on the wheel or a controller,
-    /// the chat log's on the mouse.</summary>
+    /// the chat log's on the mouse, the shared HUD key on a wheel with no release.</summary>
     internal static bool Refuses(string id, KeyChord key) => id switch
     {
         MenuId => MouseKeys.IsWheel(key.VirtualKey) || key.IsPad,

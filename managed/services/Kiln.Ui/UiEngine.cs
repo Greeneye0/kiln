@@ -1145,8 +1145,14 @@ internal static unsafe partial class UiEngine
         if (!o.Movable) flags |= ImGuiFlags.NoMove;
         if (!o.Resizable) flags |= ImGuiFlags.NoResize;
         // no mouse, no keyboard or pad focus: unless something captures, or the window holds a panel share (GameInput.Share)
-        if (!o.Interactive && !ui.Capturing && w.InputShare is not { Panel: true } && !HudMouseKey.AcceptsInput(w))
-            flags |= ImGuiFlags.NoInputs;
+        if (!o.Interactive && !ui.Capturing)
+        {
+            if (o.HudMouse && HudMouseKey.AcceptsInput(w))
+            {
+                if (HudMouseKey.TakeFocus()) ui.FocusNextWindow();
+            }
+            else if (w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
+        }
         var open = true;
         bool shown;
         var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)

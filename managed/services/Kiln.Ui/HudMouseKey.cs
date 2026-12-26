@@ -41,6 +41,8 @@ internal static class HudMouseKey
 
     private static readonly object Gate = new();
     private static volatile GameInputShare? _share;
+    private static GameInputShare? _awaitingFocus;
+    private static long _attempt;
     private static readonly Queue<bool> Changes = new();
     private static bool _notifying;
     internal static bool Active => _share is { Active: true };
@@ -78,6 +80,11 @@ internal static class HudMouseKey
 
     internal static bool AcceptsInput(UiWindow w) => w.Options.HudMouse && Active && Participates(w);
 
+    // Passive windows are already on screen, so ImGui's focus-on-appearance never runs. Focus the
+    // first participating window on a pad press, once. Navigation after that belongs to the player.
+    internal static bool TakeFocus() => _share is { Active: true } share &&
+        Interlocked.CompareExchange(ref _awaitingFocus, null, share) == share;
+
     internal static bool CanPress() => UiEngine.Windows.Any(Participates) && InPlay() && UiNative.InputHasShares;
 
     // As for other bindings, a controller press runs on the next UI tick. Check the HUD again before taking it.
@@ -99,8 +106,10 @@ internal static class HudMouseKey
             else
             {
                 if (!UiEngine.Windows.Any(Participates)) return;  // the last panel closed during the key dispatch
-                var share = GameInputShare.ForHud(pad, Ended);
+                var attempt = ++_attempt;
+                var share = GameInputShare.ForHud(pad, _ => Ended(attempt));
                 if (!share.Active) return;
+                if (pad) _awaitingFocus = share;
                 _share = share;
                 Changes.Enqueue(true);
             }
@@ -133,12 +142,14 @@ internal static class HudMouseKey
         if (close != null && !UiEngine.Windows.Any(Participates)) close.Dispose();
     }
 
-    private static void Ended(GameInputShareEnd reason)
+    private static void Ended(long attempt)
     {
         lock (Gate)
         {
-            if (_share == null) return;
+            // A native end can race the original take and arrive after a later press succeeded.
+            if (_share == null || attempt != _attempt) return;
             _share = null;
+            _awaitingFocus = null;
             // Focus loss, in particular, can leave a key without a release. It must not prolong the next hold.
             Binding?.ForgetHolds();
             Changes.Enqueue(false);
@@ -168,14 +179,31 @@ internal static class HudMouseKey
         }
     }
 
+    // Shared by every participating panel on the render thread. Only format text when a choice changes.
+    [ThreadStatic] private static (KeyChord Key, long Layout, int Language, bool Toggle, string? Text) _hint;
+
+    internal static string Hint(KeySlots keys, bool gamepad)
+    {
+        var key = gamepad && !keys.Pad.IsNone ? keys.Pad : keys.Key;
+        if (key.IsNone) return "";
+        var layout = key.IsPad ? 0 : KeyLayout.Stamp();
+        var language = KilnText.Generation;
+        var toggle = KeyBindings.HudMouseToggle;
+        if (_hint.Text != null && _hint.Key == key && _hint.Layout == layout && _hint.Language == language && _hint.Toggle == toggle)
+            return _hint.Text;
+        var label = key.IsPad ? PadKeys.Name(key.VirtualKey, key.Mods)[PadKeys.Prefix.Length..] : KeyLayout.Show(key);
+        var text = KilnText.T(toggle ? "hudmouse.press" : "hudmouse.hold", ("key", label));
+        _hint = (key, layout, language, toggle, text);
+        return text;
+    }
+
     // Outside the panel so even a fixed-size, titleless window keeps all its room. Stay clear of clicks
     // while the mouse is free. The background draw list puts neighbouring windows above the hint.
     internal static void DrawHint(UiDraw ui, float x, float y, float width, float height)
     {
         if (Active || Binding is not { Disposed: false } b || !InPlay()) return;
-        var key = HudArrange.FormatKey(b.Keys, UiWidgets.Input.Device == UiInputDevice.Gamepad);
-        if (key.Length == 0) return;
-        var hint = KilnText.T(KeyBindings.HudMouseToggle ? "hudmouse.press" : "hudmouse.hold", ("key", key));
+        var hint = Hint(b.Keys, UiWidgets.Input.Device == UiInputDevice.Gamepad);
+        if (hint.Length == 0) return;
         var s = ui.Scale;
         var size = 17 * s;
         var (tw, th) = ui.MeasureText(hint, size);
