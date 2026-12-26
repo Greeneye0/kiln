@@ -598,7 +598,7 @@ public static partial class Render
     /// <summary>A render texture of <paramref name="width"/> x <paramref name="height"/> pixels (1..4096 each) for the
     /// calling mod (since 0.2.0-dev.32.14). Never null: where render textures do not work it is Unavailable, with every
     /// overlay image of Kiln in use Failed, and <see cref="RenderTexture.Detail"/> says why. Kiln was tested with 16 of them a
-    /// mod and 64 in all, 128 MiB a mod and 512 MiB in all: more work too, and the log says once which mod is past which
+    /// mod and 64 in all, 256 MiB a mod and 512 MiB in all: more work too, and the log says once which mod is past which
     /// number (before 1.0 they failed). Dispose it when done; the mod's unload does too. A late call (your mod has unloaded: its own thread, a timer or an await that resumes after the unload)
     /// gets a texture that has already Ended, with the reason OwnerUnloaded (its Detail "the mod has unloaded"), and that Kiln
     /// does not keep (since 1.0). Any thread.</summary>

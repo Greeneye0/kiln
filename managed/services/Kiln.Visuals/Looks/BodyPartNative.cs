@@ -111,6 +111,31 @@ internal static unsafe class BodyPartNative
     {
         var t = VisualsNative.TPlaced;
         if (t == null) return NoTable;
+        if (draw != null && draw.Parts.Any(r => r.Rigid != null))
+        {
+            // On older native services, keep ordinary places but don't reinterpret a weapon as a skinned part.
+            if (((VisualsNative.Table*)t)->Header.Size < sizeof(VisualsNative.TableWings))
+                return WriteCode(entity, draw with { Parts = draw.Parts.Where(r => r.Rigid == null).ToArray() });
+            var extended = new VisualsNative.RigidPartData[Math.Min(draw.Parts.Count, MaxList)];
+            for (var i = 0; i < extended.Length; ++i)
+            {
+                var row = draw.Parts[i];
+                ref var x = ref extended[i];
+                x.Part = Row(row);
+                if (row.Rigid is not { } rigid) continue;
+                x.Part.Flags |= 8;
+                x.Model = VisualsNative.GuidBytes.Of(rigid.Model);
+                x.Joint = rigid.Joint;
+                x.Offset = rigid.Offset;
+                x.Rotation = rigid.Rotation;
+                x.Scale = rigid.Scale;
+            }
+            var shapes = draw.Regions.Take(MaxList).Select(VisualsNative.GuidBytes.Of).ToArray();
+            fixed (VisualsNative.RigidPartData* p = extended)
+            fixed (VisualsNative.GuidBytes* s = shapes)
+                return t->PlacedParts(Owner(), entity, (VisualsNative.PlacedPartData*)p, (uint)extended.Length,
+                    (uint)sizeof(VisualsNative.RigidPartData), s, (uint)shapes.Length);
+        }
         var rows = new VisualsNative.PlacedPartData[Math.Min(draw?.Parts.Count ?? 0, MaxList)];
         for (var i = 0; i < rows.Length; i++) rows[i] = Row(draw!.Parts[i]);
         var regions = new VisualsNative.GuidBytes[Math.Min(draw?.Regions.Count ?? 0, MaxList)];

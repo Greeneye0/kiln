@@ -205,8 +205,9 @@ typedef struct KilnApi {
      * native/core/abi/services/kiln_<name>.h. */
     const void*(KILN_CALL* service)(KilnStr name, uint32_t min_version);
 
-    /* Publishes a service table under `name` (call from kiln_plugin_main). `table` starts with KilnServiceHeader and
-     * must stay valid for the life of the process. A name can be registered once. */
+    /* Publish from kiln_plugin_main or native init. The table starts with KilnServiceHeader and must stay valid
+     * for the life of the process. A name has one publisher. A reloadable native mod must publish its names
+     * again in replacement init. A successful service lookup prevents that publisher from reloading. */
     KilnResult(KILN_CALL* register_service)(KilnOwner owner, KilnStr name, const void* table);
 
     /* ---- server world (advanced) ----

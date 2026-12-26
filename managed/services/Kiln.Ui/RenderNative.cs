@@ -286,6 +286,7 @@ internal static unsafe class RenderNative
 
     // ---- scene surfaces (0.2.0-dev.33.3, appended at 312 without a version bump) ----
     public const uint SurfaceHidden = 1;
+    public const uint SurfaceLight = 2;
 
     /// <summary>KilnRenderSurface (128 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -304,11 +305,18 @@ internal static unsafe class RenderNative
         public ulong Replaces;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LitSurface
+    {
+        public Surface Base;
+        public ulong Light;
+    }
+
     /// <summary>KilnRenderSurfaceInfo (160 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct SurfaceInfo
     {
-        public uint Size, State, Reason, WhyNot, Tested, Reserved;
+        public uint Size, State, Reason, WhyNot, Tested, Brightness;
         public ulong Frame;
         public fixed byte Detail[128];
     }
@@ -494,6 +502,35 @@ internal static unsafe class RenderNative
 
     /// <summary>kiln.render has the pixel-upload tail (1.0, #440: <see cref="RenderTexture.SetPixels"/> and friends).</summary>
     public static bool HasTextureUpload => TU != null;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProbeResult
+    {
+        public uint Size, State;
+        public ulong Frame;
+        public double X, Y, Z;
+        public float Nx, Ny, Nz, Distance, Protrusion, Bias;
+        public fixed byte Detail[104];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableProbes
+    {
+        public TableUploads Base;
+        public delegate* unmanaged[Cdecl]<ulong, Surface*, ulong*, int> Probe;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ProbeResult*, int> ProbeRead;
+    }
+
+    public static TableProbes* TP
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableProbes)) return null;
+            var p = (TableProbes*)t;
+            return p->Probe != null && p->ProbeRead != null ? p : null;
+        }
+    }
 
     /// <summary>texture_reads, or null without the upload table or when it fails.</summary>
     public static TextureReads? ReadTextureReads(ulong texture)

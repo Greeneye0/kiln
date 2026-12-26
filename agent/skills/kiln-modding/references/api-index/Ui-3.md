@@ -1,8 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 6
 
-## PlayerBar `0.2.56` — One of the local player's own HUD bars.
-enum: Health, Mana, Stamina, Focus
-
 ## PlayerBarAnchor `0.2.56` — Where and how the game drew one of the player's bars in the latest UI frame.
 - `Bar { get; init; } -> PlayerBar` — Which bar.
 - `CanvasPosition { get; init; } -> Vector2` — The bar's top-left corner in the game's UI canvas units.
@@ -20,6 +17,15 @@ enum: Health, Mana, Stamina, Focus
 - `TickSpacingSet { get; init; } -> bool` — True when a mod's `PlayerBars.SetTickSpacing` drew this bar's ticks.
 - `Value { get; init; } -> int` — The bar's value as the HUD drew it.
 - `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.
+
+## PlayMenuEntry `1.0.0` — An entry above Play or a tile on Play Selection.
+- `Active { get; } -> bool` — Whether the entry remains registered.
+- `Description { get; } -> string` — Second line of a tile.
+- `DisplayName { get; } -> string` — Text on the button or tile.
+- `Dispose() -> void` — Remove the entry and stop the callback.
+- `Order { get; } -> int` — Lower numbers appear first.
+- `Picture { get; } -> NativeUiPicture?` — Optional picture supplied by the mod.
+- `Slide { get; } -> uint` — Zero-based intro slide for a tile.
 
 ## Render — Render events, the game's camera and frame diagnostics (client).
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
@@ -42,6 +48,7 @@ enum: Health, Mana, Stamina, Focus
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
 - `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
+- `static ProbeSurface(SceneSurface area) -> SurfaceProbe` `1.0.0` — Measures the visible scene across the proposed picture in a following frame, without drawing or sampling the texture.
 - `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
@@ -315,6 +322,7 @@ enum: None, Ctrl, Shift, Alt
 - `static WriteToLog(Logger? log = null) -> void` — Writes `StatusLines.Summary` into the log (one line per status line, tagged "status").
 
 ## SurfaceDraw `0.2.61` — A `SceneSurface` drawn with a `SurfacePass` for a mod (since 0.2.0-dev.33.3), by Kiln's overlay at every frame while it lives: under world faces, Kiln's windows and...
+- `Brightness { get; } -> float?` `1.0.0` — The brightness multiplier used on the last draw (0 black to 1 unchanged), or null without an estimate.
 - `DepthTested { get; } -> bool` — The last frame tested it against the scene depth.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The surface's name (`SceneSurface.DisplayName`).
@@ -354,9 +362,30 @@ enum: Live, Ended, Unavailable
 - `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre).
 - `DisplayName { get; init; } -> string` — The name given, or "Surface pass".
 - `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
+- `LightFrom { get; init; } -> RenderTexture?` `1.0.0` — An optional full-view `RenderTexture.CaptureWorldEvery` with read-back.
 - `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
 - `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
 - `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
+
+## SurfaceProbe `1.0.0` — One request to measure the visible scene under a picture.
+- `Area { get; } -> SceneSurface` — The proposed rectangle, unchanged.
+- `DisplayName { get; } -> string` — The picture's name.
+- `Dispose() -> void` — Releases the reading or cancels the request.
+- `Read() -> SurfaceReading` — Reads without waiting.
+
+## SurfaceProbeState `1.0.0` — What the depth samples across a proposed picture say.
+enum: Pending, Hit, Miss, Unknown
+
+## SurfaceReading `1.0.0` — One frame's reading across the proposed picture.
+- `DepthBias { get; } -> float` — Largest difference in camera depth in metres where the proposed rectangle falls behind the scene.
+- `Detail { get; } -> string` — Why the state is Unknown, empty otherwise.
+- `DisplayName { get; } -> string` — The state in words.
+- `Distance { get; } -> float` — Metres from the camera to Position.
+- `Frame { get; } -> ulong` — The present count at the time of the reading, zero before sampling.
+- `Normal { get; } -> Vector3` — Unit normal of the fitted plane toward the viewer.
+- `Position { get; } -> WorldPosition` — Point on the fitted plane along the ray through the picture's centre, in world metres.
+- `Protrusion { get; } -> float` — Metres the highest sample stands out along Normal above the fitted plane.
+- `State { get; } -> SurfaceProbeState` — Whether the probe is waiting, hit, missed or could not tell.
 
 ## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
 enum: Left, Center, Right

@@ -304,7 +304,7 @@ bool make_image(Gpu* g, uint32_t w, uint32_t h, Image* out) {
     ci.arrayLayers = 1;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     bool ok = f.vkCreateImage(g->device, &ci, nullptr, &i.image) == VK_SUCCESS;
@@ -692,6 +692,8 @@ void follow_size_locked(Gpu* g, uint64_t presents) {
 // The depth copy this frame reads: the newest recorded before this present began, from the last two frames.
 struct Pick {
     bool ok = false;
+    VkImage image = VK_NULL_HANDLE;
+    uint64_t presents = 0;
     VkDescriptorSet set = VK_NULL_HANDLE;
     float near_plane = 0, far_plane = 0, w = 0, h = 0;
 };
@@ -711,6 +713,8 @@ Pick pick_locked(Gpu* g, uint64_t presents) {
     const Slot& s = g->ring[best];
     p.ok = true;
     p.set = s.img.read;
+    p.image = s.img.image;
+    p.presents = s.presents;
     p.near_plane = s.near_plane, p.far_plane = s.far_plane;
     p.w = static_cast<float>(s.img.width), p.h = static_cast<float>(s.img.height);
     return p;
@@ -1007,6 +1011,8 @@ bool surface_depth(const Frame& f, SurfaceDepth* out) {
         if (!r.marker && f.presents >= r.after) r.marker = f.serial;
     if (!pick.ok) return false;
     out->set = pick.set;
+    out->image = pick.image;
+    out->presents = pick.presents;
     out->near_plane = pick.near_plane, out->far_plane = pick.far_plane;
     out->w = pick.w, out->h = pick.h;
     return true;
@@ -1098,7 +1104,8 @@ bool copy_depth(VkCommandBuffer cb, VkImageView game_view, const kfaces::DepthFr
     w[1].pImageInfo = &dst;
     f.vkUpdateDescriptorSets(g->device, 2, w, 0, nullptr);
     // earlier reads of the slot (the overlay's faces, earlier on the queue) -> this copy writes it (contents discarded)
-    image_barrier(f, cb, s.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
+    image_barrier(f, cb, s.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
     f.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->copy_pipe);
     f.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g->copy_pl, 0, 1, &set, 0, nullptr);

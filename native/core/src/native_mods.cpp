@@ -670,6 +670,7 @@ void env_on_state_changed(void*, std::string_view mod_id) {
 native_reload::Engine& reload_engine() {
     static native_reload::Engine& eng = []() -> native_reload::Engine& {
         native_reload::Env env{};
+        env.services = &native_service_reload();
         env.is_world_loading = &check_world_loading;
         env.is_player_joining = &check_player_joining;
         env.load_generation = &env_load_generation;

@@ -6,6 +6,14 @@
 
 namespace kui::rtex {
 
+// One per lit picture. Save its clip coordinates with the world copy, not the later frame when the CPU reads it.
+struct SurfaceMeter {
+    float clip[4][4]{};
+    uint64_t frame = 0;
+    int brightness = -1;  // 0..255, -1 when unavailable
+};
+void surface_light(KilnHandle texture, uint64_t presents, const float clip[4][4], SurfaceMeter& meter);
+
 // A capture is due now (the overlay records a frame for it even when it has nothing to draw). Any thread. ui.h's
 // want_draw reads the same from g_texture_due_ms without a lock.
 bool due();

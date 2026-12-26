@@ -133,6 +133,8 @@ KilnResult KILN_CALL info(KilnHandle, KilnRenderSurfaceInfo*) { return KILN_ERR_
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderSurfaceStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe(KilnOwner, const KilnRenderSurface*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL probe_read(KilnOwner, KilnHandle, KilnRenderProbe*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace scene
 namespace mglow {
 KilnResult KILN_CALL set(KilnOwner, const KilnRenderGlow*) { return KILN_ERR_UNAVAILABLE; }

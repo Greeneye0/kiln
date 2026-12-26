@@ -9,7 +9,13 @@ internal sealed record PlacedDraw(IReadOnlyList<PlacedRow> Parts, IReadOnlyList<
 
 /// <summary>One part in one place. <paramref name="Place"/>: the FNV-1a 32 number of the place's full name (UTF-8);
 /// <paramref name="Flags"/> bit 0 to 2: Color0 to Color2 are set (0xRRGGBB), else the character's own colour is used.</summary>
-internal readonly record struct PlacedRow(uint Place, uint Item, uint Flags, uint Color0, uint Color1, uint Color2);
+internal readonly record struct PlacedRow(uint Place, uint Item, uint Flags, uint Color0, uint Color1, uint Color2)
+{
+    internal RigidDraw? Rigid { get; init; }
+}
+
+internal sealed record RigidDraw(Guid Model, uint Joint, System.Numerics.Vector3 Offset,
+    System.Numerics.Quaternion Rotation, float Scale);
 
 /// <summary>What a loaded part is, for the drawing. The masks are <c>BodyPart</c> and <c>Fit</c> bits. <paramref name="Flags"/>:
 /// 1 not in first person, 2 hair gradient, 4 beard gradient. <paramref name="Regions"/>: the regions it hides while drawn.</summary>

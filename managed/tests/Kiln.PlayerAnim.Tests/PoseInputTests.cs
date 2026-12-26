@@ -387,6 +387,12 @@ public sealed unsafe class PoseInputTests
         Assert.True(Define(part));
         Assert.EndsWith("\"from\":2,\"to\":1,\"speed\":0.5,\"loop\":true}}", _json);
         Assert.Equal(part, ActorAnimations.FindSequence(ModId, "return")!.Part);
+        var rest = new AnimationClipPart(Guid.NewGuid(), 1.5f);
+        Assert.Equal((1.5f, (float?)null, 1f, false), (rest.From, rest.To, rest.Speed, rest.Loop));
+        Assert.True(InBoot(kiln, mod, boot => ActorAnimations.DefineSequencePart(boot, "rest", Guid.NewGuid(), TimeSpan.FromSeconds(4), rest)));
+        Assert.EndsWith("\"from\":1.5,\"speed\":1,\"loop\":false}}", _json);
+        Assert.Equal(rest, ActorAnimations.FindSequence(ModId, "rest")!.Part);
+        Assert.Throws<ArgumentException>(() => Define(part with { To = float.PositiveInfinity }));
         Assert.Throws<ArgumentException>(() => Define(part with { From = float.NaN }));
         Assert.Throws<ArgumentException>(() => Define(part with { Speed = 0 }));
     });

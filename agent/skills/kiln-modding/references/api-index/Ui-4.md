@@ -101,9 +101,12 @@
 
 ## Ui.Menus — Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): `Ui.Menus.Add`.
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
+- `static AddBeforePlay(string title, Action onClick, int order = 0) -> PlayMenuEntry?` `1.0.0` — Add a row immediately above Play.
+- `static AddPlayTile(string title, string description, Action onClick, int order = 0, uint slide = 0, NativeUiPicture? picture = null) -> PlayMenuEntry?` `1.0.0` — Put a tile before the game's Start and Join tiles.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
 - `static Available { get; } -> bool` — The game-menu entries work on this build (features ui.main_menu / ui.system_menu).
 - `static KilnEntryVisible { get; set; } -> bool` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
+- `static OnPlayMenu(Action run) -> IDisposable?` `1.0.0` — Run during each main menu or Play Selection frame.
 
 ## Ui.NativePanel `1.0.0` — Drawing inside the game's own immediate-mode UI (`kiln.ui.native`): callbacks inside chosen game UI parts (before or after the game's content, ordered across mods)...
 - `static AddList(NativeUiPart part, Action<NativeUiListBuilder> build, NativeUiPhase phase = NativeUiPhase.After, int order = 0) -> NativeUiList` — Registers a retained command list that replays directly in native C++ inside `part` with zero C# callbacks per frame.

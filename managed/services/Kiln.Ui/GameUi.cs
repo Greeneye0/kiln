@@ -666,7 +666,7 @@ public static unsafe partial class Ui
 {
 /// <summary>Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): <c>Ui.Menus.Add</c>.</summary>
 [ClientOnly]
-public static class Menus
+public static partial class Menus
 {
     private static readonly object Lock = new();
     private static readonly Dictionary<ulong, MenuEntry> Entries = new();
@@ -819,6 +819,7 @@ public static class Menus
 
     internal static void RemoveOwnedBy(ModContext mod)
     {
+        PlayMenuEntry.Retire(mod);
         SetModEntryHidden(mod, false);  // its hide of Kiln's own entry, if it had one
         MenuEntry[] mine;
         lock (Lock) mine = Entries.Values.Where(e => ReferenceEquals(e.Owner, mod)).ToArray();

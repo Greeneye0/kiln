@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-// The client can receive only its own candidate. It never tells the server who
+// Message 1: a client gets only its own candidate. It never tells the server who
 // it hit. Both worlds still need a matching page and the game's own input.
+// Message 2: who hangs on a line, to every screen near (GrappleLines.cs).
 internal static class AnchorSync
 {
     private const string Name = "kiln:grapple-points";
@@ -19,7 +20,12 @@ internal static class AnchorSync
         try
         {
             _channel = Network.Channel(Name, "1", required: false)
-                .Register<GrappleFrame>(1, static (f, w) => f.Encode(w), GrappleFrame.Decode, Receive, NetDirection.ToClient);
+                .Register<GrappleFrame>(1, static (f, w) => f.Encode(w), GrappleFrame.Decode, Receive, NetDirection.ToClient)
+                .Register<GrappleNews>(2, static (n, w) => n.Encode(w), GrappleNews.Decode, static (n, ctx) =>
+                {
+                    if (!ServerWorldLinks.Here && ctx.Sender.IsServer && ReferenceEquals(Network.Server, ctx.Sender)) GrappleLines.Heard(n);
+                }, NetDirection.ToClient);
+            Network.Disconnected += static _ => GrappleLines.Clear();
         }
         catch (Exception e)
         {
@@ -36,6 +42,20 @@ internal static class AnchorSync
     internal static void Send(GrappleFrame frame)
     {
         if (Peer(frame.Player) is { } peer) _channel?.SendTo(peer, frame);
+    }
+
+    /// <summary>To every screen near, a host's own too. A rope never costs the pull.</summary>
+    internal static void Tell(GrappleNews news, WorldPosition at)
+    {
+        try
+        {
+            if (Game.IsHost) GrappleLines.Heard(news);
+            _channel?.SendNear(at, RiderViews.Near, news);
+        }
+        catch (Exception e)
+        {
+            Backend.Current.Log(0, LogLevel.Debug, $"grapple points: could not tell who is on a line. {e.Message}");
+        }
     }
 
     private static void Receive(GrappleFrame f, NetContext ctx)
@@ -67,7 +87,8 @@ internal static class AnchorSync
             _screen.Lines[f.Player] = line = new(f, 0);
         }
         line.Received = Environment.TickCount64;
-        line.Latency = (peer.RoundTrip?.TotalSeconds ?? 0) / 2;
+        // The game runs this player's own step a whole round trip before the server does: the point went on that long.
+        line.Latency = peer.RoundTrip?.TotalSeconds ?? 0;
         line.Current = f;
     }
 

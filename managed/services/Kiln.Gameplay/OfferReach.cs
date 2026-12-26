@@ -8,7 +8,8 @@ internal static class OfferReach
 {
     // Kiln.Blocks supplies the cooked body, live parts and the server pose. Keep the
     // dependency in that direction so a plain offer never has to load Blocks.
-    internal readonly record struct Body(BoxPose? Pose, double Extent, double Post);
+    // AtRest: a joint nothing animates on the server, at its place in the model.
+    internal readonly record struct Body(BoxPose? Pose, double Extent, double Post, bool AtRest = false);
     internal static Func<EntityId, OfferOrigin, Body?>? Geometry { get; set; }
 
     internal readonly record struct BoxPose(Vector3 Root, Vector3 Center, Vector3 Half, Quaternion Rotation)

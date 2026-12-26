@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
+- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
+- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
+- `Queued { get; } -> int` — How many changes wait for the next step.
+- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
+- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
+
 ## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
 enum: DedicatedServer, HostingClient, JoinedClient
 
@@ -208,6 +215,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `KilnHarness(TestKit.KilnHarnessOptions? options = null)` — Creates the temp server folder, points Kiln at it and starts the tick thread.
 - `AddKnownMod(KnownModInfo mod) -> TestKit.KilnHarness` `1.0.0` — Adds or replaces a cross-loader mod entry visible through `Mods.Known`, `Mods.FindKnown`, `Mods.IsInstalled` and...
 - `AddRespawnAltar(EntityId altar, Guid baseId, WorldPosition position, bool denyChanges = false) -> void` `0.2.61` — Add a loaded Flame Altar for tests of `Players.SetRespawnAltar`.
+- `AirStep(EntityId player, uint clock, WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false) -> AirReading` `1.0.0` — Run one 60 Hz glider step against the server's air currents.
 - `AmmoList { get; } -> TestKit.HarnessAmmoList` `0.2.15` — The fake kiln.ui.ammo of this harness: the HUD's ammunition and spell lists Ui.AmmoList adds rows to (the game's...
 - `As(TestKit.ModHandle mod, Action action) -> void` — Runs `action` on the tick thread as code of `mod`: its `HostAccess.Current` and synchronization context are set as...
 - `As<T>(TestKit.ModHandle mod, Func<T> func) -> T` — Runs `action` on the tick thread as code of `mod`: its `HostAccess.Current` and synchronization context are set as...

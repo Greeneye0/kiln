@@ -16,11 +16,36 @@
 ## AreaLeaseEnd `0.2.42` — Why a kept area ended (`AreaLease.End`).
 enum: Live, Released, Expired, OwnerRetired, WorldStopped, PlayerLeft, Forgotten
 
+## AttachmentArrival `1.0.0` — One screen's answer, never a rule for damage or dismounting.
+- `AttachmentArrival()`
+- `AttachmentArrival(AttachmentArrivalState State, float Progress)`
+- `Easing { get; } -> bool` — Still easing into the seat on this screen.
+- `Progress { get; init; } -> float` — Share of the way already drawn, from 0 to 1.
+- `State { get; init; } -> AttachmentArrivalState` — What this screen did.
+
+## AttachmentArrivalState `1.0.0` — What a screen did with the start of an attachment.
+enum: None, Waiting, Easing, Seated, TooFar, NotDrawn, Unavailable, Interrupted
+
+## AttachmentCurve `1.0.0` — How a child travels to its attachment on each screen.
+enum: Even, EaseOut
+
+## AttachmentEase `1.0.0` — Draw the child coming from its last picture.
+- `AttachmentEase()`
+- `AttachmentEase(TimeSpan Over, float MaxDistance = 16, AttachmentCurve Curve = AttachmentCurve.EaseOut)`
+- `Curve { get; init; } -> AttachmentCurve` — How the position and shortest turn approach the seat.
+- `Deconstruct(out TimeSpan Over, out float MaxDistance, out AttachmentCurve Curve) -> void`
+- `Equals(AttachmentEase other) -> bool`
+- `MaxDistance { get; init; } -> float` — Beyond this distance to the seat in metres, sit at once.
+- `static operator !=(AttachmentEase left, AttachmentEase right) -> bool`
+- `static operator ==(AttachmentEase left, AttachmentEase right) -> bool`
+- `Over { get; init; } -> TimeSpan` — How long the way takes on each screen.
+
 ## AttachmentEntity `0.2.58` — A server-world entity incarnation captured for an attachment.
 - `Id { get; } -> EntityId` — The entity's ID.
 - `World { get; } -> ulong` — The world session in which this entity was captured.
 
 ## AttachmentHandle `0.2.58` — A mod's authority over one relation.
+- `Arrival { get; } -> AttachmentArrival` `1.0.0` — The child player's own screen, as last reported to the server.
 - `Current { get; } -> AttachmentSnapshot` — The latest verified state of this relation.
 - `End() -> AttachmentSnapshot` — Requests a voluntary end.
 - `Id { get; } -> ulong` — The unique, process-local ID of this relation.
@@ -48,6 +73,7 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `AttachmentRelation()`
 - `AttachmentRelation(AttachmentEntity Parent, AttachmentEntity Child, AttachmentTarget Target, AttachmentOffset Offset, bool InheritScale)`
 - `Child { get; init; } -> AttachmentEntity` — The captured entity to carry.
+- `EaseIn { get; init; } -> AttachmentEase?` `1.0.0` — Optional start on each screen for a root attachment.
 - `InheritScale { get; init; } -> bool` — Whether the child follows the parent's scale.
 - `Offset { get; init; } -> AttachmentOffset` — The child's position and orientation in that frame.
 - `Parent { get; init; } -> AttachmentEntity` — The captured entity that carries the child.
@@ -57,6 +83,7 @@ enum: None, Voluntary, Replaced, ParentGone, ChildGone, ParentDied, ChildDied, D
 - `static Attach(AttachmentRelation relation) -> AttachmentStart` — Proposes a relation or replaces this mod's current relation for the child.
 - `static Capture(EntityRef entity) -> AttachmentEntity?` — Captures this entity's world and generation.
 - `static RootAvailable { get; } -> bool` — Whether the root attachment program is available in the current world.
+- `static ScreenArrival(EntityId child) -> AttachmentArrival` `1.0.0` — How far this screen has drawn a child into its seat, including other players and plain root attachments.
 - `static Watch(Func<AttachmentNotice, bool> callback) -> IDisposable` — Watches attachment changes until disposed or this mod unloads.
 
 ## AttachmentSnapshot `0.2.58` — The observed or proposed phase of a particular relation.

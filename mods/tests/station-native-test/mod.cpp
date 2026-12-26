@@ -286,7 +286,7 @@ extern "C" __declspec(dllexport) int KILN_CALL station_native_test_state(int* pa
 }
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (!ctx || ctx->size < sizeof(KilnNativeContext) || !ctx->api) return KILN_NATIVE_INIT_UNSUPPORTED;
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     g_api = ctx->api;
     g_owner = ctx->owner;
     KilnHandle h = 0;

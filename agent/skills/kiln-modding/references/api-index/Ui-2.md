@@ -555,3 +555,6 @@ enum: None, Resistance, Weapon, Vibration
 - `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
 - `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
 - `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+
+## PlayerBar `0.2.56` — One of the local player's own HUD bars.
+enum: Health, Mana, Stamina, Focus

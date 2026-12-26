@@ -36,6 +36,16 @@ enum: Real, RecordingFake, Unavailable
 - `Kind { get; init; } -> TestKit.CoverageKind` — Real, a recording fake, or unavailable offline.
 - `Note { get; init; } -> string` — One line: what holds and what does not.
 
+## TestKit.FakeAudio `1.0.0` — An opt-in recording table for local audio tests.
+- `FakeAudio()` — Install the table until disposal.
+- `DisplayName { get; } -> string` — The name of this fake in messages.
+- `Dispose() -> void` — Put the previous audio table back and forget all holds.
+- `LastGroup { get; } -> IReadOnlyList<SoundId>` — Layers sent in the last start, in order.
+- `LastWait { get; } -> TimeSpan` — How long the last group could wait for its sounds to load.
+- `LeaveWorld() -> void` — Return all holds except those kept through the menu.
+- `Missing { get; set; } -> SoundId` — The cue to report missing on load and play.
+- `Refused { get; set; } -> SoundId` — The next group's cue to refuse.
+
 ## TestKit.FakeBlobRegistration `0.2.3` — A content blob a mod registered with the kit's kiln.assets (`Assets.AddBlob`, `OverrideBlob`).
 - `FakeBlobRegistration()`
 - `FakeBlobRegistration(string Hash, ulong Owner, bool Override)`
@@ -655,10 +665,3 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
-
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.

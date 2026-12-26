@@ -275,6 +275,18 @@ public sealed unsafe class SurfaceDraw : IDisposable
     public bool DepthTested => Read().Tested != 0;
     /// <summary>The overlay frame (present count) that last drew it; 0 before the first. Since 0.2.0-dev.33.3.</summary>
     public ulong Frame => Read().Frame;
+
+    /// <summary>The brightness multiplier used on the last draw (0 black to 1 unchanged), or null without an
+    /// estimate. Includes the wall's colour and anything in front of it. See <see cref="SurfacePass.LightFrom"/>.
+    /// Since 1.0.</summary>
+    public float? Brightness
+    {
+        get
+        {
+            var value = Read().Brightness;
+            return value is > 0 and <= 256 ? (value - 1) / 255f : null;
+        }
+    }
     /// <summary>Why, in words; empty when nothing is wrong. Never null. Since 0.2.0-dev.33.3.</summary>
     public string Detail { get { lock (_lock) { Refresh(); return _detail; } } }
 
@@ -332,9 +344,16 @@ public sealed unsafe class SurfaceDraw : IDisposable
                     $"its render texture has no native texture ({surface.Texture.State}: {surface.Texture.Detail})");
                 return SurfaceDrawReason.NoBackend;
             }
-            var s = surface.ToNative(effective, texture, live ? _handle : 0);
+            RenderNative.LitSurface request = new() { Base = surface.ToNative(effective, texture, live ? _handle : 0) };
+            var light = effective.LightFrom?.NativeHandle ?? 0;
+            if (light != 0 && RenderNative.TP != null)
+            {
+                request.Base.Size = (uint)sizeof(RenderNative.LitSurface);
+                request.Base.Flags |= RenderNative.SurfaceLight;
+                request.Light = light;
+            }
             ulong handle = 0;
-            var rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
+            var rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &request.Base, &handle);
             if (rc == 2 && !force)  // it ended meanwhile (the world, surface_clear): it stays ended
             {
                 Refresh();
@@ -342,8 +361,8 @@ public sealed unsafe class SurfaceDraw : IDisposable
             }
             if (rc == 2 && live)  // the old record ended meanwhile (the world, surface_clear): its own Update makes a fresh one
             {
-                s.Replaces = 0;
-                rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
+                request.Base.Replaces = 0;
+                rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &request.Base, &handle);
             }
             if (rc == 6)
             {

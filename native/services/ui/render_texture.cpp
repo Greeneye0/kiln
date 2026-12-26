@@ -131,6 +131,7 @@ struct Gpu {
     uint64_t bytes = 0;
     // ---- a world texture (0.2.0-dev.33.x): two RGBA8 images taking turns, written by the game's frame ----
     bool world = false;
+    bool whole_view = false;
     struct Slot {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -1278,7 +1279,7 @@ void warn_budget(KilnOwner owner, uint32_t over) {
     };
     add(krtex::kOverOwnerCount, "more than 16 live textures");
     add(krtex::kOverTotalCount, "more than 64 with the other mods'");
-    add(krtex::kOverOwnerBytes, "more than 128 MiB");
+    add(krtex::kOverOwnerBytes, "more than 256 MiB");
     add(krtex::kOverTotalBytes, "more than 512 MiB with the other mods'");
     kui::logf(KILN_LOG_WARN, "render textures: %s is past what was tested (%s). They keep working; each takes graphics memory, so "
                              "dispose the ones that no longer show", id, what.c_str());
@@ -1591,6 +1592,7 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
                           VK_ACCESS_SHADER_READ_BIT);
         }
         g->writing = w;
+        g->whole_view = job.x0 == 0 && job.y0 == 0 && job.x1 == 1 && job.y1 == 1;
         g->copy_presents = presents;
         g->copy_guard = 0;
         g_core.world_recorded(job.handle, presents, now, job.pixels);
@@ -1602,6 +1604,65 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src) {
 }
 
 // ---- scene surfaces ----
+
+// A small grid in picture space. Project before looking up each point, so oblique pictures
+// don't include the bright sky in a corner of their screen-space bounding box.
+static int brightness(const uint8_t* image, uint32_t width, uint32_t height, const float clip[4][4]) {
+    const auto& srgb = krtex::srgb();
+    float sum = 0;
+    unsigned count = 0;
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            const float u = (x + 0.5f) / 8, v = (y + 0.5f) / 8;
+            const auto at = [&](int k) {
+                return clip[0][k] + u * (clip[1][k] - clip[0][k]) + v * (clip[2][k] - clip[0][k]);
+            };
+            const float w = at(3);
+            if (!(w > 0 && at(2) >= 0)) continue;
+            const float px = (at(0) / w * 0.5f + 0.5f) * width;
+            const float py = (at(1) / w * 0.5f + 0.5f) * height;
+            if (!(px >= 0 && px < width && py >= 0 && py < height)) continue;
+            const auto* rgb = image + 4 * (size_t(py) * width + size_t(px));
+            sum += 0.2126f * srgb.linear(rgb[0]) + 0.7152f * srgb.linear(rgb[1]) + 0.0722f * srgb.linear(rgb[2]);
+            ++count;
+        }
+    }
+    return count ? srgb.byte(sum / count) : -1;
+}
+
+void surface_light(KilnHandle texture, uint64_t presents, const float clip[4][4], SurfaceMeter& meter) {
+    std::lock_guard lk(g_rt_mu);
+    const auto* t = g_core.find(texture);
+    const auto* g = t && t->live() ? static_cast<const Gpu*>(t->gpu) : nullptr;
+    if (!g || !g->world || !g->whole_view || !g->mapped) {
+        meter = {};
+        return;
+    }
+    if (g->writing >= 0) {
+        if (!t->world_pixels || g->copy_presents + 1 != presents) {
+            meter = {};
+            return;
+        }
+        meter.frame = presents;
+        std::memcpy(meter.clip, clip, sizeof meter.clip);
+        return;  // continue using the previous reading until this copy is safe to read
+    }
+    if (!t->last_world || !t->pixels_serial) {
+        meter = {};
+        return;
+    }
+    if (!meter.frame || t->frame != meter.frame || g->buffer_write != t->pixels_serial ||
+        !kui::vk::use_done(t->pixels_serial)) return;
+    if (!g->coherent) {
+        if (g->readers) return;
+        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        range.memory = g->buffer_memory;
+        range.size = VK_WHOLE_SIZE;
+        if (g->fn->vkInvalidateMappedMemoryRanges(g->device, 1, &range) != VK_SUCCESS) return;
+    }
+    meter.brightness = brightness(static_cast<const uint8_t*>(g->mapped), g->width, g->height, meter.clip);
+    meter.frame = 0;
+}
 
 bool surface_source(KilnHandle texture, SurfaceSource* out) {
     if (!out) return false;
