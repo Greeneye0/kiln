@@ -221,6 +221,18 @@
         }
       ]
     },
+    "@combat/ApplyDamage.part": {
+      "comment": "Propagated-hit fallback in applyDamage (handleHits == 0, propagateHits == 1 with ImpactHierarchy): overwrites HitCandidate.target (+0x94) with parentImpactId and saves the original struck child entity at HitCandidate.part (+0x148).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "combat/ApplyDamage",
+            "size": 12288
+          },
+          "pattern": "8B 03 41 89 80 {combat/hit.target:d32} 45 89 B8 {combat/hit.part:d32} 41 C6 80 ?? ?? 00 00 01"
+        }
+      ]
+    },
     "combat/FallCheck": {
       "find": [
         {
@@ -277,6 +289,7 @@
     },
     "combat/hit.health_change": {},
     "combat/hit.target": {},
+    "combat/hit.part": {},
     "combat/hit.root_target": {},
     "combat/hit.source": {},
     "combat/hit.root_source": {},
@@ -329,7 +342,8 @@
         "combat/HitConclusion",
         "combat/AllocPendingHit",
         "combat/PendingPush",
-        "@combat/HitConclusion.entities"
+        "@combat/HitConclusion.entities",
+        "@combat/ApplyDamage.part"
       ],
       "constants": [
         "combat/hits.pool",
@@ -339,6 +353,7 @@
         "combat/hit.flags",
         "combat/hit.health_change",
         "combat/hit.target",
+        "combat/hit.part",
         "combat/hit.root_target",
         "combat/hit.source",
         "combat/hit.root_source",

@@ -73,6 +73,9 @@ internal static unsafe class CombatAbi
         public byte PushBack, Cause, R2, R3;
         public uint ProgramId;
         public uint MaterialA, MaterialB;  // 0.2.0-dev.33.28: what hit, what was hit
+        public float HitShapeDamageFactor;  // since mod API 0.2.80: custom joint-attached hit shape
+        public byte HitShapePresent, R4, R5, R6;
+        public fixed byte HitShapeName[64];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -743,6 +746,7 @@ internal sealed unsafe class CombatFake
             Size = (uint)sizeof(CombatAbi.Event), Kind = kind, Id = id != 0 ? id : (ulong)Interlocked.Increment(ref _ids), Target = target, Part = target,
             Attacker = attacker, Source = source, Amount = amount, HealthBefore = before, HealthAfter = after, HealthMax = max, Origin = origin, ImpactId = impactId,
             IsPlayer = IsPlayer(target) ? (byte)1 : (byte)0, Position = new CombatAbi.Vec3 { X = at.X, Y = at.Y, Z = at.Z }, Step = _harness.CurrentStep,
+            HitShapeDamageFactor = 1f,
         };
     }
 }

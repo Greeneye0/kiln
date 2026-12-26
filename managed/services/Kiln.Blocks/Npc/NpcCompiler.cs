@@ -141,8 +141,8 @@ internal static class NpcCompiler
                 !float.IsFinite((float)s.Height) || (float)s.Height <= 0))
                 throw new BlockError(ctx.Block, Join(path, "size"), "a finite width of 0 or more and a finite height above 0");
         }
-        else if (b.Colliders != null || b.Slots != null || b.Size != null)
-            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : "size"), $"a game body has its own; this is for a model of yours");
+        else if (b.Colliders != null || b.Slots != null || b.Size != null || b.HitShapes != null)
+            throw new BlockError(ctx.Block, Join(path, b.Colliders != null ? "colliders" : b.Slots != null ? "slots" : b.Size != null ? "size" : "hitShapes"), $"a game body has its own; this is for a model of yours");
         foreach (var (c, i) in (b.Colliders ?? []).Select((c, i) => (c, i)))
         {
             if (c is null) throw new BlockError(ctx.Block, Join(path, $"colliders[{i}]"), "a capsule or sphere is required");
@@ -157,6 +157,7 @@ internal static class NpcCompiler
         if (b.VisualBounds is { IsValid: false })
             throw new BlockError(ctx.Block, Join(path, "visualBounds"), "finite min and max coordinates in metres, ordered with a positive extent");
         BodyPoints.Validate(ctx, b, path);
+        BodyHitShapes.Validate(ctx, b, path);
         NpcPhysics.Check(ctx, b, path);
     }
 
@@ -679,6 +680,7 @@ internal static class NpcCompiler
         }
 
         var points = BodyPoints.Cooked(ctx, body, graph);
+        var (hitShapes, hitShapeGroups) = BodyHitShapes.Cooked(ctx, mod, key, name, body, graph);
         var flight = NpcFlightRoles.Read(ctx, anim.FlightRoles, graph, p.Anim.Mod);
 
         // what the AI and the behaviour ask of the animation
@@ -734,7 +736,8 @@ internal static class NpcCompiler
             // the base creature's gear hangs on its own slots: a body of your own does without it
             var added = mine.Count > 0 ? (flightBody.Add ?? []).Concat(mine).Distinct(StringComparer.Ordinal).ToList() : flightBody.Add;
             low.Clone("templates", templateGuid, template, aiBase, fields, addComponents: added, removeComponents: GearOf(aiBase),
-                startsOnGround: flightBody.StartsOnGround);
+                startsOnGround: flightBody.StartsOnGround, stripCombatColliders: hitShapeGroups.Count > 0);
+            BodyHitShapes.LowerTemplates(low, hitShapeGroups);
             if (c.Tweak.Count > 0) low.Tweak(ctx.Block, "templates", template, c.Tweak);
             // and its hit, stun and death sequences play this animation's states, not the base creature's
             low.AfterCommit(() => NpcReactions.Add(ctx.Mod, key, name, aiBase, template, graph));
@@ -754,7 +757,7 @@ internal static class NpcCompiler
             Mod = mod, Name = name, Variant = $"{mod}:{name}", Template = template, TemplateGuid = templateGuid, Owner = owner,
             Sight = ai.Sight ?? 30, Faction = ai.Faction,
             Brain = bh.Brain ?? (bh.BrainName is { } bn ? NpcRuntime.Lookup(NpcRuntime.Brains, bn) : null),
-            States = stateInputs, Gaits = gaits,
+            States = stateInputs, Gaits = gaits, HitShapeGroups = hitShapeGroups,
             PromptBody = own ? new OfferGeometry(body, graph, box) : null,
         };
 
@@ -804,7 +807,7 @@ internal static class NpcCompiler
             NpcServerSide.Post(ctx.Mod, ctx.Block, () => Register(ctx, info, variant, spawns));
         });
         return new CreatureHandle(mod, name, templateGuid == Guid.Empty ? BlockIds.Derive(mod, "creature", key) : templateGuid, template, c, info)
-        { AttachmentPoints = points, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
+        { AttachmentPoints = points, HitShapes = hitShapes, VisualBounds = body.VisualBounds, FlightStates = flight?.States };
     }
 
     /// <summary>What of a base creature's gear its template has: removed from a template on a body of your own.</summary>

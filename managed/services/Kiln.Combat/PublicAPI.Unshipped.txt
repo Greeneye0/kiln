@@ -1,1 +1,7 @@
 #nullable enable
+Kiln.EntityDamagedEvent.HitShapeDamageFactor.get -> float
+Kiln.EntityDamagedEvent.HitShapeName.get -> string?
+Kiln.EntityKnockbackEvent.HitShapeDamageFactor.get -> float
+Kiln.EntityKnockbackEvent.HitShapeName.get -> string?
+Kiln.PendingHitEvent.HitShapeDamageFactor.get -> float
+Kiln.PendingHitEvent.HitShapeName.get -> string?

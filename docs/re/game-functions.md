@@ -255,6 +255,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.behaviorUpdate` | Enemy01 Behavior Update | both | jobWorker | internal | taps only | `-` | `creatures/BehaviorUpdate` | entry |
 | `creatures.entityMapFind` | Entity Hash Map Find | both | serverTick | internal | call | `creatures.slots` | `creatures/EntityMapFind` | - |
 | `creatures.arsenalFind` | Find Enemy Arsenal By GUID | both | serverTick | internal | call | `-` | `creatures/ArsenalFind` | - |
+| `creatures.exportJoints` | Animation Pose Export Joints | both | jobWorker | internal | call, after | `creatures.hit_shapes` | `anim/ExportJoints` | - |
 | `content.typeByHash` | Reflection Type By Hash | both | any | service | call | `-` | `content/TypeByHash` | - |
 | `creatures.constraintEval` | Evaluate Arsenal Rule Constraint | both | jobWorker | internal | observe, before, cancel, override | `creatures.rules` | `creatures/ConstraintEval` | - |
 | `creatures.actionExec` | Execute Arsenal Rule Action | both | jobWorker | internal | observe, before, cancel, override | `creatures.rules` | `creatures/ActionExec` | - |
@@ -3213,6 +3214,16 @@ Looks up an EnemyArsenal record pointer in EnemyArsenalRegistry by 16-byte GUID 
 - Stability: internal; capability: `-`
 - Parameters: registry: opaquePtr (rcx), guid: constOpaquePtr (rdx)
 - Returns: `opaquePtr`
+
+### `creatures.exportJoints`
+
+Exports model-space 4x4 column-major matrices for arbitrary skeleton joint indices from an evaluated animation Pose (native/services/creatures/hit_shapes.cpp).
+
+- Stable id: `0x003602a4`
+- Symbol: `anim/ExportJoints` (both, jobWorker, win64)
+- Stability: internal; capability: `creatures.hit_shapes`
+- Parameters: pose: opaquePtr (rcx), desc: constOpaquePtr (rdx)
+- Returns: `void`
 
 ### `content.typeByHash`
 

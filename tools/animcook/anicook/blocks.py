@@ -406,6 +406,7 @@ def plan(mod_dir, installed=False):
         model = b.get("model")
         source = Path(mod_dir) / model if isinstance(model, str) and _in_mod(mod_dir, model) else None
         wanted_slots = bodyrig.check_points(b, source, where, BlocksError)
+        bodyrig.check_hit_shapes(b, source, where, BlocksError)
         if source is None:
             if isinstance(model, str):
                 _missing(where, model)

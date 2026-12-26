@@ -1,0 +1,10 @@
+{
+  "id": "hit-shapes-lab",
+  "name": "Hit Shapes Lab Probe",
+  "version": "1.0.0",
+  "apiVersion": "0.2.80",
+  "entryAssembly": "HitShapesLab.dll",
+  "side": "both",
+  "clients": "mod",
+  "description": "Self-contained bot-runnable lab probe for joint-attached creature hit shapes: cooks a 24-shape dummy (0 slots, initial scale 1.5) and a plain baseline dummy, auto-runs live checks when a bot/player joins, and exposes /hitshapes commands."
+}

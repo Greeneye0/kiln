@@ -311,6 +311,64 @@
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
     },
+    "creatures.hit_shapes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures",
+          "kiln.world"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/ExportJoints",
+          "mode": "observe",
+          "at": "native/services/creatures/hit_shapes.cpp#ensure_export_hook"
+        }
+      ],
+      "writes": [
+        {
+          "what": "child hit-shape collider CurrentTransform, LastTransform, ServerToggleState and Faction in ECS program kiln_hit_shapes",
+          "via": [
+            "anim/ExportJoints"
+          ],
+          "constants": [
+            "anim/instance.slots",
+            "anim/instance.pose",
+            "anim/pose.joint_count",
+            "anim/sys.generations",
+            "anim/sys.instances",
+            "anim/instance.stride"
+          ],
+          "layouts": [
+            "keen::ecs::CurrentTransform@size",
+            "keen::ecs::LastTransform@size",
+            "keen::ecs::ServerToggleState@size",
+            "keen::ecs::Faction@size"
+          ],
+          "at": "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each"
+        }
+      ],
+      "api": [
+        "BodyBlock.HitShapes",
+        "CreatureHitShapes.SetEnabled",
+        "CreatureHitShapes.IsEnabled",
+        "CreatureHitShapes.Get"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/hit-shapes.json#creatures.hit_shapes",
+        "native/services/creatures/hit_shapes.cpp#ensure_export_hook",
+        "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each"
+      ],
+      "confidence": "checked",
+      "note": "Reads arbitrary skeleton joint poses via anim/ExportJoints After hook and drives child hit-shape collider entities in kiln.world ECS program kiln_hit_shapes without consuming AttachmentSlots."
+    },
     "creatures.reflection": {
       "kind": "sigdb-feature",
       "sides": [

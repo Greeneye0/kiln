@@ -64,7 +64,7 @@ static_assert(sizeof(KilnCombatApi) == 248);
 static_assert(sizeof(KilnHealth) == 16);
 static_assert(sizeof(KilnDamageRequest) == 32);
 static_assert(sizeof(KilnHitStatus) == 24);
-static_assert(sizeof(KilnCombatEvent) == 152);
+static_assert(sizeof(KilnCombatEvent) == 224);
 // the new structs (managed mirror: Kiln.Combat/Native.cs AttributeIds / AttributeValue)
 static_assert(offsetof(KilnAttributeIds, size) == 0 && offsetof(KilnAttributeIds, kind) == 4 &&
               offsetof(KilnAttributeIds, current_id) == 8 && offsetof(KilnAttributeIds, min_id) == 12 &&

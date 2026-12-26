@@ -27110,6 +27110,28 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "creatures.exportJoints": {
+          "id": 676,
+          "since": "0.1.54",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "anim/ExportJoints",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "pose:opaquePtr@rcx",
+            "desc:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},
