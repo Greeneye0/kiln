@@ -953,7 +953,41 @@ fn untrusted_glb_and_huge_counts_never_panic_or_oom() {
     let g = Glb::from_bytes(&sparse_bomb).expect("valid minimal GLB header");
     assert!(g.accessor(0, 4).is_none(), "huge bufferView-less accessor must be refused without allocating 320 MB");
 
-    // 4. Writer error (broken pipe mid-stream) cancels workers cleanly and returns Err without hanging.
+    // 4. Two channels that move the same part of the same joint, which glTF forbids: were both read, thousands of them
+    // with their own times over one stretch of the file would all stay in memory. Python makes such a clip.
+    let two = |second: &str| {
+        let channel = |path: &str, sampler: u32| serde_json::json!({ "sampler": sampler, "target": { "node": 0, "path": path } });
+        let doc = serde_json::json!({
+            "asset": { "version": "2.0" },
+            "buffers": [{ "byteLength": 32 }],
+            "bufferViews": [{ "buffer": 0, "byteLength": 8 }, { "buffer": 0, "byteOffset": 8, "byteLength": 24 }],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR" },
+                { "bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3" },
+                { "bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR" }
+            ],
+            "animations": [{ "name": "A", "samplers": [{ "input": 0, "output": 1 }, { "input": 2, "output": 1 }],
+                             "channels": [channel("translation", 0), channel(second, 1)] }]
+        });
+        let mut js = serde_json::to_vec(&doc).unwrap();
+        js.resize(js.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        for n in [2, (12 + 8 + js.len() + 8 + 32) as u32, js.len() as u32, 0x4E4F534A] {
+            glb.extend_from_slice(&n.to_le_bytes());
+        }
+        glb.extend_from_slice(&js);
+        for n in [32u32, 0x004E4942] {
+            glb.extend_from_slice(&n.to_le_bytes());
+        }
+        for x in [0.0f32, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            glb.extend_from_slice(&x.to_le_bytes());
+        }
+        Glb::from_bytes(&glb).expect("a valid file").animation_channels("A").is_some()
+    };
+    assert!(two("scale"));
+    assert!(!two("translation"), "the same part of the same joint twice must be left to Python");
+
+    // 5. Writer error (broken pipe mid-stream) cancels workers cleanly and returns Err without hanging.
     struct FailingWriter(usize);
     impl std::io::Write for FailingWriter {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
