@@ -386,7 +386,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.Equal(AirSupport.Unavailable, RulesNet.AirSupportOf(p));
         typeof(NetPeer).GetField("Channels", flags)!.SetValue(p, new Dictionary<string, ushort> { ["kiln:rules"] = 1 });
         Assert.Equal(AirSupport.Pending, RulesNet.AirSupportOf(p));
-        RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureAirJumps);
+        RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureFlightSpeeds);
         Assert.Equal(AirSupport.Unavailable, RulesNet.AirSupportOf(p));
         RulesNet.ClientHooksOf(p, 0, RulesNet.FeatureAirCurrents);
         Assert.Equal(AirSupport.Ready, RulesNet.AirSupportOf(p));
