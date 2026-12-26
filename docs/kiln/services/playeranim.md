@@ -503,8 +503,9 @@ count real time since the pose began. One second in, this pose is at clip second
 - Choose the part in `OnBoot`. Each state has just one clock. For a different part declare a second pose using the
   same clip. `PlayerAnimStates.Find(mod, name)` gives the local `From`, fitted `To`, `Speed`, `Loop` and `Timed`.
 - For a creature's existing timed state use `ActorAnimations.DefineSequencePart(boot, name, state, duration, part)`.
-  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Match its loop setting. Without
-  the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip.
+  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Without
+  the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
+  the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
   The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
   `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
 - Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`

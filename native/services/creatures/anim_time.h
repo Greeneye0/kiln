@@ -97,6 +97,7 @@ constexpr uint32_t kMaxSlots = 1u << 16;  // the node map's capacity (the player
 constexpr uint32_t kMaxNodes = 1u << 20;
 constexpr float kMaxSeconds = 3600.0f;
 constexpr float kShareSlack = 0.001f;     // float rounding at a clip's end
+constexpr float kPinnedEnd = 1 - 4e-6f;   // a clip's part that ends with the clip is held a millionth before it (kiln.playeranim's clip_part.h)
 
 template <class Read>
 struct Walk {
@@ -269,7 +270,7 @@ struct Walk {
         // then, so between the two a pinned clip can stand anywhere). Below 0 (a speed that runs it back) its own reader says 0.
         if (share > 1.0f + kShareSlack && !pin) return unreadable("clip time");
         Answer a = answer(KILN_CLIP_TIME_KNOWN);
-        a.share = share < 0 ? 0.0f : share > 1 ? 1.0f : share;
+        a.share = share < 0 ? 0.0f : share > (pin ? kPinnedEnd : 1.0f) ? 1.0f : share;
         a.length = duration;
         a.node = end.id;
         a.flags = KILN_CLIP_TIME_F_LENGTH;

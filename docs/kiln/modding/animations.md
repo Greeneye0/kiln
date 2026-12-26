@@ -938,6 +938,9 @@ input; in a state machine the state it is in.
 - `Length` is the seconds from start to end at speed 1, and `Seconds` is `Share` of it. A clip played faster goes through
   them faster.
 - `Loops`: it wraps from 1 to 0. A clip that does not repeat stays at 1.
+- In a [part of a clip](../services/playeranim.md#playing-part-of-a-clip) `Share`, `Length` and `Seconds` are the whole
+  clip's: seconds 1 to 2 of a three-second clip go from 0.33 to 0.67. A part without a last second goes to 1 and stays
+  there, or begins again at its first second. `Loops` is about the state's own clip, not the part.
 - `Fading`: the creature is on the way from one state to another, and the number is already the new state's. A state that
   has just been entered reads 0 for one step.
 - `Node` changes when another clip or blend takes over, also inside one state (a choice between clips): then `Share` counts

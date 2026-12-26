@@ -87,7 +87,9 @@ C `0x92d9b6`).
 
 - **A clip** adds speed × delta. At its end it wraps when it loops, else it is held there. It loops by `loopMode` (definition
   `+0x8e`: 0 as `loop` at `+8`, 1 yes, 2 no) or the instance's force loop. With a `progressionPin` (`+0x94`) the pin's value is the time: the game
-  stores it as it is and then wraps or holds it like any other (S `0x773090`).
+  stores it as it is and then wraps or holds it like any other (S `0x773090`). Measured in the client's code (27410447, clips of
+  1.2, 1.5 and 2 s): a pin exactly at the length of a clip that loops becomes 0, the first picture, and 2.5 of 2 s becomes 0.5;
+  one that doesn't loop is held at the length from there on. A float's last bit below the length stays as it is in both.
 - **Speed** below 0 is clamped to 0. Only a speed mapped from a number could be negative; the time then falls below 0, and the
   game's reader clamps it.
 - **A blend** loops by `loopMode` (definition `+0x1c`) and `loop` (`+0x94`) alone, not by the force loop. It adds speed × delta over the mixed length (S `0x75bac0` / C `0x923a00`): lower × (1 - weight) + upper × weight. Items are
