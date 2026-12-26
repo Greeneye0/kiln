@@ -23,7 +23,7 @@ internal static unsafe class PlayerAnimNative
         public NativeStr Machine, Name;
     }
 
-    /// <summary>KilnPaState: 144 bytes.</summary>
+    /// <summary>KilnPaState: 160 bytes. Older services write the prefix alone.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct State
     {
@@ -36,6 +36,8 @@ internal static unsafe class PlayerAnimNative
         public uint Sync, Reserved;  // since 0.2.0-dev.33.31; an older native side leaves them 0
         public uint Villagers, VillagerStatus;  // since 0.2.0-dev.33.33
         public NativeStr VillagerReason;
+        public float ClipFrom, ClipTo, ClipSpeed;
+        public uint PlaybackFlags;
     }
 
     /// <summary>KilnPaGraphInfo: 40 bytes.</summary>

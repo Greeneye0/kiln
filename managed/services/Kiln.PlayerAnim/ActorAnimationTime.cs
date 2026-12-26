@@ -43,7 +43,9 @@ public readonly record struct ActorAnimationTime
     public bool Known => Status == ActorAnimationTimeStatus.Known;
 
     /// <summary>How far into the clip, from 0 to 1; in a blend by a number, how far into the blend as a whole. A clip that
-    /// does not repeat stays at its last picture, 1. 0 while not <see cref="Known"/>.</summary>
+    /// does not repeat stays at its last picture, 1. A part (<see cref="AnimationClipPart"/>, a pose's From and To) reports
+    /// its position in the whole clip and holds at its chosen end: 1 without a last second. 0 while not
+    /// <see cref="Known"/>.</summary>
     public float Share { get; init; }
 
     /// <summary>The seconds it takes from start to end at speed 1; for a blend, the lengths of the two clips it mixes,
@@ -53,7 +55,8 @@ public readonly record struct ActorAnimationTime
     /// <summary><see cref="Share"/> of <see cref="Length"/>: the seconds into the clip at speed 1. Null without a length.</summary>
     public float? Seconds => Known && Length is { } length ? Share * length : null;
 
-    /// <summary>At its end it begins again.</summary>
+    /// <summary>At its end it begins again. Of a creature's part (<see cref="ActorAnimations.DefineSequencePart"/>) it says
+    /// what the state's own clip does, whatever the part's Loop.</summary>
     public bool Loops { get; init; }
 
     /// <summary>The creature is on the way from one state to another. The number is already the new state's, though the

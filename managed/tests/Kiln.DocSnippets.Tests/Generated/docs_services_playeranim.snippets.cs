@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_services_playeranim_5
 {
-#line 225 "docs/kiln/services/playeranim.md"
+#line 234 "docs/kiln/services/playeranim.md"
 public sealed class Rodeo : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _riders = new();
@@ -57,7 +57,7 @@ public sealed class Rodeo : Mod
 
 namespace DocSnippets.docs_services_playeranim_6
 {
-#line 316 "docs/kiln/services/playeranim.md"
+#line 325 "docs/kiln/services/playeranim.md"
 public sealed class Thrown : Mod
 {
     private readonly Dictionary<EntityId, AnimationLease> _down = new();
@@ -85,7 +85,7 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 375 "docs/kiln/services/playeranim.md"
+#line 385 "docs/kiln/services/playeranim.md"
 public sealed class Riding : Mod
 {
     public override void OnBoot(BootContext boot)
@@ -101,7 +101,7 @@ public sealed class Riding : Mod
 
 namespace DocSnippets.docs_services_playeranim_8
 {
-#line 425 "docs/kiln/services/playeranim.md"
+#line 435 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)
@@ -120,6 +120,46 @@ public sealed class Bucking : Mod
         var buck = ActorAnimations.PlayFrom(horse, "buck", start, priority: 30);
         var fall = PlayerAnimStates.RequestPoseFrom(rider, "fall", start, priority: 30);
         if (!buck.Ok || !fall.Ok) Log.Warn($"Throw refused: {buck.Reason ?? fall.Reason}");
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_services_playeranim_9
+{
+#line 477 "docs/kiln/services/playeranim.md"
+public sealed class Middle : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var pose = new PlayerAnimPose("middle")
+        {
+            Clip = "three-seconds", From = 1, To = 2, Speed = 0.5f, Loop = false,
+        };
+        var result = PlayerAnimStates.DefinePlayerPose(boot, pose);
+        if (result.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(result.Reason);
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_services_playeranim_10
+{
+#line 521 "docs/kiln/services/playeranim.md"
+public sealed class Pieces : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var all = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+        if (all.Status == PlayerAnimStateStatus.Refused) Log.Warn($"No pieces: {all.Reason}");
+    }
+
+    public async Task Wave(EntityId player)   // server tick thread
+    {
+        var request = PlayerAnimStates.RequestPoseFrom(player, "all-moves", AnimationStart.Ago(TimeSpan.FromSeconds(4.13)));
+        if (request.Lease is not { } lease) return;
+        await Task.Delay(TimeSpan.FromSeconds(0.6));
+        ActorAnimations.Release(lease);
     }
 }
 #line default

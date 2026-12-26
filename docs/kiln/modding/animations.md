@@ -881,6 +881,9 @@ input; in a state machine the state it is in.
   has just been entered reads 0 for one step.
 - `Node` changes when another clip or blend takes over, also inside one state (a choice between clips): then `Share` counts
   something new.
+- In a [part of a clip](../services/playeranim.md#playing-part-of-a-clip) `Share`, `Length` and `Seconds` are the whole
+  clip's: seconds 1 to 2 of a three-second clip go from 0.33 to 0.67. A part without a last second goes to 1 and stays
+  there, or begins again at its first second. `Loops` is about the state's own clip, not the part.
 
 **What it can't say.**
 
