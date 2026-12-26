@@ -1073,6 +1073,10 @@
           "members": 1
         },
         {
+          "name": "items.deposit",
+          "members": 2
+        },
+        {
           "name": "items.equip",
           "members": 3
         },
@@ -1162,7 +1166,7 @@
         },
         {
           "name": "items.transfer",
-          "members": 3
+          "members": 4
         },
         {
           "name": "kiln.items",
