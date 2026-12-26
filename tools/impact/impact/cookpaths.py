@@ -173,6 +173,23 @@ def manifest(recipe_path, target):
     return Path(mod).joinpath(*MANIFEST)
 
 
+def compare(listed, cooked, same=lambda entry, own: entry == own):
+    """assets.json's entries against the cooked ones. -> (missing, wrong, others): the cooked entries whose file is not listed at all, those whose
+    file is listed without them, and what an update keeps beside the cooked entries. A mod may list a cooked file under a second id: such an
+    entry is kept while the file's own one is listed too. Without that one nobody can tell an id of the author from an old one of the cook."""
+    def place(entry):
+        return entry.get("kind"), entry.get("file")
+    rows, own = {}, {}
+    for e in listed:
+        rows.setdefault(place(e), []).append(e)
+    for e in cooked:
+        own.setdefault(place(e), []).append(e)
+    missing = [e for e in cooked if place(e) not in rows]
+    wrong = [e for e in cooked if place(e) in rows and not any(same(x, e) for x in rows[place(e)])]
+    redone = {place(e) for e in wrong}
+    return missing, wrong, [x for x in listed if place(x) not in redone and not any(same(x, e) for e in own.get(place(x), ()))]
+
+
 def source(recipe_path, relative):
     """A read-only dependency under this mod, without links or parent traversal; never an output permission."""
     mod = mod_root(recipe_path)

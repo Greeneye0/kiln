@@ -741,12 +741,9 @@ class Run:
         eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
         if eager and update_manifest:
             man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-        have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
-        missing = [e for e in normal if (e["kind"], e["file"]) not in have]
-        mismatched = [e for e in normal if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
+        missing, mismatched, others = CP.compare(man.get("entries", []), normal)
         if update_manifest and (missing or mismatched or eager or deferred_files and not mp.exists()):
-            keys = {(e["kind"], e["file"]) for e in normal}
-            man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in keys] + normal
+            man["entries"] = others + normal
             CP.write(mp, (json.dumps(man, indent=2) + "\n").encode())
             missing, mismatched = [], []
         missing += body_missing

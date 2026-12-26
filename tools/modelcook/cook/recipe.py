@@ -1060,7 +1060,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
     if eager and update_manifest:
         man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-    have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
     want = {(e["kind"], e["file"]): e for e in entries}
     # "side": "client" on a model's entry, the entry otherwise as cooked. A server's cook of 0.2.0-dev.26 wrote that mark into its copy of the
     # file; a mod's author may have written it too. It is taken out only with evidence that a cook wrote it: that cook's report in this folder
@@ -1070,8 +1069,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         legacy = bool(marked) and _legacy_server_report(json.loads(CP.fs_path(report_file).read_text()))
     except (OSError, ValueError):
         legacy = False
-    missing = [e for e in entries if (e["kind"], e["file"]) not in have]
-    mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e and not _is_marked(have[(e["kind"], e["file"])], e)]
+    missing, mismatched, others = CP.compare(man.get("entries", []), entries, lambda x, e: x == e or _is_marked(x, e))
     unmarked = []
     heal = legacy and update_manifest
     if update_manifest and (missing or mismatched or heal or eager or deferred_files and not mp.exists()):
@@ -1082,9 +1080,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if missing or mismatched:
             # the entries that differ are written as cooked; one that differs only by a mark the mod's author wrote keeps it (it counts
             # as matching above, and repairing another entry is no reason to take it out)
-            keep = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in want]
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = SH.without_unused(keep + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
+            man["entries"] = SH.without_unused(others + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
 

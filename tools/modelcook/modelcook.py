@@ -83,8 +83,7 @@ def _write(assets_dir, files, entries):
         (adir / rel).write_bytes(data)
     mp = adir / "assets.json"
     man = json.loads(mp.read_text()) if mp.exists() else {"format": 1, "entries": []}
-    names = {(e["kind"], e["file"]) for e in entries}
-    man["entries"] = [e for e in man["entries"] if (e.get("kind"), e.get("file")) not in names] + entries
+    man["entries"] = cookpaths.compare(man["entries"], entries)[2] + entries
     mp.write_text(json.dumps(man, indent=2) + "\n")
 
 
