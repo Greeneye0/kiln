@@ -270,9 +270,10 @@ public override void OnLoad() =>
 private void ShowShot(Shot shot)
 {
     _hold?.Dispose();
-    _hold = shot.Start && Ui.GameHud.PlayDisplayAvailable
-        ? Ui.GameHud.HidePlayDisplay(new() { Timeout = TimeSpan.FromSeconds(15), Reason = "intro" })
-        : null;
+    _hold = null;
+    if (!shot.Start) return;
+    try { _hold = Ui.GameHud.HidePlayDisplay(new() { Timeout = TimeSpan.FromSeconds(15), Reason = "intro" }); }
+    catch (KilnUnavailableException) { } // Keep the ordinary HUD on this client.
 }
 public bool StartShot(EntityId player) => _shots?.SendTo(player, new Shot(true)) == true;
 ```
