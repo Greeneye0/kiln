@@ -134,6 +134,8 @@ public sealed partial class KeysPageClashTests
 
     // the search box has room for its hint: where the selectors beside it would leave less, they take a line of their own
     [Theory]
+    [InlineData(1920, 1080, 1f, 1f)]
+    [InlineData(1920, 1080, 1f, 1.05f)]
     [InlineData(1920, 1080, 1f, 1.2f)]
     [InlineData(3440, 1440, 1.5f, 1.4f)]
     public void The_search_box_has_room_for_its_hint(int width, int height, float size, float text)
@@ -146,9 +148,11 @@ public sealed partial class KeysPageClashTests
             DrawMods(page, nav, width, height, size, text);
             var frame = DrawMods(page, nav, width, height, size, text);
             var search = frame.Placed[0];
-            var wide = KilnText.T("modspage.search").Length * 0.6f * UiGameLook.Tokens.TypeOf(GameTextStyle.UiControl).Size *
+            // widgets_core.cpp t_search draws the placeholder between a magnifier and the far padding.
+            var wide = KilnText.T("modspage.search").Length * 0.6f * UiGameLook.Tokens.TypeOf(GameTextStyle.UiPlaceholder).Size *
                        text * frame.Layout.Scale;
-            Assert.True(search.X1 - search.X0 >= wide, $"the search box is {search.X1 - search.X0} wide, its hint {wide}");
+            var room = search.X1 - search.X0 - (14 + 15 + 12 + 14) * frame.Layout.Scale;
+            Assert.True(room + 0.5f >= wide, $"the search box leaves {room} for a hint of width {wide}");
         }
         finally { _letters = false; }
     }
