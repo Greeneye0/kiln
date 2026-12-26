@@ -23,6 +23,7 @@
 #include "stations.h"
 #include "xfer.h"
 
+namespace kitems { uint64_t items_next_ticket(); }
 namespace kitems::deposit {
 namespace {
 namespace gf = kiln::gate::functions;
@@ -43,8 +44,7 @@ struct Request {
 using Job = std::shared_ptr<Request>;
 std::mutex lock, install_lock;
 std::map<uint64_t, Job> jobs;
-uint64_t sequence = 0;
-std::atomic<unsigned> queued{};
+std::atomic<uint64_t> queued{};
 std::atomic<uint64_t> writer{};
 bool installed = false;
 
@@ -57,6 +57,7 @@ struct alignas(16) Event {
     uint8_t header[0x60]{};
     Mark mark{};
 };
+// kiln-game-value: kept: items/DepositRecord adds 0x64 to the offset of 4, items/DepositCopy copies 16 bytes.
 static_assert(offsetof(Event, mark) == 0x68 && sizeof(Mark) == 16);
 thread_local Pass pass{};
 thread_local Event record;
@@ -67,7 +68,14 @@ using Prop = void* (*)(void*, uint32_t);
 std::atomic<Collect> collect_next{};
 std::atomic<Prop> prop_next{};
 kiln::MidHook2 site;
+uint64_t player_bit(uint32_t player) { return uint64_t{1} << (player % 64); }
 bool waiting() { return queued.load(std::memory_order_acquire) != 0; }
+void relist() { // lock held. A collision costs a lookup, never a claim for another player.
+    uint64_t players = 0;
+    for (const auto& [ticket, job] : jobs)
+        if (!job->claimed && !job->stopped && !job->state) players |= player_bit(job->player);
+    queued.store(players, std::memory_order_release);
+}
 void release(uint64_t ticket) { writer.compare_exchange_strong(ticket, 0); }
 
 constexpr uint32_t hash_of(const char* s) {
@@ -97,16 +105,17 @@ bool station_offer(uintptr_t world, KilnEntity station) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-bool who(void* program, uint32_t* player) {
+bool who(void* program, uint32_t* player, bool queued_only = false) {
     __try {
         if (!program || !E.world_storage) return false;
+        alignas(16) uint32_t id[16]{};
+        if (!gf::world::currentEntityId::call(items_owner(), program, id).ok() || !id[0]) return false;
+        if (queued_only && !(queued.load(std::memory_order_acquire) & player_bit(id[0]))) return false;
         auto* job = *static_cast<void**>(program);
         if (!job) return false;
         const auto storage = gf::items::jobStorage::call(items_owner(), job);
         const auto world = items_api()->server_world();
         if (!world || !storage.ok() || reinterpret_cast<uintptr_t>(storage.value) != world + E.world_storage) return false;
-        alignas(16) uint32_t id[16]{};
-        if (!gf::world::currentEntityId::call(items_owner(), program, id).ok() || !id[0]) return false;
         *player = id[0];
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
@@ -132,13 +141,13 @@ void collect(void* out, void* view, void* type, bool flag, void* ctx) {
     collect_next.load()(out, view, type, flag, ctx);
     if (!captured.program || captured.list != out || !waiting() || writer.load()) return;
     uint32_t player = 0;
-    if (!who(captured.program, &player)) return;
+    if (!who(captured.program, &player, true)) return;
     std::lock_guard guard(lock);
     for (auto& [ticket, j] : jobs) {
         if (j->player != player || j->claimed || j->state || j->stopped || GetTickCount64() >= j->deadline) continue;
         if (!deposit_access(player, j->session) || !append(captured.list, ticket)) return;
         j->claimed = true;
-        --queued;
+        relist();
         pass = {captured.program, nullptr, player, ticket};
         return;
     }
@@ -195,7 +204,7 @@ bool run(Request& j, void* tx, std::vector<KilnDepositRow>& rows) {
     Counts source, bag;
     if (!read(a, j.player, source, &bag)) return false;
     std::set<uint32_t> matches, denied;
-    std::vector<uint32_t> used;
+    std::map<uint32_t, Counts> used;
     for (const auto chest : chests) {
         if (j.stopped || !deposit_access(j.player, j.session)) return false;
         Counts before;
@@ -217,7 +226,7 @@ bool run(Request& j, void* tx, std::vector<KilnDepositRow>& rows) {
         }
         for (const auto& [key, n] : left) if (n && !source.count(key)) return false;
         if (before != after) return false;
-        if (!moved.empty()) used.push_back(chest);
+        if (!moved.empty()) used[chest] = std::move(after);
         for (const auto& [item, count] : moved) rows.push_back({item, chest, count, KILN_DEPOSIT_MOVED, 0});
         source.swap(left);
         bag.swap(remaining);
@@ -235,7 +244,10 @@ bool run(Request& j, void* tx, std::vector<KilnDepositRow>& rows) {
                                 denied.count(item) ? KILN_DEPOSIT_PROTECTED : KILN_DEPOSIT_NO_ROOM;
         if (n > keep) rows.push_back({item, 0, n - keep, reason, 0});
     }
-    for (const auto chest : used) if (!deposit_accepts(j.player, chest)) return false;
+    for (const auto& [chest, expected] : used) {
+        Counts actual;
+        if (!deposit_accepts(j.player, chest) || !read(a, chest, actual) || actual != expected) return false;
+    }
     return !j.stopped && deposit_access(j.player, j.session);
 }
 
@@ -344,7 +356,6 @@ KilnResult prepare_target(uint32_t player, int32_t& index, uint32_t station, uin
 
 void cancel(Request& j) {
     j.stopped = true;
-    if (!j.claimed && !j.state) --queued;
 }
 }  // namespace
 
@@ -377,17 +388,16 @@ KilnResult KILN_CALL area(KilnOwner owner, uint32_t player, int32_t index, uint3
     j->deadline = now + 5000;
     std::lock_guard guard(lock);
     std::erase_if(jobs, [now](const auto& entry) {
-        if (now < entry.second->deadline + 5000) return false;
+        if (now < entry.second->deadline + 5000 || writer.load() == entry.first) return false;
         cancel(*entry.second);
-        release(entry.first);
         return true;
     });
     if (jobs.size() >= 64) return KILN_ERR_UNAVAILABLE;
     for (const auto& [id, other] : jobs)
         if (!other->state && other->player == player) return KILN_ERR_UNAVAILABLE;
-    *ticket = j->ticket = ++sequence;
+    *ticket = j->ticket = items_next_ticket();
     jobs[*ticket] = j;
-    ++queued;
+    relist();
     return KILN_OK;
 }
 
@@ -398,9 +408,10 @@ KilnResult KILN_CALL take(uint64_t ticket, uint32_t* state, KilnDepositRow* rows
     const auto i = jobs.find(ticket);
     if (i == jobs.end()) return KILN_ERR_NOT_FOUND;
     auto& j = *i->second;
-    if (!j.state && GetTickCount64() >= j.deadline) {
+    // Expire a request waiting for a pass. Only commit or rollback can answer for an active transaction.
+    if (!j.state && writer.load() != ticket && GetTickCount64() >= j.deadline) {
         cancel(j);
-        release(ticket);
+        relist();
         j.state = KILN_DEPOSIT_NOT_RUN;
         j.rows.clear();
     }
@@ -413,6 +424,15 @@ KilnResult KILN_CALL take(uint64_t ticket, uint32_t* state, KilnDepositRow* rows
     jobs.erase(i);
     return KILN_OK;
 }
+bool cancel_ticket(uint64_t ticket) {
+    std::lock_guard guard(lock);
+    auto it = jobs.find(ticket);
+    if (it == jobs.end() || it->second->state) return false;
+    cancel(*it->second);
+    jobs.erase(it);
+    relist();
+    return true;
+}
 void end_owner(KilnOwner owner) {
     std::lock_guard guard(lock);
     std::erase_if(jobs, [owner](const auto& entry) {
@@ -420,11 +440,13 @@ void end_owner(KilnOwner owner) {
         cancel(*entry.second);
         return true;
     });
+    relist();
 }
 void world_reset() {
     std::lock_guard guard(lock);
     for (auto& [id, j] : jobs) cancel(*j);
     jobs.clear();
+    relist();
     writer.store(0);
 }
 }  // namespace kitems::deposit

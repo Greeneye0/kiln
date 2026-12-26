@@ -62,15 +62,17 @@ void items_log(int level, const char* fmt, ...) {
     std::printf("  log[%d] %s\n", level, b);
 }
 const KilnApi* deposit_api = nullptr;
+uint64_t items_next_ticket() { static std::atomic<uint64_t> next{1}; return next++; }
 const KilnApi* items_api() { return deposit_api ? deposit_api : hooks_shim::api(); }
-bool chest_present = true, player_present = true;
+bool chest_present = true, player_present = true, second_chest = false;
 bool deposit_base(KilnEntity, KilnEntity, int32_t* index, uint32_t* session, std::vector<KilnEntity>* chests) {
     *session = 10;
     *chests = {200};
+    if (second_chest) chests->push_back(300);
     return *index == 0 && player_present;
 }
 bool deposit_access(KilnEntity, uint32_t session) { return player_present && session == 10; }
-bool deposit_accepts(KilnEntity, KilnEntity chest) { return chest_present && chest == 200; }
+bool deposit_accepts(KilnEntity, KilnEntity chest) { return chest_present && (chest == 200 || (second_chest && chest == 300)); }
 // received.cpp reads a delivered piece of gear's level and rarity through gear.cpp (not in this test): item entity 9001 is
 // a level 20 Epic sword, anything else has no gear to read
 KilnResult gear_read(KilnEntity entity, uint32_t, KilnItemsGearState* out) {
@@ -5580,7 +5582,7 @@ deposit::Collect collect_fn;
 deposit::Prop prop_fn;
 void game_collect(void*, void*, void*, bool, void*) {}
 void* game_prop(void* program, uint32_t entity) { return entity == current ? program : nullptr; }
-enum Interrupt { None, Leave, Unload, Vanish, Lose, Double, Save };
+enum Interrupt { None, Leave, Unload, Vanish, Lose, Double, Save, EarlierChest, Deadline };
 Interrupt interrupt = None;
 uint32_t saved = 0;
 Result12* __fastcall game_qs(Result12* out, void* tx, uint32_t to, uint32_t from, void* arg) {
@@ -5592,6 +5594,7 @@ Result12* __fastcall game_qs(Result12* out, void* tx, uint32_t to, uint32_t from
     if (interrupt == Lose) put(B, 0, WOOD, count_at(B, 0) - 1);
     if (interrupt == Double) put(B, 0, WOOD, count_at(B, 0) + 1);
     if (interrupt == Save) saved = total(WOOD, {A, A2, B, B2});
+    if (interrupt == EarlierChest && to == 300) put(B, 0, WOOD, count_at(B, 0) - 1);
     return out;
 }
 bool drive(FakeTx& tx, uint32_t player, bool real = false, bool mismatch = false) {
@@ -5610,6 +5613,13 @@ bool drive(FakeTx& tx, uint32_t player, bool real = false, bool mismatch = false
     auto mark = static_cast<deposit::Event*>(data[0])->mark;
     auto r = fns::items::areaDeposit::invoke_for_test(&result, &tx, player, 0, &mark);
     check(r.ok() && r.value == &result, "deposit: marked payload reached the typed game function");
+    if (interrupt == Deadline) {
+        deposit::jobs.at(mark.ticket)->deadline = 0;
+        uint32_t state = 0, count = 0;
+        check(deposit::take(mark.ticket, &state, nullptr, 0, &count) == KILN_OK &&
+              state == KILN_DEPOSIT_PENDING && deposit::writer.load() == mark.ticket,
+              "deposit: polling after expiry cannot release a live transaction or report NotRun");
+    }
     if (result.error) {
         g_comps = before;
         fns::items::inventoryRollback::call(items_owner(), &tx);
@@ -5655,7 +5665,11 @@ void deposit_test() {
     auto current_id = fns::world::currentEntityId::set_fake([](void*, void* out) {
         *static_cast<uint32_t*>(out) = current; return out;
     });
-    auto game = fns::items::areaDeposit::set_fake([](void* out, void*, uint32_t, uint32_t, void*) { return out; });
+    int vanilla = 0;
+    auto game = fns::items::areaDeposit::set_fake([&](void* out, void*, uint32_t, uint32_t, void*) {
+        ++vanilla;
+        return out;
+    });
     set_commit(&fake_tx_noop);
     set_rollback(&fake_tx_noop);
     set_quick_stack(&game_qs);
@@ -5671,6 +5685,13 @@ void deposit_test() {
           "deposit: listing chests does not install any hooks");
     check(request(A) && mid && collect_fn && prop_fn, "deposit: lazy installation on request");
     if (!mid || !collect_fn || !prop_fn) return;
+    pass = {tx.words[0], nullptr, A, ticket};
+    Mark unrelated{ticket, 0};
+    Result12 ordinary{};
+    check(fns::items::areaDeposit::invoke_for_test(&ordinary, &tx, A, 0, &unrelated).ok() &&
+          vanilla == 1 && !actions && pass.ticket == ticket,
+          "deposit: even a matching ticket without its check word leaves the game event alone");
+    pass = {};
     put(A, 0, WOOD, 10);
     put(B, 0, WOOD, 5);
     check(!drive(tx, P) && !drive(tx, A, true) && !drive(tx, A, false, true) && !actions,
@@ -5681,7 +5702,7 @@ void deposit_test() {
     check(drive(tx, A) && take(ticket, &state, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 1 &&
           take_result() && state == KILN_DEPOSIT_DONE && rows[0].item == WOOD && rows[0].chest == B && rows[0].count == 10 &&
           !total(WOOD, {A, A2}) && total(WOOD, {B, B2}) == 15, "deposit: receipt only after commit, all 15 wood");
-    for (Interrupt how : {Leave, Unload, Vanish, Lose, Double, Save}) {
+    for (Interrupt how : {Leave, Unload, Vanish, Lose, Double, Save, Deadline}) {
         interrupt = how;
         reset_world();
         put(A, 0, WOOD, 10);
@@ -5690,17 +5711,40 @@ void deposit_test() {
         const bool sent = request(A) && drive(tx, A);
         const bool got = take_result();
         check(sent && total(WOOD, {A, A2, B, B2}) == 15 &&
-              (how == Save ? got && saved == 15 && state == KILN_DEPOSIT_DONE :
+              (how == Deadline ? got && count_at(B, 0) == 15 && state == KILN_DEPOSIT_DONE :
+               how == Save ? got && saved == 15 && state == KILN_DEPOSIT_DONE :
                g_comps == before && (how == Unload ? !got : got && state == KILN_DEPOSIT_REFUSED && !n)),
               how == Leave ? "deposit: player leaves, all 15 rolled back" :
               how == Unload ? "deposit: mod unloads, all 15 rolled back" :
               how == Vanish ? "deposit: chest disappears, all 15 rolled back" :
               how == Lose ? "deposit: one missing, all 15 rolled back" :
               how == Double ? "deposit: one duplicated, all 15 rolled back" :
+              how == Deadline ? "deposit: late commit reports the actual 15 wood" :
               "deposit: save snapshot during the transaction and after commit both have 15");
         chest_present = player_present = true;
     }
     interrupt = None;
+    second_chest = true;
+    reset_world();
+    make_setup(300, {300, 301});
+    put(A, 0, WOOD, 10);
+    put(A, 1, IRON, 8);
+    put(B, 0, WOOD, 5);
+    put(300, 0, IRON, 3);
+    auto start = g_comps;
+    interrupt = EarlierChest;
+    check(request(A) && drive(tx, A) && take_result() && state == KILN_DEPOSIT_REFUSED && g_comps == start &&
+          total(WOOD, {A, B}) == 15 && total(IRON, {A, 300}) == 11,
+          "deposit: a later handler changes an earlier chest, both roll back");
+    interrupt = None;
+    check(request(A) && drive(tx, A) && take_result() && n == 2 && rows[0].chest == B && rows[1].chest == 300 &&
+          count_at(B, 0) == 15 && count_at(300, 0) == 11 && !total(WOOD, {A}) && !total(IRON, {A}),
+          "deposit: one transaction commits 15 wood and 11 iron in different chests");
+    g_comps = start;
+    check(area(23, A, 0, 0, 1, &ticket) == KILN_OK && drive(tx, A) && take_result() && n == 2 &&
+          rows[1].reason == KILN_DEPOSIT_NO_MATCH && count_at(B, 0) == 15 && count_at(A, 1) == 8 && count_at(300, 0) == 3,
+          "deposit: one chest limit leaves the unmatched iron in the bag");
+    second_chest = false;
     reset_world();
     put(A, 0, WOOD, 10);
     put(P, 0, WOOD, 5);
@@ -5722,6 +5766,8 @@ void deposit_test() {
           total(WOOD, {A, A2}) == 6 && total(WOOD, {B, B2}) == 11 && n == 2 && rows[1].reason == KILN_DEPOSIT_KEPT,
           "deposit: full bags, keep six, 17 wood");
     xfer_end(handle);
+    check(request(A) && deposit::cancel_ticket(ticket) && !drive(tx, A) && !take_result() &&
+          total(WOOD, {A, A2, B, B2}) == 17, "deposit: retiring a managed caller releases its ticket without moving anything");
     check(request(A), "deposit: queue before close");
     deposit::world_reset();
     check(!waiting() && !drive(tx, A) && !take_result(), "deposit: no old request in a new world");

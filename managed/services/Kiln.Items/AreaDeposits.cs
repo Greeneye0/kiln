@@ -109,7 +109,8 @@ public static unsafe partial class Items
         ? new ArgumentException("The player must be in this base, with inventory access and a valid target.")
         : ServiceCaps.Unavailable(AreaCapability, $"Area deposit unavailable or already pending ({rc}).");
 
-    private sealed record WaitingDeposit(ulong Ticket, EntityId Player, DepositTarget Target, TaskCompletionSource<AreaDepositResult> Done);
+    private sealed record WaitingDeposit(ulong Ticket, EntityId Player, DepositTarget Target, TaskCompletionSource<AreaDepositResult> Done,
+        Action? Detach);
     private static readonly List<WaitingDeposit> Deposits = [];
     private static IDisposable? _depositTick;
     internal static Func<string, Action<ulong>, IDisposable?> AddDepositTick = (name, step) => ServiceTickAccess.Add(name, step);
@@ -135,8 +136,23 @@ public static unsafe partial class Items
             throw DepositError(rc);
         }
         var done = new TaskCompletionSource<AreaDepositResult>();
-        Deposits.Add(new(ticket, player, target, done));
+        Action? detach = null;
+        if (mod != null)
+        {
+            // Keep only the ticket in the retirement callback. A callback can run on a different thread.
+            var id = ticket;
+            Action retire = () => CancelDeposit(id);
+            if (mod.TryOnRetiring(retire)) detach = () => mod.Retiring -= retire;
+            else retire();
+        }
+        Deposits.Add(new(ticket, player, target, done, detach));
         return done.Task;
+    }
+
+    private static void CancelDeposit(ulong id)
+    {
+        var table = T;
+        if (table != null && table->Cancel != null) table->Cancel(id);
     }
 
     private static void StopDepositTickIfIdle()
@@ -168,6 +184,7 @@ public static unsafe partial class Items
             var request = Deposits[i];
             if (AnswerDeposit(request.Ticket) is not { } result) continue;
             Deposits.RemoveAt(i);
+            request.Detach?.Invoke();
             (ready ??= []).Add((request, result));
         }
         StopDepositTickIfIdle();

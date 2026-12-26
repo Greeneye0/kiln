@@ -1771,6 +1771,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
 }
 
 KilnResult KILN_CALL t_cancel(uint64_t ticket) {
+    if (deposit::cancel_ticket(ticket)) return KILN_OK;
     if (equip_cancel(ticket)) return KILN_OK;
     if (gear_cancel(ticket)) return KILN_OK;  // v8
     if (rename_cancel(ticket)) return KILN_OK;  // v9

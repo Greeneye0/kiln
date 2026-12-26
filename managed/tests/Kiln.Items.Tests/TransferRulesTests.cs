@@ -87,6 +87,13 @@ public sealed unsafe class TransferRulesTests : IDisposable
     }
 
     private static bool _ready;
+    private static ulong _canceled;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int CancelDeposit(ulong ticket)
+    {
+        _canceled = ticket;
+        return ItemsNative.Ok;
+    }
     private static int _asked;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Targets(uint player, int index, uint station, uint* outIds, uint capacity, uint* n)
@@ -106,6 +113,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Take(ulong ticket, uint* state, AreaDepositNative.Row* rows, uint capacity, uint* n)
     {
+        if (ticket == _canceled) return ItemsNative.NotFound;
         if (!_ready) return ItemsNative.Ok;
         *state = 1;
         *n = 2;
@@ -127,6 +135,8 @@ public sealed unsafe class TransferRulesTests : IDisposable
         table->Targets = &Targets;
         table->Area = &Area;
         table->Take = &Take;
+        _t->V2.V1.Cancel = &CancelDeposit;
+        _canceled = 0;
         Kiln.Backend.Current = new Backend("items.deposit");
         var old = Items.AddDepositTick;
         Action<ulong>? tick = null;
@@ -163,6 +173,20 @@ public sealed unsafe class TransferRulesTests : IDisposable
             Assert.Equal(Chest, result.Entries[0].Chest);
             Assert.Equal(DepositReason.Kept, result.Entries[1].Reason);
             Assert.Equal(4UL, result.Entries[1].Count);
+            var mod = HostAccess.CreateContext(new ModInfo("deposit", "deposit", "1.0.0", "."), 953, ".");
+            var previous = HostAccess.Current;
+            Task<AreaDepositResult> pending;
+            try
+            {
+                HostAccess.Current = mod;
+                pending = Items.DepositArea(player, target, new() { MaxChests = 3 });
+            }
+            finally { HostAccess.Current = previous; }
+            mod.Retire();
+            Assert.Equal(1UL, _canceled);
+            tick!(3);
+            Assert.Equal(DepositOutcome.NotRun, pending.GetAwaiter().GetResult().Outcome);
+            Assert.Single(seen);
         }
         finally { Items.AddDepositTick = old; }
     }
