@@ -3711,14 +3711,40 @@ void chest_move_test() {
         return r;
     });
     refused(KILN_ITEMS_REFUSED, "chest: a missing gain rolls back the loss");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t, uint64_t src, int mode) {
+        return fake_transfer(r, t, KILN_SLOT_ID(P, 6), src, mode);
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a correct amount in the wrong slot rolls back");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        g_fault_inventory_once = P; // the post-transfer read faults after both slots have changed
+        return r;
+    });
+    {
+        const auto before = g_comps;
+        KilnItemsMoveResult result{};
+        unsigned long code = 0;
+        check(!run_move(a, job, reinterpret_cast<uint8_t*>(&tx), &result, &code) && code &&
+              !chest_open && !chest_commits && !g_fault_inventory_once && g_comps == before,
+              "chest: an exception before commit rolls back both sides and closes the transaction");
+    }
     set_slot_transfer(&fake_transfer);
     prepare(); set_commit(nullptr);
     refused(KILN_ITEMS_UNAVAILABLE, "chest: the game could not start commit, both sides roll back");
     set_commit(+[](void*) { ++chest_commits; });
+    prepare();
+    set_slot_transfer_amount(&fake_amount);
+    g_amount_eats = 1;
+    refused(KILN_ITEMS_REFUSED, "chest: game took one and refused the put, no item lost");
+    g_amount_eats = 0;
     prepare(); put(P, 5, WOOD, 2); job.destination = {WOOD, 2, 0, 0};
+    const auto calls = g_amount_calls;
     auto merged = run();
-    check(merged.status == KILN_ITEMS_DONE && merged.done == 1 && chest_commits == 1 &&
+    check(merged.status == KILN_ITEMS_DONE && merged.done == 1 && chest_commits == 1 && g_amount_calls == calls + 1 &&
           count_at(page, 0) == 6 && count_at(P, 5) == 3, "chest: merge takes and adds exactly one");
+    set_slot_transfer_amount(nullptr);
     prepare();
     auto r = run();
     check(r.status == KILN_ITEMS_DONE && r.done == 1 && r.change_count == 1 && chest_commits == 1 && chest_reads > 0 &&
