@@ -24,6 +24,7 @@ struct Extra {
 /// A failed scan is different from a successful scan with no matches. Only this
 /// particular refusal may be resolved by the player. Windows errors (including
 /// a matching process with a hidden image path) keep their original meaning.
+#[cfg(any(not(windows), test))]
 fn unavailable() -> crate::Error {
     crate::Error::new(crate::ErrorCode::ConsentRequired,
         "Kiln can't check which programs are running. Close Enshrouded and any local server first.")
