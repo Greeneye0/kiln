@@ -61,15 +61,23 @@ public sealed partial class LabBotTestMod
     private JsonObject Pick(JsonObject rq)
     {
         var bot = InGame(rq);
-        return new JsonObject { ["guest"] = bot.Entity.Value, ["target"] = Offers.PickOf(bot.Entity).Value, ["step"] = _probeStep };
+        if (Picked(bot.Entity) is not { } target) throw new NotSupportedException("this Kiln is older than 1.0.0: it cannot say what the game picked");
+        return new JsonObject { ["guest"] = bot.Entity.Value, ["target"] = target.Value, ["step"] = _probeStep };
     }
+
+    // What the game would press for this player now. Null: this Kiln cannot say, because the labs compile this mod for the last release too.
+#if KILN_BEFORE_1_0
+    private static EntityId? Picked(EntityId player) => null;
+#else
+    private static EntityId? Picked(EntityId player) => Offers.PickOf(player);
+#endif
 
     private JsonObject Accept(JsonObject rq)
     {
         var bot = InGame(rq);
         var target = FixtureTarget(rq);
         var bypass = rq["bypassPick"]?.GetValue<bool>() ?? false;
-        if (!bypass && Offers.PickOf(bot.Entity) != target)
+        if (!bypass && Picked(bot.Entity) is { } picked && picked != target)
         {
             var distance = World.Position(bot.Entity) is { } feet && World.Position(target) is { } body
                 ? FormattableString.Invariant($"{feet.DistanceTo(body):F2} m to its position") : "distance unavailable";

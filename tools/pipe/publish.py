@@ -200,6 +200,8 @@ def plan(pipe, a):
             print(f"FAULT    {release.data_path(version)}: {MADE_FOR_A_TEST}")
         if data.get("channels"):
             print(f"Kiln {version} for {', '.join(data['channels'])}, API {data['api']}: \"{data['headline']}\"")
+            if data["channels"] == ["beta"]:
+                print("test build's SDK: " + ("offered on the site" if data.get("sdk_site") else "stays out"))
         for x in data["accept"]:
             print(f"accepted {x['check']}: {x['file']}: {x['finding']}: {x['reason']}")
         if data.get("unchecked"):

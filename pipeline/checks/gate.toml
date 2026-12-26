@@ -171,11 +171,24 @@ why      = "on a real server: {dir}"
 # ---- players and servers of the last release update themselves to this one. These wait for the finished folder: it is the manifests and signatures of the
 # release that they are about, and the folder is the last thing that is made.
 
+[step.gate-runtime]
+run      = "pipeline/run/gate-runtime.sh"
+src      = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/run/rust-stubs.py", "pipeline/run/unpack.py", "pipeline/run/gate-runtime.rs"]
+deps     = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux"]
+kind     = "build"
+out      = ["gate-runtime"]
+env      = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_LAUNCHER_RELEASED"]
+cores    = 4
+ram_gb   = 6
+est_s    = 20
+why      = "the direct launcher library with the lab's local transport, never packaged"
+
 [check.gate-self-update]
 run      = "pipeline/run/gate-self-update.py launcher frostdev"
 env      = ["KILN_TEST_UPDATER"]
-src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
-deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe",
+            "release:runtime/kiln-runtime-*.zip", "release:runtime/kiln-runtime-*.tar.zst"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime", "gate-runtime", "check-runtime-pack"]
 out      = ["*.log", "*.xwd", "facts.json"]
 needs    = ["docker"]
 cores    = 3
@@ -191,8 +204,9 @@ why      = "the last released launcher finds this release at its real address an
 [check.gate-self-update-github]
 run      = "pipeline/run/gate-self-update.py launcher github"
 env      = ["KILN_TEST_UPDATER"]
-src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe"]
-deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime"]
+src      = ["pipeline/run/gate-self-update-inside.py", "tools/release/linux-build/*", "release:updates/**", "release:linux/*.AppImage", "release:windows/*-setup.exe",
+            "release:runtime/kiln-runtime-*.zip", "release:runtime/kiln-runtime-*.tar.zst"]
+deps     = ["fetch-last-appimage", "fetch-last-kilnctl", "fetch-last-runtime", "gate-runtime", "check-runtime-pack"]
 out      = ["*.log", "*.xwd", "facts.json"]
 needs    = ["docker"]
 cores    = 3

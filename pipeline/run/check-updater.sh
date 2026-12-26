@@ -7,9 +7,11 @@ set -euo pipefail
 source pipeline/run/updater-key.sh
 how=$1
 shift
+if [[ $how == absent ]]; then source pipeline/run/runtime-version.sh; fi
 cd "$PIPE_IN/release"
 case $how in
-  absent|present) set -- "--$how" --pubkey "$key" "$@" ;;
+  absent) set -- --absent --pubkey "$key" --runtime "runtime/kiln-runtime-$version.zip" "$@" ;;
+  present) set -- --present --pubkey "$key" --runtime-pin "$PIPE_DEP/check-runtime-pack/kiln-runtime-pin.json" "$@" ;;
   absent-installed) set -- --absent --pubkey "$key" --no-sig nexus "$PIPE_DEP/check-nsis-nexus/kiln-launcher.exe" ;;
   *) echo "check-updater.sh absent|present FILE... | absent-installed"; exit 1 ;;
 esac

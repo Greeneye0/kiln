@@ -1775,7 +1775,7 @@ smart="           Windows SmartScreen may warn that the publisher is unknown: th
 rpm_line=""
 [[ -n $rpm ]] && rpm_line=$'\n'"           or linux/$R (Fedora, openSUSE)"
 fill() { # template out: @KEY@ from the R_KEY variables
-  R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
+  R_RUNTIME_FILE_VERSION=$version R_VERSION=$name R_CHANNEL=$channel R_DATE=$date_iso R_SOURCE="$built_from" R_RUNTIME_VERSION=$runtime_version R_TESTBUILD=$testbuild \
   R_SDK_VERSION=$sdk_version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$(basename "$vsix") R_RPM_LINE=$rpm_line \
   R_SMARTSCREEN=$smart R_RULE=$(printf '=%.0s' $(seq 1 $((5 + ${#name})))) python3 - "$1" "$2" <<'PY'
 import os, sys

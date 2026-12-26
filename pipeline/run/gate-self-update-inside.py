@@ -11,6 +11,7 @@ published here only, at its real addresses, and updates itself and the game's Ki
 What it means is said by gate-self-update.py."""
 import glob
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -33,7 +34,7 @@ PATIENCE = 120   # s for one thing that the launcher does by itself. It has seco
                  # wait costs nothing where it does it
 
 
-def feeds(root, channel):
+def feeds(root, channel, pin):
     """{address: file} of what is published: the manifests where launchers look for them, and the files that they name."""
     out = {f"https://frostdev.io/kiln/updates/{d}/latest.json": f"{root}/updates/frostdev.io/{d}/latest.json" for d in os.listdir(f"{root}/updates/frostdev.io")}
     out[GITHUB + ("latest/download/latest.json" if channel == "stable" else f"download/updates-{channel}/latest.json")] = f"{root}/updates/github/latest.json"
@@ -43,7 +44,32 @@ def feeds(root, channel):
             for p in json.load(text)["platforms"].values():
                 if (name := os.path.basename(urlsplit(p["url"]).path)) in have:
                     out[p["url"]] = have[name]
+    for artifact in (pin["pack"], pin["zip"]):
+        for url in artifact["urls"]:
+            out[url] = f"{root}/runtime/{artifact['name']}"
     return out
+
+
+def download(url):
+    """Wire for the test entry point only. No proxies, redirects, external addresses or remote roots."""
+    with open("/last/pin.json", encoding="utf-8") as f:
+        pin = json.load(f)
+    parsed = urlsplit(url)
+    if parsed.hostname not in HOSTS or url not in pin["pack"]["urls"]:
+        return 1  # a fallback to the zip must not hide a broken pack
+    try:
+        conn = http.client.HTTPSConnection(parsed.hostname, timeout=30, context=ssl.create_default_context(cafile="/run/ca.pem"))
+        conn.request("GET", parsed.path)
+        reply = conn.getresponse()
+        if reply.status != 200:
+            return 1
+        with open("/player/download-test/received", "wb") as copy:
+            while part := reply.read(1 << 20):
+                copy.write(part)
+                sys.stdout.buffer.write(part)
+        return 0
+    except OSError:
+        return 1  # the GitHub lab deliberately has no frostdev.io
 
 
 def publish(files, asked):
@@ -137,7 +163,9 @@ def main():
         f.writelines(f"{'127.0.0.2' if h == down else '127.0.0.1'} {h}\n" for h in HOSTS)
     certificates()
     asked = []
-    publish(feeds("/release", channel), asked)
+    with open("/last/pin.json", encoding="utf-8") as f:
+        pin = json.load(f)
+    publish(feeds("/release", channel, pin), asked)
 
     # the player: a game with the last release in it, the launcher of the last release, settings of their own
     env = {"PATH": "/usr/bin:/bin", "HOME": "/home/player", "LANG": "C.UTF-8", "TMPDIR": "/player/tmp", "XDG_RUNTIME_DIR": "/run/player", "KILN_DATA_DIR": "/player/data",
@@ -157,6 +185,16 @@ def main():
     r = subprocess.run(["/last/kilnctl", "bundle", "install", "/last/runtime.zip", "--dir", GAME, "--real"], capture_output=True, text=True, **player)
     print(r.stdout + r.stderr, flush=True)
     facts = dict(game_before=receipt(), game_install=r.returncode, new=new, source=source)
+
+    # Production rejects local IPs and private roots. Exercise the same launcher library on an empty
+    # folder over a lab-only transport, then let the actual signed program resume from the received pack.
+    test = {**player, "env": {**env, "KILN_DATA_DIR": "/player/download-test"}}
+    fetch = subprocess.run(["/last/gate-runtime", new], timeout=PATIENCE * 2, **test)
+    url = pin["pack"]["urls"][int(source == "github")]
+    received = "/player/download-test/received"
+    facts["runtime_url"] = url
+    facts["download"] = (fetch.returncode == 0 and any(u == url and code == 200 for _, u, code in asked)
+                         and os.path.isfile(received) and sha256(received) == pin["pack"]["sha256"])
 
     os.makedirs("/run/screen", exist_ok=True)
     x = subprocess.Popen(["Xvfb", ":99", "-screen", "0", "1600x1000x24", "-fbdir", "/run/screen", "-nolisten", "tcp"], stderr=subprocess.DEVNULL)
@@ -185,6 +223,10 @@ def main():
         facts["offered"] = facts["started"] and until(rf"automatic check \([a-z]+\): \S+ offers {n}\b", PATIENCE, alive)
         screen("1-offer")
         if facts["offered"]:
+            if facts["download"]:
+                stage = f"/player/data/runtime/.download/{pin['pack']['sha256'][:16]}"
+                subprocess.run(["mkdir", "-p", stage], check=True, **player)
+                subprocess.run(["mv", received, f"{stage}/{pin['pack']['name']}"], check=True, **player)
             with open("/player/bus", encoding="ascii") as f:
                 env["DBUS_SESSION_BUS_ADDRESS"] = f.read().strip()
             p = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "press"], capture_output=True, text=True, timeout=PATIENCE + 60, **player)
@@ -258,4 +300,6 @@ def press():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["download"]:
+        sys.exit(download(sys.argv[2]))
     sys.exit(press() if sys.argv[1:] == ["press"] else main())

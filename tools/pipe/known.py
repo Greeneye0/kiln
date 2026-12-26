@@ -180,6 +180,12 @@ def find(l, built, store, places, scratch):
         if whole and made_it(p["steps"]) and p.get("trust") != "release":
             return "it made the folder with what any run on that machine may have left in its store, not in the lane of releases (PIPE_TRUST=release, as the door sets it)", None
         steps = graph.wanted(p["target"] if whole else target)
+        if whole and any("KILN_LAUNCHER_RELEASED" in s.env for s in steps):
+            version = release.newest(tree.files)
+            if not version or p.get("publishing") != version:
+                return "the launchers were built for a rehearsal, without --for VERSION", None
+            data = release.parse_data(tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
+            values = release.build_values(data, publishing=version)
         rows = rows_of(run, store, steps, values)
         if not whole:
             rows = {s.name: rows[s.name] for s in steps if s.name in rows}

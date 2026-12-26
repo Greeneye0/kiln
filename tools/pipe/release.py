@@ -106,6 +106,7 @@ DATA = {  # field: (what it must be, must it be there)
     "api": ((lambda v: isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v), "a version like 0.2.79"), True),
     "channels": ((lambda v: isinstance(v, list) and v and set(v) <= set(CHANNELS) and len(set(v)) == len(v), f"a list out of {', '.join(CHANNELS)}"), True),
     "headline": (LINE, True),
+    "sdk_site": ((lambda v: isinstance(v, bool), "true or false"), False),
     "summary": (LINE, False),
     "must_say": (TEXTS, False),
     "nexus": ((lambda v: isinstance(v, dict), "a table with banner and files"), True),
@@ -142,6 +143,8 @@ def parse_data(text, version):
             bad.append(f"channels must be [\"beta\"]: {version} is a test build")
         elif "-beta." not in version and ("stable" in d["channels"]) != ("-" not in version):
             bad.append(f"channels: only a version without -dev or -beta goes to stable, and it always does; {version} is {'not ' if '-' in version else ''}one")
+    if d.get("sdk_site") and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]{0,8}", version):
+        bad.append("sdk_site is only for a test build of a stable release (X.Y.Z-beta.N)")
     n = d.get("nexus")
     if isinstance(n, dict):
         if set(n) != {"banner", "files"} or not TEXTS[0](n.get("files")) or not (LINE[0](n.get("banner")) or (n["files"] == [] and n["banner"] == "")):
@@ -199,14 +202,19 @@ def test_keys(d):
     return {name: d["test_keys"].get(key) for name, key in TEST_KEYS.items()}
 
 
-def build_values(d):
+def build_values(d, *, publishing=""):
     """{name: value, or None for one that must not be set}: what the steps of a run that builds a release may see in their environment, from its data
-    file alone. So every machine of the run has the same, and whoever has the commit can work out every key again (publish.known)."""
+    file and the door's explicit --for VERSION. Trust alone also covers rehearsals and cold proofs."""
+    if publishing and (publishing != d["version"] or d["test_keys"]):
+        raise PipeError(f"cannot publish {publishing} with {data_path(d['version'])} or test keys")
     if not d["build"]:
         raise PipeError(f"{data_path(d['version'])} has no [build] table, and this run compiles the programs: tools/release/release.example.toml shows it")
     plain, _, beta = d["version"].partition("-beta.")
+    sdk_beta = beta if beta and "-" not in plain else None
     b = d["build"]
-    return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
+    return {"KILN_SDK_VERSION": d["version"] if sdk_beta else plain, "KILN_BUILD_BETA": sdk_beta,
+            "KILN_LAUNCHER_RELEASED": "1" if publishing else None,
+            "KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
             **test_keys(d),
@@ -239,7 +247,7 @@ def data_faults(read, version):
 API_PLACES = (
     ("managed/Kiln.Api/Mods.cs", r'const string ApiVersion = "@";'),
     ("managed/Kiln.Api/PublicAPI.Shipped.txt", r'^const Kiln\.Mods\.ApiVersion = "@" '),
-    ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", r"<KilnModApiVersion>@</KilnModApiVersion>"),
+    ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", r"<KilnModApiVersion>~</KilnModApiVersion>"),   # as `apigate.py bump-api` writes it there
     ("crates/kiln-manage/src/profile.rs", r'KILN_API: &str = "@";'),
 )
 
@@ -249,6 +257,7 @@ def place_faults(read, version, api):
     refs = "agent/skills/kiln-modding/references"
     short = version.split("-", 1)[-1]
     q = re.escape
+    sdk = api.removesuffix(".0")   # what the SDK writes into a mod: 1.0 for 1.0.0, and 0.2.79
     both = f"{version}, API {api}"
     # As api_index.py has it (unshipped_api): the line about the release's form stands there only while no release has this API number. A patch
     # that keeps the number of the release before has no such line, and nothing in it that would be "upcoming" for that reason.
@@ -258,10 +267,10 @@ def place_faults(read, version, api):
         (f"{refs}/versions.md", rf"^\| {q(short)} \| {q(api)} \|", "the table's newest row", f"{short}, API {api}"),
         (f"{refs}/setup.md", rf"full MDK pack version: `{q(version)}` for this release", "the MDK pack version", version),
         (f"{refs}/setup.md", rf'<Project Sdk="Kiln\.Sdk/{q(version)}">', "the project's Sdk", version),
-        (f"{refs}/setup.md", rf"\(`{q(api)}`\)", "the API number", api),
+        (f"{refs}/setup.md", rf"\(`{q(sdk)}`\)", "the API number", sdk),
         (f"{refs}/api-index/INDEX.md", rf"^# .*\(mod API {q(api)}\)$" if known else rf"^- This copy is the release form for mod API {q(api)} ",
          "the API index (python3 -I tools/docs-site/api_index.py --release-api NUMBER; the new entries are \"upcoming\" without it)", api),
-        *((path, pattern.replace("@", q(api)), "the API number", api) for path, pattern in API_PLACES),
+        *((path, pattern.replace("@", q(api)).replace("~", q(sdk)), "the API number", sdk if "~" in pattern else api) for path, pattern in API_PLACES),
     ]
     beta = "-beta." in version  # a test build is announced nowhere: only the API number in the code must be its own
     if beta:
@@ -332,6 +341,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "kiln.branch": (str, "the branch the release's commit is pushed to; {version} is filled in"),
     "kiln.github": (str, "OWNER/NAME of the repository that has the releases"),
     "build.start": (str, "command that builds the release $VERSION from the checkout it is started in, if its folder is not there yet"),
+    "build.releases": (str, "parent of retained kiln-VERSION folders for launcher-only releases"),
     "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
     "build.catalog": (str, "folder with the catalog of the game's data (client.json, server.json), where `kiln catalog build` writes it: the samples are compiled with it"),
     "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
@@ -346,7 +356,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "host.root": (str, "its folder with downloads/, updates/, status/, mcp/ and the api link"),
     "host.web": (str, "the address under which that folder is read"),
     "host.rsync": (list, "more options for rsync, a speed limit for example"),
-    "host.tidy": (str, "command on the web server that moves old releases away"),
+    "host.tidy": (str, "command on the web server that moves old releases away; their addresses must go on answering"),
     "host.tidy_left": (str, "command on the web server that prints what it would still move; nothing when it is done"),
     "site.repo": (str, "a local clone of the private site"),
     "site.remote": (str, "its remote"),
@@ -377,6 +387,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "mcp.health": (str, "address of its health answer"),
     "symbols.to": (str, "folder that keeps the debug symbols of every release"),
     "words.attribution": (list, "patterns of lines that no pushed commit message may hold"),
+    "words.beta_sdk": (str, "list of private words outside kiln.repo to check before offering a test build's SDK"),
     "words.banned": (list, "patterns of words that nothing public may hold"),
     "words.unpublished": (list, "patterns of names of mods that are not published"),
 }
@@ -671,6 +682,19 @@ def load_receipt(path):
 RECEIPT = "receipt/receipt.json"    # in $PIPE_IN
 
 
+def runtime_files(receipt, *, previous=False):
+    """Both files of a pin. Before the first downloadable runtime there was only a zip."""
+    version = receipt["version"]
+    base = "kiln-runtime-" + version.partition("-beta.")[0]
+    files = {row["path"]: row for row in receipt["files"]}
+    if previous and not any(p.startswith("runtime/kiln-runtime-") and p.endswith(".tar.zst") for p in files):
+        return []
+    try:
+        return [files[f"runtime/{base}.{suffix}"] for suffix in ("tar.zst", "zip")]
+    except KeyError as e:
+        raise PipeError(f"the receipt of {version} lacks {e.args[0]}") from None
+
+
 def image_tags(channels, stable_is_out):
     """What names the server image besides its version: one tag per channel, and latest. Who runs latest gets the stable release once there
     is one, and until then the dev release; never a beta."""
@@ -704,7 +728,7 @@ def shell(version=None):
                "IMAGE_TAGS": image_tags(data["channels"], g["channels"]["web-stable"] or g["channels"]["github-stable"])}
     left = left_alone(data).get(os.environ.get("PIPE_STEP", ""), "")
     out.update(V=version, SIGNED_AS=build_id(version), API=data["api"], CHANNELS=data["channels"], BETA="yes" if data["channels"] == ["beta"] else "", LEFT_ALONE=left,
-               HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
+               SDK_SITE="yes" if data.get("sdk_site") else "", HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
     for k in p.values:
         v = p[k]
         out["P_" + k.replace(".", "_")] = v.replace("{version}", version) if k == "kiln.branch" else v
@@ -811,6 +835,12 @@ def main(argv):
         r, _ = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
         if order(there) > order(r["version"]):
             print(there)
+    elif what == "runtimes":
+        r, _ = load_receipt(a[0])
+        if len(a) > 1 and r["version"] != named(a[1]):
+            raise PipeError(f"{a[0]} is not the receipt of {a[1]}")
+        for row in runtime_files(r, previous=len(a) > 1):
+            print(f"downloads/{r['version']}/{row['path']}", row["size"])
     elif what == "files":
         with open(a[0], encoding="utf-8") as f:
             for x in {(p["url"], p["size"]): 0 for p in json.load(f).get("platforms", {}).values()}:

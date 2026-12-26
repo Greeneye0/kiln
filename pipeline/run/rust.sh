@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Kiln's own Rust libraries for one system: kiln-manage (once as kilnctl and kiln want it, once as the launcher does), the
-# command lines, the launcher's library, its self-update. Nothing here knows a version, a commit or the kind of a launcher: the
-# files that do are not among the sources of this step, so a compile that wants one of them is red.
+# Kiln's Rust libraries for the CLI and both launcher feature sets. The release flag is a library input (usage_counts.rs).
 #   rust.sh linux|windows
 . pipeline/run/rust-env.sh
 crates "$PIPE_DEP/fetch-rust-crates/crates.tar"

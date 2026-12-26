@@ -63,7 +63,7 @@ fi
 
 . pipeline/run/dotnet-env.sh
 if [[ $1 == site ]]; then
-  export KILN_DOCS_STRICT=1 KILN_SDK_VERSION=$version KILN_DOCS_TRACKED=$work/files
+  export KILN_DOCS_STRICT=1 KILN_SDK_VERSION=${KILN_SDK_VERSION:-$version} KILN_DOCS_TRACKED=$work/files
   (cd "$PIPE_SRC" && find . -type f -printf '%P\0') | LC_ALL=C sort -z >"$KILN_DOCS_TRACKED"   # what release.sh lists of its export
   mkdir -p "$KILN_OUT" "$PIPE_OUT/release/sdk"
   cp -r "$PIPE_DEP"/sdk-packages/{mdk-stage,testkit-stage} "$KILN_OUT/"
@@ -78,13 +78,13 @@ export NUGET_PACKAGES=$work/packages PathMap="$src/=/kiln/,$KILN_OUT/=/build/wor
 python3 pipeline/run/unpack.py nuget "$work/nuget" "$PIPE_DEP/fetch-pack-nuget/nuget.tar"
 case $1 in
   packages)
-    export KILN_SDK_VERSION=$version KILN_NUGET_UPSTREAM=$work/nuget
+    export KILN_SDK_VERSION=${KILN_SDK_VERSION:-$version} KILN_NUGET_UPSTREAM=$work/nuget
     # (without KILN_API_BASELINE: the comparison with the last release is the check api-compat, on the same commit)
     managed/Kiln.Sdk/pack.sh 2>&1 | tee "$work/pack.log"
     # pack.sh leaves out what does not build and only warns. That is for a developer's own packages, never for a release's
     if grep '^pack: WARNING:' "$work/pack.log"; then echo "release-sdk: a release's packages have to be whole (the warnings above)" >&2; exit 1; fi
     mkdir -p "$PIPE_OUT/release/sdk"
-    cp "$KILN_OUT"/nuget/*."$version".nupkg "$PIPE_OUT/release/sdk/"
+    cp "$KILN_OUT"/nuget/*."$KILN_SDK_VERSION".nupkg "$PIPE_OUT/release/sdk/"
     python3 pipeline/run/steady-nupkg.py "$PIPE_OUT"/release/sdk/*.nupkg
     keep mdk-stage testkit-stage ;;
   samples)

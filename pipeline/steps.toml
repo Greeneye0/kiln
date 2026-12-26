@@ -5,7 +5,7 @@ schema = 1
 # Off while only the first steps live here: a path that no step's src names does not stop `pipe plan` yet.
 unnamed_paths = "off"
 # the steps that carry Kiln's version, commit and date
-stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*",
+stamped = ["native", "managed-runtime", "sfi", "runtime-stage", "rust-stamped-*", "rust-direct-*",
            # a release's own (its block is at the end of this file)
            "source-archive", "runtime-zip", "launcher-*", "setup-direct", "setup-nexus", "sdk-packages", "samples", "library-check*", "docs-site", "programs-linux",
            "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "folder-texts", "gate-api-record"]
@@ -47,9 +47,9 @@ steps = ["programs-linux", "sign-programs"]
 files = ["release/runtime/kilnctl.exe", "release/sdk/kiln.exe"]
 
 [stage.runtime]
-why = "the runtime zip"
-steps = ["release-stage", "runtime-zip"]
-files = ["release/runtime/kiln-runtime-{plain}.zip"]
+why = "the runtime zip and the launcher's download"
+steps = ["release-stage", "runtime-zip", "runtime-pack"]
+files = ["release/runtime/kiln-runtime-{plain}.zip", "release/runtime/kiln-runtime-{plain}.tar.zst"]
 
 [stage.launcher-linux]
 why = "the Linux launcher's deb, and the notices"
@@ -249,7 +249,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
 kind    = "build"
 out     = ["host/**", "mods/**", "notices/nuget/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 16
 ram_gb  = 12
@@ -361,7 +361,7 @@ deps    = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-e
            "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win"]
 kind    = "pack"
 out     = ["kiln-runtime.json", "*/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 2
 ram_gb  = 4
@@ -384,8 +384,8 @@ why     = "every Rust file of the runtime was built with the Rust of its own par
 # launcher/bun.lock: pipeline/run/fetch.py update fetch-rust-crates (fetch-launcher-bun), on a machine with a network.
 
 [target.programs]
-why   = "kilnctl, kiln and both launchers for Linux and Windows, and what holds of them before they are packed"
-steps = ["rust-stamped-linux", "rust-stamped-windows", "check-programs-linux", "check-programs-windows"]
+why   = "kilnctl, kiln and the Nexus launcher for Linux and Windows, and what holds of them before they are packed"
+steps = ["rust-stamped-linux", "rust-stamped-windows", "rust-direct-linux", "rust-direct-windows", "check-programs-linux", "check-programs-windows"]
 
 [step.fetch-rust-crates]
 run     = "pipeline/run/fetch.py crates Cargo.lock"
@@ -414,14 +414,14 @@ run     = "pipeline/run/launcher-web.sh"
 src     = ["pipeline/run/runtime-env.sh", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py", "launcher/**", "!launcher/src-tauri/**",
            "!launcher/tests/**", "!launcher/unit/**", "!launcher/unit-tests/**", "!launcher/scripts/**",
            # what the pages show from elsewhere: the logo, the credits, the examples of the preview without a launcher
-           "branding/logo/*.svg", "CREDITS.md", "schema/examples/*.json", "schema/registry/ids.lock.json"]
+           "branding/logo/*.svg", "CREDITS.md", "tools/release/lib/release.py", "schema/examples/*.json", "schema/registry/ids.lock.json"]
 deps    = ["fetch-launcher-bun"]
 kind    = "build"
-out     = ["dist/**"]
+out     = ["direct/**", "nexus/**"]
 cores   = 4
 ram_gb  = 3
 est_s   = 35
-why     = "the launcher's pages, the same in every launcher"
+why     = "the direct and Nexus pages, checked before compression"
 
 [step.cook-helper]
 run     = "pipeline/run/cook-helper.sh"
@@ -473,8 +473,8 @@ src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli
            # the cook tools, whole: kiln-manage's build script takes what it finds there and names only the main files
            "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/modelcook/**", "tools/soundcook/**", "tools/bootsnap/**",
            "!tools/*/tests/**", "!tools/*/lab/**", "!tools/*/samples/**", "!tools/soundcook/native/**",
-           # single files that the sources embed (include_str!, include_bytes!)
-           "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
+           # single files that the sources embed (include_str!, include_bytes!) or their build scripts read
+           "launcher/src/api/channel.ts", "branding/logo/kiln.ico", "launcher/src/data/kiln-json.snapshot.json", "launcher/src/data/vendor-components.json", "launcher/src/data/vendor-licenses/*.txt",
            "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/character-looks.tsv",
            "mods/Kiln.Admin/kiln.mod.json", "native/core/gates/sfi.json", "native/services/vfx/expand.h", "native/services/vfx/cook/vfxcook.h",
            "schema/**", "!schema/tests/**", "templates/**", "tools/package/admin.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "tools/winres/winres.rs"]
@@ -489,7 +489,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
 deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "cook-helper"]
 kind    = "build"
 out     = ["target.tar.zst"]
-env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_LAUNCHER_RELEASED"]
 cores   = 8
 ram_gb  = 12
 est_s   = 240
@@ -501,7 +501,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
 deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "cook-helper"]
 kind    = "build"
 out     = ["target.tar.zst"]
-env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_LAUNCHER_RELEASED"]
 cores   = 8
 ram_gb  = 12
 est_s   = 240
@@ -515,14 +515,14 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
            "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
 deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "launcher-web"]
 kind    = "build"
-out     = ["cli/kilnctl", "cli/kiln", "direct/kiln-launcher", "nexus/kiln-launcher"]
-env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
-           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+out     = ["cli/kilnctl", "cli/kiln", "nexus/kiln-launcher"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 stamp   = true
 cores   = 8
 ram_gb  = 8
 est_s   = 40
-why     = "kilnctl, kiln and both launchers for Linux, with their version"
+why     = "kilnctl, kiln and the Nexus launcher for Linux, with their version"
 
 [step.rust-stamped-windows]
 run     = "pipeline/run/rust-stamped.sh windows"
@@ -532,21 +532,36 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
            "launcher/src-tauri/tauri*.json", "launcher/src-tauri/capabilities/**"]
 deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows", "launcher-web"]
 kind    = "build"
-out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb", "direct/kiln-launcher.exe", "direct/kiln_launcher.pdb",
+out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb",
            "nexus/kiln-launcher.exe", "nexus/kiln_launcher.pdb"]
-env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
-           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+           "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 stamp   = true
 cores   = 8
 ram_gb  = 8
 est_s   = 40
-why     = "kilnctl, kiln and both launchers for Windows, with their version and debug files"
+why     = "kilnctl, kiln and the Nexus launcher for Windows, with their version and debug files"
+
+# The stand-alone programs target has no release folder or signing steps. Build an unpaired developer launcher there.
+[step.rust-direct-linux]
+like    = "rust-stamped-linux"
+run     = "pipeline/run/rust-stamped.sh linux local"
+out     = ["direct/kiln-launcher"]
+est_s   = 20
+why     = "the direct Linux launcher without a release runtime"
+
+[step.rust-direct-windows]
+like    = "rust-stamped-windows"
+run     = "pipeline/run/rust-stamped.sh windows local"
+out     = ["direct/kiln-launcher.exe", "direct/kiln_launcher.pdb"]
+est_s   = 20
+why     = "the direct Windows launcher without a release runtime"
 
 [check.check-programs-linux]
 run     = "pipeline/run/check-programs.sh linux"
 src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
            "tools/release/lib/release.py"]
-deps    = ["rust-stamped-linux"]
+deps    = ["rust-stamped-linux", "rust-direct-linux"]
 needs   = ["objdump"]
 tier    = "release"
 class   = "pure"
@@ -561,7 +576,7 @@ why     = "the Rust programs for Linux: no self-update in the Nexus Mods launche
 run     = "pipeline/run/check-programs.sh windows"
 src     = ["pipeline/run/updater-key.sh", "pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "launcher/src-tauri/tauri.conf.json",
            "tools/release/lib/release.py"]
-deps    = ["rust-stamped-windows"]
+deps    = ["rust-stamped-windows", "rust-direct-windows"]
 tier    = "release"
 class   = "pure"
 ram_gb  = 2
@@ -640,7 +655,7 @@ why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, ar
 run     = "pipeline/run/check-glibc.sh rest"
 src     = ["tools/release/lib/release.py", "release:**", "!release:SHA256SUMS", "!release:**/*.AppImage", "!release:**/*.deb",
            "!release:source/**", "!release:windows/**", "!release:updates/**", "!release:nexus/windows/**"]
-needs   = ["objdump", "7z"]
+needs   = ["objdump", "7z", "zstd"]
 kind    = "check"
 tier    = "release"
 class   = "release"
@@ -659,11 +674,11 @@ why     = "every Linux ELF needs glibc 2.35 at most (objdump -p requirements, ar
 
 [target.release]
 why   = "a whole release: built, signed, checked, and brought to the machine that publishes it"
-steps = ["source-archive", "shroudforge-source", "programs-linux", "sign-programs", "release-stage", "runtime-zip", "notices-final", "launcher-deb", "launcher-rpm",
+steps = ["source-archive", "shroudforge-source", "programs-linux", "sign-programs", "release-stage", "runtime-zip", "runtime-pack", "notices-final", "launcher-deb", "launcher-rpm",
          "launcher-appimage", "launcher-nexus-appimage", "launcher-nexus-deb", "sign-setup-direct", "sign-setup-nexus", "sdk-packages", "vsix", "samples", "docs-site",
          "library-check-pack", "server-pack", "mcp-data", "debug-inspect", "library-examples", "feed", "sign-updater", "folder-texts",
          # what stops it early, before the long steps are through
-         "public-cut", "third-party-compiler", "check-programs-linux", "check-programs-windows-signed", "gate-stage", "gate-launcher-pages",
+         "public-cut", "third-party-compiler", "check-programs-linux-pinned", "check-programs-windows-signed", "gate-stage", "gate-launcher-pages",
          "gate-api-record", "api-compat",
          # release-checks is what release.sh asks for too; these three are for a folder that this target makes
          "server-image", "release-checks", "check-rpm", "check-folder-names", "check-beta-folder", "release-gate", "deliver"]
@@ -785,18 +800,52 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["release-stage:unsigned/**", "release-stage:rest/**", "sign-runtime", "rust-stamped-linux:cli/kilnctl"]
 kind    = "pack"
 out     = ["release/runtime/kiln-runtime-*.zip"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 4
 ram_gb  = 4
 est_s   = 30
 why     = "the runtime, signed, as one bundle"
 
+[step.runtime-pack-tool]
+run     = "pipeline/run/runtime-pack.sh tool"
+src     = ["pipeline/run/runtime-env.sh", "pipeline/run/unpack.py", "pipeline/run/rust-stubs.py"]
+deps    = ["fetch-rust-crates", "rust-sources"]
+kind    = "build"
+out     = ["runtime-pack"]
+cores   = 8
+ram_gb  = 6
+est_s   = 85
+why     = "the runtime packer, compiled separately from the programs that ship"
+
+[step.runtime-pack]
+run     = "pipeline/run/runtime-pack.sh make"
+deps    = ["runtime-zip", "runtime-pack-tool"]
+kind    = "pack"
+env     = ["KILN_RELEASE_NAME", "KILN_RELEASE_VERSION"]
+out     = ["kiln-runtime-pin.json", "release/runtime/kiln-runtime-*.tar.zst"]
+cores   = 6
+ram_gb  = 8
+est_s   = 50
+why     = "the signed runtime as a smaller download, and the pin that only direct launchers get"
+
 # -- the launcher for Linux
+
+[step.rust-direct-linux-pinned]
+like    = "rust-stamped-linux"
+run     = "pipeline/run/rust-stamped.sh linux direct"
+deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "launcher-web:direct/**", "runtime-pack:kiln-runtime-pin.json"]
+out     = ["direct/kiln-launcher"]
+est_s   = 20
+why     = "the direct Linux launcher with this runtime's pin"
+
+[check.check-programs-linux-pinned]
+like    = "check-programs-linux"
+deps    = ["rust-stamped-linux", "rust-direct-linux-pinned", "runtime-pack:kiln-runtime-pin.json"]
 
 [step.launcher-links]
 run     = "pipeline/run/launcher-packages.sh links"
-deps    = ["rust-stamped-linux:*/kiln-launcher"]
+deps    = ["rust-stamped-linux:nexus/kiln-launcher", "rust-direct-linux-pinned:direct/kiln-launcher"]
 kind    = "pack"
 out     = ["links.txt"]
 est_s   = 1
@@ -810,7 +859,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/pack-env.sh", "pipeline/
            "Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml", "crates/sfi/*/Cargo.toml", "runner/kilnctl/Cargo.toml", "launcher/src-tauri/**/Cargo.toml",
            "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml", "launcher/packages/**", "launcher/src-tauri/tauri*.json",
            "launcher/src-tauri/icons/**", "launcher/src-tauri/linux/**"]
-deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-stamped-linux:direct/*", "runtime-zip", "notices-final", "appimage-libraries"]
+deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-direct-linux-pinned:direct/*", "notices-final", "appimage-libraries"]
 kind    = "pack"
 out     = ["release/linux/*.AppImage"]
 env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME"]
@@ -841,7 +890,7 @@ why     = "the notices of the whole release"
 [step.launcher-deb]
 like    = "launcher-appimage"
 run     = "pipeline/run/launcher-packages.sh direct deb"
-deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-stamped-linux:direct/*", "runtime-zip", "release-stage:THIRD-PARTY-NOTICES.txt"]
+deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-direct-linux-pinned:direct/*", "release-stage:THIRD-PARTY-NOTICES.txt"]
 out     = ["release/linux/*.deb"]
 est_s   = 20
 why     = "the Linux launcher as a deb"
@@ -849,7 +898,7 @@ why     = "the Linux launcher as a deb"
 [step.launcher-rpm]
 like    = "launcher-appimage"
 run     = "pipeline/run/launcher-packages.sh direct rpm"
-deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-stamped-linux:direct/*", "runtime-zip", "release-stage:THIRD-PARTY-NOTICES.txt"]
+deps    = ["fetch-launcher-bun", "fetch-pack-tools", "rust-direct-linux-pinned:direct/*", "release-stage:THIRD-PARTY-NOTICES.txt"]
 out     = ["release/linux/*.rpm"]
 only    = ["stable"]
 est_s   = 20
@@ -882,11 +931,19 @@ why     = "Kiln's own Rust libraries for Windows, with the signed sound helper i
 [step.rust-stamped-windows-signed]
 like    = "rust-stamped-windows"
 deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows-signed", "launcher-web"]
-why     = "kilnctl, kiln and both launchers for Windows, as a release has them"
+why     = "kilnctl, kiln and the Nexus launcher for Windows, as a release has them"
+
+[step.rust-direct-windows-signed]
+like    = "rust-stamped-windows"
+run     = "pipeline/run/rust-stamped.sh windows direct"
+deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windows-signed", "launcher-web:direct/**", "runtime-pack:kiln-runtime-pin.json"]
+out     = ["direct/kiln-launcher.exe", "direct/kiln_launcher.pdb"]
+est_s   = 20
+why     = "the direct Windows launcher with this runtime's pin and signed sound helper"
 
 [check.check-programs-windows-signed]
 like    = "check-programs-windows"
-deps    = ["rust-stamped-windows-signed"]
+deps    = ["rust-stamped-windows-signed", "rust-direct-windows-signed", "runtime-pack:kiln-runtime-pin.json"]
 why     = "a release's Rust programs for Windows: no self-update in the Nexus Mods launcher, all of it in the direct one; the pinned Rust"
 
 [step.setup-direct]
@@ -898,7 +955,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/pack-env.sh", "pipeline/
            "launcher/src-tauri/**/Cargo.toml", "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml", "launcher/packages/**",
            "launcher/src-tauri/tauri*.json", "launcher/src-tauri/icons/**", "launcher/src-tauri/nsis/**"]
 deps    = ["fetch-launcher-bun", "fetch-pack-tools", "fetch-python-win", "sign-setup-parts:signed/**", "sign-setup-files:signed/**",
-           "rust-stamped-windows-signed:direct/kiln-launcher.exe", "runtime-zip", "notices-final"]
+           "rust-direct-windows-signed:direct/kiln-launcher.exe", "notices-final"]
 kind    = "pack"
 out     = ["setup.exe"]
 env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME"]
@@ -938,7 +995,7 @@ why     = "the uninstallers of both setups"
 [step.setup-programs]
 run     = "pipeline/run/setup.sh programs"
 src     = ["pipeline/run/setup-sign.py"]
-deps    = ["rust-stamped-windows-signed:*/kiln-launcher.exe"]
+deps    = ["rust-stamped-windows-signed:nexus/kiln-launcher.exe", "rust-direct-windows-signed:direct/kiln-launcher.exe"]
 kind    = "pack"
 out     = ["unsigned/**"]
 est_s   = 2
@@ -1049,7 +1106,7 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["fetch-pack-nuget"]
 kind    = "build"
 out     = ["release/sdk/*.nupkg", "mdk-stage/**", "testkit-stage/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA", "KILN_SDK_VERSION"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
@@ -1066,7 +1123,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
@@ -1078,7 +1135,7 @@ like    = "samples"
 run     = "pipeline/run/release-sdk.sh library-check"
 deps    = ["fetch-pack-nuget"]
 out     = ["unsigned/*", "rest/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 est_s   = 350
 why     = "Kiln.LibraryCheck, which `kiln library install` runs"
@@ -1113,7 +1170,7 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["sdk-packages:mdk-stage/**", "sdk-packages:testkit-stage/**", "docfx"]
 kind    = "pack"
 out     = ["release/sdk/api/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 4
 ram_gb  = 6
@@ -1187,6 +1244,7 @@ why     = "the tool that reads a crash"
 
 [step.library-examples]
 like    = "programs-linux"
+env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_SDK_VERSION"]
 run     = "pipeline/run/release-folder.sh library-examples"
 src     = ["mods/samples/Community/**", "LICENSE"]
 deps    = ["sdk-packages:release/sdk/*"]
@@ -1206,15 +1264,15 @@ why     = "the SDK's packages as a NuGet feed"
 [step.folder-texts]
 like    = "programs-linux"
 run     = "pipeline/run/release-folder.sh texts"
-src     = ["pipeline/run/folder-view.py", "LICENSE", "CREDITS.md", "docs/kiln/release-notes/*", "tools/release/templates/**", "tools/release/lib/release.py"]
+src     = ["pipeline/run/folder-view.py", "managed/Kiln.Api/Mods.cs", "LICENSE", "CREDITS.md", "docs/kiln/release-notes/*", "tools/release/templates/**", "tools/release/lib/release.py"]
 # every other step that leaves a file at release/: a new one has its line here, or SHA256SUMS lacks its files
-deps    = ["source-archive:release/**", "shroudforge-source:release/**", "programs-linux:release/**", "sign-programs:release/**", "runtime-zip:release/**",
+deps    = ["source-archive:release/**", "shroudforge-source:release/**", "programs-linux:release/**", "sign-programs:release/**", "runtime-zip:release/**", "runtime-pack:release/**",
            "notices-final:release/**", "launcher-deb:release/**", "launcher-rpm:release/**", "launcher-appimage:release/**", "launcher-nexus-appimage:release/**",
            "launcher-nexus-deb:release/**", "sign-setup-direct:release/**", "sign-setup-nexus:release/**", "sign-updater:release/**", "sdk-packages:release/**",
            "vsix:release/**", "samples:release/**", "docs-site:release/**", "library-check-pack:release/**", "server-pack:release/**", "mcp-data:release/**",
            "debug-inspect:release/**", "library-examples:release/**", "feed:release/**"]
 out     = ["release/**"]
-env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_RELEASE_CHANNELS", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_RELEASE_CHANNELS", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 ram_gb  = 2
 est_s   = 10
 why     = "the texts, the update manifests, and SHA256SUMS over the whole folder"
@@ -1249,7 +1307,14 @@ why     = "the launcher's pages, before they are compressed into its program: no
 [step.gate-api-record]
 run     = "pipeline/run/gate-api-record.py"
 verify  = "pipeline/run/gate-api-record.py --verify"
-src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/apigate.py", "tools/release/lib/apihistory.py"]
+# The same pinned bytes as api-compat. registrygen reads the candidate here, as in registry-schemas.
+deps    = ["api-baseline"]
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/*.py", "tools/release/lib/ReferenceMetadata.cs",
+           "VERSION", "managed/Kiln.Api/Mods.cs", "managed/api-history.tsv", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/Kiln.Host/ApiRequirement.cs",
+           "crates/kiln-manage/src/profile.rs", "crates/kiln-manage/src/semver.rs",
+           "schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
+           "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
+           "docs/kiln/modding/**", "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]
 kind    = "effect"
 needs   = ["pc"]
 private = ["KILN_RELEASE_PRIVATE"]
@@ -1262,14 +1327,14 @@ limit_s = 180
 est_s   = 5
 owner   = "release"
 protects = "every published mod: the API only grows"
-why     = "no API that the last release shipped is gone, and new API has a higher number"
+why     = "check the predecessor, SDK and registry freeze before a stable build, and the API record of every release"
 
 [step.deliver]
 run     = "pipeline/run/deliver.py"
 verify  = "pipeline/run/deliver.py --verify"
 src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/lib/release.py"]
 deps    = ["folder-texts:release/**",
-           "source-archive:release/**", "shroudforge-source:release/**", "programs-linux:release/**", "runtime-zip:release/**", "notices-final:release/**",
+           "source-archive:release/**", "shroudforge-source:release/**", "programs-linux:release/**", "runtime-zip:release/**", "runtime-pack:release/**", "notices-final:release/**",
            "launcher-deb:release/**", "launcher-rpm:release/**", "launcher-appimage:release/**", "launcher-nexus-appimage:release/**", "launcher-nexus-deb:release/**",
            "sdk-packages:release/**", "vsix:release/**", "samples:release/**", "docs-site:release/**", "library-check-pack:release/**", "server-pack:release/**",
            "mcp-data:release/**", "debug-inspect:release/**", "library-examples:release/**", "feed:release/**", "release-stage:symbols/**", "server-image",

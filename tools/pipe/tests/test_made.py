@@ -93,10 +93,10 @@ class Made(MadeUp):
         self.data()
         self.write("docs/kiln/release-notes/1.0.0-dev.2.md", "# Kiln 1.0.0-dev.2\n")
         for path, text in (("agent/skills/kiln-modding/references/versions.md", "**Current:** Kiln 1.0.0-dev.2, mod API 1.0.0, MDK packs 1.0.0-dev.2.\n| dev.2 | 1.0.0 |\n"),
-                           ("agent/skills/kiln-modding/references/setup.md", 'full MDK pack version: `1.0.0-dev.2` for this release\n<Project Sdk="Kiln.Sdk/1.0.0-dev.2">\n(`1.0.0`)\n'),
+                           ("agent/skills/kiln-modding/references/setup.md", 'full MDK pack version: `1.0.0-dev.2` for this release\n<Project Sdk="Kiln.Sdk/1.0.0-dev.2">\n(`1.0`)\n'),
                            ("agent/skills/kiln-modding/references/api-index/INDEX.md", "- This copy is the release form for mod API 1.0.0 (x)\n"),
                            ("managed/Kiln.Api/Mods.cs", 'const string ApiVersion = "1.0.0";\n'), ("managed/Kiln.Api/PublicAPI.Shipped.txt", 'const Kiln.Mods.ApiVersion = "1.0.0" -> string\n'),
-                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
+                           ("managed/Kiln.Sdk/Sdk/Kiln.Version.props", "<KilnModApiVersion>1.0</KilnModApiVersion>\n"), ("crates/kiln-manage/src/profile.rs", 'KILN_API: &str = "1.0.0";\n'),
                            ("tools/release/roadmap/roadmap.json", '{"upcoming": [{"version": "1.0.0-dev.2"}], "released": []}\n')):
             self.write(path, text)
         self.steps(STEPS)
@@ -158,6 +158,20 @@ class Made(MadeUp):
         keys = {s: self.result(s)["key"] for s in NAMES if not s.startswith("make-")}
         self.pipe("run", "checks", "--input", f"release={self.folder()}", want=0)
         self.assertEqual(keys, {s: self.result(s)["key"] for s in keys})
+
+    def test_failed_preflight_starts_no_maker_even_with_keep_going(self):
+        self.write("run/guard.sh", "#!/bin/bash\nexit 1\n")
+        self.steps(STEPS.replace('"make-rest", "checks"]', '"make-rest", "checks", "gate-api-record"]') + """
+[step.gate-api-record]
+kind = "check"
+run = "run/guard.sh"
+why = "the last release"
+""")
+        self.commit()
+        self.pipe("run", "release", "--keep-going", want=1, timeout=60)
+        self.assertEqual({"gate-api-record"}, self.until("gate-api-record"))
+        self.pipe("run", "release", "--only", "make-zip", want=1, timeout=60)
+        self.assertEqual({"gate-api-record"}, self.until("gate-api-record"))
 
     def test_a_red_maker_ends_the_run(self):
         self.write("src/setup.txt", "red\n")
@@ -232,13 +246,14 @@ class Made(MadeUp):
         self.write("run/look.sh", """
             #!/bin/bash -e
             [ "$1" = zip ] || exit 0
+            test -z "${KILN_LAUNCHER_RELEASED+x}" || exit 2
             echo "$KILN_RELEASE_NAME|$KILN_NEXUS_ENABLED|${KILN_SECRET_FILES-none}"
             echo '{"verdict": "FAIL", "message": "bad", "findings": [{"file": "a.zip", "message": "old  words"}]}' >"$PIPE_REPORT"
             exit 1
             """)
-        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nenv = ["KILN_RELEASE_NAME", "KILN_NEXUS_ENABLED", "KILN_SECRET_FILES"]'))
+        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nenv = ["KILN_RELEASE_NAME", "KILN_NEXUS_ENABLED", "KILN_SECRET_FILES", "KILN_LAUNCHER_RELEASED"]'))
         self.commit()
-        self.pipe("run", "release", want=1, KILN_NEXUS_ENABLED="1", KILN_SECRET_FILES="/x")
+        self.pipe("run", "release", want=1, KILN_NEXUS_ENABLED="1", KILN_SECRET_FILES="/x", KILN_LAUNCHER_RELEASED="1")
         self.assertIn("1.0.0-dev.2|0|none", self.pipe("log", "zip", want=0).stdout)
         self.data(more='[[accept]]\ncheck = "zip"\nfile = "a.zip"\nfinding = "old words"\nreason = "it is known"\n')
         self.commit()

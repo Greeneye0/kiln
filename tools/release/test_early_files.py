@@ -27,7 +27,7 @@ L = f"kiln-launcher_{V}"
 GIVEN = {   # stage -> {final name: the file in the work folder (w) or the build folder (o)}
     "export": {f"source/kiln-{V}-src.tar.gz": f"w/source/kiln-{V}-src.tar.gz", "source/shroudforge-kiln-0-src.tar.gz": "w/source/shroudforge-kiln-0-src.tar.gz"},
     "cli": {"runtime/kilnctl": "w/linux-bin/kilnctl", "sdk/kiln": "w/linux-bin/kiln", "runtime/kilnctl.exe": "w/win-bin/kilnctl.exe", "sdk/kiln.exe": "w/win-bin/kiln.exe"},
-    "runtime": {f"runtime/kiln-runtime-{V}.zip": f"w/dist/kiln-runtime-{V}.zip"},
+    "runtime": {f"runtime/kiln-runtime-{V}.{ext}": f"w/dist/kiln-runtime-{V}.{ext}" for ext in ("zip", "tar.zst")},
     "launcher-linux": {f"linux/{L}_amd64.deb": f"o/bundles/linux/Kiln Launcher_{V}_amd64.deb", "THIRD-PARTY-NOTICES.txt": "w/notices/THIRD-PARTY-NOTICES.txt"},
     "launcher-linux-final": {f"linux/{L}_amd64.AppImage": f"o/bundles/linux/Kiln Launcher_{V}_amd64.AppImage",
                              f"nexus/linux/{L}_amd64.AppImage": f"o/bundles/linux-nexus/Kiln Launcher_{V}_amd64.AppImage",
@@ -168,7 +168,7 @@ class GivenOut(Build):
 
     def test_the_names_of_a_test_build(self):
         self.sh("early_begin; early_stage launcher-linux; early_stage runtime", name="1.0.0-beta.2")
-        self.assertEqual({"linux/kiln-launcher_1.0.0-beta.2_amd64.deb", "THIRD-PARTY-NOTICES.txt", f"runtime/kiln-runtime-{V}.zip"}, set(tree(f"{self.work}/early/release")))
+        self.assertEqual({"linux/kiln-launcher_1.0.0-beta.2_amd64.deb", "THIRD-PARTY-NOTICES.txt", *GIVEN["runtime"]}, set(tree(f"{self.work}/early/release")))
 
     def test_trouble_never_ends_the_release(self):
         os.unlink(self.at(f"o/bundles/linux/Kiln Launcher_{V}_amd64.deb"))

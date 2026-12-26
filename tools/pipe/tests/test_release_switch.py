@@ -28,7 +28,7 @@ NEW = ["every Rust program is built with the Rust that its own part pins (Enshwi
 FILES = f"""README.txt THIRD-PARTY-NOTICES.txt linux/kiln-launcher_{V}_amd64.AppImage linux/kiln-launcher_{V}_amd64.AppImage.sig
  linux/kiln-launcher_{V}_amd64.deb windows/kiln-launcher_{V}_x64-setup.exe windows/kiln-launcher_{V}_x64-setup.exe.sig
  nexus/linux/kiln-launcher_{V}_amd64.AppImage nexus/linux/kiln-launcher_{V}_amd64.deb nexus/windows/kiln-launcher_{V}_x64-setup.exe
- nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
+ nexus/README.txt runtime/kiln-runtime-{V}.zip runtime/kiln-runtime-{V}.tar.zst runtime/kiln-server-{V}.zip runtime/kilnctl runtime/kilnctl.exe runtime/kiln@.service
  runtime/deeper/a.zip sdk/kiln sdk/kiln.exe sdk/Kiln.Sdk.{V}.nupkg sdk/kiln-library-check-{V}.zip sdk/library-check/a.dll sdk/api/index.html
  sdk/api/a/b.html sdk/feed/index.json sdk/x.vsix samples/a.zip samples/deep/b.zip source/kiln-{V}-src.tar.gz source/other-src.tar.gz
  updates/github/latest.json a-new-folder/a-new-file.bin a-new-folder/.hidden a-new-folder/kiln-launcher_9_amd64.deb a-new-program.exe""".split()
@@ -54,7 +54,14 @@ class Catalogue(MadeUp):
         for p in self.TOML:
             os.makedirs(os.path.dirname(f"{self.repo}/{p}"), exist_ok=True)
             if p == "pipeline/steps.toml":
-                self.write(p, release_steps())
+                self.write(p, release_steps() + """
+[step.runtime-pack-tool]
+run = "pipeline/run/runtime-pack.sh tool"
+src = []
+out = ["runtime-pack"]
+kind = "build"
+why = "the packer"
+""")
             else:
                 shutil.copy(f"{KILN}/{p}", f"{self.repo}/{p}")
             with open(f"{self.repo}/{p}", "rb") as f:
@@ -95,18 +102,13 @@ class TheCatalogue(Catalogue):
 
     # What checks.sh looks at in 1.0's launchers, which download their runtime, and the line the steps say today (None: they have none).
     # While something is in here release.sh asks checks.sh (pipe_checks_refused).
-    NOT_YET = {
-        "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater "
-        "plugin; no .sig; no pin): AppImage, deb, setup, installed exe":
-            "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe",
-        "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime":
-            "the direct builds still hold their self-update (feeds, updater key, plugin)",
-        "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte": None,
-    }
+    NOT_YET = {}
 
     def test_the_same_lines_in_the_same_order_as_checks_sh_and_two_new_ones(self):
         lines = []
         for s in self.graph._names("release-checks"):
+            if self.graph.steps[s].kind not in ("check", "lab"):  # report.check_lines omits build dependencies
+                continue
             why = self.graph.steps[s].why
             if why not in lines:
                 lines.append(why)
@@ -236,7 +238,12 @@ class WhileItIsBuilt(Catalogue):
         for target, late in self.LATE.items():
             waits = set()
             for s in self.whole.wanted(target):
-                need = stages.reads(s, self.STAGES) or {self.made_by(p) for _, paths in s.inputs for p in paths}
+                # A discovered launcher must itself have arrived, and the check of its pin needs the runtime and deb.
+                need = set(stages.reads(s, self.STAGES))
+                if s.found:
+                    need.update(self.made_by(p) for _, paths in s.inputs for p in paths if p in s.run)
+                for dep in s.deps:
+                    need.update(stages.reads(self.whole.steps[dep], self.STAGES))
                 if set(need) == {"folder"}:   # one file that nobody gives out before: the made-up new ones
                     continue
                 if "folder" in need:
@@ -348,14 +355,6 @@ class TheSwitch(MadeUp):
                               ("feed_url=https://example.invalid/", "KILN_FEED_URL")):
             self.assertIn(words, self.refused(change), change)
         self.assertIn("KILN_RELEASE_OVERLAY", self.refused(KILN_RELEASE_OVERLAY="/x"))
-        # the launchers' runtime download: the steps have to read it before they may answer for a release that has one
-        self.write("tools/release/lib/runtimepack.py", "")
-        self.write("pipeline/checks/release.toml", 'src = ["tools/release/lib/release.py"]\n')
-        self.commit()
-        self.assertIn("do not check that download and its pin yet", self.refused())
-        self.write("pipeline/checks/release.toml", 'src = ["tools/release/lib/runtimepack.py"]\n')
-        self.commit()
-        self.assertEqual("", self.refused())
         self.write("b.txt", "nobody added it\n")
         self.assertIn("uncommitted files", self.refused())
         self.commit()

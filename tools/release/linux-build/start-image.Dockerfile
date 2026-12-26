@@ -24,5 +24,5 @@ RUN apt-get update \
 FROM desktop AS update
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends at-spi2-core python3-gi gir1.2-atspi-2.0 openssl \
+ && apt-get install -y --no-install-recommends at-spi2-core python3-gi gir1.2-atspi-2.0 openssl libwebkit2gtk-4.1-0 libayatana-appindicator3-1 \
  && rm -rf /var/lib/apt/lists/*

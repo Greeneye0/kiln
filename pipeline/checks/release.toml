@@ -8,7 +8,7 @@ why   = "what a finished release folder must pass: pipe run release-checks --inp
 # in the order of their lines; the first ones are in steps.toml
 steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
          "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
-         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-updater-absent-installed", "check-updater-present", "check-runtime-pack", "check-bundle", "check-plugins", "check-sfi", "check-cli",
          "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
          "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
          "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
@@ -144,7 +144,9 @@ why     = "Nexus deb control and files"
 discover = ["release:nexus/linux/*.AppImage", "release:nexus/linux/*.deb", "release:nexus/windows/*-setup.exe"]
 name    = "path"
 run     = "pipeline/run/check-updater.sh absent {path}"
-src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py"]
+src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py",
+           "pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
 needs   = ["unsquashfs", "7z"]
 only    = ["stable", "dev"]
 tier    = "release"
@@ -154,7 +156,7 @@ limit_s = 180
 est_s   = 12
 owner   = "release"
 protects = "Nexus Mods' rule that a program there does not update itself"
-why     = "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe"
+why     = "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater plugin; no .sig; no pin): AppImage, deb, setup, installed exe"
 
 [check.check-updater-absent-installed]
 run     = "pipeline/run/check-updater.sh absent-installed"
@@ -169,13 +171,14 @@ limit_s = 60
 est_s   = 3
 owner   = "release"
 protects = "Nexus Mods' rule that a program there does not update itself"
-why     = "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe"
+why     = "the Nexus builds carry the runtime and hold none of the self-update or the runtime's download (update feeds, updater key, updater plugin; no .sig; no pin): AppImage, deb, setup, installed exe"
 
 [check.check-updater-present]
 discover = ["release:linux/*.AppImage", "release:linux/*.deb", "release:windows/*-setup.exe"]
 name    = "path"
 run     = "pipeline/run/check-updater.sh present {path}"
 src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py"]
+deps    = ["check-runtime-pack"]
 needs   = ["unsquashfs", "7z"]
 tier    = "release"
 class   = "release"
@@ -184,12 +187,30 @@ limit_s = 180
 est_s   = 12
 owner   = "release"
 protects = "that the direct launcher still gets updates"
-why     = "the direct builds still hold their self-update (feeds, updater key, plugin)"
+why     = "the direct builds hold their self-update (feeds, updater key, plugin) and this release's runtime pin, and no runtime"
+
+[check.check-runtime-pack]
+run     = "pipeline/run/check-runtime-pack.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/runtimepack.py", "release:runtime/kiln-runtime-*.zip",
+           "release:runtime/kiln-runtime-*.tar.zst", "release:linux/*.deb"]
+deps    = ["runtime-pack-tool", "stage:runtime", "stage:launcher-linux"]
+out     = ["kiln-runtime-pin.json"]
+needs   = ["zstd"]
+tier    = "release"
+class   = "release"
+ram_gb  = 2
+limit_s = 300
+est_s   = 15
+owner   = "release"
+protects = "that both files match the pin in every direct launcher and unpack to the same runtime"
+why     = "the runtime's download (.tar.zst) is the pinned one and gives the runtime zip back, byte for byte"
 
 # Only a stable release has an rpm: it is not in the target; release.sh asks for it when there is one.
 [check.check-rpm]
 run     = "pipeline/run/check-rpm.sh"
-src     = ["tools/release/lib/release.py", "release:linux/*.rpm"]
+src     = ["tools/release/lib/release.py", "release:linux/*.rpm", "pipeline/run/check-updater.sh", "pipeline/run/updater-key.sh",
+           "launcher/src-tauri/tauri.conf.json"]
+deps    = ["check-runtime-pack"]
 needs   = ["7z", "zstd"]
 only    = ["stable"]
 tier    = "release"
@@ -366,8 +387,8 @@ why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and p
 
 [check.check-template-mod]
 run     = "pipeline/run/check-template.sh mod"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
-deps    = ["stage:runtime", "stage:sdk"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk", "stage:launcher-linux"]
 needs   = ["dotnet"]
 tier    = "release"
 class   = "release"
@@ -381,7 +402,7 @@ why     = "dotnet new kiln-mod from the packed templates builds against the pack
 
 [check.check-template-library]
 run     = "pipeline/run/check-template.sh library"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg", "LICENSE", "mods/samples/Community/**",
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg", "LICENSE", "mods/samples/Community/**",
            "release:sdk/kiln-library-examples-*.zip"]
 needs   = ["dotnet"]
 tier    = "release"
@@ -396,8 +417,8 @@ why     = "dotnet new kiln-mod from the packed templates builds against the pack
 
 [check.check-template-boot]
 run     = "pipeline/run/check-template.sh boot"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
-deps    = ["stage:runtime", "stage:sdk"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk", "stage:launcher-linux"]
 needs   = ["dotnet"]
 tier    = "release"
 class   = "release"
@@ -437,7 +458,7 @@ why     = "the API reference is in sdk/api (index.html)"
 
 [check.check-feed]
 run     = "pipeline/run/check-feed.sh"
-src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/feed.py", "release:runtime/kiln-runtime-*.zip", "release:sdk/feed/**", "release:sdk/*.nupkg"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "pipeline/run/release-time.sh", "tools/release/lib/feed.py", "release:runtime/kiln-runtime-*.zip", "release:sdk/feed/**", "release:sdk/*.nupkg"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
@@ -514,11 +535,11 @@ why     = "Authenticode signatures verify"
 # Every file of the folder: a step for each big archive, the many small files in three more. check-scan-rest takes whatever the others do
 # not name, so a new file is never missed (test_release_checks.py holds that).
 [check.check-scan]
-discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:source/**"]
+discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:runtime/*.tar.zst", "release:source/**"]
 name    = "path"
 run     = "pipeline/run/check-scan.sh {path}"
 src     = ["tools/release/lib/release.py"]
-needs   = ["unsquashfs", "7z"]
+needs   = ["unsquashfs", "7z", "zstd"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
 class   = "release"
@@ -561,7 +582,7 @@ why     = "no game data, home paths, keys, passwords or tokens in any file or ar
 [check.check-scan-rest]
 run     = "pipeline/run/check-scan.sh rest"
 src     = ["tools/release/lib/release.py", "release:**", "!release:**/*.AppImage", "!release:**/*.deb", "!release:**/*-setup.exe",
-           "!release:runtime/*.zip", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
+           "!release:runtime/*.zip", "!release:runtime/*.tar.zst", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
 needs   = ["7z"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
 tier    = "release"
@@ -632,14 +653,14 @@ why     = "no file of the folder is named after another version"
 
 [check.check-beta-folder]
 run     = "pipeline/run/check-beta-folder.py"
-src     = ["release:**"]
+src     = ["release:**", "tools/release/lib/beta_sdk.py", "tools/release/lib/feed.py"]
 env     = ["KILN_RELEASE_NAME"]
 only    = ["beta"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
-limit_s = 60
+limit_s = 300
 est_s   = 1
 owner   = "release"
 protects = "that players who asked for no test build are offered none"
-why     = "a test build has the beta channel's manifests alone, and nothing for Nexus Mods"
+why     = "a test build has only beta manifests, no Nexus files, and for a stable beta its own SDK and build stamps"

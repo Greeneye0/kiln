@@ -273,7 +273,12 @@ public sealed partial class LabBotTestMod : Mod
         var index = rq["index"]?.GetValue<int>() ?? 0;
         var saved = rq["saved"]?.GetValue<bool>() ?? false;
         var keep = saved || (rq["keep"]?.GetValue<bool>() ?? false);
+#if KILN_BEFORE_1_0   // the labs compile this mod for the last release too, and that has no keeping join
+        if (keep) throw new NotSupportedException("this Kiln is older than 1.0.0: its bots cannot keep their saves");
+        var id = LabBots.Join(name, group, index);
+#else
         var id = keep ? LabBots.JoinKeepingSaves(name, saved, group, index) : LabBots.Join(name, group, index);
+#endif
         Log.Info($"labbot-test: bot {id} '{name}' joins ({group}{(saved ? ", its kept character" : keep ? ", keeping saves" : "")})");
         return new JsonObject { ["id"] = id };
     }

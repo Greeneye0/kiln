@@ -36,7 +36,7 @@ def both(*names):
     return {f"{n}-{s}" for n in names for s in SYSTEMS}
 
 
-STAMPED = both("rust-stamped", "check-programs")
+STAMPED = both("rust-stamped", "rust-direct", "check-programs")
 LIBS = {"rust-sources"} | both("rust") | STAMPED
 CRATES = both("rust-deps", "rust") | STAMPED
 EVERY = {"fetch-rust-crates", "rust-sources"} | CRATES
@@ -98,7 +98,7 @@ PLANTS = {
     "branding/logo/kiln.svg": {"launcher-web"} | STAMPED,
     "CREDITS.md": {"launcher-web"} | STAMPED,
     # how Windows programs are linked. The sound helper is not: CMake takes its own linker (cook-helper.sh)
-    "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "check-programs")},
+    "pipeline/run/rust-link.py": {f"{n}-windows" for n in ("rust-deps", "rust", "rust-stamped", "rust-direct", "check-programs")},
 }
 # what no program holds: nothing runs again
 NOTHING = ("crates/kiln-manage/tests/a.rs", "schema/tests/a.mjs", "runner/kilnctl/tests/a.rs", "launcher/tests/a.spec.ts", "launcher/src-tauri/tests/a.rs",
@@ -188,7 +188,7 @@ class Steps(unittest.TestCase):
         self.assertEqual({"launcher-web", "cook-helper", "rust-sources"} | CRATES, self.changed(image="sha256:another"))
 
     def test_the_settings_that_the_libraries_read_as_they_are_compiled(self):
-        for name in ("KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"):
+        for name in ("KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI", "KILN_LAUNCHER_RELEASED"):
             with self.subTest(name):
                 self.assertEqual(both("rust") | STAMPED, self.changed(env={name: "1"}))
 

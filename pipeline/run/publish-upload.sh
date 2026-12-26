@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # The download folder on the web server under a name nobody links to, every file checked there. publish-folder renames it after "go".
-# Out of it stay nexus/ (only Nexus gets it), updates/ (the manifests go last) and a beta's sdk/; its SHA256SUMS lists what is there.
+# Out of it stay nexus/ (only Nexus gets it), updates/ (the manifests go last) and a beta's sdk/ unless offered; its SHA256SUMS lists what is there.
 # A "go" that ended before the release was public may have given an earlier receipt's folder its name already: it is hidden again.
 . pipeline/run/publish-lib.sh
 need host.name host.root
 to=$(hidden) final=$P_host_root/downloads/$V
 out='nexus|updates' sdk=()
-[[ -z $BETA ]] || { out+='|sdk'; sdk=(--exclude /sdk/); }
+[[ -z $BETA || -n $SDK_SITE ]] || { out+='|sdk'; sdk=(--exclude /sdk/); }
 {
   grep -Ev '^[0-9a-f]+  ('"$out"')/' "$PIPE_IN/release/SHA256SUMS"
   printf '%s  receipt.json\n' "$(sha <"$PIPE_IN/receipt/receipt.json")"
 } >"$TMPDIR/SHA256SUMS"
 want=$(sha <"$TMPDIR/SHA256SUMS")
 look() {
-  local have
+  local have cmd
+  if [[ -n $SDK_SITE ]]; then
+    printf -v cmd 'd=%q; if [ -e "$d" ] || [ -L "$d" ]; then cd "$d" && find -L . -type f -exec sha256sum {} + || exit 1; fi; echo END-OF-LIST' "$final/sdk"
+    remote "$cmd" >"$TMPDIR/sdk.list" || no_answer "cannot read the SDK at downloads/$V"
+    python3 -I tools/release/lib/beta_sdk.py same "$PIPE_IN/release/sdk" --name "$V" --listing "$TMPDIR/sdk.list" ||
+      refuse "cannot offer another SDK as $V"
+  fi
   have=$(remote "sha256sum $(q "$final/SHA256SUMS") 2>/dev/null | cut -d' ' -f1")
   [[ -z $have || $have == "$want" || -z $EVER ]] || refuse "the web server has another build of $V out already: a version never gets other files. Build the next version"
   [[ $have != "$want" ]] || { echo "it is out: downloads/$V"; return; }
