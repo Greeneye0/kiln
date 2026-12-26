@@ -197,27 +197,30 @@ test("page file help on a Windows handheld uses the gamepad's own dialog layer",
   await expect(link).toBeFocused();
 });
 
-test("open list signals more rows until the last row is in view", async ({ page }) => {
+test("Expand stays under the open list until the last row is in view, and opens the whole list", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "/?look=new&memoryNotice=ram#/");
   const note = page.getByTestId("play-memory-note");
   await note.getByTestId("memory-note-details").click();
-  const more = note.getByTestId("memory-scroll-more");
-  await expect(more).toBeVisible();
+  const expand = note.getByTestId("memory-expand");
+  await expect(expand).toHaveText("Expand");
   await expect(note.getByTestId("memory-page-link")).toHaveCount(0);
   // The command card can fit fewer rows while the other Play controls are visible.
   const body = note.locator(".k-mem-note-body");
-  for (let pageIndex = 0; pageIndex < 8; pageIndex++) {
-    const before = await body.evaluate(el => el.scrollTop);
-    await more.click();
-    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
-    if (await body.evaluate(el => el.scrollHeight <= el.scrollTop + el.clientHeight + 1)) break;
-    await expect(more).toBeVisible();
-  }
-  await expect(more).toBeHidden();
+  await body.evaluate(el => el.scrollTo(0, el.scrollHeight));
+  await expect(expand).toBeHidden();
   await expect(note.getByTestId("memory-row-mod").last()).toBeInViewport({ ratio: 0.95 });
   await body.evaluate(el => el.scrollTo(0, 0));
-  await expect(more).toBeVisible();
+
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  const all = page.getByTestId("memory-dialog");
+  await expect(all.getByTestId("memory-row-mod")).toHaveCount(await note.getByTestId("memory-row-mod").count());
+  await expect(all.getByTestId("memory-row-mod").last()).toBeInViewport({ ratio: 0.95 });
+  await page.keyboard.press("Escape");
+  await expect(all).toHaveCount(0);
+  await expect(expand).toBeFocused();
+  await expect(note.getByTestId("memory-breakdown-list")).toBeVisible();
 });
 
 // ---------------------------------------------------------------- visual review captures
@@ -258,9 +261,13 @@ test.describe("visual review screenshots", () => {
         });
         const note = page.getByTestId("play-memory-note");
         await note.getByTestId("memory-note-details").click();
-        await expect(note.getByTestId("memory-scroll-more")).toBeVisible();
+        await expect(note.getByTestId("memory-expand")).toBeVisible();
         await expect(note.getByTestId("memory-row-mod").first()).toContainText("Mod 1");
         await snap(page, `list-${scheme}-${lang}.png`, note);
+        await note.getByTestId("memory-expand").click();
+        await expect(page.getByTestId("memory-dialog").getByTestId("memory-row-mod").last()).toBeInViewport({ ratio: 0.95 });
+        await snap(page, `expanded-${scheme}-${lang}.png`, page.getByRole("dialog").filter({ has: page.getByTestId("memory-dialog") }));
+        await page.keyboard.press("Escape");
         await note.getByTestId("memory-page-link").click();
         await expect(page.getByTestId("memory-page-help")).toBeVisible();
         const panel = page.getByRole("dialog").filter({ has: page.getByTestId("memory-page-help") });

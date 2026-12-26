@@ -5,7 +5,7 @@
 // - MemoryCommitBody: confirm dialog body used ONLY when the Windows commit limit is short by >= 1 GB.
 // Nothing here ever refuses a start or suggests turning off or removing a mod.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ChevronUp, Cpu, Info } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Cpu, Info } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import type { GameId, MemoryNotice, ProfileMemoryEstimate } from "../api/commands";
@@ -50,9 +50,10 @@ function PageFileLink({ deck }: { deck?: boolean }) {
   </>;
 }
 
-/** The command card can shrink as other notes arrive. Keep the cue out of the
- * scrolling area so it is visible even on systems with hidden scrollbars. */
-function NoteBody({ children }: { children: ReactNode }) {
+/** The command card can shrink as other notes arrive. Keep "Expand" out of the
+ * scrolling area so it is visible even on systems with hidden scrollbars. The note
+ * has no room to grow on Play, so it opens the whole list in the memory dialog. */
+function NoteBody({ children, onExpand }: { children: ReactNode; onExpand: () => void }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
@@ -74,9 +75,8 @@ function NoteBody({ children }: { children: ReactNode }) {
     <div className="k-mem-note-body" ref={viewport} tabIndex={0}>
       <div className="k-mem-content" ref={content}>{children}</div>
     </div>
-    {more && <button type="button" data-testid="memory-scroll-more" className="k-mem-more"
-      onClick={() => { const box = viewport.current!; box.scrollBy(0, Math.max(32, box.clientHeight - 20)); }}>
-      <ChevronDown size={14} aria-hidden /> {t("memoryNotice.more")}
+    {more && <button type="button" data-testid="memory-expand" className="k-mem-more" aria-haspopup="dialog" onClick={onExpand}>
+      <ChevronRight size={14} aria-hidden /> {t("memoryNotice.expand")}
     </button>}
   </>;
 }
@@ -194,6 +194,7 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
   const s = useSettings();
   const q = useMemoryNotice(gameId, profileId, !disabled);
   const [expanded, setExpanded] = useState(false);
+  const [full, setFull] = useState(false);
   const [dismissedHash, setDismissedHash] = useState<string | null>(null);
 
   const ack = useMutation({
@@ -227,7 +228,7 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
           : <Info size={16} className="k-mem-note-icon" aria-hidden />}
         <span>{isWarn ? t("memoryNotice.note.commitTitle") : t("memoryNotice.note.title")}</span>
       </div>
-      <NoteBody>
+      <NoteBody onExpand={() => setFull(true)}>
         <div className="k-mem-note-lines">
           {lines.map((l) => (
             <p key={l.kind} className={`k-mem-note-line ${l.severity === "warn" ? "is-warn" : ""}`} data-testid={`memory-note-${l.kind}`}>
@@ -237,6 +238,7 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
         </div>
         {expanded && <MemoryBreakdownList profile={data.profile} />}
       </NoteBody>
+      {full && <MemoryDialog data={data} onClose={() => setFull(false)} />}
       <div className="k-mem-actions">
         <div className="k-mem-actions-left">
           <Button
@@ -277,6 +279,35 @@ export function PlayMemoryNote({ gameId, profileId, disabled = false }: {
   );
 }
 
+/** Everything that uses memory, with room for a long mod list. */
+function MemoryDialog({ data, onClose }: { data: MemoryNotice; onClose: () => void }) {
+  const t = useT();
+  const amount = fmtMemory(data.profile.totalRamBytes);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t("memoryNotice.profile.title")}
+      width={520}
+      footer={<Button onClick={onClose}>{t("common.close")}</Button>}
+    >
+      <div className="k-stack k-mem-full" style={{ gap: 10 }} data-testid="memory-dialog">
+        <p className="k-mem-headline">
+          {data.profile.mods.length > 0
+            ? t("memoryNotice.profile.headline", { amount })
+            : t("memoryNotice.profile.headlineNoMods", { amount })}
+        </p>
+        {data.profile.effectVideoAddedBytes > 0 && (
+          <p className="k-mem-sub">
+            {t("memoryNotice.profile.effectsAdded", { amount: fmtMemory(data.profile.effectVideoAddedBytes) })}
+          </p>
+        )}
+        <MemoryBreakdownList profile={data.profile} hasRecord={data.hasRecord} />
+      </div>
+    </Modal>
+  );
+}
+
 /** Compact one-row memory button for Play's status rows, opening a modal with the full per-mod breakdown. */
 export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
   gameId: GameId;
@@ -292,29 +323,7 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
   const amount = fmtMemory(data.profile.totalRamBytes);
   const tone = data.confirmCommit ? "warn" : data.showNote ? "warn" : "ok";
 
-  const modal = open && (
-    <Modal
-      open
-      onClose={() => setOpen(false)}
-      title={t("memoryNotice.profile.title")}
-      width={520}
-      footer={<Button onClick={() => setOpen(false)}>{t("common.close")}</Button>}
-    >
-      <div className="k-stack" style={{ gap: 10 }}>
-        <p className="k-mem-headline">
-          {data.profile.mods.length > 0
-            ? t("memoryNotice.profile.headline", { amount })
-            : t("memoryNotice.profile.headlineNoMods", { amount })}
-        </p>
-        {data.profile.effectVideoAddedBytes > 0 && (
-          <p className="k-mem-sub">
-            {t("memoryNotice.profile.effectsAdded", { amount: fmtMemory(data.profile.effectVideoAddedBytes) })}
-          </p>
-        )}
-        <MemoryBreakdownList profile={data.profile} hasRecord={data.hasRecord} />
-      </div>
-    </Modal>
-  );
+  const modal = open && <MemoryDialog data={data} onClose={() => setOpen(false)} />;
 
   if (variant === "classic") {
     return (

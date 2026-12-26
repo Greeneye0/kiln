@@ -11535,7 +11535,7 @@
       "commitBody": "Windows で使えるメモリはあと {free} です。モッドを含む Enshrouded には約 {need} 必要な場合があります。ほかのプログラムを閉じるか、{pageFile}の管理を Windows に任せると改善することがあります。",
       "startAnyway": "このまま起動"
     },
-    "more": "続きを見る",
+    "expand": "展開",
     "pageFile": {
       "link": "ページング ファイル",
       "title": "ページング ファイルとは？",

@@ -11799,7 +11799,7 @@
       "commitBody": "Windows ha ancora {free} a disposizione. Enshrouded con le tue mod può richiedere circa {need}. Può essere utile chiudere altri programmi o lasciare che Windows gestisca il {pageFile}.",
       "startAnyway": "Avvia comunque"
     },
-    "more": "Mostra altro",
+    "expand": "Espandi",
     "pageFile": {
       "link": "file di paging",
       "title": "Cos’è il file di paging?",

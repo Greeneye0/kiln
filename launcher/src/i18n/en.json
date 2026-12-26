@@ -11714,7 +11714,7 @@
       "commitBody": "Windows has {free} more memory available. Enshrouded with your mods may need about {need}. Closing other programs or letting Windows manage the {pageFile} can help.",
       "startAnyway": "Start anyway"
     },
-    "more": "More below",
+    "expand": "Expand",
     "pageFile": {
       "link": "page file",
       "title": "What is a page file?",

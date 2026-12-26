@@ -11801,7 +11801,7 @@
       "commitBody": "Windows dispone de {free} más. Enshrouded con tus mods puede necesitar unos {need}. Puede ayudar cerrar otros programas o dejar que Windows gestione el {pageFile}.",
       "startAnyway": "Iniciar de todos modos"
     },
-    "more": "Ver más",
+    "expand": "Expandir",
     "pageFile": {
       "link": "archivo de paginación",
       "title": "¿Qué es el archivo de paginación?",

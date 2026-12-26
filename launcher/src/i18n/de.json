@@ -11801,7 +11801,7 @@
       "commitBody": "Windows kann noch {free} bereitstellen. Enshrouded könnte mit deinen Mods etwa {need} brauchen. Es kann helfen, andere Programme zu schließen oder Windows die {pageFile} verwalten zu lassen.",
       "startAnyway": "Trotzdem starten"
     },
-    "more": "Weitere Einträge",
+    "expand": "Aufklappen",
     "pageFile": {
       "link": "Auslagerungsdatei",
       "title": "Was ist die Auslagerungsdatei?",

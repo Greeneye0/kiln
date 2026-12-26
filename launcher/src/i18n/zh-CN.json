@@ -11537,7 +11537,7 @@
       "commitBody": "Windows 还可提供 {free} 内存。加上你的模组，Enshrouded 可能需要约 {need}。关闭其他程序或让 Windows 管理{pageFile}可能会有帮助。",
       "startAnyway": "仍然启动"
     },
-    "more": "查看更多",
+    "expand": "展开",
     "pageFile": {
       "link": "分页文件",
       "title": "什么是分页文件？",

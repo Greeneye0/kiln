@@ -11801,7 +11801,7 @@
       "commitBody": "O Windows ainda tem {free} de memória disponível. Com seus mods, Enshrouded pode precisar de cerca de {need}. Pode ajudar fechar outros programas ou deixar o Windows gerenciar o {pageFile}.",
       "startAnyway": "Iniciar mesmo assim"
     },
-    "more": "Ver mais",
+    "expand": "Expandir",
     "pageFile": {
       "link": "arquivo de paginação",
       "title": "O que é o arquivo de paginação?",

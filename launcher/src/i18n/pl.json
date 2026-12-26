@@ -12395,7 +12395,7 @@
       "commitBody": "Windows ma jeszcze {free} pamięci. Enshrouded z twoimi modami może potrzebować ok. {need}. Może pomóc zamknięcie innych programów lub powierzenie systemowi Windows zarządzania rozmiarem {pageFile}.",
       "startAnyway": "Uruchom mimo to"
     },
-    "more": "Pokaż więcej",
+    "expand": "Rozwiń",
     "pageFile": {
       "link": "pliku stronicowania",
       "title": "Czym jest plik stronicowania?",

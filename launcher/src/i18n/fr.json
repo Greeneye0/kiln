@@ -11802,7 +11802,7 @@
       "commitBody": "Windows dispose encore de {free}. Avec vos mods, Enshrouded peut avoir besoin d’environ {need}. Fermer d’autres programmes ou laisser Windows gérer le {pageFile} peut aider.",
       "startAnyway": "Lancer quand même"
     },
-    "more": "Voir la suite",
+    "expand": "Développer",
     "pageFile": {
       "link": "fichier d’échange",
       "title": "Qu’est-ce que le fichier d’échange ?",

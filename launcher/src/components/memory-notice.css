@@ -148,7 +148,6 @@
   border-top: 1px solid var(--k-line);
   display: flex;
   flex-direction: column;
-  gap: 4px;
   max-height: 240px;
   overflow-y: auto;
 }
@@ -158,7 +157,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  padding: 3px 2px;
+  padding: 2px;
   font-size: 14px;
   line-height: 1.35;
 }
@@ -230,21 +229,23 @@
   overflow-y: visible;
 }
 
+.k-mem-full .k-mem-list {
+  max-height: min(56vh, 560px);
+}
+
 .k-mem-note .k-stack, .k-mem-note .k-mem-list, .k-mem-note-lines {
   flex-shrink: 0;
 }
 
 .k-mem-more {
   flex: none;
+  align-self: flex-start;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  width: 100%;
   background: none;
   border: 0;
-  border-top: 1px solid var(--k-line);
-  padding: 3px 0 0;
+  padding: 0 2px;
   color: var(--k-ember-400);
   font: inherit;
   font-size: 13px;
