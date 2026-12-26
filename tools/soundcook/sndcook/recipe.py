@@ -410,6 +410,14 @@ def _source_opts(spec, defaults, what):
     return o
 
 
+def _hash_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _cook_pcm(job, native, cross_check):
     o = job["opts"]
     seed = P.fnv1a64("sound:" + job["name"])
@@ -564,26 +572,27 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
                          "lang_cues": lang_cues, "subtitles": subs, "base": base}
             rec["voiceovers"].append(name)
 
-    # 2. decode, resample, encode every source (native helper in parallel, or the Python path).
-    # On a dedicated server without kiln-soundcook, client-only audio formats (OGG/FLAC/MP3/non-48kHz WAV) are not
-    # served by kiln.assets: probe duration for audio.json / narration voice-overs and skip client binary encoding.
+    # A server needs the index and voice-over durations. It never plays the client waveforms.
     server_no_native = game is not None and game.side == "server" and native is None
     jobs = list(sounds.values())
-    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {j["name"]: ex.submit(_cook_pcm, j, native, cross_check) for j in jobs}
+    if server_no_native:
         for j in jobs:
+            o = j["opts"]
             try:
-                j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = futs[j["name"]].result()
-            except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
-                if server_no_native:
-                    o = j["opts"]
-                    frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
-                    j["skipped"] = "skipped on a dedicated server: only a game client plays audio (no native sound helper on this server)"
-                    j["pcm"] = j["qoa"] = j["encoder"] = j["cross"] = None
-                    j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
-                else:
-                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
+                frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
+            except P.PcmError as e:
+                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+            j["skipped"] = "only a game client plays audio"
+            j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
+    else:
+        workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {j["name"]: ex.submit(_cook_pcm, j, native, cross_check) for j in jobs}
+            for j in jobs:
+                try:
+                    j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = futs[j["name"]].result()
+                except Exception as e:
+                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
 
     # 3. sound resources
     sub = c.out / SUBDIR
@@ -895,7 +904,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     for j in jobs:
         rel = c.rel_recipe(j["src"])
         if rel not in {s["file"] for s in srcs}:
-            srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
+            srcs.append({"file": rel, "sha256": _hash_file(j["src"])})
     report = {
         "tool": TOOL, "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
         "game": game.summary() if game else None, "types": tinfo,

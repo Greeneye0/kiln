@@ -224,13 +224,15 @@ def _probe_wav(path, start, end):
                 break
             cid, size = chdr[:4], struct.unpack_from("<I", chdr, 4)[0]
             if cid == b"ds64" and size >= 24:
-                body = f.read(size)
+                body = f.read(24)
+                f.seek(size - 24, 1)
                 if len(body) >= 24:
                     rf64_data = struct.unpack_from("<Q", body, 8)[0]
                 if size & 1:
                     f.seek(1, 1)
             elif cid == b"fmt " and size >= 16:
-                body = f.read(size)
+                body = f.read(16)
+                f.seek(size - 16, 1)
                 if len(body) >= 16:
                     _, ch, rate, _, align, _ = struct.unpack_from("<HHIIHH", body, 0)
                 if size & 1:

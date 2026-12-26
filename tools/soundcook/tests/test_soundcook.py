@@ -629,6 +629,30 @@ class OverrideTests(unittest.TestCase):
         self.assertIn("client-only", r["inputs"]["click"]["why"])
         self.assertTrue(out["line"]["ok"])                     # voice-overs exist on servers too
 
+    def test_server_does_not_search_for_a_sound_helper(self):
+        with mock.patch.dict(os.environ, {"KILN_SERVER_COOK": "1"}), \
+             mock.patch("sndcook.native.candidates", side_effect=AssertionError("searched for helper")):
+            self.assertIsNone(Native.find())
+
+    def test_server_does_not_decode_client_pcm(self):
+        sdir = Path(self.tmp.name) / "server"
+        sdir.mkdir()
+        _synthetic_game(sdir, server=True)
+        g = recipe.Game(sdir)
+        self.addCleanup(g.close)
+        with mock.patch.object(recipe, "_cook_pcm", wraps=recipe._cook_pcm) as encode:
+            r = recipe.run(self.path, g, None, update_manifest=True, log=lambda m: None)
+            self.assertTrue(r["ok"])
+            encode.assert_not_called()
+        self.assertFalse(any((self.root / "assets/cooked").rglob("*.qoa")))
+
+    def test_server_probe_reads_only_fixed_wave_header_fields(self):
+        data = b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<I", 1000000)
+        stream = io.BytesIO(data)
+        with mock.patch("builtins.open", return_value=stream), mock.patch.object(stream, "read", wraps=stream.read) as read:
+            self.assertIsNone(P._probe_wav("test.wav", 0, 0))
+            self.assertLessEqual(max(c.args[0] for c in read.call_args_list), 24)
+
     def test_dedicated_server_without_native_helper_skips_non_48k_and_compressed_audio(self):
         """A dedicated server ships no kiln-soundcook.exe: non-48kHz WAV, FLAC, OGG and MP3 sounds must not fail the
         server cook, must keep shipped client assets.json untouched, and must still write audio.json and voiceovers."""
