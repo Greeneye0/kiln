@@ -175,12 +175,12 @@
         "KilnCreaturesApi.graph_screen_time_get"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/anim-time.json:122-181",
-        "native/services/creatures/anim_time.cpp:71-160",
-        "native/services/creatures/anim_time.cpp:219-252",
-        "native/services/creatures/anim_time.h:180-243",
-        "native/services/creatures/anim_time.h:336-351",
-        "native/services/creatures/record_read.h:37-59"
+        "sigdb/symbols/server.d/anim-time.json#creatures.animation_time",
+        "native/services/creatures/anim_time.cpp#read_build",
+        "native/services/creatures/anim_time.cpp#read_time",
+        "native/services/creatures/anim_time.h#down",
+        "native/services/creatures/anim_time.h#time_of",
+        "native/services/creatures/record_read.h#record_of"
       ],
       "confidence": "checked",
       "note": "read in the code of client 27410447 and server 27410843, not yet run in a lab or a client; reads only, nothing hooked. The screen part's lookups in the client's world are the least proven."

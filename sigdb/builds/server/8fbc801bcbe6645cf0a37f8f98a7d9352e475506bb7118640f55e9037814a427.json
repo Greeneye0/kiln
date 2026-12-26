@@ -49,8 +49,8 @@
     }
   },
   "declared": {
-    "symbols": 1426,
-    "constants": 1528,
+    "symbols": 1427,
+    "constants": 1532,
     "features": 342
   },
   "features": {
@@ -129,7 +129,7 @@
     "creature_flight.contact_hits": true,
     "creature_flight.velocity_stores": true,
     "creatures.ai": true,
-    "creatures.animation_time": false,
+    "creatures.animation_time": true,
     "creatures.arsenal_writer": true,
     "creatures.arsenals": true,
     "creatures.attacks": true,
@@ -1310,7 +1310,9 @@
     "anim/graph.root": "0x88",
     "anim/instance.force_loop": "0xfc6",
     "anim/instance.nodes": "0x4b0",
+    "anim/instance.slots": "0x640",
     "anim/instance.states": "0x10",
+    "anim/instance.stride": "0xfd0",
     "anim/instance.updates": "0x420",
     "anim/machine.current": "0x8",
     "anim/machine.transitions": "0xc",
@@ -1325,6 +1327,8 @@
     "anim/nodeval.state": "0xc",
     "anim/select.inputs": "0xc",
     "anim/select.value": "0x8",
+    "anim/sys.generations": "0x50",
+    "anim/sys.instances": "0x38",
     "anim/transition.count": "0x8",
     "anim/transition.order": "0x25",
     "anim/transition.stride": "0x28",
@@ -2982,10 +2986,7 @@
         "anim/transition.stride": "static"
       },
       "features": {
-        "creatures.animation_time": "unresolved"
-      },
-      "unresolved": {
-        "creatures.animation_time": "needs @anim/LookupSlots, anim/sys.generations, anim/sys.instances, anim/instance.stride"
+        "creatures.animation_time": "static"
       }
     },
     "assets": {
@@ -4501,6 +4502,21 @@
       "features": {
         "gameplay.grapple_pull_check": "static"
       }
+    },
+    "hit-shapes": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/LookupSlots": "static"
+      },
+      "constants": {
+        "anim/instance.slots": "static",
+        "anim/instance.stride": "static",
+        "anim/sys.generations": "static",
+        "anim/sys.instances": "static"
+      },
+      "features": {}
     },
     "hooks": {
       "level": "static",
