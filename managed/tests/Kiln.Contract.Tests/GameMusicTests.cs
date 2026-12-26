@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+using Kiln.TestKit;
+using Xunit;
+
+namespace Kiln.Contract.Tests;
+
+public sealed class GameMusicTests : FakeTableTest
+{
+    [Fact]
+    public void Client_holds_end_on_fault_unload_or_world_exit()
+    {
+        using var audio = new FakeAudio();
+        using var a = Audio.HoldGameMusic(.4f, reason: "fight", throughMenu: true);
+        using var b = Audio.HoldGameMusic(timeout: TimeSpan.FromSeconds(30));
+        Assert.Equal(0, Audio.GameMusic.Volume);
+        Assert.Equal(2, Audio.GameMusic.Holders.Count);
+        audio.LeaveWorld();
+        var holder = Assert.Single(Audio.GameMusic.Holders);
+        Assert.Equal("writer", holder.ModId);
+        Assert.Equal("fight", holder.Reason);
+        Assert.Equal(.4f, Audio.GameMusic.Volume);
+        Mod.NotifyCallbackFault();
+        Assert.False(Audio.GameMusic.Held);
+        using var c = Audio.HoldGameMusic();
+        Assert.True(Audio.GameMusic.Held);
+        Mod.Retire();
+        Assert.Equal(1, Audio.GameMusic.Volume);
+    }
+
+    [Fact]
+    public void Group_handles_follow_input_order_and_report_a_refused_voice()
+    {
+        using var audio = new FakeAudio();
+        SoundId a = new(Guid.NewGuid()), b = new(Guid.NewGuid()), c = new(Guid.NewGuid());
+        SoundLayer[] layers = [new(a, .4f, SoundScene.Music), new(b, At: new WorldPosition(1, 2, 3)), new(c, Entity: new EntityId(3))];
+        using var group = Audio.PlayGroup(layers);
+        Assert.Equal(new[] { a, b, c }, audio.LastGroup);
+        Assert.Equal(TimeSpan.FromSeconds(2), audio.LastWait);
+        Assert.Null(group.Failure);
+        Assert.Equal(SoundScene.Music, Sound.Info(group.Layers[0])!.Scene);
+        Sound.SetVolume(group.Layers[1], .25f);
+        Assert.Equal(.25f, Sound.VolumeOf(group.Layers[1]));
+        Assert.Equal(.4f, Sound.VolumeOf(group.Layers[0]));
+        group.Stop();
+        Assert.All(group.Layers, h => Assert.Equal(SoundState.Stopped, Sound.State(h)));
+        audio.Refused = b;
+        using var rejected = Audio.PlayGroup(layers, TimeSpan.Zero);
+        Assert.Equal(TimeSpan.Zero, audio.LastWait);
+        Assert.Equal(rejected.Layers[1], rejected.Failure!.Handle);
+        Assert.Equal(SoundEndReason.Refused, rejected.Failure.Reason);
+        Assert.All(rejected.Layers, h => Assert.False(Sound.IsPlaying(h)));
+        audio.Missing = c;
+        using var missing = Audio.Preload(c);
+        using var loaded = Audio.Preload(a);
+        Assert.Equal(SoundLoadState.Missing, missing.State);
+        Assert.Equal(SoundLoadState.Loaded, loaded.State);
+        loaded.Dispose();
+        Assert.Equal(SoundLoadState.Missing, loaded.State);
+    }
+
+    [Fact]
+    public void Relay_codec_and_duplicate_delivery_do_not_leave_a_hold()
+    {
+        using var audio = new FakeAudio();
+        var msg = new AudioRelay.MusicMsg(77, .1f, 2000, 3000, 0, "theme", "boss");
+        var writer = new NetWriter();
+        AudioRelay.EncodeMusic(msg, writer);
+        var reader = new NetReader(writer.WrittenSpan);
+        Assert.Equal(msg, AudioRelay.DecodeMusic(ref reader));
+        AudioRelay.ReceiveMusic(msg);
+        AudioRelay.ReceiveMusic(msg);
+        Assert.Equal("server/theme", Assert.Single(Audio.GameMusic.Holders).ModId);
+        Assert.Equal(.1f, Audio.GameMusic.Volume);
+        AudioRelay.ReceiveMusic(msg with { Timeout = -1 });
+        Assert.False(Audio.GameMusic.Held);
+    }
+
+    [Fact]
+    public unsafe void A_33_client_or_server_without_the_slots_gets_a_clear_answer()
+    {
+        var old = new AudioNative.Table { Header = new() { Size = 160, Version = 1 } };
+        AudioNative.SetForTests(&old);
+        try
+        {
+            Assert.Throws<KilnUnavailableException>(() => Audio.GameMusic);
+            Assert.Throws<KilnUnavailableException>(() => Audio.HoldGameMusic());
+            Assert.Throws<KilnUnavailableException>(() => Audio.Preload(new SoundId(Guid.NewGuid())));
+            Assert.Throws<KilnUnavailableException>(() => Audio.PlayGroup([new(new SoundId(Guid.NewGuid()))]));
+        }
+        finally { AudioNative.SetForTests(null); }
+    }
+}

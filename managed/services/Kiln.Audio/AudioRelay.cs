@@ -685,7 +685,7 @@ internal static partial class AudioRelay
             VolumeMsg v => player.IsNone ? ch.SendToAll(v) : ch.SendTo(player, v) ? 1 : 0,
             PositionMsg p => player.IsNone ? ch.SendToAll(p) : ch.SendTo(player, p) ? 1 : 0,
             PitchMsg p => player.IsNone ? ch.SendToAll(p) : ch.SendTo(player, p) ? 1 : 0,
-            MusicMsg m => ch.SendTo(player, m) ? 1 : 0,
+            MusicMsg music => ch.SendTo(player, music) ? 1 : 0,
             StopMsg x => ch.SendToAll(x),
             _ => 0,
         };

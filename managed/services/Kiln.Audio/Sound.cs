@@ -457,7 +457,7 @@ public static unsafe class Sound
         if (t == null || h.IsNone || h.IsRemote) return null;
         var i = new AudioNative.Info { Size = (uint)sizeof(AudioNative.Info) };
         if (t->GetInfo(h.Value, &i) != AudioNative.Ok) return null;
-        if (!SoundSceneNames.Map.TryFrom(i.Scene, out var scene, out var why))
+        if (!SoundSceneNames.TryFrom(i.Scene, out var scene, out var why))
         {
             SoundSceneNames.Warn(why);
             return null;
@@ -561,7 +561,7 @@ public static unsafe class Sound
             var scenes = new uint[7];
             for (var i = 0; i < 7; i++) scenes[i] = s.Scenes[i];
             foreach (var scene in SoundSceneNames.Public)
-                scenes[(int)scene] = SoundSceneNames.Map.TryTo(scene, out var raw, out _) && raw < scenes.Length
+                scenes[(int)scene] = SoundSceneNames.TryTo(scene, out var raw, out _) && raw < scenes.Length
                     ? s.Scenes[(int)raw] : 0;
             return new AudioStatus((s.Flags & AudioNative.HasPlay) != 0, (s.Flags & AudioNative.System) != 0,
                 (s.Flags & AudioNative.HasVoiceover) != 0, (s.Flags & AudioNative.HasNarration) != 0,
@@ -660,7 +660,7 @@ internal static unsafe class AudioCore
     {
         var t = AudioNative.T;
         if (t == null || cue.IsNone) return SoundHandle.None;
-        if (!SoundSceneNames.Map.TryTo(scene, out var rawScene, out var why))
+        if (!SoundSceneNames.TryTo(scene, out var rawScene, out var why))
         {
             SoundSceneNames.Warn(why);
             return SoundHandle.None;

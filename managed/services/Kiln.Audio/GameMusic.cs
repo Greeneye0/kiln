@@ -121,7 +121,7 @@ public static partial class Audio
                 if (l.Cue.IsNone || !float.IsFinite(l.Volume))
                     throw new ArgumentException($"Layer {i} needs a cue and a finite volume.", nameof(layers));
                 var scene = l.Scene ?? (l.At.HasValue || !l.Entity.IsNone ? SoundScene.Game : SoundScene.Ui);
-                if (!SoundSceneNames.Map.TryTo(scene, out var raw, out var why))
+                if (!SoundSceneNames.TryTo(scene, out var raw, out var why))
                     throw new KilnUnavailableException("audio.mixer", why);
                 p[i] = new AudioNative.Play
                 {
