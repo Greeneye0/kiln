@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.50, stable
+- Version: 0.1.52, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -679,6 +679,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.insideVoxelCollision` | World: Inside Voxel Collision | both | jobWorker | internal | observe, before, after, cancel | `world.rider_rock_check` | `world/InsideVoxelCollision` | - |
 | `creatureFlight.bodySweep` | Creature Flight: Body Sweep | both | jobWorker | internal | taps only | `creature_flight.body_sweep` | `creature-flight/BodySweep` | shape |
 | `npcai.sightRange` | Npcai: Sight Range | both | jobWorker | internal | taps only | `npcai.sight` | `npcai/SightRange` | seenFrom |
+| `ui.playStateUiOpacity` | Play State UI Opacity Scope | client | clientMain | internal | taps only | `ui.game_hud_play_hide` | `ui/PlayStateUiOpacity` | opacity |
+| `gameplay.offerDistance` | Interaction Offer Distance | both | jobWorker | internal | after | `gameplay.offer_reach` | `gameplay/OfferDistance` | - |
 
 ## Signatures and taps
 
@@ -8009,4 +8011,28 @@ Scope anchor for the mid-function tap in the enemies' gather by sight (native/se
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `seenFrom` | `npcai/SightRange` | modify | no | `npcai.sight` | seen:u32 (rbx), alarmed:u8 (r12b), frameBase:opaquePtr (rbp), distance:f32 (xmm2) | distance:f32 (xmm2) |
+
+### `ui.playStateUiOpacity`
+
+Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.
+
+- Stable id: `0x00360492`
+- Symbol: `ui/PlayStateUiOpacity` (client, clientMain, win64)
+- Stability: internal; capability: `ui.game_hud_play_hide`
+- Parameters: none
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `opacity` | `ui/PlayStateUiOpacity` | modify | no | `ui.game_hud_play_hide` | - | opacity:f32 (xmm0) |
+
+### `gameplay.offerDistance`
+
+Squared collider distance in the game's interaction picker. Only the call from its range and angle check takes an offer's own reach.
+
+- Stable id: `0x00360493`
+- Symbol: `gameplay/OfferDistance` (both, jobWorker, win64)
+- Stability: internal; capability: `gameplay.offer_reach`
+- Parameters: query: opaquePtr (rcx), hits: opaquePtr (rdx), root: u32 (r8), feet: opaquePtr (r9)
+- Returns: `f32`
 

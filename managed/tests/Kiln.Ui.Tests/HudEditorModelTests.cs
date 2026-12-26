@@ -47,7 +47,7 @@ public sealed class EntryTests
         var all = HudEntries.Merge([vitals], Enum.GetValues<GameHudPart>().Select(p => (p, p == GameHudPart.Vitals)));
         Assert.Single(all, e => e.Part == GameHudPart.Vitals);  // not twice
         Assert.DoesNotContain(all, e => e.Part == GameHudPart.Crosshair);
-        Assert.Equal(12, all.Count);
+        Assert.Equal(13, all.Count);
         Assert.All(all.Where(e => e.Part != GameHudPart.Vitals), e => Assert.Equal(HudNoRect.NotSeen, e.Why));
         // a part the game shows that has no entry (outside the measured space) is not "not seen"
         var placed = HudEntries.Merge([], [(GameHudPart.Chat, true)]);

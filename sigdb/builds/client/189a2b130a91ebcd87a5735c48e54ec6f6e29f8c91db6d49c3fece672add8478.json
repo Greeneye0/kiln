@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2691,
-    "constants": 2933,
-    "features": 572
+    "symbols": 2673,
+    "constants": 2902,
+    "features": 573
   },
   "features": {
     "abilities.attributes": true,
@@ -227,7 +227,6 @@
     "creature_flight.contact_hits": true,
     "creature_flight.velocity_stores": true,
     "creatures.ai": true,
-    "creatures.animation_time": false,
     "creatures.arsenal_writer": true,
     "creatures.arsenals": true,
     "creatures.attacks": true,
@@ -270,6 +269,7 @@
     "gameplay.grapple_pull_check": true,
     "gameplay.intercept": true,
     "gameplay.kinds": true,
+    "gameplay.offer_reach": true,
     "gameplay.queues": true,
     "gameplay.recipes": true,
     "gameplay.spawn": true,
@@ -572,6 +572,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.game_hud_parts": true,
+    "ui.game_hud_play_hide": true,
     "ui.game_hud_scale": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
@@ -698,12 +699,9 @@
     "altar/WorkshopCheck": "0x27b77b",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
-    "anim/NodeFind": "0x936c40",
-    "anim/NodeLookup": "0x939920",
     "anim/PoseMatrices": "0x173dd0",
     "anim/PoseStackTop": "0x93e370",
     "anim/PoseSubmit": "0x114920",
-    "anim/TimeWalk": "0x939b50",
     "assets/AsyncIoCreate": "0xf62870",
     "assets/ContentSubmit": "0x10ab8a0",
     "assets/KfcContentMap": "0x128d710",
@@ -1102,6 +1100,8 @@
     "gameplay/JobEventBuffer": "0x9cc0a0",
     "gameplay/JobProgramId": "0x9ca490",
     "gameplay/LookupBuildingBlock": "0x9bfd10",
+    "gameplay/OfferDistance": "0x2a8190",
+    "gameplay/OfferDistanceRet": "0x2a8f48",
     "gameplay/PickUpProp": "0x496af0",
     "gameplay/PlaceBlueprint": "0x4947b0",
     "gameplay/PlaceBlueprintMaterial": "0x494b15",
@@ -2148,6 +2148,7 @@
     "ui/OverheadBarFill": "0xb5adb0",
     "ui/PlayHudClose": "0xc71d09",
     "ui/PlayStateUi": "0xc70ec0",
+    "ui/PlayStateUiOpacity": "0xc715d7",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
     "ui/PopupWindowBegin": "0xb23360",
@@ -2351,36 +2352,10 @@
     "altar/recipe.workshop": "0x24",
     "altar/workshop.altar": "0xb326e042",
     "altar/workshop.flame": "0x6f7d5d2f",
-    "anim/blend.lower": "0x18",
-    "anim/blend.share": "0x8",
-    "anim/blend.upper": "0x1c",
-    "anim/blend.weight": "0x10",
-    "anim/clip.time": "0x18",
-    "anim/clipdef.duration": "0xc",
-    "anim/clipdef.loop": "0x8",
-    "anim/clipdef.loop_mode": "0x8e",
-    "anim/graph.node_count": "0xa0",
-    "anim/graph.nodes": "0x9c",
-    "anim/graph.root": "0x88",
     "anim/hierarchy.count": "0x30",
     "anim/hierarchy.parents": "0x18",
     "anim/instance.force": "0xf52",
-    "anim/instance.force_loop": "0xfc6",
-    "anim/instance.nodes": "0x4b0",
-    "anim/instance.states": "0x10",
     "anim/instance.two_pass": "0x508",
-    "anim/instance.updates": "0x420",
-    "anim/machine.current": "0x8",
-    "anim/machine.transitions": "0xc",
-    "anim/map.bits": "0x8",
-    "anim/map.cap": "0x10",
-    "anim/map.count": "0x54",
-    "anim/map.keys": "0x28",
-    "anim/map.values": "0x40",
-    "anim/node.stamp": "0x4",
-    "anim/node.type": "0x4",
-    "anim/nodeval.def": "0x8",
-    "anim/nodeval.state": "0xc",
     "anim/pose.count": "0xc",
     "anim/pose.start": "0x8",
     "anim/render_scene.poses": "0xa0",
@@ -2395,15 +2370,10 @@
     "anim/scene.shard_slots": "0x10",
     "anim/scene.shards": "0x3c0",
     "anim/scene.slot_mask": "0x3f8",
-    "anim/select.inputs": "0xc",
-    "anim/select.value": "0x8",
     "anim/stack.buffer": "0x18",
     "anim/stack.depth": "0x30",
     "anim/stack.frame": "0x28",
     "anim/stack.joints": "0x38",
-    "anim/transition.count": "0x8",
-    "anim/transition.order": "0x25",
-    "anim/transition.stride": "0x28",
     "assets/svc.by_key": "0x7d8",
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
@@ -5410,73 +5380,6 @@
       },
       "features": {
         "limits.altar_ui_layout": "static"
-      }
-    },
-    "anim-time": {
-      "level": "static",
-      "date": "2026-12-26",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@anim/Blend.items": "static",
-        "@anim/ClipWrap": "static",
-        "@anim/GraphJob.updates": "static",
-        "@anim/Machine.transitions": "static",
-        "@anim/MixedLength.weight": "static",
-        "@anim/NodeFind.head": "static",
-        "@anim/NodeFind.keys": "static",
-        "@anim/NodeFind.values": "static",
-        "@anim/NodeLookup.defs": "static",
-        "@anim/NodeLookup.index": "static",
-        "@anim/NodeLookup.map": "static",
-        "@anim/NodeLookup.state": "static",
-        "@anim/PoseResult.stamp": "static",
-        "@anim/TimeWalk.bool": "static",
-        "@anim/TimeWalk.choice": "static",
-        "@anim/TimeWalk.machine": "static",
-        "@anim/TimeWalk.tail": "static",
-        "@anim/TimeWalk.types": "static",
-        "anim/NodeFind": "static",
-        "anim/NodeLookup": "static",
-        "anim/TimeWalk": "static"
-      },
-      "constants": {
-        "anim/blend.lower": "static",
-        "anim/blend.share": "static",
-        "anim/blend.upper": "static",
-        "anim/blend.weight": "static",
-        "anim/clip.time": "static",
-        "anim/clipdef.duration": "static",
-        "anim/clipdef.loop": "static",
-        "anim/clipdef.loop_mode": "static",
-        "anim/graph.node_count": "static",
-        "anim/graph.nodes": "static",
-        "anim/graph.root": "static",
-        "anim/instance.force_loop": "static",
-        "anim/instance.nodes": "static",
-        "anim/instance.states": "static",
-        "anim/instance.updates": "static",
-        "anim/machine.current": "static",
-        "anim/machine.transitions": "static",
-        "anim/map.bits": "static",
-        "anim/map.cap": "static",
-        "anim/map.count": "static",
-        "anim/map.keys": "static",
-        "anim/map.values": "static",
-        "anim/node.stamp": "static",
-        "anim/node.type": "static",
-        "anim/nodeval.def": "static",
-        "anim/nodeval.state": "static",
-        "anim/select.inputs": "static",
-        "anim/select.value": "static",
-        "anim/transition.count": "static",
-        "anim/transition.order": "static",
-        "anim/transition.stride": "static"
-      },
-      "features": {
-        "creatures.animation_time": "unresolved"
-      },
-      "unresolved": {
-        "creatures.animation_time": "needs @anim/LookupSlots, anim/sys.generations, anim/sys.instances, anim/instance.stride"
       }
     },
     "assets": {
@@ -9580,6 +9483,19 @@
         "npcspeech.voice": "static"
       }
     },
+    "offer-reach": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "gameplay/OfferDistance": "static",
+        "gameplay/OfferDistanceRet": "static"
+      },
+      "constants": {},
+      "features": {
+        "gameplay.offer_reach": "static"
+      }
+    },
     "outline": {
       "level": "static",
       "date": "2026-12-15",
@@ -12640,6 +12556,18 @@
       "features": {
         "ui.game_hud_parts": "static",
         "ui.game_hud_scale": "static"
+      }
+    },
+    "ui-game-hud-play-hide": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/PlayStateUiOpacity": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.game_hud_play_hide": "static"
       }
     },
     "ui-hooks": {

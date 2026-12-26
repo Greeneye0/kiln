@@ -10466,13 +10466,15 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, dy) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, scale) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudPartEdit, reserved) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_ui_gamehud::KilnUiGameHudApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, prepare) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_hints) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, parts) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_part_edits) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, set_play_hidden) == 40);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_gamehud::KilnUiGameHudApi, play_hidden) == 48);
     assert!(core::mem::size_of::<crate::services::kiln_ui_hudline::KilnUiHudLineState>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_ui_hudline::KilnUiHudLineState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_hudline::KilnUiHudLineState, size) == 0);
