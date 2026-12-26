@@ -54,6 +54,7 @@
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
 #include "ground_start.h"
+#include "template_flags.h"
 #include "nearmem.h"
 #ifdef _WIN32
 #include "nearwin.h"
@@ -3190,6 +3191,7 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
     std::erase_if(g_seq_rooms, [&](const MapRoom& r) { return r.world == ev->world; });
     std::erase_if(g_seq_old, [&](const MapOld& p) { return p.world == ev->world; });
     g_seq_old_n.store(static_cast<uint32_t>(g_seq_old.size()), std::memory_order_relaxed);
+    template_flags::forget_world(ev->world);
 }
 
 // A client that hosts: the server world is kiln.content's, but the client world of the same process creates the
@@ -3199,14 +3201,18 @@ void KILN_CALL on_client_world(const KilnWorldEvent* ev, void*) {
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     // a replaced perk or sequence table to free (every Pre looks, a load each)
     const bool old = g_perk_old_n.load(std::memory_order_relaxed) != 0 || g_seq_old_n.load(std::memory_order_relaxed) != 0;
-    if (tick->step % 25 != 11 && !old) return;
+    const bool flags_due = template_flags::has_pending_client();
+    if (tick->step % 25 != 11 && !old && !flags_due) return;
     const uintptr_t cw = g_api->world(KILN_WORLD_CLIENT);
     if (!cw || !g_api->world(KILN_WORLD_SERVER)) return;  // joined clients already run clones_tick
     const QuietPoint quiet(cw);  // the client world's Pre: its perk and sequence maps may grow here
     std::lock_guard l1(store_mutex());
     std::lock_guard lock(g_mu);
     if (old) perk_old_free(), seq_old_free();
-    if (tick->step % 25 != 11) return;
+    if (tick->step % 25 != 11) {
+        if (flags_due) template_flags::flush_client(cw);
+        return;
+    }
     register_animation_sequences(cw);
     for (Def& d : g_defs) {
         if (d.section == KILN_GD_SEQUENCES && d.data) {
@@ -3230,6 +3236,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
             d.state = "registered";
         }
     }
+    if (template_flags::has_pending_client()) template_flags::flush_client(cw);
 }
 
 // ---- stock perk & buff entry texts: world-scoped lookup over live PerkRegistry / BuffRegistry ----------
@@ -3832,6 +3839,7 @@ void clones_world_reset() {
     g_seq_old_n.store(0, std::memory_order_relaxed);
     g_seq_wait.store(0, std::memory_order_relaxed);
     BM.worlds.clear();
+    template_flags::reset_worlds();
     publish_budget();  // the records stay (the next world reads them): the budget changes only where a state did
 }
 

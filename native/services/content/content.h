@@ -447,6 +447,15 @@ void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).
 void store_pristine(uintptr_t addr, size_t size, uint8_t* bytes);
+// Layer 1 template replication-flag sync: receives 1-byte TemplateResource writes whose live byte actually changed
+// (clones, CreatureBlock tweaks, data packs, runtime gamedata edits, reverts). nullptr (the default): one acquire load.
+struct StoreTemplateFlagWrite {
+    uint32_t template_id = 0;
+    int32_t field = -1;
+    uint8_t value = 0;
+};
+using StoreTemplateFlagHook = void (*)(const StoreTemplateFlagWrite* writes, size_t count);
+void store_set_template_flag_hook(StoreTemplateFlagHook hook);
 bool store_has(uintptr_t addr);
 // Writes every dirty slot's effective bytes (newest layer, else the original). Returns slots written.
 size_t store_flush(std::string* error);

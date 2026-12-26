@@ -15,7 +15,7 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | C table | `native/core/abi/services/kiln_gamedata.h` (`kiln.gamedata` v1, published by kiln-content.dll) |
 | Native | `native/services/content/gamedata*.cpp` (in `kiln/services/kiln-content.dll`, sharing kiln.content's store) |
 | Managed | `managed/services/Kiln.Content/GameData.cs` (`Content.Templates`, `Arsenals`, `Sequences`, `Buffs`, `Perks`, `Skills`, `ItemData`, `item.Config(...)`, `Content.RegisterSection`) |
-| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)) |
+| Capabilities | `kiln.gamedata` (the table), `gamedata.template_clones`, `gamedata.buff_lookup` (sigdb); since 0.2.0-dev.29 `gamedata.buff_budget`, `gamedata.buff_registration` (with the table) and `gamedata.expanded_buff_room` (the 4,096 room is reserved; a session row); since 0.2.0-dev.33.28 `gamedata.creature_budget` (with the table); since 0.2.0-dev.33.29 `gamedata.template_room` ([Template room](#template-room)) and `gamedata.sequence_room` ([Room for creatures](#room-for-creatures)); `gamedata.template_flags` (mirrors `farCulling` and `omitTransformReplication` into live `TemplateInfo`) |
 | Test | `mods/tests/gamedata-test/` (PASS / FAIL lines) + `Observer/` (logs value changes) + `Clones/` (mod `gamedata-clones`: perk and buff clones; disable it for the placeholders) + `Caps/` (mod `gamedata-caps`: 4,097 buff clones, the budget and result-bearing definitions); host: `native/services/content/tests/buffroom_test.cpp` |
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
@@ -275,11 +275,19 @@ any path (`"Faction.faction": "Vukah"`, `"LifeTime.lifeTime": ">2"`, a list = an
 - **Event order**: the game walks a sub-sequence's events in order and stops at the first one at or after the current
   time window (server 0x34620), so events must stay sorted by time. After a time change Kiln points the events list
   at a sorted copy (an internal layer), recomputed whenever layers change. `[Type#k]` counts in that current order.
+- **Template replication flags (`gamedata.template_flags`)**: the game copies `TemplateResource.farCulling` and
+  `TemplateResource.omitTransformReplication` into each world's `TemplateInfo` once during `RegisterTemplateInfo`.
+  Whenever a Kiln template clone's `fields`, a `CreatureBlock.Tweak`, a data-pack `templates` rule or a runtime
+  `Content.Templates` edit changes either flag (or reverts it on reload, unload or rollback), Kiln mirrors the changed
+  byte(s) into each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick).
+  Templates whose flags were not changed keep the game's exact bytes untouched. If the capability cannot be verified on
+  a game build, Kiln logs once and leaves `TemplateInfo` untouched. Not yet seen in a real game.
 
 ## When a change takes effect, and for whom
 | Data | Read by the game | Takes effect | Vanilla client | Kiln client |
 |---|---|---|---|---|
 | template-only components (`Enemy01BehaviorState`, `EnemyArsenalReference`, `Aggro`, `EnemyScaling`, `ColliderResourceComponent`, `ImpactConfiguration`, ...) | shared: every entity of the template reads the template data through its template slot | **at once**, existing and new entities (lab: a spawned Vukah's GetTemplateComponent is the data Kiln changed) | server-only data: plays along | same values (sync) |
+| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and creatures that change their archetype; existing entities do not change at once; not yet seen in a real game) | server-decided relevance: plays along | same (hosted client world mirrors too) |
 | dynamic components' template values (`Level`, `ScaleComponent`, `LifeTime`, `Faction`, `Movement`, ...) | copied into each entity at spawn | **next spawn** (lab: a Fireball projectile spawned after the change had LifeTime 8 s) | replicated state (level, scale, faction) | same |
 | config values on items, templates, sequence events, buffs, perks, skills | copied into each Impact instance when it starts | next cast / projectile / buff | server decides; tooltips vanilla | tooltips follow (sync) |
 | costs (`ManaCost`, `StaminaCost`, ... on the item or the ability's cost item) | at every payment | next payment | pays the server's cost; tooltip / prediction vanilla [client checklist] | right |

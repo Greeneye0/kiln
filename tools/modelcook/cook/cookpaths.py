@@ -174,20 +174,21 @@ def manifest(recipe_path, target):
 
 
 def compare(listed, cooked, same=lambda entry, own: entry == own):
-    """assets.json's entries against the cooked ones. -> (missing, wrong, others): the cooked entries whose file is not listed at all, those whose
-    file is listed without them, and what an update keeps beside the cooked entries. A mod may list a cooked file under a second id: such an
-    entry is kept while the file's own one is listed too. Without that one nobody can tell an id of the author from an old one of the cook."""
+    """assets.json's entries against the cooked ones. -> (missing, wrong, others): the cooked entries whose file is not listed at all, those that
+    are listed otherwise, and what an update keeps beside the cooked entries. A mod may list a cooked file under a second id: such an entry is
+    kept while the file's own id is listed too. Without that one nobody can tell an id of the author from an old one of the cook."""
     def place(entry):
         return entry.get("kind"), entry.get("file")
-    rows, own = {}, {}
-    for e in listed:
-        rows.setdefault(place(e), []).append(e)
-    for e in cooked:
-        own.setdefault(place(e), []).append(e)
-    missing = [e for e in cooked if place(e) not in rows]
-    wrong = [e for e in cooked if place(e) in rows and not any(same(x, e) for x in rows[place(e)])]
-    redone = {place(e) for e in wrong}
-    return missing, wrong, [x for x in listed if place(x) not in redone and not any(same(x, e) for e in own.get(place(x), ()))]
+    def serves(entry):
+        return str(entry.get("guid") or "").replace("-", "").lower(), entry.get("type"), entry.get("part") or 0
+    want, own = {place(e): serves(e) for e in cooked}, {}
+    for i, e in enumerate(listed):  # the last with the cook's id, else the last that names the file
+        p = place(e)
+        if p in want and (serves(e) == want[p] or not own.get(p, (0, False))[1]):
+            own[p] = i, serves(e) == want[p]
+    missing = [e for e in cooked if place(e) not in own]
+    wrong = [e for e in cooked if place(e) in own and not same(listed[own[place(e)][0]], e)]
+    return missing, wrong, [e for e in listed if place(e) not in want or own[place(e)][1] and serves(e) != want[place(e)]]
 
 
 def source(recipe_path, relative):
