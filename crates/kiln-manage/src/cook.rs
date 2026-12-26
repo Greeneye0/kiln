@@ -2258,6 +2258,9 @@ pub fn package_folder(install: &GameInstall, package: &Path) -> Result<PathBuf> 
 /// is there as the package holds it).
 pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::mod_package::Content, PathBuf)> {
     let file = crate::profile::read_game_profile(&install.path).ok().flatten();
+    #[cfg(feature = "zip")]
+    let c = planned_package_content(package, crate::mod_package::fast_read::play_workers(), &|| false)?.0;
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package)?;
     let folder = c.folder(&data_dir(install, file.as_ref()).ok_or_else(|| Error::not_found("the game's data folder is not on this machine"))?);
     Ok((c, folder))
@@ -2268,8 +2271,15 @@ pub fn package_content(install: &GameInstall, package: &Path) -> Result<(crate::
 /// cook's files with it: the folder is unpacked again now, and the sentence that says so comes back. A set-aside that
 /// could not go yet (another program has a file of it open) is no such change: [`mend`] and the next cook see to it.
 pub fn package_changed(package: &Path, folder: &Path) -> Option<String> {
+    let workers = crate::mod_package::fast_read::play_workers();
+    #[cfg(feature = "zip")]
+    let c = match crate::mod_package::fast_read::handoff::get(package) {
+        Some((c, st)) if crate::mod_package::same_package(package, &st) => c,
+        _ => crate::mod_package::content_until(package, workers, &|| false).ok()?,
+    };
+    #[cfg(not(feature = "zip"))]
     let c = crate::mod_package::content(package).ok()?;
-    package_changed_with(&c, package, folder, crate::mod_package::fast_read::play_workers()).0
+    package_changed_with(&c, package, folder, workers).0
 }
 
 /// Checks whether a cook altered `package`'s own files in `folder` using an already-read `Content` `c`:
@@ -4080,5 +4090,48 @@ mod tests {
         assert!(matches!(recipe_reports_verified(&mod_dir, &recipe, "modelcook", &mut verified, 4, &|| false), ActiveReports::Current(_)));
         assert!(!as_made_with(&mod_dir, &bad_receipt, &mut verified, 4, &|| false));
         assert_eq!(out2_sha.len(), 64);
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn package_changed_reuses_package_content_handoff() {
+        use std::io::Write;
+        let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-pkg-handoff").unwrap();
+        let game = d.path().join("game");
+        std::fs::create_dir_all(game.join("kiln/state")).unwrap();
+        let package = d.path().join("demo.kiln");
+        let write_pkg = |body: &[u8]| {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&package).unwrap());
+            for (name, data) in [
+                ("kiln.mod.json", &br#"{"id":"demo","name":"Demo","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#[..]),
+                ("Mod.dll", body),
+                ("assets/cook.json", br#"{ "format": 1, "tool": "modelcook", "out": "cooked", "steps": [] }"#),
+            ] {
+                z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        };
+        write_pkg(b"code-v1");
+        let install = GameInstall {
+            id: "g".into(), kind: crate::game::GameKind::Client, path: game.clone(), exe: "enshrouded.exe".into(),
+            app_id: crate::CLIENT_APP_ID, library: None, platform: crate::game::Platform::Proton, prefix: None,
+            build_id: Some("1".into()), exe_sha256: None, steam_flavor: None, path_mode: crate::game::PathMode::Copy, source: "manual".into(),
+        };
+        let ((c, folder), first) = crate::mod_package::fast_read::counters::measure(|| package_content(&install, &package).unwrap());
+        assert_eq!(first.zip_entries_inflated, 3);
+        c.unpack(&package, &folder).unwrap();
+
+        // Unchanged package: package_changed reuses the handoff entry without re-inflating the .kiln.
+        let (why, second) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_none());
+        assert_eq!(second.zip_entries_inflated, 0);
+        assert_eq!(second.zip_whole_hashes, 0);
+
+        // Package replaced on disk: stamp/directory hash misses and package_changed re-reads the .kiln.
+        write_pkg(b"code-v2-longer");
+        let (why, third) = crate::mod_package::fast_read::counters::measure(|| package_changed(&package, &folder));
+        assert!(why.is_some());
+        assert!(third.zip_entries_inflated >= 3);
     }
 }
