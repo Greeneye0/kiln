@@ -482,9 +482,11 @@ impl CookTools {
         if let Some(h) = crate::cookclips::usable_helper() {
             cmd.env("KILN_COOK_CLIPS", h);
             cmd.env("KILN_COOK_MODELS", h);
+            cmd.env("KILN_COOK_SOUNDS", h);
         } else if crate::cookclips::helper().is_some() || self.source == Source::Shipped {
             cmd.env_remove("KILN_COOK_CLIPS");
             cmd.env_remove("KILN_COOK_MODELS");
+            cmd.env_remove("KILN_COOK_SOUNDS");
         }
         if let Some(v) = self.version() {
             cmd.env("KILN_COOK_VERSION", v);

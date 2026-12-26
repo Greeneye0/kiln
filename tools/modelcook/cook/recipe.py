@@ -1185,12 +1185,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
     sources = set(sources_of(doc, p))
     sources.update(_rel(f, base_dir) for f in sidecars)
+    output_digest = CP.output_hasher()
     report = {
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
         "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sorted(sources) if not _made_here(base_dir / src, mod_dir, mod_files)},
-        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": S.sha256(d)} for f, d in outputs.items()],
+        "outputs": [{"file": Path(os.path.relpath(f, base_dir.resolve())).as_posix(), "size": len(d), "sha256": output_digest(d)} for f, d in outputs.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
@@ -1217,7 +1218,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
     try:
         game_dir = CP.game_dir_of(getattr(k, "path", None))
-        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes})
+        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes}, output_digest)
         if ok and AB is not None:
             try:
                 AB.body_receipt(p, game_dir)

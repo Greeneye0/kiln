@@ -77,10 +77,9 @@ class Encoder:
         if k == R.K_STRUCT:
             if not isinstance(v, dict):
                 raise EncodeError(f"{t['name']}: expected a dict")
-            for f in self.t.all_fields(t):
-                if f["name"] not in v:
-                    continue  # missing fields stay zero
-                self._write(self.t.get(f["type"]), v[f["name"]], o + f["offset"])
+            for name, ft, offset in self.t.field_types(t):
+                if name in v:  # missing fields stay zero
+                    self._write(ft, v[name], o + offset)
             return
         if k == R.K_STATIC_ARRAY:
             el = self.t.get(t["inner"])

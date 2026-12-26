@@ -16,6 +16,42 @@ from cook import cookpaths as CP  # noqa: E402
 
 
 class PackagePaths(unittest.TestCase):
+    def test_hashes_belong_to_immutable_buffers_only(self):
+        buf = bytearray(b"same")
+        data = bytes(buf)
+        expected = hashlib.sha256(data).hexdigest()
+        digest = CP.output_hasher()
+        with mock.patch.object(hashlib, "sha256", wraps=hashlib.sha256) as h:
+            self.assertEqual(digest(data), expected)
+            self.assertEqual(digest(data), expected)
+            self.assertEqual(h.call_count, 1)
+            self.assertEqual(digest(buf), expected)
+            buf[0] += 1
+            self.assertNotEqual(digest(buf), expected)
+            self.assertEqual(h.call_count, 3)
+            self.assertEqual(CP.output_hasher()(data), expected)
+            self.assertEqual(h.call_count, 4)
+
+    def test_new_leaf_needs_no_listing_and_no_result_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            mod = Path(d)
+            folder = mod / "assets/cooked"
+            folder.mkdir(parents=True)
+            recipe = mod / "assets/cook.json"
+            leaf = folder / "fresh"
+            with mock.patch.object(os, "listdir", wraps=os.listdir) as listing:
+                self.assertEqual(CP.cooked(recipe, leaf, "new"), leaf)
+                self.assertNotIn(mock.call(folder), listing.call_args_list)
+            if os.name != "nt":
+                CP.write(leaf, b"original")
+                leaf.unlink()
+                leaf.symlink_to(mod / "gone")
+                with self.assertRaises(CP.Refused):
+                    CP.cooked(recipe, leaf, "again")
+                with self.assertRaises(CP.Refused):
+                    CP.write(leaf, b"replacement")
+                self.assertFalse((mod / "gone").exists())
+
     def test_ledger_material_in_default_steam_folder(self):
         length = len(r"C:\Program Files (x86)\Steam\steamapps\common\Enshrouded")
         self.assertEqual(length, 56)

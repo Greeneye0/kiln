@@ -4,8 +4,10 @@ is not available (no resampling, no FLAC/Ogg/MP3 here). Written to give the same
 same decode to doubles (integer samples / 2^31, float WAV through float32), the same order of double operations and
 the same dither (splitmix64, TPDF of two uniforms), so a cook does not depend on which path ran.
 """
+import array
 import math
 import struct
+import sys
 from pathlib import Path
 
 RATE = 48000
@@ -196,3 +198,15 @@ def to_bytes(pcm):
 
 def from_bytes(b):
     return list(struct.unpack(f"<{len(b) // 2}h", b))
+
+
+def samples(pcm):
+    """The same samples (bytes or a list) in two bytes each: a list of ints takes about 36 a sample, and a minute of
+    stereo music has 5.8 million."""
+    if not isinstance(pcm, (bytes, bytearray)):
+        return array.array("h", pcm)
+    a = array.array("h")
+    a.frombytes(pcm)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a
