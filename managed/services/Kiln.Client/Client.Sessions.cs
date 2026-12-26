@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>How to open an existing world from the main menu. Since 1.0.</summary>
+public enum WorldMode { Offline = 0, Hosted = 2 }
+
+/// <summary>A menu request's immediate answer, or its latest outcome in <see cref="Client.Sessions.Result"/>.</summary>
+public enum MenuResult
+{
+    Unavailable, Idle, Pending, Started, Cancelled, Busy, InWorld, NotReady, Invalid,
+    SelectionChanged, GameError, TooLate, ModUnloaded, WrongThread,
+}
+
+/// <summary>A world or character in the game's save list. Since 1.0.</summary>
+public sealed class MenuSave
+{
+    internal MenuSave(ushort slot, string name) => (Slot, DisplayName) = (slot, name.Length == 0 ? $"Slot {slot & 255}" : name);
+    /// <summary>Pass this identifier to StartWorld. It includes the storage location.</summary>
+    public ushort Slot { get; }
+    public bool Cloud => Slot > 255;
+    public string DisplayName { get; }
+}
+
+public static unsafe partial class Client
+{
+    /// <summary>The game client's main menu. Since 1.0. Available without a server mod.</summary>
+    [ClientOnly]
+    public static class Sessions
+    {
+        // kiln_ui_sessions.h. The password must never enter an interned string pool.
+        [StructLayout(LayoutKind.Sequential)]
+        internal readonly struct Text(byte* data, nuint length)
+        {
+            internal readonly byte* Data = data;
+            internal readonly nuint Length = length;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Slot
+        {
+            internal ushort Id, Length;
+            internal fixed byte Name[256];
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct State
+        {
+            internal uint Size;
+            internal byte Ready, Busy, Result, Error;
+            internal ushort World, Character;
+            internal byte Mode, Worlds, Characters, Reserved;
+            internal fixed byte Server[64];
+            internal Slot* Slots;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Table
+        {
+            internal ServiceHeader Header;
+            internal delegate* unmanaged[Cdecl]<ulong, void*, int> Read;
+            internal delegate* unmanaged[Cdecl]<ulong, Text, Text, uint> Join;
+            internal delegate* unmanaged[Cdecl]<ulong, ushort, ushort, byte, uint> Start;
+            internal delegate* unmanaged[Cdecl]<ulong, uint> Cancel;
+            internal delegate* unmanaged[Cdecl]<ulong, void*, ulong*, int> Add;
+            internal delegate* unmanaged[Cdecl]<ulong, ulong, int> Remove;
+        }
+
+        private static Table* _api;
+        internal static Table* Api
+        {
+            get
+            {
+                var t = _api != null ? _api : (_api = Services.Get<Table>("kiln.ui.sessions", 1));
+                return t != null && t->Header.Size >= sizeof(Table) ? t : null;
+            }
+        }
+
+        private static State Read(Slot* slots = null)
+        {
+            if (!ModContext.TryCaller("Client.Sessions", null, out var owner) || owner == null)
+                return new State { Result = (byte)MenuResult.ModUnloaded };
+            var t = Api;
+            var s = new State { Size = (uint)sizeof(State), Slots = slots };
+            if (t == null || t->Read == null || t->Read(owner.Owner, &s) != 0) return default;
+            s.Slots = null;
+            return s;
+        }
+
+        /// <summary>The main menu or Play Selection is drawn and able to take a request. The first read starts observation.</summary>
+        [AnyThread] public static bool Ready => Read().Ready != 0;
+        /// <summary>A start or join is underway, including one the player requested.</summary>
+        [AnyThread] public static bool Busy => Read().Busy != 0;
+        /// <summary>The outcome of your latest accepted request. Poll after Pending.</summary>
+        [AnyThread] public static MenuResult Result => (MenuResult)Read().Result;
+        /// <summary>The game's own error window kind for GameError. The game displays the translated reason.</summary>
+        [AnyThread] public static byte? GameError
+        {
+            get
+            {
+                var s = Read();
+                return s.Result == (byte)MenuResult.GameError ? s.Error : null;
+            }
+        }
+        /// <summary>Last successful server observed, as an endpoint for Join. Can contain a private address.</summary>
+        [AnyThread] public static string? LastServer
+        {
+            get
+            {
+                var s = Read();
+                var bytes = new ReadOnlySpan<byte>(s.Server, 64);
+                var n = bytes.IndexOf((byte)0);
+                return n > 0 ? Encoding.UTF8.GetString(bytes[..n]) : null;
+            }
+        }
+        /// <summary>Slot of the last own world observed, or null. Check against the current list before use.</summary>
+        [AnyThread] public static ushort? LastWorld => Read().World is > 0 and var slot ? slot : null;
+        /// <summary>Character slot used for LastWorld.</summary>
+        [AnyThread] public static ushort? LastCharacter => Read().Character is > 0 and var slot ? slot : null;
+        /// <summary>How LastWorld was opened.</summary>
+        [AnyThread] public static WorldMode? LastMode
+        {
+            get
+            {
+                var s = Read();
+                return s.World == 0 ? null : (WorldMode)s.Mode;
+            }
+        }
+        /// <summary>Existing local and cloud worlds. Empty while the menu loads them.</summary>
+        [AnyThread] public static IReadOnlyList<MenuSave> Worlds => List(false);
+        /// <summary>Existing local and cloud characters. Empty while the menu loads them.</summary>
+        [AnyThread] public static IReadOnlyList<MenuSave> Characters => List(true);
+
+        private static MenuSave[] List(bool characters)
+        {
+            Slot* slots = stackalloc Slot[52];
+            var s = Read(slots);
+            if (s.Worlds > 20 || s.Characters > 32) return [];
+            var saves = new MenuSave[characters ? s.Characters : s.Worlds];
+            for (var i = 0; i < saves.Length; i++)
+            {
+                var p = slots + (characters ? s.Worlds : 0) + i;
+                if (p->Length > 256) return [];
+                saves[i] = new MenuSave(p->Id, Encoding.UTF8.GetString(p->Name, p->Length));
+            }
+            return saves;
+        }
+
+        /// <summary>Join from a menu callback. Supply an IPv4 address with port or LastServer. Kiln keeps no password.
+        /// Returns InWorld while playing, WrongThread outside the menu callback, or Pending when submitted.</summary>
+        [ClientMainThread]
+        public static MenuResult Join(string address, ReadOnlySpan<char> password = default)
+        {
+            if (!ModContext.TryCaller("Client.Sessions.Join", null, out var owner) || owner == null) return MenuResult.ModUnloaded;
+            var t = Api;
+            if (t == null || t->Join == null) return MenuResult.Unavailable;
+            if (string.IsNullOrEmpty(address) || address.Length >= 64 || password.Length > 1024 ||
+                password.Contains('\0') || Encoding.UTF8.GetByteCount(password) > 1024) return MenuResult.Invalid;
+            Span<byte> secret = stackalloc byte[1024];
+            try
+            {
+                var n = Encoding.UTF8.GetBytes(password, secret);
+                var target = Encoding.UTF8.GetBytes(address);
+                fixed (byte* a = target, p = secret)
+                    return (MenuResult)t->Join(owner.Owner, new Text(a, (nuint)target.Length), new Text(p, (nuint)n));
+            }
+            finally { CryptographicOperations.ZeroMemory(secret); }
+        }
+
+        /// <summary>Start an existing world with a character from the lists. Pending means selection has started.
+        /// Never leaves a running game. The game handles loading and errors.</summary>
+        [AnyThread]
+        public static MenuResult StartWorld(ushort world, ushort character, WorldMode mode)
+        {
+            if (!ModContext.TryCaller("Client.Sessions.StartWorld", null, out var owner) || owner == null) return MenuResult.ModUnloaded;
+            var t = Api;
+            if (t == null || t->Start == null) return MenuResult.Unavailable;
+            if (mode is not (WorldMode.Offline or WorldMode.Hosted)) return MenuResult.Invalid;
+            return (MenuResult)t->Start(owner.Owner, world, character, (byte)mode);
+        }
+
+        /// <summary>Cancel your own pending selection, or retract Join in the same menu callback.
+        /// TooLate once the game has taken the request. Never disconnects the player.</summary>
+        [AnyThread]
+        public static MenuResult Cancel()
+        {
+            if (!ModContext.TryCaller("Client.Sessions.Cancel", null, out var owner) || owner == null) return MenuResult.ModUnloaded;
+            var t = Api;
+            return t == null || t->Cancel == null ? MenuResult.Unavailable : (MenuResult)t->Cancel(owner.Owner);
+        }
+    }
+}

@@ -159,6 +159,7 @@ internal static class ServiceNames
         "kiln.ui.native",
         "kiln.ui.playerbars",
         "kiln.ui.screenrows",
+        "kiln.ui.sessions",
         "kiln.ui.slots",
         "kiln.ui.snapshot",
         "kiln.ui.theme",

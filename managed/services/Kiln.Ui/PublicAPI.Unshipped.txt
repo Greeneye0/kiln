@@ -2491,3 +2491,14 @@ Kiln.PadTriggerEffectKind.Resistance = 1 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Vibration = 3 -> Kiln.PadTriggerEffectKind
 Kiln.PadTriggerEffectKind.Weapon = 2 -> Kiln.PadTriggerEffectKind
 static Kiln.PadTriggers.TryGet(Kiln.TriggerHandle handle, out int controller, out Kiln.PadTrigger trigger, out Kiln.PadTriggerEffect effect, out System.TimeSpan duration) -> bool
+Kiln.PlayMenuEntry
+Kiln.PlayMenuEntry.Active.get -> bool
+Kiln.PlayMenuEntry.Description.get -> string!
+Kiln.PlayMenuEntry.DisplayName.get -> string!
+Kiln.PlayMenuEntry.Dispose() -> void
+Kiln.PlayMenuEntry.Order.get -> int
+Kiln.PlayMenuEntry.Picture.get -> Kiln.NativeUiPicture?
+Kiln.PlayMenuEntry.Slide.get -> uint
+static Kiln.Ui.Menus.AddBeforePlay(string! title, System.Action! onClick, int order = 0) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.AddPlayTile(string! title, string! description, System.Action! onClick, int order = 0, uint slide = 0, Kiln.NativeUiPicture? picture = null) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.OnPlayMenu(System.Action! run) -> System.IDisposable?

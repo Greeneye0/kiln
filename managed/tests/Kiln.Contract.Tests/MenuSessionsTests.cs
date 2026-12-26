@@ -34,6 +34,6 @@ public sealed unsafe class MenuSessionsTests : FakeTableTest
             Assert.False(Client.Sessions.Ready);
             Assert.Null(Ui.Menus.AddBeforePlay("Foo", () => { }));
             Assert.Null(Ui.Menus.AddPlayTile("Foo", "Bar", () => { }));
-        }, () => "");
+        }, () => "", refused: _ => false);
     }
 }
