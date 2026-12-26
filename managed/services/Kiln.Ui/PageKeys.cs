@@ -91,6 +91,7 @@ internal sealed class PageKeys : IKilnPage
     private string? _held;             // the panel stays on it after a row's change, even where a filter took its row away
     private string? _pendingRow;       // the clash row's control that takes the focus when the panel draws it
     private bool _toRows;              // Right on a rightmost cell this frame: the first clash row takes the focus
+    private bool _upToRows;            // Up from the first button: return to the last clash row
     private bool _panelHasRows;        // the panel drew a clash row's control (so Right goes to the rows, not the buttons)
     private bool _onRowName, _onRowCap;  // a clash row's name or cap has the focus (the hint bar says what Confirm does)
     private string? _rowFocused;       // the row control that had the focus last frame: another one sounds
@@ -1798,6 +1799,8 @@ internal sealed class PageKeys : IKilnPage
             y += rawH + d.U(8);
         }
         // the clashes (their caption only where a line of them fits under it)
+        var fromButton = _upToRows;
+        _upToRows = false;
         _panelHasRows = false;
         if (y + (tight ? 0 : ConflictsHead(d)) + d.U(ClashRowUnits) > bottomRoom)
         {
@@ -1819,10 +1822,23 @@ internal sealed class PageKeys : IKilnPage
             if (first is not null) _pendingRow = first;
             else _toButtons = true;
         }
+        // ImGui cannot always move up into a scrolled child from its parent's first button. Submit
+        // the button first so the request for the last available control in the child survives.
+        var returning = fromButton && first is not null && !Capture.Armed;
+        if (returning)
+        {
+            DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+            for (var i = rows.Count - 1; i >= 0; --i)
+                if ((rows[i].Cap ?? rows[i].Name) is { } last)
+                {
+                    _pendingRow = last;
+                    break;
+                }
+        }
         var left = false;
         var press = ClashList(d, rows, x0, x1, y, bottomRoom, listed?.Id, ref left);
         _pendingRow = null;
-        DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+        if (!returning) DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
         // while a new key is asked about, Left goes to that action's cell, as from the buttons: the question stays
         if (left)
         {
@@ -2225,6 +2241,8 @@ internal sealed class PageKeys : IKilnPage
             var (fitted, width, whole) = FitButton(d, label, BriefLabel(b, a, listening), room);
             var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
             _onButtons |= ui.LastWidget.Focused;
+            if (b == buttons[0] && ui.LastWidget.Focused && _panelHasRows && listening is null && !d.Ctx.ModalUp)
+                _upToRows = ui.KeyPressed(UiKey.Up, claim: true) | ui.KeyPressed(UiKey.GamepadDpadUp, claim: true);
             var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
             // a label that is short or cut shows whole over its button, as a row's cut name does over the row
             if (!whole && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
