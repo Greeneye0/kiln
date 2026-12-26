@@ -138,6 +138,18 @@ internal sealed class KilnCropWorld : ICropWorld
 
     public bool HasGrowth(EntityId entity) => World.TryReadTemplate<byte>(entity, CropLayouts.GrowthComponent, out _);
 
+    public ulong Serial(EntityId entity)
+    {
+        try
+        {
+            return EntityRef.Of(entity) is { IsNone: false } r ? r.Serial : 0;
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+        {
+            return 0;
+        }
+    }
+
     public IReadOnlyList<EntityId> BackLinks(EntityId entity)
     {
         var links = new List<EntityId>(3);
