@@ -5,12 +5,13 @@
 kiln_plugin(greeneye
     src/plugin.cpp
     src/hot.cpp)
-target_include_directories(kiln-greeneye PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_include_directories(kiln-greeneye PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_SOURCE_DIR}/core/src")
 
 # Production safe points and leases under Wine; the portable bridge/queue sanitizer tests are tests/run.sh.
 add_executable(greeneye-retire-test EXCLUDE_FROM_ALL tests/retire_test.cpp)
 target_include_directories(greeneye-retire-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/third_party")
+    "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/core/src" "${CMAKE_SOURCE_DIR}/third_party")
 
 # Greeneye's hooks in kiln.hooks' chain: hot.cpp (the production hook owner) against the real registry engine under Wine, no
 # game: tests/chain.sh. Output: bin/greeneye-tests/.

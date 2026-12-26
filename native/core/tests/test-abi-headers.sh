@@ -51,6 +51,25 @@ fi
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include launch_internal.h /dev/null; n=$((n + 1))
 # ...and kiln.internal.owners (src/owners_internal.h, C++ only: Kiln-internal, like launch_internal.h)
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include owners_internal.h /dev/null; n=$((n + 1))
+# kiln_native.h and kiln.native.reload (since 1.0.0): v1 prefix stays 128 bytes; hot-reload tail appends at 128
+native_probe='#include <stddef.h>
+#include "kiln_native.h"
+#include "services/kiln_native_reload.h"
+#ifdef __cplusplus
+#define NAT_ASSERT static_assert
+#else
+#define NAT_ASSERT _Static_assert
+#endif
+NAT_ASSERT(KILN_NATIVE_CONTEXT_V1_SIZE == 128 && offsetof(KilnNativeContext, generation) == 128, "KilnNativeContext v1 prefix stays 128 bytes");
+NAT_ASSERT(offsetof(KilnNativeContext, reload_enabled) == 132 && offsetof(KilnNativeContext, token) == 136 && offsetof(KilnNativeContext, enter) == 144 && offsetof(KilnNativeContext, leave) == 152 && offsetof(KilnNativeContext, safe_point) == 160 && offsetof(KilnNativeContext, keep) == 168 && sizeof(KilnNativeContext) == 176, "KilnNativeContext hot-reload tail");
+NAT_ASSERT(sizeof(KilnNativeReloadInfo) == 360 && offsetof(KilnNativeReloadInfo, retained_image_bytes) == 24 && offsetof(KilnNativeReloadInfo, id) == 40 && offsetof(KilnNativeReloadInfo, last_answer) == 104, "KilnNativeReloadInfo layout");
+NAT_ASSERT(sizeof(KilnNativeReloadApi) == 48 && offsetof(KilnNativeReloadApi, count) == 8 && offsetof(KilnNativeReloadApi, poll_triggers) == 40, "KilnNativeReloadApi layout");'
+printf '%s\n' "$native_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+printf '%s\n' "$native_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  printf '%s\n' "$native_probe" | "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
+  printf '%s\n' "$native_probe" | "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
+fi
 # kiln_api.h: KilnApi.engine_host appended at 224 (232 bytes) and KilnEngineHostInfo (40 bytes), as C11 and C++20
 api_probe='#include <stddef.h>
 #include "kiln_api.h"
