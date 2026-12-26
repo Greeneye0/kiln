@@ -304,6 +304,32 @@ public sealed unsafe class DataPassProgressTests : IDisposable
         Assert.True(_ready);
     }
 
+    [Fact]
+    public void Client_main_menu_tick_reaches_ready_immediately_when_menu_is_drawn()
+    {
+        const ulong menuStepBase = 1UL << 40;
+        var menuStep = menuStepBase + 2;
+        Assert.NotEqual(3UL, menuStep % 10);  // must NOT wait for step % 10 == 3
+        FakeCore(marked: true);  // main menu already drew (KILN_PROGRESS_MARK_MENU)
+        var id = Uid("menu-ready");
+        // Mod with only a native-only resourcePatches.json in blocks/ (0 Kiln.Blocks entries)
+        ModsBackend.Current = new ListedMods(Mod(id, ("resourcePatches.json", """{ "format": 1, "resourcePatches": [] }""")));
+        StartProgress.Step("content", "", $"the blocks of {id}");
+
+        // Before ModsLoaded, a non-(% 10 == 3) step does not run the pass early.
+        Lifecycle.ModsLoaded = false;
+        BlocksStartup.TickForTests(menuStep);
+        Assert.Equal("content", _running);
+        Assert.False(_ready);
+
+        // Once Mods.LoadAll finishes, the very next menu step runs the initial pass and reaches ready.
+        Lifecycle.ModsLoaded = true;
+        BlocksStartup.TickForTests(menuStep);
+
+        Assert.Equal("game", _running);
+        Assert.True(_ready);
+    }
+
     private sealed class ListedMods(params ModEntry[] entries) : IModsBackend
     {
         public IReadOnlyList<ModEntry> All => entries;

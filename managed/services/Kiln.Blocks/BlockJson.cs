@@ -539,7 +539,9 @@ internal static class BlocksStartup
 
     private static void OnTick(ulong step)
     {
-        if (step % 10 != 3) return;
+        // Run the initial data pass immediately once Mods.LoadAll finishes instead of waiting up to 10 steps for
+        // `step % 10 == 3`, so a client reaches "ready" right when the main menu draws. Steady-state ticks keep % 10 == 3.
+        if (step % 10 != 3 && (_finished || !Lifecycle.ModsLoaded)) return;
         ToolFamilyRegistry.Retry();
         BodyPlaceRegistry.Retry();
         // from the service's own tick, so that the subscription is the service's: a mod's would end with the mod
@@ -618,7 +620,8 @@ internal static class BlocksStartup
     {
         if (!Mods.All.Any(m => Due(m) && m.Id != except))
         {
-            // a compile from inside a mod's OnLoad may have left this pass nothing to do, and it ends no step: end it here
+            // A compile from inside a mod's OnLoad, or a mod retired/unloaded before the first tick, may have left this
+            // pass nothing to do without ending step "content": finish "content" -> "game" once here.
             if (except == null && !_finished && Lifecycle.ModsLoaded && !Mods.All.Any(Due)) FinishStartStep();
             return;
         }
@@ -688,6 +691,9 @@ internal static class BlocksStartup
         {
         }
     }
+
+    /// <summary>A test drives the service tick directly.</summary>
+    internal static void TickForTests(ulong step) => OnTick(step);
 
     /// <summary>A test starts the process's start again.</summary>
     internal static void ResetStartForTests() => (_counted, _finished, _done, _total) = (false, false, 0, 0);

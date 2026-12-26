@@ -38,6 +38,7 @@ internal static class VfxRelay
     private static uint _nextToken;
     private static readonly Dictionary<uint, VfxHandle> HostLocal = new();   // server token -> the host's own VFX
     private static readonly Dictionary<uint, VfxHandle> Received = new();    // client: server token -> local VFX
+    private static int _pruneReceived = 1024;                                  // client: past this many, what ended is dropped
     private static readonly Dictionary<uint, ModContext?> Loops = new();     // server: tokens with no end of their own, by owner
     private static readonly Dictionary<uint, Sent_> Tokens = new();          // server: what Vfx.TryGet reads of a relayed effect (since 0.2.0-dev.33.28)
     private static long _sent, _received, _seq;
@@ -54,9 +55,9 @@ internal static class VfxRelay
     }
 
     /// <summary>How many relayed effects that run until stopped the server keeps at least for TryGet: no client tells the server
-    /// an effect ended, so this bounds its memory. It matches the 1024 live effects a client's kiln.vfx holds. Past twice as many,
+    /// an effect ended, so this bounds its memory. It matches the 16,384 live effects a client's kiln.vfx holds. Past twice as many,
     /// the oldest beyond it are forgotten (TryGet false; a Set or Stop of one still goes to every client).</summary>
-    internal const int KeepUnended = 1024;
+    internal const int KeepUnended = 16384;
 
     /// <summary>The most names one relayed effect's record keeps: a VFX has at most 32 parameters kiln.vfx reads. Past it, the name
     /// set longest ago is forgotten.</summary>
@@ -445,7 +446,11 @@ internal static class VfxRelay
             m.Check);
         lock (Lock)
         {
-            if (Received.Count > 1024) Prune();
+            if (Received.Count > _pruneReceived)
+            {
+                Prune();
+                _pruneReceived = Math.Max(1024, 2 * Received.Count);   // thousands running: don't look at each of them for every message
+            }
             if (!h.IsNone) Received[m.Token] = h;
         }
         VfxLog.Debug($"server VFX {KindName(m.Kind)} {m.Vfx} -> {h}");

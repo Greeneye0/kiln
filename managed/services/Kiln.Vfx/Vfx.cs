@@ -616,7 +616,7 @@ public static unsafe partial class Vfx
     /// <para><b>Server</b> (a relayed handle, <see cref="VfxHandle.IsRemote"/>): the last value the server gave under that name, at
     /// the play or with <see cref="Set(VfxHandle,string,float)"/>, while it can know the effect plays: until <see cref="Stop"/> or its
     /// mod unloading for one that runs until stopped, for its lifetime when the play gave one, and for 60 s at most otherwise (the
-    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 1024
+    /// server can't know the effect's own length; a one-shot of the game's runs 1 to 60 s). The server keeps at least the 16,384
     /// newest effects that run until stopped. It has no VFX: it does not know the defaults, and does not check the name against
     /// the VFX.</para>
     /// <para>False for a name or type the VFX does not have (where <see cref="Set(VfxHandle,string,float)"/> is ignored),
