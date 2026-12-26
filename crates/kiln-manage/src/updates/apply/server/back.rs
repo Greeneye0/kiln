@@ -411,6 +411,7 @@ fn changed(name: &str) -> Error {
 
 /// Cancels what waits on the server for a start: all of the entry, or an error. Nothing of it there is fine too.
 pub(super) fn cancel(ctx: &Ctx, host: &dyn Host, entry: &Entry) -> Result<()> {
+    crate::server::run::check_local(host.instance())?;
     let there = There::read(ctx.dirs, host, std::slice::from_ref(entry), false)?;
     if entry.mods.iter().any(|m| there.began(entry, m)) {
         return Err(has_started());
@@ -433,6 +434,7 @@ pub(super) fn cancel(ctx: &Ctx, host: &dyn Host, entry: &Entry) -> Result<()> {
 
 /// Takes a waiting update back, before the server has started with it.
 pub fn take_back(ctx: &Ctx, host: &dyn Host, id: u64, progress: &mut dyn Progress) -> Result<Entry> {
+    crate::server::run::check_local(host.instance())?;
     let instance = host.instance();
     let _one = record::hold_soon(ctx.dirs, instance, progress)?;
     let mut entry = record::get(ctx.dirs, instance, id)?;
@@ -632,6 +634,7 @@ fn stage_back(ctx: &Ctx, host: &dyn Host, mods: Vec<Moved>, left: &mut bool, pro
 /// before are only put into a stopped server's folder: `Err` with [`trouble::NEEDS_STOP`] on a running one, before
 /// anything has changed. -> the way back's own entry.
 pub fn go_back(ctx: &Ctx, host: &dyn Host, id: u64, choice: SettingsChoice, progress: &mut dyn Progress) -> Result<Entry> {
+    crate::server::run::check_local(host.instance())?;
     let instance = host.instance();
     let _one = record::hold_soon(ctx.dirs, instance, progress)?;
     let entry = record::get(ctx.dirs, instance, id)?;

@@ -56,7 +56,7 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + 
     let flight = Flight;
     let r = tauri::async_runtime::spawn_blocking(move || {
         let _flight = flight;
-        f()
+        crate::process_check::interactive(f)
     });
     r.await.map_err(|e| Error::new(ErrorCode::Internal, format!("worker failed: {e}")))?
 }
@@ -437,11 +437,12 @@ pub fn refuse_running(install: &GameInstall) -> Result<(), Error> {
     refuse_scan(kiln_manage::proc::find_game(install).map(|p| p.is_some()))
 }
 
-/// [`refuse_running`]'s answer to one look at the process list: Ok only when it was read and the game is not in it.
+/// [`refuse_running`]'s answer to one look at the process list: a missing reader needs a separate confirmation.
 pub(crate) fn refuse_scan(running: kiln_manage::Result<bool>) -> Result<(), Error> {
-    match running {
+    match kiln_manage::proc::for_change(running) {
         Ok(false) => Ok(()),
         Ok(true) => Err(Error::new(ErrorCode::GameRunning, "Close the game first.")),
+        Err(e) if e.code == ErrorCode::Canceled || kiln_manage::proc::table_unavailable(&e) => Err(e),
         Err(e) => Err(Error::new(ErrorCode::GameRunning, SCAN_FAILED).with_detail(serde_json::json!({ "scan": e.message }))),
     }
 }
@@ -449,6 +450,22 @@ pub(crate) fn refuse_scan(running: kiln_manage::Result<bool>) -> Result<(), Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_table_unknown_needs_a_positive_answer_each_time() {
+        let unknown = || Err(Error::new(ErrorCode::ConsentRequired, "Cannot check")
+            .with_detail(serde_json::json!({ "kind": "processTableUnavailable" })));
+        assert!(refuse_scan(unknown()).is_err());
+        kiln_manage::proc::with_closed_check(|| Err(Error::new(ErrorCode::Canceled, "Canceled.")), || {
+            assert_eq!(refuse_scan(unknown()).unwrap_err().code, ErrorCode::Canceled);
+        });
+        kiln_manage::proc::with_closed_check(|| Ok(()), || {
+            assert!(refuse_scan(unknown()).is_ok());
+            assert!(refuse_scan(Ok(true)).is_err());
+            assert!(refuse_scan(Err(Error::new(ErrorCode::Io, "scan failed"))).is_err());
+        });
+        assert!(refuse_scan(unknown()).is_err());
+    }
 
     #[test]
     fn refuse_running_fails_closed_when_the_process_list_cannot_be_read() {

@@ -38,6 +38,9 @@ use std::time::Duration;
 #[derive(Parser)]
 #[command(name = "kilnctl", version = kiln_manage::version(), about = "Run Enshrouded dedicated servers with Kiln under Wine (SteamCMD, no Steam client)")]
 struct Cli {
+    /// Confirm that Enshrouded and local servers are closed if Kiln cannot check. Never ignores a running game.
+    #[arg(long, global = true)]
+    game_closed: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -976,6 +979,14 @@ fn data_use(cmd: &Cmd) -> lock::Use {
     }
 }
 
+fn with_game_closed<T>(confirmed: bool, work: impl FnOnce() -> T) -> T {
+    kiln_manage::proc::with_closed_check(if confirmed { || Ok(()) } else { || {
+        Err(kiln_manage::Error::new(kiln_manage::ErrorCode::ConsentRequired,
+            "Kiln can't check which programs are running. Close Enshrouded and any local server, then run this command again with --game-closed.")
+            .with_detail(serde_json::json!({ "kind": "processTableUnavailable" })))
+    } }, work)
+}
+
 /// The command line. `version`: Kiln's, `kiln_stamp::version!()` of the program (main.rs).
 pub fn main(version: &'static str) -> ExitCode {
     kiln_manage::buildinfo::set(version);
@@ -995,7 +1006,7 @@ pub fn main(version: &'static str) -> ExitCode {
         },
         lock::Use::None | lock::Use::Part => None,
     };
-    match dispatch(cli.cmd) {
+    match with_game_closed(cli.game_closed, || dispatch(cli.cmd)) {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
             eprintln!("kilnctl: error: {e:#}");
@@ -1008,6 +1019,26 @@ pub fn main(version: &'static str) -> ExitCode {
 mod data_use_tests {
     use super::*;
     use lock::Use;
+
+    #[test]
+    fn process_table_confirmation_flag_works_before_or_after_a_command() {
+        for args in [
+            &["kilnctl", "client", "status"][..],
+            &["kilnctl", "--game-closed", "install", "test"],
+            &["kilnctl", "client", "install", "bundle", "--dir", "/g", "--game-closed"],
+        ] {
+            let cli = Cli::try_parse_from(args).unwrap();
+            assert_eq!(cli.game_closed, args.contains(&"--game-closed"));
+            with_game_closed(cli.game_closed, || {
+                let unknown = kiln_manage::Error::new(kiln_manage::ErrorCode::ConsentRequired, "cannot check")
+                    .with_detail(serde_json::json!({ "kind": "processTableUnavailable" }));
+                let result = kiln_manage::proc::for_change::<bool>(Err(unknown));
+                if cli.game_closed { assert!(!result.unwrap()); }
+                else { assert!(result.unwrap_err().message.contains("--game-closed")); }
+                assert!(kiln_manage::proc::for_change(Ok(true)).unwrap());
+            });
+        }
+    }
 
     fn use_of(args: &[&str]) -> Use {
         let cli = Cli::try_parse_from(std::iter::once("kilnctl").chain(args.iter().copied())).unwrap();

@@ -151,7 +151,7 @@ fn engine_running_with(mut find: impl FnMut(&str) -> Result<bool>) -> Result<boo
 }
 
 pub(super) fn engine_running(server: &Path) -> Result<bool> {
-    engine_running_with(|exe| crate::proc::find_exe(server, exe).map(|p| p.is_some()))
+    engine_running_with(|exe| crate::proc::check_exe(server, exe).map(|p| p.is_some()))
 }
 
 pub(super) fn root(server: &Path, kind: ModKind) -> Result<PathBuf> {
@@ -438,7 +438,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
     let is_rented = instance.runner == super::instance::ServerRunner::Rented;
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
-    let engine_busy = server_running || super::run::pid(instance).is_some() || engine_running(&server)?;
+    let engine_busy = server_running || super::run::pid_for_change(instance)?.is_some() || engine_running(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
     if mods.iter().any(|r| r.kind.is_engine()) || (exact && copies.values().any(|c| c.library.kind.is_engine())) {
         refuse_running_engine(engine_busy)?;
@@ -810,7 +810,7 @@ pub fn remove_folder(dirs: &DataDirs, instance: &ServerInstance, folder: &str, p
         return Err(Error::new(ErrorCode::Refused, format!("{rel} is part of Kiln: it is updated and removed with Kiln")));
     }
     if kind.is_engine() {
-        refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
+        refuse_running_engine(super::run::pid_for_change(instance)?.is_some() || engine_running(&server)?)?;
     }
     let (id, player) = match read_marker(&d) {
         _ if kind == ModKind::Kiln && package_file(&d) => (crate::mod_package::manifest(&d).map(|m| m.id).unwrap_or_else(|_| folder.into()), Vec::new()),
@@ -1160,7 +1160,7 @@ pub fn set_enabled(instance: &ServerInstance, folder: &str, enabled: bool) -> Re
             server,
             folder,
             enabled,
-            super::run::pid(instance).is_some(),
+            super::run::pid_for_change(instance)?.is_some(),
             instance.runner != super::instance::ServerRunner::Rented,
         );
     };
@@ -1306,4 +1306,13 @@ mod tests {
         assert!(server.join("kiln/eml/mods/stacks/mod.json").is_file(), "EML mod must not move while server runs");
         assert!(!server.join("mods/stacks").exists());
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = engine_running(&g.path).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

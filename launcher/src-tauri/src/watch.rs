@@ -327,8 +327,12 @@ pub fn start(app: AppHandle) {
                         .collect();
                     games_at = Instant::now();
                 }
-                if !games.is_empty() {
-                    processes.look(crate::commands::launch::start_asked());
+                // An unreadable snapshot cannot establish a stop. In particular, don't
+                // copy back saves or reapply a profile until a later look succeeds.
+                if !games.is_empty() && processes.look(crate::commands::launch::start_asked()).is_err() {
+                    drop(writing);
+                    std::thread::sleep(Duration::from_millis(1000));
+                    continue;
                 }
                 for g in &games {
                     let now = Seen::of(g, game_pid(&mut processes, g, seen.get(&g.id).and_then(|s| s.pid)));

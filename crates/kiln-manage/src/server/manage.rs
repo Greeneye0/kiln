@@ -605,7 +605,7 @@ pub fn remove(dirs: &DataDirs, instance: &ServerInstance, targets: &[ModTarget],
     let server = instance.local_dir()?.to_path_buf();
     let _lock = control::server_library_lock(&server)?;
     let mut copies = control::engine_copies(&server)?;
-    let running = !mirror && super::run::pid(instance).is_some();
+    let running = !mirror && super::run::pid_for_change(instance)?.is_some();
     // 1. every target found and checked before anything changes
     let mut found: Vec<Located> = Vec::new();
     for t in targets {
@@ -786,7 +786,7 @@ pub fn undo(dirs: &DataDirs, instance: &ServerInstance, name: &str, progress: &m
     let server = instance.local_dir()?.to_path_buf();
     let _lock = control::server_library_lock(&server)?;
     let mut copies = control::engine_copies(&server)?;
-    let running = super::run::pid(instance).is_some();
+    let running = super::run::pid_for_change(instance)?.is_some();
     if running && record.entries.iter().any(|e| e.m.kind.is_engine()) {
         control::refuse_running_engine(true)?;
     }
@@ -928,7 +928,7 @@ pub(super) fn set_aside(dirs: &DataDirs, instance: &ServerInstance, items: &[Ser
         return Ok(aside);
     }
     let mirror = instance.runner == ServerRunner::Rented;
-    let running = !mirror && super::run::pid(instance).is_some();
+    let running = !mirror && super::run::pid_for_change(instance)?.is_some();
     let live = if running { control::admin(instance) } else { None };
     let mut found = Vec::new();
     for (p, i) in &goes {

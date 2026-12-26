@@ -406,7 +406,7 @@ impl Ahead {
         let game_runs = || -> crate::Result<bool> {
             let mut look = crate::proc::Finder::default();
             Ok(look.find(&install.path, &install.exe)?.is_some()
-                || others.iter().any(|g| look.find(&g.path, &g.exe).is_ok_and(|p| p.is_some())))
+                || others.iter().any(|g| look.find(&g.path, &g.exe).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())))
         };
         let build = cook::game_build(install);
         let mut done: HashSet<(PathBuf, String)> = HashSet::new();

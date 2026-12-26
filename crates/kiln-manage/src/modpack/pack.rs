@@ -2509,7 +2509,7 @@ fn backup_profile(dirs: &DataDirs, pid: &str) -> Result<PathBuf> {
 /// pack's source of them. The profile stays what it is (no instance record), nothing is activated or started.
 pub fn update_own(dirs: &DataDirs, pid: &str, zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<OwnUpdate> {
     let mut finder = crate::proc::Finder::default();
-    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.find(dir, exe), progress)
+    update_own_with(dirs, pid, zip_file, sha256, &mut |dir, exe| finder.check(dir, exe), progress)
 }
 
 /// [update_own] with the process lookup given (`find(game folder, exe name)`), for tests.
@@ -3909,6 +3909,7 @@ pub fn install_server(dirs: &DataDirs, server: &crate::server::instance::ServerI
     }
     let dir = server.local_dir()?.to_path_buf();
     // the game settings cannot be written while the server runs: refused before any mod moves, not half way
+    if req.settings { crate::server::run::check_local(server)?; }
     if req.settings && crate::server::run::status(server)?.pid.is_some() {
         return Err(err(ErrorCode::Conflict, "the server is running and rewrites its settings file: stop it first (or leave the game settings out)"));
     }

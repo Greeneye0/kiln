@@ -185,7 +185,7 @@ export function startSession() {
     const was = useSession.getState().running;
     if (running === was) return;
     set({ running });
-    if (was && !running) rereadIfWritten();
+    if (was && running === false) rereadIfWritten();
   }).catch(() => {});
   poll();
   const timer = setInterval(poll, 3000);

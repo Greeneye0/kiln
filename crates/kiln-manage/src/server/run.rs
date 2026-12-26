@@ -46,7 +46,21 @@ pub fn save_dir(instance: &ServerInstance) -> Result<PathBuf> {
     Ok(super::game::host_path(dir, &pfx, &rel))
 }
 
-/// The server's process on this machine, if it runs: its recorded run, else what the scan finds (adopt.rs).
+/// Local changes need an answer even when Wine has no process list. Remote
+/// and rented servers use their own host, never the launcher machine.
+pub fn check_local(instance: &ServerInstance) -> Result<()> {
+    if matches!(instance.runner, ServerRunner::Kilnctl | ServerRunner::Steam | ServerRunner::Windows) {
+        crate::proc::check_local_programs()?;
+    }
+    Ok(())
+}
+
+pub fn pid_for_change(instance: &ServerInstance) -> Result<Option<u32>> {
+    check_local(instance)?;
+    Ok(pid(instance))
+}
+
+/// The server process on this machine, from its run record or a fresh scan.
 pub fn pid(instance: &ServerInstance) -> Option<u32> {
     super::adopt::identify(instance).pid()
 }
@@ -114,6 +128,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
     let endpoint = crate::admin::discover::endpoint(dir).ok().flatten().filter(|e| current(e.pid));
     let up = pid.and_then(uptime);
     let state = match pid {
+        None if crate::proc::local_programs().is_err() => ServerState::Unknown,
         None => ServerState::Stopped,
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,
@@ -459,6 +474,7 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
         progress.stage("running");
         return status(instance);
     }
+    check_local(instance)?;
     let _operation = lock_operation(instance.local_dir()?)?;
     // never a second server into a folder whose server runs: its own run, one started elsewhere, or one this user may
     // not look into (adopt.rs says which, plainly)
@@ -839,6 +855,7 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         remote_kilnctl(instance, "stop")?;
         return status(instance);
     }
+    check_local(instance)?;
     let found = super::adopt::identify(instance);
     if found.pid().is_none() {
         progress.report(Some(1.0), &format!("{} is not running", instance.id));
@@ -1492,6 +1509,7 @@ mod unix_runner {
     /// [`run_foreground_via`], told whether a systemd unit runs it (then `KILN_RESTART=kilnctl` for Kiln.Admin).
     pub fn run_foreground_with(dirs: Option<&crate::paths::DataDirs>, inst: &Instance,
                                spawn: &mut dyn FnMut(&Runner, &Instance) -> Result<Child>, unit: bool) -> Result<i32> {
+        crate::proc::check_local_programs()?;
         let runner = wine::resolve(&inst.wine, &util::home())?;
         if let Some(p) = procs::find_server(&inst.prefix) {
             return Err(Error::new(ErrorCode::Conflict, format!("{} is already running (pid {p})", inst.name)));

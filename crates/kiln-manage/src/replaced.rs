@@ -126,7 +126,7 @@ impl Watch {
     /// profile file still names the versions left: nothing is removed, and each one no roll back keeps gets a sentence.
     pub(crate) fn finish(self, dirs: &DataDirs, running: bool) -> Outcome {
         let mut finder = crate::proc::Finder::default();
-        self.finish_with(dirs, running, &mut |dir, exe| finder.find(dir, exe))
+        self.finish_with(dirs, running, &mut |dir, exe| finder.check(dir, exe))
     }
 
     /// [`Watch::finish`] with the process lookup given (tests).

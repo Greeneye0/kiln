@@ -1839,7 +1839,7 @@ pub(crate) fn running_process_with(
 }
 
 fn running_process(install: &GameInstall) -> Result<Option<crate::proc::ProcessInfo>> {
-    running_process_with(&install.path, &install.exe, crate::proc::find_exe)
+    running_process_with(&install.path, &install.exe, crate::proc::check_exe)
 }
 
 pub(crate) fn refuse_running(install: &GameInstall) -> Result<()> {

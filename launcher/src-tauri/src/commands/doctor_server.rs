@@ -56,6 +56,7 @@ pub fn doctor_server_repair_to(sink: &Sink, server_id: String, token: String) ->
             return Err(Error::new(ErrorCode::Unsupported, "Kiln Doctor checks only servers that SteamCMD keeps on this PC."));
         }
         let dir = inst.local_dir()?.to_path_buf();
+        kiln_manage::server::run::check_local(&inst)?;
         let is_running = || running(&inst) || !matches!(instance::get(&server_id), Ok(current)
             if server::eligible(&current) && current.dir == inst.dir && current.name == inst.name && current.runner == inst.runner);
         let mut validate = |dir: &std::path::Path, p: &mut dyn kiln_manage::task::Progress| steamcmd::update(dir, p);

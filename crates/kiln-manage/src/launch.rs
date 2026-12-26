@@ -674,7 +674,7 @@ fn with_play_lock<T>(dirs: &DataDirs, install: &GameInstall, run: impl FnOnce(bo
 
 fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves: Option<&[crate::saves::SaveDir]>,
                starter: Starter<'_>, gate: &mut dyn Gate, waited: bool) -> Result<LaunchResult> {
-    if let Some(p) = crate::proc::find_game(install)? {
+    if let Some(p) = crate::proc::check_game(install)? {
         return Err(Error::new(ErrorCode::GameRunning, format!("{} is already running (pid {})", install.exe, p.pid))
             .with_detail(serde_json::json!({ "pid": p.pid })));
     }
@@ -709,7 +709,7 @@ fn play_locked(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, 
             dirs,
             install,
             s,
-            &|| Ok(crate::proc::find_game(install)?.is_some()),
+            &|| Ok(crate::proc::check_game(install)?.is_some()),
         )?,
         None => crate::saves::profile_saves::recover_pending(dirs, install)?,
     };

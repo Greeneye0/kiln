@@ -1049,8 +1049,8 @@ pub enum AfterCooks {
 
 fn any_game_running_in_folder(install: &GameInstall) -> bool {
     let mut finder = crate::proc::Finder::default();
-    finder.find(&install.path, crate::game::CLIENT_EXE).is_ok_and(|p| p.is_some())
-        || finder.find(&install.path, crate::game::SERVER_EXE).is_ok_and(|p| p.is_some())
+    finder.find(&install.path, crate::game::CLIENT_EXE).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())
+        || finder.find(&install.path, crate::game::SERVER_EXE).map_or_else(|e| crate::proc::table_unavailable(&e), |p| p.is_some())
 }
 
 /// Runs the pre-start ShroudForge pass for `cook_ahead` once all due mod cooks finish.
@@ -1087,7 +1087,7 @@ pub fn run_after_cooks(
         }
         if !started.get() && looked.get().elapsed() >= Duration::from_secs(1) {
             looked.set(Instant::now());
-            started.set(game_runs().unwrap_or(false) || any_game_running_in_folder(install));
+            started.set(game_runs().unwrap_or_else(|e| crate::proc::table_unavailable(&e)) || any_game_running_in_folder(install));
         }
         started.get()
     };
@@ -1348,4 +1348,10 @@ mod win_job {
             Ok(())
         }
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_defers_background_work() {
+    crate::proc::without_table(|g| assert!(any_game_running_in_folder(g)));
 }

@@ -20,7 +20,7 @@ fn game_running_with(game_dir: &std::path::Path, mut find: impl FnMut(&std::path
 }
 
 pub(super) fn game_running(game: &kiln_manage::game::GameInstall) -> Result<bool, Error> {
-    game_running_with(&game.path, |dir, exe| kiln_manage::proc::find_exe(dir, exe).map(|p| p.is_some()))
+    game_running_with(&game.path, |dir, exe| kiln_manage::proc::check_exe(dir, exe).map(|p| p.is_some()))
 }
 
 /// Settings calls only address a valid entry in this profile, never an arbitrary game-folder path.

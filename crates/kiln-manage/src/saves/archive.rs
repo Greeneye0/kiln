@@ -985,7 +985,7 @@ fn same_host_path(a: &Path, b: &Path) -> bool {
 }
 
 fn game_is_running(install: &GameInstall) -> Result<bool> {
-    Ok(crate::proc::find_game(install)?.is_some())
+    Ok(crate::proc::check_game(install)?.is_some())
 }
 
 // ---- archive & free slot ----
@@ -1961,4 +1961,13 @@ mod tests {
         assert!(classify_save_file("user_settings.json").is_none());
         assert!(classify_save_file("enshrouded_local.json").is_none());
     }
+}
+
+#[cfg(all(test, not(windows)))]
+#[test]
+fn process_table_unknown_stops_changes() {
+    crate::proc::without_table(|g| {
+        let error = game_is_running(g).err().expect("the game could still be running");
+        assert_eq!(error.code, crate::ErrorCode::ConsentRequired);
+    });
 }

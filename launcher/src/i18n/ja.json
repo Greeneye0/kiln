@@ -1,4 +1,9 @@
 {
+  "processCheck": {
+    "storageQuestion": "Kiln は実行中のプログラムを確認できません。保管中のアイテムを戻す前に、Enshrouded と Steam を終了してください。両方とも終了しましたか？",
+    "question": "Kiln は実行中のプログラムを確認できません。ファイルを保護するため、Enshrouded とこのパソコンで動作中のサーバーをすべて終了してください。終了しましたか？",
+    "confirm": "はい、続けます"
+  },
   "companions": {
     "off": "ランタイムで GreenEye サポートがオフになっています",
     "missing": "kiln-greeneye.dll が見つかりません",

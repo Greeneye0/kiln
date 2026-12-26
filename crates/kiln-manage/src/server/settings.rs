@@ -451,6 +451,7 @@ pub fn read(instance: &ServerInstance) -> Result<ServerSettings> {
 
 /// Validates and writes an edit (merged onto the current file). Refuses while the server runs.
 pub fn write(instance: &ServerInstance, values: &serde_json::Value) -> Result<ServerSettings> {
+    super::run::check_local(instance)?;
     if super::run::status(instance)?.pid.is_some() {
         return Err(Error::new(ErrorCode::Conflict, "The server is running and rewrites this file: stop it first."));
     }
