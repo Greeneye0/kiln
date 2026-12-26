@@ -4215,6 +4215,26 @@ void test_patch_groups() {
 
     // ---- who has a place ----
     KilnHandle other = 0, patch = 0;
+    kiln::hooks::suspend_owner(6);
+    check(A->patch(4, a, a2, sizeof a2, &patch) == KILN_ERR_UNAVAILABLE,
+          "another owner cannot take paused patch group bytes during a reload");
+    if (patch) A->unpatch(patch);
+    kiln::hooks::resume_owner(6);
+    check(A->patch(6, e, e6, sizeof e6, &patch) == KILN_OK, "single patch before suspension");
+    kiln::hooks::suspend_owner(6);
+    KilnHandle conflicting = 0;
+    check(A->patch(4, e, e6, sizeof e6, &conflicting) == KILN_ERR_UNAVAILABLE,
+          "another owner cannot take paused single patch bytes during a reload");
+    if (conflicting) A->unpatch(conflicting);
+    KilnHandle candidate = 0, candidate_group = 0;
+    check(kiln::hooks::allow_replacement(6, 5) && A->patch(5, e, e6, sizeof e6, &candidate) == KILN_OK &&
+              A->patch_group(5, ab, 2, &candidate_group) == KILN_OK,
+          "the candidate can use the old generation's single patch and group");
+    if (candidate) A->unpatch(candidate);
+    if (candidate_group) A->unpatch(candidate_group);
+    kiln::hooks::resume_owner(6);
+    check(game_group_e(0) == 6 && A->unpatch(patch) == KILN_OK && game_group_e(0) == 5,
+          "rollback restores the single patch and its handle");
     const KilnPatchItem in_b[] = {place(b + 1, b20 + 1, 5)};
     check(A->patch_group(4, in_b, 1, &other) == KILN_ERR_UNAVAILABLE &&
               why_refused().find("already in a patch group of test") != std::string::npos,
@@ -4558,6 +4578,12 @@ void test_wrapped_calls() {
     A->revoke(hb);
     take_order();
     check(s1.run(1) == 102 && take_order() == "A" && wc_bytes(s1.call) != file1, "the head removed");
+    chain::suspend_owner(4);
+    chain::sweep();
+    check(s1.run(1) == 102 && take_order().empty() && wc_bytes(s1.call) != file1,
+          "a sweep while paused leaves the wrapped call available for rollback");
+    chain::resume_owner(4);
+    check(s1.run(1) == 102 && take_order() == "A", "after sweep and rollback the old wrapper runs again");
     A->revoke(ha);
     take_order();
     check(s1.run(1) == 102 && take_order().empty() && wc_bytes(s1.call) == file1 && chain::wrapped_calls().empty() &&

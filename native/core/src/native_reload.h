@@ -100,6 +100,7 @@ struct Env {
     LoadResult (*load_generation)(void* ctx, std::string_view mod_id, uint32_t gen_number) = nullptr;
     // Owner creation + KilnNativeContext base population for a reload generation (M6; outside every lock).
     KilnOwner (*create_owner)(void* ctx, std::string_view mod_id) = nullptr;
+    bool (*allow_replacement)(KilnOwner old_owner, KilnOwner candidate) = nullptr;
     void (*fill_context)(void* ctx, std::string_view mod_id, const Generation& gen, KilnNativeContext* out) = nullptr;
     // Fault-guarded calls into mod exports (outside every lock).
     CallOutcome (*call_prepare)(void* ctx, KilnNativePrepareFn fn, char* reason, size_t cap) = nullptr;
@@ -547,6 +548,7 @@ public:
         Generation* candidate = nullptr;
         CallOutcome io{true, KILN_NATIVE_INIT_FAILED, 0};
         bool threw = false;
+        bool patches_busy = false;
         try {
             if (env_.suspend_owner) env_.suspend_owner(env_.ctx, owner_1);
             candidate = &mod->generations.emplace_back();
@@ -560,7 +562,8 @@ public:
             gen2.prepare_fn = lr.prepare_fn;
             gen2.ready_fn = lr.ready_fn;
             gen2.resume_fn = lr.resume_fn;
-            if (gen2.owner && env_.call_init) {
+            patches_busy = gen2.owner && env_.allow_replacement && !env_.allow_replacement(owner_1, gen2.owner);
+            if (gen2.owner && !patches_busy && env_.call_init) {
                 if (env_.fill_context) env_.fill_context(env_.ctx, mod->id, gen2, &gen2.ctx);
                 gen2.ctx.owner = gen2.owner;
                 gen2.ctx.module = gen2.module_handle;
@@ -600,6 +603,7 @@ public:
         // M7b: failure / rollback path — tear down owner_2 (no wait!), restore owner_1, reactivate gen1, call resume.
         std::string fail_reason;
         if (threw) fail_reason = "an exception interrupted the new generation's start";
+        else if (patches_busy) fail_reason = "a patch group is still in use. Try again";
         else if (!candidate || !candidate->owner) fail_reason = "could not create the new generation's owner";
         else if (!io.ok) fail_reason = "init faulted (" + hex_u32(io.fault) + ")";
         else if (io.rc == KILN_NATIVE_INIT_UNSUPPORTED) fail_reason = "init returned KILN_NATIVE_INIT_UNSUPPORTED (2)";

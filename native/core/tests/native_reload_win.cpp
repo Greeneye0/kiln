@@ -365,6 +365,7 @@ int main(int argc, char** argv) {
     // Set up native_reload::Engine wired to real kiln::hooks and real LoadLibraryExW.
     kiln::native_reload::Env env{};
     env.load_generation = &win_load_gen;
+    env.allow_replacement = &kiln::hooks::allow_replacement;
     env.create_owner = [](void*, std::string_view id) -> KilnOwner {
         return kiln::reg::owner_create("native:" + std::string(id));
     };

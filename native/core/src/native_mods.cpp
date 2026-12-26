@@ -660,6 +660,7 @@ native_reload::Engine& reload_engine() {
         env.is_player_joining = &check_player_joining;
         env.load_generation = &env_load_generation;
         env.create_owner = &env_create_owner;
+        env.allow_replacement = &hooks::allow_replacement;
         env.fill_context = &env_fill_context;
         env.call_prepare = &env_call_prepare;
         env.call_init = &env_call_init;

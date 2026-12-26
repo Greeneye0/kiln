@@ -3061,7 +3061,7 @@ void sweep() {
     for (Target* t : s.targets)
         if (t->dirty.exchange(false, std::memory_order_acq_rel)) rebuild(*t), let_go(*t);
     for (const auto& [site, t] : s.calls)
-        if (t->call->written && t->order.empty()) release_call(*t);  // it could not go back when the last wrapper left
+        if (t->call->written && t->order.empty() && t->suspended.empty()) release_call(*t);
 }
 
 size_t check_foreign() {
