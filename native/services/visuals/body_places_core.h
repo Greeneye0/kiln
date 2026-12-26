@@ -42,6 +42,8 @@ constexpr size_t kMaxEntities = 1024, kMaxParts = 255, kMaxRegions = 255, kMaxDe
 // did not load is tried again, and the longest wait between two tries of a model (doubled each time). In steps in which the
 // stage ran
 constexpr uint64_t kLoadSteps = 600, kRetrySteps = 60, kMaxRetrySteps = 3840;
+// kiln-game-value: not a game value: spread simultaneous failed loads across drawn steps, as for instance creation.
+constexpr uint32_t kRetriesPerStep = 4;
 
 // The numbers of kiln_visuals.h (KilnVisualsPlacedPartState.state): Kiln.PlacedPartState.
 enum State : uint32_t { kDrawn = 0, kHidden = 1, kNotLoaded = 2, kNoPose = 3, kSceneFull = 4, kUnavailable = 5 };
@@ -340,6 +342,7 @@ public:
         if (begun(step)) return;
         step_ = step;
         ++count_;
+        retries_ = 0;
         for (auto e = entities_.begin(); e != entities_.end();) {
             const PlanEntity* planned = plan ? plan->find(e->first) : nullptr;
             const bool gone = !planned || e->second.seen + 1 < count_;
@@ -591,6 +594,10 @@ private:
     uint32_t make(Drawn& d, const Guid& model, const Character& c, Game& game) {
         if (d.again && count_ < d.again) return d.full ? kSceneFull : kNotLoaded;
         if (!d.held) {
+            if (d.retry) {
+                if (retries_ >= kRetriesPerStep) return kNotLoaded;
+                ++retries_;
+            }
             d.held = game.acquire(model);
             d.waiting = count_;
             if (!d.held) {  // a model this game does not have
@@ -626,6 +633,7 @@ private:
 
     std::map<uint32_t, Met> entities_;
     uint64_t step_ = 0, count_ = 0;
+    uint32_t retries_ = 0;
     mutable std::mutex seen_mu_;
     std::map<uint32_t, std::vector<Seen>> seen_;
     std::map<uint32_t, uint32_t> hides_;  // seen_mu_

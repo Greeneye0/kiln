@@ -125,7 +125,7 @@ std::vector<std::pair<const void*, void*>> g_leftover;  // model references of a
 std::map<std::pair<uint32_t, uint32_t>, Guid> g_item_models;  // (item, fits) -> the item's own model (zero: none)
 std::map<uint32_t, uint64_t> g_raised;  // characters whose slots carry a region's shape (body_regions.cpp) -> g_steps then
 uint64_t g_steps = 0;                   // steps the stage began
-std::map<std::pair<uint32_t, uint32_t>, bool> g_failed_said;  // (item, place) -> said that it is there after all
+std::map<std::pair<uint32_t, uint32_t>, std::pair<uint32_t, Guid>> g_failed_said;  // (item, place) -> character and model that failed
 bool g_full_said = false;
 std::atomic<bool> g_defs_changed{false};
 void* g_models_seen = nullptr;
@@ -392,10 +392,12 @@ void say_missing(uint32_t entity, const std::vector<Seen>& rows) {
         }
         if (r.state == kDrawn && !g_failed_said.empty()) {
             const auto said = g_failed_said.find({r.item, r.place});
-            if (said != g_failed_said.end() && !std::exchange(said->second, true))
+            if (said != g_failed_said.end() && said->second == std::pair(entity, r.model)) {
+                said->second.first = 0;  // recovery said once
                 logf(KILN_LOG_INFO, "visuals: item %u in place %u is drawn on character %u now", r.item, r.place, entity);
+            }
         }
-        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(std::pair(r.item, r.place), false).second)
+        if (!r.failed || g_failed_said.size() >= kMaxSaid || !g_failed_said.emplace(std::pair(r.item, r.place), std::pair(entity, r.model)).second)
             continue;
         uint8_t bytes[16];
         r.model.put(bytes);

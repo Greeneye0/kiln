@@ -1209,7 +1209,10 @@ restarts: the page draws the game's own, or level-one text for `skills.tooltip_v
 several mods, sections' colours, incoming link tints and tap lifecycle),
 `native/services/skills/tests/tree_edit_test.cpp` (level-scaled description expansion, tag publishing and simulated tap
 selection), `managed/tests/Kiln.Players.Tests/SkillTreeCanvasTests.cs` and
-`managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`. **Not yet tried in a real game.**
+`managed/tests/Kiln.Players.Tests/GameTreeEditTests.cs`. **Seen in a real game** (a mod
+author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): all twelve of the game's labels moved with `direction` and
+`distance` are drawn at their new places in the game's font, colour and opening fade, also while the page is zoomed and
+panned. Not yet tried in one: a label's colour, text, `hidden`, new labels, and the node and link colours.
 
 For links a checked tap runs inside `skills/TreePageDrawLink` after the game selects the destination and style.
 That also covers the stand-in entries used by `skills.page_overflow` on trees over 256 nodes. The renderer gets

@@ -85,7 +85,9 @@ default that happens in Kiln's early plugin phase (`kiln_plugin_early`), before 
    that loader names in its log, for `loaderVersion` and the warning about an older one (above).
 2. Otherwise **take the stub's claim**, so a stub that starts later (for example one chained by another tool) stays
    idle. That is the stub's own rule for two copies.
-3. Sync the profile into `mods/` (above).
+3. Sync the profile into `mods/` (above). When `<game>/mods` is a link or a file or cannot be opened, Kiln starts no
+   Enshwick: with an Enshwick mod installed, kiln.log has an error that names the folder and the reason, without one
+   only an information line.
 4. Load the loader with the stub's search flags and call the start it exports on a new thread. On the
    server the main thread waits for `release`, for at most 10 s, as the stub's hold does. On the client the main thread does not wait for `release`, because the loader arms its hooks once the game window
    shows. In the early phase it waits, for at most 5 s, until the loader has logged a fresh `entries found` line.
@@ -301,7 +303,7 @@ need a Kiln change for Enshwick.
 - The same build produces `bin/enshwick-tests/enshwick-contract-test.exe`: run under Wine/Windows to check ABI
   canaries, initialization faults, receipts, marker spoofing, player additions, rollback, refresh and removal.
 - `KILN_OUT=<out> native/build.sh kiln-enshwick compathost`, then `KILN_OUT=<out> python3
-  native/plugins/enshwick/tests/run.py`: 21 Wine scenarios with a stand-in loader (both starts). Set `ENSHWICK_REAL=<enshwick.dll>`
+  native/plugins/enshwick/tests/run.py`: 22 Wine scenarios with a stand-in loader (both starts). Set `ENSHWICK_REAL=<enshwick.dll>`
   to add one that starts the real loader.
 - Lab: deploy Kiln with `tools/deploy-server.sh` (it ships `kiln/plugins/enshwick/` when the runtime was built), put
   a data pack or Luau mod into `<server>/mods/`, start, and read `kiln/logs/kiln.log` and `logs/enshwick_*.log`.
