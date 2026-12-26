@@ -284,37 +284,35 @@ internal sealed class PageConflicts : IKilnPage
         // where its divider, a change, the explanation and any raw details all fit.
         var top = d.InfoBodyTop(r, caption, rec.Title, true);
         var intro = d.Kit.ParagraphHeight(line, GameTextStyle.UiBody, 24, x1 - x0, 2, 1.36f);
-        var scroll = top + intro + d.U(12 + SystemDraw.InfoSectionGap + 45 + 20 + 140 + 75 + (_raw ? 124 : 0)) > buttonTop;
+        var captionH = d.Line(GameTextStyle.UiCaption, 16);
+        var divider = d.U(16 + 10) + captionH;
+        var change = captionH + d.U(11 + 4 + 34) + d.Line(GameTextStyle.UiListName, 27) + d.Line(GameTextStyle.UiBody, 24);
+        var rawHeight = _raw ? d.U(6) + 1.3f * d.Measure("Ag", GameTextStyle.UiSecondary, 16).H *
+            (1 + Math.Min(3, d.Wrap(rec.Detail, GameTextStyle.UiSecondary, 16, x1 - x0).Length)) : 0;
+        var rawTop = buttonTop - d.U(15) - rawHeight;
+        var scroll = top + intro + d.U(12 + SystemDraw.InfoSectionGap + 20 + 60) + divider + change > rawTop;
         var y = d.InfoTop(r, "icons.genericIcons.protectionShield", caption, rec.Title, !scroll);
         if (scroll) y = d.Kit.BeginBody("##kiln.conflicts.history", x0, x1, y, buttonTop - d.U(12)).Top;
-        y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
-        y = d.Divider(x0, x1, y, KilnText.T(rec.Live ? "conflictspage.holding" : "conflictspage.order"));
-        // the raw view: the record's place (and the registry's sentence) over the button
-        var rawTop = buttonTop - d.U(15);
-        if (scroll) rawTop = float.MaxValue;
-        if (_raw && !scroll)
+        try
         {
-            var detail = rec.Detail.Length > 0 ? rec.Detail : null;
-            var lines = 1 + (detail is null ? 0 : Math.Min(3, d.Wrap(detail, GameTextStyle.UiSecondary, 16, x1 - x0).Length));
-            var (_, rh) = d.Measure("Ag", GameTextStyle.UiSecondary, 16);
-            rawTop -= lines * rh * 1.3f + d.U(6);
-            var ry = rawTop;
-            ry += d.Paragraph(x0, ry, x1 - x0, rec.Raw, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: 1) + d.U(4);
-            if (detail is not null) d.Paragraph(x0, ry, x1 - x0, detail, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: 3);
-        }
-        y = Timeline(d, rec, x0, x1, y + d.U(20), rawTop - d.U(60));
-        // why that value: only where the timeline does not say it with its Effective badge (live values compose, or the
-        // game's own value stands); "applies last in the load order" is the badge's (plate 05)
-        if (rec.Live || rec.Winner is null)
-            y += d.U(4) + d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
-        if (scroll)
-        {
+            y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
+            y = d.Divider(x0, x1, y, KilnText.T(rec.Live ? "conflictspage.holding" : "conflictspage.order"));
+            y = Timeline(d, rec, x0, x1, y + d.U(20), scroll ? null : rawTop - d.U(60));
+            // The Effective badge explains load order. Only a live or unchanged value needs a separate explanation.
+            if (rec.Live || rec.Winner is null)
+                y += d.U(4) + d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
             if (_raw)
             {
-                y += d.Paragraph(x0, y, x1 - x0, rec.Raw, GameTextStyle.UiSecondary, 16, UiToken.Muted) + d.U(4);
-                y += d.Paragraph(x0, y, x1 - x0, rec.Detail, GameTextStyle.UiSecondary, 16, UiToken.Muted);
+                var start = y = scroll ? y : rawTop;
+                y += d.Paragraph(x0, y, x1 - x0, rec.Raw, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: scroll ? int.MaxValue : 1) + d.U(4);
+                if (rec.Detail.Length > 0)
+                    y += d.Paragraph(x0, y, x1 - x0, rec.Detail, GameTextStyle.UiSecondary, 16, UiToken.Muted, maxLines: scroll ? int.MaxValue : 3);
+                if (scroll) HistoryStop(d, "##kiln.conflicts.detail", x0, start, x1, y);
             }
-            d.Kit.EndBody(y);
+        }
+        finally
+        {
+            if (scroll) d.Kit.EndBody(y);
         }
         d.At(x0, buttonTop);
         var words = KilnText.T(_raw ? "conflictspage.hide_raw" : "conflictspage.show_raw");
@@ -324,11 +322,17 @@ internal sealed class PageConflicts : IKilnPage
             _raw = !_raw;
             UiGameLook.PlaySound(UiSound.Toggle);
         }
-        if (label != words && (ui.LastWidget.Hovered || ui.LastWidget.Focused)) d.Tip(x0, buttonTop, words, r.Right);
+        if (label != words && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible))) d.Tip(x0, buttonTop, words, r.Right);
+    }
+
+    // Give the arrows and d-pad a way to bring each entry into view, including the raw text below it.
+    private static void HistoryStop(SystemDraw d, string id, float x0, float y, float x1, float end)
+    {
+        if (d.Hit(id, x0, y, x1, end).Item.Focused) d.Focus(x0, y, x1, end);
     }
 
     // style.css .history: a rule down the left with a diamond per change; earlier changes over the effective one
-    private static float Timeline(SystemDraw d, GateRecord rec, float x0, float x1, float y, float bottom)
+    private static float Timeline(SystemDraw d, GateRecord rec, float x0, float x1, float y, float? bottom)
     {
         var lineX = x0 + d.U(7);
         var tx = x0 + d.U(32);
@@ -365,6 +369,7 @@ internal sealed class PageConflicts : IKilnPage
                 d.Text(tx, iy, d.Fit(c.Value, GameTextStyle.UiBody, 24, x1 - tx), GameTextStyle.UiBody, 24, UiToken.Sub);
                 iy += vh;
             }
+            if (bottom is null) HistoryStop(d, "##kiln.conflicts.change." + i, x0, y, x1, iy);
             y = iy + d.U(34);
         }
         if (marks.Count > 0) d.Rect(lineX - d.U(0.5f), start, lineX + d.U(0.5f), y - d.U(16), d.C(UiToken.Trim, 0.55f));
