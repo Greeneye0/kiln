@@ -1665,7 +1665,11 @@ internal sealed class PageKeys : IKilnPage
         // why the last press was refused, while the page listens (read once: the window thread's presses set it)
         var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
         var textLines = FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
-        if (textLines < 1 && rowsRoom > 0) textLines = Math.Min(1, d.LinesIn(bottomRoom - reserve - y, GameTextStyle.UiBody, 24, 1.36f));
+        // At the largest Kiln size and text scale the panel's buttons can leave no room for a line of text, the caption and a
+        // row together. The rows are controls, so there the text, the help and the caption give way (a row says whose action
+        // it is, a listening one says so); never why a press was refused
+        var tight = textLines < 1 && rowsRoom > 0 && refused is null && y + d.U(ClashRowUnits) <= bottomRoom;
+        if (textLines < 1 && rowsRoom > 0 && !tight) textLines = Math.Min(1, d.LinesIn(bottomRoom - reserve - y, GameTextStyle.UiBody, 24, 1.36f));
         if (refused is not null && textLines > 1)
         {
             // it says what to press instead, so it takes the instruction's later lines before it goes without its own (with
@@ -1674,14 +1678,14 @@ internal sealed class PageKeys : IKilnPage
                 GameTextStyle.UiSecondary, 19, 1.3f);
             textLines = Math.Clamp(d.LinesIn(bottomRoom - rowsRoom - reserve - room - y, GameTextStyle.UiBody, 24, 1.36f), 1, textLines);
         }
-        y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) + d.U(12);
+        if (!tight) y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) + d.U(12);
         // (while a new key is asked about: how to press that one, and who uses it already)
-        var how = asked is not null ? KeysModel.PadHowTo(asked.New)
+        var how = tight ? null : asked is not null ? KeysModel.PadHowTo(asked.New)
             : listening is null && a is { Emf: null } ? KeysModel.PadHowTo(a.On(KeyDevice.Controller, _column == KeyDevice.Controller ? _index : 0)) : null;
         // optional binding help (kiln#297): wraps into remaining room above guidance, raw ID, conflicts and buttons, ellipsizes
         // first, and omits itself when there is no room; capture prompts take precedence
         // (when the shortcut works, kiln#332, stands over it by the same rules)
-        if (listening is null && asked is null && a is not null)
+        if (!tight && listening is null && asked is null && a is not null)
         {
             if (a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
             if (a.Help is { } help) Optional(help, UiToken.Ink, int.MaxValue);
@@ -1702,7 +1706,7 @@ internal sealed class PageKeys : IKilnPage
         // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
         // the other column's when this one is bound: said before it happens
         var other = (asked?.Device ?? Capture.Device) == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;
-        if ((listening ?? asked?.Action) is { OneKey: true } single && !single.On(other).IsNone)
+        if (!tight && (listening ?? asked?.Action) is { OneKey: true } single && !single.On(other).IsNone)
             y += d.Paragraph(x0, y, width, KilnText.T("keyspage.info.one_key", ("key", TextOf(single).At(other).Face)), GameTextStyle.UiSecondary, 19,
                 UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (refused is not null)
@@ -1711,10 +1715,10 @@ internal sealed class PageKeys : IKilnPage
                 maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         // an EMF key that cannot be changed now says why (no world of this player's, a guest), or why the last change was refused
-        if ((listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error ??
+        if (!tight && (listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error ??
             (em.Definition?.RequiresRestart == true ? KilnText.T("settingspage.applies_next") : null)) is { } emWhy)
             y += d.Paragraph(x0, y, width, emWhy, GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
-        y += d.U(SystemDraw.InfoSectionGap);
+        y += d.U(tight ? 8 : SystemDraw.InfoSectionGap);
         if (rawId is not null)
         {
             if (y + rawH <= bottomRoom) d.Text(x0, y, "# " + rawId, GameTextStyle.UiSecondary, 17, UiToken.Muted);
@@ -1722,14 +1726,14 @@ internal sealed class PageKeys : IKilnPage
         }
         // the clashes (their caption only where a line of them fits under it)
         _panelHasRows = false;
-        if (y + ConflictsHead(d) + d.U(ClashRowUnits) > bottomRoom)
+        if (y + (tight ? 0 : ConflictsHead(d)) + d.U(ClashRowUnits) > bottomRoom)
         {
             _toButtons |= _toRows;
             _pendingRow = null;
             DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
             return;
         }
-        y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
+        if (!tight) y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
         if (rows.Count == 0)
         {
             var none = KilnText.T("keyspage.no_clash");
@@ -1923,7 +1927,8 @@ internal sealed class PageKeys : IKilnPage
         }
         if (t.Cap is { } capId)
         {
-            cap = d.Hit(capId, capLeft, top, x1, bottom, _pendingRow == capId);
+            // as tall as the name's area beside it (the box drawn is smaller): ImGui's Down and Up then keep the column
+            cap = d.Hit(capId, capLeft, nameTop, x1, nameBottom, _pendingRow == capId);
             if (cap.Item.Focused) focused = capId;
             _onRowCap |= cap.Item.Focused;
         }

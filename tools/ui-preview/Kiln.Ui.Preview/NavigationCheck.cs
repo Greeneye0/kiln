@@ -154,7 +154,10 @@ internal static unsafe class NavigationCheck
         void Step(PadButtons button, string expect, string what)
         {
             move(button);
-            require(focused(expect), $"Keys rows: {what}: {button} did not focus {expect}");
+            var on = focused(expect) ? expect
+                : new[] { KeysCell(a, "c"), KeysCell(a, "k"), KeysCap(a), KeysName(a), KeysCap(b), KeysName(b), KeysCell(b, "c"), KeysCell(b, "k") }
+                    .Concat(KeysButtons).FirstOrDefault(focused);
+            require(on == expect, $"Keys rows: {what}: {button} did not focus {expect} (on {on ?? "something else"})");
         }
 
         // (the first press can just reveal the navigation cursor)
