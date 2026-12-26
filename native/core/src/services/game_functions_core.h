@@ -204,6 +204,9 @@ public:
     KilnResult call_link(KilnStr name, uint32_t index, KilnGameCallPointLink* out);
     KilnResult unsubscribe(KilnHandle h);
     uint32_t revoke_owner(KilnOwner owner);
+    // Reversible pause for hot-reloading native mods (entry/tap subscriptions; wraps pause with kiln.hooks).
+    uint32_t suspend_owner(KilnOwner owner);
+    uint32_t resume_owner(KilnOwner owner);
 
     // Private host-only catalog observations. A hooked function alone says
     // nothing about the installation or ownership of a particular ticket.

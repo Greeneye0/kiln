@@ -16,6 +16,8 @@ const void* observation_table();
 const void* dynamic_host_table();
 std::string resolve_address_label(uintptr_t addr);
 std::string report_json_text();
+uint32_t suspend_owner(KilnOwner owner);
+uint32_t resume_owner(KilnOwner owner);
 
 // Hook-map target annotation extension (registered before compat::init in boot.cpp so overlaps see "gameFunction").
 void annotate_map_targets(void* json, const char* phase);

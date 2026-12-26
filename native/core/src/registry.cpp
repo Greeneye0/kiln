@@ -49,6 +49,7 @@ std::vector<std::shared_ptr<RetiringSub>> g_retiring;  // under g_mutex
 
 std::mutex g_task_mutex;
 std::vector<Task> g_tasks;
+std::unordered_set<KilnOwner> g_suspended_task_owners;  // under g_task_mutex
 
 void bump() { g_version.fetch_add(1, std::memory_order_acq_rel); }
 
@@ -155,6 +156,7 @@ void owner_revoke(KilnOwner owner) {
     }
     {
         std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.erase(owner);
         std::erase_if(g_tasks, [&](const Task& t) { return t.owner == owner; });
     }
     KLOG_D("owner %llu revoked (%zu subscriptions)", static_cast<unsigned long long>(owner), removed);
@@ -166,6 +168,72 @@ void owner_revoke(KilnOwner owner) {
                static_cast<unsigned long long>(s->owner), code);
         remove_owner_retiring(s->handle);
     }
+}
+
+size_t suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    size_t paused = 0;
+    {
+        std::lock_guard lock(g_mutex);
+        for (auto& list : g_tick) {
+            for (const auto& s : list) {
+                if (s->owner == owner && s->live.load(std::memory_order_acquire)) {
+                    s->suspended = true;
+                    s->live.store(false, std::memory_order_release);
+                    ++paused;
+                }
+            }
+        }
+        for (const auto& s : g_log) {
+            if (s->owner == owner && s->live.load(std::memory_order_acquire)) {
+                s->suspended = true;
+                s->live.store(false, std::memory_order_release);
+                ++paused;
+            }
+        }
+        if (paused) bump();
+    }
+    {
+        std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.insert(owner);
+    }
+    return paused;
+}
+
+size_t resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    size_t restored = 0;
+    {
+        std::lock_guard lock(g_mutex);
+        for (auto& list : g_tick) {
+            for (const auto& s : list) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->live.store(true, std::memory_order_release);
+                    ++restored;
+                }
+            }
+        }
+        for (const auto& s : g_log) {
+            if (s->owner == owner && s->suspended) {
+                s->suspended = false;
+                s->live.store(true, std::memory_order_release);
+                ++restored;
+            }
+        }
+        if (restored) bump();
+    }
+    {
+        std::lock_guard lock(g_task_mutex);
+        g_suspended_task_owners.erase(owner);
+    }
+    return restored;
+}
+
+void commit_suspended_owner(KilnOwner owner) {
+    if (owner == 0) return;
+    std::lock_guard lock(g_task_mutex);
+    g_suspended_task_owners.erase(owner);
 }
 
 KilnResult owner_grant(KilnOwner owner, uint32_t grants) {
@@ -349,8 +417,18 @@ size_t drain_posts() {
     {
         std::lock_guard lock(g_task_mutex);
         if (g_tasks.empty()) return 0;
-        tasks.swap(g_tasks);
+        if (g_suspended_task_owners.empty()) {
+            tasks.swap(g_tasks);
+        } else {
+            std::vector<Task> kept;
+            for (Task& t : g_tasks) {
+                if (g_suspended_task_owners.count(t.owner) != 0) kept.push_back(t);
+                else tasks.push_back(t);
+            }
+            g_tasks.swap(kept);
+        }
     }
+    if (tasks.empty()) return 0;
     for (const Task& t : tasks) {
         if (!owner_alive(t.owner)) continue;
         unsigned long code = 0;

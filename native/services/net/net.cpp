@@ -2504,8 +2504,14 @@ void KILN_CALL steam_row_tick(const KilnTickInfo*, void*) {
                                                 : "Steam networking messages resolved (user interfaces)");
 }
 
-// The core's owner-retiring notification: the retiring owner's leases close (no Steam call, never waits).
-void KILN_CALL on_steam_owner_retiring(KilnOwner owner, void*) { knet::steam::owner_retired(owner); }
+// The core's owner-retiring notification: closes the retiring owner's Steam leases and removes its kiln.net handlers
+// (no Steam call, never waits).
+void KILN_CALL on_steam_owner_retiring(KilnOwner owner, void*) {
+    knet::steam::owner_retired(owner);
+    if (owner == 0) return;
+    std::lock_guard<std::mutex> lk(g_mu);
+    std::erase_if(g_subs, [owner](const Sub& s) { return s.owner == owner; });
+}
 
 void init_steam_messages() {
     // steam_api64.dll is a static import of both game executables: it is loaded before Kiln, or not at all. Looked up
