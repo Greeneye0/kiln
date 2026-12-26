@@ -15,8 +15,11 @@ public sealed class StationUsedEvent : CancelableEvent, IEntityEvent
     internal StationUsedEvent(EntityId player, EntityId station, string displayName) =>
         (Player, Station, DisplayName) = (player, station, displayName);
     internal override bool TickDispatchAllowed => false;
+    /// <summary>The local player.</summary>
     public EntityId Player { get; }
+    /// <summary>The station the player is about to use.</summary>
     public EntityId Station { get; }
+    /// <summary>The station's name for players. Never null.</summary>
     public string DisplayName { get; }
     public bool Involves(EntityId entity) => !entity.IsNone && (entity == Player || entity == Station);
 }
