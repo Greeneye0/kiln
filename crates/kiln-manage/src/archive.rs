@@ -90,11 +90,11 @@ fn check_sevenz_entries(archive: &sevenz_rust2::Archive, path: &Path) -> Result<
     Ok(total)
 }
 
-/// What `quick::validate_import_path` checks of a 7z before anything is unpacked.
+/// Validate a 7z's headers and report the space needed for one unpacked copy.
 #[cfg(feature = "sevenz")]
-pub(crate) fn validate_sevenz(path: &Path) -> Result<()> {
+pub fn validate_sevenz(path: &Path) -> Result<u64> {
     let r = open_sevenz(path)?;
-    check_sevenz_entries(r.archive(), path).map(|_| ())
+    check_sevenz_entries(r.archive(), path)
 }
 
 #[cfg(feature = "sevenz")]

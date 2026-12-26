@@ -208,7 +208,7 @@ pub(crate) fn manifest_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<cra
 #[cfg(feature = "zip")]
 pub(crate) fn manifest_with(path: &Path, stop: &dyn Fn() -> bool, progress: &mut dyn crate::task::Progress) -> Result<crate::manifest::KilnManifest> {
     let mut zip = archive_checked(path, stop, true, progress)?;
-    let parsed = read_manifest(&mut zip)?;
+    let parsed = preview_zip_manifest(&mut zip)?;
     library_inventory(&parsed, &mut zip)?;
     Ok(parsed)
 }
@@ -216,14 +216,16 @@ pub(crate) fn manifest_with(path: &Path, stop: &dyn Fn() -> bool, progress: &mut
 /// For the picker only. Publication and staging still check every entry and the declared inventory.
 #[cfg(feature = "zip")]
 pub(crate) fn preview_manifest(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<crate::manifest::KilnManifest> {
-    read_manifest(&mut archive_checked(path, &|| false, false, progress)?)
+    preview_zip_manifest(&mut archive_checked(path, &|| false, false, progress)?)
 }
 
+/// Read just a ZIP's root manifest for display. This does not establish that the mod can be installed.
 #[cfg(feature = "zip")]
-fn read_manifest(zip: &mut zip::ZipArchive<std::fs::File>) -> Result<crate::manifest::KilnManifest> {
+pub fn preview_zip_manifest(zip: &mut zip::ZipArchive<std::fs::File>) -> Result<crate::manifest::KilnManifest> {
     use std::io::Read;
     let entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
     let size = entry.size();
+    if size > 4 << 20 { return Err(Error::invalid("The mod manifest is larger than 4 MiB.")); }
     let mut bytes = Vec::new();
     entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
     if bytes.len() as u64 != size { return Err(Error::invalid(".kiln manifest length mismatch")); }

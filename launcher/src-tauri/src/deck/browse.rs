@@ -1,7 +1,5 @@
 //! Add mods on the Deck: no drag and drop with a controller, so the Deck UI lists the mods it finds in a folder
-//! (Downloads by default) and browses folders without the desktop's file dialog (`deck_browse`). What counts as a
-//! mod is the library's own detection (`kiln_manage::library::detect`); zips are looked into (their file list) before
-//! they are unpacked for it, and results are cached by path, size and time.
+//! (Downloads by default). ZIP listings use names and a bounded root manifest. Adding checks the actual contents.
 
 use kiln_manage::library::{DetectKind, Detected};
 use kiln_manage::{Error, ErrorCode};
@@ -67,6 +65,7 @@ pub struct Place {
 /// The user's folders (tests give fake ones).
 pub struct Env {
     pub home: PathBuf,
+    pub library: PathBuf,
     /// XDG download dir, when set.
     pub downloads: Option<PathBuf>,
     /// `/run/media` (SD cards and USB drives on SteamOS and most desktops).
@@ -75,9 +74,9 @@ pub struct Env {
 }
 
 impl Env {
-    pub fn current() -> Env {
+    pub fn current(library: PathBuf) -> Env {
         let home = kiln_manage::util::home();
-        Env { downloads: xdg_download_dir(&home), home, media: PathBuf::from("/run/media"), user: std::env::var("USER").ok() }
+        Env { library, downloads: xdg_download_dir(&home), home, media: PathBuf::from("/run/media"), user: std::env::var("USER").ok() }
     }
 
     fn downloads_dir(&self) -> PathBuf {
@@ -97,8 +96,8 @@ fn xdg_download_dir(home: &Path) -> Option<PathBuf> {
 
 /// At most this many entries of a folder are looked at (the newest).
 pub const MAX_ENTRIES: usize = 400;
-/// Zips bigger than this are not opened (a game, a video).
-pub const MAX_ZIP: u64 = 512 * 1024 * 1024;
+/// A candidate must fit the same limit as an import.
+pub const MAX_ZIP: u64 = kiln_manage::quick::MAX_IMPORT_FILE;
 /// DLLs bigger than this are not read.
 pub const MAX_DLL: u64 = 96 * 1024 * 1024;
 
@@ -166,13 +165,13 @@ pub fn browse(dir: Option<&Path>, env: &Env) -> Result<Folder, Error> {
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let modified = meta.modified().ok().map(|t| kiln_manage::util::rfc3339(kiln_manage::util::unix(t)));
         if meta.is_dir() {
-            match detect_cached(&path, &meta, true) {
+            match detect_cached(&path, &meta, true, &env.library) {
                 Some(d) => mods.push(FoundMod { path: path.display().to_string(), file, folder: true, size: 0, modified, detected: d }),
                 None => folders.push(Entry { name: file, path: path.display().to_string() }),
             }
             continue;
         }
-        match detect_cached(&path, &meta, false) {
+        match detect_cached(&path, &meta, false, &env.library) {
             Some(d) => mods.push(FoundMod { path: path.display().to_string(), file, folder: false, size: meta.len(), modified, detected: d }),
             None => other += 1,
         }
@@ -191,10 +190,8 @@ pub fn browse(dir: Option<&Path>, env: &Env) -> Result<Folder, Error> {
     })
 }
 
-/// A recognised mod, or None. Folders: only those with a manifest, or with a child folder that has one (an unpacked
-/// zip), go to the library's detection; zips: only those listing a manifest or a DLL; 7z and rar files up to
-/// [`MAX_ZIP`] (the result is cached per file, size and time, so a listing unpacks each at most once).
-fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool) -> Option<Detected> {
+/// A candidate for Add. Cache file previews by path, size and time.
+fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool, scratch: &Path) -> Option<Detected> {
     let key = (path.to_path_buf(), meta.len(), meta.modified().ok());
     if !dir {
         if let Some(hit) = CACHE.lock().unwrap().get(&key) {
@@ -202,11 +199,26 @@ fn detect_cached(path: &Path, meta: &std::fs::Metadata, dir: bool) -> Option<Det
         }
     }
     // Validate before even opening the central directory or recursively detecting a folder.
-    let safe = kiln_manage::quick::validate_import_path(path).is_ok();
+    let safe = kiln_manage::quick::preflight_import_path(path).is_ok();
     let found = safe && if dir { folder_candidate(path) } else { file_candidate(path, meta.len()) };
     let d = found.then(|| {
-        kiln_manage::library::detect(path).ok()
-    }).flatten().filter(recognised);
+        let ext = path.extension().and_then(|x| x.to_str()).unwrap_or_default();
+        if !dir && ext.eq_ignore_ascii_case("zip") {
+            return zip_preview(path);
+        }
+        // Solid archives can require decoding the whole stream to find one manifest. Bound that work.
+        if !dir && ext.eq_ignore_ascii_case("7z") && kiln_manage::archive::validate_sevenz(path).ok()? > 64 << 20 {
+            return Some(candidate(path, DetectKind::Unknown));
+        }
+        if !dir && ext.eq_ignore_ascii_case("rar") {
+            // Do not start an external extractor just to display a directory.
+            use std::io::Read;
+            let mut header = [0; 6];
+            std::fs::File::open(path).ok()?.read_exact(&mut header).ok()?;
+            return (header == *b"Rar!\x1a\x07").then(|| candidate(path, DetectKind::Unknown));
+        }
+        kiln_manage::library::detect_in(path, scratch).ok().filter(recognised)
+    }).flatten();
     if !dir {
         let mut c = CACHE.lock().unwrap();
         if c.len() > 2000 {
@@ -237,29 +249,32 @@ fn file_candidate(path: &Path, size: u64) -> bool {
         return size <= MAX_DLL;
     }
     if size <= MAX_DLL && kiln_manage::engines::detect_file(path).is_some() { return true; }
-    // a 7z or rar: the Library's detection opens it (a 7z in-process, a rar with a tool the PC has; none: not listed)
-    if lower.ends_with(".7z") || lower.ends_with(".rar") {
-        return size <= MAX_ZIP;
-    }
-    if !lower.ends_with(".zip") || size > MAX_ZIP {
-        return false;
-    }
-    zip_lists_a_mod(path)
+    size <= MAX_ZIP && [".zip", ".7z", ".rar"].iter().any(|ext| lower.ends_with(ext))
 }
 
-/// The zip's file list names a manifest or a DLL (reading only its central directory).
-fn zip_lists_a_mod(path: &Path) -> bool {
-    let Ok(f) = std::fs::File::open(path) else { return false };
-    let Ok(a) = zip::ZipArchive::new(f) else { return false };
-    a.file_names().filter_map(|n| n.ok()).any(|n| {
+fn candidate(path: &Path, kind: DetectKind) -> Detected {
+    Detected { kind, path: path.display().to_string(), id: None, version: None, name: None,
+        reason: "Kiln will check the archive when you add it.".into(), items: vec![], engine: None, asi_omit: vec![], inventory: None }
+}
+
+fn zip_preview(path: &Path) -> Option<Detected> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    if zip.file_names().any(|n| n.is_ok_and(|n| n == "kiln-modpack.json")) {
+        return Some(candidate(path, DetectKind::Modpack));
+    }
+    if zip.file_names().any(|n| n.is_ok_and(|n| n == "kiln.mod.json")) {
+        let m = kiln_manage::mod_package::preview_zip_manifest(&mut zip).ok()?;
+        return Some(Detected { id: Some(m.id), name: Some(m.name), version: Some(m.version), ..candidate(path, DetectKind::Kiln) });
+    }
+    let likely = zip.file_names().filter_map(|n| n.ok()).any(|n| {
         let base = n.rsplit(['/', '\\']).next().unwrap_or(&n).to_lowercase();
         MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll") || kiln_manage::mod_package::is_package(Path::new(&base))
             || kiln_manage::engines::detect_file(Path::new(&base)).is_some()
-    })
+    });
+    likely.then(|| candidate(path, DetectKind::Unknown))
 }
 
-/// Kinds the Deck adds: everything the library imports, modpacks (their own consent flow) and a zip or folder holding
-/// mods. Not runtime bundles, not unknown files.
+/// Kinds the Deck adds after full detection.
 fn recognised(d: &Detected) -> bool {
     match d.kind {
         DetectKind::Kiln | DetectKind::Native | DetectKind::Plugin | DetectKind::Emf | DetectKind::Modpack | DetectKind::BareDll => true,
@@ -358,7 +373,7 @@ mod tests {
     }
 
     fn env(t: &Tmp) -> Env {
-        Env { home: t.0.join("home"), downloads: None, media: t.0.join("media"), user: Some("deck".into()) }
+        Env { library: t.0.join("data/library"), home: t.0.join("home"), downloads: None, media: t.0.join("media"), user: Some("deck".into()) }
     }
 
     #[test]

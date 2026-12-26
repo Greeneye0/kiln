@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager};
 /// `dir` null: Downloads (Home without one).
 #[tauri::command]
 pub async fn deck_browse(dir: Option<String>) -> Result<browse::Folder, Error> {
-    crate::state::blocking(move || browse::browse(dir.as_deref().map(std::path::Path::new), &browse::Env::current())).await
+    crate::state::blocking(move || browse::browse(dir.as_deref().map(std::path::Path::new), &browse::Env::current(crate::state::dirs()?.library()))).await
 }
 
 /// Starts (`on`) or stops the native gamepad reader (`kiln://gamepad`); returns what it sees. Not Linux: `native`
