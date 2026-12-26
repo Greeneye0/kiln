@@ -163,11 +163,11 @@ class Lab:
         except self.lib.LabBotError as exc:
             raise Broken(f"the control channel refused the lab: {exc}") from None
 
-    def game_of(self, who, channel, version, heard):
+    def game_of(self, who, channel, version, heard, props=None):
         """The player's own game on the wire, a labbot.Lab: what the server sends to this player on this channel comes to `heard(game, msg, body)`
-        while the lab waits for anything, and `game.send(channel, msg, body)` is the player's. Gone when the server ends; a player who comes back
-        gets a new one."""
-        got = self.call(self.client, self.labbot.port, name="game", timeout=ANSWER_S, channels=[(channel, version)])
+        while the lab waits for anything, and `game.send(channel, msg, body)` is the player's. `props`: what this game says of itself when it
+        connects, as {"kiln.rides.ease": "1"}. Gone when the server ends; a player who comes back gets a new one."""
+        got = self.call(self.client, self.labbot.port, name="game", timeout=ANSWER_S, channels=[(channel, version)], props=props)
         got.peer.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
         self.games.append(got)
         got.heard = lambda: [heard(got, msg, body) for msg, body in got.drain(channel)]
