@@ -277,6 +277,18 @@ class Door:
         except posts.Away:
             return {}
 
+    def usage(self, steps, cls):
+        """{step: [peak MB, cores busy]}. A door that does not know the question answers "no", and each step gets all that it names."""
+        try:
+            return self.line.ask("usage", steps=[s.name for s in steps], **{"class": cls}).get("usage", {})
+        except posts.Away:
+            return {}
+
+
+def sizes_of(store, steps, machine, door):
+    """plans.sizes, with what the door knows of machines like this one."""
+    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
+
     def listen(self, engine):
         """A cold run has no helpers, and hears from the door only that it is to stop."""
         def loop():
@@ -343,7 +355,8 @@ def cmd_plan(a):
         plans.hash_inputs(now, l.folders, min(8, machine.cores))
         door = Door(a.post, store) if a.post else None
         p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
-                       times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now})
+                       times=door and door.times(steps, machine.cls), later={s.name for s in steps} - {s.name for s in now},
+                       seen=sizes_of(store, steps, machine, door))
         seconds = forecasts(p, machine, a.machines)
         if a.json:
             print(told(p, l.tree, seconds))
@@ -394,7 +407,7 @@ def cmd_check(a):
             plans.hash_inputs(steps, l.folders, min(8, machine.cores))
             door = Door(a.post, store) if a.post else None
             p = plans.make(l.graph, a.target, steps, l.tree, l.folders, store, machine, a.fresh, anew=a.anew, shared=door and door.shared,
-                           times=door and door.times(steps, machine.cls))
+                           times=door and door.times(steps, machine.cls), seen=sizes_of(store, steps, machine, door))
             print(told(p, l.tree, forecasts(p, machine, a.machines), base=list(asked.base), notes=asked.notes) if a.json else
                   report.checks(p, asked, l.graph, machine, l.tree))
             damage(store)
@@ -458,12 +471,16 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
     identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
     fresh = fresh or proof
+    usage = door and door.usage(steps, machine.cls)
+    seen = plans.sizes(store, steps, machine.cls, usage)
     looks = plans.make(l.graph, target, can, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
-                       times=door and door.times(steps, machine.cls))
+                       times=door and door.times(steps, machine.cls), seen=seen)
     est = {r.step.name: r.est_s for r in looks.rows}
 
     def rows(steps):
-        est.update({s.name: plans.estimate(store, s, machine.cls)[0] for s in steps if s.name not in est})
+        new = [s for s in steps if s.name not in est]
+        est.update({s.name: plans.estimate(store, s, machine.cls)[0] for s in new})
+        seen.update(plans.sizes(store, new, machine.cls, usage))
         return [{"step": s.name, "entry": s.entry, "kind": s.kind, "why": s.why, "deps": list(s.deps), "est_s": round(est[s.name], 1),
                  "fix": bool(s.fix)} for s in steps]
 
@@ -475,7 +492,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     if store.trust:
         plan["trust"] = store.trust
     if l.stages:
-        plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False) for s in steps], machine)[0], 1))
+        plan.update(stages=list(l.stages.open), forecast_s=round(plans.forecast([plans.Row(s, None, "run", "", est[s.name], False, seen.get(s.name)) for s in steps], machine)[0], 1))
 
         def load():
             l.load()
@@ -519,7 +536,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     say(f"run {run.name} on {machine.name}: {len(steps)} steps, about {report.span(looks.seconds)}, {machine.cores} cores, {machine.ram_gb:g} GB")
     far = far_.Far(door.line, door.shared, say) if door and not proof else None
     engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=anew,
-                            keep_going=keep_going, say=say, estimate=est.get, far=far, given=given, grows=grows, early_cores=early_cores,
+                            keep_going=keep_going, say=say, estimate=est.get, sizes=seen.get, far=far, given=given, grows=grows, early_cores=early_cores,
                             **asks)
     if made:
         execute.make_away(f"{run.path}/made")

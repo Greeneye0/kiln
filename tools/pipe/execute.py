@@ -8,6 +8,7 @@ import dataclasses
 import errno
 import fcntl
 import json
+import math
 import os
 import queue
 import select
@@ -32,6 +33,8 @@ from formats import PipeError, infra
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
+HOLD_OVER = 1.25         # so much more memory is held back for a step than its last passes took at their most (share)
+LEAST_GB, LEAST_CORES = 0.3, 0.5   # and never less than this
 MORE_MEMORY = 1.5        # after a memory limit
 INFRA_TRIES = 3
 PATIENCE_S = 10          # so long smaller steps may pass one that does not fit; then what runs has to end for it
@@ -376,6 +379,19 @@ def settle(tries, verdict, message):
 
 # ---------------------------------------------------------------- the engine
 
+def share(step, ram_gb, seen, most, free):
+    """What a step gets on a machine whose engine has `most` cores, `free` of them not yet promised: (cores it may use, cores held back for it,
+    GB held back for it), or None if too few are free. ram_gb is its limit, which stays its limit whatever is held back. seen: (peak MB, cores
+    busy) of its last passes (plan.sizes). Without it, and for a step that measures time, a lab or an effect, all that the step names is held."""
+    want = min(step.cores, most)
+    if seen is None or step.cls == "timing" or step.kind in ("lab", "effect"):
+        cores = min(want, int(free))
+        return (cores, cores, ram_gb) if cores >= (want + 1) // 2 else None
+    peak_mb, busy = seen
+    cores = min(want, max(LEAST_CORES, math.ceil(busy * 2 - 1e-6) / 2))   # up to the next half
+    return (want, cores, min(ram_gb, max(LEAST_GB, round(HOLD_OVER * peak_mb / 1024, 2)))) if cores <= free else None
+
+
 def no_private(names):
     return f"{', '.join(names)} is not set: this step runs only where the private file is, on the machine that publishes"
 
@@ -410,7 +426,7 @@ class Task:
 
 class Engine:
     def __init__(self, run, tree, folders, store, machine, *, cores, ram_gb, fresh=False, anew=(), keep_going=False, say=print, estimate=None,
-                 far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
+                 sizes=None, far=None, given=None, grows=None, early_cores=None, before=None, after=None, excuse=None):
         self.run, self.tree, self.folders, self.store, self.machine = run, tree, folders, store, machine
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
@@ -423,6 +439,7 @@ class Engine:
         self.cores = early_cores or cores if grows else cores   # so many while it is at it
         self.asked = 0.0         # when it was last looked at
         self.estimate = estimate or (lambda name: None)
+        self.sizes = sizes or (lambda name: None)          # name -> (peak MB, cores busy) of its last passes (share)
         self.asks = before or (lambda step: "")            # asked right before a step starts: a text stops the run with it
         self.after = after or (lambda step, verdict: None)  # told how every step of this engine ended
         self.excuse = excuse or (lambda result, findings: None)  # FAIL or UNSURE -> {"reason", "by"} if somebody accepted it before
@@ -457,6 +474,10 @@ class Engine:
         """What a cache's content was made with: the build image, or this machine as it is now."""
         image = self.image(step)
         return keys.this_machine(self.machine.name) if image.startswith("unsealed") else image
+
+    def seen(self, t):
+        """What its last passes took, for share(). A step that runs again gets all that it names: what was seen of it did not hold."""
+        return None if t.tries else self.sizes(t.step.name)
 
     def reuses(self, t):
         """May its result come from a store?"""
@@ -734,7 +755,7 @@ class Engine:
         """Starts a step if there is room for it beside the running ones, here or on another machine. True if something about it changed."""
         s = t.step
         view, more = t.next
-        want, ram = min(s.cores, self.cores), s.ram_gb * more
+        ram = s.ram_gb * more
         lacks = [n for n in s.needs if not self.machine.offers(n)]
         if lacks:  # it ran elsewhere before
             return self._elsewhere(t, f"this machine does not offer {', '.join(lacks)}", lacks)
@@ -742,9 +763,10 @@ class Engine:
             return self._elsewhere(t, f"needs {ram:g} GB of memory, this machine has {self.ram_gb:g} for the engine: start it on a bigger one")
         if view == "whole" and any(x.next[0] == "whole" for x in running):
             return False  # what a step reads there is told by the files' read times: one at a time
-        cores = min(want, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
+        got = share(s, ram, self.seen(t), self.cores, int(self.cores * OVERSELL) - sum(x.grant[0] for x in running))
+        cores, held_cores, held_gb = got or (0, 0, 0.0)
         young = sum(x.grant[1] for x in running if time.monotonic() - x.since < GROWS_S)
-        if cores < (want + 1) // 2 or ram > self.ram_gb - sum(x.grant[1] for x in running) or (running and ram + young > self.machine.free_gb()):
+        if not got or ram > self.ram_gb or held_gb > self.ram_gb - sum(x.grant[1] for x in running) or (running and held_gb + young > self.machine.free_gb()):
             if self.far and self.far.give(t):
                 return True
             t.held = t.held or time.monotonic()
@@ -762,10 +784,10 @@ class Engine:
             return False
         if t.state == "done" or self.held(t):
             return True
-        t.state, t.away, t.grant, t.since, t.held = "running", None, (cores, ram), time.monotonic(), 0.0
+        t.state, t.away, t.grant, t.since, t.held = "running", None, (held_cores, held_gb), time.monotonic(), 0.0
         running.append(t)
         self.alone = t if alone else None
-        self.started(t, view, cores, ram)
+        self.started(t, view, cores, ram, t.grant)
         threading.Thread(target=self._work, args=(t, view, cores, ram), daemon=True, name=s.name).start()
         return True
 
@@ -780,8 +802,10 @@ class Engine:
         tried = {**self._no_try(t, "declared", 0.0, message, verdict), "report": {"tests": tests, "findings": [{"message": f} for f in faults[:50]]}}
         self._finish(t, verdict, message, tried)
 
-    def started(self, t, view, cores, ram):
-        self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view)
+    def started(self, t, view, cores, ram, held):
+        """cores: what it may use; ram: its limit; held: (cores, GB) that are held back for it."""
+        self.run.journal.write("start", step=t.step.name, key=t.key, **{"try": len(t.tries) + 1}, cores=cores, ram_gb=round(ram, 3), view=view,
+                               held=[held[0], round(held[1], 3)])
 
     def _waits_for_others(self):
         return not self.halt and any(t.promised or (t.looked and t.lock is None) for t in self.tasks.values() if t.state in ("waiting", "again"))
