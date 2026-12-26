@@ -86,7 +86,7 @@ internal static partial class Ops
             var cr = Creatures.Of(e);
             if (!cr.Exists) throw new AdminError("not a creature");
             var field = (Str(req, "field") ?? throw new AdminError("field required")).ToLowerInvariant();
-            var value = ValueText(req["value"]) ?? throw new AdminError("value required");
+            var value = CreatureValue(req["value"]);
             try
             {
                 switch (field)
@@ -266,6 +266,14 @@ internal static partial class Ops
 
     /// <summary>A JSON value as the console command's text: numbers invariant, booleans true/false, {x,y,z} and [a,b]
     /// as space-separated numbers.</summary>
+    /// <summary>creature_set's value as text: one line (it goes into kiln.log).</summary>
+    internal static string CreatureValue(JsonNode? n)
+    {
+        var value = ValueText(n) ?? throw new AdminError("value required");
+        if (value.Any(char.IsControl)) throw new AdminError("value must be one line");
+        return value;
+    }
+
     private static string? ValueText(JsonNode? n) => n switch
     {
         null => null,

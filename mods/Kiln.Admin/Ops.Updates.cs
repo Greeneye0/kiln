@@ -15,6 +15,12 @@ internal static partial class Ops
     /// <summary>A game client (one that hosts a session runs server mods) never applies kiln/staged.</summary>
     private static bool DedicatedServer => global::Kiln.Mods.Side == ModSide.Server;
 
+    /// <summary>The longest <c>label</c> of an update op.</summary>
+    internal const int MaxUpdateLabel = 200;
+
+    /// <summary>An update op's <c>label</c>: one line of text (it goes into kiln.log and the staged record), or null.</summary>
+    internal static string? UpdateLabel(JsonObject req) => OptionalText(req, "label", MaxUpdateLabel);
+
     /// <summary>Canceled when Kiln.Admin unloads: a staging copy in progress stops and its .stage-* folder goes.</summary>
     internal static CancellationTokenSource UpdatesCancel { get; set; } = new();
 
@@ -39,7 +45,7 @@ internal static partial class Ops
             });
             var kind = req["kind"]?.GetValue<string>();
             var source = req["source"]?.GetValue<string>();
-            var label = req["label"]?.GetValue<string>();
+            var label = UpdateLabel(req);
             var by = By(req);
             var expect = ExpectedFiles(req);
             var kiln = KilnFolder;
@@ -68,7 +74,7 @@ internal static partial class Ops
             });
             var folder = req["folder"]?.GetValue<string>();
             var id = req["id"]?.GetValue<string>();
-            var label = req["label"]?.GetValue<string>();
+            var label = UpdateLabel(req);
             var by = By(req);
             var kiln = KilnFolder;
             var token = UpdatesCancel.Token;
