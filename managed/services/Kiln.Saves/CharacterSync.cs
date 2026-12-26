@@ -1125,21 +1125,28 @@ internal static class CharacterSidecar
 
     /// <summary>The character's carried data: what Kiln last wrote or read of the file (no file read), else the file, else
     /// its <c>.prev</c>.</summary>
-    public static Contents Load(Guid id)
+    public static Contents Load(Guid id) => Load(id, out _);
+
+    /// <param name="unreadable">The file is there but could not be read (another program holds it): the contents are empty,
+    /// not what it holds, and are not kept as such (read again next time).</param>
+    private static Contents Load(Guid id, out bool unreadable)
     {
         var path = PathOf(id);
+        unreadable = false;
         lock (Known)
             if (Known.TryGetValue(path, out var known))
                 return Copy(known.Now);
-        var read = Read(path);
+        var read = Read(path, out unreadable);
+        if (unreadable) return read;
         lock (Known)
             if (!Known.ContainsKey(path))
                 Known[path] = new Latest { Now = Copy(read) };
         return read;
     }
 
-    private static Contents Read(string path)
+    private static Contents Read(string path, out bool unreadable)
     {
+        unreadable = false;
         foreach (var p in new[] { path, path + ".prev" })
         {
             try
@@ -1157,6 +1164,14 @@ internal static class CharacterSidecar
                             if (v is not null) d[k] = v.ToJsonString();
                     }
                 return new Contents(doc["revision"]?.GetValue<long>() ?? 0, mods);
+            }
+            catch (Exception e) when (p == path && e is IOException or UnauthorizedAccessException)
+            {
+                // held by another program for a moment (a virus scan, a sync): not empty, and not its older .prev either,
+                // which lacks the newest changes; a merge onto either would be written over the file
+                SavesRuntime.Log(LogLevel.Warn, $"characters: {Path.GetFileName(p)} could not be read: {e.Message}");
+                unreadable = true;
+                break;
             }
             catch (Exception e) when (e is IOException or JsonException or InvalidOperationException or FormatException or UnauthorizedAccessException)
             {
@@ -1235,7 +1250,9 @@ internal static class CharacterSidecar
     private static string Merge(Guid id, long revision, Dictionary<string, Dictionary<string, JsonElement?>> changes, string? world)
     {
         var path = PathOf(id);
-        var now = Load(id);
+        var now = Load(id, out var unreadable);
+        if (unreadable)
+            throw new IOException($"{Path.GetFileName(path)} could not be read, so it is not written over; the change is written once it can be");
         var storageReadOnly = now.Mods.TryGetValue(PlayerStorageStore.Mod, out var itemKeys) && itemKeys.TryGetValue(PlayerStorageStore.Key, out var storageJson)
             && FutureStorage(storageJson);
         foreach (var (mod, keys) in changes)
