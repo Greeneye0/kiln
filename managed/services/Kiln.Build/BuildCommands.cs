@@ -85,7 +85,28 @@ public static class BuildCommands
         return root;
     }
 
-    private static string Key(CommandContext c) => c.Source.IsPlayer ? $"p{c.Source.Player.Value}" : c.Source.Name;
+    private static string Key(CommandContext c) => SelectionKey(c.Source.IsPlayer, c.Source.Player, c.Source.Name);
+
+    /// <summary>Tests: a player's serial.</summary>
+    internal static Func<EntityId, ulong>? SerialOverride;
+
+    // a player's selection is theirs, not their entity id's: the next login under the id (or the next world's player) has
+    // another serial; 0 (not known) keys by the id as before
+    internal static string SelectionKey(bool isPlayer, EntityId player, string name) =>
+        isPlayer ? $"p{player.Value}:{SerialOf(player)}" : name;
+
+    private static ulong SerialOf(EntityId player)
+    {
+        if (SerialOverride is { } fake) return fake(player);
+        try
+        {
+            return EntityRef.Of(player).Serial;
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+        {
+            return 0;
+        }
+    }
 
     private static BuildOptions Options(CommandContext c, string label) => new()
     {
@@ -125,7 +146,15 @@ public static class BuildCommands
     {
         Require(c);
         var p = Here(c);
-        if (!Selections.TryGetValue(Key(c), out var sel)) Selections[Key(c)] = sel = new Selection();
+        var key = Key(c);
+        if (!Selections.TryGetValue(key, out var sel))
+        {
+            // what an earlier login under this entity left goes
+            if (c.Source.IsPlayer)
+                foreach (var old in Selections.Keys.Where(k => k.StartsWith($"p{c.Source.Player.Value}:", StringComparison.Ordinal)).ToList())
+                    Selections.Remove(old);
+            Selections[key] = sel = new Selection();
+        }
         if (which == 1) sel.A = p;
         else sel.B = p;
         c.Reply($"pos{which} = {p.X:0.0} {p.Y:0.0} {p.Z:0.0}");
