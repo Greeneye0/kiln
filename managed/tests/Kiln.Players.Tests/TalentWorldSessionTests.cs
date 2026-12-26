@@ -26,4 +26,29 @@ public sealed class TalentWorldSessionTests
             Assert.Equal(0, active.Count);
         }
     }
+
+    [Fact]
+    public void A_holder_without_ids_whose_id_another_entity_got_starts_with_no_levels()
+    {
+        // talent state of a holder kiln.players does not know is kept by its entity id for the session: the next entity
+        // given that id inherited the levels
+        var e = new Skills.Entry { Tree = new TalentTree { Id = "ephemeral.test" } };
+        var holder = new TalentHolder(0, new EntityId(0x7777));
+        ulong serial = 7;
+        Skills.SerialOverride = _ => serial;
+        try
+        {
+            lock (Skills.Gate)
+            {
+                Skills.StateOf(e, holder).Levels["n"] = 2;
+                Assert.Equal(2, Skills.StateOf(e, holder).Levels["n"]);  // the same entity: kept
+                serial = 8;                                                // another one has the id now
+                Assert.Empty(Skills.StateOf(e, holder).Levels);
+            }
+        }
+        finally
+        {
+            Skills.SerialOverride = null;
+        }
+    }
 }
