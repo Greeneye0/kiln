@@ -81,7 +81,10 @@ pub fn run(a: LogsArgs, json: bool) -> Result<i32> {
             }
         }
     };
-    let text = std::fs::read(&path).map(|b| String::from_utf8_lossy(&b).replace('\r', "")).unwrap_or_default();
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    // following: the complete lines, then the follower from there (see `follow_from`)
+    let end = if a.follow { follow_from(&bytes) } else { bytes.len() };
+    let text = String::from_utf8_lossy(&bytes[..end]).replace('\r', "");
     let all: Vec<&str> = text.lines().filter(|l| keep(l).is_some()).collect();
     for l in &all[all.len().saturating_sub(a.lines)..] {
         emit(l);
@@ -89,13 +92,20 @@ pub fn run(a: LogsArgs, json: bool) -> Result<i32> {
     if !a.follow {
         return Ok(0);
     }
-    let mut f = kiln_manage::logs::Follower::open(&path)?;
+    let mut f = kiln_manage::logs::Follower::open_at(&path, end as u64)?;
     loop {
         for l in f.poll()? {
             emit(&l);
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// Where a follower goes on from a first read of a log: after its last line break. What was written after the read is
+/// not missed (a follower opened at the file's end then skipped it), and a last line still being written is shown once,
+/// whole, by the follower when it is finished, not half now and its rest as a line of its own.
+fn follow_from(bytes: &[u8]) -> usize {
+    bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1)
 }
 
 /// `kiln debug --client <install> --observe`: a client's kiln.log as it grows (its last `lines` first; Kiln's
@@ -116,13 +126,15 @@ pub fn observe(path: &std::path::Path, lines: usize, json: bool, out: &mut dyn s
     if let Some(t) = tick() {
         writeln!(out, "{t}")?;
     }
-    let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).replace('\r', "")).unwrap_or_default();
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let end = follow_from(&bytes);
+    let text = String::from_utf8_lossy(&bytes[..end]).replace('\r', "");
     let all: Vec<&str> = text.lines().collect();
     for l in &all[all.len().saturating_sub(lines)..] {
         show(out, l)?;
     }
     out.flush()?;
-    let mut f = kiln_manage::logs::Follower::open(path)?;
+    let mut f = kiln_manage::logs::Follower::open_at(path, end as u64)?;
     let mut n = 0;
     while rounds.is_none_or(|r| n < r) {
         for l in f.poll()? {
@@ -138,4 +150,32 @@ pub fn observe(path: &std::path::Path, lines: usize, json: bool, out: &mut dyn s
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    /// A last line still being written when observing starts is shown once, whole, when it is finished (it was shown
+    /// half, and its rest as a line of its own); the follower goes on from where the first read stopped, so nothing
+    /// written between that read and the follower is missed either.
+    #[test]
+    fn observing_shows_a_line_being_written_once_whole() {
+        let dir = std::env::temp_dir().join(format!("kiln-observe-partial-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("kiln.log");
+        std::fs::write(&log, "first\nsecond\nthird, being writ").unwrap();
+        let mut ticks = 0;
+        let mut tick = || {
+            ticks += 1;
+            if ticks == 2 {
+                use std::io::Write;
+                std::fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(b"ten\nfourth\n").unwrap();
+            }
+            None
+        };
+        let mut out = Vec::new();
+        super::observe(&log, 20, false, &mut out, &mut tick, Some(2)).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), "first\nsecond\nthird, being written\nfourth\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
