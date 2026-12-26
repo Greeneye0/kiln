@@ -3,6 +3,18 @@
   "area": "rules",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/rules.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Attach": [
+      "private static void Attach"
+    ],
+    "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Move": [
+      "private static void Move"
+    ],
+    "managed/services/Kiln.Rules/AirMovement.cs#AirRuntime.Report": [
+      "internal static void"
+    ],
+    "managed/services/Kiln.Rules/AirTimeline.cs#AirTimeline.At": [
+      "internal AirSample At"
+    ],
     "managed/services/Kiln.Rules/AltarClassCore.cs#AltarClassCore.Set": [
       "if (value.Uncounted && NoRoom"
     ],
@@ -491,6 +503,9 @@
     ],
     "native/services/rules/rules.cpp#terraform_player": [
       "uint32_t terraform_player("
+    ],
+    "native/services/rules/rules.cpp#ti_air_step": [
+      "KilnResult KILN_CALL ti_air_step"
     ],
     "native/services/rules/rules.cpp#upgrade_free_guarded": [
       "const auto actor = *"

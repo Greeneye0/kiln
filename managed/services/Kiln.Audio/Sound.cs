@@ -754,6 +754,17 @@ internal static unsafe class Lengths
         lock (Lock) return Unheard.ContainsKey(h.Value);
     }
 
+    /// <summary>Tests: another table counts its handles from the start again, so no number keeps its old end.</summary>
+    internal static void ForgetForTests()
+    {
+        lock (Lock)
+        {
+            Live.Clear();
+            Ended.Clear();
+            Unheard.Clear();
+        }
+    }
+
     /// <summary>A handle's state and reason as Kiln tells them: its own stop at the cooked length reads Finished.</summary>
     public static (SoundState State, SoundEndReason Reason) Told(SoundHandle h, SoundState state, SoundEndReason reason)
     {

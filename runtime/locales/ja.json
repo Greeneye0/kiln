@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "プレイヤー {0} · 気流に差があったステップ数は {1} です。"
+  },
   "toolspage": {
     "community_functions": "コミュニティ関数 · 有効なフック",
     "function_off": "利用不可"
