@@ -132,6 +132,27 @@ int filter(EXCEPTION_POINTERS* ep, Capture* cap, unsigned long* code) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// Moves a written report from `tmp` to `*file`, or, when a report of the same millisecond holds that name (two threads
+// that faulted at once), to <name>-2.txt ... <name>-9.txt: never over another report. False, with `tmp` removed, when
+// it cannot.
+static bool place_report(const std::filesystem::path& tmp, std::filesystem::path* file) {
+    const std::wstring name = file->wstring();
+    const std::wstring stem = name.substr(0, name.size() - 4);  // without ".txt"
+    for (int i = 1; i <= 9; ++i) {
+        const std::wstring to = i == 1 ? name : stem + L"-" + std::to_wstring(i) + L".txt";
+        if (MoveFileExW(tmp.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            *file = to;
+            return true;
+        }
+        const DWORD error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) break;
+    }
+    const DWORD error = GetLastError();  // the move's, for the caller's log line
+    DeleteFileW(tmp.c_str());
+    SetLastError(error);
+    return false;
+}
+
 void stack_back(unsigned long code) {
     if (code == EXCEPTION_STACK_OVERFLOW) _resetstkoflw();
 }
@@ -208,13 +229,24 @@ void report(const Capture& cap, const char* where, const void* callback) {
         }
         s += "\n-- Last kiln.log lines --\n" + tail(paths().logs / L"kiln.log", 60);
 
-        const auto tmp = std::filesystem::path(file.wstring() + L".tmp");
+        // one .tmp per thread: two threads that fault in the same millisecond have the same report name
+        const auto tmp = std::filesystem::path(file.wstring() + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp");
+        bool written = false;
         {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             out << s;
+            out.close();
+            written = !out.fail();
         }
-        MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
-        KLOG_E("crash report: %s", to_utf8(file.wstring()).c_str());
+        auto placed = file;
+        if (!written) {
+            DeleteFileW(tmp.c_str());
+            KLOG_E("crash report could not be written (%s)", to_utf8(tmp.wstring()).c_str());
+        } else if (!place_report(tmp, &placed)) {
+            KLOG_E("crash report could not be written (%s: error %lu)", to_utf8(file.wstring()).c_str(), GetLastError());
+        } else {
+            KLOG_E("crash report: %s", to_utf8(placed.wstring()).c_str());
+        }
     } catch (...) {
         KLOG_E("crash report could not be written");
     }
