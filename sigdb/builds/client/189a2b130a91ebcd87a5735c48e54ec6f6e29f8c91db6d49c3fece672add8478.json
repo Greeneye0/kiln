@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3170,
+    "symbols": 3172,
     "constants": 3133,
-    "features": 625
+    "features": 626
   },
   "features": {
     "abilities.attributes": true,
@@ -636,6 +636,7 @@
     "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
     "ui.pad_triggers.game": true,
+    "ui.play_tiles": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
     "ui.player_bars": true,
@@ -2499,6 +2500,7 @@
     "ui/PlaySelectMenu.JoinTileSizeCall": "0xc6d946",
     "ui/PlaySelectMenu.SessionStarterTileCall": "0xc6d79f",
     "ui/PlaySelectMenu.TileFocusCall": "0xc6d458",
+    "ui/PlaySelectMenu.TileRowCall": "0xc6d76d",
     "ui/PlaySelectMenu.TileSizeCall": "0xc6d7b1",
     "ui/PlaySelectTile": "0xc6e520",
     "ui/PlaySelectTile.PictureCall": "0xc6e727",
@@ -2559,6 +2561,7 @@
     "ui/TextInputDialog.FourthFieldStateCall": "0xcf7dcf",
     "ui/TextInputDialog.SecondFieldStateCall": "0xcf75b0",
     "ui/TextInputDialog.ThirdFieldStateCall": "0xcf75fb",
+    "ui/TileRowBegin": "0xa43dc0",
     "ui/TooltipColorRecipe": "0xc1d89b",
     "ui/TooltipDescRecipe": "0xc1dc57",
     "ui/TravelPrompt": "0xc27430",
@@ -10374,8 +10377,10 @@
         "@menu/StartFlags": "static",
         "@menu/TileRow": "static",
         "menu/JoinPoster": "static",
+        "ui/PlaySelectMenu.TileRowCall": "static",
         "ui/PlaySelectTile.PictureCall": "static",
-        "ui/PostListWorlds": "static"
+        "ui/PostListWorlds": "static",
+        "ui/TileRowBegin": "static"
       },
       "constants": {
         "menu/cmd.close_browser": "static",
@@ -10396,7 +10401,8 @@
         "menu/world.page": "static"
       },
       "features": {
-        "ui.menu_sessions": "static"
+        "ui.menu_sessions": "static",
+        "ui.play_tiles": "static"
       }
     },
     "menu-start": {
