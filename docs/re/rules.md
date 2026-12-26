@@ -347,24 +347,24 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
   `StepDelta` duration times the drain rate, plus one second for the fractional accumulator, so a slow step cannot
   drain through the floor. The dispatch register changes only after the actor write succeeds. The
   accumulator is never touched, so when the rule ends the game counts down from where the timer stands.
-- **A joined player's own game decides the death too.** The prediction list leaves out only the 16 components with the
+- **A joined player's game can predict a death.** The prediction list leaves out only the 16 components with the
   attribute `no_prediction` (docs/re/network.md); `FogResistance`, `FogResistanceState`, `EnvironmentSensor` and `Health`
-  are not among them **[dis]**, so the client runs the drain and the death check ahead of the server on its predicted
+  are not among them **[dis]**, so the client can run the drain and the death check ahead of the server on its predicted
   copy. There the hook takes the local player's rules (`glide_rules`). Up to 0.2.0-dev.33.36 it took only the server's
   per-entity rules, which a joined client does not have: with the timer below 1 on the server, deadly fog (3) sets the
   predicted health to 0 in the first step ahead, while dangerous fog (2) takes only `dt x HealthMax` a step and the next
-  snapshot puts it back. A player's reports from 0.2.0-dev.33.36 fit both (KR-NHQT: joined game, creative on, red ground)
-  **[rt]**: once the timer flickered between 0 and 1 without a death, as fog 2 gives; in deadly Shroud the death text
+  snapshot can put it back. A player who joined a game with creative on reported both symptoms on red ground **[rt]**.
+  Once the timer flickered between 0 and 1 without a death, as fog 2 gives. In deadly Shroud the death text
   flickered, E did not respawn them, and after creative was switched off the respawn prompt did not come back until they
-  had left and joined again. On the server the death after creative off is an ordinary one (`Player_Death`, the same
-  states as a player who never had the rule; lab `creative.red-tar`), so what was stuck was their own game, after deaths
-  that never happened on the server.
+  had left and joined again. In the server lab `creative.red-tar`, death after creative off reached `Player_Death`
+  just as for a player who never had the rule. Client prediction could explain the report. The server lab cannot show
+  what the joined client predicted.
   The corrected hook was not yet seen in a joined game. Hook test: `shroud_hook_test.cpp`.
 - **Red ground empties the timer by itself.** Terrain material 16 (`DeadlyFog`) puts the buff
   `60d5ff8d-676d-48a1-b937-78302a7a8dc8` on whoever stands in it; its impact `462c2dad-4633-4527-834c-402298af37a9` takes
   3 % of the most straight off `0x6951df16` every 144 ms **[cap]**. That does not go through `fog_resistance_update`, so
   the freeze does not stop it: with `SHROUD_FREEZE` the timer runs to 0 and then stays between 0 and 1, the server keeps
-  the player at full health (lab `creative.red-tar`, 45 s); without the rule they are dead within about 2 s in deadly
+  the player at full health (lab `creative.red-tar`). Without the rule they are dead within about 2 s in deadly
   Shroud **[rt]**.
 - Other levers that do not freeze it: `shroudTimeFactor` (server-wide max), max adders (skills, flame level), the
   debug program `debug_god_mode_fogresistance` (`0x54fd0`, zeroes `0x11c09660`, which the drain never reads).
