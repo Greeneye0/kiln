@@ -398,6 +398,7 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = g->smp_set;
             w.dstBinding = 0;
+            w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
             w.pImageInfo = &info;
             fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
@@ -433,6 +434,7 @@ VkDescriptorSet mip_sampler_set(Gpu* g, uint32_t levels) {
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = m.set;
             w.dstBinding = 0;
+            w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
             w.pImageInfo = &info;
             g->fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
