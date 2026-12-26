@@ -211,6 +211,46 @@ public sealed class ItemIconsTests : IDisposable
         Assert.NotEqual(icon, ItemIcons.Handle(Id(Logs), 64, out _, out _)); // read again
     }
 
+    // A load that started before a world change and finished after the next world asked for the same key again: its
+    // texture (the last server's item under that id) went into the next world's entry, and that entry's own load then found
+    // it loaded and stopped, so the wrong icon stayed for the session. Here the first load runs on this thread and the next
+    // world's on another, which waits in its read until the first is done.
+    [Fact]
+    public void ALoadFromBeforeAWorldChangeDoesNotFillTheNextWorldsIcon()
+    {
+        var pixels = new Dictionary<ulong, byte>();
+        ItemIcons.GameItem = id => id.Value == Id(Logs).Value ? (Volatile.Read(ref _session) == 1 ? Logs : Sword) : null;
+        ItemIcons.Upload = (px, w, h) => { var handle = Interlocked.Increment(ref _next); lock (pixels) pixels[handle] = px[0]; return handle; };
+        using var nextAsked = new ManualResetEventSlim();
+        using var firstDone = new ManualResetEventSlim();
+        Thread? next = null;
+        ItemIcons.Decode = (g, bucket) =>
+        {
+            if (g == Logs)
+            {
+                next = new Thread(() =>
+                {
+                    Volatile.Write(ref _session, 2);
+                    _now += 1_500;  // the session is looked at once a second
+                    ItemIcons.Handle(Id(Logs), 64, out _, out _);
+                });
+                next.Start();
+                Assert.True(nextAsked.Wait(5_000));
+                return (Enumerable.Repeat((byte)1, bucket * bucket * 4).ToArray(), bucket, bucket);
+            }
+            nextAsked.Set();
+            firstDone.Wait(5_000);
+            return (Enumerable.Repeat((byte)2, bucket * bucket * 4).ToArray(), bucket, bucket);
+        };
+
+        ItemIcons.Handle(Id(Logs), 64, out _, out _);
+        firstDone.Set();
+        Assert.True(next!.Join(5_000));
+
+        var icon = ItemIcons.Handle(Id(Logs), 64, out _, out _);
+        lock (pixels) Assert.Equal((byte)2, pixels.GetValueOrDefault(icon));
+    }
+
     [Fact]
     public void ThePlaceholderIsANeutralFrame()
     {
