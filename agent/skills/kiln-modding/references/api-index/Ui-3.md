@@ -1,5 +1,23 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayerBarAnchor `0.2.56` — Where and how the game drew one of the player's bars in the latest UI frame.
+- `Bar { get; init; } -> PlayerBar` — Which bar.
+- `CanvasPosition { get; init; } -> Vector2` — The bar's top-left corner in the game's UI canvas units.
+- `CanvasSize { get; init; } -> Vector2` — The bar's width and height in canvas units (at the current resolution, UI scale and HUD layout).
+- `DisplayName { get; } -> string` — The bar's name for tools and logs ("Health", "Mana", "Stamina", "Focus").
+- `Frame { get; init; } -> ulong` — The UI frame the rectangle is from (0 = never drawn); compare with `PlayerBars.Frame`.
+- `GameTickSpacing { get; init; } -> float` — The game's own tick spacing for this bar in this frame, in value units (the mana bar: the selected spell's mana...
+- `HasScreenRect { get; init; } -> bool` — True when `PlayerBarAnchor.ScreenPosition` and `PlayerBarAnchor.ScreenSize` hold window pixels.
+- `IsVisible { get; init; } -> bool` — True when the game drew the bar in the latest completed UI frame.
+- `Max { get; init; } -> int` — The bar's max as the HUD drew it (the bar's full width).
+- `ScreenPosition { get; init; } -> Vector2` — The bar's top-left corner in window pixels (the frame's viewport origin + canvas x pixels per unit, as...
+- `ScreenSize { get; init; } -> Vector2` — The bar's width and height in window pixels.
+- `Shield { get; init; } -> int` — The shield (absorb) drawn on this bar in that frame, in health points; 0 for none.
+- `TickSpacing { get; init; } -> float` — The tick spacing drawn, in the bar's value units; 0 = no ticks (also when a mod's spacing was finer than max / 512).
+- `TickSpacingSet { get; init; } -> bool` — True when a mod's `PlayerBars.SetTickSpacing` drew this bar's ticks.
+- `Value { get; init; } -> int` — The bar's value as the HUD drew it.
+- `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.
+
 ## Render — Render events, the game's camera and frame diagnostics (client).
 - `static Available { get; } -> bool` — Render events and drawing work in this process (a game client with Kiln's overlay).
 - `static Camera { get; } -> RenderCamera` — The latest camera.
@@ -407,6 +425,12 @@ enum: End, AfterStats
 - `Reason { get; init; } -> string` — Why the touchpad is or is not available, in a sentence; never null (empty when initialized with null).
 - `Samples { get; init; } -> ulong` — How many touch samples this slot published since the game started.
 
+## TriggerHandle `1.0.0` — Identifies an effect for `PadTriggers.Stop`.
+- `TriggerHandle()`
+- `TriggerHandle(ulong Value)`
+- `IsValid { get; } -> bool` — True: an effect was started.
+- `Value { get; init; } -> ulong` — kiln.ui.input's handle, 0 when no effect was started.
+
 ## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
 - `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
 - `static AddMenuSection(string modId, UiMenuSection section) -> UiMenuSectionHandle` `1.0.0` — Adds a section of `modId` to the Kiln menu's rail, under its "Mods" caption between Conflicts and Developer: a row...
@@ -470,29 +494,3 @@ enum: End, AfterStats
 - `static PanelFocused(IDisposable panel) -> bool` `1.0.0` — Whether `panel` has the keyboard and the controller now (`Crafting.FocusPanel`).
 - `static ReturnFocus() -> void` `1.0.0` — Gives the keyboard and the controller back to the game's screen from whichever panel has them (none: nothing).
 - `static Tabs(uint workshop, string? language = null) -> IReadOnlyList<CraftingMenuTab>` `0.2.71` — The tabs of `workshop`'s crafting menu (0: the player's own crafting) as the menu shows them once it rebuilds its...
-
-## Ui.DamageNumbers `0.2.51` — Intercept, recolour, reword or hide the game client's floating damage numbers, or read live floating numbers each frame (screen position, age, metadata).
-- `static Available { get; } -> bool` — True when this client build supports intercepting and reading floating damage numbers.
-- `const Capability = "ui.damage_numbers" -> string` — The sigdb / capability row name (`ui.damage_numbers`).
-- `static CopyLive(List<DamageNumberSnapshot> destination) -> ulong` — Copies the live floating damage numbers from the last completed game UI frame into `destination` (clearing it first)...
-- `static Hidden { get; set; } -> bool` — Gets or sets whether the game's own floating damage numbers are hidden globally while still firing...
-- `static LabelsAvailable { get; } -> bool` `0.2.53` — True when this runtime supports hiding and editing floating hit-modifier labels (`DamageNumbers.LabelsHidden`...
-- `static LabelsHidden { get; set; } -> bool` `0.2.53` — Gets or sets whether the game's floating hit-modifier labels (`DamageLabel`: Critical, Effective, Backstab Damage...
-- `static Live { get; } -> IReadOnlyList<DamageNumberSnapshot>` — Live floating damage numbers from the last completed game UI frame (screen position, age, scale, alpha, text...
-- `const MaxLabelTextBytes = 128 -> int` `0.2.53` — Maximum UTF-8 bytes of a custom hit-modifier label's text.
-- `const MaxTextBytes = 128 -> int` — Maximum UTF-8 bytes of a damage number's text.
-- `static Subscribe(Action<DamageNumberEvent> handler, int order = 0) -> IDisposable` — Registers a per-number handler invoked once on the UI thread when each floating damage number first draws, in...
-- `static UnavailableReason { get; } -> string` — Why `DamageNumbers.Available` is false, or empty string when true.
-
-## Ui.EnemyBars `0.2.53` — Suppress Enshrouded's overhead hostile health bars and level badges globally or per enemy, and read each enemy's live projected screen/canvas anchor coordinates (even...
-- `static Available { get; } -> bool` — True when running on a game client whose overhead health-widget hooks resolved cleanly (`EnemyBars.Capability`).
-- `const Capability = "ui.enemy_bars" -> string` — The capability row: `ui.enemy_bars`.
-- `static ClearHidden() -> void` — Releases every per-entity hide hold registered by your mod (does not change `EnemyBars.Hidden`).
-- `static CopyLive(List<EnemyBarSnapshot> destination) -> ulong` — Copies the most recent frame's enemy bar snapshots into `destination` (cleared first) and returns the native UI...
-- `static Hidden { get; set; } -> bool` — Globally hides the game's overhead hostile health bars and level badges for your mod (without touching the player's...
-- `static Hide(EntityId entity) -> void` — Hides the game's overhead bar and level badge for `entity` across gated overhead widget kinds...
-- `static IsHidden(EntityId entity) -> bool` — True when `entity` currently has an active per-entity hide hold from any mod.
-- `static Live { get; } -> IReadOnlyList<EnemyBarSnapshot>` — All enemy bar snapshots published during the most recent UI frame (convenience allocation; prefer...
-- `static Show(EntityId entity) -> void` — Releases your mod's per-entity hide hold on `entity` (other mods' holds and global `EnemyBars.Hidden` stays in effect).
-- `static TryGetAnchor(EntityId entity, out EnemyBarSnapshot? snapshot) -> bool` — Looks up the latest projected screen/canvas anchor and status snapshot for `entity` without allocating a list.
-- `static UnavailableReason { get; } -> string` — Plain-word reason why `EnemyBars.Available` is false; empty when available.

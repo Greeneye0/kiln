@@ -183,6 +183,9 @@ enum: None, Focus, World, Lost
 - `TextInput { get; init; } -> bool` — A Kiln text field has the keyboard (the player is typing in Kiln's overlay).
 - `VirtualKey { get; init; } -> uint` — The Windows virtual-key code; for the mouse (`KeyListenFlags.Mouse`) 0x04 middle, 0x05 Mouse4, 0x06 Mouse5, and...
 
+## LocalSilhouetteState `1.0.0` — Progress of the local outline.
+enum: Inactive, NotInPlay, NotInvisible, PoseUnavailable, WaitingForPose, WaitingForModels, NoModels, NoCamera, OutOfView, WaitingForDraw, Drawn, RendererUnavailable
+
 ## MarkerShape — Marker shapes for `WorldDraw.Marker`.
 enum: Diamond, Circle, Square, Triangle, Cross
 
@@ -462,6 +465,67 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 - `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
 - `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
 
+## PadTrigger `1.0.0` — One of a DualSense's two adaptive triggers.
+enum: L2, R2
+
+## PadTriggerEffect `1.0.0` — An effect for `PadTriggers.Set`.
+- `End { get; } -> int` — Last zone of a weapon effect, or 0 for the other kinds.
+- `Equals(PadTriggerEffect other) -> bool`
+- `Hz { get; } -> int` — Vibrations per second, or 0 for the other kinds.
+- `Kind { get; } -> PadTriggerEffectKind` — The effect chosen by the mod.
+- `static operator !=(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static operator ==(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static Resistance(int start, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` on.
+- `Start { get; } -> int` — First zone of the effect, 0 to 9.
+- `Strength { get; } -> int` — The strength of the effect, 1 to 8.
+- `static Vibration(int start, int strength, int hz) -> PadTriggerEffect` — The trigger vibrates from zone `start` on.
+- `static Weapon(int start, int end, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` to zone `end`, then gives way, like the trigger of a gun.
+
+## PadTriggerEffectKind `1.0.0` — The kind of effect on an adaptive trigger.
+enum: None, Resistance, Weapon, Vibration
+
+## PadTriggers `1.0.0` — Sets effects on the adaptive triggers of a DualSense or DualSense Edge that is connected by USB, and reports the effect that the game requests.
+- `const GameCapability = "ui.pad_triggers.game" -> string` — The capability of `PadTriggers.OnGameEffect`: available when Kiln can read the requested effect in this game build.
+- `static OnGameEffect(Action<GameTriggerChange> handler) -> IDisposable` — Calls `handler` for each change of the effect that the game requests, and of the player's setting for adaptive triggers.
+- `static Set(int controller, PadTrigger trigger, PadTriggerEffect effect, TimeSpan duration) -> TriggerHandle` — Starts an effect on a trigger.
+- `static State(int controller = 0) -> PadTriggerState` — Says whether effects reach the triggers of a controller slot, why (`PadTriggerState.Reason`), and which trigger...
+- `static Stop(TriggerHandle effect) -> bool` — Ends an effect.
+- `static StopAll() -> int` — Ends all trigger effects of the calling mod, and returns their number.
+- `static TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration) -> bool` — Reads back a live effect, even while another effect plays or the controller is unplugged.
+- `const UsbCapability = "ui.pad_triggers.usb" -> string` — The capability of `PadTriggers.Set`: available while a wired DualSense is connected that Kiln can use.
+
+## PadTriggerState `1.0.0` — The state of a controller's adaptive triggers, from `PadTriggers.State`.
+- `PadTriggerState()`
+- `PadTriggerState(int Controller, bool Available, bool L2, bool R2, int Effects)`
+- `Available { get; init; } -> bool` — True: a wired DualSense is in this slot, and effects reach its triggers.
+- `Controller { get; init; } -> int` — The controller slot, 0 to 3.
+- `DisplayName { get; } -> string` — The state as text, for example "controller 0 triggers: ready".
+- `Effects { get; init; } -> int` — The number of effects of all mods on both triggers, including those that wait behind a newer one.
+- `L2 { get; init; } -> bool` — True: L2 plays an effect.
+- `R2 { get; init; } -> bool` — True: R2 plays an effect.
+- `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
+
+## PlayDisplayHolder `1.0.0` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
+- `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
+- `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
+- `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
+- `Owner { get; init; } -> string` — Id of the mod holding it (`"kiln"` for Kiln's own holds).
+- `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
+- `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
+
+## PlayDisplayHoldOptions `1.0.0` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all HUD parts, floating stamina ring, prompts, world names and...
+- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
+- `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
+- `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
+
+## PlayDisplayState `1.0.0` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
+
 ## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
 - `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
 - `Count { get; } -> int` — The number of rows.
@@ -478,21 +542,3 @@ enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A
 
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
-
-## PlayerBarAnchor `0.2.56` — Where and how the game drew one of the player's bars in the latest UI frame.
-- `Bar { get; init; } -> PlayerBar` — Which bar.
-- `CanvasPosition { get; init; } -> Vector2` — The bar's top-left corner in the game's UI canvas units.
-- `CanvasSize { get; init; } -> Vector2` — The bar's width and height in canvas units (at the current resolution, UI scale and HUD layout).
-- `DisplayName { get; } -> string` — The bar's name for tools and logs ("Health", "Mana", "Stamina", "Focus").
-- `Frame { get; init; } -> ulong` — The UI frame the rectangle is from (0 = never drawn); compare with `PlayerBars.Frame`.
-- `GameTickSpacing { get; init; } -> float` — The game's own tick spacing for this bar in this frame, in value units (the mana bar: the selected spell's mana...
-- `HasScreenRect { get; init; } -> bool` — True when `PlayerBarAnchor.ScreenPosition` and `PlayerBarAnchor.ScreenSize` hold window pixels.
-- `IsVisible { get; init; } -> bool` — True when the game drew the bar in the latest completed UI frame.
-- `Max { get; init; } -> int` — The bar's max as the HUD drew it (the bar's full width).
-- `ScreenPosition { get; init; } -> Vector2` — The bar's top-left corner in window pixels (the frame's viewport origin + canvas x pixels per unit, as...
-- `ScreenSize { get; init; } -> Vector2` — The bar's width and height in window pixels.
-- `Shield { get; init; } -> int` — The shield (absorb) drawn on this bar in that frame, in health points; 0 for none.
-- `TickSpacing { get; init; } -> float` — The tick spacing drawn, in the bar's value units; 0 = no ticks (also when a mod's spacing was finer than max / 512).
-- `TickSpacingSet { get; init; } -> bool` — True when a mod's `PlayerBars.SetTickSpacing` drew this bar's ticks.
-- `Value { get; init; } -> int` — The bar's value as the HUD drew it.
-- `WasSeen { get; init; } -> bool` — True when the bar was drawn at least once since the client world started; the rectangle is then the last one drawn.

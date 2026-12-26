@@ -10,7 +10,7 @@ From mod API 0.2.64, both C# views and the native registry also list [community 
 - C ABI service: `kiln.gate.functions` (`kiln_gate_functions.h`)
 - C++20 typed bindings: `game_functions/<area>.g.h` or `game_functions.g.h` (`namespace kiln::gate::functions`)
 - C#: `Kiln.GameFunctions` (Kiln.Hooks) and `Registries.GameFunctions` (Kiln.Registry)
-- Listed: the service and advanced tiers (336 functions). Internal-tier functions are not listed on this page, though mods can still reach them by name through `kiln.gate.functions` and `Kiln.GameFunctions`.
+- Listed: the service and advanced tiers (337 functions). Internal-tier functions are not listed on this page, though mods can still reach them by name through `kiln.gate.functions` and `Kiln.GameFunctions`.
 
 **Stability tiers (information only):** mods (native, hosted, and C#) may call, subscribe to and tap any listed function whose **Stages**, side, thread and capability allow it, regardless of tier. Kiln logs one information line per mod and function on first use of a **service** or **internal** entry and records it in `state/hooks.json`:
 - **advanced**: kept through 1.x like the rest of the API.
@@ -365,6 +365,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 | `render.view` | Render View | client | render | service | observe, before, after | `-` | - |
 | `build.tlsfAllocate` | Pool Allocate | both | any | service | observe, after | `-` | - |
 | `ui.clipPop` | Pop UI Clip Rectangle | client | clientMain | service | call | `-` | - |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | picked |
 
 ## Named calls
 
@@ -4291,4 +4292,19 @@ Takes back the clip rectangle set last with ui.clipPush, so the drawing that fol
 - Stages: call
 - Arguments: 0 `uiContext`: pointer (ArgInt)
 - Returns: nothing
+
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Side and thread: client, clientMain
+- Tier: service; capability: `ui.pad_triggers.game`
+- Stages: observe
+- Arguments: 0 `context`: pointer (ArgInt)
+- Returns: nothing
+
+| Tap | Mode | Checked | Capability | Reads | Writes | write_mask |
+|---|---|---|---|---|---|---|
+| `picked` | observe | no | `ui.pad_triggers.game` | effect, settings | - | `0x0` |
 

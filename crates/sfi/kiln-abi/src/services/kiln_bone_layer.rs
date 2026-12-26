@@ -92,4 +92,5 @@ pub struct KilnBoneLayerApi {
     pub drawn: Option<unsafe extern "C" fn(u32, u32, *mut KilnBoneDrawn) -> KilnResult>,
     pub proportions: Option<unsafe extern "C" fn(KilnOwner, u32, *const KilnBoneSizeRow, u32, u32) -> KilnResult>,
     pub status: Option<unsafe extern "C" fn(*mut KilnBoneStatus) -> KilnResult>,
+    pub silhouette: Option<unsafe extern "C" fn(u32, *mut f64, *mut f32, *mut f32, *mut f32, u32) -> u32>,
 }

@@ -18,6 +18,9 @@
 #include "states.h"
 #include "typedb.h"
 #include "villager.h"
+#include "crafter_clip.h"
+#include "../../villager_templates.h"
+#include <set>
 
 using namespace kpa;
 using json = nlohmann::json;
@@ -67,6 +70,124 @@ const TypeDb* types_of(const std::string& path) {
     return t.get();
 }
 
+// No game data required. One 40-frame clip in a 63-frame mask window, one
+// moving hand, a stationary hip and default scale. A second rig adds a child.
+void retarget_test(const TypeDb& types) {
+    using namespace kpa::retarget;
+    bool refused = false;
+    try { Format missing{TypeDb{}}; } catch (const std::exception&) { refused = true; }
+    check("refuse missing game type layouts",refused);
+    const Format format(types);
+    auto skeleton = [&](uint32_t n) {
+        Bytes b(72+54*n);
+        put(b,16,56u); put(b,20,n);
+        put(b,24,48+4*n); put(b,28,n);
+        put(b,48,n);
+        put(b,64,8+6*n); put(b,68,n);
+        for (uint32_t i = 0; i < n; ++i) {
+            put(b,72+4*i,i);
+            put(b,72+4*n+2*i,uint16_t(i-1));
+            put(b,72+6*n+48*i,Q{0,0,0,1});
+            if (i == 1) put(b,72+6*n+48*i+16,Q{0,1,0,0});
+        }
+        return Rig(format,b);
+    };
+    auto player = skeleton(102), target = skeleton(103);
+    player.hash = 0xfc3f3c1de4e88993ULL;
+    Mapping map(player,target);
+    Bytes in(80);
+    put(in,0,player.hash); put(in,8,.0001f); put(in,12,.0001f);
+    put(in,20,28u); put(in,24,1u); put(in,28,52u);
+    put(in,36,uint16_t(60)); put(in,38,uint16_t(40)); put(in,40,player.count);
+    put(in,54,uint16_t(63)); put(in,56,uint16_t(1)); put(in,58,uint16_t(1)); put(in,60,uint16_t(1));
+    append(in, (uint64_t{1} << 40) | 1);
+    append(in,uint16_t(74));
+    for (int i = 0; i < 2; ++i) {
+        append(in,std::array<int16_t,4>{0,0,0,32767});
+        append(in,uint64_t{0});
+    }
+    auto defaults = [&](int omit) {
+        append(in,uint16_t(omit < 0 ? 102 : 101));
+        for (uint16_t i = 0; i < 102; ++i)
+            if (i != omit) append(in,i);
+        in.resize((in.size()+7) & ~size_t(7));
+    };
+    defaults(74);
+    append(in,std::array<int16_t,4>{1,0,10000,0});
+    defaults(1);
+    defaults(-1);
+    in.resize((in.size()+31) & ~size_t(15));
+    put(in,32,uint32_t((in.size()-80)/16));
+    Bytes mask(8+8*player.count,0xff);
+    put(mask,0,8u); put(mask,4,uint32_t(player.count));
+    for (unsigned j = 0; j < player.count; ++j) {
+        put(mask,8+j*8,uint8_t(j));
+        put(mask,12+j*8,1.f);
+    }
+    auto weights = map.mask(mask);
+    check("ignore bone index padding",get<uint32_t>(weights,8+8*102) == 102 && get<float>(weights,12+8*102) == 1.f);
+    auto out = map.clip(format,in);
+    check("retargeted header and hand", get<uint64_t>(out,0) == target.hash && get<uint16_t>(out,40) == 103 &&
+          get<uint16_t>(out,88) == 74 && get<uint16_t>(out,122) == 102);
+    for (size_t i : {0u,20u,32u,48u,80u,88u,122u}) {
+        Bytes bad = in;
+        bad[i] ^= 0xff;
+        bool refused = false;
+        try { map.clip(format,bad); } catch (const std::exception&) { refused = true; }
+        check("invalid clip field at " + std::to_string(i),refused);
+    }
+}
+
+void crafters(const std::string& dir, const TypeDb& types) {
+    using namespace kc::villagercombat;
+    auto read = [&](const Guid& g, uint32_t t, Bytes* data) {
+        *data = slurp_bytes(dir + "/" + g.text() + "-" + std::to_string(t));
+        return !data->empty();
+    };
+    auto save = [&](const std::string& name, const Bytes& b) {
+        std::ofstream f(dir + "/" + name,std::ios::binary);
+        f.write(reinterpret_cast<const char*>(b.data()),b.size());
+        check("write " + name,bool(f));
+    };
+    auto combat = slurp_bytes(dir + "/combat");
+    std::set<const Crafter*> done;
+    for (auto& v : kVillagers) {
+        if (!v.rig || !done.insert(v.rig).second) continue;
+        Guid id, rig;
+        Guid::parse(v.rig->graph,&id);
+        Guid::parse(v.rig->hierarchy,&rig);
+        Bytes game;
+        check("crafter graph",read(id,fnv1a(kGraphType),&game));
+        try {
+            auto cooked = merge_crafter(combat,game,rig,types,read);
+            check("combat assets",cooked.assets.size() > 200);
+            bool missing = false;
+            try {
+                merge_crafter(combat,game,rig,types,[&](const Guid& g, uint32_t t, Bytes* b) {
+                    return t != fnv1a(kSequences) && read(g,t,b);
+                });
+            } catch (const std::exception&) { missing = true; }
+            check("absent clip notifies",missing);
+            for (const auto& res : cooked.assets) save(res.id.text()+"-"+std::to_string(res.type),res.bytes);
+            save(id.text(),cooked.graph);
+            for (const char* bad : {kJointAnim,"keen::ModelHierarchyResource","keen::anim_graph::BoneMaskResource"}) {
+                bool refused = false;
+                try {
+                    merge_crafter(combat,game,rig,types,[&](const Guid& g,uint32_t t,Bytes* data) {
+                        if (t != fnv1a(bad)) return read(g,t,data);
+                        data->assign(13,0xff);
+                        return true;
+                    });
+                } catch (const std::exception&) { refused = true; }
+                check(std::string(bad)+" truncated",refused);
+            }
+        } catch (const std::exception& e) {
+            check(v.name,false,e.what());
+        }
+    }
+    check("eight crafter graphs",done.size() == 8);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -75,6 +196,12 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string dir = argv[1];
+    using namespace kc::villagercombat;
+    for (const auto& v : kVillagers) {
+        check("body read", requested(std::string("1 villager template(s) get a combat body: ") + v.id,v));
+        check("clone base", requested(std::string("2 villager template(s) get a combat body: game:other, a:b/") + v.guid + "/companion/hammer",v));
+        check("exact name", !requested(std::string("1 villager template(s) get a combat body: ") + v.id + "_other",v));
+    }
     const ojson cases = ojson::parse(slurp(dir + "/villager-cases.json"));
     const TypeDb* bundled = nullptr;
     const Bytes* synth_v = nullptr;
@@ -134,6 +261,7 @@ int main(int argc, char** argv) {
         for (const auto& x : c["entered"]) entered.push_back(x.get<uint32_t>());
         check(name + ": entered ids", r.graph && graph_entered_ids(*r.graph, *types) == entered);
     }
+    if (bundled) retarget_test(*bundled);
     if (bundled && synth_v && synth_p) {
         // the lab switch: a field the merge writes taken as missing
         const VillagerMergeResult off = merge_villager(synth_v, synth_p, *bundled, "hierarchy");
@@ -151,6 +279,7 @@ int main(int argc, char** argv) {
     } else {
         check("villager cases: the synthetic case is there", false);
     }
+    if (bundled && std::ifstream(dir + "/combat")) crafters(dir,*bundled);
     std::printf("villager: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed ? 1 : 0;
 }

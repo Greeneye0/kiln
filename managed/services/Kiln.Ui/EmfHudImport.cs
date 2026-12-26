@@ -42,11 +42,11 @@ internal static class EmfHudImport
     /// <summary>EMF's file size limit (kLayoutFileMax).</summary>
     internal const int MaxBytes = 64 * 1024;
 
-    /// <summary>The scopes of the 13 game parts, in the order of <see cref="GameHudPart"/>.</summary>
+    /// <summary>The scopes of the 14 game parts, in the order of <see cref="GameHudPart"/>.</summary>
     internal static readonly string[] PartScopes =
     [
         "playerStatusParent", "buffRow", "doActionbar", "compassSurvivalMeterParent", "meterParent", "journalInfo",
-        "headDiveAndGliderParent", "lootLogRoot", "bossRoot", "crosshairAligner", "chatParent", "notificationParent", "multiToolRoot",
+        "headDiveAndGliderParent", "lootLogRoot", "bossRoot", "crosshairAligner", "chatParent", "notificationParent", "multiToolRoot", "floatingResourceWidgetRoot",
     ];
 
     private static readonly string[] BarScopes = ["bar:health", "bar:mana", "bar:stamina"];

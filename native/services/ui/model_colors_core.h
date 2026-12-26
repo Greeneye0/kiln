@@ -4,7 +4,9 @@
 // and the beat, the two words of the instance data they multiply, and the table the upload tap reads.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -21,10 +23,17 @@ namespace kui::mcolor {
 // draws it.
 constexpr uint32_t kWhite = 0xFFFFFFu;
 
+struct Dyes {
+    std::array<uint32_t, 3> rgb{};
+    bool present = false;
+    bool operator==(const Dyes&) const = default;
+};
+
 struct Packed {
     uint32_t glow = kWhite;
     uint32_t tint = kWhite;
-    bool as_drawn() const { return glow == kWhite && tint == kWhite; }
+    Dyes dyes{};
+    bool as_drawn() const { return glow == kWhite && tint == kWhite && !dyes.present; }
     bool operator==(const Packed&) const = default;
 };
 
@@ -40,17 +49,26 @@ inline void apply(const Packed& p, uint32_t& tint_word, uint32_t& glow_word) {
                 (scale_byte(glow_word >> 24, (p.glow >> 16) & 0xFFu) << 24);
 }
 
+// The upload scratch record belongs to one instance. Leave the upper bytes for overlays.
+inline void apply_dyes(const Dyes& dyes, uint8_t* words) {
+    if (dyes.present)
+        for (size_t i = 0; i < dyes.rgb.size(); ++i)
+            std::memcpy(words + i * sizeof(uint32_t), &dyes.rgb[i], 3);
+}
+
 struct Levels {
+    Dyes dyes{};
     float v[6] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f};  // glow r g b, tint r g b
 };
 
 inline Packed pack(const Levels& l) {
     const auto byte = [](float x) { return static_cast<uint32_t>(std::clamp(x, 0.f, 1.f) * 255.f + 0.5f); };
-    return Packed{byte(l.v[0]) | (byte(l.v[1]) << 8) | (byte(l.v[2]) << 16), byte(l.v[3]) | (byte(l.v[4]) << 8) | (byte(l.v[5]) << 16)};
+    return Packed{byte(l.v[0]) | (byte(l.v[1]) << 8) | (byte(l.v[2]) << 16), byte(l.v[3]) | (byte(l.v[4]) << 8) | (byte(l.v[5]) << 16), l.dyes};
 }
 
 inline bool valid(const KilnRenderModelColors* c) {
-    if (!c || c->size < sizeof(KilnRenderModelColors) || !c->entity || c->flags) return false;
+    if (!c || c->size < sizeof(KilnRenderModelColors) || !c->entity || c->flags > 1) return false;
+    if (c->flags && c->size < sizeof(KilnRenderModelDyes)) return false;
     for (int i = 0; i < 3; ++i)
         if (!(c->glow[i] >= 0.f && c->glow[i] <= 1.f) || !(c->tint[i] >= 0.f && c->tint[i] <= 1.f)) return false;
     if (!c->pulse_ms) return true;
@@ -68,7 +86,7 @@ struct Want {
     uint64_t order = 0;  // the later call wins at the same priority
 
     bool same_look(const Want& o) const {
-        return std::equal(to.v, to.v + 6, o.to.v) && beat_ms == o.beat_ms && (!beat_ms || low == o.low);
+        return to.dyes == o.to.dyes && std::equal(to.v, to.v + 6, o.to.v) && beat_ms == o.beat_ms && (!beat_ms || low == o.low);
     }
     Levels at(uint64_t now) const {
         Levels l = to;
@@ -93,6 +111,12 @@ public:
         for (int i = 0; i < 3; ++i) {
             w.to.v[i] = c.glow[i];
             w.to.v[3 + i] = c.tint[i];
+        }
+        if (c.flags && c.size >= sizeof(KilnRenderModelDyes)) {
+            w.to.dyes.present = true;
+            // colors is the first member of the size-checked Kiln ABI record.
+            const auto& extra = reinterpret_cast<const KilnRenderModelDyes&>(c);
+            std::copy_n(extra.dyes, w.to.dyes.rgb.size(), w.to.dyes.rgb.begin());
         }
         w.priority = c.priority;
         w.order = ++order_;
@@ -194,6 +218,7 @@ private:
         if (!e.fade_ms || now - e.since >= e.fade_ms) return to;
         const float k = static_cast<float>(now - e.since) / static_cast<float>(e.fade_ms);
         Levels out;
+        out.dyes = to.dyes;
         for (int i = 0; i < 6; ++i) out.v[i] = e.from.v[i] + (to.v[i] - e.from.v[i]) * k;
         return out;
     }
@@ -227,7 +252,7 @@ class Table {
 public:
     static constexpr uint32_t kPageSize = 1024, kPages = 16384;  // a model handle's index is 24 bits
 
-    void set(uint32_t index, const Packed& p) { store(index, p.as_drawn() ? 0 : word(p)); }
+    void set(uint32_t index, const Packed& p) { store(index, p.as_drawn() ? 0 : word(p), p.dyes); }
     void remove(uint32_t index) { store(index, 0); }
 
     bool empty() const noexcept { return used_.load(std::memory_order_relaxed) == 0; }
@@ -238,6 +263,13 @@ public:
         const Page* page = dir_[p].load(std::memory_order_acquire);
         const uint64_t w = page ? page->slot[index % kPageSize].load(std::memory_order_acquire) : 0;
         if (!w) return false;
+        out->dyes.present = (w & kHasDyes) != 0;
+        if (out->dyes.present) {
+            const auto& dyes = page->dyes[index % kPageSize];
+            for (size_t i = 0; i < 3; ++i) out->dyes.rgb[i] = dyes[i].load(std::memory_order_acquire);
+            // A rewrite invalidates the slot first. Never combine colours from two owners.
+            if (page->slot[index % kPageSize].load(std::memory_order_acquire) != w) return false;
+        } else out->dyes = {};
         out->glow = static_cast<uint32_t>(w) & kWhite;
         out->tint = static_cast<uint32_t>(w >> 24) & kWhite;
         return true;
@@ -266,10 +298,14 @@ private:
     struct Page {
         std::atomic<uint64_t> slot[kPageSize] = {};
         std::atomic<uint8_t> seen[kPageSize] = {};
+        std::atomic<uint32_t> dyes[kPageSize][3] = {};
     };
     static uint64_t word(const Packed& p) { return (uint64_t{1} << 63) | (static_cast<uint64_t>(p.tint) << 24) | p.glow; }
 
-    void store(uint32_t index, uint64_t w) {
+    static constexpr uint64_t kHasDyes = uint64_t{1} << 62;
+    uint64_t change_ = 0;
+
+    void store(uint32_t index, uint64_t w, const Dyes& dyes = {}) {
         const uint32_t p = index / kPageSize;
         if (p >= kPages) return;
         std::lock_guard lk(write_mu_);
@@ -282,7 +318,12 @@ private:
         }
         std::atomic<uint64_t>& slot = page->slot[index % kPageSize];
         const uint64_t old = slot.load(std::memory_order_relaxed);
-        if (old == w) return;
+        if (dyes.present) {
+            w |= kHasDyes | ((++change_ & 0x3fff) << 48);
+            slot.store(0, std::memory_order_release);
+            for (size_t i = 0; i < 3; ++i)
+                page->dyes[index % kPageSize][i].store(dyes.rgb[i], std::memory_order_release);
+        } else if (old == w) return;
         if (!old) page->seen[index % kPageSize].store(0, std::memory_order_relaxed);
         slot.store(w, std::memory_order_release);
         if (!old) used_.fetch_add(1, std::memory_order_release);

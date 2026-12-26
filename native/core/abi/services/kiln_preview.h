@@ -66,6 +66,17 @@ typedef struct KilnPreviewStatus {
     char detail[128];
 } KilnPreviewStatus;
 
+/* A caller-owned snapshot of the local player's pose and visible equipment slots. No game pointers.
+ * The matrix buffer covers the model format's byte-sized joint indices. Only joint_count entries are used. */
+typedef struct KilnPreviewSilhouette {
+    uint32_t size, player;
+    double position[3];
+    float rotation[4], scale[3];
+    uint32_t joint_count, model_count;
+    uint8_t models[64][16];
+    float matrices[256 * 16];
+} KilnPreviewSilhouette;
+
 typedef struct KilnPreviewApi {
     KilnServiceHeader header; /* { sizeof(KilnPreviewApi), KILN_PREVIEW_VERSION } */
     KilnResult(KILN_CALL* create)(KilnOwner owner, uint32_t width, uint32_t height, KilnHandle* out);
@@ -86,6 +97,9 @@ typedef struct KilnPreviewApi {
      * Retirement or reuse of the id, a session/generation/template change or loss of equipment components ends it.
      * A layout change alone can keep it alive. info.player remains the local player. */
     KilnResult(KILN_CALL* create_entity)(KilnOwner owner, KilnEntity subject, uint32_t width, uint32_t height, KilnHandle* out);
+    /* Optional v2 tail (1.0). Client tick only. Ask only while drawing a local invisibility outline.
+     * NULL stops the request (any thread). NOT_FOUND when visible, or while waiting for a fresh pose. */
+    KilnResult(KILN_CALL* local_silhouette)(KilnPreviewSilhouette* out);
 } KilnPreviewApi;
 
 #ifdef __cplusplus
@@ -94,7 +108,7 @@ static_assert(sizeof(KilnPreviewInfo) == 168 && offsetof(KilnPreviewInfo, sessio
 static_assert(sizeof(KilnPreviewStatus) == 140 && offsetof(KilnPreviewStatus, detail) == 12, "KilnPreviewStatus: 140 bytes");
 static_assert(offsetof(KilnPreviewApi, create) == 8 && offsetof(KilnPreviewApi, image) == 40 &&
               offsetof(KilnPreviewApi, status) == 48 && offsetof(KilnPreviewApi, set_rotation) == 56 &&
-              offsetof(KilnPreviewApi, create_entity) == 64 && sizeof(KilnPreviewApi) == 72, "kiln.preview v2 entity tail");
+              offsetof(KilnPreviewApi, create_entity) == 64 && offsetof(KilnPreviewApi, local_silhouette) == 72 && sizeof(KilnPreviewApi) == 80, "kiln.preview v2 entity tail");
 } /* extern C */
 #endif
 #endif /* KILN_PREVIEW_H */

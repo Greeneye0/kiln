@@ -90,7 +90,7 @@ spawned, a chest it watches, an item) holds a number, not an entity. The ref typ
   spawned at run time, by the game or by Kiln), else the kiln.spawn tracker serial of a record re-found after a
   restart, else 0. **Players** (Kiln.Players): player slots (ids 1 to 1023), stamped per session, so the next player
   in the same slot is another entity.
-- **Since 1.0, kiln.world's incarnation** for an entity those sources leave at 0 (a prop, station or NPC the save
+- **Since 1.0, kiln.world's incarnation** for an entity those sources leave at 0 (an ordinary chest, prop, station or NPC the save
   loaded: no `SpawnTime`; a prop placed while the world runs has one, so its spawn stamp): `EntityRef.Of` captures kiln.world's incarnation of the id with the server
   world's session (capability `world.entity_incarnation`, [docs/re/entity-lifetime.md](../../re/entity-lifetime.md)).
   kiln.world gives an id a new incarnation at every birth, so `IsAlive` turns false once the prop is dismantled and its
@@ -100,6 +100,12 @@ spawned, a chest it watches, an item) holds a number, not an entity. The ref typ
   Its serials never compare equal to the sources' (a place of its own) nor across two worlds. Entities that already had
   a serial keep exactly the one they had. `GateKey.Of(EntityRef)` keys such a ref by its id alone (`e:<id>`), as before
   1.0 ([services/gate.md](../services/gate.md)).
+- **Chests and their pages.** A chest can link several eight-slot `DefaultInventory` entities. Each has its own
+  life and can have its own `EntityRef.Of(pageId).Serial`. A slot identifies the page and index. Keep the **owner**
+  for a [chest move](inventory.md#one-item-between-a-player-and-a-chest). `EventEntityKey.LifeSerial` is a separate
+  number assigned to an event key in this process. A chest loaded without `SpawnTime` has no such root key from the
+  decision broker. A linked page in a component watch gets a serial when it enters the watched trees. Neither number
+  can stand in for `EntityRef.Serial`.
 - **Where a ref still has no serial.** On a game build without `world.entity_incarnation` or while it is off, for an
   entity that was in the world before Kiln's hooks went in, for one whose incarnation kiln.world forgot (it forgets all of
   them when it cannot account for a birth or a retirement), in a client-only process, and when kiln.world's ledger stayed

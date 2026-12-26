@@ -230,7 +230,11 @@ internal static class UiModCalls
         }
         catch (Exception e)
         {
-            if (mod is not null) mod.Log.Error(e, $"{what} threw");
+            if (mod is not null)
+            {
+                mod.NotifyCallbackFault();
+                mod.Log.Error(e, $"{what} threw");
+            }
             else UiEngine.Log(LogLevel.Error, $"{what} threw: {e}");
             return false;
         }
@@ -663,6 +667,7 @@ internal static unsafe partial class UiEngine
 
     internal static string? HudUnloadStarting(ModContext mod)
     {
+        GameHudPlayHide.RemoveOwnedBy(mod);
         lock (Lock)
             if (_hud.Length > 0) HudPanels.SyncLines(_hud);
         return HudPanels.UnloadStarting(mod);
@@ -728,6 +733,7 @@ internal static unsafe partial class UiEngine
         GameHintsRuntime.RemoveOwnedBy(mod);  // its entries leave the game's key-hint bar on the next UI frame
         GameCompassRuntime.RemoveOwnedBy(mod);  // its marks leave the game's compass
         GameHudParts.RemoveOwnedBy(mod);  // its hide handles release: the parts it hid are back at the next UI frame
+        GameHudPlayHide.RemoveOwnedBy(mod);  // its whole play-display holds release immediately
         GameScreenRowsRuntime.RemoveOwnedBy(mod);  // its rows leave the game's screens (kiln-core drops its owner's too)
         DamageNumbersRuntime.RemoveOwnedBy(mod);   // its handlers and global hide leave damage numbers
         EnemyBarsRuntime.RemoveOwnedBy(mod);       // its global/per-entity enemy bar hides clear
@@ -833,12 +839,13 @@ internal static unsafe partial class UiEngine
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
         var screen = HudPanels.PlanFrame(f);
-        RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
-        HudPanels.DrawPreviews(ui);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
+        var hideKiln = GameHudPlayHide.ShouldHideKilnOverlay(screen, host);
+        if (!hideKiln) RenderDispatch.Frame(ui, screen);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        HudPanels.DrawPreviews(ui);
         ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
         // motion included), so it asks for the backdrop over the game page too, but not over the game's error popup there
@@ -879,7 +886,7 @@ internal static unsafe partial class UiEngine
             windows = _windows;
             hud = _hud;
         }
-        DrawWindows(ui, windows);
+        DrawWindows(ui, windows, hideNonInteractive: hideKiln);
         Ui.Crafting.DrawPanels(ui);
         EquipmentPanel.Draw(ui);
         EquipmentBoxes.Draw(ui);  // the same slots as boxes on the Character page, while the Equipment Manager is on
@@ -909,18 +916,21 @@ internal static unsafe partial class UiEngine
         }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
-        foreach (var (h, owner) in FrameHandlers.Snapshot())
+        if (!hideKiln)
         {
-            var looks = ui.LookDepth;
-            if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
-            ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
+            foreach (var (h, owner) in FrameHandlers.Snapshot())
+            {
+                var looks = ui.LookDepth;
+                if (!UiModCalls.Invoke(owner, h, ui, "Ui.Frame handler") && Fault(h, owner, "a frame handler")) FrameHandlers.Remove(h);
+                ui.RestoreLooks(looks);  // a look the handler left on never reaches the next one
+            }
         }
         var hudLooks = ui.LookDepth;
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try
         {
-            if (!earlyLines) DrawHud(ui, hud, screen);
-            DrawToasts(ui);
+            if (!earlyLines && !hideKiln) DrawHud(ui, hud, screen);
+            DrawToasts(ui, hideEveryday: hideKiln);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
         finally
@@ -1090,11 +1100,13 @@ internal static unsafe partial class UiEngine
 
     /// <summary>The open windows of this frame, in their docking order (UiDock.cs): each group of docked windows from
     /// the one that leads it this frame, every other window in its own order as before.</summary>
-    internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows);
+    internal static void DrawWindows(UiDraw ui) => DrawWindows(ui, Windows, hideNonInteractive: false);
 
-    private static void DrawWindows(UiDraw ui, UiWindow[] windows)
+    private static void DrawWindows(UiDraw ui, UiWindow[] windows, bool hideNonInteractive)
     {
-        var open = windows.Where(w => w.Open && !w.Disposed).ToArray();
+        var open = hideNonInteractive
+            ? windows.Where(static w => w.Open && !w.Disposed && (w.Options.Interactive || w.InputShare is { Panel: true })).ToArray()
+            : windows.Where(static w => w.Open && !w.Disposed).ToArray();
         if (open.Length == 0) return;
         var frame = UiDockFrame.Plan(open, UiViewport.Of(ui), ui.HeldMods, UiDocking.Live, UiDocking.Clock());
         try
@@ -1376,7 +1388,7 @@ internal static unsafe partial class UiEngine
         }
     }
 
-    private static void DrawToasts(UiDraw ui)
+    private static void DrawToasts(UiDraw ui, bool hideEveryday = false)
     {
         List<ToastItem> list;
         var now = DateTime.UtcNow;
@@ -1385,6 +1397,8 @@ internal static unsafe partial class UiEngine
         {
             // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
             lock (Toasts) list = Toasts.ToList();
+            if (list.Count == 0) return;
+            if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
             if (list.Count == 0) return;
             var gone = UiToastsLook.Draw(list, now, HudPanels.Boxes(includeLines: false));
             if (gone.Count == 0) return;
@@ -1400,6 +1414,7 @@ internal static unsafe partial class UiEngine
             list = Toasts.ToList();
         }
         if (changed) Recount();
+        if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
         if (list.Count == 0) return;
         var s = ui.Scale;
         var stack = new UiToastsLook.FallbackStack(HudPanels.Boxes(includeLines: true), ui.Width, ui.Height, s);

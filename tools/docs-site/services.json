@@ -1118,7 +1118,7 @@
         },
         {
           "name": "items.inventory_kinds",
-          "members": 1
+          "members": 2
         },
         {
           "name": "items.loot.filter",
@@ -1130,7 +1130,7 @@
         },
         {
           "name": "items.move",
-          "members": 10
+          "members": 11
         },
         {
           "name": "items.names",
@@ -2198,6 +2198,10 @@
           "members": 1
         },
         {
+          "name": "ui.game_hud_play_hide",
+          "members": 1
+        },
+        {
           "name": "ui.gemforge.inspect",
           "members": 2
         },
@@ -2328,7 +2332,7 @@
       "capabilities": [
         {
           "name": "saves.instance_data",
-          "members": 3
+          "members": 7
         },
         {
           "name": "ui.character_editor",
@@ -2348,7 +2352,7 @@
         },
         {
           "name": "visuals.colors",
-          "members": 1
+          "members": 2
         },
         {
           "name": "visuals.creature_attachments",

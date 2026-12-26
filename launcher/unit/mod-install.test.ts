@@ -69,6 +69,8 @@ describe("every reason is a sentence of the launcher's own", () => {
       expect(s.detail === null || s.detail === "engine words").toBe(true);
     }
     expect(failedSentence(t, failed("network")).detail).toBeNull();
+    expect(failedSentence(t, failed("io", {}, { neededBytes: 12 * 2 ** 30, freeBytes: 5 * 2 ** 30 })))
+      .toEqual({ text: "Kiln needs 12 GB of free disk space, but only 5.0 GB is free.", detail: null });
     // a newer Kiln is needed for its mod API or for the Kiln it names: one sentence for both
     for (const f of [failed("unsupported", { api: ">=0.3" }), failed("unsupported", {}, { needsKiln: ">=1.0.0-beta.1" })])
       expect(failedSentence(t, f)).toEqual({ text: en.modInstall.fail.needsKiln, detail: null });

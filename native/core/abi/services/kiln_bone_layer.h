@@ -127,6 +127,11 @@ typedef struct KilnBoneLayerApi {
     KilnResult (KILN_CALL* proportions)(KilnOwner owner, uint32_t entity, const KilnBoneSizeRow* rows, uint32_t count,
                                         uint32_t row_size);
     KilnResult (KILN_CALL* status)(KilnBoneStatus* out);
+    /* Since 1.0. Client-side local outline only. Copy a watched player's complete render pose.
+     * matrices has room for capacity 4x4 matrices. Returns the number copied, zero while waiting.
+     * With matrices NULL, stop that watch. Other bone readers are independent. */
+    uint32_t (KILN_CALL* silhouette)(uint32_t entity, double* position, float* rotation, float* scale,
+                                     float* matrices, uint32_t capacity);
 } KilnBoneLayerApi;
 
 #ifdef __cplusplus
@@ -141,11 +146,11 @@ static_assert(sizeof(KilnBoneSizeRow) == 12 && offsetof(KilnBoneSizeRow, length)
 static_assert(sizeof(KilnBoneDrawn) == 80 && offsetof(KilnBoneDrawn, rotation) == 24 && offsetof(KilnBoneDrawn, local_scale) == 68,
               "KilnBoneDrawn layout (x64)");
 static_assert(sizeof(KilnBoneStatus) == 32 && offsetof(KilnBoneStatus, poses) == 16, "KilnBoneStatus layout (x64)");
-static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, status) == 48 && sizeof(KilnBoneLayerApi) == 56,
+static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, status) == 48 && offsetof(KilnBoneLayerApi, silhouette) == 56 && sizeof(KilnBoneLayerApi) == 64,
               "KilnBoneLayerApi v1 layout (x64)");
 #else
 _Static_assert(sizeof(KilnBoneClipRow) == 48 && sizeof(KilnBoneTurnRow) == 56 && sizeof(KilnBoneDrawn) == 80,
                "kiln bone layer row layout (x64)");
-_Static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && sizeof(KilnBoneLayerApi) == 56, "KilnBoneLayerApi v1 layout (x64)");
+_Static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, silhouette) == 56 && sizeof(KilnBoneLayerApi) == 64, "KilnBoneLayerApi v1 layout (x64)");
 #endif
 #endif /* KILN_BONE_LAYER_H */

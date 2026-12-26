@@ -51,6 +51,17 @@ pub fn sha256_file(path: &Path) -> Result<(String, u64)> {
 }
 
 pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
+    hash_file(path, &mut crate::task::NoProgress)
+}
+
+pub(crate) fn sha256_file_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<(String, u64)> {
+    match hash_file(path, progress) {
+        Err(_) if progress.canceled() => Err(Error::new(ErrorCode::Canceled, "Canceled.")),
+        result => Ok(result?),
+    }
+}
+
+fn hash_file(path: &Path, progress: &mut dyn crate::task::Progress) -> std::io::Result<(String, u64)> {
     #[cfg(test)]
     crate::mod_package::fast_read::counters::inc_file_hash();
     let mut f = fs::File::open(path)?;
@@ -63,6 +74,7 @@ pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
             break;
         }
         size += n as u64;
+        crate::task::bytes(progress, "Checking file", size, n).map_err(std::io::Error::other)?;
         h.update(&buf[..n]);
     }
     Ok((hex(h.finalize().as_slice()), size))
@@ -184,13 +196,25 @@ pub(crate) fn mod_records(root: &Path) -> Result<Vec<Record>> {
     records_of(root, true, crate::mod_package::fast_read::play_workers(), &|| false)
 }
 
+pub(crate) fn records_with(root: &Path, mod_files: bool, progress: &mut dyn crate::task::Progress) -> Result<Vec<Record>> {
+    use crate::mod_package::fast_read;
+    let bytes = std::sync::atomic::AtomicU64::new(0);
+    let stop = fast_read::reporting(&bytes, progress, "Checking file");
+    records_counted(root, mod_files, fast_read::play_workers(), &stop, Some(&bytes))
+}
+
 fn records_of(root: &Path, mod_files: bool, workers: usize, stop: &dyn Fn() -> bool) -> Result<Vec<Record>> {
+    records_counted(root, mod_files, workers, stop, None)
+}
+
+fn records_counted(root: &Path, mod_files: bool, workers: usize, stop: &dyn Fn() -> bool,
+    bytes: Option<&std::sync::atomic::AtomicU64>) -> Result<Vec<Record>> {
     if !fs::metadata(root)?.is_dir() {
         return Err(Error::invalid(format!("{}: not a folder", root.display())));
     }
     let mut files = Vec::new();
     walk_paths(root, "", &mut files, mod_files && is_kiln_mod(root), stop)?;
-    crate::mod_package::fast_read::hash_file_list(&files, workers, stop)
+    crate::mod_package::fast_read::hash_file_list(&files, workers, bytes, stop)
 }
 
 fn walk_paths(

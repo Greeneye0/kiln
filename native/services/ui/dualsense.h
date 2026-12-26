@@ -10,12 +10,14 @@
 //    the Bluetooth HID service) is never opened: writing its report 0x31 switches the controller to its extended mode and
 //    DirectInput loses it. The device's USB parent is checked before a descriptor query, then the gamepad
 //    usage, identity and report sizes are verified on the actual read/write handle before I/O.
-//  - Output (rumble): report 0x02, 48 bytes, all zero but valid_flag0 = 0x03 (byte 1), the high-frequency (right) motor at
-//    byte 3, the low-frequency (left) motor at byte 4 and valid_flag2 bit 0x04 (byte 39: the controller's second
-//    compatible-vibration mode). That is the layout the issue (kiln#271) and Linux's hid-playstation driver use.
-//    The report that stops the motors leaves the three flags off: with them on the controller ignores haptic audio, and
-//    without them its motors stop (measured on firmware 0630 in kiln#463). The controller also stops its motors by itself
-//    about 4.9 s after a report, so each scan (once a second) sends a running motor's report again.
+//  - Output (rumble and triggers): report 0x02, 48 bytes, all zero but valid_flag0 = 0x03 (byte 1), the high-frequency
+//    (right) motor at byte 3, the low-frequency (left) motor at byte 4 and valid_flag2 bit 0x04 (byte 39: the controller's
+//    second compatible-vibration mode). That is the layout the issue (kiln#271) and Linux's hid-playstation driver use.
+//    A report without the motor flags stops the motors (measured on a DualSense, firmware 0630). Kiln stops them that way,
+//    because the controller ignores haptic audio after a report with the motor flags.
+//    An adaptive trigger is 11 bytes: R2 at byte 11 with valid_flag0 bit 0x04, L2 at byte 22 with bit 0x08. A trigger
+//    without its bit keeps its effect. But a report for the triggers alone would stop the motors, so each report sets the
+//    motors and the triggers together (Manager::Output holds both).
 //  - Input (touch): report 0x01, 64 bytes: the touchpad click is byte 10 bit 1; the first contact's byte 33 is its active
 //    bit (bit 7, 0 = a finger is down) and number (bits 0-6); its X is 12 bits in byte 34 and the low nibble of byte 35
 //    (0..1919). Those are the bytes the issue proves. Y (the high nibble of 35 and byte 36) and the second contact (37-40)
@@ -44,6 +46,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "trigger_mix.h"
 
 namespace kui::ds {
 
@@ -92,15 +96,27 @@ inline uint16_t usb_product(std::string_view parent) {
     return parent.starts_with("0ce6") ? kDualSense : parent.starts_with("0df2") ? kDualSenseEdge : 0;
 }
 
-// The rumble output report (report 0x02, 48 bytes): every other byte zero.
-inline std::array<uint8_t, kUsbOutputLen> usb_rumble(uint8_t low, uint8_t high) {
-    std::array<uint8_t, kUsbOutputLen> r{};
+using Report = std::array<uint8_t, kUsbOutputLen>;
+
+// The output report that sets both motors and the given triggers. With 0 for both motors it stops them. A trigger without a
+// value keeps its effect: pass trigger::off() to release it.
+inline Report usb_output(uint8_t low, uint8_t high, const trigger::Triggers& triggers = {}) {
+    Report r{};
     r[0] = kUsbOutputId;
-    if (!low && !high) return r;  // a stop: no motor flags, so that haptic audio plays again
-    r[1] = 0x03;  // valid_flag0: compatible vibration + haptics select
-    r[3] = high;  // the right (high-frequency) motor
-    r[4] = low;   // the left (low-frequency) motor
-    r[39] = 0x04; // valid_flag2: compatible vibration 2
+    if (low || high) {
+        r[1] = 0x03;  // valid_flag0: compatible vibration + haptics select
+        r[3] = high;  // the right (high-frequency) motor
+        r[4] = low;   // the left (low-frequency) motor
+        r[39] = 0x04; // valid_flag2: compatible vibration 2
+    }
+    const auto put = [&](trigger::Side side, uint8_t flag, size_t at) {
+        const auto& bytes = triggers[static_cast<size_t>(side)];
+        if (!bytes) return;
+        r[1] |= flag;
+        std::copy(bytes->begin(), bytes->end(), r.begin() + static_cast<ptrdiff_t>(at));
+    };
+    put(trigger::Side::R2, 0x04, 11);
+    put(trigger::Side::L2, 0x08, 22);
     return r;
 }
 
@@ -450,8 +466,14 @@ public:
             unannounced |= probe(wired, &xinput);
         }
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
+        // A poll or Steam takeover can race the scan while it waits for an earlier write. Retire that route
+        // before repeating its combined motor and trigger report. Only this scan and shutdown change the port list.
+        if (precedence && !ports_.empty()) {
+            const auto current = precedence();
+            xinput |= current.xinput;
+            steam = steam || current.overlay;
+        }
         std::vector<std::shared_ptr<Port>> close;
-        std::vector<std::pair<std::shared_ptr<Port>, std::array<uint8_t, kUsbOutputLen>>> again;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
         {
@@ -485,15 +507,19 @@ public:
             for (auto it = ports_.begin(); it != ports_.end();) {
                 const int c = slots_.slot_of(it->path);
                 if (c < 0 || slots_.status(c) != Slot::Ready || it->failed) {
-                    if (it->running) zero_.push_back(it->port);  // its motors to 0 before it closes
+                    release(*it);  // before it closes
                     close.push_back(it->port);
                     it = ports_.erase(it);
                 } else {
                     if (c != it->slot && (it->controls[8] & 0x02)) feed_.hold_click(c);
-                    if (c != it->slot && it->running) zero_.push_back(it->port), it->running = false;
-                    if (it->retry_stop && c == it->slot) zero_.push_back(it->port);
-                    else if (it->running && c == it->slot && !quiet_) again.emplace_back(it->port, it->last);
-                    it->retry_stop = false;
+                    const Output& o = outputs_[it->path];
+                    if (c != it->slot) {
+                        release(*it);
+                    } else if (o.stop_pending() || o.low || o.high) {
+                        // A DualSense stops its motors about 4.9 s after a report (measured with firmware 0630), so a
+                        // running motor needs the report again in each scan.
+                        resend(*it);
+                    }
                     it->slot = c;
                     ++it;
                 }
@@ -508,9 +534,7 @@ public:
                 open.emplace_back(d, ++token_);
             }
         }
-        flush_zero();
-        // The controller would stop them by itself (see the top). A failed write is tried again at the next scan.
-        for (auto& [port, report] : again) port->write(report.data(), report.size());
+        flush();
         output.unlock();  // never join a reader that could be waiting to report failure under output_
         for (auto& p : close) p->stop();
         for (auto& [d, token] : open) {
@@ -528,7 +552,7 @@ public:
             std::lock_guard lk(mu_);
             if (stopped_) return;  // an open in flight must not start a reader after shutdown
             if (p) {
-                ports_.push_back({d.path, token, p, false, false, c});
+                ports_.push_back({d.path, token, p, false, c});
                 // The reader starts under mu_ and cannot deliver into an unregistered or partially started port.
                 err = p->start();
                 if (!err) {
@@ -545,6 +569,7 @@ public:
             failed_at_[d.path] = now;
             last_error_ = err;
         }
+        resend_opened(open);
         for (int c : changed)
             if (on_slot_changed) on_slot_changed(c);
     }
@@ -583,7 +608,7 @@ public:
             std::lock_guard lk(mu_);
             PortRec* p = port_by_token(token);
             if (!p || p->failed) return;
-            if (p->running) zero_.push_back(p->port);  // a failed read need not mean the motors are gone
+            release(*p);  // a failed read need not mean the motors are gone
             p->failed = true;
             last_error_ = err;
             failed_at_[p->path] = now;
@@ -591,55 +616,63 @@ public:
             if (c >= 0) feed_.forget(c, now);
             slots_.failed(p->path);
         }
-        flush_zero();
+        flush();
         output.unlock();
         if (c >= 0 && on_slot_changed) on_slot_changed(c);
     }
 
-    // True handles the send or defers it during a takeover. Only false allows the caller to use XInput.
-    bool rumble(int c, float low, float high, uint32_t* result) {
+    // Sets both motors and both triggers. True: a DualSense has this slot, or the send must wait during a takeover by Steam;
+    // *result is 0 or the system's error. False: use XInput.
+    bool output(int c, float low, float high, const trigger::Triggers& triggers, uint32_t* result) {
         std::lock_guard output(output_);
-        const auto r = usb_rumble(motor_byte(low), motor_byte(high));
-        const bool start = r[3] || r[4];
-        const auto priority = precedence && (low > 0 || high > 0) ? precedence() : Precedence{};
+        const uint8_t l = motor_byte(low), h = motor_byte(high);
+        const bool motors = l || h, effects = trigger::any(triggers);
+        const bool rumble = low > 0 || high > 0;  // true also for a strength that rounds to motor byte 0
+        const auto priority = precedence && (rumble || effects) ? precedence() : Precedence{};
         std::shared_ptr<Port> port;
+        std::string path;
+        uint32_t refused = 0;
         {
             std::lock_guard lk(mu_);
             if (slots_.status(c) != Slot::Ready) {
-                if (!priority.overlay || ports_.empty()) return false;
+                if (!rumble || !priority.overlay || ports_.empty()) return false;
                 // Steam can present a running USB pad at a slot no poll or probe has reported yet. While its overlay is
                 // loaded, hold every XInput start until a scan has retired direct output (a stop always passes).
                 *result = 1167;
                 return true;
             }
             PortRec* p = port_of(slots_.path(c));
-            if (!p || p->failed || (start && priority.occupied(c))) {
+            if (!p || p->failed) {
                 *result = 1167;  // ERROR_DEVICE_NOT_CONNECTED
                 return true;
             }
-            if (start) {
-                // A queued pass can outlive focus. Refusal allows replay after focus returns.
-                if (quiet_) {
-                    *result = 995;  // ERROR_OPERATION_ABORTED
+            if (motors || effects) {
+                if (priority.occupied(c)) refused = 1167;
+                else if (quiet_) refused = 995;  // ERROR_OPERATION_ABORTED: the window lost focus after this pass was queued
+            }
+            Output& o = outputs_[p->path];
+            if (!motors && !effects && !o.used) {
+                // The mixer may owe the previous occupant of this slot a stop. This pad has never played anything.
+                *result = 0;
+                return true;
+            }
+            if (refused) {
+                // Nothing may start now. If the caller wants no motor, send the pending stops at once. If it does, write
+                // nothing, because every report also sets the motors: they keep their last values, and the next scan releases
+                // the triggers. The caller sends its effects again after this error.
+                o.set(motors ? o.low : 0, motors ? o.high : 0, {});
+                if (motors || !o.stop_pending()) {
+                    *result = refused;
                     return true;
                 }
-                p->running = true;
-                p->retry_stop = false;
-                ran_.insert(p->path);
-                p->last = r;
+            } else {
+                o.set(l, h, triggers);
             }
             port = p->port;
+            path = p->path;
         }
-        *result = port->write(r.data(), r.size());
-        if (!start) {
-            // A transient error on the final zero has no later mixer change to retry it.
-            if (*result) *result = port->write(r.data(), r.size());
-            std::lock_guard lk(mu_);
-            if (auto* p = port_of(slots_.path(c))) {
-                p->retry_stop = *result != 0;
-                if (!p->retry_stop) p->running = false;
-            }
-        }
+        *result = send(path, *port);
+        if (refused) *result = refused;
         return true;
     }
 
@@ -710,8 +743,8 @@ public:
         return last_error_;
     }
 
-    // The motors to 0 on every open device where Kiln ran them, then every port stopped (Kiln's exit). A DualSense that is
-    // only read is never written to.
+    // For Kiln's exit: stops the motors and releases the triggers on every open device where Kiln used them, then stops every
+    // port. A DualSense that Kiln only read gets no report.
     void shutdown() {
         std::unique_lock output(output_);
         std::vector<std::shared_ptr<Port>> close;
@@ -719,31 +752,36 @@ public:
             std::lock_guard lk(mu_);
             stopped_ = true;
             for (auto& p : ports_) {
-                if (ran_.count(p.path) && (!p.failed || p.retry_stop)) zero_.push_back(p.port);
+                outputs_[p.path].clear();
+                if (needs_final_stop(p)) writes_.push_back({p.path, p.port});
                 close.push_back(p.port);
             }
             ports_.clear();
         }
-        flush_zero();
+        flush();
         output.unlock();
         for (auto& p : close) p->stop();
     }
 
-    // The game crashed with a motor running (rumble.cpp's filter, on a thread of its own): zero reports to every open
-    // device where Kiln ran them, without waiting for the lock if another thread holds it.
+    // The game crashed while a motor ran or a trigger had an effect (rumble.cpp's filter, on a thread of its own): stops both
+    // on every open device where Kiln used them. If another thread holds a lock, this does nothing, because that thread may
+    // be the one that crashed.
     void crash_zero() {
         // The faulting thread may own the port's write mutex. Every normal write holds output_ first.
         std::unique_lock output(output_, std::try_to_lock);
         if (!output.owns_lock()) return;
-        std::vector<std::shared_ptr<Port>> ports;
+        std::vector<std::pair<std::shared_ptr<Port>, Report>> ports;
         {
             std::unique_lock lk(mu_, std::try_to_lock);
             if (!lk.owns_lock()) return;
-            for (auto& p : ports_)
-                if (ran_.count(p.path) && (!p.failed || p.retry_stop)) ports.push_back(p.port);
+            for (auto& p : ports_) {
+                if (!needs_final_stop(p)) continue;
+                Output o = outputs_.find(p.path)->second;
+                o.clear();
+                ports.emplace_back(p.port, o.report());
+            }
         }
-        const auto r = usb_rumble(0, 0);
-        for (auto& p : ports) p->write(r.data(), r.size());
+        for (auto& [port, r] : ports) port->write(r.data(), r.size());
     }
 
 private:
@@ -752,11 +790,44 @@ private:
         uint64_t token = 0;
         std::shared_ptr<Port> port;
         bool failed = false;
-        bool running = false;  // the last report set a motor above 0
-        int slot = -1;         // the slot it had at the last rescan
-        bool retry_stop = false;
+        int slot = -1;  // the slot it had at the last rescan
         std::array<uint8_t, 9> controls{};
-        std::array<uint8_t, kUsbOutputLen> last{};  // the last report that set a motor above 0
+    };
+    // The output that one device must have now, and what may still run on it from earlier reports. Kept by device path, so
+    // that a stop that failed is sent when the device is opened again.
+    struct Output {
+        uint8_t low = 0, high = 0;
+        trigger::Triggers triggers{};
+        bool used = false;           // Kiln ran a motor or set a trigger effect on this device before
+        bool running = false;        // a motor may run: no stop was delivered since it started
+        std::array<bool, 2> held{};  // by trigger::Side: it may have an effect, because no release was delivered since
+
+        void set(uint8_t l, uint8_t h, const trigger::Triggers& t) {
+            low = l, high = h, triggers = t;
+            if (l || h) used = running = true;
+            for (size_t i = 0; i < held.size(); ++i)
+                if (t[i]) used = held[i] = true;
+        }
+        void clear() { set(0, 0, {}); }
+        // True: a motor must stop or a trigger must be released, and the device has not received that yet.
+        bool stop_pending() const {
+            return (running && !low && !high) || (held[0] && !triggers[0]) || (held[1] && !triggers[1]);
+        }
+        Report report() const {
+            trigger::Triggers t = triggers;
+            for (size_t i = 0; i < held.size(); ++i)
+                if (held[i] && !t[i]) t[i] = trigger::off();
+            return usb_output(low, high, t);
+        }
+        // Call this after the device received report().
+        void delivered() {
+            running = low || high;
+            for (size_t i = 0; i < held.size(); ++i) held[i] = triggers[i].has_value();
+        }
+    };
+    struct Write {
+        std::string path;
+        std::shared_ptr<Port> port;
     };
     PortRec* port_of(const std::string& path) {
         for (auto& p : ports_)
@@ -768,21 +839,66 @@ private:
             if (p.token == token) return &p;
         return nullptr;
     }
-    void flush_zero() {
-        std::vector<std::shared_ptr<Port>> z;
+    // True: send a last stop to this device at exit or after a crash. A failed port already got a stop when it failed, so it
+    // needs one only if that was not delivered. Under mu_. Must not add to outputs_, because crash_zero calls it.
+    bool needs_final_stop(const PortRec& p) const {
+        const auto o = outputs_.find(p.path);
+        return o != outputs_.end() && o->second.used && (!p.failed || o->second.stop_pending());
+    }
+    // Stops the motors and releases the triggers of this device at the next flush(). Under output_ and mu_.
+    void release(const PortRec& p) {
+        Output& o = outputs_[p.path];
+        o.clear();
+        if (o.stop_pending()) writes_.push_back({p.path, p.port});
+    }
+    // Sends the current output of this device again at the next flush(). While the game window is not in front nothing may
+    // play, so the output is stopped instead. Under output_ and mu_.
+    void resend(const PortRec& p) {
+        if (quiet_) release(p);
+        else writes_.push_back({p.path, p.port});
+    }
+    // Sends the stops that were pending when these devices were closed. Call this before on_slot_changed, which makes the
+    // mixer send the effects of the slot again.
+    void resend_opened(const std::vector<std::pair<Device, uint64_t>>& opened) {
+        if (opened.empty()) return;  // the lock below can wait for a device write, and most scans open nothing
+        std::lock_guard output(output_);
         {
             std::lock_guard lk(mu_);
-            z.swap(zero_);
-        }
-        const auto r = usb_rumble(0, 0);
-        for (auto& p : z) {
-            const bool failed = p->write(r.data(), r.size()) && p->write(r.data(), r.size());
-            std::lock_guard lk(mu_);
-            for (auto& live : ports_) {
-                if (live.port != p) continue;
-                live.running = live.retry_stop = failed;
+            for (const auto& [d, token] : opened) {
+                const PortRec* p = port_by_token(token);
+                if (p && !p->failed && outputs_[p->path].stop_pending()) resend(*p);
             }
         }
+        flush();
+    }
+    // Writes the current output of a device. Returns 0 or the system's error. A failed stop is tried once more at once, and
+    // then by each scan, because the mixer sends nothing until its effects change. Under output_, so that the output can't
+    // change during the write.
+    uint32_t send(const std::string& path, Port& port) {
+        Report r;
+        bool stopping;
+        {
+            std::lock_guard lk(mu_);
+            const Output& o = outputs_[path];
+            r = o.report();
+            stopping = o.stop_pending();
+        }
+        uint32_t err = port.write(r.data(), r.size());
+        if (err && stopping) err = port.write(r.data(), r.size());
+        if (!err) {
+            std::lock_guard lk(mu_);
+            outputs_[path].delivered();
+        }
+        return err;
+    }
+    // Sends the writes that were queued under mu_. Under output_, without mu_.
+    void flush() {
+        std::vector<Write> writes;
+        {
+            std::lock_guard lk(mu_);
+            writes.swap(writes_);
+        }
+        for (auto& w : writes) send(w.path, *w.port);
     }
 
     Transport* t_;
@@ -791,13 +907,13 @@ private:
     Slots slots_;
     Feed feed_;
     std::vector<PortRec> ports_;
-    std::vector<std::shared_ptr<Port>> zero_;  // ports whose motors go to 0 before they close (flush_zero)
+    std::vector<Write> writes_;  // queued for flush()
     uint64_t token_ = 0, moved_token_ = 0;
     bool stopped_ = false;  // final, including an in-flight scan
     bool quiet_ = false;  // the game window is not in front: no touch samples
     uint64_t reports_[kSlots] = {};
     uint32_t last_error_ = 0;
-    std::set<std::string> ran_;             // the devices whose motors Kiln ever ran, also after they were opened again
+    std::map<std::string, Output> outputs_;  // by device path, also after the device left or was opened again
     std::set<std::string> enumerated_usb_;  // device presence outlives a reader or slot
     std::vector<Device> listed_;            // the last listing that succeeded (rescan's thread only)
     std::map<std::string, uint64_t> failed_at_;  // when a device's I/O last failed: not opened again before kRetryMs

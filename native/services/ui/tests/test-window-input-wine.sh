@@ -19,6 +19,8 @@ wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" | tr -d '\r'
 wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" pad-order | tr -d '\r'
 # kiln#251: controller rumble through the XInput library the game polls (a fresh process: no XInput loaded at its start)
 wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" pad-rumble | tr -d '\r'
+# issue 401: the adaptive trigger effect the game requests (a fresh process: it uses a fake Kiln core from its start)
+wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" game-triggers | tr -d '\r'
 # issue 401: a wired DualSense as the game reads it through DirectInput (a fresh process: its slots start empty)
 wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" pad-dinput | tr -d '\r'
 wine "$KILN_OUT/cmake/bin/ui-window-input-test.exe" pad-dinput-off | tr -d '\r'

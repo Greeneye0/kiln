@@ -149,8 +149,9 @@ public static partial class Visuals
     [AnyThread, CapabilityGuard(OverlayCapability)]
     public static bool OverlayAvailable => VisualsOverlayRuntime.IsAvailable();
 
-    /// <summary>Keeps tint colours on one item: whoever wears or holds it (in its armour, vanity, shield or hand slot) is
-    /// drawn with them on Kiln clients, until <see cref="ClearItemColors"/>. The colours stay with the item through moves
+    /// <summary>Keeps the three dye colours on one item until <see cref="ClearItemColors"/>. Clients use them
+    /// on parts with dye masks. For weapons without masks use <see cref="SetItemTint"/> instead.
+    /// The colours stay with the item through moves
     /// between players and chests, saves and restarts (kept with InstanceData under Kiln's owner <c>kiln:visuals</c>), and
     /// go when the item is destroyed. An armour piece shows them only while it is the piece the slot draws (a vanity piece
     /// over it hides it). Any mod's override of the slot (<see cref="Set(EntityId, VisualOverride)"/>) wins over them;

@@ -84,6 +84,7 @@ pub const KILN_ITEMS_GIVE_EQUIP_DRY_RUN: u32 = 2;
 pub const KILN_ITEMS_GIVE_EQUIP_TAKE: u32 = 4;
 pub const KILN_ITEMS_HAS_CHECKED_MOVE: u32 = 1;
 pub const KILN_ITEMS_HAS_CHECKED_TAKE: u32 = 32;
+pub const KILN_ITEMS_HAS_CHEST_MOVE: u32 = 512;
 pub const KILN_ITEMS_HAS_EQUIP_IN_PLACE: u32 = 128;
 pub const KILN_ITEMS_HAS_MOVE_MARKS: u32 = 64;
 pub const KILN_ITEMS_HAS_MOVE_WITHIN: u32 = 8;
@@ -112,6 +113,7 @@ pub const KILN_ITEMS_MAX_MOVE_CHANGES: u32 = 16;
 pub const KILN_ITEMS_MOVE_ACTIONBAR: i32 = 4;
 pub const KILN_ITEMS_MOVE_AS_PICKUP: i32 = 32;
 pub const KILN_ITEMS_MOVE_CHECKED: i32 = 16;
+pub const KILN_ITEMS_MOVE_CHEST: u32 = 128;
 pub const KILN_ITEMS_MOVE_DRY_RUN: i32 = 1;
 pub const KILN_ITEMS_MOVE_EQUIPPED: i32 = 2;
 pub const KILN_ITEMS_MOVE_SILENT: i32 = 8;
@@ -476,6 +478,22 @@ pub struct KilnItemsCheckedMoveRequest {
     pub base: KilnItemsMoveRequest,
     pub source: KilnItemsSlotWitness,
     pub destination: KilnItemsSlotWitness,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsChestWitness {
+    pub player: KilnEntity,
+    pub handle: u32,
+    pub joined_step: u64,
+    pub chest_serial: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnItemsChestMoveRequest {
+    pub checked: KilnItemsCheckedMoveRequest,
+    pub chest: KilnItemsChestWitness,
 }
 
 #[repr(C)]

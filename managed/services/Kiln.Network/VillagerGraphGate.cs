@@ -17,6 +17,7 @@ internal static unsafe class VillagerGraphGate
 {
     public const string KeyHash = "kiln.playeranim.villager";
     internal const string FullHash = "kiln.playeranim.villager.full";
+    internal const string Crafters = "kiln.playeranim.crafters";
     public const string GameHash = PlayerGraphGate.GameHash;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -45,6 +46,20 @@ internal static unsafe class VillagerGraphGate
         public delegate* unmanaged[Cdecl]<Str> LegacyHash;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WithCrafters
+    {
+        public Extended Head;
+        public delegate* unmanaged[Cdecl]<Str> CrafterHash;
+    }
+
+    private static string CrafterHash()
+    {
+        var t = (WithCrafters*)Native;
+        return t == null || t->Head.Head.Size < sizeof(WithCrafters) || t->CrafterHash == null
+            ? GameHash : PlayerGraphGate.Hash(t->CrafterHash().Text());
+    }
+
     private static string Legacy()
     {
         var t = (Extended*)Native;
@@ -64,19 +79,28 @@ internal static unsafe class VillagerGraphGate
 
     // A 33.x server compares only the original property. Send it the exact merge it
     // builds from the same resources and mods. New servers check the full graph too.
-    public static Dictionary<string, string> Properties() => Properties(OwnHash(), Legacy());
+    public static Dictionary<string, string> Properties() => Properties(OwnHash(), Legacy(), CrafterHash());
 
-    internal static Dictionary<string, string> Properties(string current, string legacy) =>
-        current == GameHash || legacy == GameHash || current == legacy
-            ? new(StringComparer.Ordinal) { [KeyHash] = current }
-            : new(StringComparer.Ordinal) { [KeyHash] = legacy, [FullHash] = current };
+    internal static Dictionary<string, string> Properties(string current, string legacy, string crafters = GameHash)
+    {
+        Dictionary<string, string> properties = new(StringComparer.Ordinal) { [KeyHash] = current };
+        if (current != GameHash && legacy != GameHash && current != legacy)
+        {
+            properties[KeyHash] = legacy;
+            properties[FullHash] = current;
+        }
+        if (crafters != GameHash) properties[Crafters] = crafters;
+        return properties;
+    }
 
     public static string? Difference(IReadOnlyDictionary<string, string> client, string version = "") =>
-        Compare(OwnHash(), Legacy(), client, version);
+        Compare(OwnHash(), Legacy(), client, version, CrafterHash());
 
-    internal static string? Compare(string current, string legacy, IReadOnlyDictionary<string, string> client, string version)
+    internal static string? Compare(string current, string legacy, IReadOnlyDictionary<string, string> client, string version, string crafters = GameHash)
     {
         if (current == GameHash) return null;
+        if (crafters != GameHash && crafters != PlayerGraphGate.Hash(client.GetValueOrDefault(Crafters, GameHash)))
+            return "This server's crafter animations differ from yours. Use the same combat mods and restart the game.";
         var first = ClientHash(client);
         if (client.TryGetValue(FullHash, out var full))
             return Describe(current, PlayerGraphGate.Hash(full)) ?? Describe(legacy == GameHash ? current : legacy, first);

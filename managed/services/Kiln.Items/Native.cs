@@ -296,6 +296,8 @@ internal static unsafe class ItemsNative
     public const uint HasEquipInPlace = 0x80;  // KILN_ITEMS_HAS_EQUIP_IN_PLACE in Status2.Reserved (GitHub #186)
     // kiln-game-value: not a game value: Kiln's own ABI bit KILN_ITEMS_HAS_REPLACE_STACK (kiln_items.h)
     public const uint HasReplaceStack = 0x100;  // KILN_ITEMS_HAS_REPLACE_STACK in Status2.Reserved (1.0, GitHub #416)
+    // kiln-game-value: not a game value: Kiln's own ABI flags KILN_ITEMS_MOVE_CHEST and KILN_ITEMS_HAS_CHEST_MOVE
+    public const uint MoveChest = 0x80, HasChestMove = 0x200;
     public const uint TransferQuickStack = 1, TransferMoveAll = 2, TransferAny = 3, TransferSort = 4;
     public const uint TransferByMod = 1, TransferCanceled = 2, TransferDryRun = 4;  // DryRun: native handler events only, never in reports
     public const uint RuleKeepSlot = 1, RuleKeepItem = 2, RuleDeny = 3;
@@ -312,6 +314,14 @@ internal static unsafe class ItemsNative
         public ulong Slot;
         public ulong ToSlot;
         public SlotWitness Source, Destination;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ChestMoveRequest
+    {
+        public MoveRequest Base;
+        public uint Player, Handle;
+        public ulong JoinedStep, ChestSerial;
     }
 
     [StructLayout(LayoutKind.Sequential)]

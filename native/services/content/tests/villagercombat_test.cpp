@@ -47,10 +47,10 @@ void table() {
         check(std::string(v.id).rfind("game:", 0) == 0, std::string(v.id) + ": ids are creatures registry ids, game:<template name>");
         check(std::string(v.guid).size() == 36, std::string(v.id) + ": a template GUID");
     }
-    check(n == 39, "phase 1 is the 39 villager templates on the player's skeleton (graph 402df515)");
+    check(n == 58, "39 player-skeleton templates and 19 using the eight crafters' graphs");
     check(find_villager(kGunther) && std::string(find_villager(kGunther)->guid) == kGuntherGuid, "Gunther by his id");
     check(find_villager("game:Townsfolk_Male_villager_01_GuntherGaleforth") != nullptr, "ids are matched without case");
-    check(find_villager("game:npc_workshop_blacksmith01") == nullptr, "a crafter is not a phase-1 villager");
+    check(find_villager("game:npc_workshop_blacksmith01") != nullptr, "a crafter by id");
 }
 
 void parsing() {
@@ -72,12 +72,16 @@ void parsing() {
     check(has(refused({{"villagers", kGunther}}), "a list"), "villagers is a list");
     check(has(refused({{"villagers", {kGunther, kGunther}}}), "twice"), "a villager named twice");
     check(has(refused({{"villagers", {"game:nobody"}}}), "game:nobody"), "an unknown villager is named");
-    check(has(refused({{"villagers", {"game:npc_workshop_blacksmith01"}}}), "skeleton of their own"), "a crafter: phase 2");
+    for (const auto& v : kVillagers) {
+        std::string why;
+        check(parse({{"villagers", {v.id}}, {"styles", {"unarmed", "swordAndShield", "hammer", "dualDaggers", "greatsword"}}}, &b, &why),
+              std::string("all combat styles on ") + v.id);
+    }
     check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "an absent Kiln NPC block");
     Clones clones;
     check(add_clone(clones, "legends:gunther", "NPC_Workshop_Fisher_Trader"), "a game villager block");
     check(add_clone(clones, "legends:byguid", "e7666cd3-e530-4f9d-9586-519e4ab969dc"), "a game villager block by GUID");
-    check(!add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
+    check(add_clone(clones, "legends:other", "NPC_Workshop_Blacksmith01"), "a dedicated skeleton");
     check(!add_clone(clones, "legends:bad,block", "NPC_Workshop_Fisher_Trader"), "no ambiguous outcome ids");
     std::string err;
     check(parse({{"villagers", {"legends:gunther","legends:byguid","game:npc_workshop_fisher_trader"}}}, &b, &err, &clones) &&

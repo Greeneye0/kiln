@@ -174,6 +174,9 @@
     "native/core/src/services/ui_gamehud_parts_core.h#Engine::scale_open": [
       "ScalePush scale_open"
     ],
+    "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply": [
+      "bool apply(float* opacity"
+    ],
     "native/core/src/services/ui_gamehud_parts_core.h#apply_position": [
       "inline Pos apply_position"
     ],
@@ -247,6 +250,9 @@
       "g_gf_subs->copied = gf",
       "env().hook_mid(g_l.hint",
       "if (env().hook_mid(g_l.bar"
+    ],
+    "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide": [
+      "uint32_t prepare_play_hide"
     ],
     "native/core/src/services/ui_native_playerbars.cpp#bar_before": [
       "if (env().write(tick_at"
@@ -536,11 +542,11 @@
     "native/services/ui/dualsense.h#Feed::reset": [
       "void reset(int c, uint64_t"
     ],
+    "native/services/ui/dualsense.h#Manager::output": [
+      "bool output(int c, float"
+    ],
     "native/services/ui/dualsense.h#Manager::rescan": [
       "const auto usb = [](const Device& d)"
-    ],
-    "native/services/ui/dualsense.h#Manager::rumble": [
-      "if (!priority.overlay || ports_.empty()) return false;"
     ],
     "native/services/ui/dualsense.h#classify": [
       "inline Kind classify"
@@ -548,8 +554,8 @@
     "native/services/ui/dualsense.h#parse_usb": [
       "inline bool parse_usb"
     ],
-    "native/services/ui/dualsense.h#usb_rumble": [
-      "inline std::array<uint8_t"
+    "native/services/ui/dualsense.h#usb_output": [
+      "inline Report usb_output"
     ],
     "native/services/ui/faces.cpp#report_rows": [
       "g_caps->report(kui::g_owner, KilnStr{kRow",
@@ -583,6 +589,12 @@
     ],
     "native/services/ui/game.cpp#game_screen": [
       "KilnResult game_screen"
+    ],
+    "native/services/ui/game_triggers.cpp#install_tap": [
+      "bool install_tap() {"
+    ],
+    "native/services/ui/game_triggers.cpp#on_picked": [
+      "void on_picked(const"
     ],
     "native/services/ui/gpu_frames.cpp#query": [
       "KilnResult KILN_CALL"
@@ -693,7 +705,16 @@
       "g_caps->report(g_owner"
     ],
     "native/services/ui/rumble.cpp#pass": [
-      "if (dualsense_rumble"
+      "if (dualsense_output"
+    ],
+    "native/services/ui/rumble.cpp#trigger_get": [
+      "KilnResult trigger_get"
+    ],
+    "native/services/ui/rumble.cpp#trigger_play": [
+      "KilnResult trigger_play"
+    ],
+    "native/services/ui/rumble.cpp#trigger_state": [
+      "KilnResult trigger_state"
     ],
     "native/services/ui/scene_surface.cpp#report_rows": [
       "report(kui::g_owner, KilnStr{kPassRow",

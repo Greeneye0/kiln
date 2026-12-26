@@ -2311,6 +2311,7 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 | `description` | string |  |  |
 | `icon` | string |  | The icon, when it is not the look's: a game status by its id, whose icon it takes, or a PNG in the mod's folder (square, 256x256 as the game's; then clients "mod"). |
 | `invisible` | boolean |  | Since 0.2.0-dev.32.37. Hides the player on every client, including their own, for the duration of the status. Add shelter to prevent enemies from targeting them. |
+| `invisibleOutline` | string |  | Since 1.0. With invisible enabled, outline the player on their own screen. Use #rrggbbaa, where alpha controls strength, for example #92c9ff40. |
 | `kind` | `"debuff"` \| `"buff"` |  |  |
 | `look` | `"frost"` \| `"poison"` \| `"fire"` |  | Its icon and body effect. Default: a timer's icon for a debuff, a blessing's for a buff, and no body effect. |
 | `modifies` | object |  | Stats changed for as long as it runs. Whole-number stats take whole numbers; the rest are shares, 0.1 being 10%. A premade's key, any of the game's attributes by its GameAttributes name ("CritChance_Adder_Melee"; ":points", ":share" or ":resist" picks the kind) or id ("0xaca624c1"), a mod attribute by its key ("mymod:spell-echo", "mymod:spell-echo:base", ":multiplier" or ":adder"), or a GUID (as a share). |

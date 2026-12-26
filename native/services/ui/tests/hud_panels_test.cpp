@@ -50,6 +50,7 @@ void input_owner_retired(KilnOwner) {}
 void own_owner_retired(KilnOwner) {}
 void share_owner_retired(KilnOwner) {}
 void rumble_owner_retired(KilnOwner) {}
+void game_triggers_owner_retired(KilnOwner) {}
 void game_owner_retired(KilnOwner) {}
 void render_owner_retired(KilnOwner) {}
 void wheel_owner_retired(KilnOwner) {}

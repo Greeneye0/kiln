@@ -1,7 +1,13 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/modding/windows-content-and-controller.md": { "cover": "listed", "fences": {
+      "4": { "wrap": "method" },
+      "5": { "wrap": "file" },
+      "8": { "wrap": "test", "before": ["using var kiln = new KilnHarness();", "kiln.Step();"] }
+    } },
     "docs/kiln/services/chat.md": {"cover": "listed", "fences": {"3": {"wrap": "method"}}},
+    "docs/kiln/services/game-hud.md": {"cover": "listed", "fences": {"2": {"wrap": "members"}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
@@ -232,8 +238,9 @@
       "2": { "wrap": "method", "method": "public override void OnLoad()" },
       "3": { "wrap": "method", "stubs": ["EntityId player", "ItemId freshMeat", "ItemId spoiledMeat"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId flint"] },
-      "5": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
-      "12": { "wrap": "members" }
+      "5": { "wrap": "method", "stubs": ["Player actor", "EntityId chest", "SlotId coatSlot", "SlotId bagSlot"] },
+      "6": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
+      "13": { "wrap": "members" }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -500,10 +507,11 @@
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
       "3": { "wrap": "method", "stubs": ["ItemId chestItem"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
-      "5": { "wrap": "file" },
-      "6": { "wrap": "method", "stubs": ["EntityId player"] },
-      "7": { "wrap": "members" },
-      "8": { "wrap": "members" }
+      "5": { "wrap": "members" },
+      "6": { "wrap": "file" },
+      "7": { "wrap": "method", "stubs": ["EntityId player"] },
+      "8": { "wrap": "members" },
+      "9": { "wrap": "members" }
     } },
     "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] },
@@ -528,7 +536,7 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }
     } },
-    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "members" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }

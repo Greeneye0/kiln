@@ -114,6 +114,21 @@ public sealed class LateCallVisualsTests : IDisposable
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
+    [Fact]
+    public void A_retired_mod_cannot_colour_an_item_or_leave_an_outline()
+    {
+        // A live call would reject this empty item. Late calls must stop before touching the store.
+        LateCalls.LateCall(NewMod(7351), () =>
+        {
+            Visuals.SetItemTint(ItemInstanceRef.None, Color.White);
+            Assert.False(Visuals.ClearItemTint(ItemInstanceRef.None));
+            Assert.Equal(ItemDyeResult.ModUnloaded, Visuals.SetItemDye(ItemInstanceRef.None, 0, Color.White));
+            Visuals.SetInvisibleOutline(Player, Color.White);
+            Assert.False(Visuals.ClearInvisibleOutline(Player));
+            Ui.World.LocalSilhouette(Color.White).Dispose();
+        }, () => (State(), HeldTints.Tracked, HeldTints.Drawing, InvisibleOutlines.Top(Player), Ui.World.LocalSilhouetteTint));
+    }
+
     // The retired instance's own call is refused, as SetHeldGlow's is; the late ones change nothing.
     [Fact]
     public void A_late_call_gives_no_model_its_colours()
