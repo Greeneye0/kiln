@@ -171,13 +171,11 @@ public:
         auto& leases = thread_leases();
         // Late detours can spend an arbitrary time in the next mod. Keep the matching leave
         // on the stack, but never let a rejected call hold the gate while forwarding.
-        const bool inactive = !mod || mod->active.load(std::memory_order_acquire) != gen;
         const bool entered = leases.enter(
             gen, mod,
             [](ModRecord& m) noexcept { m.gate.lock_shared(); },
-            [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); }, inactive);
-        if (!entered && !inactive && !leases.overflow) {
-            // Admission closed between the fast check and taking the shared gate.
+            [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); });
+        if (!entered && !leases.overflow) {
             c_leave();
             leases.stack[leases.depth++] = nullptr;
         }
