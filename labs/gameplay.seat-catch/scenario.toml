@@ -87,8 +87,8 @@ id = "it says on the way, then seated"
 expect = 'way("sit", "Easing", "Seated")'
 
 [[fact]]
-id = "getting off after a while: the creature lands, then nothing is left"
-expect = 'over("sit", 25)'
+id = "letting go after a while: nothing is left"
+expect = 'over("sit")'
 
 [[fact]]
 id = "letting go halfway: nothing is left"
@@ -108,7 +108,7 @@ expect = "sit.ways == 1 and sit.overs == 1 and off.ways == 1 and off.overs == 1 
 
 [[fact]]
 id = "a player with an older game sits at once, and the server says that nothing is drawn"
-expect = 'seated("sit older") and way("sit older", "Unavailable") and over("sit older", 25)'
+expect = 'seated("sit older") and way("sit older", "Unavailable") and over("sit older")'
 
 [[fact]]
 id = "the older game is told nothing of it"

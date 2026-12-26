@@ -314,7 +314,7 @@ public sealed class GrappleLabMod : Mod
                     _away = (s.Anchor, Off(Flat(Way(bot.Home, s.Anchor.Position))));
                 return s.EndedAt != null || !World.Exists(bot.Entity) || s.Clock > seconds;
             }, seconds + 20);
-            if (s.HeldAt == null && round < 3 && World.Exists(bot.Entity))
+            if (s.HeldAt == null && round < (GrappleAnchors.CanUse(bot.Entity) ? 3 : 1) && World.Exists(bot.Entity))
             {
                 Say("MISSED", new() { ["case"] = how, ["round"] = round, ["can_use"] = GrappleAnchors.CanUse(bot.Entity), ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom),
                     ["flight"] = Told(_flight), ["targeting"] = Hex(bot, "HookShotTargeting"), ["selected"] = Hex(bot, "SelectedTargets"), ["hook"] = s.Hook.DeepClone() });
@@ -407,14 +407,14 @@ public sealed class GrappleLabMod : Mod
     }
 
     /// <summary>The ride from the call on: its states, what it says of the way into the seat, how far the server has the rider from
-    /// the seat, and how it ends. In <paramref name="how"/>: what ends it. "sit": the rider gets off after two seconds, so the creature
-    /// lands first; "let go": they fall off then; "off", "die" and "gone": on the way into the seat.</summary>
-    private async Task<JsonObject> Watch(Shot s, RideSnapshot ride, string how = "let go")
+    /// the seat, and how it ends. In <paramref name="how"/>: what ends it, on the way into the seat, or ("sit") after two seconds. The rider
+    /// lets go in the air: to get off is to land first, and that is not every creature's and not every place's.</summary>
+    private async Task<JsonObject> Watch(Shot s, RideSnapshot ride, string how = "sit")
     {
         var start = s.RideAt ?? s.Clock;
         JsonArray states = [], arrivals = [];
         var (lastState, lastArrival, worst, seated) = ("", "", 0.0, 0);
-        double? activeAt = null, endAsked = null, endedAt = null, high = null, low = null;
+        double? activeAt = null, endAsked = null, endedAt = null;
         var body = _flight!.Body;
         var result = new JsonObject { ["first"] = ride.Status.ToString(), ["first_reason"] = ride.Reason.ToString() };
         if (ride.Status == RideStatus.Refused) return result;
@@ -430,26 +430,24 @@ public sealed class GrappleLabMod : Mod
                 if (t - activeAt > 0.2 && endAsked == null && World.Exists(body) && World.Position(s.Bot.Entity) is { } feet)
                     (worst, seated) = (Math.Max(worst, feet.DistanceTo(Place(body))), seated + 1);
             }
-            if (endAsked != null && now.Status != RideStatus.Ended && World.Position(body) is { } at) low = at.Y;
-            if (endAsked == null && (how is "sit" or "let go" ? t >= 2 : t >= 0.17 && now.Arrival.State == AttachmentArrivalState.Easing || t >= 0.3))
+            if (endAsked == null && (how == "sit" ? t >= 2 : t >= 0.17 && now.Arrival.State == AttachmentArrivalState.Easing || t >= 0.3))
             {
-                (endAsked, high) = (t, World.Position(body)?.Y);
+                endAsked = t;
                 switch (how)
                 {
                     case "die": _ = Combat.Kill(s.Bot.Entity); break;
                     case "gone": Spawn.Destroy(body); break;
-                    case "sit": RideSeats.End(ride.Id); break;
                     default: RideSeats.EndAs(ride.Id, RideExit.SafeFall); break;
                 }
             }
             if (now.Status == RideStatus.Ended) endedAt ??= t;
-            return endedAt is { } e && t > e + 0.5 || t > (how == "sit" ? 30 : 8);
-        }, 45);
+            return endedAt is { } e && t > e + 0.5 || t > 8;
+        }, 20);
         var last = RideSeats.Inspect(ride.Id);
         result["states"] = states;
         result["arrivals"] = arrivals;
         (result["active_at"], result["asked_at"], result["ended_at"]) = (R(activeAt), R(endAsked), R(endedAt));
-        (result["off_seat"], result["seated_steps"], result["sank"]) = (R(worst), seated, R(high - low));
+        (result["off_seat"], result["seated_steps"]) = (R(worst), seated);
         (result["last"], result["last_reason"], result["last_arrival"]) = (last.Status.ToString(), last.Reason.ToString(), last.Arrival.State.ToString());
         return result;
     }

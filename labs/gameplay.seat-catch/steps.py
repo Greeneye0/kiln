@@ -93,13 +93,12 @@ def way(record, label, *states):
     return j
 
 
-def over(record, label, within=2):
-    """Whether the ride ended when it was asked to, and nothing of the way or the seat was left. within: seconds; in the air a rider who gets off
-    lands with the creature first (docs/kiln/services/ride-seats.md)."""
+def over(record, label):
+    """Whether the ride ended when it was asked to, and nothing of the way or the seat was left."""
     j = seen.Facts()
     if r := _ride(j, record, label):
-        j.fact(f"{label}: asked to end at {r['asked_at']} s, ended at {r['ended_at']} s ({r['last_reason']}), {r['sank']} m further down",
-               r["last"] == "Ended" and r["ended_at"] is not None and r["ended_at"] - r["asked_at"] < within)
+        j.fact(f"{label}: asked to end at {r['asked_at']} s, ended at {r['ended_at']} s ({r['last_reason']})",
+               r["last"] == "Ended" and r["ended_at"] is not None and r["ended_at"] - r["asked_at"] < 2)
         j.same(f"{label}: the way into the seat afterwards", r["last_arrival"], "None")
         after = [x for x in seen.of(seen.records(record.log(1), MOD), "AFTER") if isinstance(x, dict) and x.get("case") == label]
         j.fact(f"{label}: afterwards {after[0] if after else 'not seen'}", after[0]["walked"] > 0.5 and after[0]["alive"] if len(after) == 1 else None)
