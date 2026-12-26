@@ -578,6 +578,8 @@ Kiln.ResourceCopyBlock.CopyComponents.init -> void
 Kiln.ResourceCopyBlock.Equals(Kiln.ResourceCopyBlock? other) -> bool
 Kiln.ResourceCopyBlock.Guid.get -> System.Guid?
 Kiln.ResourceCopyBlock.Guid.init -> void
+Kiln.ResourceCopyBlock.OmitVfxLayers.get -> System.Collections.Generic.List<int>?
+Kiln.ResourceCopyBlock.OmitVfxLayers.init -> void
 Kiln.ResourceCopyBlock.Part.get -> int
 Kiln.ResourceCopyBlock.Part.init -> void
 Kiln.ResourceCopyBlock.Personal.get -> bool

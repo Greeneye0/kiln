@@ -399,7 +399,7 @@ void copied_effect_only() {
     start();
     ds::set_mods({});
     check(g_installed.empty(), "no hooks before any cooked or copied effect");
-    ds::add_effect({"riders", "copy-guid-1", 400 * KiB});
+    ds::add_effect({"example", "copy-guid-1", 400 * KiB});
     check(g_installed.size() == 2, "add_effect installs both data store hooks");
     ds::set_mods({});  // cooked-effect clear must not wipe boot-copied effects
     game_starts();

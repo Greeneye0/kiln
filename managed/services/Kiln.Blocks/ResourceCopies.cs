@@ -3,8 +3,6 @@
 // resource (such as a keen::VfxResource), served under a new GUID before the game reads its resources while leaving the
 // original byte-for-byte untouched. Staged in Mod.OnBoot with BootDefinitions.For(boot).Define(name, new ResourceCopyBlock { ... }),
 // or written in blocks/*.json ("resourceCopies"). Read back at runtime via ResourceCopies (kiln.resource_copies v1).
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -56,6 +54,11 @@ public sealed record ResourceCopyBlock : IBlock
     /// <summary>Member path to value, using the same syntax and operations as <see cref="ResourcePatchBlock.Set"/>.</summary>
     public Dictionary<string, ResourceValue> Set { get; init; } = new(StringComparer.Ordinal);
 
+    /// <summary>Zero-based particle indices to leave out of a VFX copy after other edits. A child and its emitter
+    /// form one layer. An index past the end makes the entire copy fall back to the original.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? OmitVfxLayers { get; init; }
+
     /// <summary>A template's components to take out, by type name.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? RemoveComponents { get; init; }
@@ -90,6 +93,8 @@ public sealed record ResourceCopyBlock : IBlock
         if (Resource == System.Guid.Empty) return "resource: must be a non-empty base resource GUID";
         if (string.IsNullOrWhiteSpace(Type)) return "type: must name the resource's qualified type (e.g. keen::VfxResource)";
         if (Part < 0) return "part: must be 0 or greater";
+        if (OmitVfxLayers != null && (Type != ResourceCopies.VfxType || OmitVfxLayers.Any(i => i < 0)))
+            return "omitVfxLayers: use non-negative particle indices on a keen::VfxResource";
         if (Guid is { } g)
         {
             if (g == System.Guid.Empty) return "guid: must be a non-empty GUID when set";
@@ -141,7 +146,7 @@ public sealed record ResourceCopyBlock : IBlock
 /// <param name="Personal">Whether the copy was declared client-local.</param>
 /// <param name="Served">True when the copy was served into <c>kiln.assets</c> in this process.</param>
 /// <param name="AllFieldsFit">True when every requested edit fit this game build (false when a field moved and the plain
-/// unmodified base was served instead, or when serving failed).</param>
+/// unmodified base was served instead, or when serving failed). A ClientOnly row has no edits to check on the server.</param>
 /// <param name="UsedFallback">True when a field moved or did not fit in this game build and Kiln served the plain unmodified
 /// base resource under <paramref name="Guid"/> instead.</param>
 /// <param name="ClientOnly">True on a dedicated server for a client-only resource type (such as <c>keen::VfxResource</c>):
@@ -172,7 +177,7 @@ public sealed record ResourceCopyInfo(
     public string QualifiedName => $"{Mod}:{Name}";
 
     /// <summary>What players or logs call this copy, never null or empty.</summary>
-    public string DisplayName => DisplayNames.FromDebugName(Name) is { Length: > 0 } n ? n : Name;
+    public string DisplayName => DisplayNames.FromDebugName(Name ?? "") is { Length: > 0 } n ? n : Name ?? "";
 }
 
 /// <summary>Read-back and identity helpers for boot resource copies (<see cref="ResourceCopyBlock"/> and
@@ -220,21 +225,13 @@ public static class ResourceCopies
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentException.ThrowIfNullOrEmpty(type);
         var kind = string.Equals(type, VfxType, StringComparison.Ordinal) ? "vfx" : "resourceCopy";
-        Span<byte> ns = stackalloc byte[16];
-        new Guid("6f6d2a44-53c1-5c52-9d51-0a3c6e1f2b77").TryWriteBytes(ns, bigEndian: true, out _);
-        var text = Encoding.UTF8.GetBytes($"{modId}:{kind}:{name}");
-        var all = new byte[16 + text.Length];
-        ns.CopyTo(all);
-        text.CopyTo(all, 16);
-        var h = SHA1.HashData(all);
-        h[6] = (byte)((h[6] & 0x0f) | 0x50);
-        h[8] = (byte)((h[8] & 0x3f) | 0x80);
-        return new Guid(h.AsSpan(0, 16), bigEndian: true);
+        return BlockIds.Derive(modId, kind, name);
     }
 
     /// <summary>The <see cref="VfxId"/> of a copied game VFX (<see cref="VfxType"/>): uses the copy's configured GUID if
     /// recorded in this process, otherwise <see cref="DeriveGuid"/>. Pass to <see cref="Vfx"/> play calls,
     /// <see cref="Vfx.Layout"/> or <see cref="VfxCloneExtensions.WithVfxParameters"/>.</summary>
+    /// <exception cref="InvalidOperationException">Kiln recorded a failure serving this effect.</exception>
     [AnyThread]
     public static VfxId VfxIdOf(string modId, string name)
     {
@@ -242,7 +239,8 @@ public static class ResourceCopies
         ArgumentException.ThrowIfNullOrEmpty(name);
         if (Find(name, modId) is { Type: VfxType } info)
         {
-            VfxLayouts.NoteCopy(info.Guid, info.BaseResource, info.Mod, info.Name);
+            if (!info.Served && !info.ClientOnly)
+                throw new InvalidOperationException($"{info.QualifiedName}: {info.Error ?? "this effect copy was not served"}");
             return VfxId.Of(info.Guid);
         }
         return VfxId.Of(DeriveGuid(modId, name, VfxType));

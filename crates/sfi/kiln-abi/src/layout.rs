@@ -8463,6 +8463,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, schema_encode) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, peers) == 136);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, message_inject_by) == 144);
+    assert!(core::mem::size_of::<crate::services::kiln_resource_copies::KilnResourceCopiesApi>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_resource_copies::KilnResourceCopiesApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_resource_copies::KilnResourceCopiesApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_resource_copies::KilnResourceCopiesApi, state) == 8);
     assert!(core::mem::size_of::<crate::services::kiln_routines::KilnRoutinePlace>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_routines::KilnRoutinePlace>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinePlace, size) == 0);

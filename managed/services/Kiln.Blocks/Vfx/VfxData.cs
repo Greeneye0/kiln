@@ -18,6 +18,9 @@ internal sealed record VfxTarget(string Text, Guid? Known, string? GameName, Vfx
     /// <summary>A Kiln VfxBlock's start block (VfxParameterBlock), when the reference sets its parameters: data routes write it as the game's own data does.</summary>
     public uint[]? Play { get; init; }
 
+    // A staged declaration is private to its lowering. Only the native published generation can teach Vfx.Layout.
+    public Guid? CopyBase { get; init; }
+
     /// <summary>A game VFX's parameters as the reference names them (since 0.2.0-dev.32.37): laid out by the VFX's layout (<see cref="Kiln.Vfx.Layout"/>) once its GUID is known.</summary>
     public VfxParams? GameParams { get; init; }
 
@@ -45,8 +48,8 @@ internal sealed record VfxTarget(string Text, Guid? Known, string? GameName, Vfx
     /// known now (by GUID) and can take a block of Kiln's: by name it would add the parameter components before Kiln knows the VFX.</summary>
     public bool HasBlock => Play != null || SetsGame || (Known is { } g && ((FillRadius != null && Fills(g, "radius")) || (FillDuration != null && Fills(g, "duration"))));
 
-    private static bool Fills(Guid vfx, string parameter) =>
-        Kiln.Vfx.Layout(VfxId.Of(vfx)) is { } l && VfxData.Refusal(l) == null && l.Find(parameter) is { Type: VfxParameterType.Float };
+    private bool Fills(Guid vfx, string parameter) =>
+        Kiln.Vfx.Layout(VfxId.Of(CopyBase ?? vfx)) is { } l && VfxData.Refusal(l) == null && l.Find(parameter) is { Type: VfxParameterType.Float };
 }
 
 /// <summary>A game VFX's name, as the running game answers it.</summary>
@@ -105,31 +108,27 @@ internal static class VfxData
         {
             if (game.Length == 0) throw new BlockError(ctx.Block, path, "\"game:\" needs a name: a template that carries the VFX, a sequence that plays it, or a GUID");
             var parsedGuid = Guid.TryParse(game, out var g) ? (Guid?)g : null;
-            var isCopiedGuid = false;
+            Guid? copyBase = null;
             if (parsedGuid is { } pg)
             {
-                if (VfxLayouts.IsCopy(pg)) isCopiedGuid = true;
-                else if (!Lowered._bootLowering && ResourceCopies.Find(pg) is { Type: ResourceCopies.VfxType } ci)
-                {
-                    VfxLayouts.NoteCopy(ci.Guid, ci.BaseResource, ci.Mod, ci.Name);
-                    isCopiedGuid = true;
-                }
+                var declared = ctx.Mod.Authored.ResourceCopies.Values.FirstOrDefault(c => c.Guid == pg && c.Type == ResourceCopies.VfxType);
+                if (declared.Base != Guid.Empty) copyBase = declared.Base;
+                else if (!Lowered._bootLowering) copyBase = VfxLayouts.BaseOf(pg);
             }
-            if (isCopiedGuid)
+            if (copyBase != null)
                 ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
             else
                 ctx.Need(ClientsLevel.Kiln, path, "new data that names a VFX has to reach the players' games: Kiln clients get it from the server");
-            return LowerGameOrCopy(ctx, r, path, game, parsedGuid, parsedGuid is null ? game : null, slot, tint, named, radius);
+            return LowerGameOrCopy(ctx, r, path, game, parsedGuid, parsedGuid is null ? game : null, slot, tint, named, radius, copyBase);
         }
         if (TryResolveCopiedVfx(ctx, name, out var copied))
         {
             if (string.Equals(copied.Owner, ctx.Mod.Id, StringComparison.Ordinal) &&
                 ctx.Mod.Authored.Handles.TryGetValue(copied.Local, out var clash) && clash is BlockHandle<VfxBlock>)
                 throw new BlockError(ctx.Block, path, $"\"{name}\" is both a VfxBlock and a resourceCopy in {copied.Owner}; rename one so they do not share one VFX GUID");
-            VfxLayouts.NoteCopy(copied.Guid, copied.Base, copied.Owner, copied.Local);
             ctx.Need(ClientsLevel.Mod, path, $"\"{name}\" is a copied game VFX, which has to be on every player's game: the server does not send resource copies");
             var text = copied.Owner == ctx.Mod.Id ? copied.Local : $"{copied.Owner}:{copied.Local}";
-            return LowerGameOrCopy(ctx, r, path, text, copied.Guid, null, slot, tint, named, radius);
+            return LowerGameOrCopy(ctx, r, path, text, copied.Guid, null, slot, tint, named, radius, copied.Base);
         }
         var handle = ctx.Find(name, path);
         if (handle is BlockHandle<VfxBlock> v)
@@ -148,7 +147,7 @@ internal static class VfxData
         throw new BlockError(ctx.Block, path, $"no VfxBlock \"{name}\" in this mod; define it first, say \"other-mod:{name}\", or \"game:{name}\" for one of the game's; there are: {string.Join(", ", own)}");
     }
 
-    private static VfxTarget LowerGameOrCopy(BlockContext ctx, VfxRef r, string path, string text, Guid? known, string? gameName, Slot slot, Color? tint, bool named, float? radius)
+    private static VfxTarget LowerGameOrCopy(BlockContext ctx, VfxRef r, string path, string text, Guid? known, string? gameName, Slot slot, Color? tint, bool named, float? radius, Guid? copyBase)
     {
         var gameParams = named ? Parameters(ctx, r, path) : null;
         var gameSize = r.Size;
@@ -169,7 +168,7 @@ internal static class VfxData
         }
         float? duration = r.Seconds is { } secs && VfxLayouts.Unusable is null ? (float)secs : null;
         var target = new VfxTarget(text, known, gameName, null, slot, r.Offset, r.Attach, r.Seconds, ctx.Block, path)
-        { GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
+        { CopyBase = copyBase, GameParams = gameParams, Tint = tint, Size = gameSize, FillRadius = radius, FillDuration = duration, Loop = r.Loop };
         // a GUID's layout is known now: a wrong name or type is said here, not when content is ready
         if (target.Known is { } g && target.SetsGame) GameBlock(target, g, null, (why) => new BlockError(ctx.Block, $"{path}.parameters", why));
         return target;
@@ -182,16 +181,17 @@ internal static class VfxData
         var owner = colon > 0 ? name[..colon] : ctx.Mod.Id;
         var local = colon > 0 ? name[(colon + 1)..] : name;
         if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(local)) return false;
+        if (!Lowered._bootLowering && ResourceCopies.Find(local, owner) is { Type: ResourceCopies.VfxType } published)
+        {
+            if (!published.Served && !published.ClientOnly) throw new BlockError(ctx.Block, "vfx", $"{name}: {published.Error}");
+            copy = (published.Guid, published.BaseResource, owner, local);
+            return true;
+        }
         if (string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal) &&
             ctx.Mod.Authored.ResourceCopies.TryGetValue(local, out var own) &&
             string.Equals(own.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
         {
             copy = (own.Guid, own.Base, owner, local);
-            return true;
-        }
-        if (!Lowered._bootLowering && ResourceCopies.Find(local, owner) is { Type: ResourceCopies.VfxType } info)
-        {
-            copy = (info.Guid, info.BaseResource, info.Mod, info.Name);
             return true;
         }
         if (!Lowered._bootLowering && Blocks.TryFindResourceCopy(owner, local, out var other) &&
@@ -231,7 +231,7 @@ internal static class VfxData
     /// <summary>A game VFX's block with what the reference sets: over <paramref name="start"/> (the template's own block the name stands for), else over the VFX's defaults.</summary>
     internal static uint[] GameBlock(VfxTarget v, Guid vfx, uint[]? start, Func<string, Exception> error)
     {
-        var layout = Kiln.Vfx.Layout(VfxId.Of(vfx));
+        var layout = Kiln.Vfx.Layout(VfxId.Of(v.CopyBase ?? vfx));
         // a zone's radius only: a VFX with no parameters reads no block, and the template's own (or none) stands
         if (layout == null && !v.SetsGame) return start is { Length: VfxLayout.Words } kept ? kept : new uint[VfxLayout.Words];
         if (layout == null) throw error(VfxLayouts.Unknown($"game VFX {vfx} (\"{v.Text}\")") + ": leave them out, or pick one of Vfx.GameLayouts");
@@ -261,7 +261,7 @@ internal static class VfxData
     internal static bool DrawsAtRadius(VfxTarget v)
     {
         if (v.Block != null) return false;
-        var layout = v.Known is { } g ? Kiln.Vfx.Layout(VfxId.Of(g))
+        var layout = v.Known is { } g ? Kiln.Vfx.Layout(VfxId.Of(v.CopyBase ?? g))
             : v.GameName is { } name ? VfxLayouts.Game.FirstOrDefault(l => string.Equals(l.CarrierTemplate, name, StringComparison.Ordinal)) : null;
         return layout?.Find("radius") is { Type: VfxParameterType.Float };
     }

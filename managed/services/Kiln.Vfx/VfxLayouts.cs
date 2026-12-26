@@ -281,7 +281,7 @@ internal static class VfxLayouts
 
     /// <summary>A mod's boot copy of a game VFX: its parameter layout comes from <paramref name="baseVfx"/> in the game catalog,
     /// never from Kiln's 6-parameter layout even if <see cref="VfxId.Named(string, string)"/> also noted the same GUID.</summary>
-    public static void NoteCopy(Guid copyVfx, Guid baseVfx, string mod, string name)
+    private static void NoteCopy(Guid copyVfx, Guid baseVfx, string mod, string name)
     {
         if (copyVfx == Guid.Empty || baseVfx == Guid.Empty) return;
         CopyBases[copyVfx] = (baseVfx, mod, name);
@@ -316,11 +316,7 @@ internal static class VfxLayouts
     {
         if (_nativeCopiesSynced && ResourceCopiesNative.StateOverrideForTests is null) return;
         var json = ResourceCopiesNative.State();
-        if (json is null)
-        {
-            if (ResourceCopiesNative.StateOverrideForTests is null) _nativeCopiesSynced = true;
-            return;
-        }
+        if (json is null) return; // service registration may follow boot lowering
         try
         {
             using var doc = JsonDocument.Parse(json);
@@ -329,6 +325,8 @@ internal static class VfxLayouts
             {
                 foreach (var c in copies.EnumerateArray())
                 {
+                    if (!(c.TryGetProperty("served", out var served) && served.ValueKind == JsonValueKind.True) &&
+                        !(c.TryGetProperty("clientOnly", out var client) && client.ValueKind == JsonValueKind.True)) continue;
                     if (!c.TryGetProperty("type", out var t) || t.GetString() != "keen::VfxResource") continue;
                     if (!c.TryGetProperty("guid", out var gs) || !Guid.TryParse(gs.GetString(), out var guid)) continue;
                     if (!c.TryGetProperty("base", out var bs) || !Guid.TryParse(bs.GetString(), out var baseGuid)) continue;
@@ -345,7 +343,7 @@ internal static class VfxLayouts
     }
 
     /// <summary>A mod's VFX that was noted: a Kiln VFX, with Kiln's parameters (false for boot-copied game VFX).</summary>
-    public static bool IsKilns(Guid vfx) => !IsCopy(vfx) && KilnNames.ContainsKey(vfx);
+    public static bool IsKilns(Guid vfx) => KilnNames.ContainsKey(vfx) && !IsCopy(vfx);
 
     public static VfxLayout? Of(Guid vfx)
     {
@@ -453,23 +451,10 @@ internal static unsafe class ResourceCopiesNative
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> State;
     }
 
-    private static Table* _table;
-    private static bool _checked;
-
     /// <summary>Tests: injects fake kiln.resource_copies JSON without a native service.</summary>
     internal static Func<string?>? StateOverrideForTests;
 
-    public static Table* T
-    {
-        get
-        {
-            if (_table != null || _checked) return _table;
-            _checked = true;
-            _table = Services.Get<Table>("kiln.resource_copies", 1);
-            if (_table != null && _table->Header.Size < sizeof(Table)) _table = null;
-            return _table;
-        }
-    }
+    private static Table* T => Services.Get<Table>("kiln.resource_copies", 1);
 
     public static bool Here => StateOverrideForTests is not null || T != null;
 

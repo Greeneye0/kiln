@@ -29,12 +29,53 @@ public sealed class ResourceCopyTests : IDisposable
     }
 
     [Fact]
+    public void Failed_copy_cannot_replace_an_existing_effect_layout_or_hide_its_failure()
+    {
+        var id = VfxId.Named("existing", "own");
+        ResourceCopiesNative.StateOverrideForTests = () => $$$"""
+            {"applied":true,"copies":[{"guid":"{{{id.Guid}}}","base":"{{{FogDragonFireBreath}}}",
+                "type":"keen::VfxResource","mod":"bad","name":"collision","served":false,"error":"ExistingGuid"}]}
+            """;
+        Assert.True(Vfx.Layout(id)!.IsKiln);
+        Assert.False(VfxLayouts.IsCopy(id.Guid));
+        Assert.Equal("ExistingGuid", ResourceCopies.Find(id.Guid)!.Error);
+        Assert.Throws<InvalidOperationException>(() => ResourceCopies.VfxIdOf("bad", "collision"));
+    }
+
+    [Fact]
+    public void Unpublished_boot_definitions_do_not_change_global_parameter_layouts()
+    {
+        var request = $$$"""
+            {"id":"draft","dir":"","clients":"mod","staged":[
+              {"kind":"resourceCopies","key":"own","json":"{\"resource\":\"{{{FogDragonFireBreath}}}\",\"type\":\"keen::VfxResource\"}"}
+            ]}
+            """;
+        var response = JsonNode.Parse(BootLowering.LowerOwner(request))!;
+        Assert.True((bool)response["ok"]!);
+        Assert.True(Vfx.Layout(VfxId.Named("draft", "own"))!.IsKiln);
+    }
+
+    [Fact]
+    public void Bow_layer_selection_survives_boot_lowering()
+    {
+        var request = """
+            {"id":"archery","dir":"","clients":"mod","staged":[
+              {"kind":"resourceCopies","key":"mist","json":"{\"resource\":\"069e4bf9-3cc4-41e8-a503-44bda661fa2a\",\"type\":\"keen::VfxResource\",\"omitVfxLayers\":[0,10]}"}
+            ]}
+            """;
+        var response = JsonNode.Parse(BootLowering.LowerOwner(request))!;
+        Assert.True((bool)response["ok"]!, response.ToJsonString());
+        Assert.Equal("[0,10]", response["docs"]!["patches"]![0]!["document"]!["omitVfxLayers"]!.ToJsonString());
+        Assert.NotNull(typeof(ResourceCopyBlock).GetProperty("OmitVfxLayers"));
+    }
+
+    [Fact]
     public void Derived_vfx_guid_matches_VfxId_Named_and_other_types_use_resourceCopy_kind()
     {
-        var vfxGuid = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", ResourceCopies.VfxType);
-        Assert.Equal(VfxId.Named("riders", "soft-dragon-fire").Guid, vfxGuid);
+        var vfxGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);
+        Assert.Equal(VfxId.Named("example", "soft-dragon-fire").Guid, vfxGuid);
 
-        var matGuid = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", "keen::RenderMaterialResource");
+        var matGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", "keen::RenderMaterialResource");
         Assert.NotEqual(vfxGuid, matGuid);
         Assert.NotEqual(Guid.Empty, matGuid);
     }
@@ -42,9 +83,9 @@ public sealed class ResourceCopyTests : IDisposable
     [Fact]
     public void Copy_inherits_base_game_vfx_layout_even_after_VfxId_Named_notes_kiln()
     {
-        var copyGuid = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", ResourceCopies.VfxType);
+        var copyGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);
         // Calling VfxId.Named notes the GUID in KilnNames — a boot copy MUST still resolve to the base game VFX's layout!
-        var id = VfxId.Named("riders", "soft-dragon-fire");
+        var id = VfxId.Named("example", "soft-dragon-fire");
         Assert.Equal(copyGuid, id.Guid);
 
         ResourceCopiesNative.StateOverrideForTests = () => $$"""
@@ -52,7 +93,7 @@ public sealed class ResourceCopyTests : IDisposable
               "applied": true,
               "copies": [
                 {
-                  "mod": "riders",
+                  "mod": "example",
                   "name": "soft-dragon-fire",
                   "guid": "{{copyGuid}}",
                   "base": "{{FogDragonFireBreath}}",
@@ -86,6 +127,10 @@ public sealed class ResourceCopyTests : IDisposable
         Assert.NotNull(copyLayout.TintParameter);
         Assert.False(VfxLayouts.IsKilns(copyGuid));
         Assert.True(VfxLayouts.IsCopy(copyGuid));
+        var clone = new GameDataClone { Guid = Guid.NewGuid(), Name = "t.breath", Base = "VFX_NPC_Place" }
+            .WithVfxParameters(id, new VfxParams().Set("radius", 6f));
+        Assert.Equal(copyGuid.ToString(), (string?)clone.Fields["VfxComponentResource.vfx"]);
+        Assert.Equal(BitConverter.SingleToUInt32Bits(6f), (uint)clone.Fields["VfxParametersTemplateComponent.parameters.data[12]"]!);
 
         // Respects VfxLayouts.Unusable (never falls back to Kiln's 6-param layout on an unchecked game build!)
         VfxLayouts.Hosted = () => true;
@@ -96,19 +141,19 @@ public sealed class ResourceCopyTests : IDisposable
     [Fact]
     public void Read_back_exposes_served_fallback_and_client_only_records()
     {
-        var g1 = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", ResourceCopies.VfxType);
-        var g2 = ResourceCopies.DeriveGuid("riders", "moved-breath", ResourceCopies.VfxType);
+        var g1 = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);
+        var g2 = ResourceCopies.DeriveGuid("example", "moved-breath", ResourceCopies.VfxType);
         ResourceCopiesNative.StateOverrideForTests = () => $$"""
             {
               "applied": true,
               "copies": [
                 {
-                  "mod": "riders", "name": "soft-dragon-fire", "guid": "{{g1}}", "base": "{{FogDragonFireBreath}}",
+                  "mod": "example", "name": "soft-dragon-fire", "guid": "{{g1}}", "base": "{{FogDragonFireBreath}}",
                   "type": "keen::VfxResource", "part": 0, "personal": false, "served": true,
                   "allFieldsFit": true, "fallback": false, "clientOnly": false, "changes": 2, "dataBytes": 2048
                 },
                 {
-                  "mod": "riders", "name": "moved-breath", "guid": "{{g2}}", "base": "{{FogDragonFireBreath}}",
+                  "mod": "example", "name": "moved-breath", "guid": "{{g2}}", "base": "{{FogDragonFireBreath}}",
                   "type": "keen::VfxResource", "part": 0, "personal": false, "served": true,
                   "allFieldsFit": false, "fallback": true, "clientOnly": false, "changes": 0, "dataBytes": 2048,
                   "warning": "\"particles[25].old\": VfxParticleSystem has no member old"
@@ -121,11 +166,11 @@ public sealed class ResourceCopyTests : IDisposable
         var all = ResourceCopies.All();
         Assert.Equal(2, all.Count);
 
-        var ok = ResourceCopies.Find("riders:soft-dragon-fire")!;
+        var ok = ResourceCopies.Find("example:soft-dragon-fire")!;
         Assert.Equal(g1, ok.Guid);
         Assert.Equal(FogDragonFireBreath, ok.BaseResource);
         Assert.Equal("Soft Dragon Fire", ok.DisplayName);
-        Assert.Equal("riders:soft-dragon-fire", ok.QualifiedName);
+        Assert.Equal("example:soft-dragon-fire", ok.QualifiedName);
         Assert.True(ok.Served);
         Assert.True(ok.AllFieldsFit);
         Assert.False(ok.UsedFallback);
@@ -138,13 +183,13 @@ public sealed class ResourceCopyTests : IDisposable
         Assert.False(fb.AllFieldsFit);
         Assert.True(fb.UsedFallback);
         Assert.Contains("old", fb.Warning);
-        Assert.Equal(g1, ResourceCopies.VfxIdOf("riders", "soft-dragon-fire").Guid);
+        Assert.Equal(g1, ResourceCopies.VfxIdOf("example", "soft-dragon-fire").Guid);
     }
 
     [Fact]
     public void ResourceCopyBlock_validates_shape_and_refuses_registry_listed_types()
     {
-        var boot = new BootContext("riders", 1, BootRoles.DedicatedServer, new UnavailableGameData());
+        var boot = new BootContext("example", 1, BootRoles.DedicatedServer, new UnavailableGameData());
         var defs = BootDefinitions.For(boot);
 
         // Valid VFX copy stages cleanly
@@ -155,7 +200,7 @@ public sealed class ResourceCopyTests : IDisposable
             Set = { ["particles[25].maxCount"] = 64 },
         });
         Assert.True(ok.Ok);
-        Assert.Equal("riders:soft-dragon-fire", ok.Reference!.QualifiedName);
+        Assert.Equal("example:soft-dragon-fire", ok.Reference!.QualifiedName);
 
         // Same guid as base -> refused
         Assert.Throws<ArgumentException>(() => defs.Define("self-guid", new ResourceCopyBlock
@@ -180,10 +225,10 @@ public sealed class ResourceCopyTests : IDisposable
     [Fact]
     public void BootLowering_lowers_ResourceCopyBlock_and_allows_staged_blocks_to_use_it_with_base_parameters()
     {
-        var copyGuid = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", ResourceCopies.VfxType);
+        var copyGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);
         var req = new JsonObject
         {
-            ["id"] = "riders",
+            ["id"] = "example",
             ["clients"] = "mod",
             ["dir"] = "",
             ["staged"] = new JsonArray
@@ -226,7 +271,7 @@ public sealed class ResourceCopyTests : IDisposable
     [Fact]
     public void Referencing_copied_vfx_by_name_or_guid_requires_clients_mod_and_works_from_blocks_json()
     {
-        var copyGuid = ResourceCopies.DeriveGuid("riders", "soft-dragon-fire", ResourceCopies.VfxType);
+        var copyGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);
         var dir = Path.Combine(Path.GetTempPath(), "kiln-rescopy-blocks-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "blocks"));
         try
@@ -245,7 +290,7 @@ public sealed class ResourceCopyTests : IDisposable
                 """);
 
             // With clients: "kiln" -> refused! Copy requires clients: "mod".
-            var kilnOnly = new ModBlocks("riders", 1) { ManifestClients = "kiln" };
+            var kilnOnly = new ModBlocks("example", 1) { ManifestClients = "kiln" };
             BlockJson.Read(kilnOnly, dir);
             Assert.Empty(kilnOnly.Errors);
             Assert.True(kilnOnly.ResourceCopies.ContainsKey("soft-dragon-fire"));
@@ -260,7 +305,7 @@ public sealed class ResourceCopyTests : IDisposable
             Assert.Contains("clients", exGuid.Message, StringComparison.OrdinalIgnoreCase);
 
             // With clients: "mod" -> succeeds and lays out the FogDragon FireBreath parameters!
-            var modClients = new ModBlocks("riders", 2) { ManifestClients = "mod" };
+            var modClients = new ModBlocks("example", 2) { ManifestClients = "mod" };
             BlockJson.Read(modClients, dir);
             var ctxMod = new BlockContext(modClients, "breath-spell") { Low = new Lowered(modClients) };
             var target = VfxData.Lower(ctxMod, new VfxRef("soft-dragon-fire")

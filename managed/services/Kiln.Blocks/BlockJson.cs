@@ -163,16 +163,16 @@ internal static class BlockJson
                             foreach (var entry in p.Value.EnumerateObject())
                             {
                                 if (entry.Value.ValueKind != JsonValueKind.Object) continue;
-                                if (!entry.Value.TryGetProperty("resource", out var resEl) || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
-                                if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.GetString() is not { Length: > 0 } copyType) continue;
+                                if (!entry.Value.TryGetProperty("resource", out var resEl) || resEl.ValueKind != JsonValueKind.String || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
+                                if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String || typeEl.GetString() is not { Length: > 0 } copyType) continue;
                                 Guid copyGuid;
-                                if (entry.Value.TryGetProperty("guid", out var gEl) && gEl.ValueKind == JsonValueKind.String && Guid.TryParse(gEl.GetString(), out var explicitGuid))
-                                    copyGuid = explicitGuid;
+                                if (entry.Value.TryGetProperty("guid", out var gEl))
+                                {
+                                    if (gEl.ValueKind != JsonValueKind.String || !Guid.TryParse(gEl.GetString(), out copyGuid)) continue;
+                                }
                                 else
                                     copyGuid = ResourceCopies.DeriveGuid(mod.Id, entry.Name, copyType);
                                 mod.ResourceCopies[entry.Name] = (copyGuid, baseGuid, copyType);
-                                if (string.Equals(copyType, ResourceCopies.VfxType, StringComparison.Ordinal))
-                                    VfxLayouts.NoteCopy(copyGuid, baseGuid, mod.Id, entry.Name);
                             }
                         }
                         continue;

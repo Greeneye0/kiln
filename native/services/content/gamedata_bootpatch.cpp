@@ -74,6 +74,7 @@
 #include "baserules.hpp"
 #include "bootpack_internal.h"
 #include "resource_copy.hpp"
+#include "resource_copy_vfx.hpp"
 #include "villagercombat.hpp"
 #include "gamedata_bootview.h"
 #include "gear.h"
@@ -149,6 +150,7 @@ struct CopyPatch {
     bool personal = false;
     bool client_only = false;       // dedicated server skips type/byte work for client-only types (e.g. keen::VfxResource)
     std::string ops_warning;        // non-empty: a field moved/changed in prepare or check_base; serve plain unmodified base
+    std::vector<uint32_t> omit_vfx_layers;
 };
 struct BootPlan {
     std::vector<ResPatch> resources;
@@ -1731,7 +1733,8 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // a game update warn and fall back to serving the plain unmodified base resource (never a broken one).
     {
         std::set<std::string> copy_not_boot;
-        std::map<std::string, std::string> copy_targets, copy_vfx_guids;
+        std::map<std::string, std::string> copy_targets;
+        std::set<std::pair<std::string, std::string>> copy_names;
         const std::string too_many =
             "more than " + std::to_string(kMaxSets) + " changes (field writes, lists cleared, replaced or appended to, components) in one boot generation";
         auto count = [&]() { return plan->sets < kMaxSets ? (++plan->sets, true) : false; };
@@ -1770,9 +1773,9 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             for (const auto& [k, x] : doc.items())
                 if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "guid" && k != "personal" && k != "set" &&
                     k != "removeComponents" && k != "addComponents" && k != "copyComponents" && k != "clear" && k != "remove" && k != "replace" &&
-                    k != "append")
+                    k != "append" && k != "omitVfxLayers")
                     return refused("", "unknown member \"" + k +
-                                           "\" (resource, type, guid, part, personal, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append)");
+                                           "\" (resource, type, guid, part, personal, set, removeComponents, addComponents, copyComponents, clear, remove, replace, append, omitVfxLayers)");
             CopyPatch cp;
             cp.mod = d.owner;
             cp.name = name;
@@ -1780,7 +1783,10 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             cp.base.guid = doc["resource"].get<std::string>();
             cp.base.type = doc["type"].get<std::string>();
             if (!guid_parse(cp.base.guid, cp.base.res.guid)) return refused("", "\"resource\": \"" + cp.base.guid + "\" is not a GUID");
-            if (doc.contains("part") && !doc["part"].is_number_unsigned()) return refused("", "\"part\" is a number from 0");
+            const auto empty_guid = [](const uint8_t* g) { return std::all_of(g, g + 16, [](uint8_t b) { return b == 0; }); };
+            if (empty_guid(cp.base.res.guid)) return refused("resource", "the base GUID is empty");
+            if (doc.contains("part") && (!doc["part"].is_number_unsigned() || doc["part"] > INT32_MAX))
+                return refused("part", "expected an integer from 0 to 2147483647");
             const uint32_t part = doc.value("part", 0u);
             const uint32_t type_hash = fnv1a(cp.base.type);
             cp.base.res.part = part;
@@ -1799,18 +1805,23 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             cp.dest_guid = rescopy::format_guid(cp.dest.guid);
             if (std::memcmp(cp.dest.guid, cp.base.res.guid, sizeof cp.dest.guid) == 0)
                 return refused("", "\"guid\": a resource copy cannot use the base resource's own GUID (omit \"guid\" for a derived GUID, or use resourcePatches)");
-            const std::string target_key = cp.dest_guid + "/" + cp.base.type + "/" + std::to_string(part);
-            if (const auto it = copy_targets.find(target_key); it != copy_targets.end())
+            if (empty_guid(cp.dest.guid)) return refused("guid", "the copy GUID is empty");
+            if (!copy_names.emplace(d.owner, name).second) return refused("", "Conflict: two files name the same resource copy");
+            if (const auto it = copy_targets.find(cp.dest_guid); it != copy_targets.end())
                 return refused("", "Conflict: " + it->second + " already defines a resource copy with GUID " + cp.dest_guid + " (" + cp.base.type +
                                        "); two copies cannot share one GUID");
-            if (cp.base.type == rescopy::kVfxType) {
-                if (const auto it = copy_vfx_guids.find(cp.dest_guid); it != copy_vfx_guids.end())
-                    return refused("", "Conflict: " + it->second + " already defines a VFX copy with GUID " + cp.dest_guid +
-                                           "; two VFX copies cannot share one GUID");
-                copy_vfx_guids.emplace(cp.dest_guid, d.owner + "/" + name);
-            }
-            copy_targets.emplace(target_key, d.owner + "/" + name);
+            copy_targets.emplace(cp.dest_guid, d.owner + "/" + name);
             cp.client_only = dedicated && rescopy::is_client_only_type(cp.base.type);
+            if (doc.contains("omitVfxLayers")) {
+                if (cp.base.type != rescopy::kVfxType || !doc["omitVfxLayers"].is_array())
+                    return refused("omitVfxLayers", "expected a list of particle indices on keen::VfxResource");
+                for (const auto& layer : doc["omitVfxLayers"]) {
+                    if (!layer.is_number_unsigned() || layer > INT32_MAX)
+                        return refused("omitVfxLayers", "each particle index must be an integer from 0");
+                    if (!cp.client_only && !count()) return refused("omitVfxLayers", too_many);
+                    cp.omit_vfx_layers.push_back(layer.get<uint32_t>());
+                }
+            }
             const bool check_types_here = types && !cp.client_only;
             const gd::TType* type = check_types_here ? gd::type_named(cp.base.type) : nullptr;
             if (check_types_here && (!type || !type->resolved() || type->resolved()->kind != gd::K_STRUCT))
@@ -2446,14 +2457,44 @@ void KILN_CALL apply(void*) {
                 rec.fallback = true;
                 rec.warning = cp.ops_warning;
                 ++fallback_copies;
-            } else if (cp.base.docs.empty() || (cp.base.docs[0].ops.empty() && cp.base.docs[0].sets.empty())) {
+            } else if (cp.omit_vfx_layers.empty() && (cp.base.docs.empty() || (cp.base.docs[0].ops.empty() && cp.base.docs[0].sets.empty()))) {
                 copy.assign(raw, raw + len);
                 rec.all_fields_fit = true;
             } else {
                 size_t bad = 0;
                 std::string why;
-                if (!build(cp.base, type, raw, len, std::vector<char>(cp.base.docs.size(), 0), copy_sources, nullptr, &copy, &here, &notes, &bad, &why,
-                           &copy_names)) {
+                bool fits = build(cp.base, type, raw, len, std::vector<char>(cp.base.docs.size(), 0), copy_sources, nullptr,
+                                  &copy, &here, &notes, &bad, &why, &copy_names);
+                if (fits && cp.base.type == rescopy::kVfxType) {
+                    const auto* vfx = type->resolved();
+                    auto field_at = [](const gd::TType* owner, const char* name, uint32_t offset) {
+                        const auto* f = owner ? owner->field(name) : nullptr;
+                        return f && f->offset == offset;
+                    };
+                    auto element = [&](const char* name, uint32_t offset) -> const gd::TType* {
+                        const auto* f = vfx->field(name);
+                        if (!f || f->offset != offset || !f->type()) return nullptr;
+                        const auto* t = f->type()->resolved();
+                        return t && t->kind == gd::K_BLOBARRAY && t->inner() ? t->inner()->resolved() : nullptr;
+                    };
+                    const auto* particle = element("particles", 0x14);
+                    const auto* state = element("stateInfos", 0x1c);
+                    const auto* gpu = element("gpuResourceData", 0x2c);
+                    // Serialized particle/state records have self-relative fields. Never move a different layout.
+                    if (vfx->size != 216 || !field_at(vfx, "emitterCount", 12) || !field_at(vfx, "parameters", 0x6c) ||
+                        !particle || particle->size != 104 || !field_at(particle, "debugName", 0) ||
+                        !field_at(particle, "depth", 8) || !field_at(particle, "stateSizeInBytes", 10) ||
+                        !field_at(particle, "parent", 12) || !field_at(particle, "child", 16) ||
+                        !field_at(particle, "maxCount", 20) || !field_at(particle, "initialState", 88) ||
+                        !state || state->size != 12 || !field_at(state, "members", 0) || !field_at(state, "sizeInBytes", 8) ||
+                        !gpu || gpu->size != 1) {
+                        fits = false;
+                        why = "the VfxResource layout changed";
+                    } else {
+                        fits = rescopy::finish_vfx(raw, len, copy, cp.omit_vfx_layers, here, why);
+                    }
+                }
+                if (!fits) {
                     LOGW("boot: resource copy %s/%s: %s; serving the unmodified %s under %s", cp.mod.c_str(), cp.name.c_str(), why.c_str(),
                          what.c_str(), rec.guid.c_str());
                     copy.assign(raw, raw + len);

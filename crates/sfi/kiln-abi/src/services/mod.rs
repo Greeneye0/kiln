@@ -101,6 +101,7 @@ pub mod kiln_registry_live;
 pub mod kiln_registry_view;
 pub mod kiln_render;
 pub mod kiln_repl;
+pub mod kiln_resource_copies;
 pub mod kiln_routines;
 pub mod kiln_rules;
 pub mod kiln_saves;

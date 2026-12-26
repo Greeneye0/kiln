@@ -664,8 +664,13 @@
         "resource": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The base game resource's GUID to copy from." },
         "type": { "type": "string", "minLength": 1, "description": "The resource's qualified type name, such as keen::VfxResource." },
         "guid": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named)." },
-        "part": { "type": "integer", "minimum": 0, "description": "The part index; 0 when left out." },
+        "part": { "type": "integer", "minimum": 0, "maximum": 2147483647, "description": "The part index; 0 when left out." },
         "personal": { "type": "boolean", "default": false, "description": "Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally." },
+        "omitVfxLayers": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+          "description": "For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer."
+        },
         "set": { "$ref": "#/$defs/resourcePatch/properties/set" },
         "removeComponents": { "$ref": "#/$defs/resourcePatch/properties/removeComponents" },
         "addComponents": { "$ref": "#/$defs/resourcePatch/properties/addComponents" },

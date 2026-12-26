@@ -129,8 +129,6 @@ internal static class BootLowering
                             return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {problem}" }.ToJsonString();
                         var copyGuid = copy.Guid ?? ResourceCopies.DeriveGuid(id, key, copy.Type);
                         mod.ResourceCopies[key] = (copyGuid, copy.Resource, copy.Type);
-                        if (string.Equals(copy.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
-                            VfxLayouts.NoteCopy(copyGuid, copy.Resource, id, key);
                         sink.Patch(BootDefinitions.ResourceCopyKey(key), JsonNode.Parse((string)s["json"]!)!.AsObject());
                     }
                     catch (JsonException e)
@@ -348,8 +346,6 @@ internal static class BootLowering
                         {
                             var copyGuid = copy.Guid ?? ResourceCopies.DeriveGuid(id, s.Key, copy.Type);
                             mod.ResourceCopies[s.Key] = (copyGuid, copy.Resource, copy.Type);
-                            if (string.Equals(copy.Type, ResourceCopies.VfxType, StringComparison.Ordinal))
-                                VfxLayouts.NoteCopy(copyGuid, copy.Resource, id, s.Key);
                         }
                     }
                     catch (JsonException) { }
