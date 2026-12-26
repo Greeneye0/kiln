@@ -57,7 +57,10 @@ check('&kui::scene::create, &kui::scene::info, &kui::scene::release, &kui::scene
 check('scene::probes_due()' in vk and 'probes && scene::record_probes(ff)' in vk, 'no demand-only depth read')
 check('!surfaces && !probes' in vk and '!surfaces_drawn && !probed' in vk and 'captured || probed' in vk,
       'read alone must submit and wait at TRANSFER')
-check('sizeof(kTable) == 528' in render and render.index('&kui::scene::probe_read') < render.index('&kui::stages::watch'), 'kiln.render probe tail')
+check('sizeof(kTable) == 536' in render and
+      render.index('&kui::scene::probe_read') < render.index('&kui::stages::watch') <
+      render.index('&kui::mesh::submit') < render.index('&kui::mesh::read') < render.index('&kui::mesh::material'),
+      'kiln.render probe, stage and mesh tail')
 check('VK_SAMPLER_MIPMAP_MODE_LINEAR' in glue and 'mip_sampler_set(' in glue,
       'the mip chain samplers are not linear with a real maxLod (1.0)')
 src = rtex[rtex.index('bool surface_source('):]
