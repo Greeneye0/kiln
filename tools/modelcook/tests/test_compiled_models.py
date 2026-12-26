@@ -134,6 +134,28 @@ class Compiled(M.Base):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")):
             self.assertEqual(self.cook(jobs=1), expected)
 
+    def test_size_pass_identifies_python_only_sources(self):
+        from cook import native
+        path = self.root / "source.gltf"
+        W.write_gltf(path, {"Hat": W.QUAD})
+        jobs = [(([str(path)], None), {}, "one")]
+        doc = json.loads(path.read_text())
+        prim = doc["meshes"][0]["primitives"][0]
+
+        def check(expected):
+            path.write_text(json.dumps(doc))
+            files = set()
+            self.assertGreater(recipe._mesh_bytes(jobs, files)[str(path)], 0)
+            self.assertEqual(files, {str(path)} if expected else set())
+
+        check(True)
+        del prim["targets"]
+        check(False)
+        with mock.patch.object(native, "MAX_VERTICES", 3):
+            check(True)
+        prim["attributes"]["JOINTS_1"] = 0
+        check(True)
+
     def test_mixed_cook_reserves_one_worker_and_keeps_cloth_parallel(self):
         from cook import native, places, pool
         files = []

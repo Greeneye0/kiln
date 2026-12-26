@@ -113,6 +113,7 @@ class Batches:
     def __init__(self, exe, k, t, jobs, wanted, sizes):
         self.exe, self.k, self.t = exe, k, t
         self.wanted = wanted
+        self.farm = None
         self.todo = {}
         self.results = {}
         for args, kw, mesh in jobs:
@@ -128,10 +129,15 @@ class Batches:
         return self.results.pop(mesh, None)
 
     def _fill(self):
-        pl = places.Places(each=self.each, busy_fn=self.meter.busy)
+        # A mixed recipe has a single set of locks. While Python helpers are running,
+        # use only the waiting cook's place. Their memory may still be warming up.
+        pl = self.farm.places if self.farm else places.Places(each=self.each, busy_fn=self.meter.busy)
+        extra = []
         try:
             wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH, pl.cap(force_play=True))
-            count = 1 + len(pl.take_more(wanted - 1)) if wanted > 1 else 1
+            if wanted > 1 and not (self.farm and self.farm.alive):
+                extra = pl.take_more(wanted - 1)
+            count = 1 + len(extra)
             batch = []
             size = vertices = indices = 0
             while self.todo and len(batch) < count:
@@ -166,14 +172,44 @@ class Batches:
                     except Exception:
                         pass  # a refusal, or a malformed answer
         finally:
-            pl.close()
+            if self.farm:
+                for fd in extra:
+                    pl.release_one(fd)
+            else:
+                pl.close()
 
 
-def start(k, t, jobs, wanted, sizes):
+def needs_python(doc):
+    """Cheap hints from the existing size pass. The actual reader can still decline a mesh."""
+    if any("sparse" in a for a in doc.get("accessors", ())):
+        return True
+    prims = (p for mesh in doc.get("meshes", ()) for p in mesh.get("primitives", ()))
+    vertices = indices = 0
+    for p in prims:
+        at = p["attributes"]
+        if p.get("targets") or "JOINTS_1" in at:
+            return True
+        n = doc["accessors"][at["POSITION"]]["count"]
+        if n > 65535:
+            return True
+        vertices += n
+        indices += doc["accessors"][p["indices"]]["count"] if "indices" in p else n
+    return vertices > MAX_VERTICES or indices > MAX_INDICES
+
+
+def start(k, t, jobs, wanted, sizes, python_files=None):
     exe = os.environ.get("KILN_COOK_MODELS")
-    if not exe or not os.path.isabs(exe) or not os.path.isfile(exe) or all(kw.get("physics") is not None for _, kw, _ in jobs):
+    if not exe or not os.path.isabs(exe) or not os.path.isfile(exe):
         return None
-    return Batches(exe, k, t, jobs, wanted, sizes)
+
+    def eligible(job):
+        args, kw, _ = job
+        if kw.get("physics") is not None or (kw.get("attach") is not None and kw.get("target") is None):
+            return False
+        return not python_files or python_files.isdisjoint(args[0])
+
+    eligible_jobs = [job for job in jobs if eligible(job)]
+    return Batches(exe, k, t, eligible_jobs, wanted, sizes) if eligible_jobs else None
 
 
 def _matrix(m, weighted=False):

@@ -605,10 +605,12 @@ class Places:
     and expands when Play starts or peers finish. Every lock is held by an OS file descriptor, so a dead process leaves
     nothing taken."""
 
-    def __init__(self, folder=None, each=PER_HELPER, min_each=PER_HELPER, reserve=RESERVE, threads_fn=None, free_memory_fn=None, busy_fn=None):
+    def __init__(self, folder=None, each=PER_HELPER, min_each=PER_HELPER, reserve=RESERVE, threads_fn=None, free_memory_fn=None, busy_fn=None,
+                 alongside=None):
         self.folder = default_folder(folder)
         self.each = max(each, min_each)
         self.reserve = reserve
+        self._alongside = alongside
         self._threads_fn = threads_fn
         self._free_memory_fn = free_memory_fn
         self._meter = None if busy_fn is not None else BusyMeter()
@@ -706,8 +708,13 @@ class Places:
         busy = False if play else (bool(self._busy_fn()) if self._busy_fn is not None else self._meter.busy())
         return cap_for(self._threads(), play, busy)
 
+    def _workers(self, cap):
+        # In mixed batches the cook itself runs one model while its helpers run the others.
+        # Restrict how many extra workers we take, without hiding any slot index from the search.
+        return cap if self._alongside is None else max(0, min(self._alongside or cap, cap) - 1)
+
     def fair_share(self, force_play=False):
-        c = self.cap(force_play=force_play)
+        c = self._workers(self.cap(force_play=force_play))
         with self._lock:
             peers = self._active_peers_locked()
         return max(1, c // max(1, peers))
@@ -752,7 +759,7 @@ class Places:
             if self._closed:
                 return []
             have = len(self.held) - len(self._yielding_fds)
-            need = min(want_total, cap) - have
+            need = min(want_total, self._workers(cap)) - have
             if need <= 0:
                 return []
             mem_room = self._memory_slots(pending_warmup=pending_warmup)
@@ -810,7 +817,7 @@ class Places:
             return True
         play = self.is_play()
         busy = False if play else (bool(self._busy_fn()) if self._busy_fn is not None else self._meter.busy())
-        cap = cap_for(self._threads(), play, busy)
+        cap = self._workers(cap_for(self._threads(), play, busy))
         free = None if play else self._free_memory()
         now = time.monotonic()
         with self._lock:
