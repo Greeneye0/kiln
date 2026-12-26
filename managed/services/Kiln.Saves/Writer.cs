@@ -610,6 +610,14 @@ internal sealed unsafe class SaveWriter
     private Job? TakeNext(bool release = false)
     {
         Job job;
+        // an earlier world's confirmation (its world closed while the disk was slow, past the drain's wait) goes before the
+        // next world's staging: SidecarFiles keeps one world session's memory, and meeting the older world after the newer
+        // one's staging would forget what it kept of the new one (a failed staging its confirmation writes late)
+        if (_stages.Count > 0 && _others.Count > 0 && _others.Peek() is CommitJob earlier && earlier.Epoch < _stages[0].Epoch)
+        {
+            _running = _others.Dequeue();
+            return _running;
+        }
         if (_stages.Count > 0)
         {
             var first = _stages[0];
