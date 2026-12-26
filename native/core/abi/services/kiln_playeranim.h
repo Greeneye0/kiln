@@ -86,6 +86,9 @@ typedef struct KilnPaState {
     uint32_t villagers;       /* 1: the mod asks for this state in the villagers' graph too (its "villagers") */
     uint32_t villager_status; /* KILN_PA_LIVE ... of it in the villagers' graph; read it only when villagers is 1 */
     KilnStr villager_reason;  /* why it is not in the villagers' graph; empty when it is, or when villagers is 0 */
+    /* Since 1.0. Seconds in the served clip, clip_to -1 without a part. */
+    float clip_from, clip_to, clip_speed;
+    uint32_t playback_flags;  /* bit 0: server start, bit 1: loop given, bit 2: repeats */
 } KilnPaState;
 
 /* Whose animation graph a resource is, as this side serves it: KilnPaGraphInfo.source. */

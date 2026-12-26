@@ -4,6 +4,14 @@ using System.Text.Json;
 
 namespace Kiln;
 
+/// <summary>A part of an existing timed creature clip. Since 1.0.</summary>
+/// <param name="Clip">The joint animation GUID used by this state. Kiln reads its length at boot.</param>
+/// <param name="From">First second in the clip. Higher than To plays backwards.</param>
+/// <param name="To">Last second. The end of the clip is used for seconds beyond it.</param>
+/// <param name="Speed">Clip seconds per second, finite and positive.</param>
+/// <param name="Loop">Repeat the part until the sequence ends. Otherwise hold To.</param>
+public readonly record struct AnimationClipPart(Guid Clip, float From, float To, float Speed = 1, bool Loop = false);
+
 /// <summary>An actor sequence a mod declared with <see cref="ActorAnimations.DefineSequence"/> or
 /// <see cref="ActorAnimations.DefineTimedSequence"/>, as
 /// <see cref="ActorAnimations.FindSequence"/> reads it back: the declaration in the terms it took, and whether the game
@@ -28,6 +36,10 @@ public sealed record ActorSequenceInfo
     /// at a moment of it (<see cref="ActorAnimations.PlayFrom"/>).</summary>
     public bool Timed { get; init; }
 
+    /// <summary>The part as declared with <see cref="ActorAnimations.DefineSequencePart"/>, before fitting it to the clip.
+    /// Null for an ordinary sequence. Since 1.0.</summary>
+    public AnimationClipPart? Part { get; init; }
+
     /// <summary>True: the game serves the sequence in the running server world, so <see cref="ActorAnimations.Play"/> can
     /// request it. False: it does not (<see cref="Reason"/> says why, in the words <see cref="ActorAnimations.Play"/>
     /// refuses with). Null: Kiln cannot ask here: the game's answer is read on the authoritative server tick, outside a
@@ -49,7 +61,7 @@ public static unsafe partial class ActorAnimations
     // (an equal one again is a no-op, another is refused), and so does this record. Never removed: the declaration and the
     // served sequence last for the process, past the mod's unload.
     private static readonly object DeclaredGate = new();
-    private static readonly Dictionary<(string Mod, string Name), (Guid State, TimeSpan Duration, bool Timed)> Declared = new();
+    private static readonly Dictionary<(string Mod, string Name), (Guid State, TimeSpan Duration, bool Timed, AnimationClipPart? Part)> Declared = new();
 
     private static readonly ConcurrentDictionary<uint, byte> TimedSequences = new(); // by the sequence's id, for the life of the process
 
@@ -74,7 +86,22 @@ public static unsafe partial class ActorAnimations
     [BootThreadOnly]
     public static bool DefineTimedSequence(BootContext boot, string name, Guid state, TimeSpan duration) => Define(boot, name, state, duration, timed: true);
 
-    private static bool Define(BootContext boot, string name, Guid state, TimeSpan duration, bool timed)
+    /// <summary>Like <see cref="DefineTimedSequence"/>, playing only part of the state's clip. Supply the clip
+    /// the creature's timed state uses. The state has one clock, so every sequence for it must use the same part.
+    /// The sequence duration still runs from the step it starts. Read the request with <see cref="FindSequence"/>.
+    /// Since 1.0.</summary>
+    /// <exception cref="ArgumentException">The clip is missing, the two seconds are equal or negative, the speed
+    /// is not positive, or a number is not finite.</exception>
+    [BootThreadOnly]
+    public static bool DefineSequencePart(BootContext boot, string name, Guid state, TimeSpan duration, AnimationClipPart part)
+    {
+        if (part.Clip == Guid.Empty || !float.IsFinite(part.From) || !float.IsFinite(part.To) || !float.IsFinite(part.Speed) ||
+            part.From < 0 || part.To < 0 || part.From == part.To || part.Speed <= 0)
+            throw new ArgumentException("Give the state's clip, two different nonnegative seconds and positive speed. All numbers must be finite.", nameof(part));
+        return Define(boot, name, state, duration, timed: true, part);
+    }
+
+    private static bool Define(BootContext boot, string name, Guid state, TimeSpan duration, bool timed, AnimationClipPart? part = null)
     {
         ArgumentNullException.ThrowIfNull(boot);
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -87,14 +114,17 @@ public static unsafe partial class ActorAnimations
         var table = PlayerAnimNative.Get();
         if (!PlayerAnimNative.HasRuntime(table) || (timed && !PlayerAnimNative.HasPoses(table))) return false;
         var ticks = checked((uint)Math.Ceiling(duration.TotalSeconds * 60));
-        var json = timed
+        var json = part is { } section
+            ? JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks, timed,
+                part = new { clip = section.Clip, from = section.From, to = section.To, speed = section.Speed, loop = section.Loop } })
+            : timed
             ? JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks, timed })
             : JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks });
         bool staged;
         fixed (byte* p = json)
             staged = table->DefineJson(new NativeStr { Ptr = p, Len = (nuint)json.Length }, null, 0, null) == 0;
         if (!staged) return false;
-        lock (DeclaredGate) Declared.TryAdd((boot.ModId, name), (state, duration, timed));
+        lock (DeclaredGate) Declared.TryAdd((boot.ModId, name), (state, duration, timed, part));
         if (timed) TimedSequences.TryAdd(PlayerAnimStates.IdOf(SequenceGuid(boot.ModId, name)), 0);
         return true;
     }
@@ -116,7 +146,7 @@ public static unsafe partial class ActorAnimations
     {
         ArgumentNullException.ThrowIfNull(mod);
         ArgumentNullException.ThrowIfNull(name);
-        (Guid State, TimeSpan Duration, bool Timed) declared;
+        (Guid State, TimeSpan Duration, bool Timed, AnimationClipPart? Part) declared;
         lock (DeclaredGate)
             if (!Declared.TryGetValue((mod, name), out declared)) return null;
         var (served, reason) = ServedNow(mod, name);
@@ -127,6 +157,7 @@ public static unsafe partial class ActorAnimations
             State = declared.State,
             Duration = declared.Duration,
             Timed = declared.Timed,
+            Part = declared.Part,
             Served = served,
             Reason = reason,
         };

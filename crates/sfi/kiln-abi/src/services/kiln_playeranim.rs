@@ -50,6 +50,10 @@ pub struct KilnPaState {
     pub villagers: u32,
     pub villager_status: u32,
     pub villager_reason: KilnStr,
+    pub clip_from: f32,
+    pub clip_to: f32,
+    pub clip_speed: f32,
+    pub playback_flags: u32,
 }
 
 #[repr(C)]

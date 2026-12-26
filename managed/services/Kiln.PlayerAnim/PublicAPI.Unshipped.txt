@@ -60,3 +60,42 @@ static Kiln.ActorAnimationTime.operator !=(Kiln.ActorAnimationTime left, Kiln.Ac
 static Kiln.ActorAnimationTime.operator ==(Kiln.ActorAnimationTime left, Kiln.ActorAnimationTime right) -> bool
 ~override Kiln.ActorAnimationTime.Equals(object obj) -> bool
 ~override Kiln.ActorAnimationTime.ToString() -> string
+Kiln.PlayerAnimPose.From.get -> float
+Kiln.PlayerAnimPose.From.init -> void
+Kiln.PlayerAnimPose.To.get -> float?
+Kiln.PlayerAnimPose.To.init -> void
+Kiln.PlayerAnimPose.Speed.get -> float
+Kiln.PlayerAnimPose.Speed.init -> void
+Kiln.PlayerAnimStateInfo.From.get -> float
+Kiln.PlayerAnimStateInfo.From.init -> void
+Kiln.PlayerAnimStateInfo.To.get -> float?
+Kiln.PlayerAnimStateInfo.To.init -> void
+Kiln.PlayerAnimStateInfo.Speed.get -> float
+Kiln.PlayerAnimStateInfo.Speed.init -> void
+Kiln.PlayerAnimStateInfo.Timed.get -> bool
+Kiln.PlayerAnimStateInfo.Timed.init -> void
+Kiln.ActorSequenceInfo.Part.get -> Kiln.AnimationClipPart?
+Kiln.ActorSequenceInfo.Part.init -> void
+Kiln.AnimationClipPart
+Kiln.AnimationClipPart.AnimationClipPart() -> void
+Kiln.AnimationClipPart.AnimationClipPart(System.Guid Clip, float From, float To, float Speed = 1, bool Loop = false) -> void
+Kiln.AnimationClipPart.Deconstruct(out System.Guid Clip, out float From, out float To, out float Speed, out bool Loop) -> void
+Kiln.AnimationClipPart.Equals(Kiln.AnimationClipPart other) -> bool
+Kiln.AnimationClipPart.Clip.get -> System.Guid
+Kiln.AnimationClipPart.Clip.init -> void
+Kiln.AnimationClipPart.From.get -> float
+Kiln.AnimationClipPart.From.init -> void
+Kiln.AnimationClipPart.To.get -> float
+Kiln.AnimationClipPart.To.init -> void
+Kiln.AnimationClipPart.Speed.get -> float
+Kiln.AnimationClipPart.Speed.init -> void
+Kiln.AnimationClipPart.Loop.get -> bool
+Kiln.AnimationClipPart.Loop.init -> void
+override Kiln.AnimationClipPart.GetHashCode() -> int
+static Kiln.AnimationClipPart.operator !=(Kiln.AnimationClipPart left, Kiln.AnimationClipPart right) -> bool
+static Kiln.AnimationClipPart.operator ==(Kiln.AnimationClipPart left, Kiln.AnimationClipPart right) -> bool
+~override Kiln.AnimationClipPart.Equals(object obj) -> bool
+~override Kiln.AnimationClipPart.ToString() -> string
+static Kiln.ActorAnimations.DefineSequencePart(Kiln.BootContext! boot, string! name, System.Guid state, System.TimeSpan duration, Kiln.AnimationClipPart part) -> bool
+Kiln.PlayerAnimStateInfo.Loop.get -> bool?
+Kiln.PlayerAnimStateInfo.Loop.init -> void

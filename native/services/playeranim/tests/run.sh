@@ -24,7 +24,7 @@ if [[ -z $game ]]; then
 fi
 
 # The service's header is C: it compiles as C11, and its structs have the sizes x64 gives them.
-printf '#include "services/kiln_playeranim.h"\n_Static_assert(sizeof(KilnPaGameState) == 48, "KilnPaGameState");\n_Static_assert(sizeof(KilnPaState) == 144, "KilnPaState");\n_Static_assert(sizeof(KilnPaGraphInfo) == 40, "KilnPaGraphInfo");\n' |
+printf '#include "services/kiln_playeranim.h"\n_Static_assert(sizeof(KilnPaGameState) == 48, "KilnPaGameState");\n_Static_assert(sizeof(KilnPaState) == 160, "KilnPaState");\n_Static_assert(sizeof(KilnPaGraphInfo) == 40, "KilnPaGraphInfo");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$here/../../../core/abi" -x c -
 echo "PASS kiln_playeranim.h compiles as C11"
 

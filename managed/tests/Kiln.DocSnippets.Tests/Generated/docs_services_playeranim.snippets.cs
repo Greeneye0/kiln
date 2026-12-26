@@ -85,7 +85,7 @@ public sealed class Thrown : Mod
 
 namespace DocSnippets.docs_services_playeranim_7
 {
-#line 386 "docs/kiln/services/playeranim.md"
+#line 387 "docs/kiln/services/playeranim.md"
 public sealed class Riding : Mod
 {
     public override void OnBoot(BootContext boot)
@@ -101,7 +101,7 @@ public sealed class Riding : Mod
 
 namespace DocSnippets.docs_services_playeranim_8
 {
-#line 436 "docs/kiln/services/playeranim.md"
+#line 437 "docs/kiln/services/playeranim.md"
 public sealed class Bucking : Mod
 {
     public override void OnBoot(BootContext boot)
@@ -120,6 +120,24 @@ public sealed class Bucking : Mod
         var buck = ActorAnimations.PlayFrom(horse, "buck", start, priority: 30);
         var fall = PlayerAnimStates.RequestPoseFrom(rider, "fall", start, priority: 30);
         if (!buck.Ok || !fall.Ok) Log.Warn($"Throw refused: {buck.Reason ?? fall.Reason}");
+    }
+}
+#line default
+}
+
+namespace DocSnippets.docs_services_playeranim_9
+{
+#line 479 "docs/kiln/services/playeranim.md"
+public sealed class Middle : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var pose = new PlayerAnimPose("middle")
+        {
+            Clip = "three-seconds", From = 1, To = 2, Speed = 0.5f, Loop = false,
+        };
+        var result = PlayerAnimStates.DefinePlayerPose(boot, pose);
+        if (result.Status == PlayerAnimStateStatus.Refused) throw new InvalidOperationException(result.Reason);
     }
 }
 #line default

@@ -49,3 +49,9 @@ static Kiln.OfferOrigin.operator !=(Kiln.OfferOrigin left, Kiln.OfferOrigin righ
 static Kiln.OfferOrigin.operator ==(Kiln.OfferOrigin left, Kiln.OfferOrigin right) -> bool
 static Kiln.Offers.Get(Kiln.EntityId entity) -> Kiln.OfferOptions?
 static Kiln.Offers.PickOf(Kiln.EntityId player) -> Kiln.EntityId
+Kiln.RideSeat.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSeat.EaseIn.init -> void
+Kiln.RideSnapshot.EaseIn.get -> Kiln.AttachmentEase?
+Kiln.RideSnapshot.EaseIn.init -> void
+Kiln.RideSnapshot.Arrival.get -> Kiln.AttachmentArrival
+Kiln.RideSnapshot.Arrival.init -> void

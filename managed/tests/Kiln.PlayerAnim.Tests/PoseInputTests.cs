@@ -371,6 +371,38 @@ public sealed unsafe class PoseInputTests
         Assert.Equal(AnimationPlaybackStatus.Playing, kiln.As(mod, () => pose.Status));
     });
 
+    [Fact]
+    public void One_clock_drives_a_part_of_a_player_or_creature_clip() => Run((kiln, mod) =>
+    {
+        var pose = new PlayerAnimPose("middle") { Clip = "x", From = 1, To = 2, Speed = .5f };
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, pose).Status);
+        Assert.EndsWith("\"timed\":true,\"part\":{\"from\":1,\"to\":2,\"speed\":0.5}}}", _json);
+        var state = PlayerAnimStates.Find(ModId, "middle")!;
+        Assert.Equal((1f, (float?)2f, .5f, true, (bool?)true), (state.From, state.To, state.Speed, state.Timed, state.Loop));
+        Assert.Equal(PlayerAnimStateStatus.Pending, Declare(kiln, mod, pose with { Loop = false, From = 2, To = 1 }).Status);
+        Assert.EndsWith("\"loop\":false,\"part\":{\"from\":2,\"to\":1,\"speed\":0.5}}}", _json);
+        var part = new AnimationClipPart(Guid.NewGuid(), 2, 1, .5f, true);
+        bool Define(AnimationClipPart p) => InBoot(kiln, mod, boot =>
+            ActorAnimations.DefineSequencePart(boot, "return", Guid.NewGuid(), TimeSpan.FromSeconds(4), p));
+        Assert.True(Define(part));
+        Assert.EndsWith("\"from\":2,\"to\":1,\"speed\":0.5,\"loop\":true}}", _json);
+        Assert.Equal(part, ActorAnimations.FindSequence(ModId, "return")!.Part);
+        Assert.Throws<ArgumentException>(() => Define(part with { From = float.NaN }));
+        Assert.Throws<ArgumentException>(() => Define(part with { Speed = 0 }));
+    });
+
+    [Fact]
+    public void Bad_sections_do_not_reach_the_service() => Run((kiln, mod) =>
+    {
+        var p = new PlayerAnimPose("middle") { Clip = "x", From = 1, To = 2 };
+        foreach (var bad in new[] { p with { Speed = float.NaN }, p with { From = float.PositiveInfinity }, p with { To = float.NaN } })
+            Assert.Throws<ArgumentOutOfRangeException>(() => Declare(kiln, mod, bad));
+        foreach (var bad in new[] { p with { From = 2 }, p with { To = -1 }, p with { Speed = 0 }, p with { Speed = -1 },
+            p with { Sync = true }, Sway with { From = 1 } })
+            Assert.Equal(PlayerAnimStateStatus.Refused, Declare(kiln, mod, bad).Status);
+        Assert.Equal("", _json);
+    });
+
     private static readonly Guid Buck = new("55555555-5555-5555-5555-555555555555");
     private const string BuckJson = "{\"mod\":\"sway-mod\",\"generation\":7,\"name\":\"buck\",\"state\":\"55555555-5555-5555-5555-555555555555\",\"duration\":96";
 
@@ -642,7 +674,15 @@ public sealed unsafe class PoseInputTests
         state->Kind = (uint)PlayerAnimStateKind.Pose;
         *(Str*)((byte*)state + 32) = mod;
         *(Str*)((byte*)state + 48) = name;
-        if (Encoding.UTF8.GetString(name.Ptr, (int)name.Len) == "walk-synced") state->Sync = 1;
+        var pose = Encoding.UTF8.GetString(name.Ptr, (int)name.Len);
+        if (pose == "walk-synced") state->Sync = 1;
+        if (pose == "middle")
+        {
+            state->ClipFrom = 1;
+            state->ClipTo = 2;
+            state->ClipSpeed = .5f;
+            state->PlaybackFlags = 7;
+        }
         return 0;
     }
 
