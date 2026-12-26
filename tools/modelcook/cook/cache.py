@@ -505,7 +505,7 @@ class ModelCache:
     def _blob_path(self, sha):
         return _check_chain(self.root, "blobs", sha[:2], sha)
 
-    def get(self, k, gltf_files):
+    def get(self, k, gltf_files, *, blob_memo=None):
         """Return (files, entries, report, read_paths) for key `k`, or None on miss or any integrity failure."""
         if not isinstance(k, str) or not _SHA256_RE.match(k):
             return None
@@ -553,15 +553,21 @@ class ModelCache:
             if (not isinstance(rel, str) or not isinstance(sha, str) or not _SHA256_RE.match(sha)
                     or type(size) is not int or size < 0 or rel in files):
                 return None
-            try:
-                bpath = self._blob_path(sha)
-                data = _read_file_strict(bpath)
-            except OSError:
-                return None
-            if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
-                return None
+            cached = blob_memo.get((sha, size)) if blob_memo is not None else None
+            if cached is not None:
+                data = cached
+            else:
+                try:
+                    bpath = self._blob_path(sha)
+                    data = _read_file_strict(bpath)
+                except OSError:
+                    return None
+                if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
+                    return None
+                if blob_memo is not None:
+                    blob_memo[(sha, size)] = data
+                blob_paths.append(bpath)
             files[rel] = data
-            blob_paths.append(bpath)
 
         for p in (mpath, *blob_paths):
             try:
@@ -570,37 +576,40 @@ class ModelCache:
                 pass
         return files, entries, report, read
 
-    def put(self, k, files, entries, report, external):
+    def put(self, k, files, entries, report, external, *, written=None, digest=None):
         """Atomically store one validated model result. Never raises on I/O errors. Returns True if stored."""
         if not isinstance(k, str) or not _SHA256_RE.match(k) or not isinstance(report, dict) or report.get("ok") is not True or not files:
             return False
         try:
             file_specs = []
             for rel, data in files.items():
-                sha = hashlib.sha256(data).hexdigest()
-                bdir = _ensure_dir(self.root, "blobs", sha[:2])
-                bpath = bdir / sha
-                needs_write = True
-                try:
-                    existing = _read_file_strict(bpath)
-                    if len(existing) == len(data) and hashlib.sha256(existing).hexdigest() == sha:
-                        needs_write = False
-                except OSError:
+                sha = digest(data) if digest is not None else hashlib.sha256(data).hexdigest()
+                if written is None or (sha, len(data)) not in written:
+                    bdir = _ensure_dir(self.root, "blobs", sha[:2])
+                    bpath = bdir / sha
                     needs_write = True
-                if needs_write:
                     try:
-                        _write_atomic(bdir, sha, data)
-                    except PermissionError:
-                        # On Windows a concurrent reader or AV scan may momentarily hold the existing content-addressed blob.
                         existing = _read_file_strict(bpath)
-                        if len(existing) != len(data) or hashlib.sha256(existing).hexdigest() != sha:
-                            raise
-                # Keep reused or freshly written blobs younger than FRESH_SECONDS before writing the model JSON
-                # so a concurrent prune cannot delete the blob in the gap before it is referenced.
-                try:
-                    os.utime(CP.fs_path(bpath), None)
-                except OSError:
-                    pass
+                        if len(existing) == len(data) and hashlib.sha256(existing).hexdigest() == sha:
+                            needs_write = False
+                    except OSError:
+                        needs_write = True
+                    if needs_write:
+                        try:
+                            _write_atomic(bdir, sha, data)
+                        except PermissionError:
+                            # On Windows a concurrent reader or AV scan may momentarily hold the existing content-addressed blob.
+                            existing = _read_file_strict(bpath)
+                            if len(existing) != len(data) or hashlib.sha256(existing).hexdigest() != sha:
+                                raise
+                    # Keep reused or freshly written blobs younger than FRESH_SECONDS before writing the model JSON
+                    # so a concurrent prune cannot delete the blob in the gap before it is referenced.
+                    try:
+                        os.utime(CP.fs_path(bpath), None)
+                    except OSError:
+                        pass
+                    if written is not None:
+                        written.add((sha, len(data)))
                 file_specs.append({"rel": rel, "sha256": sha, "size": len(data)})
 
             mdir = _ensure_dir(self.root, "models", k[:2])
