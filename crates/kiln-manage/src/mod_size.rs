@@ -61,8 +61,8 @@ mod tests {
             assert_eq!(detail["neededBytes"], need);
             assert_eq!(detail["freeBytes"], need - 1);
         });
-        assert_eq!(expanded(1), 512 << 20);
-        assert_eq!(expanded(10 << 20), 1280 << 20);
+        assert_eq!(expanded(1), 4 << 30);
+        assert_eq!(expanded(64 << 20), 8 << 30);
         assert_eq!(expanded(u64::MAX), PACK);
         assert!(file_size(FILE + 1).is_err());
     }

@@ -438,6 +438,29 @@ mod tests {
     }
 
     #[test]
+    fn listing_an_archive_uses_names_without_inflating_the_payload() {
+        let t = Tmp::new("listing");
+        let e = env(&t);
+        let dl = e.home.join("Downloads");
+        std::fs::create_dir_all(&dl).unwrap();
+        let src = t.0.join("src");
+        kiln_mod(&src, "sky", "1.0.0");
+        let zip = dl.join("sky.zip");
+        zip_dir(&src, &zip);
+        let mut b = std::fs::read(&zip).unwrap();
+        let at = b.windows(2).position(|w| w == b"MZ").unwrap();
+        b[at] ^= 1;
+        std::fs::write(&zip, &b).unwrap();
+        std::fs::write(dl.join("sky.kiln"), b).unwrap();
+        assert!(kiln_manage::quick::validate_import_path(&zip).is_err());
+        let f = browse(None, &e).unwrap();
+        assert_eq!(f.mods.len(), 2);
+        assert!(f.mods.iter().all(|m| m.detected.name.as_deref() == Some("sky mod")));
+        assert!(file_candidate(&zip, 10 << 30));
+        assert!(file_candidate(&dl.join("sky.kiln"), 10 << 30));
+    }
+
+    #[test]
     fn seven_zip_and_rar_files_are_candidates() {
         assert!(file_candidate(Path::new("Hoarders Helper.7z"), 1000));
         assert!(file_candidate(Path::new("ShroudHud.RAR"), 1000));
