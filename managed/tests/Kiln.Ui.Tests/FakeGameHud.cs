@@ -10,10 +10,10 @@ namespace GameHudPartsTestSuite;
 
 internal static unsafe class FakeGameHud
 {
-    public const uint Hints = 1, Compass = 2, Parts = 4, Scale = 8;
-    public static uint Ready = Parts | Scale;
+    public const uint Hints = 1, Compass = 2, Parts = 4, Scale = 8, PlayHide = 16;
+    public static uint Ready = Parts | Scale | PlayHide;
     public static readonly List<uint> PrepareKinds = [];
-    public static (uint Flags, float X, float Y, float W, float H)[] Layout = new (uint, float, float, float, float)[13];
+    public static (uint Flags, float X, float Y, float W, float H)[] Layout = new (uint, float, float, float, float)[14];
     public static float SpaceW = 2084, SpaceH = 1080;
     public static int PartsCalls;
     public static readonly List<GameHudNative.PartEdit[]> Sets = [];
@@ -21,30 +21,39 @@ internal static unsafe class FakeGameHud
     /// <summary>set_part_edits answers INVALID_ARGUMENT (nothing kept) while this is set; Refused counts those calls.</summary>
     public static bool Refuse;
     public static int Refused;
+    public static Action? DuringPrepare;
+    public static int PlayHiddenCalls;
+    public static (bool Game, bool Kiln) LastPlayHidden;
     private static bool _prepared;
-    private static GameHudNative.PartsTable* _table;
+    private static bool _playHidePrepared;
+    private static GameHudNative.PlayHideTable* _table;
 
-    public static void Install(bool withParts = true)
+    public static void Install(bool withParts = true, bool withPlayHide = true)
     {
         Free();
-        _table = (GameHudNative.PartsTable*)NativeMemory.AllocZeroed((nuint)sizeof(GameHudNative.PartsTable));
-        _table->Base.Header.Size = withParts ? (uint)sizeof(GameHudNative.PartsTable) : (uint)sizeof(GameHudNative.Table);
-        _table->Base.Header.Version = 1;
-        _table->Base.Prepare = &Prepare;
-        _table->Base.SetHints = &SetHints;
-        _table->Parts = &PartsFn;
-        _table->SetPartEdits = &SetEdits;
+        _table = (GameHudNative.PlayHideTable*)NativeMemory.AllocZeroed((nuint)sizeof(GameHudNative.PlayHideTable));
+        _table->Base.Base.Header.Size = !withParts ? (uint)sizeof(GameHudNative.Table)
+            : withPlayHide ? (uint)sizeof(GameHudNative.PlayHideTable)
+            : (uint)sizeof(GameHudNative.PartsTable);
+        _table->Base.Base.Header.Version = 1;
+        _table->Base.Base.Prepare = &Prepare;
+        _table->Base.Base.SetHints = &SetHints;
+        _table->Base.Parts = &PartsFn;
+        _table->Base.SetPartEdits = &SetEdits;
+        _table->SetPlayHidden = &SetPlayHiddenFn;
+        _table->PlayHidden = &PlayHiddenFn;
         FakeUiTable.Other[GameHudNative.Service] = (nint)_table;
         FakeUiTable.Features.Add(Ui.GameHud.Capability);
         FakeUiTable.Features.Add(Ui.GameHud.ScaleCapability);
+        if (withPlayHide) FakeUiTable.Features.Add(Ui.GameHud.PlayDisplayCapability);
         GameHudNative.ResetForTests();
     }
 
     public static void Free()
     {
-        Ready = Parts | Scale;
+        Ready = Parts | Scale | PlayHide;
         PrepareKinds.Clear();
-        Layout = new (uint, float, float, float, float)[13];
+        Layout = new (uint, float, float, float, float)[14];
         SpaceW = 2084;
         SpaceH = 1080;
         PartsCalls = 0;
@@ -52,7 +61,11 @@ internal static unsafe class FakeGameHud
         Current = [];
         Refuse = false;
         Refused = 0;
+        DuringPrepare = null;
+        PlayHiddenCalls = 0;
+        LastPlayHidden = default;
         _prepared = false;
+        _playHidePrepared = false;
         FakeUiTable.Features.Clear();
         if (_table != null) NativeMemory.Free(_table);
         _table = null;
@@ -96,10 +109,12 @@ internal static unsafe class FakeGameHud
     private static int Prepare(uint kinds, GameHudNative.State* state)
     {
         PrepareKinds.Add(kinds);
+        DuringPrepare?.Invoke();
         *state = default;
         state->Size = (uint)sizeof(GameHudNative.State);
         state->Ready = Ready & kinds;
-        _prepared = (Ready & kinds & Parts) != 0;
+        if ((kinds & Parts) != 0) _prepared = (Ready & kinds & Parts) != 0;
+        if ((kinds & PlayHide) != 0) _playHidePrepared = (Ready & kinds & PlayHide) != 0;
         return 0;
     }
 
@@ -111,12 +126,12 @@ internal static unsafe class FakeGameHud
     {
         PartsCalls++;
         if (!_prepared) return 3;
-        for (var i = 0; i < Math.Min(cap, 13u); i++)
+        for (var i = 0; i < Math.Min(cap, 14u); i++)
         {
             var l = Layout[i];
             parts[i] = new GameHudNative.Part { Size = (uint)sizeof(GameHudNative.Part), Id = (uint)i, Flags = l.Flags, X = l.X, Y = l.Y, W = l.W, H = l.H };
         }
-        *count = Math.Min(cap, 13u);
+        *count = Math.Min(cap, 14u);
         if (w != null) *w = SpaceW;
         if (h != null) *h = SpaceH;
         return 0;
@@ -135,6 +150,24 @@ internal static unsafe class FakeGameHud
         for (var i = 0; i < count; i++) set[i] = edits[i];
         Sets.Add(set);
         Current = set;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int SetPlayHiddenFn(byte hideGame, byte hideKiln)
+    {
+        PlayHiddenCalls++;
+        if (!_playHidePrepared) return 3;
+        if (hideGame > 1 || hideKiln > 1) return 1;
+        LastPlayHidden = (hideGame != 0, hideKiln != 0);
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int PlayHiddenFn(byte* outGame, byte* outKiln)
+    {
+        if (outGame != null) *outGame = _playHidePrepared && LastPlayHidden.Game ? (byte)1 : (byte)0;
+        if (outKiln != null) *outKiln = _playHidePrepared && LastPlayHidden.Kiln ? (byte)1 : (byte)0;
         return 0;
     }
 }

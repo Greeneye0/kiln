@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2670,
+    "symbols": 2671,
     "constants": 2902,
-    "features": 571
+    "features": 572
   },
   "features": {
     "abilities.attributes": true,
@@ -571,6 +571,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.game_hud_parts": true,
+    "ui.game_hud_play_hide": true,
     "ui.game_hud_scale": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
@@ -2144,6 +2145,7 @@
     "ui/OverheadBarFill": "0xb5adb0",
     "ui/PlayHudClose": "0xc71d09",
     "ui/PlayStateUi": "0xc70ec0",
+    "ui/PlayStateUiOpacity": "0xc715d7",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
     "ui/PopupWindowBegin": "0xb23360",
@@ -12538,6 +12540,18 @@
       "features": {
         "ui.game_hud_parts": "static",
         "ui.game_hud_scale": "static"
+      }
+    },
+    "ui-game-hud-play-hide": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/PlayStateUiOpacity": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.game_hud_play_hide": "static"
       }
     },
     "ui-hooks": {

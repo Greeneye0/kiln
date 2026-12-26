@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -25666,6 +25666,38 @@
             }
           ],
           "notes": "Once for each foe and each candidate near it, before the test of distance and angle: distance is how many metres away this foe sees this candidate, with all of the game's own factors in it. Kiln multiplies it by what mods set for the candidate, only while alarmed is 0. The ProgramContext is at [rbp + npcai/sight.context]."
+        }
+      ]
+    },
+    {
+      "id": "ui.playStateUiOpacity",
+      "displayName": "Play State UI Opacity Scope",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PlayStateUiOpacity",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [],
+      "capability": "ui.game_hud_play_hide",
+      "doc": "Scope anchor for PlayStateUi's outer opacity scope push used by Ui.GameHud.HidePlayDisplay to hide the whole in-game play display without affecting menus, dialogs, chat, or the death screen.",
+      "params": [],
+      "returns": "void",
+      "taps": [
+        {
+          "name": "opacity",
+          "symbol": "ui/PlayStateUiOpacity",
+          "mode": "modify",
+          "checked": false,
+          "capability": "ui.game_hud_play_hide",
+          "reads": [],
+          "writes": [
+            {
+              "name": "opacity",
+              "reg": "xmm0",
+              "type": "f32"
+            }
+          ],
+          "notes": "At PlayStateUi's outer opacity scope push (movaps xmm1, xmm0; lea rcx, [rbp+0x228]; call OpacityPush): overwrites xmm0.f32[0] with 0.0f while a play-display hold is active and hud_screen == InGame."
         }
       ]
     }
