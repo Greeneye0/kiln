@@ -58,7 +58,7 @@ internal static unsafe class LocalSilhouettes
         {
             lock (Stack)
             {
-                if (Stack.Remove(this)) Sync();
+                if (Stack.Remove(this)) StopIfEmpty();
             }
         }
     }
@@ -79,8 +79,9 @@ internal static unsafe class LocalSilhouettes
         {
             lock (Stack)
             {
+                if (!ModContext.TryCaller("Ui.World.LocalSilhouette", out var threadOwner)) return;
                 Stack.Add(lease);
-                try { Sync(); }
+                try { Start(threadOwner); }
                 catch { lease.Dispose(); throw; }
             }
         }
@@ -89,31 +90,33 @@ internal static unsafe class LocalSilhouettes
         return lease;
     }
 
-    private static void Sync()
+    // Only the lease belongs to the caller. Neither its thread nor its asynchronous flow
+    // may own the shared handlers after a second request has arrived.
+    private static void Start(ModContext? threadOwner)
     {
-        if ((Stack.Count > 0) == (_picture != null)) return;
-        var prev = ModContext.CurrentMod;
+        if (_picture != null) return;
         ModContext.CurrentMod = null;
         try
         {
             using var scope = ModAttribution.WithoutModFlow();
-            if (Stack.Count != 0)
-            {
-                UiEngine.EnsureStarted();
-                _picture = new Picture();
-                Client.Tick += Tick;
-                UiEngine.FrameHandlers.Add(Draw);
-            }
-            else
-            {
-                UiEngine.FrameHandlers.Remove(Draw);
-                Client.Tick -= Tick;
-                _picture?.Hide();
-                _picture = null;
-            }
+            UiEngine.EnsureStarted();
+            _picture = new Picture();
+            Client.Tick += Tick;
+            UiEngine.FrameHandlers.Add(Draw);
             UiEngine.Recount();
         }
-        finally { ModContext.CurrentMod = prev; }
+        finally { ModContext.CurrentMod = threadOwner; }
+    }
+
+    // Removing Kiln's own handlers must still work during a mod's retirement.
+    private static void StopIfEmpty()
+    {
+        if (Stack.Count != 0 || _picture == null) return;
+        UiEngine.FrameHandlers.Remove(Draw);
+        Client.Tick -= Tick;
+        _picture.Hide();
+        _picture = null;
+        UiEngine.Recount();
     }
 
     private static bool Current() => Client.Available && Client.InGame && Client.HasLocalPlayer &&
@@ -127,7 +130,7 @@ internal static unsafe class LocalSilhouettes
             if (!Current() || PlayerStates.Check(Stack[^1].Player, PlayerStateId.Dead) == true)
             {
                 Stack.Clear();
-                Sync();
+                StopIfEmpty();
                 return;
             }
             if (InPlay()) _picture.Capture(Stack[^1].Player);
@@ -145,7 +148,7 @@ internal static unsafe class LocalSilhouettes
             if (!Current())
             {
                 Stack.Clear();
-                Sync();
+                StopIfEmpty();
                 return;
             }
             if (!InPlay()) { _picture.Hide(); return; }
