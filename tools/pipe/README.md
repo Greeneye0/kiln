@@ -319,9 +319,9 @@ the build ended keeps that word (`BROKEN`, `INFRA`) even with a red step in it, 
 
 ```toml
 [stage.runtime]
-why   = "the runtime zip"
-steps = ["runtime-zip"]                                    # their outputs below an input folder's name are its files
-files = ["release/runtime/kiln-runtime-{version}.zip"]     # known beforehand: what a `discover` finds
+why   = "the runtime zip and the launcher's download"
+steps = ["runtime-zip", "runtime-pack"]                    # outputs under release/ become files of that input
+files = ["release/runtime/kiln-runtime-{plain}.zip", "release/runtime/kiln-runtime-{plain}.tar.zst"]     # known beforehand: what a `discover` finds
 ```
 A target that has the steps of all stages in it (`release`) needs no `--input` for the folders that they make, and refuses one. When the steps of a stage have
 passed, their outputs below `release/`, `symbols/`, … are laid into the run's own folder, and the checks of that stage start in the same run, by the rules
@@ -335,6 +335,11 @@ made-up keys: `[test_keys]` holds their public halves, the checks of the signatu
 own, so every machine of the run has the same keys, and anyone with the commit can work them out again. Before the first step it wants the data file, the notes
 and every place that names the version in order; it signs and delivers nothing of a checkout with changes that are in no commit, asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
 all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit that is not in this release, or an uncommitted change, has run there before.
+
+The direct launchers wait for the signed runtime zip and its compressed download. They embed only the pin. The Nexus launchers
+carry the zip. For a finished folder, `check-runtime-pack` recovers the pin from both files and the release name, verifies
+the contents independently and has the Rust tool rebuild the zip byte for byte. The updater checks compare the launchers with that pin.
+Only the door's build for `run release:VERSION` sets `KILN_LAUNCHER_RELEASED` through the engine. A rehearsal leaves it unset.
 
 ## Several machines
 
@@ -464,6 +469,9 @@ pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=D
    One thing of it can be seen: the branch on GitHub, with the commits and the notes.
 2. **`pipe go VERSION --receipt ID`** publishes exactly those files. Another build has another receipt, so an old "go" can't publish it. First the ground is compared
    with the receipt (the files themselves, Kiln's main, both sites, the live page, the release's channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
+   Before the first channel moves, both runtime downloads must answer at their full size on both hosts. The draft and published GitHub
+   release must hold their receipt digests. The host archive commands end in `--delete` and `--list`. The pipeline requests
+   `--delete-unpinned` and `--list-unpinned` so that the host keeps paired runtimes even after a channel has moved on.
    Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
 3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
 

@@ -51,6 +51,16 @@ class DataFile(unittest.TestCase):
         with self.assertRaises(formats.PipeError):
             release.build_values(t, publishing=V)
 
+    def test_undo_keeps_both_runtime_sizes_also_for_a_test_build(self):
+        rows = [{"path": f"runtime/kiln-runtime-{V}.{ext}", "size": n} for n, ext in enumerate(("tar.zst", "zip"), 1)]
+        receipt = {"version": V + "-beta.3", "files": rows}
+        self.assertEqual(rows, release.runtime_files(receipt, previous=True))
+        with self.assertRaises(formats.PipeError):
+            release.runtime_files({**receipt, "files": rows[:1]}, previous=True)
+        self.assertEqual([], release.runtime_files({**receipt, "files": rows[1:]}, previous=True))
+        with self.assertRaises(formats.PipeError):
+            release.runtime_files({**receipt, "files": rows[1:]})
+
     def test_a_good_one(self):
         d = release.parse_data(GOOD, V)
         self.assertEqual(("", [], []), (d["summary"], d["must_say"], d["accept"]))

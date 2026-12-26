@@ -227,7 +227,7 @@ est_s   = 4
 [step.publish-draft]
 run     = "pipeline/run/publish-draft.sh"
 verify  = "pipeline/run/publish-draft.sh --verify"
-why     = "one draft on GitHub with every file, each digest compared"
+why     = "one draft on GitHub with both runtime downloads and every other file, sizes and digests compared"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
            "tools/release/lib/publish_github.py", "tools/release/github-draft.sh", "tools/release/lib/release.py", "release:**"]
@@ -348,7 +348,7 @@ est_s   = 4
 [step.publish-manifests]
 run     = "pipeline/run/publish-manifests.sh"
 verify  = "pipeline/run/publish-manifests.sh --verify"
-why     = "the channel manifests name this release on both hosts: it is public"
+why     = "both hosts serve both runtime files before a channel offers this release"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
            "tools/release/lib/publish_github.py", "release:updates/frostdev.io/*/latest.json", "release:updates/github/latest.json"]
@@ -589,7 +589,7 @@ est_s   = 4
 [step.publish-tidy]
 run     = "pipeline/run/publish-tidy.sh"
 verify  = "pipeline/run/publish-tidy.sh --verify"
-why     = "old releases are off the web server's disk, in the archive"
+why     = "old files are archived and pinned runtimes stay on the web server"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
 deps    = ["publish-manifests", "publish-feed"]

@@ -2,6 +2,8 @@
 """gate-self-update.py: what the last released launcher has to do with a release, and with one that is signed with a key made for a test."""
 import importlib.util
 import os
+import tempfile
+from pathlib import Path
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gate-self-update.py")
@@ -26,6 +28,24 @@ def updated(source="frostdev"):
 def refused(source="frostdev", words=None):
     words = words or (f"frostdev.io: {NO}; GitHub: {NO}" if source == "frostdev" else f"frostdev.io: no answer; GitHub: {NO}")
     return dict(SAW, source=source, in_place=False, file="last", restarted=False, runs=None, updated=None, game_after="0.2.0-dev.4.0+1", log=[SAID % words, "update: later words"])
+
+
+class StandIn(unittest.TestCase):
+    def test_both_runtime_files_at_both_addresses(self):
+        spec = importlib.util.spec_from_file_location("inside", SCRIPT.replace(".py", "-inside.py"))
+        inside = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(inside)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "updates/github").mkdir(parents=True)
+            (root / "updates/frostdev.io").mkdir()
+            (root / "updates/github/latest.json").write_text('{"platforms": {}}')
+            pin = {kind: {"name": name, "urls": [f"https://{host}/path/{name}" for host in inside.HOSTS]}
+                   for kind, name in (("zip", "a.zip"), ("pack", "a.tar.zst"))}
+            files = inside.feeds(tmp, "dev", pin)
+            for artifact in pin.values():
+                for url in artifact["urls"]:
+                    self.assertEqual(f"{tmp}/runtime/{artifact['name']}", files[url])
 
 
 class Judge(unittest.TestCase):

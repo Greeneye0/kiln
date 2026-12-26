@@ -5,8 +5,8 @@ schema = 1
 discover = "pipeline/run/tests/release_*.py"
 run      = "pipeline/run/runtime-tests.sh {name}"
 src      = ["pipeline/run/**", "pipeline/steps.toml", "pipeline/checks/*.toml", "tools/pipe/**", "tools/release/**", "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml",
-            "launcher/packages/**", "launcher/src-tauri/tauri.conf.json"]
-needs    = ["git"]
+            "launcher/packages/**", "launcher/src-tauri/tauri.conf.json", "crates/kiln-manage/tests/fixtures/runtime-pack/*"]
+needs    = ["git", "zstd"]
 cores    = 1
 ram_gb   = 1
 tier     = "merge"
