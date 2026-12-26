@@ -12,3 +12,4 @@ with tempfile.TemporaryDirectory(dir=sys.argv[3]) as d:
                for base, _, _ in os.walk(d)):
         sys.exit("rpm has no usr/bin/kiln-launcher")
 PY
+pipeline/run/check-updater.sh present "$PIPE_IN"/release/linux/*.rpm

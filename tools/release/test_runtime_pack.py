@@ -93,6 +93,20 @@ class Pack(Scratch):
         self.assertRegex(pin["about"]["created"], r":[0-5][13579]Z$")
         self.assertEqual(sorted(files), sorted(n for n, _ in self.files))
 
+    def test_a_finished_folder_gives_the_exact_pin_in_the_program(self):
+        path = self.dir / "derived.json"
+        want = (self.dir / PIN).read_bytes()
+        (self.dir / PIN).unlink()
+        rp.derive(self.dir / ZIP, self.dir / PACK, VERSION, VERSION, path)
+        self.assertEqual(want, path.read_bytes())
+        rp.check(path, self.dir / ZIP, self.dir / PACK)
+        other = VERSION + "-beta.2"
+        rp.derive(self.dir / ZIP, self.dir / PACK, other, VERSION, path)
+        got = json.loads(path.read_bytes())
+        self.assertEqual(other, got["release"])
+        self.assertEqual(rp.urls(other, PACK), got["pack"]["urls"])
+        self.assertEqual(rp.urls(other, ZIP), got["zip"]["urls"])
+
     def test_an_equal_version_with_other_build_metadata_is_another_runtime(self):
         self.pin["version"] = self.pin["about"]["version"] = VERSION + "+20261221.def5678"
         self.write_pin()

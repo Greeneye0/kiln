@@ -50,6 +50,14 @@ remote() { # a command there; no answer from ssh itself is not an answer of the 
   ((rc != 255)) || no_answer "the web server does not answer (ssh): see the log, then start the same command again"
   return "$rc"
 }
+tidy_commands() {
+  # An old server might silently accept an extra option after --delete. Replace the operation itself.
+  need host.tidy host.tidy_left
+  [[ $P_host_tidy == *" --delete" && $P_host_tidy_left == *" --list" ]] ||
+    refuse "host.tidy and host.tidy_left must end in --delete and --list for the runtime-preserving archive helper"
+  P_host_tidy=${P_host_tidy}-unpinned
+  P_host_tidy_left=${P_host_tidy_left}-unpinned
+}
 upload() { rsync -a --chmod=D755,F644 -e "ssh ${ssh_options[*]}" ${P_host_rsync[@]+"${P_host_rsync[@]}"} "$@"; }
 web() { curl -fsS --connect-timeout 15 --max-time 60 "$P_host_web/$1?$(date +%s%N)"; }
 web_or_none() { # the same; nothing when the server says that there is no such file
@@ -57,14 +65,34 @@ web_or_none() { # the same; nothing when the server says that there is no such f
   web "$1" || rc=$?
   ((rc == 0 || rc == 22)) || no_answer "the web server does not answer (http): see the log, then start the same command again"
 }
-lacking() { # FILE: the files that this manifest offers and the web server does not have whole
+served_size() {
+  # A redirect's Content-Length is never evidence for the destination.
+  curl -fsSIL --connect-timeout 15 --max-time 60 "$1" | tr -d '\r' |
+    awk '/^HTTP\// {n=""} tolower($1) == "content-length:" {n=$2} END {print n}'
+}
+lacking() { # FILE [SAVED RUNTIME LIST]: what the web server does not have whole
   local url size have
-  rel files "$1" >"$TMPDIR/files"
+  rel files "$1" >"$TMPDIR/files" || return 1
+  if [[ -s ${2:-} ]]; then cat "$2" >>"$TMPDIR/files"; fi
   while read -r url size; do
-    url=$P_host_web/downloads/${url#*/downloads/}
-    have=$(curl -fsSIL --connect-timeout 15 --max-time 60 "$url" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -1) || have=   # an error page has a length too
+    url=$P_host_web/downloads/${url#*downloads/}
+    have=$(served_size "$url") || have=
     [[ $have == "$size" ]] || echo "$url: ${have:-no} bytes, not $size"
   done <"$TMPDIR/files"
+}
+runtime_served() {
+  local path size url have i
+  rel runtimes "$PIPE_IN/receipt/receipt.json" >"$TMPDIR/runtime-files" || refuse "the receipt must name both runtime files"
+  while read -r path size; do
+    for url in "$P_host_web/$path" "https://github.com/$P_kiln_github/releases/download/v$V/${path##*/}"; do
+      for ((i=1; ; ++i)); do
+        have=$(served_size "$url") || have=
+        [[ $have == "$size" ]] && break
+        [[ $url == https://github.com/* && $i -lt 12 ]] || refuse "$url does not answer with the whole runtime file (${have:-no} bytes, expected $size)"
+        sleep 5
+      done
+    done
+  done <"$TMPDIR/runtime-files"
 }
 sha() { sha256sum | cut -d' ' -f1; }
 q() { printf '%q' "$1"; }

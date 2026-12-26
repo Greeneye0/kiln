@@ -11,7 +11,15 @@ act() {
   rm -rf -- "$d"; mkdir -p "$d"
   for ch in "${CHANNELS[@]}"; do
     channel "$ch" >"$d/web-$ch.json"
-    [[ -s $d/web-$ch.json ]] || rm "$d/web-$ch.json"
+    if [[ -s $d/web-$ch.json ]]; then
+      local previous
+      previous=$(rel get "$d/web-$ch.json" version)
+      web_or_none "downloads/${previous/+/-}/receipt.json" >"$TMPDIR/previous"
+      # Releases before pipe have no receipt. Keep the sizes beside the old manifest even if that folder disappears.
+      if [[ -s $TMPDIR/previous ]]; then rel runtimes "$TMPDIR/previous" "$previous" >"$d/web-$ch.json.runtimes"; fi
+    else
+      rm "$d/web-$ch.json"
+    fi
   done
   gh_ save "$P_kiln_github" "$d" "${CHANNELS[@]}"
   ! grep -sqF "\"version\": \"$SIGNED_AS\"" "$d"/*.json || refuse "a channel names $V already, and what it named before is not written down: publish this version by hand to its end"
@@ -23,7 +31,7 @@ act() {
   registry save "$d/image" "${IMAGE_TAGS[@]}"
   for f in "$d"/*.json; do [[ ! -e $f ]] || rel get "$f" version; done | sort -u | paste -sd' ' >"$d/names"
   # undo gives this back: it is only worth something while its files are there
-  for f in "$d"/web-*.json; do [[ ! -e $f ]] || lacking "$f"; done | sort -u >"$d/gone"
+  for f in "$d"/web-*.json; do [[ ! -e $f ]] || lacking "$f" "$f.runtimes"; done | sort -u >"$d/gone"
   [[ ! -s $d/gone ]] || { echo "UNDO COULD NOT BRING BACK THE BUILD FROM BEFORE, its files are not there any more:"; cat "$d/gone"; }
   mv -T "$d" "$STATE/before"
 }

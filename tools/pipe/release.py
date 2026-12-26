@@ -199,14 +199,17 @@ def test_keys(d):
     return {name: d["test_keys"].get(key) for name, key in TEST_KEYS.items()}
 
 
-def build_values(d):
+def build_values(d, *, publishing=""):
     """{name: value, or None for one that must not be set}: what the steps of a run that builds a release may see in their environment, from its data
-    file alone. So every machine of the run has the same, and whoever has the commit can work out every key again (publish.known)."""
+    file and the door's explicit --for VERSION. Trust alone also covers rehearsals and cold proofs."""
+    if publishing and (publishing != d["version"] or d["test_keys"]):
+        raise PipeError(f"cannot publish {publishing} with {data_path(d['version'])} or test keys")
     if not d["build"]:
         raise PipeError(f"{data_path(d['version'])} has no [build] table, and this run compiles the programs: tools/release/release.example.toml shows it")
     plain, _, beta = d["version"].partition("-beta.")
     b = d["build"]
-    return {"KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
+    return {"KILN_LAUNCHER_RELEASED": "1" if publishing else None,
+            "KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
             **test_keys(d),
@@ -671,6 +674,19 @@ def load_receipt(path):
 RECEIPT = "receipt/receipt.json"    # in $PIPE_IN
 
 
+def runtime_files(receipt, *, previous=False):
+    """Both files of a pin. Before the first downloadable runtime there was only a zip."""
+    version = receipt["version"]
+    base = "kiln-runtime-" + version.partition("-beta.")[0]
+    files = {row["path"]: row for row in receipt["files"]}
+    if previous and not any(p.startswith("runtime/kiln-runtime-") and p.endswith(".tar.zst") for p in files):
+        return []
+    try:
+        return [files[f"runtime/{base}.{suffix}"] for suffix in ("tar.zst", "zip")]
+    except KeyError as e:
+        raise PipeError(f"the receipt of {version} lacks {e.args[0]}") from None
+
+
 def image_tags(channels, stable_is_out):
     """What names the server image besides its version: one tag per channel, and latest. Who runs latest gets the stable release once there
     is one, and until then the dev release; never a beta."""
@@ -811,6 +827,12 @@ def main(argv):
         r, _ = load_receipt(f"{os.environ['PIPE_IN']}/{RECEIPT}")
         if order(there) > order(r["version"]):
             print(there)
+    elif what == "runtimes":
+        r, _ = load_receipt(a[0])
+        if len(a) > 1 and r["version"] != named(a[1]):
+            raise PipeError(f"{a[0]} is not the receipt of {a[1]}")
+        for row in runtime_files(r, previous=len(a) > 1):
+            print(f"downloads/{r['version']}/{row['path']}", row["size"])
     elif what == "files":
         with open(a[0], encoding="utf-8") as f:
             for x in {(p["url"], p["size"]): 0 for p in json.load(f).get("platforms", {}).values()}:

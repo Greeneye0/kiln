@@ -172,6 +172,30 @@ class Rules(Prepared):
         self.assertIn("latest.json is not the file that was laid out for GitHub", w.go(want=1).out)
         self.nothing_public(w)
 
+    def missing_runtime(self, ext):
+        w = self.world(self.ready)
+        name = f"kiln-runtime-{V}.{ext}"
+        os.unlink(f"{w.web}/downloads/.new-{w.receipt}/runtime/{name}")
+        r = w.go(want=1)
+        self.assertIn(f"{name} does not answer with the whole runtime file", r.out)
+        self.assertEqual({OLD}, set(w.manifests().values()))
+        self.assertFalse(w.status()["public"])
+
+    def test_runtime_zip_must_answer_before_the_first_channel_moves(self):
+        self.missing_runtime("zip")
+
+    def test_runtime_pack_must_answer_before_the_first_channel_moves(self):
+        self.missing_runtime("tar.zst")
+
+    def test_github_must_still_have_the_pack_after_publishing(self):
+        w = self.world(self.ready)
+        gh = read(f"{w.base}/bin/gh")
+        lost = '    r["assets"] = [x for x in r["assets"] if not x["name"].endswith(".tar.zst")]\n'
+        put(f"{w.base}/bin/gh", gh.replace('elif what == "edit":\n', 'elif what == "edit":\n' + lost), 0o755)
+        self.assertIn("GitHub does not have this runtime file whole", w.go(want=1).out)
+        self.assertEqual({OLD}, set(w.manifests().values()))
+        self.assertFalse(w.status()["public"])
+
     def test_no_channel_offers_a_file_that_nobody_can_get(self):
         w = self.world(self.ready)
         os.unlink(f"{w.web}/downloads/.new-{w.receipt}/windows/kiln-launcher_{V}_x64-setup.exe")

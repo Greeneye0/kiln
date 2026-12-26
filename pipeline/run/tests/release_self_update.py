@@ -13,13 +13,14 @@ MANIFEST = {"version": "0.2.0-dev.4.1", "kiln": {"runtime": "0.2.0-dev.4.1+1", "
 SETTINGS = {"savesKeep": 7, "updateCheck": True, "updateChannel": "dev"}
 NO = "the signature does not match the file"
 SAID = "2026-12-25T23:39:34Z task: update_install-1-6b2efeb5 failed: [refused] The update could not be downloaded and verified from any source. \"%s\" (last step: x)"
-SAW = dict(started=True, game_install=0, game_before="0.2.0-dev.4.0+1", offered=True, pressed=True, heard=True, settings=SETTINGS,
+SAW = dict(download=True, started=True, game_install=0, game_before="0.2.0-dev.4.0+1", offered=True, pressed=True, heard=True, settings=SETTINGS,
            asked=[[0, "https://frostdev.io/kiln/updates/dev/latest.json", 200]])
 
 
 def updated(source="frostdev"):
     name = {"frostdev": "frostdev.io", "github": "GitHub"}[source]
-    return dict(SAW, source=source, in_place=True, file="new", restarted=True, runs=True, updated=True, game_after="0.2.0-dev.4.1+1", log=[f"update: 0.2.0-dev.4.1 from {name} is in place"])
+    return dict(SAW, source=source, in_place=True, file="new", restarted=True, runs=True, updated=True, game_after="0.2.0-dev.4.1+1", log=[
+        f"update: 0.2.0-dev.4.1 from {name} is in place", "runtime: Kiln 0.2.0-dev.4.1+1 downloaded (Pack, 0 bytes) and checked"])
 
 
 def refused(source="frostdev", words=None):
@@ -38,6 +39,12 @@ class Judge(unittest.TestCase):
         for source in ("frostdev", "github"):
             self.assertEqual([], self.wrong(updated(source)))
             self.assertIn("it downloads this release and puts it into its place", self.wrong(refused(source)))
+
+    def test_an_install_alone_does_not_prove_the_download_or_the_resume(self):
+        seen = updated()
+        self.assertIn("the launcher library downloads and verifies the pinned runtime from frostdev.io", self.wrong({**seen, "download": False}))
+        self.assertIn("the shipped launcher resumes and checks the pack", self.wrong({**seen, "log": seen["log"][:1]}))
+        self.assertIn("the launcher library downloads and verifies the pinned runtime from GitHub", self.wrong({**refused("github"), "download": False}, "last"))
 
     def test_a_build_that_nobody_may_get(self):
         for source in ("frostdev", "github"):

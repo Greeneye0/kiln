@@ -50,11 +50,11 @@ why     = "Authenticode signatures verify"
 
 # The release's real secrets are on this PC alone, so only here a file can be searched for them. The same parts as check-scan in release.toml.
 [check.pc-scan]
-discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:source/**"]
+discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:runtime/*.tar.zst", "release:source/**"]
 name    = "path"
 run     = "pipeline/run/pc-scan.sh {path}"
 src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py"]
-needs   = ["unsquashfs", "7z"]
+needs   = ["unsquashfs", "7z", "zstd"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
 tier    = "release"
 class   = "release"
@@ -97,7 +97,7 @@ why     = "no secret of this PC in any file or archive"
 [check.pc-scan-rest]
 run     = "pipeline/run/pc-scan.sh rest"
 src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py", "release:**", "!release:**/*.AppImage", "!release:**/*.deb",
-           "!release:**/*-setup.exe", "!release:runtime/*.zip", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
+           "!release:**/*-setup.exe", "!release:runtime/*.zip", "!release:runtime/*.tar.zst", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
 needs   = ["7z"]
 env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
 tier    = "release"

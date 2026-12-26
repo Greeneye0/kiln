@@ -17,7 +17,7 @@ IFS=: read -ra files <<<"${KILN_SECRET_FILES:-}"
 for f in "${files[@]}"; do [[ -z $f ]] || secrets+=(--secret-file "$f"); done
 own=("$1")
 if [[ $1 == rest ]]; then
-  own=(. -not -name '*.AppImage' -not -name '*.deb' -not -name '*-setup.exe' -not -regex '\./runtime/[^/]*\.zip'
+  own=(. -not -name '*.AppImage' -not -name '*.deb' -not -name '*-setup.exe' -not -regex '\./runtime/[^/]*\.zip' -not -regex '\./runtime/[^/]*\.tar\.zst'
     -not -path ./SHA256SUMS -not -path './source/*' -not -path './sdk/api/*' -not -path './samples/*')
 fi
 mapfile -d '' -t files < <(cd "$PIPE_IN/release" && find "${own[@]}" -not -type d -print0 | sort -z)

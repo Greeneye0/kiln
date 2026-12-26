@@ -64,11 +64,13 @@ case ${1:-} in
     short=$work/notes-short.txt
     sed '1{/^# /d}' "$out/RELEASE-NOTES.md" | sed '/./,$!d' | awk 'NR <= 12' >"$short"
 
+    api=$(sed -n 's/.*public const string ApiVersion = "\([^"]*\)";.*/\1/p' managed/Kiln.Api/Mods.cs)
+    [[ $api =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no single ApiVersion in Mods.cs"; exit 1; }
     manifest() { # base-url layout(folders|flat) out channel
       local base=$1 dest=$3 b=() la="linux/$A" ws="windows/$S"
       [[ $channel != beta ]] || b=(--beta "$KILN_LAUNCHER_BETA" --base-release "$KILN_LAUNCHER_BASE_RELEASE")
       [[ $2 != flat ]] || la=$A ws=$S
-      python3 "$lib/release.py" manifest --version "$KILN_RELEASE_BUILD_ID" --channel "$4" "${b[@]}" --notes "$short" --runtime "$runtime_version" \
+      python3 "$lib/release.py" manifest --version "$KILN_RELEASE_BUILD_ID" --channel "$4" "${b[@]}" --notes "$short" --runtime "$runtime_version" --api "$api" \
         --date "$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)" --out "$dest" \
         --entry "linux-x86_64-appimage,linux-x86_64=$base/$la|$all/linux/$A.sig|$all/linux/$A" \
         --entry "windows-x86_64-nsis,windows-x86_64=$base/$ws|$all/windows/$S.sig|$all/windows/$S"
@@ -85,9 +87,10 @@ This is test build $KILN_LAUNCHER_BETA of $version, for the beta channel: for te
 Updates > Channel switches back to the release (also Beta $KILN_LAUNCHER_BETA in the header). A world played with a test build may
 not load the same way on the release; servers and players must run the same build to play together.
 "
+    [[ ${KILN_LAUNCHER_RELEASED:-} == 1 ]] || R_TESTBUILD+=$'\nBuilt without --to-publish: the launchers of this folder send no usage counts.\n'
     [[ ! -f $all/linux/$R ]] || R_RPM_LINE=$'\n'"           or linux/$R (Fedora, openSUSE)"
     [[ ! -d $all/nexus ]] || R_NEXUS_SUMS=$(cd "$all/nexus" && for f in linux/* windows/*; do printf '  %s  %s\n' "$(sha256sum <"$f" | cut -d' ' -f1)" "${f#*/}"; done)
-    export R_TESTBUILD R_RPM_LINE R_NEXUS_SUMS R_VERSION=$name R_CHANNEL=$channel R_SOURCE="commit ${PIPE_COMMIT:0:7}" R_RUNTIME_VERSION=$runtime_version \
+    export R_TESTBUILD R_RPM_LINE R_NEXUS_SUMS R_RUNTIME_FILE_VERSION=$version R_VERSION=$name R_CHANNEL=$channel R_SOURCE="commit ${PIPE_COMMIT:0:7}" R_RUNTIME_VERSION=$runtime_version \
       R_SDK_VERSION=$version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$vsix R_SMARTSCREEN="           The setup program is code-signed (Authenticode)."
     R_DATE=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d) R_RULE=$(printf '=%.0s' $(seq 1 $((5 + ${#name}))))
     export R_DATE R_RULE

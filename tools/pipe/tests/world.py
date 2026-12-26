@@ -89,8 +89,17 @@ fi
 exec @GIT@ "$@"
 '''
 CURL = r'''#!/bin/bash
-for a; do case $a in *://127.0.0.1:*) ;; *://*) echo "stand-in for curl: $a is not on this machine" >&2; exit 6;; esac; done
-exec @CURL@ "$@"
+args=()
+for a; do
+  case $a in
+    https://github.com/@GITHUB@/releases/download/v*/kiln-runtime-*)
+      a="http://127.0.0.1:$(cat @WORLD@/port)/_github/${a#*/releases/download/}" ;;
+    *://127.0.0.1:*) ;;
+    *://*) echo "stand-in for curl: $a is not on this machine" >&2; exit 6 ;;
+  esac
+  args+=("$a")
+done
+exec @CURL@ "${args[@]}"
 '''
 GH = r'''#!/usr/bin/env -S python3 -I -S
 """Behaves like gh with a repository's releases: drafts have no tag yet, two of one tag can exist, an upload that was cut off stays there as
@@ -303,7 +312,13 @@ class World:
                                        "bundle": os.readlink(f"{world.web}/mcp/current.zip").removeprefix("kiln-mcp-data-").removesuffix(".zip")}).encode()
                     return self.answer(data)
                 try:
-                    with open(f"{world.web}{path}", "rb") as f:
+                    file = f"{world.web}{path}"
+                    if path.startswith("/_github/"):
+                        _, _, tag, name = path.split("/")
+                        for r in world.releases(tag):
+                            if not r["draft"]:
+                                file = f"{world.base}/github/assets/{r['id']}/{name}"
+                    with open(file, "rb") as f:
                         self.answer(f.read())
                 except (FileNotFoundError, IsADirectoryError):
                     self.answer(b"", 404)
@@ -589,8 +604,8 @@ why = "no secret in any file"
             "kiln.repo": self.kiln, "kiln.remote": "origin", "kiln.main": "main", "kiln.branch": "release/{version}", "kiln.github": GITHUB,
             "build.start": "exit 1", "build.to": f"{b}/built", "build.runs": [f"{b}/runs-of-the-door"], "build.check": "check-elsewhere $CHECK --for $VERSION", "secrets.files": [f"{b}/secret.key"],
             "host.name": HOST, "host.root": self.web, "host.web": f"http://127.0.0.1:{self.port}", "host.rsync": ["--no-motd"],
-            "host.tidy": f"mkdir -p {b}/archive && for d in {OLDER}; do test ! -e {self.web}/downloads/$d || mv {self.web}/downloads/$d {b}/archive/; done",
-            "host.tidy_left": f"command ls {self.web}/downloads | grep -x {OLDER} || true",
+            "host.tidy": f"mkdir -p {b}/archive && for d in {OLDER}; do test ! -e {self.web}/downloads/$d || mv {self.web}/downloads/$d {b}/archive/; done; : --delete",
+            "host.tidy_left": f"command ls {self.web}/downloads | grep -x {OLDER} || true; : --list",
             "site.repo": f"{b}/site", "site.remote": "origin", "site.main": "main", "site.pages": "https://frostdev.io/kiln", "site.live": f"basename $(readlink {live}/current)",
             "site.staged": f"test -e {live}/releases/$1/.ok", "site.update": ['cp "$NOTES" "content/notes/$VERSION.md"', "mkdir -p content/skill && cp -r \"$KILN\"/agent/skills/. content/skill/"],
             "site.build": "cp -a content src \"$DIST/\"", "site.stage": f"rsync -a -e ssh \"$DIST/\" {HOST}:{live}/releases/$REV/ && ssh {HOST} touch {live}/releases/$REV/.ok",
@@ -773,4 +788,3 @@ why = "no secret in any file"
             run("cp", "-a", f"{work}/out", f"{self.base}/dep/{step.name}")
         said = "".join(read(f"{work}/log.{i}") for i in (0, 1) if os.path.exists(f"{work}/log.{i}"))
         return verdict, f"{message}\n{said}", wall
-

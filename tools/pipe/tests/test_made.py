@@ -232,13 +232,14 @@ class Made(MadeUp):
         self.write("run/look.sh", """
             #!/bin/bash -e
             [ "$1" = zip ] || exit 0
+            test -z "${KILN_LAUNCHER_RELEASED+x}" || exit 2
             echo "$KILN_RELEASE_NAME|$KILN_NEXUS_ENABLED|${KILN_SECRET_FILES-none}"
             echo '{"verdict": "FAIL", "message": "bad", "findings": [{"file": "a.zip", "message": "old  words"}]}' >"$PIPE_REPORT"
             exit 1
             """)
-        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nenv = ["KILN_RELEASE_NAME", "KILN_NEXUS_ENABLED", "KILN_SECRET_FILES"]'))
+        self.steps(STEPS.replace('deps = ["stage:zip"]', 'deps = ["stage:zip"]\nenv = ["KILN_RELEASE_NAME", "KILN_NEXUS_ENABLED", "KILN_SECRET_FILES", "KILN_LAUNCHER_RELEASED"]'))
         self.commit()
-        self.pipe("run", "release", want=1, KILN_NEXUS_ENABLED="1", KILN_SECRET_FILES="/x")
+        self.pipe("run", "release", want=1, KILN_NEXUS_ENABLED="1", KILN_SECRET_FILES="/x", KILN_LAUNCHER_RELEASED="1")
         self.assertIn("1.0.0-dev.2|0|none", self.pipe("log", "zip", want=0).stdout)
         self.data(more='[[accept]]\ncheck = "zip"\nfile = "a.zip"\nfinding = "old words"\nreason = "it is known"\n')
         self.commit()

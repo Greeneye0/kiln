@@ -80,6 +80,7 @@ def arguments(argv):
     for name, text in (("plan", "what would run and why; builds and changes nothing"), ("run", "run it here; the same command again resumes")):
         c = command(name, text)
         c.add_argument("target")
+        c.add_argument("--publishing", default="", help=argparse.SUPPRESS)
         common(c)
         only(c)
         if name == "plan":
@@ -152,6 +153,7 @@ def arguments(argv):
     c.add_argument("--input", action="append", default=[], metavar="NAME=DIR", help="hash this folder's files too, and compare them")
     c = command("work", "take steps of a run whose engine is on another machine, until that run ends")
     c.add_argument("target")
+    c.add_argument("--publishing", default="", help=argparse.SUPPRESS)
     c.add_argument("--post", required=True, metavar="DIR")
     c.add_argument("--kinds", default="", help="only these kinds, with commas (default: all but effect)")
     c.add_argument("--cores", type=int)
@@ -195,10 +197,12 @@ def places():
 class Loaded:
     """The repository around this folder, its graph and the given folders."""
 
-    def __init__(self, given, stages=None, commit="", target=""):
+    def __init__(self, given, stages=None, commit="", target="", publishing=""):
         """stages: the folder with the lists of a build that still makes the given folders, or None. commit: its files, not the working tree's.
         target: what is asked for; it may make the folders itself, and then none is given."""
         self.scratch, self.release = tempfile.mkdtemp(prefix="pipe-tree-"), None   # release: the data of the one that the target builds
+        self.publishing = publishing
+        os.environ.pop("KILN_LAUNCHER_RELEASED", None)   # even for a single step, never take the caller's word
         self.accepts = None   # the [[accept]] of a finished one that the target looks at
         try:
             given = runs_.folders_of(given)
@@ -229,7 +233,7 @@ class Loaded:
         if not version:
             raise PipeError(f"{target} builds a release, and none has a data file in {release.NOTES}: tools/release/release.example.toml shows one")
         self.release = release.parse_data(self.tree.read(release.data_path(version)).decode("utf-8", "replace"), version)
-        release.set_values(release.build_values(self.release), over=True)
+        release.set_values(release.build_values(self.release, publishing=self.publishing), over=True)
         self.stages = stages_.Made(makes, lambda p: graphs.named(p, version, self.tree), made)
         self.folders.update(self.stages.folders)
 
@@ -331,12 +335,19 @@ def pick(l, target, only=(), anew=(), ahead=False):
     return steps
 
 
+def publishing(a):
+    """Only the door passes its --for VERSION decision, to the plan, engine and each helper."""
+    if a.publishing and (a.target != "release" or not a.post or getattr(a, "cold", False) or getattr(a, "ahead", False)):
+        raise PipeError("--publishing is only for the door building release:VERSION")
+    return a.publishing
+
+
 def cmd_plan(a):
     if publish.release_of(a.target):
         return publish.plan(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
     store = Store(places()[0], create=False)
-    with Loaded(a.input, target=a.target) as l:
+    with Loaded(a.input, target=a.target, publishing=publishing(a)) as l:
         steps = plans.with_times(pick(l, a.target, a.only, a.anew, a.ahead), store, machine.cls)
         made = isinstance(l.stages, stages_.Made)
         now = stages_.startable(steps, l.stages) if made else steps
@@ -374,7 +385,7 @@ def cmd_run(a):
     if publish.release_of(a.target):
         return publish.run(sys.modules[__name__], a)
     machine = runs_.Machine(a.cores, a.ram_gb, a.has)
-    with Loaded(a.input, a.stages, target=a.target) as l:
+    with Loaded(a.input, a.stages, target=a.target, publishing=publishing(a)) as l:
         steps = pick(l, a.target, a.only, a.anew, a.ahead)
         publish.by_hand(l.graph, steps)
         asks = publish.asks(sys.modules[__name__], l, a.target, steps) if l.release and not a.cold else publish.accepted(sys.modules[__name__], l, a.target)
@@ -456,6 +467,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
         inputs = plans.hash_inputs(steps, l.folders, threads)
     identity = [target, sorted(only), fresh, l.tree.commit, l.tree.tree, inputs]
     identity += [w for w, there in (("cold", proof), ("ahead", ahead)) if there] + [f"anew {n}" for n in sorted(anew)] + ([more] if more is not None else [])
+    if l.publishing:
+        identity.append(f"publishing {l.publishing}")
     identity += [f"trust {store.trust}"] if store.trust else []   # what a release's lane made is no answer for the other one, nor the other way round
     fresh = fresh or proof
     looks = plans.make(l.graph, target, can, l.tree, l.folders, store, machine, fresh, anew=anew, shared=door and door.shared,
@@ -470,6 +483,8 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     plan = {"schema": formats.PLAN_SCHEMA, "target": target, "only": list(only), "fresh": fresh, "keep_going": keep_going, "repo": l.tree.repo,
             "commit": l.tree.commit, "tree": l.tree.tree, "dirty": l.tree.dirty, "inputs": {k: f.path for k, f in l.folders.items() if f.path}, "has": sorted(machine.has),
             "version": release.newest(l.tree.files), "began": formats.now(), "forecast_s": round(looks.seconds, 1), "steps": rows(steps)}
+    if l.publishing:
+        plan["publishing"] = l.publishing
     if base:
         plan["base"] = list(base)
     if store.trust:
@@ -621,7 +636,7 @@ def cmd_work(a):
     post = posts.Post(a.post)
     if not post.hold():
         raise PipeError(f"another pipe works with the post box {a.post}")
-    with Loaded([], target=a.target) as l:
+    with Loaded([], target=a.target, publishing=publishing(a)) as l:
         if a.target.startswith("check:"):
             asked = catalogue.again(l.graph, l.tree, a.target, a.base)
             l.graph.targets[asked.target] = (asked.why, asked.names)

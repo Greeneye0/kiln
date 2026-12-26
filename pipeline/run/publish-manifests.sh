@@ -32,6 +32,7 @@ act() {
     upload "$(manifest "$ch")" "$P_host_name:$P_host_root/updates/$ch/.latest.json.new"
   done
   gh_ whole "$P_kiln_github" "v$V" "$github"
+  runtime_served   # also after a stop between two channels, before any rename or GitHub pointer
   for ch in "${CHANNELS[@]}"; do
     f=$(q "$P_host_root/updates/$ch")
     channel "$ch" >"$TMPDIR/$ch.json"

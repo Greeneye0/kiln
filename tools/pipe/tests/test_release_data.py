@@ -38,6 +38,19 @@ class DataFile(unittest.TestCase):
         self.assertIn(needle, str(e.exception))
         self.assertIn(release.data_path(V), str(e.exception))
 
+    def test_usage_counts_are_only_for_the_build_going_out(self):
+        text = GOOD + '[build]\nnexus = "off"\n'
+        d = release.parse_data(text, V)
+        marker = "KILN_LAUNCHER_RELEASED"
+        self.assertIsNone(release.build_values(d)[marker])
+        self.assertEqual("1", release.build_values(d, publishing=V)[marker])
+        with self.assertRaises(formats.PipeError):
+            release.build_values(d, publishing="1.0.1")
+        t = release.parse_data(text + '[test_keys]\nauthenticode = "-----BEGIN CERTIFICATE-----"\nupdater = "x"\n', V)
+        self.assertIsNone(release.build_values(t)[marker])
+        with self.assertRaises(formats.PipeError):
+            release.build_values(t, publishing=V)
+
     def test_a_good_one(self):
         d = release.parse_data(GOOD, V)
         self.assertEqual(("", [], []), (d["summary"], d["must_say"], d["accept"]))

@@ -96,6 +96,10 @@ def split():
         if is_program(name):
             to = "unsigned"
             signed.add(name.partition("/")[2])
+        elif name.endswith(".xml") and name[:-4] + ".dll" in names:
+            with open(f"{stage}/{name}", "rb") as f:
+                if b"<doc>" in f.read():   # the SDK keeps the XML documentation
+                    continue
         elif name.endswith(".pdb") and name[:-4] + ".dll" in names:
             with open(f"{stage}/{name[:-4]}.dll", "rb") as f:
                 dll = f.read()

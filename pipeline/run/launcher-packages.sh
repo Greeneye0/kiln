@@ -12,7 +12,7 @@
 set -euo pipefail
 
 if [[ $1 == links ]]; then
-  for p in "$PIPE_DEP"/rust-stamped-linux*/{direct,nexus}/kiln-launcher; do objdump -p "$p" | awk '$1 == "NEEDED" {print $2}'; done | sort -u >"$PIPE_OUT/links.txt"
+  for p in "$PIPE_DEP"/rust-{direct-linux-pinned/direct,stamped-linux/nexus}/kiln-launcher; do objdump -p "$p" | awk '$1 == "NEEDED" {print $2}'; done | sort -u >"$PIPE_OUT/links.txt"
   grep -q '^libwebkit2gtk' "$PIPE_OUT/links.txt" || { echo "launcher-packages: the launchers ask for no WebKitGTK: is that a launcher?" >&2; exit 1; }
   exit
 elif [[ $1 == notices ]]; then
@@ -55,13 +55,15 @@ fi
 variant=$1 kind=$2 to=$PIPE_OUT/release/linux args=()
 notices=$PIPE_DEP/notices-final/release/THIRD-PARTY-NOTICES.txt
 case $variant in
-  direct) [[ $kind == appimage ]] || notices=$PIPE_DEP/release-stage/THIRD-PARTY-NOTICES.txt ;;
-  nexus) to=$PIPE_OUT/release/nexus/linux args=(--nexus) ;;
+  direct) from=rust-direct-linux-pinned bundle=none
+          [[ $kind == appimage ]] || notices=$PIPE_DEP/release-stage/THIRD-PARTY-NOTICES.txt ;;
+  nexus) from=rust-stamped-linux to=$PIPE_OUT/release/nexus/linux args=(--nexus)
+         runtime "$(one "the runtime zip" "$PIPE_DEP"/runtime-zip/release/runtime/kiln-runtime-*.zip)"
+         bundle=$pack/kiln-runtime.zip ;;
   *) echo "launcher-packages: direct or nexus, not $variant" >&2; exit 2 ;;
 esac
-runtime "$(one "the runtime zip" "$PIPE_DEP"/runtime-zip/release/runtime/kiln-runtime-*.zip)"
-program=$(one "the launcher" "$PIPE_DEP"/rust-stamped-linux*/"$variant"/kiln-launcher)
-build "$kind" "$program" "$notices" --runtime "$pack/kiln-runtime.zip" "${args[@]}"
+program=$(one "the launcher" "$PIPE_DEP/$from/$variant/kiln-launcher")
+build "$kind" "$program" "$notices" --runtime "$bundle" "${args[@]}"
 mkdir -p "$to"
 case $kind in   # a test build's files carry its number, so a tester sees which one it is
   appimage)

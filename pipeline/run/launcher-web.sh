@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# The launcher's pages (launcher/dist): `bun run build:web`, as Tauri starts it before each compile today. The same files go
-# into both kinds of launcher on both systems: nothing in the pages asks for the system or the kind (TAURI_ENV_*), they ask
-# the program.
+# Build both distributions once for both systems. Check the pages before Tauri compresses them.
 . pipeline/run/runtime-env.sh
 python3 "$src/pipeline/run/bun-packages.py" install "$src/launcher" "$PIPE_DEP/fetch-launcher-bun/bun.tar"
 cd "$src/launcher"
-bun run build:web
-[[ -s dist/index.html ]] || { echo "launcher-web: no dist/index.html after the build" >&2; exit 1; }
-cp -r dist "$PIPE_OUT/dist"
+for kind in direct nexus; do
+  if [[ $kind == nexus ]]; then export KILN_NEXUS_BUILD=1; want=absent
+  else export KILN_NEXUS_BUILD=0; want=present; fi
+  bun run build:web
+  [[ -s dist/index.html ]] || { echo "launcher-web: no dist/index.html after the build" >&2; exit 1; }
+  python3 -I "$src/tools/release/lib/release.py" frontend dist "--$want"
+  mv dist "$PIPE_OUT/$kind"
+done

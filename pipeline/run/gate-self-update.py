@@ -93,6 +93,8 @@ def judge(seen, manifest, last=None):
         return "FAIL", f"the last released launcher read {answered[0]} and does not offer {new}: {last_line}", facts
     if not (seen.get("pressed") and seen.get("heard")):
         return "UNSURE", f"nobody could press Update: the buttons that were seen: {', '.join(seen.get('buttons') or []) or 'none'}", facts
+    facts.append(fact("the launcher library downloads and verifies the pinned runtime from " + source,
+                      seen.get("download") is True, seen.get("runtime_url", "no request")))
     if last:
         facts += refused(seen, last_line, source, last)
         return *of_facts(facts, f"{new} is signed with a key made for a test, and the last released launcher refuses it"), facts
@@ -106,6 +108,7 @@ def judge(seen, manifest, last=None):
         fact("it restarts by itself", bool(seen["restarted"]), last_line),
         fact("this release's launcher runs after it", bool(seen["runs"]), last_line),
         fact("that one knows that it is an update", bool(seen["updated"]), last_line),
+        fact("the shipped launcher resumes and checks the pack", f"runtime: Kiln {manifest['kiln']['runtime']} downloaded (Pack, 0 bytes) and checked" in log, last_line),
         fact("this release's Kiln is in the game, without a word of the player", seen["game_after"] == manifest["kiln"]["runtime"], seen["game_after"]),
         fact("the player's settings are kept", settings == {"savesKeep": 7, "updateCheck": True, "updateChannel": manifest["kiln"]["channel"]}, settings)]
     return *of_facts(facts, f"the last released launcher updates itself to {new} from {source}"), facts
@@ -127,6 +130,10 @@ def launcher(source):
     shutil.copy(app, f"{tmp}/last/Launcher.AppImage")
     shutil.copy(dep("kilnctl"), f"{tmp}/last/kilnctl")
     shutil.copy(dep("runtime"), f"{tmp}/last/runtime.zip")
+    deps = os.environ["PIPE_DEP"]
+    shutil.copy(f"{deps}/gate-runtime/gate-runtime", f"{tmp}/last/gate-runtime")
+    shutil.copy(f"{deps}/check-runtime-pack/kiln-runtime-pin.json", f"{tmp}/last/pin.json")
+    os.chmod(f"{tmp}/last/gate-runtime", 0o755)
     os.chmod(f"{tmp}/last/kilnctl", 0o755)
     name = f"kiln-self-update-{os.urandom(4).hex()}"
     env = dict(NEW=manifest["version"], CHANNEL=manifest["kiln"]["channel"], SOURCE=source, OWNER_UID=os.getuid(), OWNER_GID=os.getgid())
@@ -253,6 +260,7 @@ def installed(file, version):
             r = json.load(f)
         bad = [f"{c['name']}: {c['detail']}" for c in r["checks"] if c["ok"] is not True]
         good = r["ok"] is True and bool(r["checks"]) and not bad and (r["distribution"], r["releaseBuild"], r["kiln"]) == ("direct", True, version)
+        good = good and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:fetch"
         return good, "; ".join([f"Kiln {r['kiln']}, {r['distribution']}, {len(r['checks'])} checks", *bad])
     except (OSError, ValueError, KeyError) as e:
         return False, f"no report: {e!r}"

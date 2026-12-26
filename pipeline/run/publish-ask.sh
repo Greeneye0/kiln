@@ -48,7 +48,7 @@ branches() {
     echo "$r: ${!main} is ${at:0:12}, and this login may push"
   done
 }
-tidy() { local left; left=$(remote "$P_host_tidy_left"); echo "host.tidy would move: ${left:-nothing}"; }
+tidy() { local left; tidy_commands; left=$(remote "$P_host_tidy_left"); echo "host.tidy would move: ${left:-nothing}"; }
 health() { curl -fsS --max-time 20 "$P_mcp_health"; }
 images() { mkdir -p "$STATE"; registry save "$STATE/image" latest stable dev beta; }
 symbols() { # the first release that keeps some makes the folder itself

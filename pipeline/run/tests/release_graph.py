@@ -66,6 +66,24 @@ class Release(unittest.TestCase):
                 self.assertEqual(makers - {last}, {n for n, p in deps.items() if p != ["signed.jsonl"] and p != ["symbols/**"]} - {"server-image"}, last)
                 self.assertFalse([n for n in makers - {last} if not {"release/**", "**"} & set(deps[n])])
 
+    def test_only_the_direct_launcher_waits_for_the_signed_pack(self):
+        for _, _, entries, there in self.each():
+            self.assertIn("runtime-pack", there)
+            self.assertEqual({"runtime-zip", "runtime-pack-tool"}, set(entries["runtime-pack"]["deps"]))
+            self.assertFalse(entries["runtime-pack-tool"].get("stamp"))
+            self.assertNotIn("runtime-pack", self.reached(entries, ["runtime-zip"]))
+            for system, direct in (("linux", "rust-direct-linux-pinned"), ("windows-signed", "rust-direct-windows-signed")):
+                self.assertIn(direct, there)
+                self.assertIn("runtime-pack:kiln-runtime-pin.json", entries[direct]["deps"])
+                self.assertNotIn("runtime-pack", self.reached(entries, [f"rust-stamped-{system}"]))
+                self.assertFalse(any(x.startswith("direct/") for x in entries[f"rust-stamped-{system}"]["out"]))
+            for n in ("launcher-deb", "launcher-rpm", "launcher-appimage", "setup-direct"):
+                if n in there:
+                    self.assertNotIn("runtime-zip", entries[n]["deps"])
+            for n in ("launcher-nexus-appimage", "launcher-nexus-deb", "setup-nexus"):
+                if n in there:
+                    self.assertIn("runtime-zip", entries[n]["deps"])
+
     def test_what_is_signed(self):
         files = signer().FILES
         for kind, _, entries, there in self.each():
