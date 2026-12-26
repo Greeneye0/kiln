@@ -92,6 +92,30 @@ public sealed unsafe class VfxScreenSlotTests : FakeTableTest
     private static void Near(Vector3 expected, Vector3 actual) => Assert.True(Vector3.Distance(expected, actual) < 1e-5f, $"{actual}, not {expected}");
 
     [Fact]
+    public void A_line_ends_where_this_screen_draws_the_slot()
+    {
+        Slots();
+        try
+        {
+            GrappleLines.Heard(new(new(3), true, new(7), true, 20, new Vector3(1, 2, 3), new(50, 7, -19), new Vector3(24, 0, 0)));
+            var line = GrappleLines.Of(new(3));
+            Assert.NotNull(line);
+            Assert.True(line.Value.Drawn);
+            Assert.Equal((7u, 20u, Vector3.Zero), (_body, _slot, _offset));  // the offset has metres, not the body's own size
+            Assert.InRange(line.Value.Point.DistanceTo(new(103.5, 9, -20)), 0, 1e-5);  // the joint's turn
+            _answer = (int)ScreenSlotState.Waiting;
+            line = GrappleLines.Of(new(3));
+            Assert.False(line!.Value.Drawn);
+            Assert.InRange(line.Value.Point.X, 50, 62);  // the server's last word, going on
+        }
+        finally
+        {
+            _answer = 0;
+            GrappleLines.Clear();
+        }
+    }
+
+    [Fact]
     public void A_drawn_slot_is_read_with_its_axes_and_speed()
     {
         Reflect(("Head", 1), ("Generic00", 20));

@@ -19,5 +19,7 @@
     <InternalsVisibleTo Include="Kiln.TestKit.Tests" />
     <!-- Kiln.Game's generated program views (Ecs.Programs.*) reach a slot by its descriptor position (EntityView.ReadAt) -->
     <InternalsVisibleTo Include="Kiln.Game" />
+    <!-- Moving grapple points use reflected, size-checked component spans. -->
+    <InternalsVisibleTo Include="Kiln.Gameplay" />
   </ItemGroup>
 </Project>

@@ -637,6 +637,7 @@ native/services/creatures/refl.cpp	enum	8	1	kept: compared with the running refl
 native/services/creatures/refl.cpp	offset	+8	4	pending sigdb constants beside the reflection walk's other record fields (E.field_offset, E.enum_value are already per build) (reflection record layout: name pointer +0, name length +8; read; GV-0212)
 native/services/creatures/rules.cpp	layout	kNoAttack=0x1f	1	pending kiln.types enum / sigdb constant of SelectAttack's result (SelectAttack "nothing available" 0x1f; write; GV-0213)
 native/services/creatures/rules.cpp	offset	+1	3	not a game value: pointer arithmetic on Kiln's typed pointer (pointer past a variant header; GV-0214)
+native/services/creatures/record_read.h	layout	kRecordId=0x10	1	pending kiln.types field of the entity record (entity record id +0x10; read; a record that names another entity is not read)
 native/services/creatures/seh.cpp	offset	+0x10	1	pending kiln.types field of the entity record (entity record id +0x10; read; GV-0215)
 native/services/decisions/death.cpp	layout	kActorSlot=0x48	1	pending sigdb constant captured from the boundary's instruction (Actor stack slot [rsp+0x48] at the death boundary; write; GV-0216)
 native/services/decisions/pickup.cpp	layout	kNothingAdded=0x15	1	pending kiln.types enum of the helper's result / sigdb constant (pickup helper "nothing added" result 0x15; write; GV-0217)

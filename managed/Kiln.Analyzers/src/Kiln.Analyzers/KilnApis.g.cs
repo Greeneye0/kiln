@@ -644,6 +644,12 @@ internal static partial class KilnApis
         "M:Kiln.Gems.WithAttribution(Kiln.GemTriggerContext,System.Action)", // Gems.WithAttribution(GemTriggerContext, Action): via GemDamageTracker.WithAttributionScope(GemTriggerContext, Action)
         "M:Kiln.Gems.WithdrawChestGems(Kiln.EntityId,Kiln.EntityId)", // Gems.WithdrawChestGems(EntityId, EntityId): via GemSources.Withdraw(EntityId, EntityId)
         "M:Kiln.Gems.get_Catalog", // Gems.Catalog.get: Services.RequireTickThread
+        "M:Kiln.GrappleAnchor.Dispose", // GrappleAnchor.Dispose(): Services.RequireTickThread
+        "M:Kiln.GrappleAnchor.Move(Kiln.WorldPosition)", // GrappleAnchor.Move(WorldPosition): Services.RequireTickThread
+        "M:Kiln.GrappleAnchors.Add(Kiln.WorldPosition,System.Action{Kiln.GrappleChange},Kiln.GrappleAnchorOptions)", // GrappleAnchors.Add(WorldPosition, Action<GrappleChange>, GrappleAnchorOptions?): via GrappleAnchors.Create(Assembly, EntityRef, WorldPosition, Action<GrappleChange>, GrappleAnchorOptions, bool)
+        "M:Kiln.GrappleAnchors.Attach(Kiln.EntityRef,System.Action{Kiln.GrappleChange},Kiln.GrappleAnchorOptions)", // GrappleAnchors.Attach(EntityRef, Action<GrappleChange>, GrappleAnchorOptions?): via GrappleAnchors.Create(Assembly, EntityRef, WorldPosition, Action<GrappleChange>, GrappleAnchorOptions, bool)
+        "M:Kiln.GrappleAnchors.CanUse(Kiln.EntityId)", // GrappleAnchors.CanUse(EntityId): Services.RequireTickThread
+        "M:Kiln.GrappleAnchors.Own", // GrappleAnchors.Own(): Services.RequireTickThread
         "M:Kiln.GroundMover.Retire", // GroundMover.Retire(): via CreatureControl.RetireGroundMover(ControlBodyKey)
         "M:Kiln.Harvesting.Hit(Kiln.EntityId,Kiln.EntityId)", // Harvesting.Hit(EntityId, EntityId): Game.AssertTickThread
         "M:Kiln.Harvesting.HitWith(Kiln.EntityId,Kiln.HarvestHit)", // Harvesting.HitWith(EntityId, HarvestHit): Game.AssertTickThread

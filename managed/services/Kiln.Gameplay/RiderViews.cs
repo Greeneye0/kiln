@@ -64,7 +64,7 @@ internal static unsafe partial class RiderViews
     internal const string ChannelName = "kiln:riders", ServiceName = "kiln.internal.rider_view";
     private const ushort MsgWay = 1, MsgOnSlot = 2, MsgSeated = 4;
     // Metres from which nobody sees a rider move on their mount.
-    private const double Near = 250;
+    internal const double Near = 250;
 
     private static NetChannel? _channel;
 
