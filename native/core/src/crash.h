@@ -26,7 +26,12 @@ struct Capture {
 int filter(EXCEPTION_POINTERS* ep, Capture* cap, unsigned long* code);
 
 // Call from the __except block. `where`: what was being called ("tick subscriber"); `callback`: the consumer's
-// function (its module names the culprit). At most a few reports per process.
+// function (its module names the culprit). At most a few reports per process. Calls stack_back first.
 void report(const Capture& cap, const char* where, const void* callback);
+
+// Call from an __except block after filter that does not call report. A caught stack overflow used up its thread's
+// guard page: this puts one back (_resetstkoflw, as kiln-shroudforge does), or the thread's next overflow ends the
+// process with no handler and no report. Nothing for any other code.
+void stack_back(unsigned long code);
 
 }  // namespace kiln::crash
