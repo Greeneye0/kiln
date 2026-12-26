@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Self-contained bot-runnable lab probe for Part 1 (joint-attached creature hit shapes).
+// Self-contained lab probe a bot can run, for joint-attached creature hit shapes.
 //
 // Auto-runs on a server once a player or lab bot joins (no human-typed admin command required), spawning
 // `hitshape-dummy` (24 hit shapes across 15 joints, 0 attachment slots, initial scale 1.5) and `plain-dummy`
