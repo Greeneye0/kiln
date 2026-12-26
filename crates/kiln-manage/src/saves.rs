@@ -2957,7 +2957,11 @@ pub mod editor {
                 std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(path, Fixture::bytes(value)).unwrap();
             }
-            assert_ne!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+            // fsutil exits 0 also when it refuses (Access is denied without the right): the folder decides
+            if std::fs::read(&a).unwrap() == std::fs::read(&b).unwrap() {
+                eprintln!("case-sensitive directory unavailable: fsutil did not make {} case-sensitive", root.display());
+                return;
+            }
             let backup = backup_file(a.to_str().unwrap()).unwrap();
             let copied = Path::new(&backup).join("character0.ksd");
             let list = list_backups(b.to_str().unwrap()).unwrap();
