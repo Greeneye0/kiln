@@ -109,3 +109,36 @@ Assert.True(kiln.Grapple.Eligible(new EntityId(1), wolf, original: false));
 kiln.Grapple.ConnectClient(new EntityId(2), sameMods: false);   // a player without the mod
 Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(new EntityId(2), wolf));
 ```
+
+## Pull a player up to a flying creature
+
+Since 1.0, use `GrappleAnchors` in Kiln.Gameplay on the server tick thread.
+Give this method the creature's captured identity and a seat on that creature.
+The creature needs a joint named `Belly`. Use its actual slot name on another body.
+
+```csharp
+public static class FlyingSeat
+{
+    public static GrappleAnchor Open(EntityRef creature, RideSeat seat) =>
+        GrappleAnchors.Attach(creature, change =>
+        {
+            if (change.Kind == GrappleChangeKind.Arrived)
+                _ = RideSeats.Board(seat, change.Player);
+        }, new GrappleAnchorOptions
+        {
+            From = OfferOrigin.Joint("Belly"),
+            Offset = new(0, -.4f, 0),
+            Lifetime = TimeSpan.FromSeconds(6)
+        });
+}
+```
+
+Keep the handle if you want to close the point early with `Dispose()`. Anyone who
+reaches it in those six seconds gets a boarding attempt. The seat's own rules
+still apply. Check the return value from `Board` and follow the ride with
+`RideSeats.Inspect` if you need to know who actually sat down.
+
+For a free point, call `GrappleAnchors.Add(position, changed)` and call
+`Move(position)` on the handle. No entity or collider is created.
+See [moving points](../services/blast-and-grapple.md#moving-points) for timing,
+mixed versions and what still needs a game test.
