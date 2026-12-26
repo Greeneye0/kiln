@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What `reload <id>` covers (docs/kiln/architecture.md "What reload <id> covers"): what it cannot change
 // is refused with the reason first rather than half-applied.
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Kiln.Host;
 using Xunit;
 
@@ -93,6 +95,56 @@ public sealed class ReloadCoverageTests : ModsFixture
         var nr = manager.ReloadCore("static-native");
         Assert.False(nr.Ok);
         Assert.StartsWith("RestartRequired: static-native is a native mod (native.json)", nr.Message);
+    }
+
+    [Fact]
+    public unsafe void The_native_table_reads_the_full_id_and_the_live_trigger_directory()
+    {
+        // Fill the native offsets independently of NativeModReloader's private declarations.
+        var host = new FakeHost();
+        nint* table = stackalloc nint[7];
+        new Span<nint>(table, 7).Clear();
+        host.Services["kiln.native.reload"] = (nint)table;
+        var loader = new NativeModReloader(host);
+        ((uint*)table)[0] = 48;
+        ((uint*)table)[1] = 1;
+        Assert.Empty(loader.TriggerFolders());
+        ((uint*)table)[0] = 56;
+        table[1] = (nint)(delegate* unmanaged[Cdecl]<uint*, int>)&Count;
+        table[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&Get;
+        table[6] = (nint)(delegate* unmanaged[Cdecl]<uint, KilnStr*, int>)&DirectoryFor;
+        fixed (byte* path = "test/ä"u8)
+        {
+            _directory = path;
+            try { Assert.Equal((new string('a', 64), "test/ä"), Assert.Single(loader.TriggerFolders())); }
+            finally
+            {
+                host.Services.Remove("kiln.native.reload");
+                _directory = null;
+            }
+        }
+    }
+
+    private static unsafe byte* _directory;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Count(uint* count) { *count = 2; return 0; }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int Get(uint index, byte* info)
+    {
+        if (*(uint*)info != 368) return -1;
+        *(uint*)(info + 8) = index;
+        new Span<byte>(info + 40, 64).Fill((byte)'a');
+        info[104] = 0;
+        return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int DirectoryFor(uint index, KilnStr* folder)
+    {
+        *folder = new KilnStr { Ptr = _directory, Len = (nuint)"test/ä"u8.Length };
+        return 0;
     }
 
     private sealed class FakeNativeReload : INativeReload
