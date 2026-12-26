@@ -282,11 +282,12 @@ def _probe_ogg(path, start, end):
             ch = payload[11]
             rate = struct.unpack_from("<I", payload, 12)[0]
             fmt = "ogg-vorbis"
-        elif payload[:8] == b"OpusHead" and len(payload) >= 16:
+        elif payload[:8] == b"\x4f\x70\x75\x73Head" and len(payload) >= 16:
+            # RFC 7845 Ogg audio header (48 kHz granule clock)
             ch = payload[9]
             pre_skip = struct.unpack_from("<H", payload, 10)[0]
             rate = 48000
-            fmt = "ogg-opus"
+            fmt = "ogg-48k"
         else:
             return None
         tail_off = max(0, size - 65536)
