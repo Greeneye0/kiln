@@ -136,9 +136,9 @@ currents, and an older server never announces any. Players need no mod of their 
 
 On the server, `PredictedLift` is null until the corresponding report arrives. `Disagreements`
 counts matching clocks with a different first predicted contribution or winning current for that
-connection. A replay cannot inflate the count. Missing reports do not count as matches. An admin
-reads it in server chat with `/unlimitedflight status` once a mod has used air currents, and the admin `rules` operation with `entity`
-includes `airDisagreements`.
+connection. A replay cannot inflate the count. Missing reports do not count as matches. Once a
+mod has used air currents an admin reads it in server chat with `/unlimitedflight status`. The admin
+`rules` operation with `entity` includes `airDisagreements`.
 
 ## How it moves
 
