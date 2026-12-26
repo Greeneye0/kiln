@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "../owner_retire.h"
+#include "../world/kiln_world_slots_internal.h"
 #include "anim_time.h"
 #include "game_functions/creatures.g.h"
 #include "hit_shapes_math.h"
@@ -395,8 +396,8 @@ void hit_shapes_init(const void* world_api) {
     };
     KilnProgramDesc d{};
     d.size = sizeof d;
-    const bool world_slots = (g_world->capabilities() & KILN_WORLD_CAP_WORLD_SLOTS) != 0;
-    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | (world_slots ? KILN_PROGRAM_WORLD_SLOTS : 0u);
+    const bool world_slots = (g_world->capabilities() & KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X) != 0;
+    d.flags = KILN_PROGRAM_SYSTEM | KILN_PROGRAM_HOST_ONLY | (world_slots ? KILN_INTERNAL_PROGRAM_WORLD_SLOTS_33X : 0u);
     d.name = kstr("kiln_hit_shapes");
     d.each = &hit_shapes_program_each;
     d.other_write = KilnNames{kWrites, 4, 0};

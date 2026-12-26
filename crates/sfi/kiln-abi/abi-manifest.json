@@ -2700,6 +2700,9 @@
             "health_before": 36,
             "health_max": 44,
             "hit_flags": 48,
+            "hit_shape_damage_factor": 152,
+            "hit_shape_name": 160,
+            "hit_shape_present": 156,
             "id": 8,
             "impact_id": 64,
             "is_player": 61,
@@ -2715,13 +2718,14 @@
             "reaction": 54,
             "reserved": 62,
             "reserved2": 138,
+            "reserved4": 157,
             "size": 0,
             "source": 28,
             "step": 96,
             "target": 16,
             "weapon_category": 57
           },
-          "size": 152
+          "size": 224
         },
         "KilnCombatStatus": {
           "align": 8,
@@ -2892,7 +2896,7 @@
           "size": 24
         }
       },
-      "sha256": "ce79b717cfec2c75bc43e603722090847d13cd10571e3d84478a601dd61af531"
+      "sha256": "86934698ed86e8f24418626af0cea21eb9e62261f895885a09e45046c10a0a74"
     },
     "native/core/abi/services/kiln_combat_cast.h": {
       "function_macros": [],
@@ -4487,7 +4491,7 @@
           "size": 216
         }
       },
-      "sha256": "bed6c885d46fd140f2d7914717baff20bfd038c010148efd44961e5b872e9aa5"
+      "sha256": "97965a6810d20ccce806c46cd12071dee02865b7837ee5e50581cb019d30962e"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -5926,6 +5930,34 @@
         }
       },
       "sha256": "87c6d493787663fec515b4055e756e51a3b8e99af42ed339d2c85ecef10b2f53"
+    },
+    "native/core/abi/services/kiln_hit_shapes_internal.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnHitShapeHitInfo": {
+          "align": 4,
+          "fields": {
+            "damage_factor": 8,
+            "found": 12,
+            "name": 16,
+            "parent": 4,
+            "reserved": 13,
+            "size": 0
+          },
+          "size": 80
+        },
+        "KilnHitShapesInternalApi": {
+          "align": 8,
+          "fields": {
+            "any_active": 16,
+            "header": 0,
+            "lookup_part": 8
+          },
+          "size": 24
+        }
+      },
+      "sha256": "b9877fac9b0cf02c565c9b32a833a0a164bcae94227558ad98c94d17d27042ce"
     },
     "native/core/abi/services/kiln_hooks.h": {
       "function_macros": [],
@@ -17781,7 +17813,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "d2a3c9e83e7eca61ff2a1bff758eaf78e3ad81914b89e318ab98ada41c7ddc08",
+    "src/layout.rs": "c7e3ae490ce9a18fddba7977ae9d904295caaf105a78dbb670eea72086cc8a35",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17806,7 +17838,7 @@
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_client_game_input.rs": "c255baa64c7b372f3a24a1df806cdcc30091b73a881f28680d63521a670cb1ba",
     "src/services/kiln_client_skill_input.rs": "125cc4cba2d3500ec8968e9f439eed401ebafd3f65615b89d5b2a4e95c7e96f5",
-    "src/services/kiln_combat.rs": "d82241b1c17cccb070fa76b1444273fc443ae25cf249d56e9ae424fcb6020fe5",
+    "src/services/kiln_combat.rs": "fe68b9dafe5a709298232709e7ba1c0124122ba44c71605ae516c1f36e51d2b2",
     "src/services/kiln_combat_cast.rs": "1fcffda66893fb440ba53e05c9836e98d5647219e090beb91d3493a152ec50f9",
     "src/services/kiln_combat_damage.rs": "0f4363399a36a9f191bfa65ce512cd6c22733182f33ecb5bef505d2f3c1ede66",
     "src/services/kiln_combat_hostility.rs": "d8f6cf1dbe9b38b4d8be20738b07c05dee1f3bd4085f1f047eca4f3acb87fa0b",
@@ -17835,6 +17867,7 @@
     "src/services/kiln_gate_functions.rs": "faf1b4b790531b9fe115eae8e7afbb9dbbfe1a0b7da9e0e0203abc215a5ac383",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
+    "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
     "src/services/kiln_items.rs": "e72ed58c46d5d2414be4790ca2fae2918368f62198f676b929141d63a79012f3",
@@ -17933,7 +17966,7 @@
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "5a61d24fd70f4a4ade2a6b54252cce372275b6efb173b44b2c75b898874d77e9",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "f17fa9be555bd0150ac9ccad021864a6b6cfb955a80e45a7033a7d3b9b020be5"
+    "src/services/mod.rs": "9508991bd1b27376ff7f68d63204e64d353f9cf49f635573e5036dbe98299d8e"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

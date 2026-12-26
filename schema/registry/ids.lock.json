@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.53",
+      "version": "0.1.54",
       "since": "0.1.0",
       "history": [
         {
@@ -9102,6 +9102,9 @@
         },
         {
           "version": "0.1.53"
+        },
+        {
+          "version": "0.1.54"
         }
       ],
       "fields": {
@@ -26825,6 +26828,28 @@
           "stackArgs": 1,
           "tapMasks": []
         },
+        "creatures.exportJoints": {
+          "id": 676,
+          "since": "0.1.54",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "anim/ExportJoints",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "pose:opaquePtr@rcx",
+            "desc:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
         "render.createInstance": {
           "id": 683,
           "since": "0.1.49",
@@ -27107,28 +27132,6 @@
           "thread": "any",
           "params": [],
           "returns": "s64",
-          "returnSize": 0,
-          "stackArgs": 0,
-          "tapMasks": []
-        },
-        "creatures.exportJoints": {
-          "id": 676,
-          "since": "0.1.54",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "anim/ExportJoints",
-          "modes": [
-            "call",
-            "after"
-          ],
-          "taps": [],
-          "thread": "jobWorker",
-          "params": [
-            "pose:opaquePtr@rcx",
-            "desc:constOpaquePtr@rdx"
-          ],
-          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
