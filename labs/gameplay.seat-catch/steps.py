@@ -15,11 +15,13 @@ RIDERS = "kiln:riders"
 APPROACH, PICTURE = 5, 6           # managed/services/Kiln.Gameplay/RiderArrivals.cs
 EASING, SEATED = 2, 3              # AttachmentArrivalState
 WAY = struct.Struct("<QIIffI")     # ride, rider, body, seconds (0: over), limit, curve
+DUE = {}                           # player -> [(when, the stand-in, ride)]: not in lab.kept, which is written down
 
 
 def play_a_game(lab, who, eases=True):
     """This player's game is a Kiln game from now on: one that draws the way into a seat, or an older one that knows nothing of it."""
-    game = lab.kept.setdefault("games", {}).setdefault(who.name, dict(wire=[], due=[]))
+    game, due = lab.kept.setdefault("games", {}).setdefault(who.name, dict(wire=[])), []
+    DUE[who.name] = due
 
     def heard(peer, msg, body):
         if msg != APPROACH:
@@ -28,7 +30,7 @@ def play_a_game(lab, who, eases=True):
         game["wire"].append("way" if seconds else "over")
         if seconds:
             peer.send(RIDERS, PICTURE, struct.pack("<QBf", ride, EASING, 0.5))
-            game["due"].append((time.monotonic() + seconds, peer, ride))
+            due.append((time.monotonic() + seconds, peer, ride))
 
     lab.game_of(who, RIDERS, "1", heard, props={"kiln.rides.ease": "1"} if eases else {})
 
@@ -36,15 +38,15 @@ def play_a_game(lab, who, eases=True):
 def catch(lab, who, line, arrives=True):
     """One catch. The player's game says "on the way" at once, and "seated" when the time is over, or never (arrives = false).
     A catch that could not be set up is not seen, and the others go on."""
-    game = lab.kept["games"][who.name]
+    game, due = lab.kept["games"][who.name], DUE[who.name]
     game["wire"].clear()
-    game["due"].clear()
+    due.clear()
     lab.command(who, f"gl catch {line}")
 
     def over():
-        for due in [d for d in game["due"] if arrives and d[0] <= time.monotonic()]:
-            game["due"].remove(due)
-            due[1].send(RIDERS, PICTURE, struct.pack("<QBf", due[2], SEATED, 1))
+        for one in [d for d in due if arrives and d[0] <= time.monotonic()]:
+            due.remove(one)
+            one[1].send(RIDERS, PICTURE, struct.pack("<QBf", one[2], SEATED, 1))
         return lab.ends(MOD)
     try:
         lab.until("the catch is not over", over, 90)
@@ -91,12 +93,13 @@ def way(record, label, *states):
     return j
 
 
-def over(record, label):
-    """Whether the ride ended when it was asked to, and nothing of the way or the seat was left."""
+def over(record, label, within=2):
+    """Whether the ride ended when it was asked to, and nothing of the way or the seat was left. within: seconds; in the air a rider who gets off
+    lands with the creature first (docs/kiln/services/ride-seats.md)."""
     j = seen.Facts()
     if r := _ride(j, record, label):
-        j.fact(f"{label}: asked to end at {r['asked_at']} s, ended at {r['ended_at']} s ({r['last_reason']})",
-               r["last"] == "Ended" and r["ended_at"] is not None and r["ended_at"] - r["asked_at"] < 2)
+        j.fact(f"{label}: asked to end at {r['asked_at']} s, ended at {r['ended_at']} s ({r['last_reason']}), {r['sank']} m further down",
+               r["last"] == "Ended" and r["ended_at"] is not None and r["ended_at"] - r["asked_at"] < within)
         j.same(f"{label}: the way into the seat afterwards", r["last_arrival"], "None")
         after = [x for x in seen.of(seen.records(record.log(1), MOD), "AFTER") if isinstance(x, dict) and x.get("case") == label]
         j.fact(f"{label}: afterwards {after[0] if after else 'not seen'}", after[0]["walked"] > 0.5 and after[0]["alive"] if len(after) == 1 else None)
