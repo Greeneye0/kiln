@@ -143,30 +143,7 @@ mkdir -p "$k"/{sigdb/builds/server,host,mods,plugins,services,logs,control,data}
 # server with the default ask) never gets them, and an earlier deploy's copy is removed. Release bundles never
 # carry them (tools/package/stage.sh).
 lab_only_services=(kiln-labbot) lab_only_mods=(labbot-test lab-agent hit-listener tools-test aitarget-lab damage-lab atkspeed-test modattr-lab carried-lab-test routines-travel-test tool-materials-test)
-effective_policy=$(python3 - "$k/kiln.json" "$policy" <<'PY'
-import json, sys
-path, given = sys.argv[1:]
-try:
-    cfg = json.load(open(path))
-except FileNotFoundError:
-    cfg = {}  # this deploy writes it: the policy given, else ask
-except (OSError, ValueError):
-    cfg = None
-if not isinstance(cfg, dict):
-    print("unreadable")
-else:
-    top = given or cfg.get("policy") or "ask"
-    if not given and top == "verified-only":
-        top = "ask"
-    server = cfg.get("server")
-    if given:
-        print(given)
-    elif isinstance(server, dict) and isinstance(server.get("policy"), str):
-        print(server["policy"])
-    else:
-        print(top)
-PY
-)
+effective_policy=$(python3 -I "$repo/tools/package/kiln_json.py" policy "$k/kiln.json" "$policy")  # kiln.json as Kiln reads it (comments allowed)
 lab=0
 [[ $effective_policy == any ]] && lab=1
 install -m 644 "$bin/dinput8.dll" "$server/dinput8.dll"
@@ -276,19 +253,7 @@ PY
   done
 done
 if [[ -n $policy && -f $k/kiln.json ]]; then  # change only the policy key, keep other edits
-  python3 - "$k/kiln.json" "$policy" <<'PY'
-import json, sys
-path, policy = sys.argv[1:]
-cfg = json.load(open(path))
-server = cfg.get("server")
-if policy == "verified-only" or (isinstance(server, dict) and "policy" in server):
-    if not isinstance(server, dict):
-        server = cfg["server"] = {}
-    server["policy"] = policy
-else:
-    cfg["policy"] = policy
-json.dump(cfg, open(path, "w"), indent=2)
-PY
+  python3 -I "$repo/tools/package/kiln_json.py" set "$k/kiln.json" policy "$policy"
 elif [[ $policy == verified-only ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask",\n  "server": { "policy": "verified-only" }\n}\n' > "$k/kiln.json"
 elif [[ -n $policy ]]; then
@@ -297,13 +262,7 @@ elif [[ ! -f $k/kiln.json ]]; then
   printf '{\n  "clr": true,\n  "plugins": true,\n  "log_level": "info",\n  "policy": "ask"\n}\n' > "$k/kiln.json"
 fi
 if [[ -n $cooked ]]; then
-  python3 - "$k/kiln.json" "$cooked" <<'PY'  # "cooked": change only that key, keep other edits
-import json, sys
-path, cooked = sys.argv[1:]
-cfg = json.load(open(path))
-cfg["cooked"] = cooked
-json.dump(cfg, open(path, "w"), indent=2)
-PY
+  python3 -I "$repo/tools/package/kiln_json.py" set "$k/kiln.json" cooked "$cooked"  # change only that key, keep other edits
 fi
 # The game data Mod.OnBoot reads (tools/bootsnap, docs/kiln/modding/boot-snapshot.md): made once per game build into
 # kiln/data/boot-gamedata (about a minute and about 300 MB the first time, under a second after), before the server's
