@@ -186,7 +186,7 @@ public class AirCurrentTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void NamedPilotLeavesAndAReplacementGetsNoPush()
+    public void NamedPilotLeavesAndAReplacementGlidesNormally()
     {
         using var kit = new KilnHarness();
         var a = kit.Players.Join("Ada");
