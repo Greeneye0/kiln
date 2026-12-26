@@ -351,8 +351,13 @@ pub fn init(dirs: &DataDirs, dir: &Path, req: &NewPack) -> Result<Studio> {
         None => (crate::profile::create(dirs, &name, None)?, true),
     };
     let r = init_with(dirs, dir, id, name, &profile);
-    if r.is_err() && made {
-        let _ = crate::profile::delete(dirs, &profile.id);
+    if r.is_err() {
+        // the kiln-pack.json this call wrote (there was none, above): a source left would name a profile deleted below, or
+        // a pack that never finished starting, and keep the folder from holding a pack again
+        let _ = std::fs::remove_file(dir.join(SOURCE_FILE));
+        if made {
+            let _ = crate::profile::delete(dirs, &profile.id);
+        }
     }
     r
 }
