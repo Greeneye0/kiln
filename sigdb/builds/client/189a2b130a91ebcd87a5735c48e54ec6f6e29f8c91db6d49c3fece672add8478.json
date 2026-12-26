@@ -447,8 +447,10 @@
     "quests.quest_rewards": true,
     "render.camera": true,
     "render.capture_world": true,
+    "render.fog_fade": true,
     "render.fog_height": true,
     "render.fog_live": true,
+    "render.fog_noise": true,
     "render.gpu_frames": true,
     "render.night_fog_glow": true,
     "render.night_light": true,
@@ -607,6 +609,7 @@
     "ui.game_compass": true,
     "ui.game_hints": true,
     "ui.game_hud_parts": true,
+    "ui.game_hud_play_hide": true,
     "ui.game_hud_scale": true,
     "ui.gemforge.inspect": true,
     "ui.gemforge.sources": true,
@@ -628,6 +631,7 @@
     "ui.native_pass": true,
     "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
+    "ui.pad_triggers.game": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
     "ui.player_bars": true,
@@ -715,11 +719,7 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true,
-    "render.fog_fade": true,
-    "render.fog_noise": true,
-    "ui.game_hud_play_hide": true,
-    "ui.pad_triggers.game": true
+    "worldtables.preview_layout": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2125,6 +2125,8 @@
     "tools/TerrainConfigLookup": "0xec02d0",
     "tools/TerrainCostBuild": "0x497a20",
     "tools/TerrainCostScale": "0x4980a0",
+    "triggers/AdaptiveTriggers": "0x2b78a0",
+    "triggers/AdaptiveTriggersPicked": "0x2b7bac",
     "types/ProgramRunner": "0x9b5e30",
     "ui/ActionHint": "0xcffd30",
     "ui/ActionHintCopied": "0xcffe6b",
@@ -2488,6 +2490,7 @@
     "ui/PlaySelectTile": "0xc6e520",
     "ui/PlaySelectTileTexts": "0xc6e160",
     "ui/PlayStateUi": "0xc70ec0",
+    "ui/PlayStateUiOpacity": "0xc715d7",
     "ui/PlayerUiPlayCapture": "0x2bbc0b",
     "ui/PlayerUiUpdate": "0x2bb410",
     "ui/PopupWindowBegin": "0xb23360",
@@ -2752,10 +2755,7 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc",
-    "ui/PlayStateUiOpacity": "0xc715d7",
-    "triggers/AdaptiveTriggers": "0x2b78a0",
-    "triggers/AdaptiveTriggersPicked": "0x2b7bac"
+    "worldtables/PreviewSizeCheck": "0x523bc"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -3505,7 +3505,17 @@
     "fishing/network.item": "0x38",
     "fog/live.barrier_dangerous": "0x128",
     "fog/live.barrier_deadly": "0x140",
+    "fog/live.barrier_noise_morph": "0x124",
+    "fog/live.barrier_noise_scale": "0x120",
     "fog/live.blizzard": "0xd4",
+    "fog/live.camera_fade_offset": "0x114",
+    "fog/live.camera_fade_power": "0x118",
+    "fog/live.camera_fade_slope": "0x110",
+    "fog/live.cloud_noise_inv_tiling": "0x104",
+    "fog/live.cloud_noise_wind_scale": "0x108",
+    "fog/live.detail_noise_morph": "0x64",
+    "fog/live.detail_noise_xy": "0x58",
+    "fog/live.detail_noise_z": "0x60",
     "fog/live.dirty": "0xc8",
     "fog/live.generation": "0x50",
     "fog/live.handle": "0x4c",
@@ -3522,7 +3532,17 @@
     "fog/renderer.object": "0x164a0",
     "fog/res.barrier_dangerous": "0xe0",
     "fog/res.barrier_deadly": "0xf8",
+    "fog/res.barrier_noise_morph": "0x114",
+    "fog/res.barrier_noise_scale": "0x110",
     "fog/res.blizzard": "0x88",
+    "fog/res.camera_fade_end": "0xd4",
+    "fog/res.camera_fade_power": "0xd8",
+    "fog/res.camera_fade_scale": "0xd0",
+    "fog/res.cloud_noise_tiling": "0xc4",
+    "fog/res.cloud_noise_wind": "0xc8",
+    "fog/res.detail_noise_morph": "0x1c",
+    "fog/res.detail_noise_xy": "0x10",
+    "fog/res.detail_noise_z": "0x18",
     "fog/res.height": "0x8c",
     "fog/res.height_density": "0x94",
     "fog/res.materials": "0x30",
@@ -5115,6 +5135,7 @@
     "tools/carve.report_total": "0x18",
     "tools/cost.cell": "0x28",
     "tools/history.materials": "0x110",
+    "triggers/settings.strength": "0xd0",
     "types/events.map": "0xe189b8",
     "types/events.streams": "0x7b9e58",
     "ui/ammo.catalog_bits": "0x8",
@@ -5853,28 +5874,7 @@
     "worldtables/preview.inline": "0x48",
     "worldtables/preview.inline_bytes": "0x800",
     "worldtables/preview.inline_cap": "0x400",
-    "worldtables/rotate.allocator": "0x40",
-    "fog/live.barrier_noise_morph": "0x124",
-    "fog/live.barrier_noise_scale": "0x120",
-    "fog/live.camera_fade_offset": "0x114",
-    "fog/live.camera_fade_power": "0x118",
-    "fog/live.camera_fade_slope": "0x110",
-    "fog/live.cloud_noise_inv_tiling": "0x104",
-    "fog/live.cloud_noise_wind_scale": "0x108",
-    "fog/live.detail_noise_morph": "0x64",
-    "fog/live.detail_noise_xy": "0x58",
-    "fog/live.detail_noise_z": "0x60",
-    "fog/res.barrier_noise_morph": "0x114",
-    "fog/res.barrier_noise_scale": "0x110",
-    "fog/res.camera_fade_end": "0xd4",
-    "fog/res.camera_fade_power": "0xd8",
-    "fog/res.camera_fade_scale": "0xd0",
-    "fog/res.cloud_noise_tiling": "0xc4",
-    "fog/res.cloud_noise_wind": "0xc8",
-    "fog/res.detail_noise_morph": "0x1c",
-    "fog/res.detail_noise_xy": "0x10",
-    "fog/res.detail_noise_z": "0x18",
-    "triggers/settings.strength": "0xd0"
+    "worldtables/rotate.allocator": "0x40"
   },
   "services": {
     "core": {
@@ -7634,6 +7634,21 @@
       "features": {
         "client.actionbar_input": "static",
         "client.actionbar_page": "static"
+      }
+    },
+    "client-adaptive-triggers": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "triggers/AdaptiveTriggers": "static",
+        "triggers/AdaptiveTriggersPicked": "static"
+      },
+      "constants": {
+        "triggers/settings.strength": "static"
+      },
+      "features": {
+        "ui.pad_triggers.game": "static"
       }
     },
     "client-bases": {
@@ -13993,6 +14008,18 @@
         "ui.game_hud_scale": "static"
       }
     },
+    "ui-game-hud-play-hide": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "ui/PlayStateUiOpacity": "static"
+      },
+      "constants": {},
+      "features": {
+        "ui.game_hud_play_hide": "static"
+      }
+    },
     "ui-hooks": {
       "level": "static",
       "date": "2026-12-15",
@@ -15047,33 +15074,6 @@
         "world.travel_casts": "static",
         "world.travel_rules": "static",
         "world.travel_rules.glide": "static"
-      }
-    },
-    "ui-game-hud-play-hide": {
-      "level": "static",
-      "date": "2026-12-26",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "ui/PlayStateUiOpacity": "static"
-      },
-      "constants": {},
-      "features": {
-        "ui.game_hud_play_hide": "static"
-      }
-    },
-    "client-adaptive-triggers": {
-      "level": "static",
-      "date": "2026-12-25",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "triggers/AdaptiveTriggers": "static",
-        "triggers/AdaptiveTriggersPicked": "static"
-      },
-      "constants": {
-        "triggers/settings.strength": "static"
-      },
-      "features": {
-        "ui.pad_triggers.game": "static"
       }
     }
   }
