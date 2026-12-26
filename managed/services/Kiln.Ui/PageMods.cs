@@ -106,7 +106,7 @@ internal sealed partial class PageMods : IKilnPage
     internal const float SelectGap = 12, SelectMinW = 152, SelectChrome = 42;
     // the least width the search is left with on the selectors' line (times the player's text scale above 1, and never
     // less than its hint takes), and what a search box takes beside its words: the magnifier and the padding
-    private const float SearchMinW = 220, SearchChrome = 50;
+    private const float SearchMinW = 220, SearchChrome = 14 + 15 + 12 + 14;  // t_search: padding, magnifier, gap, padding
 
     /// <summary>Where the search, the two selectors, the state tabs and the list's top are, in units from the panel's corner.</summary>
     internal readonly record struct FilterPlaces(PageRect Search, PageRect Sort, PageRect Engine, PageRect Tabs, float List);
@@ -597,7 +597,7 @@ internal sealed partial class PageMods : IKilnPage
         foreach (var e in _engines) engineText = Math.Max(engineText, Measure(ui, e, GameTextStyle.UiControl).W);
         var hint = KilnText.T("modspage.search");
         var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale, _shape.Short,
-            Measure(ui, hint, GameTextStyle.UiControl).W / _s);
+            Measure(ui, hint, GameTextStyle.UiPlaceholder).W / _s);
         void Next(PageRect p) => ui.PlaceNextWidget(r.X + U(p.X), r.Y + U(p.Y), r.X + U(p.Right), r.Y + U(p.Bottom));
 
         var search = _lib.Search;
