@@ -75,8 +75,12 @@ internal static unsafe class NavigationCheck
         {
             var row = mods.Library.Rows[index];
             Require(Plates.Focused(row.Key) && mods.Library.Selected == row, $"expected focused {row.Mod.Engine} row {index} before {target}");
+            // A manifest read can rebuild the rows during a press. Exercise that timing on every walk.
+            snap = snap with { Version = snap.Version + 1 };
             Press(PadButtons.Right, target);
-            Require(mods.Library.Selected == row && KilnShell.Shows(ShellSection.Mods), "Right changed the mod or page");
+            Require(mods.Library.Selected == row && KilnShell.Shows(ShellSection.Mods),
+                $"Right changed the mod or page: {index} {row.Key} -> {mods.Library.SelectedIndex} {mods.Library.Selected?.Key}, " +
+                $"same mod {mods.Library.Selected?.Mod == row.Mod}, Mods visible {KilnShell.Shows(ShellSection.Mods)}");
             Press(PadButtons.Left, row.Key);
             Require(mods.Library.Selected == row, "Left changed the selection");
         }
@@ -88,7 +92,7 @@ internal static unsafe class NavigationCheck
         // Swap the unfocused row, then navigate to it. An EMF mod switched off in the profile
         // has a disabled primary and an enabled details link.
         var off = Mod("second") with { Engine = "emf", Emf = new EmfFacts(work, false, true, []) };
-        snap = snap with { Mods = [Mod("first"), off], Version = 2 };
+        snap = snap with { Mods = [Mod("first"), off], Version = snap.Version + 1 };
         for (var i = 0; i < 4; i++) r.Frame();
         Press(PadButtons.Down, mods.Library.Rows[1].Key);
         Require(mods.Library.Selected?.Mod == off, "disabled mod did not open");
@@ -96,7 +100,7 @@ internal static unsafe class NavigationCheck
         Console.WriteLine($"short list ({input}): both rows and disabled action passed");
         // Return to the original two chain entries and the original departure point for Tools.
         Press(PadButtons.Up, mods.Library.Rows[0].Key);
-        snap = snap with { Mods = [Mod("first"), Mod("second")], Version = 3 };
+        snap = snap with { Mods = [Mod("first"), Mod("second")], Version = snap.Version + 1 };
         for (var i = 0; i < 4; i++) r.Frame();
         Press(PadButtons.Down, mods.Library.Rows[1].Key);
         Press(PadButtons.Down);
