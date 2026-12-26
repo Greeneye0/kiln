@@ -180,6 +180,7 @@ public sealed partial class LabBotTestMod : Mod
                 "ready" => Ready(rq),
                 "drive" => Drive(rq),
                 "motion" => Motion(rq),
+                "pick" => Pick(rq),
                 "accept" => Accept(rq),
                 "offer_fixture" => OfferFixture(rq),
                 "native_offer_fixture" => NativeOfferFixture(),

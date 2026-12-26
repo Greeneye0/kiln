@@ -8938,7 +8938,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.51",
+      "version": "0.1.52",
       "since": "0.1.0",
       "history": [
         {
@@ -9096,6 +9096,9 @@
         },
         {
           "version": "0.1.51"
+        },
+        {
+          "version": "0.1.52"
         }
       ],
       "fields": {
@@ -26889,6 +26892,29 @@
               ]
             }
           ]
+        },
+        "gameplay.offerDistance": {
+          "id": 1171,
+          "since": "0.1.52",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gameplay/OfferDistance",
+          "modes": [
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "query:opaquePtr@rcx",
+            "hits:opaquePtr@rdx",
+            "root:u32@r8",
+            "feet:opaquePtr@r9"
+          ],
+          "returns": "f32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},
