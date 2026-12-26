@@ -426,7 +426,11 @@ public:
             HANDLE h = CreateFileW(paths[i].c_str(), GENERIC_READ,
                                   FILE_SHARE_READ | ((!last || !regular) ? FILE_SHARE_WRITE : 0), nullptr,
                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-            if (h == INVALID_HANDLE_VALUE) return fail("cannot open path safely (missing or in use)");
+            if (h == INVALID_HANDLE_VALUE) {
+                // Which part of the path and Windows' own reason: a missing folder, one another program holds, no rights.
+                const DWORD code = GetLastError();
+                return fail(("cannot open " + path_utf8(paths[i]) + " safely (missing or in use, error " + std::to_string(code) + ")").c_str());
+            }
             handles.push_back(h);
             // Components above the authorized root are the player's layout (a Steam library behind a symlink,
             // Proton's drive links such as Z:\ -> /). They stay open (pinned) but are not judged; containment is
