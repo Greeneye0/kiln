@@ -130,6 +130,7 @@ internal static class GameplayStartup
         RideSeats.RegisterOperatorCommand();
         RiderViews.Start();  // kiln:riders: moves with a duration, drawn between the server's steps (33.28)
         OfferReachSync.Start();
+        AnchorSync.Start();
         GrappleTargets.Start();  // gameplay.grapple_* rows and the kiln:grapple handshake (33.x)
     }
 }
