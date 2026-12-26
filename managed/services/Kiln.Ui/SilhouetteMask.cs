@@ -16,6 +16,27 @@ internal sealed class SilhouetteMask
     private Vector3[] _projected = [];
     private Vector3 _rightAxis, _upAxis, _frontAxis;
 
+    private Vector3[] _vertices = [];
+
+    internal ReadOnlySpan<WorldFace> Raster(RenderCamera camera, int width, int height, Color tint,
+        ReadOnlySpan<Matrix4x4> joints, Matrix4x4 view, SkinMesh[] meshes)
+    {
+        Begin(camera, width, height);
+        // A two-metre character fits within three quarters of the mask at this distance.
+        float heightMetres = 2 * new Vector3(view.M21, view.M22, view.M23).Length();
+        bool distant = view.M43 * _h * 0.75f > _focal * heightMetres;
+        foreach (var model in meshes)
+        {
+            var part = distant && model.Distant != null ? model.Distant : model;
+            int n = part.Vertices.Length;
+            if (_vertices.Length < n) _vertices = new Vector3[n];
+            var vertices = _vertices.AsSpan(0, n);
+            part.Skin(joints, view, vertices);
+            Add(vertices, part.Indices);
+        }
+        return Edges(tint);
+    }
+
     // The short edge has at most 540 cells. This is the line width at 1080p (two pixels).
     internal void Begin(RenderCamera camera, int width, int height)
     {

@@ -2050,3 +2050,17 @@ static Kiln.GameUserSettings.TryGetBinding(Kiln.GameAction action, out Kiln.Game
 static Kiln.GameUserSettings.TryGetVolumes(out Kiln.GameVolumes volumes) -> bool
 static Kiln.Ui.World.LocalSilhouette(Kiln.Color tint) -> System.IDisposable!
 static Kiln.Ui.World.LocalSilhouetteTint.get -> Kiln.Color?
+Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.Inactive = 0 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NotInPlay = 1 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NotInvisible = 2 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.PoseUnavailable = 3 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForPose = 4 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForModels = 5 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NoModels = 6 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.NoCamera = 7 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.OutOfView = 8 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.WaitingForDraw = 9 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.Drawn = 10 -> Kiln.LocalSilhouetteState
+Kiln.LocalSilhouetteState.RendererUnavailable = 11 -> Kiln.LocalSilhouetteState
+static Kiln.Ui.World.LocalSilhouetteStatus.get -> Kiln.LocalSilhouetteState

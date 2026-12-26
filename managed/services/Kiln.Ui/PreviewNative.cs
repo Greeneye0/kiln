@@ -63,11 +63,11 @@ internal static unsafe class PreviewNative
         internal EntityTable Base;
         internal delegate* unmanaged[Cdecl]<Snapshot*, int> LocalSilhouette;
     }
-    internal static bool Pose(Snapshot* outPose)
+    internal static int Pose(Snapshot* outPose)
     {
         var t = T;
-        return HasEntity(t) && t->Header.Size >= sizeof(PoseTable) && ((PoseTable*)t)->LocalSilhouette != null &&
-            ((PoseTable*)t)->LocalSilhouette(outPose) == 0;
+        return HasEntity(t) && t->Header.Size >= sizeof(PoseTable) && ((PoseTable*)t)->LocalSilhouette != null ?
+            ((PoseTable*)t)->LocalSilhouette(outPose) : 3; // KILN_ERR_UNAVAILABLE
     }
     internal static bool HasEntity(Table* t) =>
         t != null && t->Header.Version >= 2 && t->Header.Size >= sizeof(EntityTable) && ((EntityTable*)t)->CreateEntity != null;

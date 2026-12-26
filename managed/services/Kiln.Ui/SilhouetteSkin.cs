@@ -14,6 +14,8 @@ internal readonly record struct SkinLayout(int Map, int Inverse, int Positions, 
 
 internal sealed record SkinMesh(SkinVertex[] Vertices, int[] Indices, ushort[] Map, Matrix4x4[] Inverse)
 {
+    internal SkinMesh? Distant { get; init; }
+
     internal void Skin(ReadOnlySpan<Matrix4x4> joints, Matrix4x4 world, Span<Vector3> output)
     {
         Span<Matrix4x4> palette = stackalloc Matrix4x4[Map.Length];
@@ -49,10 +51,19 @@ internal sealed record SkinMesh(SkinVertex[] Vertices, int[] Indices, ushort[] M
             Field(root, "vertexData"), Field(root, "skinningData"), Field(root, "indexData"),
             Field(mesh, "skinVertexOffset"), Field(mesh, "indexOffset"), Field(mesh, "indexCount"));
         var hash = data.AsSpan(l.RenderDataHash, l.HashSize).ToArray();
-        return ResourceStore.ReadBlob(hash) is { } blob ? Decode(data, rig, blob, joints, l, layout) : null;
+        return ResourceStore.ReadBlob(hash) is { } blob ? ReadLevels(data, rig, blob, joints, l, layout) : null;
     }
 
-    internal static SkinMesh? Decode(byte[] data, byte[] rig, byte[] blob, int joints, MeshLayout l, SkinLayout layout)
+    internal static SkinMesh? ReadLevels(byte[] data, byte[] rig, byte[] blob, int joints, MeshLayout l, SkinLayout layout)
+    {
+        if (Decode(data, rig, blob, joints, l, layout) is not { } full) return null;
+        // The last level can be a card. Fall back to the full mesh when no skinned triangles remain.
+        if (ReadInt32LittleEndian(data.AsSpan(l.Lods + 4)) < 2 ||
+            Decode(data, rig, blob, joints, l, layout, 4) is not { Indices.Length: > 0 } small) return full;
+        return full with { Distant = small };
+    }
+
+    internal static SkinMesh? Decode(byte[] data, byte[] rig, byte[] blob, int joints, MeshLayout l, SkinLayout layout, int level = 0)
     {
         static int Int(byte[] bytes, int field) => ReadInt32LittleEndian(bytes.AsSpan(field));
         static float Real(byte[] bytes, int field) => ReadSingleLittleEndian(bytes.AsSpan(field));
@@ -79,6 +90,7 @@ internal sealed record SkinMesh(SkinVertex[] Vertices, int[] Indices, ushort[] M
         }
         var lods = ArrayAt(data, l.Lods, l.LodSize);
         if (lods.IsEmpty) return null;
+        lods = lods[(Math.Min(level, lods.Length / l.LodSize - 1) * l.LodSize)..];
         int first = ReadInt32LittleEndian(lods[l.LodMeshOffset..]);
         int count = ReadInt32LittleEndian(lods[l.LodMeshCount..]);
         var records = ArrayAt(data, l.Meshes, l.MeshSize);
@@ -132,6 +144,20 @@ internal sealed record SkinMesh(SkinVertex[] Vertices, int[] Indices, ushort[] M
                 }
             }
         }
-        return new SkinMesh([.. vertices], [.. triangles], map, inverse);
+        if (level == 0) return new SkinMesh([.. vertices], [.. triangles], map, inverse);
+        // Coarser levels often share LOD 0's vertex stream. Skin only their referenced vertices.
+        var indicesUsed = new int[vertices.Count];
+        var used = new List<SkinVertex>();
+        for (int i = 0; i < triangles.Count; ++i)
+        {
+            int index = triangles[i];
+            if (indicesUsed[index] == 0)
+            {
+                used.Add(vertices[index]);
+                indicesUsed[index] = used.Count;
+            }
+            triangles[i] = indicesUsed[index] - 1;
+        }
+        return new SkinMesh([.. used], [.. triangles], map, inverse);
     }
 }

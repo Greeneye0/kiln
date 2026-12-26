@@ -2,9 +2,26 @@
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
+using State = Kiln.LocalSilhouetteState;
 
 namespace Kiln;
+
+/// <summary>Progress of the local outline. Drawn means the last frame submitted the faces, which can still be occluded. Since 1.0.</summary>
+public enum LocalSilhouetteState
+{
+    Inactive,
+    NotInPlay,
+    NotInvisible,
+    PoseUnavailable,
+    WaitingForPose,
+    WaitingForModels,
+    NoModels,
+    NoCamera,
+    OutOfView,
+    WaitingForDraw,
+    Drawn,
+    RendererUnavailable,
+}
 
 public static partial class Ui
 {
@@ -22,6 +39,10 @@ public static partial class Ui
         /// Only drawn when the player is invisible. Since 1.0.</summary>
         [ClientOnly, AnyThread]
         public static Color? LocalSilhouetteTint => LocalSilhouettes.Top;
+
+        /// <summary>Whether the outline drew in the last frame, or what it is waiting for. Since 1.0.</summary>
+        [ClientOnly, AnyThread]
+        public static LocalSilhouetteState LocalSilhouetteStatus => LocalSilhouettes.Status;
     }
 }
 
@@ -44,6 +65,7 @@ internal static unsafe class LocalSilhouettes
 
     private static readonly List<Lease> Stack = [];
     private static Picture? _picture;
+    internal static State Status { get { lock (Stack) return _picture?.Status ?? State.Inactive; } }
     internal static bool Drawing { get { lock (Stack) return _picture != null; } }
     internal static Color? Top { get { lock (Stack) return Stack.Count == 0 ? null : Stack[^1].Tint; } }
 
@@ -115,6 +137,8 @@ internal static unsafe class LocalSilhouettes
 
     private static void Draw(UiDraw ui)
     {
+        Picture picture;
+        Color tint;
         lock (Stack)
         {
             if (_picture == null) return;
@@ -124,10 +148,18 @@ internal static unsafe class LocalSilhouettes
                 Sync();
                 return;
             }
-            if (!InPlay()) _picture.Hide();
-            else _picture.Draw((int)ui.Width, (int)ui.Height, Stack[^1].Tint);
+            if (!InPlay()) { _picture.Hide(); return; }
+            picture = _picture;
+            tint = Stack[^1].Tint;
         }
+        picture.Draw((int)ui.Width, (int)ui.Height, tint);
     }
+
+    internal static WorldFaceDepth Depth(bool available) =>
+        available ? WorldFaceDepth.TestedOrPlain : WorldFaceDepth.Plain;
+
+    internal static State MissingPose(int result, uint player) =>
+        result == 3 ? State.PoseUnavailable : player == 0 ? State.NotInvisible : State.WaitingForPose;
 
     private sealed class Picture
     {
@@ -135,15 +167,29 @@ internal static unsafe class LocalSilhouettes
         private readonly Matrix4x4[] _joints = new Matrix4x4[256];
         private Guid[] _models = [];
         private Task<SkinMesh[]>? _meshes;
-        private Vector3[] _vertices = [];
+
         private Matrix4x4 _world;
         private WorldPosition _position;
         private long _when;
         private WorldFaceBatch? _batch;
         private bool _watch;
 
-        private void Clear()
+        private uint _revision, _logged;
+        internal State Status { get; private set; } = State.WaitingForPose;
+
+        private void Report(State status)
         {
+            Status = status;
+            uint bit = 1u << (int)status;
+            if ((_logged & bit) != 0 || status is State.Drawn or State.Inactive) return;
+            _logged |= bit;
+            UiEngine.Log(LogLevel.Info, $"Local invisibility outline: {status}");
+        }
+
+        private void Clear(State reason)
+        {
+            ++_revision;
+            Report(reason);
             _batch?.Dispose();
             _batch = null;
             _when = 0;
@@ -153,7 +199,7 @@ internal static unsafe class LocalSilhouettes
         {
             if (_watch) PreviewNative.Pose(null);
             _watch = false;
-            Clear();
+            Clear(State.NotInPlay);
         }
 
         internal void Capture(EntityId player)
@@ -161,10 +207,11 @@ internal static unsafe class LocalSilhouettes
             PreviewNative.Snapshot frame = default;
             frame.Size = (uint)sizeof(PreviewNative.Snapshot);
             _watch = true;
-            if (!PreviewNative.Pose(&frame) || frame.Player != player.Value ||
+            int rc = PreviewNative.Pose(&frame);
+            if (rc != 0 || frame.Player != player.Value ||
                 frame.JointCount is 0 or > 256 || frame.ModelCount is 0 or > 64)
             {
-                Clear();
+                Clear(MissingPose(rc, frame.Player));
                 return;
             }
             int n = (int)frame.JointCount;
@@ -179,7 +226,7 @@ internal static unsafe class LocalSilhouettes
             var models = new ReadOnlySpan<Guid>(frame.Models, (int)frame.ModelCount);
             if (!_models.AsSpan().SequenceEqual(models))
             {
-                Clear();
+                Clear(State.WaitingForModels);
                 if (_meshes is { IsCompleted: false }) return;
                 _models = models.ToArray();
                 var ids = _models;
@@ -202,32 +249,47 @@ internal static unsafe class LocalSilhouettes
         internal void Draw(int width, int height, Color tint)
         {
             var camera = Render.Camera;
-            if (_when == 0 || Environment.TickCount64 - _when > 500 || !camera.Valid || width <= 0 || height <= 0 ||
-                _meshes is not { IsCompletedSuccessfully: true } || !Render.FaceDepthAvailable)
+            Span<Matrix4x4> pose = stackalloc Matrix4x4[256];
+            SkinMesh[] meshes;
+            Matrix4x4 view;
+            uint revision;
+            lock (Stack)
             {
-                Clear();
-                return;
+                if (_picture != this || _when == 0) return;
+                if (Environment.TickCount64 - _when > 500) { Clear(State.WaitingForPose); return; }
+                if (!camera.Valid || width <= 0 || height <= 0) { Clear(State.NoCamera); return; }
+                if (_meshes is not { IsCompletedSuccessfully: true }) { Report(State.WaitingForModels); return; }
+                meshes = _meshes.Result;
+                if (meshes.Length == 0) { Clear(State.NoModels); return; }
+                revision = _revision;
+                _joints.CopyTo(pose);
+                var origin = camera.Position;
+                var pos = new Vector3((float)(_position.X - origin.X), (float)(_position.Y - origin.Y), (float)(_position.Z - origin.Z));
+                view = _world * Matrix4x4.CreateTranslation(pos) * Matrix4x4.CreateFromQuaternion(Quaternion.Conjugate(camera.Rotation));
             }
-            var origin = camera.Position;
-            var pos = new Vector3((float)(_position.X - origin.X), (float)(_position.Y - origin.Y), (float)(_position.Z - origin.Z));
-            var view = _world * Matrix4x4.CreateTranslation(pos) * Matrix4x4.CreateFromQuaternion(Quaternion.Conjugate(camera.Rotation));
-            _mask.Begin(camera, width, height);
-            foreach (var part in _meshes.Result)
+            // Only this overlay thread owns the raster buffers. The client tick can publish the next pose meanwhile.
+            var edges = _mask.Raster(camera, width, height, tint, pose, view, meshes);
+            lock (Stack)
             {
-                int n = part.Vertices.Length;
-                if (_vertices.Length < n) _vertices = new Vector3[n];
-                var vertices = _vertices.AsSpan(0, n);
-                part.Skin(_joints, view, vertices);
-                _mask.Add(vertices, part.Indices);
+                if (_picture != this || _revision != revision || Stack[^1].Tint != tint) return;
+                if (edges.IsEmpty) { Clear(State.OutOfView); return; }
+                var opts = new WorldFaceOptions { Origin = camera.Position, DepthBias = 0, DepthBiasPerMetre = 0,
+                    Depth = Depth(Render.FaceDepthAvailable) };
+                if (_batch == null) _batch = Render.CreateFaces(edges, opts, "Local invisibility outline");
+                else if (_batch.SetOptions(opts) != WorldFaceBatchReason.None || _batch.SetFaces(edges) != WorldFaceBatchReason.None)
+                {
+                    Clear(State.RendererUnavailable);
+                    return;
+                }
+                Report(_batch.Shown switch
+                {
+                    WorldFaceShown.All => State.Drawn,
+                    WorldFaceShown.OutOfView => State.OutOfView,
+                    WorldFaceShown.NoCamera => State.NoCamera,
+                    WorldFaceShown.Ended or WorldFaceShown.Gpu => State.RendererUnavailable,
+                    _ => State.WaitingForDraw,
+                });
             }
-            var edges = _mask.Edges(tint);
-            var opts = new WorldFaceOptions { Origin = origin, DepthBias = 0, DepthBiasPerMetre = 0, Depth = WorldFaceDepth.Tested };
-            if (_batch == null)
-            {
-                if (!edges.IsEmpty) _batch = Render.CreateFaces(edges, opts, "Local invisibility outline");
-            }
-            else if (_batch.SetOptions(opts) != WorldFaceBatchReason.None || _batch.SetFaces(edges) != WorldFaceBatchReason.None)
-                Clear();
         }
     }
 }

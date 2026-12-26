@@ -195,13 +195,17 @@ static void SetSelfView(EntityId player, bool enabled)
 Only the named player's Kiln receives it, including when that client becomes ready later. An older
 client sees the usual hidden character. On a client with a local mod, even on an older server,
 keep the handle from `Ui.World.LocalSilhouette(tint)` and dispose it to remove your request.
-`Ui.World.LocalSilhouetteTint` reads the top colour. The newest request wins and removing it
+`Ui.World.LocalSilhouetteTint` reads the top colour. `Ui.World.LocalSilhouetteStatus` reports
+`Drawn`, `NotInvisible`, `WaitingForPose`, `PoseUnavailable`, `NotInPlay` or another stage of drawing.
+Kiln logs each wait reason once per active group of requests. `Drawn` means the faces were submitted,
+even when something nearer hides them. The newest request wins and removing it
 reveals the one beneath. Death, leaving the world or unloading the owning mod ends a request.
 
 The outline appears only while the game hides the local player for invisibility. It uses the body's
-evaluated joints and the equipped skinned models. Walls and the mount occlude it. While riding,
+evaluated joints and the equipped skinned models. With scene depth, walls and the mount occlude it.
+Without scene depth it draws over the scene, even through walls, on your screen only. While riding,
 only the rider is outlined. The menu camera and inventory portrait get no outline. Without a fresh
-pose or scene depth there is no drawing. Kiln leaves the body's visibility and materials alone.
+pose there is no drawing. Kiln leaves the body's visibility and materials alone.
 
 This follows the skeleton. Cloth simulation, facial and other blend shapes, texture cutouts and
 independently attached rigid weapons can differ from the picture of a visible player. The hidden
