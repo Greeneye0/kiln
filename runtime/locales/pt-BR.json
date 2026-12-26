@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Jogador {0} · A corrente de ar foi diferente em {1} etapas."
+  },
   "toolspage": {
     "community_functions": "Funções da comunidade · hooks ativos",
     "function_off": "Indisponível"

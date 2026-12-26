@@ -51,6 +51,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_rules.h"
+#include "kiln_rules_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
 #ifndef KILN_RULES_HOST_TEST
 #include "base_count.h"  // kiln.rules.base_count: altars left out of the game's count (since 0.2.0-dev.32.16)
@@ -1870,6 +1871,45 @@ KilnResult KILN_CALL t_get(KilnEntity entity, KilnRulesPlayer* out) {
     return KILN_OK;
 }
 
+int g_sitting = -1;
+
+KilnResult KILN_CALL ti_air_step(void* ctx, void* actor, uint32_t entity, uint32_t connection, uint64_t step,
+                                 uint32_t* clock, uint32_t* ticks) {
+    if (!ctx) {
+        if (g_sitting < 0 || !gf::combat::actorStateTest::is_resolved() || !gf::gameplay::programTime::is_resolved() ||
+            !gf::rules::stepDelta::is_resolved() || !players_gate()) return KILN_ERR_UNAVAILABLE;
+        if (!clock) return KILN_OK;
+        KilnTickInfo t{};
+        if (g_api->tick_info(&t) != KILN_OK || t.world_kind != KILN_WORLD_SERVER) return KILN_ERR_WRONG_THREAD;
+        *clock = t.clock;
+        return KILN_OK;
+    }
+    if (!actor || !ticks || !clock || g_sitting < 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (!actor_state_of(actor, kHangGliding)) return KILN_ERR_NOT_FOUND;
+    const auto dead = gf::combat::actorStateTest::call(g_owner, actor, kDead);
+    const auto sitting = gf::combat::actorStateTest::call(g_owner, actor, static_cast<uint8_t>(g_sitting));
+    if (!dead.ok() || dead.value || !sitting.ok() || sitting.value) return KILN_ERR_NOT_FOUND;
+    int64_t now = 0, delta = 0;
+    // docs/re/flight-body.md: job time is the 60 Hz clock times the rounded nanoseconds per tick.
+    constexpr int64_t period = (1000000000LL + 30) / 60;
+    if (!gf::gameplay::programTime::call(g_owner, ctx, &now).ok() ||
+        !gf::rules::stepDelta::call(g_owner, ctx, &delta).ok() || now < 0 || delta <= 0 || delta > 3 * period)
+        return KILN_ERR_UNAVAILABLE;
+    *ticks = static_cast<uint32_t>((delta + period / 2) / period);
+    *clock = static_cast<uint32_t>(now / period);
+    if (connection) {
+        const auto* pg = players_gate();
+        if (!pg || !pg->movement_clock) return KILN_ERR_UNAVAILABLE;
+        *clock = pg->movement_clock(entity, connection, step, *clock);
+    }
+    return KILN_OK;
+}
+
+// kiln.internal.rules, for managed Kiln.Rules alone (since 0.2.0-dev.33.37)
+const KilnRulesInternalApi kInternalTable = {
+    {sizeof(KilnRulesInternalApi), KILN_RULES_INTERNAL_VERSION}, sizeof(KilnRulesInternalApi), 0, &ti_air_step,
+};
+
 KilnResult KILN_CALL t_set_local(const KilnRulesPlayer* in) {
     KilnRulesPlayer v;
     if (!read_in(in, &v)) return KILN_ERR_INVALID_ARGUMENT;
@@ -2320,6 +2360,8 @@ void KILN_CALL on_ready(void*) {
     std::string missing;
     const KilnTypesApi* types = kiln::game_enum::types(g_api);
     kiln_rules_bits::resolve(types, &missing);
+    const auto sitting = kiln::game_enum::value(types, "keen::actor::StateFlag", "Sitting");
+    if (sitting >= 0 && sitting < 64) g_sitting = static_cast<int>(sitting);
     const uint32_t hooks = g_hooks.load(std::memory_order_relaxed);
     const bool common = gf::world::currentEntityId::is_resolved() && gf::items::jobStorage::is_resolved() && L.storage_kind >= 0;
     if (common) g_hooks |= kiln_rules_cursor::install_altar(g_api, g_owner, types,
@@ -2366,6 +2408,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (api->side() == KILN_SIDE_CLIENT) api->subscribe_world_tick(owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h);
     kiln_rules_base_count::publish(api, owner);  // its own table; state() says what is off
+    api->register_service(owner, KilnStr{KILN_RULES_INTERNAL_SERVICE, sizeof(KILN_RULES_INTERNAL_SERVICE) - 1}, &kInternalTable);
     // Published even with every hook off: set/get work, status() says what is off.
     return api->register_service(owner, KilnStr{KILN_RULES_SERVICE, std::strlen(KILN_RULES_SERVICE)}, &kTable);
 }

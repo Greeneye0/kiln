@@ -1,4 +1,7 @@
 {
+  "air_current": {
+    "steps": "Player {0} · Air currents differed on {1} steps."
+  },
   "commands": {
     "mods": "Mods",
     "all": "All",

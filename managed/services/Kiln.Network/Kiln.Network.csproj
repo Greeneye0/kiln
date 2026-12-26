@@ -43,6 +43,7 @@
     <!-- TransportPadding: these channels read their own binary messages -->
     <InternalsVisibleTo Include="Kiln.Chat" />
     <InternalsVisibleTo Include="Kiln.Pets" />
+    <InternalsVisibleTo Include="Kiln.Rules" />
     <InternalsVisibleTo Include="Kiln.Taming" />
   </ItemGroup>
 </Project>

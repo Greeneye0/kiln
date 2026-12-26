@@ -49,6 +49,12 @@ grep -q "void KILN_CALL on_client_pre" "$out/rules_ticks.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/falls_hook_test" "$here/falls_hook_test.cpp" "$out/game_functions_core.o"
 "$out/falls_hook_test"
+# Glider currents use the accepted packet clock on the server and the movement job's time on replay.
+awk '/^constexpr uint8_t kDead =/{print} /^bool actor_state_of\(/{on=1} /^int g_sitting =/{on=1} on{print} /^}/{on=0}' \
+    "$here/rules.cpp" > "$out/air_step.inc"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
+    -I"$out" -o "$out/air_step_test" "$here/air_step_test.cpp" "$out/game_functions_core.o"
+"$out/air_step_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/landing_hook_test" "$here/landing_hook_test.cpp" "$out/game_functions_core.o"
 "$out/landing_hook_test"
