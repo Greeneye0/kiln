@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder creatureState (the walk's guarded reads of an animation instance, through anim_time.cpp's and hit_shapes.cpp's reader; nothing is written)
+// gate: binder creatureState (the walk's guarded reads of an animation instance, through anim_time.cpp's reader; nothing is written)
 // Where in its clip a creature is (creatures.animation_time): the walk from an animation graph's root to the clip or
 // number blend that counts, over one AnimationGraphInstance. It is Kiln's copy of the game's own function behind the graph
 // nodes RelevantAnimTimeRatio and RelevantAnimTimeRemainingRatio (sigdb anim/TimeWalk; docs/re/animation-graph-time.md),

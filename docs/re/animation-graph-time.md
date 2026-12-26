@@ -22,7 +22,7 @@ returns (docs/re/world.md), so on the world's thread, outside programs, an insta
 
 The handle is the u32 at `+0` of either component: 24 bits of index, 8 bits of generation + 1. In the world's singleton
 `AnimationGraphSystem`: generations (u8) at `+0x50`, compared modulo 255; instances at `+0x38`, 0xfd0 bytes each
-(`@anim/LookupSlots`; `kiln.creatures` does this in `hit_shapes.cpp`).
+(`@anim/LookupSlots`; `kiln.creatures` does this in `anim_time.cpp`).
 
 ## The instance
 
