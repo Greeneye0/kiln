@@ -277,14 +277,22 @@ internal sealed class PageConflicts : IKilnPage
             d.Paragraph(x0, y0, x1 - x0, KilnText.T("conflictspage.none_text"), GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 6, lineGap: 1.36f);
             return;
         }
-        var y = d.InfoTop(r, "icons.genericIcons.protectionShield", KilnText.T("conflictspage.history"), rec.Title);
+        var caption = KilnText.T("conflictspage.history");
         var line = rec.Live ? KilnText.Plural("conflictspage.holders", rec.Changes.Count, ("area", rec.Area))
             : KilnText.Plural("conflictspage.changes", rec.ModChanges, ("area", rec.Area));
+        // A short inspector scrolls the history above the fixed button. Keep the familiar full-size layout
+        // where its divider, a change, the explanation and any raw details all fit.
+        var top = d.InfoBodyTop(r, caption, rec.Title, true);
+        var intro = d.Kit.ParagraphHeight(line, GameTextStyle.UiBody, 24, x1 - x0, 2, 1.36f);
+        var scroll = top + intro + d.U(12 + SystemDraw.InfoSectionGap + 45 + 20 + 140 + 75 + (_raw ? 124 : 0)) > buttonTop;
+        var y = d.InfoTop(r, "icons.genericIcons.protectionShield", caption, rec.Title, !scroll);
+        if (scroll) y = d.Kit.BeginBody("##kiln.conflicts.history", x0, x1, y, buttonTop - d.U(12)).Top;
         y += d.Paragraph(x0, y, x1 - x0, line, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 2, lineGap: 1.36f) + d.U(12 + SystemDraw.InfoSectionGap);
         y = d.Divider(x0, x1, y, KilnText.T(rec.Live ? "conflictspage.holding" : "conflictspage.order"));
         // the raw view: the record's place (and the registry's sentence) over the button
         var rawTop = buttonTop - d.U(15);
-        if (_raw)
+        if (scroll) rawTop = float.MaxValue;
+        if (_raw && !scroll)
         {
             var detail = rec.Detail.Length > 0 ? rec.Detail : null;
             var lines = 1 + (detail is null ? 0 : Math.Min(3, d.Wrap(detail, GameTextStyle.UiSecondary, 16, x1 - x0).Length));
@@ -297,14 +305,26 @@ internal sealed class PageConflicts : IKilnPage
         y = Timeline(d, rec, x0, x1, y + d.U(20), rawTop - d.U(60));
         // why that value: only where the timeline does not say it with its Effective badge (live values compose, or the
         // game's own value stands); "applies last in the load order" is the badge's (plate 05)
-        if (rec.Live || rec.Winner is null) d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
+        if (rec.Live || rec.Winner is null)
+            y += d.U(4) + d.Paragraph(x0, y + d.U(4), x1 - x0, rec.Why, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: 2);
+        if (scroll)
+        {
+            if (_raw)
+            {
+                y += d.Paragraph(x0, y, x1 - x0, rec.Raw, GameTextStyle.UiSecondary, 16, UiToken.Muted) + d.U(4);
+                y += d.Paragraph(x0, y, x1 - x0, rec.Detail, GameTextStyle.UiSecondary, 16, UiToken.Muted);
+            }
+            d.Kit.EndBody(y);
+        }
         d.At(x0, buttonTop);
-        if (ui.ActionButton((_raw ? KilnText.T("conflictspage.hide_raw") : KilnText.T("conflictspage.show_raw")) + "##kiln.conflicts.raw",
-                UiButtonKind.Secondary))
+        var words = KilnText.T(_raw ? "conflictspage.hide_raw" : "conflictspage.show_raw");
+        var label = d.Fit(words, GameTextStyle.UiButton, 0, x1 - x0 - d.U(2 * UiKit.ButtonPadUnits));
+        if (ui.ActionButton(label + "###kiln.conflicts.raw", UiButtonKind.Secondary))
         {
             _raw = !_raw;
             UiGameLook.PlaySound(UiSound.Toggle);
         }
+        if (label != words && (ui.LastWidget.Hovered || ui.LastWidget.Focused)) d.Tip(x0, buttonTop, words, r.Right);
     }
 
     // style.css .history: a rule down the left with a diamond per change; earlier changes over the effective one
