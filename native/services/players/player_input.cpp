@@ -46,6 +46,10 @@ struct Layout {
     uint32_t fields = 0, component_hash = 0;
     uint64_t move = 0, rotation = 0, digital = 0;
     std::array<uint64_t, std::size(Buttons)> digital_bits{};
+    // the second button (not one bit: Block's with keyboard and mouse, the aim trigger's on a controller): the device's
+    // byte in the component, its keyboard value and the two bits
+    uint64_t mode = 0, block_bit = 0, arm_bit = 0;
+    int64_t keyboard_mouse = -1;
 } g_layout;
 
 // The service table is published before on_ready. Its AnyThread field-mask reader also publishes
@@ -128,6 +132,18 @@ void resolve_layout() {
             g_layout.digital_bits[i] = index < 0 ? 0 : uint64_t{1} << index;
             if (g_layout.digital_bits[i]) g_layout.fields |= Buttons[i].field;
         }
+        const auto block = player_input_index(*t, buttons, "Block"), arm = player_input_index(*t, buttons, "RangedCombatArm");
+        const auto* input = t->type_by_name(str(PlayerInputType));
+        const auto client = input_field(*t, input, "fromClient"), mode = input_field(*t, input, "fromClientInputMode");
+        const auto keyboard = game_enum::value(t, "keen::InputMode", "KeyboardMouse");
+        if (block >= 0 && arm >= 0 && keyboard >= 0 && mode.bytes == 1 && !mode.overlaps(client) &&
+            mode.type == t->type_by_name(str("keen::InputMode"))) {
+            g_layout.block_bit = uint64_t{1} << block;
+            g_layout.arm_bit = uint64_t{1} << arm;
+            g_layout.mode = mode.at;
+            g_layout.keyboard_mouse = keyboard;
+            g_layout.fields |= KILN_PLAYER_INPUT_SECONDARY_BUTTON;
+        }
     }
 }
 
@@ -203,9 +219,16 @@ bool component_input(KilnEntity entity, uintptr_t destination, InputValues& valu
     uint64_t held = 0;
     if ((supported & InputHistory::Buttons) && within(g_layout.digital, sizeof held, size) &&
         guarded_read(component + g_layout.digital, held)) {
-        values.fields |= supported & InputHistory::Buttons;
+        values.fields |= supported & InputHistory::Buttons & ~uint32_t{KILN_PLAYER_INPUT_SECONDARY_BUTTON};
         for (size_t i = 0; i < std::size(Buttons); ++i)
             if (held & g_layout.digital_bits[i]) values.held |= Buttons[i].field;
+        uint8_t mode = 0;
+        if ((supported & KILN_PLAYER_INPUT_SECONDARY_BUTTON) && within(g_layout.mode, sizeof mode, size) &&
+            guarded_read(component + g_layout.mode, mode)) {
+            values.fields |= KILN_PLAYER_INPUT_SECONDARY_BUTTON;
+            if (held & (mode == g_layout.keyboard_mouse ? g_layout.block_bit : g_layout.arm_bit))
+                values.held |= KILN_PLAYER_INPUT_SECONDARY_BUTTON;
+        }
     }
     return true;
 }
@@ -328,6 +351,8 @@ void ready(const KilnApi* api, KilnOwner owner) {
     field("players.input.look", KILN_PLAYER_INPUT_LOOK, "PlayerInput.fromClient.camera.orientation is missing, changed type or size, or overlaps another control");
     for (const auto& button : Buttons)
         field(button.row, button.field, "PlayerInput.fromClient.digitalInput or a unique PlayerInputType bit did not resolve");
+    field("players.input.secondary_button", KILN_PLAYER_INPUT_SECONDARY_BUTTON,
+          "PlayerInput.fromClientInputMode, or the unique PlayerInputType bit Block or RangedCombatArm, did not resolve");
 }
 
 uint32_t KILN_CALL fields() { return g_fields.load(std::memory_order_acquire); }
