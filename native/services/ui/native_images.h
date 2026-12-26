@@ -15,6 +15,7 @@ KilnResult KILN_CALL picture_update(KilnOwner owner, KilnHandle pool, const uint
 KilnResult KILN_CALL picture_release(KilnOwner owner, KilnHandle pool);
 KilnHandle KILN_CALL picture_overlay(KilnOwner owner, KilnHandle pool);
 uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget);
+bool graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame, uint64_t& id);
 // on_ready, after gpu_frames::ready: sigdb's names, the registry observer, the subscriptions, the capability row
 void ready(const KilnApi* api, KilnOwner owner);
 // whether the pump has anything to do (character_preview.cpp's RecordFrame entry link: one relaxed load)

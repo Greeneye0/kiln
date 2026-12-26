@@ -251,6 +251,51 @@ KilnResult Core::picture_release(KilnOwner owner, KilnHandle pool) {
     return pool_destroy(pool);
 }
 
+ImageRef Core::graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame) {
+    if (!owner || !pool || !graph || !frame) return {};
+    std::shared_ptr<const Pixels> px;
+    uint64_t key = 0;
+    {
+        std::lock_guard lk(mu_);
+        auto it = pools_.find(pool);
+        if (it == pools_.end() || it->second.owner != owner || !it->second.picture ||
+            !avail_ || off_ || graph != owner_ || retiring_.count(owner)) return {};
+        auto& p = it->second;
+        key = p.latest;
+        auto entry = p.keys.find(key);
+        if (entry != p.keys.end()) {
+            auto& k = entry->second;
+            k.wanted = frame;
+            const auto i = images_.find(k.image);
+            if (i == images_.end() || i->second.owner != graph || i->second.st != St::ready) return {};
+            auto& image = i->second;
+            // Promotion occurs in a later RecordFrame. An owner end on a second thread
+            // can retire this key as soon as we return. Stamp the borrow before unlock.
+            if (!image.ref.lo || image.ref.lo != graph || image.uploaded_at >= frame) return {};
+            image.last_use = std::max(image.last_use, frame);
+            if (p.front && p.front != key) drop_key_locked(p, p.front);
+            p.front = key;
+            p.pending = 0;
+            return image.ref;
+        }
+        px = p.picture;
+    }
+    uint32_t status{}, why{};
+    if (supply(pool, key, px->w, px->h, px->rgba.data(), 0, &status, &why) != KILN_OK || status != kAccepted)
+        return {};
+    std::lock_guard lk(mu_);
+    auto it = pools_.find(pool);
+    if (it != pools_.end() && it->second.owner == owner) {
+        auto& p = it->second;
+        if (p.latest != key) drop_key_locked(p,key);
+        else {
+            if (p.pending && p.pending != key && p.pending != p.front) drop_key_locked(p,p.pending);
+            p.pending = key;
+        }
+    }
+    return {};
+}
+
 // UI thread only. At most one replacement in flight. Continuous updates coalesce without starving
 // promotion. The old image remains bound until the new one is usable, then retires by the GPU clock.
 uint32_t Core::picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget) {

@@ -139,6 +139,9 @@ public:
     KilnResult picture_release(KilnOwner owner, KilnHandle pool);
     std::shared_ptr<const Pixels> picture_read(KilnOwner owner, KilnHandle pool);
     uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget);
+    // Render thread. Borrow a private picture only for an already verified game graph
+    // and frame. Does not visit a UI registry or share the overlay's descriptor.
+    ImageRef graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame);
     KilnResult supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8, uint32_t stride,
                       uint32_t* status, uint32_t* why);
     KilnResult release(KilnHandle pool, uint64_t key);

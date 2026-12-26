@@ -366,6 +366,14 @@ KilnHandle KILN_CALL picture_overlay(KilnOwner owner, KilnHandle pool) {
 uint32_t picture_resolve(KilnOwner owner, KilnHandle pool, const void* widget) {
     return g_core.picture_resolve(owner, pool, widget);
 }
+bool graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame, uint64_t& id) {
+    id = 0;
+    if (!g_on.load(std::memory_order_acquire)) return false;
+    const auto ref = g_core.graph_picture(owner, pool, graph, frame);
+    if (!ref.lo || ref.lo != graph) return false;
+    id = ref.hi;
+    return true;
+}
 
 bool busy() { return g_on.load(std::memory_order_relaxed) && g_core.busy(); }
 
