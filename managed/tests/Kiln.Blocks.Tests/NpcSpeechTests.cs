@@ -96,6 +96,34 @@ public sealed unsafe class NpcSpeechTests : IDisposable
     // ------------------------------------------------------------------------------------------------- the rule ----
 
     [Fact]
+    public void An_entity_that_got_an_npcs_id_starts_without_that_npcs_lines()
+    {
+        // what a mod set on an NPC is that NPC's: kept by id alone, the creature the game gave the id next (the NPC died,
+        // its area unloaded) took over the dead merchant's lines and topics
+        var serial = 5UL;
+        NpcSpeechEngine.SerialOf = _ => serial;
+        try
+        {
+            Assert.True(Npcs.Speech(Ramone).Replace("Fine wares!").Ok);
+            Assert.Equal(SpeechMode.Replace, Npcs.SpeechOf(Ramone));
+            serial = 6;  // a wolf has the id now
+            NpcSpeechEngine.SweepReused();
+            Assert.Equal(SpeechMode.Game, Npcs.SpeechOf(Ramone));
+            Assert.Equal(0, NpcSpeechEngine.Book.Count);
+            // the same at a set that comes before the sweep: only the new entity's own
+            Assert.True(Npcs.Speech(Ramone).Suppress().Ok);
+            serial = 7;
+            Assert.True(Npcs.Farewells(Ramone).Replace("Bye").Ok);
+            Assert.Equal(SpeechMode.Game, Npcs.SpeechOf(Ramone));
+            // an id whose serial cannot be read (no entity source here) keeps what it has, as before
+            serial = 0;
+            NpcSpeechEngine.SweepReused();
+            Assert.Equal(1, NpcSpeechEngine.Book.Count);
+        }
+        finally { NpcSpeechEngine.SerialOf = null; }
+    }
+
+    [Fact]
     public void Highest_priority_wins_then_the_most_recent()
     {
         var b = new SpeechBook();

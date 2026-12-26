@@ -384,6 +384,7 @@ internal static partial class NpcSpeechEngine
     /// <summary>Kiln's service tick: what the game reported, then the callbacks that are due.</summary>
     internal static void Tick()
     {
+        if (IsHost && Book.Count != 0) SweepReusedEverySecond(Clock());
         if (SpeechNative.Loaded)
             foreach (var e in SpeechNative.DrainEvents())
             {
@@ -701,6 +702,7 @@ internal static partial class NpcSpeechEngine
         if (topics.Select(t => t.Id).Distinct(StringComparer.Ordinal).Count() != topics.Length)
             throw new ArgumentException("two topics with one id", nameof(topics));
         Start();
+        Claim(npc);
         Book.SetTopics(SpeechLayer.Local, npc.Value, owner, topics.Select(t => (t, TopicId(owner, t.Id))).ToArray());
         var r = ChangedTopics(npc.Value);
         // a page holds 16 with every mod's: say which of this owner's are left out (they come on when room frees up)
