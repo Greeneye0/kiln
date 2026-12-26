@@ -13,6 +13,7 @@ internal static unsafe class NavigationCheck
         {
             Check(work, w, h, input);
             KeysRowsAtLargest(work, w, h, input);
+            ModsOnePaneAtLargest(work, w, h, input);
             Console.WriteLine($"navigation ({input}): pass");
             return 0;
         }
@@ -236,6 +237,67 @@ internal static unsafe class NavigationCheck
         Move(PadButtons.A);
         Require(Focused(KeysCell(there!, "k")), "Keys rows, largest: the name did not go there");
         Console.WriteLine($"keys rows, largest ({input}): five rows, buttons and go there passed");
+    }
+
+    // The Mods page at the largest Kiln size and text scale has one pane: a row opens its mod's detail over the list; Back,
+    // Left and the "‹ Mods" line bring the list back with the row focused.
+    private static void ModsOnePaneAtLargest(string work, int w, int h, string input)
+    {
+        var pad = input == "xbox";
+        var spec = new PlateSpec("navigation-mods-max", "navigation-mods-max", [w, h], []) { UiScale = 1.5f };
+        var folder = Path.Combine(work, "mods-max");
+        Directory.CreateDirectory(folder);
+        using var r = new PlateRun(spec, folder, w, h, "");
+        Plates.Reset(spec);
+        PlayerLook.Use(PlayerLook.Current with { TextScale = 1.4f });
+        UiGameLook.SetPlayer(1.4f, false, false);
+        Plates.SetInput(Plates.Lib, input);
+        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_focused");
+        var key = (delegate* unmanaged[Cdecl]<uint, int, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_nav_key");
+        bool Focused(string id)
+        {
+            fixed (byte* p = Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
+        }
+        void Move(PadButtons button)
+        {
+            var k = key((uint)button, pad ? 1 : 0);
+            Plates.Key(k, 1);
+            r.Frame();
+            Plates.Key(k, 0);
+            for (var i = 0; i < 6; i++) r.Frame();
+        }
+        static void Require(bool ok, string what)
+        {
+            if (!ok) throw new InvalidOperationException(what);
+        }
+
+        var mods = (PageMods)KilnShell.Provided(ShellSection.Mods)!;
+        PlatesSystemPages.Shell(r, ShellSection.Mods);
+        string Row() => mods.Library.Selected!.Key;
+        for (var i = 0; i < 3 && !Focused(Row()); i++) Move(PadButtons.Down);
+        Require(Focused(Row()), "Mods, one pane: no row has the focus");
+        var row = Row();
+        const string primary = "###kiln.mods.primary", line = "##kiln.mods.back";
+        void Open(PadButtons with)
+        {
+            Move(with);
+            Require(Focused(primary), $"Mods, one pane: {with} on a row did not open its detail on the main action");
+        }
+        void Back(PadButtons with)
+        {
+            Move(with);
+            Require(Focused(row) && Row() == row, $"Mods, one pane: {with} did not go back to the row");
+        }
+
+        Open(PadButtons.A);
+        Back(PadButtons.B);
+        Open(PadButtons.A);
+        Back(PadButtons.Left);
+        Open(PadButtons.Right);
+        for (var i = 0; i < 10 && !Focused(line); i++) Move(PadButtons.Up);
+        Require(Focused(line), "Mods, one pane: Up did not reach the back line");
+        Back(PadButtons.A);
+        Console.WriteLine($"mods one pane, largest ({input}): open, Back, Left and the back line passed");
     }
 
     private static string KeysCell(string id, string column) => "##kiln.keys." + id + "." + column;

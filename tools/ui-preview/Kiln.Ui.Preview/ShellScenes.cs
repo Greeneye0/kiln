@@ -235,6 +235,11 @@ internal static unsafe class ShellScenes
         ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
+        // the shell's other pages at those sizes (the plates' fixtures)
+        ["page-server-max"] = new(1920, 1080, PlatesSystemPages.Server) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-server-setup-max"] = new(1920, 1080, PlatesSystemPages.ServerSetup) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-conflicts-max"] = new(1920, 1080, PlatesSystemPages.Conflicts) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-tools-max"] = new(1920, 1080, PlatesSystemPages.Tools) { UiScale = 1.5f, TextScale = 1.4f },
     };
 
     // The Mods page as plate 01 has it (the review profile's mods, Flame Altars chosen), Kiln's own words in a language
