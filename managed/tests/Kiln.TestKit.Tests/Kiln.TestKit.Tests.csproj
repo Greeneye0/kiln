@@ -91,6 +91,8 @@
     <!-- The tasks guide's example (docs/kiln/modding/tasks.md): a search in a Kiln task, the items moved on the tick -->
     <TkSample Include="../../../mods/samples/FetchNearby/FetchNearby.csproj" />
     <TkSample Include="../../../mods/samples/RegistryEdits/RegistryEdits.csproj" />
+    <!-- ItemsReceivedEvent's ledger per player (LootLedgerTests) -->
+    <TkSample Include="../../../mods/samples/LootLedger/LootLedger.csproj" />
     <!-- Client only (ClientSkills.Unlock / ResetAll need a game client's input): built here as its compile gate, never run. -->
     <TkSample Include="../../../mods/samples/TalentLoadout/TalentLoadout.csproj" />
     <ProjectReference Include="@(TkSample)" ReferenceOutputAssembly="false" />

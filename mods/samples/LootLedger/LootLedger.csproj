@@ -11,7 +11,7 @@
     <Version>0.1.0</Version>
     <Description>/ledger: the last items that entered your inventory and where they came from. /grab: the first stack of the nearest chest, taken like a pickup.</Description>
     <KilnSide>server</KilnSide>
-    <KilnServices>Items;World;Chat</KilnServices>
+    <KilnServices>Items;World;Chat;Players</KilnServices>
     <KilnGameIds>None</KilnGameIds>
   </PropertyGroup>
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.targets" />

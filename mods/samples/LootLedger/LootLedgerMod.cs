@@ -4,6 +4,7 @@
 //     into that player's ledger, with where it came from; /ledger shows the last ten;
 //   - /grab takes the first stack of the nearest container within 6 m like a pickup: the game's own pickup notice ("+N",
 //     its PickupEvent with the container as the source), where the server has it; a plain move otherwise.
+// A ledger goes when its player leaves: their entity id is their slot, so it is not shown to whoever comes next.
 using Kiln;
 
 namespace LootLedger;
@@ -20,6 +21,8 @@ public sealed class LootLedgerMod : Mod
         if (!Items.ReceivedEventsAvailable)
             Log.Warn($"loot-ledger: items received are off here ({Capabilities.Why("items.received")}); /ledger stays empty");
         Events.On<ItemsReceivedEvent>(OnReceived);
+        // a player's entity id is their slot, and the next player in it gets the same id: a ledger goes with its player
+        Events.On<PlayerLeftEvent>(e => _ledger.Remove(e.Player.Entity));
     }
 
     private void OnReceived(ItemsReceivedEvent e)
