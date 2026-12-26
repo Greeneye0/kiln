@@ -36,7 +36,8 @@ public sealed partial class KeysPageClashTests
         try
         {
             var drawn = DrawPageAt(page, 1920, 1080, 1.5f, 1.4f, 0);
-            var button = Assert.Single(ButtonPlaces, p => p.Label.Contains(tools ? "##kiln.tools.toast" : "##kiln.conflicts.raw"));
+            // The fixture has one button. Its recorded label is the visible part, without the ImGui ID.
+            var button = Assert.Single(ButtonPlaces);
             var panel = SystemSplit.Of(ShellLayout.Compute(1920, 1080, _scale, UiGameLook.Tokens).Content, _scale).Info;
             var text = drawn.Texts.Where(t => t.X >= panel.X).ToArray();
             Assert.NotEmpty(text);

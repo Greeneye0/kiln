@@ -277,8 +277,14 @@ internal static unsafe class NavigationCheck
             Require(Plates.Focused(row) && Row() == row, $"Mods, one pane: {with} did not go back to the row");
         }
 
-        Open(PadButtons.A);
-        Back(PadButtons.B);
+        // Like the item settings walk, give the shell the Back claim that the game renews each frame.
+        UiNative.ClaimBackOverride = &ClaimBack;
+        try
+        {
+            Open(PadButtons.A);
+            Back(PadButtons.B);
+        }
+        finally { UiNative.ClaimBackOverride = null; }
         Open(PadButtons.A);
         Back(PadButtons.Left);
         Open(PadButtons.Right);
