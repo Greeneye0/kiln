@@ -123,12 +123,18 @@ FreeLibrary** on a native mod.
 #include "kiln_native.h"
 
 __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;  /* older core */
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     ctx->api->log(ctx->owner, KILN_LOG_INFO, (KilnStr){"hello", 5});
     if (ctx->hooks_enabled) { /* services: ctx->api->service("kiln.players", 1), subscribe_tick, ... */ }
     return KILN_NATIVE_INIT_OK;  /* or _FAILED (state failed), _UNSUPPORTED (state unsupported, not an error) */
 }
 ```
+Use `KILN_NATIVE_CONTEXT_HAS_V1(ctx)` for the original fields. It checks the pointer, the
+`KILN_NATIVE_CONTEXT_V1_SIZE` minimum (128 bytes), ABI version and API pointer. Check each
+later field with `KILN_NATIVE_CONTEXT_HAS(ctx, field)`. Comparing the size against the entire
+1.0 structure rejects a valid 33.x context. If a rebuilt mod returns `UNSUPPORTED` (2) on 33.x
+without logging why, check that guard first. The older core cannot tell which check failed.
+
 `init` runs once, right after `dlls[0]` loads (the other DLLs load after it), on the thread of its phase. The context
 (and its strings) lives for the process:
 - `api`: the same `KilnApi` as plugins get. `owner`: owner `native:<id>` of everything you register; it is revoked
@@ -222,13 +228,31 @@ before a refusal or failed start. A late call can still reach the DLL. Each such
 `SizeOfImage` to `retainedImageBytes` (service field `retained_image_bytes`). This measures mapped image
 size. Private allocations, kept blocks and disk copies cost extra. Restart the process to release the mappings.
 
+### Publishing a service
+
+Register each public table in init with `ctx->api->register_service(ctx->owner, ...)`. Its address
+and functions must stay valid for the process. Once any successful `service` lookup has returned
+one of this owner's tables, Kiln declines reload before loading the next DLL or calling prepare.
+Even the publisher's own lookup counts. A caller can keep the pointer and the API has no release
+operation. Keeping the old DLL mapped cannot preserve the state its functions use. Restart to change
+that publisher. The reload reply and `lastAnswer` name the service. A failed version check does not count.
+
+If no caller has obtained a table, Kiln reserves the names for the swap. Lookup returns null for
+them and for any new registrations until the swap finishes. The replacement must register every
+previous name in init. On success the new tables become visible together before ready. On failure
+Kiln discards the replacement's tables and restores the old ones before resume. Other owners cannot
+take a reserved name. Kiln's internal service tables do not participate in reload.
+
 ### Protect mod state
 
 Bracket every callback and any worker access to generation state with `kiln::NativeLease lease(ctx);`
 or `enter(ctx->token)` and `leave()`. Pair every enter with leave on the same thread, **even when enter
 returns false**. When refused, skip the mod's work and forward a detour to the next function. Old snapshots
-can still call you. Nested leases share the lock on one thread up to 64 levels. Never hold a lease while
-waiting for a swap. With reload off the token, enter, leave and safe point are null.
+can still call you. A thread already inside a lease can enter the same generation again while Kiln closes
+admission. Nested calls share the lock up to 64 levels. Another generation or a job on another thread
+cannot borrow that lease. During closure the job gets false immediately. Signal completion even on refusal
+so a caller waiting for the job can continue. Never hold a lease while waiting for a swap. With reload off
+the token, enter, leave and safe point are null.
 
 `keep(key, size, &ptr, &actual)` allocates zeroed process-lifetime memory shared by UTF-8 key. Prefix keys
 with your mod id. The first positive size wins. Size zero queries the block and returns `KILN_ERR_NOT_FOUND`

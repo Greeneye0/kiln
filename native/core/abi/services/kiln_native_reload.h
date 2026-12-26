@@ -31,7 +31,7 @@ extern "C" {
 enum {
     KILN_NATIVE_RELOAD_NONE = 0,           /* no reload attempted yet */
     KILN_NATIVE_RELOAD_OK = 1,             /* new generation is active */
-    KILN_NATIVE_RELOAD_DECLINED = 2,       /* kiln_mod_prepare declined (or faulted); old generation stays active */
+    KILN_NATIVE_RELOAD_DECLINED = 2,       /* a service table was acquired or prepare vetoed/faulted. See last_answer. */
     KILN_NATIVE_RELOAD_BUSY = 3,           /* another reload is in progress, or an active hook lease held up the swap */
     KILN_NATIVE_RELOAD_WORLD_LOADING = 4,  /* refused while the world is loading */
     KILN_NATIVE_RELOAD_PLAYER_JOINING = 5, /* refused while a player is joining */

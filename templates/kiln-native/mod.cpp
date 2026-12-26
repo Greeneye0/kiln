@@ -34,7 +34,7 @@ void KILN_CALL on_reloadable_pre(const KilnTickInfo* tick, void* user) {
 }  // namespace
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < KILN_NATIVE_CONTEXT_V1_SIZE) return KILN_NATIVE_INIT_UNSUPPORTED;  // an older Kiln core
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     g_api = ctx->api;
     g_owner = ctx->owner;
     char buf[512];

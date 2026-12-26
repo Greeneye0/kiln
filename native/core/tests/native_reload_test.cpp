@@ -736,6 +736,58 @@ void test_nested_ready_and_late_forwarder() {
     check(result == KILN_NATIVE_RELOAD_OK, "a rejected late call holds no gate while forwarding");
 }
 
+void test_nested_during_close() {
+    // Stop the reloader at its first failed try_lock, while our outer lease
+    // still protects the generation. No race against a wall-clock timeout.
+    struct World : FakeWorld {
+        Generation* first = nullptr;
+        std::atomic<bool> closed{}, checked{}, done{};
+    } w;
+    g_world = &w;
+    Env env = make_env(w);
+    env.quiescence_timeout_ms = 0;
+    env.now_ms = [](void* p) {
+        auto& w = *static_cast<World*>(static_cast<FakeWorld*>(p));
+        if (w.first && !w.first->mod->active.load()) {
+            w.closed = true;
+            while (!w.checked) std::this_thread::yield();
+        }
+        return 0.0;
+    };
+    Engine eng(env);
+    w.first = start_mod_a(eng, w, false);
+    const auto& ctx = w.first->ctx;
+    {
+        kiln::NativeLease outer(&ctx);
+        check(bool(outer), "the outer call is admitted");
+        int result = 0;
+        std::thread reload([&] {
+            std::string answer;
+            result = eng.reload("mod-a", &answer);
+            w.done = true;
+        });
+        while (!w.closed && !w.done) std::this_thread::yield();
+        Generation stale{};
+        stale.mod = w.first->mod;
+        check(!ctx.enter(&stale), "a different token for the same mod cannot borrow this lease");
+        {
+            kiln::NativeLease nested(&ctx);
+            check(w.closed && bool(nested), "same-token nesting survives admission closing under an outer call");
+        }
+        ctx.leave();
+        bool borrowed = false;
+        std::thread job([&] { borrowed = ctx.enter(ctx.token); ctx.leave(); });
+        job.join();
+        check(!borrowed, "a worker cannot borrow its caller's thread-local lease");
+        w.checked = true;
+        reload.join();
+        check(result == KILN_NATIVE_RELOAD_BUSY && !w.prepare_calls, "outer lease still prevents prepare");
+    }
+    std::string answer;
+    check(!Engine::thread_leases().any_held() && eng.reload("mod-a", &answer) == KILN_NATIVE_RELOAD_OK,
+          "all nested leaves balance and a later attempt succeeds");
+}
+
 void test_closed_admission() {
     FakeWorld w;
     g_world = &w;
@@ -945,6 +997,7 @@ int main() {
     test_safe_handover();
     test_nested_ready_and_late_forwarder();
     test_closed_admission();
+    test_nested_during_close();
     test_preempted_reader();
     test_100_reloads_and_two_mods_under_load();
     std::printf("native_reload_test: %d/%d checks passed\n", g_checks - g_failures, g_checks);

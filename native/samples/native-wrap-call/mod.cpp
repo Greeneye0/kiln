@@ -24,7 +24,7 @@ void say(const std::string& text) { g_api->log(g_owner, KILN_LOG_INFO, KilnStr{t
 }  // namespace
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     g_api = ctx->api;
     g_owner = ctx->owner;
     if (!ctx->hooks_enabled) return say("native-wrap-call: hooks are off: nothing to do"), KILN_NATIVE_INIT_OK;

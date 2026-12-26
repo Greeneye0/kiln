@@ -23,6 +23,7 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 }
 #endif
 #include "kiln_api.h"
+#include "../src/native_reload.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_launch.h"
@@ -832,6 +833,106 @@ void tickstats_views() {
     alive.erase(10);
 }
 
+// Exercise the real reload state machine together with the actual registration
+// and lookup paths. Only the DLL loader and the registry's owner set are fake.
+void reload_published_services() {
+    using namespace kiln;
+    using namespace kiln::native_reload;
+    static constexpr KilnStr name{"test.counter", 12}, extra{"test.second", 11};
+    static const KilnServiceHeader old{sizeof old, 1}, next{sizeof next, 2};
+    enum Scenario { Success, Fail, Incomplete, Decline, Pinned };
+    for (const auto scenario : {Success, Fail, Incomplete, Decline, Pinned}) {
+        g_published.clear();
+        alive.insert(31);
+        alive.insert(32);
+        struct State {
+            Scenario mode;
+            int loads{}, prepares{}, resumes{};
+            bool staged{}, hidden{}, reserved{}, exclusive{}, notified_early{}, restored{};
+        } s{scenario};
+        Env env{};
+        env.services = &kServiceReload;
+        env.ctx = &s;
+        env.load_generation = [](void* p, std::string_view, uint32_t) {
+            ++static_cast<State*>(p)->loads;
+            LoadResult lr;
+            lr.ok = true;
+            lr.init_fn = [](const KilnNativeContext*) { return 0; };
+            return lr;
+        };
+        env.create_owner = [](void*, std::string_view) -> KilnOwner { return 32; };
+        env.call_prepare = [](void* p, KilnNativePrepareFn, char*, size_t) {
+            auto& s = *static_cast<State*>(p);
+            ++s.prepares;
+            return CallOutcome{true, s.mode == Decline ? 1 : 0};
+        };
+        env.call_init = [](void* p, KilnNativeInitFn, const KilnNativeContext* ctx) {
+            auto& s = *static_cast<State*>(p);
+            const int before = caps::published;
+            const bool added = api_register_service(ctx->owner, extra, &next) == KILN_OK;
+            s.reserved = api_register_service(2, name, &next) == KILN_ERR_INVALID_ARGUMENT &&
+                         api_register_service(2, extra, &next) == KILN_ERR_INVALID_ARGUMENT;
+            if (s.mode != Incomplete) {
+                s.staged = added && api_register_service(ctx->owner, name, &next) == KILN_OK;
+                s.exclusive = api_register_service(ctx->owner, name, &next) == KILN_ERR_INVALID_ARGUMENT;
+            }
+            std::thread consumer([&] {
+                s.hidden = !api_service(name, 1) && !api_service_services(extra, 1);
+            });
+            consumer.join();
+            s.notified_early = caps::published != before;
+            return CallOutcome{true, s.mode == Fail ? KILN_NATIVE_INIT_FAILED : KILN_NATIVE_INIT_OK};
+        };
+        env.retire_owner = [](void*, KilnOwner owner) { alive.erase(owner); };
+        env.call_resume = [](void* p, KilnNativeResumeFn, const char*, unsigned long*) {
+            auto& s = *static_cast<State*>(p);
+            ++s.resumes;
+            s.restored = api_service(name, 1) == &old;
+            return true;
+        };
+        Engine engine(env);
+        auto* first = engine.begin_initial_generation("counter", 31, nullptr, 1, 4096, {}, nullptr,
+            [](char*, size_t) { return 0; }, nullptr, [](const char*) {});
+        check(api_register_service(31, name, &old) == KILN_OK, "initial service publication");
+        engine.commit_initial_generation(first);
+        check(!api_service(name, 2), "an unsuccessful version query does not pin the old service");
+        if (scenario == Pinned) check(api_service_managed_host(name, 1) == &old, "a consumer gets the original table");
+        const int before = caps::published;
+        std::string answer;
+        const auto rc = engine.reload("counter", &answer);
+        if (scenario == Pinned) {
+            ModStatus status;
+            check(rc == KILN_NATIVE_RELOAD_DECLINED && !s.loads && !s.prepares &&
+                      engine.find_status("counter", &status) && status.last_answer == answer &&
+                      status.last_result == rc && answer.find("test.counter") != std::string::npos &&
+                      answer.find("restart") != std::string::npos && api_service(name, 1) == &old,
+                  "a successful prior lookup pins the owner before loading and names the reason in the read");
+            continue;
+        }
+        if (scenario == Decline) {
+            check(rc == KILN_NATIVE_RELOAD_DECLINED && api_service(name, 1) == &old && !s.resumes,
+                  "a prepare veto restores service lookup without resume");
+            continue;
+        }
+        check(s.reserved && s.hidden && !s.notified_early, "names are reserved and private until the swap commits");
+        if (scenario != Incomplete)
+            check(s.staged && s.exclusive, "only the replacement can republish the old name, once");
+        if (scenario == Success) {
+            check(rc == KILN_NATIVE_RELOAD_OK && !alive.count(31) && api_service(name, 2) == &next &&
+                      api_service(extra, 1) == &next && caps::published == before + 2,
+                  "after commit the new owner serves both replacement and new tables");
+        } else {
+            check(rc == KILN_NATIVE_RELOAD_INIT_FAILED && s.resumes == 1 && s.restored &&
+                      alive.count(31) && !alive.count(32) &&
+                      api_service(name, 1) == &old && !api_service(extra, 1) && caps::published == before &&
+                      api_register_service(2, extra, &old) == KILN_OK,
+                  "failed or incomplete init restores the old table and releases new names without advertising them");
+            if (scenario == Incomplete)
+                check(answer.find("test.counter") != std::string::npos, "missing replacement names the service");
+        }
+    }
+}
+
 int main() {
     using namespace kiln;
     tickstats_views();
@@ -943,6 +1044,7 @@ int main() {
     check(plugins.register_service(4, forged, &table) == KILN_ERR_INVALID_ARGUMENT,
           "the plugins' slot refuses internal publication with a service owner's ID");
     check(services.service(forged, 1) == nullptr, "and the forged table never reaches service consumers");
+    reload_published_services();
     std::printf("service access: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
