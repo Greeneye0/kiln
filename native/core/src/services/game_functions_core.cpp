@@ -252,6 +252,7 @@ struct SubRecord {
     void* account = nullptr;  // env.subscriber_account: this subscription's handler time (null: on the link)
     std::atomic<bool> active{true};
     std::atomic<bool> faulted{false};
+    bool suspended = false;  // under mu: paused during native-mod reload
 
     ~SubRecord() {
         if (destroy_user) destroy_user(user);
@@ -275,6 +276,7 @@ struct TapSubRecord {
     void* account = nullptr;  // env.subscriber_account: this subscription's handler time (null: on the link)
     std::atomic<bool> active{true};
     std::atomic<bool> faulted{false};
+    bool suspended = false;  // under mu: paused during native-mod reload
 
     ~TapSubRecord() {
         if (destroy_user) destroy_user(user);
@@ -4679,6 +4681,129 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
     if ((removed > 0 || dyn_changed || refusals_changed) && impl_->env.notify_changed)
         impl_->env.notify_changed(impl_->env.ctx);
     return removed;
+}
+
+uint32_t GameFunctionsCore::suspend_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    std::vector<std::shared_ptr<const EntryPlan>> old_entry_plans;
+    std::vector<std::shared_ptr<const TapPlan>> old_tap_plans;
+    uint32_t paused = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        // Dynamic providers keep their own handle list. Leave it in place for rollback,
+        // but close dispatch through invoke_dynamic_sub under the same lock as its lookup.
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->active.exchange(false, std::memory_order_acq_rel)) {
+                    s->suspended = true;
+                    ++paused;
+                }
+            }
+        }
+        for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
+            auto& hf = impl_->hot_funcs[fi];
+            auto& cf = impl_->cold_funcs[fi];
+            bool fn_changed = false;
+            for (const auto& s : cf.subs) {
+                if (s->owner == owner && s->active.load(std::memory_order_acquire)) {
+                    s->suspended = true;
+                    s->active.store(false, std::memory_order_release);
+                    fn_changed = true;
+                    ++paused;
+                }
+            }
+            if (fn_changed) {
+                std::shared_ptr<const EntryPlan> old;
+                Impl::publish_entry_plan(hf, cf, old, true);
+                old_entry_plans.push_back(std::move(old));
+            }
+            for (uint32_t ti = 0; ti < cf.tap_count; ++ti) {
+                const uint32_t flat = cf.tap_offset + ti;
+                auto& ht = impl_->hot_taps[flat];
+                auto& ct = impl_->cold_taps[flat];
+                bool tap_changed = false;
+                for (const auto& s : ct.subs) {
+                    if (s->owner == owner && s->active.load(std::memory_order_acquire)) {
+                        s->suspended = true;
+                        s->active.store(false, std::memory_order_release);
+                        tap_changed = true;
+                        ++paused;
+                    }
+                }
+                if (tap_changed) {
+                    std::shared_ptr<const TapPlan> old;
+                    Impl::publish_tap_plan(ht, ct, old, true);
+                    old_tap_plans.push_back(std::move(old));
+                }
+            }
+        }
+    }
+    for (auto& p : old_entry_plans) ebr::retire(std::move(p));
+    for (auto& p : old_tap_plans) ebr::retire(std::move(p));
+    ebr::reclaim();
+    if (paused > 0 && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return paused;
+}
+
+uint32_t GameFunctionsCore::resume_owner(KilnOwner owner) {
+    if (owner == 0) return 0;
+    std::vector<std::shared_ptr<const EntryPlan>> old_entry_plans;
+    std::vector<std::shared_ptr<const TapPlan>> old_tap_plans;
+    uint32_t restored = 0;
+    {
+        std::lock_guard l(impl_->mu);
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->active.store(true, std::memory_order_release);
+                    ++restored;
+                }
+            }
+        }
+        for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
+            auto& hf = impl_->hot_funcs[fi];
+            auto& cf = impl_->cold_funcs[fi];
+            bool fn_changed = false;
+            for (const auto& s : cf.subs) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->active.store(true, std::memory_order_release);
+                    fn_changed = true;
+                    ++restored;
+                }
+            }
+            if (fn_changed) {
+                std::shared_ptr<const EntryPlan> old;
+                Impl::publish_entry_plan(hf, cf, old, false);
+                old_entry_plans.push_back(std::move(old));
+            }
+            for (uint32_t ti = 0; ti < cf.tap_count; ++ti) {
+                const uint32_t flat = cf.tap_offset + ti;
+                auto& ht = impl_->hot_taps[flat];
+                auto& ct = impl_->cold_taps[flat];
+                bool tap_changed = false;
+                for (const auto& s : ct.subs) {
+                    if (s->owner == owner && s->suspended) {
+                        s->suspended = false;
+                        s->active.store(true, std::memory_order_release);
+                        tap_changed = true;
+                        ++restored;
+                    }
+                }
+                if (tap_changed) {
+                    std::shared_ptr<const TapPlan> old;
+                    Impl::publish_tap_plan(ht, ct, old, false);
+                    old_tap_plans.push_back(std::move(old));
+                }
+            }
+        }
+    }
+    for (auto& p : old_entry_plans) ebr::retire(std::move(p));
+    for (auto& p : old_tap_plans) ebr::retire(std::move(p));
+    ebr::reclaim();
+    if (restored > 0 && impl_->env.notify_changed) impl_->env.notify_changed(impl_->env.ctx);
+    return restored;
 }
 
 // ---- Private Managed-Host Dynamic Community Functions ---------------------------------------------------------------

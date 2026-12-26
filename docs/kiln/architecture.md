@@ -205,7 +205,7 @@ in a new load context, after the mods that stay loaded (documented, and its refu
 | `assets/assets.json` | not read again: what it registered at the start stays served, also after `unload`, and a change applies at the next start. What the mod's code registered through `Assets` comes off, and the new code registers its own ([mods of data only](modding/manifest.md#mods-of-data-only)) |
 | `blocks/*.json`, `quests/*.json` | apply again (Kiln.Blocks, Kiln.Quests) |
 | registry entry points (`[RegistryEntryPoints]`) | `HotReload` runs; `ModLoad` runs again when there is no `HotReload`; `WorldLoad` runs for the world that exists; `GameStart` does not run again: its edits stay as the start composed them, and when the reloaded code differs the reply says `RestartRequired: <id>'s OnRegistry runs at GameStart only ...` |
-| native mods (`native.json`, `kiln/native/<id>/`) | refused, `RestartRequired: <id> is a native mod ...`: kiln-core loads their DLLs at start and never unloads them |
+| native mods (`native.json`, `kiln/native/<id>/`) | Since 1.0, [opt-in native mods](native-mods.md) with `"reload": true` can replace their DLLs at Pre. The manifest stays as discovered at startup. Other native mods answer `RestartRequired`. |
 
 **The reply says what waits for a restart** (since 0.2.0-dev.31.17). `reload <id>`'s result waits for the reload's
 registry work (the mod's runtime pass, its data packs' application at kiln.content's next Pre; a few steps, at most 5 s),

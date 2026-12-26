@@ -19,6 +19,7 @@ struct TickSub {
     void* user;
     std::string hold_label;  // precomputed at subscribe time (zero per-tick allocation)
     std::atomic<bool> live{true};
+    bool suspended = false;  // under g_mutex: paused during native-mod reload
     uint32_t faults = 0;
 };
 
@@ -28,6 +29,7 @@ struct LogSub {
     KilnLogLineFn fn;
     void* user;
     std::atomic<bool> live{true};
+    bool suspended = false;  // under g_mutex: paused during native-mod reload
 };
 
 KilnOwner owner_create(std::string_view id);
@@ -52,6 +54,11 @@ bool owner_alive(KilnOwner owner);
 // called it yet, gate_service.cpp).
 KilnOwner owner_find(std::string_view id);
 void owner_revoke(KilnOwner owner);
+// Reversible pause for hot-reloading native mods: pauses tick/log subscriptions and holds posted tasks until
+// resume_owner (rollback) or commit_suspended_owner / owner_revoke (commit).
+size_t suspend_owner(KilnOwner owner);
+size_t resume_owner(KilnOwner owner);
+void commit_suspended_owner(KilnOwner owner);
 
 // What the managed host admitted an owner to (kiln.internal.owners, owners_internal.h): KILN_OWNER_GRANT_* bits kept
 // with the owner and dropped when it is revoked. owner_grant: KILN_ERR_INVALID_ARGUMENT for owner 0, no bit or an

@@ -18849,6 +18849,43 @@
         }
       },
       "sha256": "0f51aa262553ce635801744de2b16b84f4b8fa4086a807ea2360e72bd830e4c3"
+    },
+    "native/core/abi/services/kiln_native_reload.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnNativeReloadApi": {
+          "align": 8,
+          "fields": {
+            "count": 8,
+            "find": 24,
+            "get": 16,
+            "header": 0,
+            "poll_triggers": 40,
+            "reload": 32,
+            "trigger_folder": 48
+          },
+          "size": 56
+        },
+        "KilnNativeReloadInfo": {
+          "align": 8,
+          "fields": {
+            "attempt_count": 16,
+            "generation": 4,
+            "id": 40,
+            "last_answer": 105,
+            "last_result": 32,
+            "reload_count": 12,
+            "reload_enabled": 8,
+            "reserved": 36,
+            "retained_image_bytes": 24,
+            "retained_modules": 20,
+            "size": 0
+          },
+          "size": 368
+        }
+      },
+      "sha256": "2e0552d2b9c9324b56b942790019a4c11bb1117e8a79f743aa0c14103bd7068b"
     }
   },
   "name_collisions": {
@@ -19144,7 +19181,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "4f4508cecc86159ea93de5c0bda2b7e772068db4d358f7c61b46582099731da5",
+    "src/layout.rs": "80cd50c36b0ef86c3e80eed17c6cfe6620faa21af42da0bf767c36bc09f64b40",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19305,7 +19342,8 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "92e70506990cf973a5a9208bc078ecefa4715786b96f28c3ef92940c9c469dc1"
+    "src/services/mod.rs": "34916400ecc96ce6309d4d75c88d7c4748e06e7858fc0871bce1194aaa2764a5",
+    "src/services/kiln_native_reload.rs": "592f809c7c3ac49132d973ae58bc8b9006cbdb0a937822634a2bb43d52555715"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

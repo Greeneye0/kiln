@@ -936,6 +936,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.markers.lab | unavailable | `kiln.markers.lab` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.markers.map | unavailable | `kiln.markers.map` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.mod-values | unavailable | `kiln.mod-values` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.native.reload | unavailable | `kiln.native.reload` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.net.holds | unavailable | `kiln.net.holds` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.nightlight | unavailable | `kiln.nightlight` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.npcai | unavailable | `kiln.npcai` | no fake: the service finds no native table, so its own Available is false and its row says offline |

@@ -736,6 +736,16 @@ std::string report_json_text() {
     return g_core ? g_core->report_json_string() : std::string();
 }
 
+uint32_t suspend_owner(KilnOwner owner) {
+    if (!g_core) return 0;
+    GF_GUARD("suspend_owner", uint32_t{0}, return g_core->suspend_owner(owner););
+}
+
+uint32_t resume_owner(KilnOwner owner) {
+    if (!g_core) return 0;
+    GF_GUARD("resume_owner", uint32_t{0}, return g_core->resume_owner(owner););
+}
+
 void annotate_map_targets(void* json_ptr, const char*) {
     if (!g_core || !json_ptr) return;
     try {

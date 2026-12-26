@@ -40,6 +40,10 @@ KilnResult post_world(KilnOwner owner, uint32_t kind, KilnTaskFn fn, void* user)
 KilnResult run_idle(KilnOwner owner, KilnTaskFn fn, void* user);
 KilnResult subscribe_world(KilnOwner owner, KilnWorldEventFn fn, void* user, KilnHandle* out);
 KilnResult remove(KilnHandle handle);
+// Reversible pause for hot-reloading native mods: pauses client/prediction tick + world-event subs and holds posted tasks.
+size_t suspend_owner(KilnOwner owner);
+size_t resume_owner(KilnOwner owner);
+void commit_suspended_owner(KilnOwner owner);
 KilnResult session(KilnSessionInfo* out);
 // What the core guarantees about a world kind's jobs at its STOPPING in this process (tick_drain.h); the capability rows
 // world.stop_drain.<kind> say it. Any thread.

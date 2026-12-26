@@ -62,10 +62,22 @@ fn mod_id(arg: Option<String>, project: Option<&Project>) -> Result<String> {
     if let Some(id) = arg {
         return Ok(id);
     }
-    if let Some(p) = project.filter(|p| p.kind == crate::project::Kind::Dotnet) {
-        let id = p.property("KilnModId")?;
-        if !id.is_empty() {
-            return Ok(id);
+    if let Some(p) = project {
+        match p.kind {
+            crate::project::Kind::Dotnet => {
+                let id = p.property("KilnModId")?;
+                if !id.is_empty() {
+                    return Ok(id);
+                }
+            }
+            crate::project::Kind::Native => {
+                if let Ok(m) = p.native_manifest()
+                    && let Some(id) = m.get("id").and_then(Value::as_str)
+                    && !id.is_empty()
+                {
+                    return Ok(id.to_string());
+                }
+            }
         }
     }
     Err(CliError::usage("which mod? give its id (or run inside its project)").into())
