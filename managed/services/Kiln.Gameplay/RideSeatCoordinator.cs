@@ -10,6 +10,7 @@ internal enum RideAuthority { Waiting, Ready, Lost }
 internal interface IRideAttachment
 {
     AttachmentSnapshot Current { get; }
+    AttachmentArrival Arrival => default;
     AttachmentReason End(bool forced);
 
     // Players' flight (0.2.0-dev.33.28). The defaults say no.
@@ -55,6 +56,7 @@ internal interface IRideBinding
 
     // RideSeat.GroundBlows (0.2.0-dev.33.31).
     bool GroundBlows => false;
+    AttachmentEase? EaseIn => null;
 
     // Players' flight (0.2.0-dev.33.28). The defaults say no, or nothing.
     AttachmentOffset Offset => default;
@@ -845,6 +847,9 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
             Drive = Binding.DriveMode,
             FlightPhase = Binding.Phase,
             GroundBlows = Binding.GroundBlows,
+            EaseIn = Binding.EaseIn,
+            Arrival = Binding.EaseIn is null || Status is RideStatus.Exiting or RideStatus.Ended ? default :
+                Attachment?.Arrival ?? new(AttachmentArrivalState.Waiting, 0),
         };
     }
 }

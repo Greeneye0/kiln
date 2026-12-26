@@ -4,6 +4,7 @@
 // table that Kiln.Gameplay hands the server's messages to.
 #include "rider_view.h"
 #include "rider_seat.h"
+#include "rider_arrival.h"
 
 #include <chrono>
 #include <cstddef>
@@ -25,6 +26,7 @@ double steady() {
 
 Book g_book;
 Seats g_seats;
+Arrivals g_arrivals;
 std::atomic<int32_t> g_slot{-1};      // EntityAttachment among the program's read names, while the wrap stands
 std::atomic<bool> g_faulted{false};
 bool g_layout = false, g_published = false, g_told_off = false;
@@ -87,13 +89,30 @@ KilnResult KILN_CALL seat(uint32_t rider, uint32_t body, uint32_t slot, const Po
     return g_seats.set(rider, body, slot, *rest, *base, over, clock()) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
 }
 
-constexpr Table g_table{{sizeof(Table), 1}, &glide, &seat};
+KilnResult KILN_CALL ease(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve) {
+    if (!child || !parent || child == parent || !id || !std::isfinite(seconds) || seconds < 0 ||
+        !std::isfinite(limit) || limit < 0 || curve > 1) return KILN_ERR_INVALID_ARGUMENT;
+    return g_arrivals.tell(child, parent, id, seconds, limit, curve, clock(), &stands) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+}
+
+KilnResult KILN_CALL arrival(uint32_t child, uint64_t id, Arrival* out) {
+    if (!out || !child) return KILN_ERR_INVALID_ARGUMENT;
+    if (!stands()) return KILN_ERR_UNAVAILABLE;
+    *out = g_arrivals.read(child, id);
+    return KILN_OK;
+}
+
+constexpr Table g_table{{sizeof(Table), 1}, &glide, &seat, &ease, &arrival};
 
 }  // namespace
 
 double (*clock)() = &steady;
 
-void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of) {
+void previous(uintptr_t world, TransformReader read) {
+    if (g_arrivals.active() && stands()) g_arrivals.previous(world, read, clock());
+}
+
+void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider, uintptr_t world, SlotReader place_of, TransformReader read) {
     uint32_t size = 0;
     uint8_t writable = 0;
     void* place = game_slice_slot(slice, iter, KILN_GAME_LIST_READ, g_slot.load(std::memory_order_acquire), &size, &writable);
@@ -111,15 +130,19 @@ void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider,
     const uint32_t body = swap.sent.parent;
     uint32_t slot = Seats::kNone;
     Pose at{};
+    bool changed = false;
     if (g_seats.count() && g_seats.asks(rider, body, sent, now, &slot, &at)) {
         const Pose base = at;
         g_book.draw(rider, body, base, now, &at);  // on a way too: that one is with the mount at rest
         Pose joint{};
-        const bool read = slot != Seats::kNone && place_of(world, body, slot, &joint);
-        if (!g_seats.draw(rider, slot, at, sent, read ? &joint : nullptr, now, &drawn)) return;
-    } else if (!g_book.draw(rider, body, sent, now, &drawn)) {
-        return;
+        const bool found = slot != Seats::kNone && place_of(world, body, slot, &joint);
+        changed = g_seats.draw(rider, slot, at, sent, found ? &joint : nullptr, now, &drawn);
+    } else if (g_book.count()) {
+        changed = g_book.draw(rider, body, sent, now, &drawn);
     }
+    if (!changed) drawn = sent;
+    if (g_arrivals.active() && g_arrivals.draw(rider, body, world, read, now, &drawn)) changed = true;
+    if (!changed) return;
     swap.drawn = swap.sent;
     std::memcpy(swap.drawn.local, drawn.at, sizeof drawn.at);
     std::memcpy(swap.drawn.turn, drawn.turn, sizeof drawn.turn);
@@ -139,7 +162,7 @@ void Swaps::put_back() {
 }
 
 bool drawing() {
-    return (g_book.count() || g_seats.count()) && stands();
+    return (g_book.count() || g_seats.count() || g_arrivals.active()) && stands();
 }
 
 void ready() {
@@ -175,6 +198,7 @@ void tick() {
     if (g_faulted.load(std::memory_order_acquire) && g_slot.exchange(-1, std::memory_order_acq_rel) >= 0) {
         g_book.clear();
         g_seats.clear();
+        g_arrivals.clear();
         tell_off("a fault while swapping a rider's offset");
     }
     for (const Drawn& way : g_book.take(clock())) {
@@ -195,6 +219,7 @@ void off() {
     g_slot.store(-1, std::memory_order_release);
     g_book.clear();
     g_seats.clear();
+    g_arrivals.clear();
     g_told = 0;
 }
 
