@@ -190,7 +190,9 @@ A 33.x client or server on the other side receives no new messages and keeps its
 - Run `kiln reload <id>` (or `kiln reload` inside the project), use `Kiln.Mods.ReloadAsync(id)`, or put
   `reload <id>` or `reload-test <id> <n>` in `kiln/control/<name>.cmd`. The control folder gets a `.result.json` reply.
 - Create an empty `reload` file in the mod folder. Kiln.Host's existing control poller claims the file and writes
-  `hotload.status` there. It refuses native requests when no world is stepping. Without a managed host, a native
+  `hotload.status` there: one line, `ok: <answer>` or `refused (<code>): <answer>`. The codes are `declined`, `busy`,
+  `world-loading`, `player-joining`, `load-failed`, `init-failed`, `not-reloadable` and `not-found`, and with
+  Kiln.Host also `no-world` (no world is stepping), `debugger-attached` and `error`. Without a managed host, a native
   mod can explicitly offer `ctx->safe_point()` outside a lease at server Pre or joined client Pre. This checks for
   triggers at most once a second and can run a swap synchronously.
 - The native `kiln.native.reload` v1 service offers `count`, `get`, `find` and `trigger_folder` on any thread.

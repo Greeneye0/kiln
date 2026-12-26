@@ -1825,11 +1825,18 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
 
     /// <summary>Reloads an opt-in (<c>"reload": true</c>) native mod through <c>kiln.native.reload</c>. Returns null
     /// when <paramref name="id"/> is not a reloadable native mod (falling through to RestartRequired or not loaded).</summary>
-    internal ModOperationResult? TryReloadNativeMod(string id)
+    internal ModOperationResult? TryReloadNativeMod(string id) => TryReloadNativeMod(id, out _);
+
+    /// <inheritdoc cref="TryReloadNativeMod(string)"/>
+    internal ModOperationResult? TryReloadNativeMod(string id, out NativeReloadResult result)
     {
+        result = NativeReloadResult.NotFound;
         if (!Manifest.IdPattern.IsMatch(id)) return null;
-        if (_nativeReload.Find(id) is not { ReloadEnabled: true }) return null;
+        if (_nativeReload.Find(id) is not { } entry) return null;
+        result = NativeReloadResult.NotReloadable;
+        if (!entry.ReloadEnabled) return null;
         var reply = _nativeReload.Reload(id);
+        result = reply.Result;
         if (reply.Result == NativeReloadResult.NotReloadable) return null;
         var ok = reply.Result == NativeReloadResult.Ok;
         return new ModOperationResult(ok, reply.Answer, ok ? [id] : []);
