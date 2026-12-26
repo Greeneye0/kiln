@@ -224,6 +224,22 @@ class NpcBodies(unittest.TestCase):
             self.assertTrue(run.run(update_manifest=True)["ok"])
         self.assertEqual(1, resolve.call_count)
 
+    def test_shared_clip_index_reparsed_on_change_during_manifest(self):
+        import copy
+        from unittest.mock import patch
+        self.doc["npcs"]["second"] = copy.deepcopy(self.doc["npcs"]["tobin"])
+        self.write()
+        original = B._body_bindings
+        index = self.mod / "assets/cooked/clips.json"
+
+        def replace_index(*args):
+            result = original(*args)
+            index.write_bytes(b'{"clips": {}}')
+            return result
+
+        with patch.object(B, "_body_bindings", replace_index), self.assertRaisesRegex(R.RecipeError, "missing clip"):
+            R.Run(self.recipe, TYPES).run(update_manifest=True)
+
     def stage_model(self):
         # The model emitter's output is synthetic: the split seam needs no installed game.
         model = self.mod / "assets/cooked/models_golem.model.bin"

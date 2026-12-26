@@ -857,12 +857,13 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         if rel not in seen:
             seen.add(rel)
             srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
+    digest = CP.output_hasher()
     report = {
         "tool": TOOL, "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
         "game": game.summary() if game else None, "types": tinfo,
         "native": {"path": Path(native.path).name, "version": native.version} if native else None,
         "inputs": in_report, "sources": srcs,
-        "outputs": [{"file": c.rel_recipe(f), "size": len(d), "sha256": sha256(d)} for f, d in files.items()],
+        "outputs": [{"file": c.rel_recipe(f), "size": len(d), "sha256": digest(d)} for f, d in files.items()],
         "index": c.rel_recipe(c.out / "audio.json"),
         "manifest": {"file": c.rel_recipe(c.manifest), "missing": missing, "mismatched": mismatched, "stale": stale},
         "steps": step_reports,
@@ -876,7 +877,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
     try:
         CP.write(report_file, report_bytes)
         # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
-        CP.receipt(game.dir if game else None, p, TOOL, {**outputs, report_file: report_bytes})
+        CP.receipt(game.dir if game else None, p, TOOL, {**outputs, report_file: report_bytes}, digest)
     except (CP.Refused, OSError) as e:
         raise RecipeError(f"{p}: the cook's report or receipt could not be written: {e}") from e
     report["report_file"] = str(report_file)

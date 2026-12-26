@@ -817,9 +817,10 @@ class Run:
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
         all_sources = set(sources_of(self.doc, self.dir))
         all_sources.update(Path(os.path.relpath(f, self.dir)).as_posix() for f in self.sidecars)
+        digest = CP.output_hasher()
         rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sorted(all_sources)},
-               "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
+               "outputs": [{"file": rel, "size": len(d), "sha256": digest(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
         if v := CP.kiln_version():
             rep["kiln"] = v
@@ -831,7 +832,7 @@ class Run:
             CP.write(report_file, report_bytes)
             # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
             game_dir = CP.game_dir_of(getattr(self.k, "path", None))
-            CP.receipt(game_dir, self.p, TOOL, {**outputs, report_file: report_bytes})
+            CP.receipt(game_dir, self.p, TOOL, {**outputs, report_file: report_bytes}, digest)
             if ok:
                 B.body_receipt(self.p, game_dir)
         except (B.BlocksError, CP.Refused, OSError) as e:

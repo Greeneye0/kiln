@@ -365,7 +365,23 @@ def tool_id():
     return v or None
 
 
-def receipt(game, recipe_path, tool, written):
+def output_hasher():
+    """Share report and receipt hashes of the same immutable output buffers for one cook.
+    Keep the object alive while its id is a key. Never reuse a hash by file name or timestamp."""
+    seen = {}
+
+    def digest(data):
+        if type(data) is not bytes:
+            return hashlib.sha256(data).hexdigest()
+        key = id(data)
+        if key not in seen:
+            seen[key] = data, hashlib.sha256(data).hexdigest()
+        return seen[key][1]
+
+    return digest
+
+
+def receipt(game, recipe_path, tool, written, digest=None):
     """Records what one cook wrote into the mod's assets/cooked, in the game's kiln/state/cook-receipts (one file per mod folder, recipe
     and tool, replaced by that recipe's next cook): each file by its path below the mod's assets folder (as assets.json names it) and
     its SHA-256. kiln.assets of that game loads a cooked file only when a receipt lists its bytes; the launcher checks the files of the
@@ -382,7 +398,7 @@ def receipt(game, recipe_path, tool, written):
     files = {}
     for f, data in written.items():
         rel = Path(os.path.normpath(os.path.abspath(f))).relative_to(os.path.normpath(os.path.abspath(assets))).as_posix()
-        files[rel] = hashlib.sha256(data).hexdigest()
+        files[rel] = digest(data) if digest is not None else hashlib.sha256(data).hexdigest()
     try:
         recipe = Path(os.path.abspath(recipe_path)).relative_to(os.path.abspath(mod)).as_posix()
     except ValueError:

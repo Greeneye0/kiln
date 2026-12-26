@@ -16,6 +16,22 @@ from cook import cookpaths as CP  # noqa: E402
 
 
 class PackagePaths(unittest.TestCase):
+    def test_hashes_belong_to_immutable_buffers_only(self):
+        buf = bytearray(b"same")
+        data = bytes(buf)
+        expected = hashlib.sha256(data).hexdigest()
+        digest = CP.output_hasher()
+        with mock.patch.object(hashlib, "sha256", wraps=hashlib.sha256) as h:
+            self.assertEqual(digest(data), expected)
+            self.assertEqual(digest(data), expected)
+            self.assertEqual(h.call_count, 1)
+            self.assertEqual(digest(buf), expected)
+            buf[0] += 1
+            self.assertNotEqual(digest(buf), expected)
+            self.assertEqual(h.call_count, 3)
+            self.assertEqual(CP.output_hasher()(data), expected)
+            self.assertEqual(h.call_count, 4)
+
     def test_new_leaf_needs_no_listing_and_no_result_is_kept(self):
         with tempfile.TemporaryDirectory() as d:
             mod = Path(d)
