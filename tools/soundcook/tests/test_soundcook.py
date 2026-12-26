@@ -640,6 +640,7 @@ class OverrideTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)  # run after the game archives close
         base = Path(self.tmp.name)
         self.game_dir = base / "game"
         self.game_dir.mkdir()
@@ -657,9 +658,6 @@ class OverrideTests(unittest.TestCase):
         self.inputs = {"click": {"guid": self.cue, "type": R.CUE}, "click_sound": {"guid": self.snd, "type": R.SOUND},
                        "line": {"guid": self.vo, "type": R.VO}}
         self.path = _mod(self.root, self.steps, {"inputs": self.inputs})
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def test_client(self):
         g = recipe.Game(self.game_dir)
@@ -729,6 +727,7 @@ class GoneSoundTests(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)  # run after the game archives close
         base = Path(self.tmp.name)
         self.game_dir = base / "game"
         self.game_dir.mkdir()
@@ -738,9 +737,6 @@ class GoneSoundTests(unittest.TestCase):
         self.addCleanup(setattr, GS, "FILE", real)
         GS.FILE = base / "game-sounds.bin"   # an earlier build's sounds too: GONE and GONE2
         GS.FILE.write_bytes(b"".join(sorted(map(GS.key, (self.snd, self.GONE, self.GONE2)))))
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def cook(self, cues, inputs=None, extra=()):
         steps = [{"op": "sound", "name": "chime", "src": "../audio/chime.wav", "channels": "mono"}, *extra]
