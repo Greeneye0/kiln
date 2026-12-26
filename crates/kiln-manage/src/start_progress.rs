@@ -662,6 +662,17 @@ impl LauncherStart {
         }
     }
 
+    /// What a mod took that a background cook had begun before Play waited for it (`cook_ahead::Joined::took`): the time
+    /// kept for it is the whole cook, not the part of it after Play.
+    pub fn cook_took(&mut self, key: &str, took_ms: u64) {
+        if let Some(s) = self.steps.last_mut().filter(|s| s.id == "cook" && s.took_ms.is_none()) {
+            s.part_starts.remove(key);
+            if let Some(p) = s.parts.iter_mut().find(|p| p.key == key) {
+                p.ms = took_ms.clamp(1, MAX_MS);
+            }
+        }
+    }
+
     /// The cook ended at `now` (`cook` the mods it cooked, whatever the outcome).
     pub fn cook_done(&mut self, now: i64) {
         let at = self.rel(now);
@@ -805,26 +816,38 @@ fn median(mut v: Vec<u64>) -> Option<u64> {
     Some(if n % 2 == 1 { v[n / 2] } else { ((v[n / 2 - 1] as u128 + v[n / 2] as u128) / 2) as u64 })
 }
 
+/// What one piece of a step (a mod the cook makes, [`cook_key`]) took in the last up to [`BASIS`] starts that have it,
+/// and whether that is this very piece. A mod that changed has a new identity and so a new key: its earlier versions'
+/// times count then. Empty: never made on this PC.
+fn piece_times(history: &[KeptStart], id: &str, key: &str) -> (Vec<u64>, bool) {
+    let times = |is: &dyn Fn(&str) -> bool| -> Vec<u64> {
+        history.iter().rev().filter_map(|r| r.step(id)?.parts.iter().find(|p| is(&p.key)).map(|p| p.ms)).take(BASIS).collect()
+    };
+    let exact = times(&|k| k == key);
+    if !exact.is_empty() {
+        return (exact, true);
+    }
+    match key.split_once('@') {
+        Some((of, _)) => (times(&|k| k.split_once('@').is_some_and(|(o, _)| o == of)), false),
+        None => (exact, true),
+    }
+}
+
 /// A step's usual time (contract section 2): the median over the last up to [`BASIS`] kept starts with the same Kiln
 /// and profile fingerprint; if none, over the last up to [`BASIS`] of the install, each scaled by `total` when both
 /// have one; if none either, None. A step made of known pieces (the cook's mods) is the sum of each piece's median over
-/// the starts that have it, when every piece has one.
+/// the starts that have it ([`piece_times`]); None when a piece was never made here: what a start that made other
+/// pieces took, or one that had nothing to make, says nothing about it.
 pub fn usual(history: &[KeptStart], id: &str, total: Option<u64>, keys: &[String], kiln: Option<&str>, fingerprint: Option<&str>) -> Option<Usual> {
     if !keys.is_empty() {
-        let mut sum = 0;
-        let mut starts = 0;
-        let mut all = true;
+        let mut u = Usual { ms: 0, starts: 0, same: true };
         for k in keys {
-            let v: Vec<u64> = history.iter().rev().filter_map(|r| r.step(id)?.parts.iter().find(|p| &p.key == k).map(|p| p.ms)).take(BASIS).collect();
-            starts = starts.max(v.len() as u32);
-            match median(v) {
-                Some(m) => sum = u64::saturating_add(sum, m),
-                None => all = false,
-            }
+            let (v, exact) = piece_times(history, id, k);
+            u.starts = u.starts.max(v.len() as u32);
+            u.same &= exact;
+            u.ms = u.ms.saturating_add(median(v)?);
         }
-        if all {
-            return Some(Usual { ms: sum, starts, same: true });
-        }
+        return Some(u);
     }
     let same: Vec<u64> = history.iter().rev()
         .filter(|r| kiln.is_some_and(|k| r.kiln == k) && fingerprint.is_some_and(|f| r.fingerprint == f))
@@ -944,9 +967,7 @@ pub fn estimate_by(plan: &[String], steps: &[StepNow], now: u64, history: &[Kept
 /// history (the mods still to cook, the running one less what it has taken), else its usual time less what it has taken.
 fn running_left(s: &StepNow, usual_ms: u64, now: u64, history: &[KeptStart], id: &str) -> u64 {
     if !s.keys.is_empty() {
-        let each: Option<Vec<u64>> = s.keys.iter().map(|k| {
-            median(history.iter().rev().filter_map(|r| r.step(id)?.parts.iter().find(|p| &p.key == k).map(|p| p.ms)).take(BASIS).collect())
-        }).collect();
+        let each: Option<Vec<u64>> = s.keys.iter().map(|k| median(piece_times(history, id, k).0)).collect();
         if let Some(each) = each {
             let ended = s.parts.iter().filter(|p| p.ms > 0).count();
             let running = each.get(ended).map_or(0, |u| u.saturating_sub(now.saturating_sub(s.part_ms)));

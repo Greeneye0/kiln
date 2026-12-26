@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import type { Task } from "../src/api/commands";
 import { COOK_AHEAD, cookingMod, cookingMods, sayOnce } from "../src/shell/cookAhead";
+import { shownTasks } from "../src/ui/TaskProgress";
 import { displayTaskMessage } from "../src/ui/taskTitle";
 import { registerLocale, setLanguage, t } from "../src/i18n";
 import en from "../src/i18n/en.json";
@@ -41,6 +42,21 @@ test("no row says so while the cook waits, before its first mod, after its end, 
   expect(at("steam", task("a", undefined))).toBeNull();
   for (const state of ["done", "failed", "canceled"] as const) expect(at("steam", task("a", "steam/horse", state))).toBeNull();
   expect(at("steam", task("a", "steam/horse", "running", "cook_run"))).toBeNull();
+});
+
+test("the task list shows the background cook and the Play that waits for it as one entry, Play's", () => {
+  const shown = (...tasks: Task[]) => shownTasks(Object.fromEntries(tasks.map((x) => [x.id, x])), tasks.map((x) => x.id));
+  const ended = (id: string, joined: boolean): Task => ({ ...task(id, "steam/horse", "done"), result: { gameId: "steam", mods: [], joined } });
+  const other = task("other", undefined, "running", "runtime_install");
+  expect(shown(task("play", "steam/", "running", "cook_run"), other, task("bg", "steam/horse"))).toEqual(["play", "other"]);
+  // another game's Play, "Cook again" (no stage) and a Play that ended stand for no cook but their own
+  expect(shown(task("play", "beta/", "running", "cook_run"), task("bg", "steam/horse"))).toEqual(["play", "bg"]);
+  expect(shown(task("again", undefined, "running", "cook_run"), task("bg", "steam/horse"))).toEqual(["again", "bg"]);
+  expect(shown(task("play", "steam/", "canceled", "cook_run"), task("bg", "steam/horse"))).toEqual(["play", "bg"]);
+  // ended: Play's entry stays, a cook nobody waited for has its own
+  expect(shown(task("play", "steam/", "done", "cook_run"), ended("bg", true))).toEqual(["play"]);
+  expect(shown(ended("bg", false))).toEqual(["bg"]);
+  expect(shown(task("bg", "steam/horse", "failed"))).toEqual(["bg"]);
 });
 
 test("a task's failed mods are said once in a run of the launcher", () => {
