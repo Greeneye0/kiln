@@ -27,6 +27,8 @@ public sealed unsafe class FakeAudio : IDisposable
     public IReadOnlyList<SoundId> LastGroup { get; private set; } = [];
     /// <summary>How long the last group could wait for its sounds to load.</summary>
     public TimeSpan LastWait { get; private set; }
+    /// <summary>The fade of the last <see cref="Sound.Stop"/>, zero when it had none.</summary>
+    public TimeSpan LastStopFade { get; private set; }
 
     /// <summary>Install the table until disposal. Use inside the lifetime of your KilnHarness.</summary>
     public FakeAudio()
@@ -164,7 +166,7 @@ public sealed unsafe class FakeAudio : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Stop(uint id, long fade)
     {
-        if (_live is { } f) lock (f) return f.StopOne(id);
+        if (_live is { } f) lock (f) { f.LastStopFade = TimeSpan.FromTicks(fade / 100); return f.StopOne(id); }
         return N.NotFound;
     }
     private static uint StateOf(SoundEndReason reason) => (uint)(reason switch
