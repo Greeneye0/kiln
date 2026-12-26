@@ -36,6 +36,9 @@ public sealed class PadTriggersKitTests
         kiln.Input.SetGameTrigger(GameTriggerEffect.BowCharging, enabled: false);
         kiln.Input.WorldChange();
         Assert.Equal((GameTriggerEffect.None, false), (got[^1].Effect, got[^1].Enabled));
+        int count = got.Count;
+        kiln.Input.WorldChange();
+        Assert.Equal(count, got.Count);  // no second release of the same request
     }
 
     [Fact]
