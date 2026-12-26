@@ -200,7 +200,7 @@ A 33.x client or server on the other side receives no new messages and keeps its
    original, so you can overwrite the original. Kiln loads the copies and looks up the first DLL's init export
    before disturbing the running mod. A missing file, load failure or missing init leaves it running. Keep
    `DllMain` free of registrations and other side effects. Windows can run it even on a later decline.
-2. Kiln stops admitting new calls to the old generation and gives active leases a short time to finish.
+2. Kiln stops admitting new calls to the old generation and gives active leases a 50 ms retry budget to finish.
    If a call is still busy, Kiln restores admission and refuses before touching mod state. No gate is held
    while calling a mod or removing a hook.
 3. The optional old export `kiln_mod_prepare(char* reason, size_t reason_cap)` may decline by returning nonzero

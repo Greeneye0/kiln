@@ -119,8 +119,9 @@ struct Env {
     // Optional log sink (KILN_LOG_INFO / WARN / ERROR) and monotonic ms clock.
     void (*log)(void* ctx, int level, std::string_view message) = nullptr;
     double (*now_ms)(void* ctx) = nullptr;
-    // M5 quiescence barrier budget (try_lock retries only; never blocking lock()).
-    uint32_t quiescence_timeout_ms = 10;
+    // Allow an admitted reader to be descheduled for a time slice. This budget is
+    // for try_lock retries before prepare only. Hook removal never waits.
+    uint32_t quiescence_timeout_ms = 50;
     uint32_t quiescence_sleep_ms = 1;
 };
 
@@ -169,13 +170,16 @@ public:
         auto* gen = static_cast<Generation*>(token);
         ModRecord* mod = gen ? gen->mod : nullptr;
         auto& leases = thread_leases();
-        // Late detours can spend an arbitrary time in the next mod. Keep the matching leave
-        // on the stack, but never let a rejected call hold the gate while forwarding.
+        // A stream of rejected calls must not keep taking the shared lock while the
+        // reloader tries to drain it. Recheck under the gate if admission looked open:
+        // it can close between this read and lock_shared. Only opt-in mods enter here.
+        if (mod && mod->active.load(std::memory_order_acquire) != gen) mod = nullptr;
         const bool entered = leases.enter(
             gen, mod,
             [](ModRecord& m) noexcept { m.gate.lock_shared(); },
             [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); });
-        if (!entered && !leases.overflow) {
+        if (mod && !entered && !leases.overflow) {
+            // Lost the race. Keep the paired leave but drop the gate before forwarding.
             c_leave();
             leases.stack[leases.depth++] = nullptr;
         }
