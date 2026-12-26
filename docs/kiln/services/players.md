@@ -215,6 +215,12 @@ Players.JoinedOrPresent += p => Greet(p);   // Ada and Bob, in game at a hot rel
 
 Unavailable service: `All`, `Find`, ... and subscribing throw `NotSupportedException`; check `Players.Available`.
 
+On a joined client (`Client.IsRemote`) `Players.Available` is true, but the player records are the server's: `All` is
+empty there (seen in game on 0.2.0-dev.33.36), and `Connected`, `Count` and `Find`, which read the same records, find no
+one. A `both` mod's `Context.Tick` handlers run on a joined client too, on the client world's steps
+([which world drives the mods](../modding/lifecycle.md)): guard server work with `if (Client.IsRemote) return;` rather
+than with `Players.Available`.
+
 ## A player's game language
 
 Since 0.2.0-dev.33.23 (mod API 0.2.71; More Spells, sailia). `Players.LanguageOf(player)` is, on the server, the language
