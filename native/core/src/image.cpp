@@ -45,7 +45,9 @@ std::string sha256_of(const std::filesystem::path& file, const uint8_t* data, si
             if (read) {
                 std::vector<uint8_t> buf(1 << 20);
                 DWORD got = 0;
-                while (ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) && got)
+                // to the end or no digest: a read that fails part way (a locked range, a disk error) left the loop
+                // too, and the bytes before it gave the digest of a file that is not there
+                while ((read = ReadFile(h, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) != 0) && got)
                     ok = ok && BCryptHashData(hash, buf.data(), got, 0) == 0;
                 CloseHandle(h);
             }
