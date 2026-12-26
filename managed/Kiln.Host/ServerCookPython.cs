@@ -29,7 +29,15 @@ internal sealed record ResolvedPython(
     int Major,
     int Minor,
     string ZstdBackend,
-    string Source);
+    string Source,
+    string? Unpacked = null) : IDisposable
+{
+    public void Dispose()
+    {
+        if (Unpacked is not null)
+            try { Directory.Delete(Unpacked, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+}
 
 internal sealed record PythonResolution(
     PythonResolutionStatus Status,
@@ -45,7 +53,7 @@ internal sealed record PinnedPythonSpec(
 
 /// <summary>Locates Kiln's cook tools (<c>kiln/cooktools</c> or <c>KILN_REPO</c>) and a verified Python interpreter
 /// (&gt;= 3.10 with a zstd decoder): <c>KILN_PYTHON</c> → config <c>python</c> → <c>kiln/python/python.exe</c> →
-/// cached unpacked pinned package → pre-uploaded pinned <c>kiln/cook/python.zip</c> (no <c>.exe</c> upload over FTP) →
+/// verified cached or pre-uploaded pinned <c>kiln/cook/python.zip</c> (no <c>.exe</c> upload over FTP) →
 /// <c>PATH</c> → opt-in verified HTTPS download (<c>"download": true</c> only).</summary>
 internal static class ServerCookPython
 {
@@ -92,9 +100,9 @@ internal static class ServerCookPython
     internal static ResolvedCookTools? LocateCookTools(string gameDir, string? envRepo = null)
     {
         var shipped = Path.Combine(gameDir, "kiln", "cooktools");
-        if (HasTools(shipped)) return DescribeTools(shipped);
+        if (ServerCookHash.PlainPathUnder(gameDir, shipped) && HasTools(shipped)) return DescribeTools(shipped);
         var repo = envRepo ?? Environment.GetEnvironmentVariable("KILN_REPO");
-        if (!string.IsNullOrWhiteSpace(repo) && HasTools(repo)) return DescribeTools(repo);
+        if (!string.IsNullOrWhiteSpace(repo) && Path.IsPathFullyQualified(repo) && HasTools(repo)) return DescribeTools(repo);
         return null;
     }
 
@@ -206,37 +214,74 @@ internal static class ServerCookPython
 
         var exeName = OperatingSystem.IsWindows() ? "python.exe" : "python3";
         var bundled = Path.Combine(gameDir, "kiln", "python", exeName);
-        if (File.Exists(bundled)) candidates.Add((bundled, "kiln/python", false));
+        if (File.Exists(bundled) && ServerCookHash.PlainPathUnder(gameDir, bundled)) candidates.Add((bundled, "kiln/python", false));
 
-        var cacheRoot = Path.Combine(dataDir, "cook", "python", pin.Sha256[..16]);
-        var cachedExe = Path.Combine(cacheRoot, "python.exe");
-        if (IsVerifiedUnpacked(cacheRoot, pin)) candidates.Add((cachedExe, "cached pinned Python " + pin.Version, false));
-
-        // Pre-uploaded pinned zip (kiln/cook/python.zip): lets FTP-only hosts provide Python without uploading an .exe.
-        var uploadedZip = Path.Combine(gameDir, "kiln", "cook", "python.zip");
-        if (File.Exists(uploadedZip) && !IsVerifiedUnpacked(cacheRoot, pin))
+        // Cache only the zip outside per-mod data. Each start extracts a private copy from verified bytes.
+        var parent = Path.Combine(gameDir, "kiln", "cook");
+        var uploaded = Path.Combine(parent, "python.zip");
+        var saved = Path.Combine(parent, pin.Sha256 + ".zip");
+        var unpacked = Path.Combine(parent, ".python-" + Guid.NewGuid().ToString("N"));
+        PythonResolution Pinned(string zip, string label, bool download)
         {
-            var unpackErr = VerifyAndUnpackZip(uploadedZip, cacheRoot, pin, log, sourceLabel: "kiln/cook/python.zip");
-            if (unpackErr is not null)
-                return new PythonResolution(PythonResolutionStatus.HashMismatch, tools, null, unpackErr);
-            if (File.Exists(cachedExe)) candidates.Add((cachedExe, "kiln/cook/python.zip (pinned " + pin.Version + ")", false));
+            var keep = false;
+            var safePath = false;
+            try
+            {
+                if (!ServerCookHash.PlainPathUnder(gameDir, zip)) throw new IOException("the Python archive path crosses a link");
+                safePath = true;
+                if (download)
+                {
+                    Directory.CreateDirectory(parent);
+                    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    downloader(pin.Url, zip, MaxDownloadBytes, limit.Token).GetAwaiter().GetResult();
+                }
+                var error = VerifyAndUnpackZip(zip, unpacked, pin, log, label);
+                if (error is not null)
+                    return new(PythonResolutionStatus.HashMismatch, tools, null, error);
+                if (download) File.Move(zip, saved, overwrite: true);
+                var exe = Path.Combine(unpacked, "python.exe");
+                var probe = prober(exe, tools.Root, probeTimeout);
+                if (probe.SpawnForbidden)
+                    return new(PythonResolutionStatus.SpawnForbidden, tools, null, probe.Error ?? "the host refused to start Python");
+                if (!probe.Ok || probe.Major < 3 || (probe.Major == 3 && probe.Minor < 10) || string.IsNullOrEmpty(probe.Zstd))
+                    return new(PythonResolutionStatus.DownloadFailed, tools, null, probe.Error ?? "pinned Python could not read game files");
+                keep = true;
+                return new(PythonResolutionStatus.Ok, tools,
+                    new(exe, probe.Major, probe.Minor, probe.Zstd, label, unpacked), $"using Python {pin.Version} from {label}");
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                return new(PythonResolutionStatus.DownloadFailed, tools, null, $"could not prepare Python {pin.Version}: {e.Message}");
+            }
+            finally
+            {
+                if (safePath && download) try { File.Delete(zip); } catch { }
+                if (safePath && !keep) try { Directory.Delete(unpacked, recursive: true); } catch { }
+            }
         }
-
-        // System PATH
-        var pathEnv = overrides is not null ? overrides.PathEnv : Environment.GetEnvironmentVariable("PATH");
-        foreach (var p in FindOnPath(pathEnv)) candidates.Add((p, "PATH", false));
 
         string? firstProblem = null;
         var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var (candidate, source, isExplicit) in candidates)
+        var pathEnv = overrides is not null ? overrides.PathEnv : Environment.GetEnvironmentVariable("PATH");
+        var probeClock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (candidate, source, isExplicit) in candidates.Concat(FindOnPath(pathEnv).Select(p => (p, "PATH", false))))
         {
+            if (source == "PATH" && (File.Exists(uploaded) || File.Exists(saved))) break;
+            if (probeClock.Elapsed >= probeTimeout) break;
             if (!seen.Add(candidate)) continue;
+            if (source != "kiln/python" && !IsSystemInterpreter(candidate, gameDir, dataDir))
+            {
+                if (isExplicit) firstProblem ??= $"{source} must name an absolute interpreter outside the game and mod folders";
+                continue;
+            }
             if (!File.Exists(candidate))
             {
                 if (isExplicit) firstProblem ??= $"{source} ({candidate}) does not exist";
                 continue;
             }
-            var probe = prober(candidate, tools.Root, probeTimeout);
+            var remaining = probeTimeout - probeClock.Elapsed;
+            if (remaining <= TimeSpan.Zero) break;
+            var probe = prober(candidate, tools.Root, remaining);
             if (probe.SpawnForbidden)
                 return new PythonResolution(PythonResolutionStatus.SpawnForbidden, tools, null,
                     probe.Error ?? $"this host forbids starting another program ({candidate})");
@@ -260,90 +305,64 @@ internal static class ServerCookPython
                 $"using Python {probe.Major}.{probe.Minor} ({probe.Zstd}) from {source}");
         }
 
-        // Opt-in download only: never downloads unless the server owner explicitly enabled "download": true.
+        if (File.Exists(uploaded)) return Pinned(uploaded, "kiln/cook/python.zip", false);
+        if (File.Exists(saved))
+        {
+            var cached = Pinned(saved, "cached Python", false);
+            if (!config.Download || cached.Status != PythonResolutionStatus.HashMismatch) return cached;
+        }
         if (config.Download)
-        {
-            var dl = DownloadAndUnpack(cacheRoot, pin, downloader, log);
-            if (dl.Error is not null)
-                return new PythonResolution(dl.HashMismatch ? PythonResolutionStatus.HashMismatch : PythonResolutionStatus.DownloadFailed,
-                    tools, null, dl.Error);
-            var probe = prober(cachedExe, tools.Root, probeTimeout);
-            if (probe.SpawnForbidden)
-                return new PythonResolution(PythonResolutionStatus.SpawnForbidden, tools, null,
-                    probe.Error ?? $"this host forbids starting another program ({cachedExe})");
-            if (probe.Ok && (probe.Major > 3 || (probe.Major == 3 && probe.Minor >= 10)) && !string.IsNullOrEmpty(probe.Zstd))
-                return new PythonResolution(PythonResolutionStatus.Ok, tools,
-                    new ResolvedPython(cachedExe, probe.Major, probe.Minor, probe.Zstd, "downloaded pinned Python " + pin.Version),
-                    $"using downloaded Python {probe.Major}.{probe.Minor} ({probe.Zstd})");
-            return new PythonResolution(PythonResolutionStatus.DownloadFailed, tools, null,
-                $"downloaded Python {pin.Version} failed verification: {probe.Error ?? "no usable zstd decoder"}");
-        }
+            return Pinned(Path.Combine(parent, ".download-" + Guid.NewGuid().ToString("N")), pin.Url, true);
 
-        var detail = firstProblem is not null ? firstProblem + "; " : "";
-        return new PythonResolution(PythonResolutionStatus.NotFound, tools, null,
-            detail + $"no usable Python 3.10+ with zstd was found (set \"download\": true in kiln/config/cook.json to fetch pinned Python {pin.Version}, " +
-            $"upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip, or set KILN_PYTHON)");
+        return new(PythonResolutionStatus.NotFound, tools, null,
+            (firstProblem is null ? "" : firstProblem + ". ") +
+            $"No Python with zstd. Upload python-{pin.Version}-embed-amd64.zip as kiln/cook/python.zip.");
     }
 
-    internal static bool IsVerifiedUnpacked(string cacheRoot, PinnedPythonSpec pin)
+    private static bool IsSystemInterpreter(string path, string game, string data)
     {
-        var marker = Path.Combine(cacheRoot, ".from");
-        if (!File.Exists(marker) || !File.Exists(Path.Combine(cacheRoot, "python.exe"))) return false;
+        if (!Path.IsPathFullyQualified(path)) return false;
         try
         {
-            if (File.ReadAllText(marker).Trim() != pin.Sha256) return false;
-            if (!pin.RequireWindowsEmbedEntries) return true;
-            return File.Exists(Path.Combine(cacheRoot, "LICENSE.txt")) &&
-                   File.Exists(Path.Combine(cacheRoot, "_zstd.pyd")) &&
-                   Directory.EnumerateFiles(cacheRoot, "python3*.zip").Any() &&
-                   Directory.EnumerateFiles(cacheRoot, "python3*._pth").Any();
+            if (!File.Exists(path)) return false;
+            var resolved = new FileInfo(path).ResolveLinkTarget(true)?.FullName ?? Path.GetFullPath(path);
+            foreach (var file in new[] { Path.GetFullPath(path), resolved })
+            {
+                for (var dir = Path.GetDirectoryName(file); dir is not null; dir = Path.GetDirectoryName(dir))
+                {
+                    if (ServerCookHash.IsLinkOrReparse(dir) ||
+                        ServerCookHash.NormalizeFolderKey(dir) == ServerCookHash.NormalizeFolderKey(game) ||
+                        ServerCookHash.NormalizeFolderKey(dir) == ServerCookHash.NormalizeFolderKey(data) ||
+                        File.Exists(Path.Combine(dir, Manifest.FileName))) return false;
+                }
+            }
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    private static (string? Error, bool HashMismatch) DownloadAndUnpack(
-        string cacheRoot, PinnedPythonSpec pin, DownloadDelegate downloader, Action<LogLevel, string> log)
-    {
-        var parent = Path.GetDirectoryName(cacheRoot)!;
-        Directory.CreateDirectory(parent);
-        var tmpZip = Path.Combine(parent, ".download-" + RandomNumberGenerator.GetHexString(8, lowercase: true) + ".zip.tmp");
-        try
-        {
-            log(LogLevel.Info, $"cook: downloading pinned Python {pin.Version} from {pin.Url} (\"download\": true in kiln/config/cook.json)");
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
-            downloader(pin.Url, tmpZip, MaxDownloadBytes, cts.Token).GetAwaiter().GetResult();
-            var err = VerifyAndUnpackZip(tmpZip, cacheRoot, pin, log, sourceLabel: pin.Url);
-            if (err is not null)
-                return (err, err.Contains("sha256 mismatch", StringComparison.OrdinalIgnoreCase));
-            return (null, false);
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            return ($"failed to download pinned Python {pin.Version} from {pin.Url}: {e.Message}", false);
-        }
-        finally
-        {
-            try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
     internal static string? VerifyAndUnpackZip(string zipPath, string cacheRoot, PinnedPythonSpec pin, Action<LogLevel, string> log, string sourceLabel)
     {
         try
         {
-            var (got, size) = ServerCookHash.Sha256File(zipPath);
+            // The archive we unpack must be the bytes we hashed, even if an FTP upload replaces the file.
+            using var input = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var size = input.Length;
             if (size > MaxDownloadBytes)
                 return $"{sourceLabel}: archive exceeds {MaxDownloadBytes >> 20} MiB limit ({size} bytes)";
+            var bytes = new byte[(int)size];
+            input.ReadExactly(bytes);
+            var got = ServerCookHash.Sha256Hex(bytes);
             if (!got.Equals(pin.Sha256, StringComparison.OrdinalIgnoreCase))
                 return $"{sourceLabel}: sha256 mismatch (got {got}, expected pinned {pin.Sha256}); nothing was unpacked";
 
             var parent = Path.GetDirectoryName(cacheRoot)!;
             Directory.CreateDirectory(parent);
-            var tmpDir = Path.Combine(parent, ".unpack-" + RandomNumberGenerator.GetHexString(8, lowercase: true));
+            var tmpDir = Path.Combine(parent, ".unpack-" + RandomNumberGenerator.GetHexString(32, lowercase: true));
             try
             {
                 Directory.CreateDirectory(tmpDir);
-                using (var archive = ZipFile.OpenRead(zipPath))
+                using (var archive = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read))
                 {
                     if (archive.Entries.Count > MaxZipEntries)
                         return $"{sourceLabel}: zip has too many entries ({archive.Entries.Count})";
@@ -388,8 +407,6 @@ internal static class ServerCookPython
                     if (pin.RequireWindowsEmbedEntries && (!hasLicense || !hasZstd || !hasStdlib || !hasPth))
                         return $"{sourceLabel}: archive is incomplete (missing LICENSE.txt, _zstd.pyd, python3*.zip or python3*._pth)";
                 }
-                File.WriteAllText(Path.Combine(tmpDir, ".from"), pin.Sha256 + "\n");
-                if (Directory.Exists(cacheRoot)) Directory.Delete(cacheRoot, recursive: true);
                 Directory.Move(tmpDir, cacheRoot);
                 log(LogLevel.Info, $"cook: verified and unpacked pinned Python {pin.Version} into {cacheRoot}");
                 return null;
@@ -399,7 +416,7 @@ internal static class ServerCookPython
                 try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true); } catch { }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
             return $"{sourceLabel}: could not unpack pinned Python: {e.Message}";
         }
@@ -407,16 +424,16 @@ internal static class ServerCookPython
 
     private static async Task DefaultDownloadAsync(string url, string destinationPath, long maxBytes, CancellationToken ct)
     {
-        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        if (url != ServerCookConfig.PinnedPythonUrl)
             throw new InvalidDataException($"refused non-HTTPS download URL: {url}");
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Kiln-ServerCook/1.0");
         using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is { } cl && cl > maxBytes)
             throw new InvalidDataException($"download exceeds {maxBytes >> 20} MiB limit ({cl} bytes)");
         await using var src = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await using var dst = new FileStream(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         var buf = new byte[65536];
         long total = 0;
         int n;
@@ -435,7 +452,7 @@ internal static class ServerCookPython
         foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var trimmed = dir.Trim().Trim('"');
-            if (string.IsNullOrEmpty(trimmed)) continue;
+            if (!Path.IsPathFullyQualified(trimmed)) continue;
             foreach (var name in names)
             {
                 var candidate = Path.Combine(trimmed, name);

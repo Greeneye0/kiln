@@ -251,7 +251,7 @@ public sealed class ServerCookTests : IDisposable
             });
         Assert.False(downloadCalled);
         Assert.Equal(PythonResolutionStatus.NotFound, res.Status);
-        Assert.Contains("\"download\": true", res.Message);
+        Assert.Contains("kiln/cook/python.zip", res.Message);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class ServerCookTests : IDisposable
         Assert.NotNull(r1.Python);
         Assert.EndsWith("python.exe", r1.Python!.Program);
 
-        // Second start reuses cached verified unpack with zero downloads even if Download=false!
+        // A second start verifies the cached zip again with downloads disabled.
         var r2 = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
         Assert.Equal(PythonResolutionStatus.Ok, r2.Status);
         Assert.Equal(1, downloads);
@@ -642,6 +642,62 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal(0, s3.CookedCount);
         Assert.True(s3.FailedCooks.ContainsKey("fake-server-mod"));
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "v.bin")), "SetAside must restore prior cooked files on failure");
+    }
+
+    [Fact]
+    public void Python_Does_Not_Probe_The_Game_Or_A_Mod_On_Path()
+    {
+        var (game, kiln, mods, data, _, _) = MakeServer("bad-path");
+        MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        var mod = WriteMod(mods, "package");
+        var name = OperatingSystem.IsWindows() ? "python.exe" : "python";
+        File.WriteAllText(Path.Combine(game, name), "not a program");
+        File.WriteAllText(Path.Combine(mod, name), "not a program");
+        var probed = new List<string>();
+        var result = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { },
+            new ServerCookPython.EnvironmentOverrides {
+                PathEnv = string.Join(Path.PathSeparator, game, mod),
+                Prober = (p, _, _) => { probed.Add(p); return new(true, 3, 14, "stdlib", false, null); }
+            });
+        Assert.Empty(probed);
+        Assert.Equal(PythonResolutionStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public void Python_Rechecks_Cached_Interpreter_And_Import_Files_Before_Probe()
+    {
+        var (game, kiln, _, data, _, _) = MakeServer("damaged");
+        MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        var (_, digest) = MakeZip(Path.Combine(kiln, "cook", "python.zip"),
+            ("python.exe", "original"), ("python314.zip", "stdlib"));
+        var ov = new ServerCookPython.EnvironmentOverrides {
+            PathEnv = "", Pin = new("3.14", "https://example.invalid", digest, false),
+            Prober = (p, _, _) => {
+                Assert.Equal("original", File.ReadAllText(p));
+                Assert.Equal("stdlib", File.ReadAllText(Path.Combine(Path.GetDirectoryName(p)!, "python314.zip")));
+                return new(true, 3, 14, "stdlib", false, null);
+            }
+        };
+        var first = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
+        var program = first.Python!.Program;
+        File.WriteAllText(program, "changed");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(program)!, "python314.zip"), "changed");
+        var again = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
+        Assert.Equal(PythonResolutionStatus.Ok, again.Status);
+    }
+
+    [Fact]
+    public void Python_No_Space_For_Download_Is_An_Ordinary_Failure()
+    {
+        var (game, kiln, _, data, _, _) = MakeServer("read-only");
+        MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        File.WriteAllText(Path.Combine(data, "cook"), "blocked");
+        File.WriteAllText(Path.Combine(kiln, "cook"), "blocked");
+        var result = ServerCookPython.Resolve(game, data, ServerCookConfig.Default with { Download = true },
+            (_, _) => { }, new ServerCookPython.EnvironmentOverrides {
+                PathEnv = "", Downloader = (_, _, _, _) => throw new IOException("disk full")
+            });
+        Assert.Equal(PythonResolutionStatus.DownloadFailed, result.Status);
     }
 
     private static string? FindSystemPython()
