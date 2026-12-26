@@ -4230,11 +4230,25 @@ void test_patch_groups() {
     check(kiln::hooks::allow_replacement(6, 5) && A->patch(5, e, e6, sizeof e6, &candidate) == KILN_OK &&
               A->patch_group(5, ab, 2, &candidate_group) == KILN_OK,
           "the candidate can use the old generation's single patch and group");
+    check(A->group_set(candidate_group, 1) == KILN_OK &&
+              A->group_state(candidate_group) == KILN_PATCH_GROUP_WAITING_ON && game_group_a(0) == 1,
+          "a candidate group cannot put a thread into rollback bytes during init");
     if (candidate) A->unpatch(candidate);
     if (candidate_group) A->unpatch(candidate_group);
     kiln::hooks::resume_owner(6);
     check(game_group_e(0) == 6 && A->unpatch(patch) == KILN_OK && game_group_e(0) == 5,
           "rollback restores the single patch and its handle");
+    const KilnPatchItem just_e[] = {place(e, e6, sizeof e6)};
+    KilnHandle commit_group = 0;
+    check(A->patch(5, e, e6, sizeof e6, &patch) == KILN_OK, "single patch before a successful replacement");
+    kiln::hooks::suspend_owner(5);
+    check(kiln::hooks::allow_replacement(5, 4) && A->patch_group(4, just_e, 1, &commit_group) == KILN_OK &&
+              A->group_set(commit_group, 1) == KILN_OK && game_group_e(0) == 5,
+          "replacement group waits while a single patch could still be restored");
+    kiln::hooks::commit_suspended_owner(5);
+    check(wait_state(commit_group, KILN_PATCH_GROUP_ON) && game_group_e(0) == 6 &&
+              A->unpatch(commit_group) == KILN_OK && wait_state(commit_group, KILN_PATCH_GROUP_NONE),
+          "a replacement group can switch on after commit and turn off again");
     const KilnPatchItem in_b[] = {place(b + 1, b20 + 1, 5)};
     check(A->patch_group(4, in_b, 1, &other) == KILN_ERR_UNAVAILABLE &&
               why_refused().find("already in a patch group of test") != std::string::npos,
