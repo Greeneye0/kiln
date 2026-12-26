@@ -599,9 +599,11 @@ By hand: stop the server and copy the backup's `savegame/` into the savegame fol
 
 ### A world that misses a mod is copied first (0.2.0-dev.33.23)
 
-When a mod is missing for one start (removed, failed to load, or one of its blocks was refused), the server drops that mod's
-placed things as it loads the world, with everything inside them, and its next save makes that final. Kiln copies the world
-first, before that save, whoever started the server:
+A mod can be missing for one start: removed, failed to load, or one of its blocks was refused. Since 1.0 its chests,
+stations, decor, beds, signs, doors, levers and teleporters then stay as plain ones of the game, with what they hold, until
+the mod is back ([what stays](client.md#what-stays-as-a-plain-thing-since-10)). Other things, such as a mod's villagers, and all of
+them before 1.0, are dropped as the server loads the world, and its next save makes that final. Kiln copies the world first,
+before that save, whoever started the server:
 
 - Kiln compares every loaded world with its own record of the world's last save. If a placeable thing of a mod is missing, it
   copies the world file and Kiln's records of that world to `kiln/backups/new-build/<UTC time>-missing-mods/`. The copy runs beside
@@ -620,7 +622,7 @@ first, before that save, whoever started the server:
 
 The Backups page lists these copies as "safety copy for mod content" (named `missing-content-<UTC time>-...`) and restores them
 like those above. Install the mod again first, then restore: a start
-without it loses the things again. Limits and settings are the client's
+without it leaves out the things that have no plain stand-in again. Limits and settings are the client's
 ([client.md](client.md#a-world-that-misses-a-mod-is-copied-first-020-dev3323)).
 
 Players' games are separate: their Kiln needs to know their game build too. Players with the launcher get that from
