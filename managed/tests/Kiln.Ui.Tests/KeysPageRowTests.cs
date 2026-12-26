@@ -493,6 +493,8 @@ public sealed partial class KeysPageClashTests
                 Assert.Equal(KilnText.T("hudmouse.key"), string.Join(" ", drawn.Where(t => t.X == line.X &&
                     t.Style == (uint)GameTextStyle.UiBody && t.Y < line.Y).Select(t => t.Text)));
                 var heading = Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle && t.Size == 19);
+                if (scale == 1.5f && text == 1.4f && w == 1920)
+                    Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle);
                 Assert.Equal(KilnText.T("hudmouse.key"), string.Join(" ", drawn.Where(t => t.X >= panel.X &&
                     t.Style == (uint)GameTextStyle.UiWindowTitle && t.Y < heading.Y).Select(t => t.Text)));
                 Assert.True(heading.Y + 19 * text * _scale < ButtonPlaces.Min(b => b.Y));

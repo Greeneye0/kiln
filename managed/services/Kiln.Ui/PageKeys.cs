@@ -2005,7 +2005,7 @@ internal sealed class PageKeys : IKilnPage
     private readonly record struct ClashLayout(float Height, float Size, string[]? Owner = null, string[]? Name = null,
         string[]? Context = null);
 
-    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, bool stack, bool narrow, bool snug)
+    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, bool stack, bool narrow, bool snug, bool hasSubtitle)
     {
         var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
         var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
@@ -2017,6 +2017,8 @@ internal sealed class PageKeys : IKilnPage
         var owner = d.Wrap(a.Group, GameTextStyle.UiSecondary, 16, room);
         var name = d.Wrap(a.Name, GameTextStyle.UiControl, size, room);
         var height = d.U(snug ? 4 : 10) + owner.Length * oh + name.Length * nh;
+        // In the narrow inspector the selected HUD action already has its subtitle just above the rows.
+        if (hasSubtitle) return new(height, size, owner, name, []);
         if (a.ContextLabel is not { } label || nw + cw <= room) return new(height, size, owner, name);
         var lines = d.Wrap(label, GameTextStyle.UiSecondary, 17, room);
         return new(height + lines.Length * d.Measure(label, GameTextStyle.UiSecondary, 17).H, size, owner, name, lines);
@@ -2035,7 +2037,9 @@ internal sealed class PageKeys : IKilnPage
         var height = 0f;
         for (var i = 0; i < rows.Count; i++)
         {
-            var layout = MeasureClash(d, rows[i].Action, room, stack || narrow, narrow, !stack && narrow);
+            var row = rows[i];
+            var hasSubtitle = narrow && row.Name == null && row.Action.Subtitle != null && !Capture.Armed;
+            var layout = MeasureClash(d, row.Action, room, stack || narrow, narrow, !stack && narrow, hasSubtitle);
             rows[i] = rows[i] with { Layout = layout };
             height += layout.Height;
         }
