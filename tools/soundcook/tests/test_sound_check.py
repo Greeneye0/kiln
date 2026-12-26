@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: MIT
+"""Compare Kiln's independent sound check with kfc.sound, including the actual validation report."""
+import hashlib
+import json
+import os
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TOOLS = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(TOOLS / "soundcook"), str(TOOLS / "kfc")]
+
+from kfc import sound as S
+from sndcook import pcm as P, recipe, res as R, validate as V
+
+EXE = os.environ.get("KILN_TEST_COOK_SOUNDS")
+
+
+def example(frames, channels, qoa, pcm):
+    return dict(stats=dict(frames=frames, channels=channels), pcm=pcm, qoa=qoa)
+
+
+def reference(job):
+    n, ch = job["stats"]["frames"], job["stats"]["channels"]
+    decoded = S.decode_qoa(job["qoa"], n, ch)
+    original = P.split(P.from_bytes(job["pcm"]), ch)
+    pairs = [(sum(x*x for x in a), sum((x-y)**2 for x, y in zip(a, b))) for a, b in zip(original, decoded)]
+    raw = P.to_bytes([x for row in zip(*decoded) for x in row])
+    return pairs, hashlib.sha256(raw).digest()
+
+
+class IndependentCheck(unittest.TestCase):
+    @unittest.skipUnless(EXE, "set KILN_TEST_COOK_SOUNDS to kiln")
+    def test_sums_and_decoded_bytes(self):
+        rand = random.Random(7145)
+        cases = []
+        for ch in (1, 2, 4, 6, 8):
+            for frames in (1, 19, 20, 21, 41, 3777):
+                size = S.qoa_size(frames, ch)
+                for data in (rand.randbytes(size), bytes(size), b"\xff" * size, b"\xdb\xb6\x6d\xfb" * (size // 4)):
+                    cases.append(example(frames, ch, data, rand.randbytes(2 * frames * ch)))
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=EXE):
+            V.check_sounds(cases)
+        for i, job in enumerate(cases):
+            with self.subTest(case=i):
+                self.assertEqual(job["checked"], reference(job))
+
+    def test_failed_batch_replays_once_in_python(self):
+        real = subprocess.Popen
+        for program in ("raise SystemExit(1)", "print('junk')", "import time; time.sleep(30)",
+                        "import sys; sys.stdout.buffer.write(bytes(1000000))"):
+            def start(args, **kw):
+                return real([sys.executable, "-I", "-c", program], **kw)
+            with self.subTest(program=program), mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
+                    mock.patch.object(V, "TIMEOUT", .4), mock.patch.object(subprocess, "Popen", side_effect=start) as run:
+                jobs = [example(48000, 1, bytes(19200), bytes(96000)) for _ in range(4)]
+                V.check_sounds(jobs)
+                self.assertEqual(run.call_count, 1)
+                self.assertFalse(any("checked" in job for job in jobs))
+
+    @unittest.skipUnless(EXE, "set KILN_TEST_COOK_SOUNDS to kiln")
+    def test_recipe_with_and_without_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / "assets"
+            base.mkdir()
+            steps = []
+            for i, samples in enumerate(([0] * 201, [-32768, 32767] * 101, list(range(432)))):
+                S.write_wav(base / f"{i}.wav", 48000, [samples])
+                steps.append(dict(op="sound", name=f"s{i}", src=f"{i}.wav"))
+            path = base / "cook.json"
+            path.write_text(json.dumps(dict(format=1, tool="soundcook", steps=steps,
+                                            guidNamespace="11111111-2222-4333-8444-555555555555")), encoding="utf-8")
+
+            def cook(exe):
+                with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=exe):
+                    self.assertTrue(recipe.run(path, update_manifest=True)["ok"])
+                return {p.name: p.read_bytes() for p in base.rglob("*") if p.is_file()}
+
+            expected = cook("")
+            self.assertEqual(cook(str(base / "gone")), expected)
+            with mock.patch.object(S, "decode_qoa", side_effect=AssertionError("decoded in Python")):
+                self.assertEqual(cook(EXE), expected)
+
+    def test_check_is_bound_to_bytes_in_resource(self):
+        frames = 201
+        pcm = struct.pack("<201h", *range(frames))
+        qoa = bytes(S.qoa_size(frames, 1))
+        job = example(frames, 1, qoa, pcm)
+        t = R.load_bundled()
+        changed = b"\xff" * len(qoa)
+        desc, blob = R.sound_desc(frames, 1, changed, "changed")
+        data = R.encode(t, R.SOUND, desc)
+        expected = V.sound(t, data, blob, P.from_bytes(pcm), frames, 1, {})
+        self.assertEqual(V.sound(t, data, blob, pcm, frames, 1, {}, checked=reference(job), original=qoa), expected)

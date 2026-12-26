@@ -320,6 +320,16 @@ TYPES = [
 
 
 class ReflectionTests(unittest.TestCase):
+    def test_reuse_resolved_fields_only_within_one_type_database(self):
+        a = refl.TypeDb(self.dump)
+        b = refl.TypeDb(self.dump)
+        t = a.get("keen::Derived")
+        self.assertIs(a.field_types(t), a.field_types(t))
+        self.assertIsNot(a.field_types(t), b.field_types(t))
+        self.assertEqual([name for name, _, _ in a.field_types(t)], ["id", "name"])
+        self.assertEqual([name for name, _, _ in a.field_types(dict(t, fields=[]))], ["id"])
+        self.assertEqual([name for name, _, _ in a.field_types(t)], ["id", "name"])
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
