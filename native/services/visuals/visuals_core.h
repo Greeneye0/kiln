@@ -310,18 +310,6 @@ private:
     std::atomic<ClockFn>                   clock_;
 };
 
-// Preview colours. The equipment screen's paper doll and kiln.preview draw each worn piece from an appearance record that
-// the game's AppearancePrefix makes from the resolved slots' item and dye *ids* (a dye copy never reaches it). The
-// ResolveEquipmentVisuals hook leaves, per thread, the colours it drew into slots; the AppearancePrefix hook then calls
-// apply_preview_colors with the record buffer and the array it was given. A slot is patched only when the array is the one
-// that resolve filled, its item and dye pointers are still the ones it left, and its record draws a model. The stash is used
-// once (and every resolve on the thread starts it empty), so a preview that did not come from a coloured resolve is never
-// touched. Body tints (layout.preview_body_count > 0): the entity's skin, eyebrow and eye colours (the ones
-// Store::apply_body_colors draws in the world) go to the body records 0..preview_body_count-1 that draw a model and that
-// the producer already gave colours (its flag set: it had a CharacterSetup), each colour the entity sets and no other.
-// Returns the number of records patched. Allocates nothing.
-uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
-                              const void* selections);
 // Drops this thread's stash without writing (the call that follows the resolve was not AppearancePrefix's).
 void discard_preview_colors();
 
@@ -386,6 +374,19 @@ public:
                                  void* out_slots_ptr, uint32_t* in_out_hide_mask,
                                  uint32_t* opt_out_blend_mask, const void* params,
                                  ResolveEquipmentOrigFn call_orig, void* orig_user) const;
+
+    // Preview colours. The equipment screen's paper doll and kiln.preview draw each worn piece from an appearance record that
+    // the game's AppearancePrefix makes from the resolved slots' item and dye *ids* (a dye copy never reaches it). The
+    // ResolveEquipmentVisuals hook leaves, per thread, the colours it drew into slots; the AppearancePrefix hook then calls
+    // apply_preview_colors with the record buffer and the array it was given. A slot is patched only when the array is the one
+    // that resolve filled, its item and dye pointers are still the ones it left, the colours still win, and its record draws a model. The stash is used
+    // once (and every resolve on the thread starts it empty), so a preview that did not come from a coloured resolve is never
+    // touched. Body tints (layout.preview_body_count > 0): the entity's skin, eyebrow and eye colours (the ones
+    // Store::apply_body_colors draws in the world) go to the body records 0..preview_body_count-1 that draw a model and that
+    // the producer already gave colours (its flag set: it had a CharacterSetup), each colour the entity sets and no other.
+    // Returns the number of records patched. Allocates nothing.
+    uint32_t apply_preview_colors(const VisualLayout& layout, const VisualMemOps& mem, uintptr_t out_records,
+                                  const void* selections) const;
 
     void apply_glider_spawn(const VisualLayout& layout, const VisualMemOps& mem,
                             uintptr_t rsi_iter, uintptr_t* in_out_rax_item_info) const;
