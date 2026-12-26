@@ -15,8 +15,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from kfc import mesh, refl  # noqa: E402
 from kfc.archive import ContentHash, Kfc, ResourceKey  # noqa: E402
-from kfc.blob import Decoder  # noqa: E402
-from kfc.blobwrite import Encoder  # noqa: E402
+from kfc.blob import DecodeError, Decoder  # noqa: E402
+from kfc.blobwrite import EncodeError, Encoder  # noqa: E402
 from kfc.util import fnv1a32, guid_bytes, guid_text  # noqa: E402
 
 try:
@@ -389,6 +389,22 @@ class ReflectionTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", data, 48 + vrel)[0], 42)  # variant data relative to its offset field
         self.assertEqual(data[17], 0b100010)  # mask: bit indices 1 and 5
         self.assertEqual(struct.unpack_from("<i", data, 68)[0], 0)  # empty optional
+        # cached encoder/decoder handle repeated calls, enum_names=False, short static arrays, depth limit, and private copies
+        self.assertEqual(Decoder(self.t, enum_names=False).decode("keen::Thing", data)["colour"], 5)
+        self.assertEqual(Decoder(self.t, enum_names=False).decode("keen::Thing", data)["mask"], 0b100010)
+        short = dict(value, tri=[4, 5], pairs=[], shorts=[])
+        short_data = enc.encode("keen::Thing", short)
+        self.assertEqual(Decoder(self.t).decode("keen::Thing", short_data)["tri"], [4, 5, 0])
+        with self.assertRaises(DecodeError):
+            Decoder(self.t).decode("keen::Thing", data, depth=64)
+        with self.assertRaises(EncodeError):
+            enc.encode("keen::Thing", dict(value, colour="Nope"))
+        # private modified copy of a type dict must not pollute the cached compiled codec
+        derived = self.t.get("keen::Derived")
+        dbytes = enc.encode("keen::Derived", {"id": 9, "name": "ok"})
+        trimmed = dict(derived, fields=[])
+        self.assertEqual(Decoder(self.t).decode(trimmed, dbytes), {"id": 9})
+        self.assertEqual(Decoder(self.t).decode(derived, dbytes), {"id": 9, "name": "ok"})
 
 
 # ---------------------------------------------------------------- helpers and vertex codecs
@@ -443,6 +459,11 @@ class UtilTests(unittest.TestCase):
         g = "1d622bd9-8170-41b1-822e-d3984b386d95"
         self.assertEqual(guid_bytes(g).hex(), "d92b621d7081b141822ed3984b386d95")
         self.assertEqual(guid_text(guid_bytes(g)), g)
+        self.assertEqual(guid_bytes(g.upper()), guid_bytes(g))
+        self.assertEqual(guid_bytes("{" + g + "}"), guid_bytes(g))
+        self.assertEqual(guid_bytes(g.replace("-", "")), guid_bytes(g))
+        with self.assertRaises(ValueError):
+            guid_bytes(" 1d622bd9-8170-41b1-822e-d3984b386d95")
         self.assertEqual(fnv1a32(guid_bytes(g)), 0x43108313)  # the Bronze Sword's ItemId (EMF, kiln.content)
 
     def test_pos21_bit_layout(self):
