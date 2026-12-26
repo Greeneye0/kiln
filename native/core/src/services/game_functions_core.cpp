@@ -4684,6 +4684,16 @@ uint32_t GameFunctionsCore::suspend_owner(KilnOwner owner) {
     uint32_t paused = 0;
     {
         std::lock_guard l(impl_->mu);
+        // Dynamic providers keep their own handle list. Leave it in place for rollback,
+        // but close dispatch through invoke_dynamic_sub under the same lock as its lookup.
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->active.exchange(false, std::memory_order_acq_rel)) {
+                    s->suspended = true;
+                    ++paused;
+                }
+            }
+        }
         for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
             auto& hf = impl_->hot_funcs[fi];
             auto& cf = impl_->cold_funcs[fi];
@@ -4736,6 +4746,15 @@ uint32_t GameFunctionsCore::resume_owner(KilnOwner owner) {
     uint32_t restored = 0;
     {
         std::lock_guard l(impl_->mu);
+        for (const auto& dyn : impl_->dyn_list) {
+            for (const auto& s : dyn->native_subs) {
+                if (s->owner == owner && s->suspended) {
+                    s->suspended = false;
+                    s->active.store(true, std::memory_order_release);
+                    ++restored;
+                }
+            }
+        }
         for (uint32_t fi = 0; fi < impl_->num_funcs; ++fi) {
             auto& hf = impl_->hot_funcs[fi];
             auto& cf = impl_->cold_funcs[fi];
