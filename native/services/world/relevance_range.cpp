@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -42,6 +43,7 @@ std::string g_unavail_why;
 std::atomic<bool> g_hooked{false};
 std::atomic<bool> g_faulted{false};
 std::atomic<const char*> g_fault_why{nullptr};
+char g_fault_buf[256]{};
 std::atomic<bool> g_row_dirty{false};
 std::atomic<bool> g_unhook_due{false};
 std::atomic<bool> g_warned_many_creatures{false};
@@ -58,15 +60,53 @@ std::mutex g_cache_mu;
 uintptr_t g_cache_world = 0;
 uint64_t g_cache_rule_rev = ~0ull;
 uint32_t g_cache_tmap_count = 0;
+uintptr_t g_cache_tmap_vals = 0;
 std::vector<kw_rel::ActiveRule> g_scratch_rules;
 std::vector<kw_rel::ResolvedTemplate> g_cached_targets;
 std::vector<kw_rel::EntityRange> g_scratch_entities;
 std::atomic<uintptr_t> g_last_pre_world{0};
 
+// Lightweight QPC timing for per-step observer refresh and matched relevance apply (only active while hooked).
+int64_t g_qpc_freq = 0;
+uint64_t g_perf_scans = 0;
+uint64_t g_perf_scan_ns_sum = 0;
+uint64_t g_perf_scan_ns_max = 0;
+bool g_perf_logged_base = false;
+uint64_t g_perf50_scans = 0;
+uint64_t g_perf50_scan_ns_sum = 0;
+uint64_t g_perf50_scan_ns_max = 0;
+bool g_perf_logged_50 = false;
+
 std::atomic<uint64_t> c_scalar_hits{0};
 std::atomic<uint64_t> c_avx2_hits{0};
+std::atomic<uint64_t> c_apply_ns_sum{0};
 std::atomic<uint64_t> c_observer_scans{0};
 std::atomic<uint64_t> c_faults{0};
+
+uint64_t qpc_now() noexcept {
+    LARGE_INTEGER li{};
+    QueryPerformanceCounter(&li);
+    return static_cast<uint64_t>(li.QuadPart);
+}
+
+uint64_t qpc_delta_ns(uint64_t t0, uint64_t t1) noexcept {
+    if (t1 <= t0) return 0;
+    const int64_t f = g_qpc_freq;
+    if (f <= 0) return 0;
+    const uint64_t d = t1 - t0;
+    const uint64_t sec = d / static_cast<uint64_t>(f);
+    const uint64_t rem = d % static_cast<uint64_t>(f);
+    return sec * 1000000000ull + (rem * 1000000000ull) / static_cast<uint64_t>(f);
+}
+
+const char* access_kind_name(uint32_t kind) noexcept {
+    switch (kind) {
+        case 0: return "read";
+        case 1: return "write";
+        case 8: return "exec";
+        default: return "access";
+    }
+}
 
 // Thread-local match state captured in Before and consumed in After on the same worker thread.
 // Non-custom entities miss on the lock-free Bloom filter in Before and leave valid = false, so After exits in one TLS check.
@@ -117,17 +157,32 @@ void report_row() {
     caps->report(g_owner, KilnStr{kCapRow, std::strlen(kCapRow)}, state, reason, KilnStr{text.data(), text.size()});
 }
 
-void trip_fault(const char* why, unsigned long code) {
+void trip_fault_detail(const char* why, const kw_rel::StepTrace* trace, const SehFault* fault) {
     c_faults.fetch_add(1, std::memory_order_relaxed);
-    g_fault_why.store(why, std::memory_order_release);
     if (!g_faulted.exchange(true, std::memory_order_acq_rel)) {
+        const char* step = (trace && trace->step) ? trace->step : "none";
+        const unsigned long long addr = trace ? static_cast<unsigned long long>(trace->addr) : 0ull;
+        if (fault && fault->code) {
+            if (fault->has_access) {
+                std::snprintf(g_fault_buf, sizeof g_fault_buf,
+                              "%s at step=%s addr=0x%llx (exception 0x%08lx rip=0x%llx %s@0x%llx)", why, step, addr,
+                              fault->code, static_cast<unsigned long long>(fault->rip),
+                              access_kind_name(fault->access_kind), static_cast<unsigned long long>(fault->access_addr));
+            } else {
+                std::snprintf(g_fault_buf, sizeof g_fault_buf,
+                              "%s at step=%s addr=0x%llx (exception 0x%08lx rip=0x%llx)", why, step, addr, fault->code,
+                              static_cast<unsigned long long>(fault->rip));
+            }
+        } else if (trace) {
+            std::snprintf(g_fault_buf, sizeof g_fault_buf, "%s at step=%s addr=0x%llx", why, step, addr);
+        } else {
+            std::snprintf(g_fault_buf, sizeof g_fault_buf, "%s", why);
+        }
+        g_fault_why.store(g_fault_buf, std::memory_order_release);
         g_snap.clear();
         g_unhook_due.store(true, std::memory_order_release);
         g_row_dirty.store(true, std::memory_order_release);
-        if (code)
-            KW_E("world.relevance_range: %s (exception 0x%08lx); visibilityRange is off until restart", why, code);
-        else
-            KW_E("world.relevance_range: %s; visibilityRange is off until restart", why);
+        KW_E("world.relevance_range: %s; visibilityRange is off until restart", g_fault_buf);
     }
 }
 
@@ -136,6 +191,15 @@ void reset_cache_and_shrink() {
     g_cache_world = 0;
     g_cache_rule_rev = ~0ull;
     g_cache_tmap_count = 0;
+    g_cache_tmap_vals = 0;
+    g_perf_scans = 0;
+    g_perf_scan_ns_sum = 0;
+    g_perf_scan_ns_max = 0;
+    g_perf_logged_base = false;
+    g_perf50_scans = 0;
+    g_perf50_scan_ns_sum = 0;
+    g_perf50_scan_ns_max = 0;
+    g_perf_logged_50 = false;
     std::vector<kw_rel::ResolvedTemplate>().swap(g_cached_targets);
     std::vector<kw_rel::EntityRange>().swap(g_scratch_entities);
     std::vector<kw_rel::ActiveRule>().swap(g_scratch_rules);
@@ -178,30 +242,43 @@ struct RefreshCtx {
     uintptr_t observers;
     bool rules_changed;
     uint32_t tmap_count;
+    uintptr_t tmap_vals;
     uint32_t observer_count;
+    uint64_t emap_cap;
+    uint32_t emap_count;
     bool ok;
+    kw_rel::StepTrace trace;
 };
 
 void refresh_body(void* arg) {
     auto& x = *static_cast<RefreshCtx*>(arg);
     g_scratch_entities.clear();
+    kw_rel::trace_step(&x.trace, "obs.count", x.observers + static_cast<uintptr_t>(g_lay.observers_count));
     const uint8_t raw_obs = kw_rel::read_raw<uint8_t>(reinterpret_cast<const uint8_t*>(x.observers), g_lay.observers_count);
     x.observer_count = raw_obs < kw_rel::kMaxObservers ? static_cast<uint32_t>(raw_obs) : kw_rel::kMaxObservers;
+
+    kw_rel::trace_step(&x.trace, "storage.registry", x.storage);
     const uintptr_t registry = *reinterpret_cast<const uintptr_t*>(x.storage);
     if (!registry) {
         x.tmap_count = 0;
+        x.tmap_vals = 0;
         x.ok = true;
         return;
     }
-    const uint32_t tmap_count = kw_rel::read_raw<uint32_t>(
-        reinterpret_cast<const uint8_t*>(registry + static_cast<uintptr_t>(g_lay.reg_templates)), g_lay.map_count);
+    const uintptr_t tmap_addr = registry + static_cast<uintptr_t>(g_lay.reg_template_map);
+    kw_rel::trace_step(&x.trace, "tmap.count", tmap_addr + static_cast<uintptr_t>(g_lay.map_count));
+    const uint32_t tmap_count = kw_rel::read_raw<uint32_t>(reinterpret_cast<const uint8_t*>(tmap_addr), g_lay.map_count);
+    kw_rel::trace_step(&x.trace, "tmap.vals_ptr", tmap_addr + static_cast<uintptr_t>(g_lay.map_values));
+    const uintptr_t tmap_vals = kw_rel::read_raw<uintptr_t>(reinterpret_cast<const uint8_t*>(tmap_addr), g_lay.map_values);
     x.tmap_count = tmap_count;
+    x.tmap_vals = tmap_vals;
 
-    if (g_cache_world != x.storage || x.rules_changed || g_cache_tmap_count != tmap_count) {
+    if (g_cache_world != x.storage || x.rules_changed || g_cache_tmap_count != tmap_count ||
+        g_cache_tmap_vals != tmap_vals) {
         if (g_scratch_rules.empty()) {
             g_cached_targets.clear();
         } else if (!kw_rel::resolve_templates_in_registry(registry, g_lay, g_scratch_rules.data(), g_scratch_rules.size(),
-                                                          g_cached_targets)) {
+                                                          g_cached_targets, &x.tmap_vals, &x.trace)) {
             x.ok = false;
             return;
         }
@@ -213,7 +290,7 @@ void refresh_body(void* arg) {
     }
 
     if (!kw_rel::collect_entities_for_templates(x.storage, g_lay, g_cached_targets.data(), g_cached_targets.size(),
-                                                g_scratch_entities)) {
+                                                g_scratch_entities, &x.emap_cap, &x.emap_count, &x.trace)) {
         x.ok = false;
         return;
     }
@@ -227,12 +304,15 @@ struct BeforeReadCtx {
     uint16_t prev_cur;
     float range_meters;
     bool matched;
+    kw_rel::StepTrace trace;
 };
 void before_read_body(void* arg) {
     auto& x = *static_cast<BeforeReadCtx*>(arg);
+    kw_rel::trace_step(&x.trace, "track.eid", reinterpret_cast<uintptr_t>(x.track));
     uint32_t eid = 0;
     std::memcpy(&eid, x.track, sizeof eid);
     if (!g_snap.lookup(reinterpret_cast<uintptr_t>(x.observers), eid, &x.range_meters)) return;
+    kw_rel::trace_step(&x.trace, "masks.prev_cur", reinterpret_cast<uintptr_t>(x.masks));
     std::memcpy(&x.prev_cur, x.masks, sizeof x.prev_cur);
     x.matched = true;
 }
@@ -245,13 +325,16 @@ struct ApplyRelCtx {
     uint16_t prev_cur;
     float range_meters;
     bool applied;
+    kw_rel::StepTrace trace;
 };
 void apply_rel_body(void* arg) {
     auto& x = *static_cast<ApplyRelCtx*>(arg);
+    kw_rel::trace_step(&x.trace, "track.flags",
+                       reinterpret_cast<uintptr_t>(x.track) + static_cast<uintptr_t>(g_lay.track_flags));
     const uint8_t flags = kw_rel::read_raw<uint8_t>(static_cast<const uint8_t*>(x.track), g_lay.track_flags);
     x.applied = kw_rel::apply_custom_range(x.prev_cur, static_cast<uint8_t*>(x.masks), flags,
                                            static_cast<const int32_t*>(x.pos),
-                                           static_cast<const uint8_t*>(x.observers), g_lay, x.range_meters);
+                                           static_cast<const uint8_t*>(x.observers), g_lay, x.range_meters, &x.trace);
 }
 
 struct ReadEntityCtx {
@@ -263,18 +346,24 @@ struct ReadEntityCtx {
     bool always_relevant;
     bool far_culling;
     uint8_t guid[16];
+    kw_rel::StepTrace trace;
 };
 void read_entity_body(void* arg) {
     auto& x = *static_cast<ReadEntityCtx*>(arg);
     uintptr_t ti = 0;
-    x.ok = kw_rel::find_entity_template(x.storage, g_lay, x.entity_id, &x.found, &ti);
+    x.ok = kw_rel::find_entity_template(x.storage, g_lay, x.entity_id, &x.found, &ti, &x.trace);
     if (!x.ok || !x.found || !ti) return;
     x.has_template = true;
+    kw_rel::trace_step(&x.trace, "tinfo.guid", ti);
     std::memcpy(x.guid, reinterpret_cast<const void*>(ti), 16);
-    if (g_lay.tinfo_always_relevant >= 0)
+    if (g_lay.tinfo_always_relevant >= 0) {
+        kw_rel::trace_step(&x.trace, "tinfo.always_relevant", ti + static_cast<uintptr_t>(g_lay.tinfo_always_relevant));
         x.always_relevant = kw_rel::read_raw<uint8_t>(reinterpret_cast<const uint8_t*>(ti), g_lay.tinfo_always_relevant) != 0;
-    if (g_lay.tinfo_far_culling >= 0)
+    }
+    if (g_lay.tinfo_far_culling >= 0) {
+        kw_rel::trace_step(&x.trace, "tinfo.far_culling", ti + static_cast<uintptr_t>(g_lay.tinfo_far_culling));
         x.far_culling = kw_rel::read_raw<uint8_t>(reinterpret_cast<const uint8_t*>(ti), g_lay.tinfo_far_culling) != 0;
+    }
 }
 
 // ---- Hooks -----------------------------------------------------------------------------------------------------------
@@ -289,9 +378,15 @@ void on_observers_after(gf::world::observerList::AfterEvent& ev) {
     const uintptr_t obs = reinterpret_cast<uintptr_t>(ev.block);
     if (!obs) return;
 
+    const uint64_t t0 = qpc_now();
     const uintptr_t storage = reinterpret_cast<uintptr_t>(ev.storage);
     size_t entity_count = 0;
     uint32_t observer_count = 0;
+    uint64_t emap_cap = 0;
+    uint32_t emap_count = 0;
+    bool log_base_perf = false;
+    bool log_50_perf = false;
+    uint64_t snap_scans = 0, snap_ns_sum = 0, snap_ns_max = 0;
     {
         std::lock_guard cache_lock(g_cache_mu);
         const uint64_t rev = g_rules.revision();
@@ -304,24 +399,65 @@ void on_observers_after(gf::world::observerList::AfterEvent& ev) {
         if (g_scratch_entities.capacity() < 64) g_scratch_entities.reserve(64);
         if (g_cached_targets.capacity() < 16) g_cached_targets.reserve(16);
 
-        RefreshCtx ctx{storage, obs, rules_changed, 0, 0, false};
-        unsigned long code = 0;
-        if (!seh_call(&refresh_body, &ctx, &code)) {
-            trip_fault("ObserverList after-hook faulted", code);
+        RefreshCtx ctx{storage, obs, rules_changed, 0, 0, 0, 0, 0, false, {"init", 0}};
+        SehFault fault{};
+        if (!seh_call_detail(&refresh_body, &ctx, &fault)) {
+            trip_fault_detail("ObserverList after-hook faulted", &ctx.trace, &fault);
             return;
         }
         if (!ctx.ok) {
-            trip_fault("server template or entity map layout disagreed at runtime", 0);
+            trip_fault_detail("server template or entity map layout disagreed at runtime", &ctx.trace, nullptr);
             return;
         }
         g_cache_world = storage;
         g_cache_rule_rev = pulled_rev;
         g_cache_tmap_count = ctx.tmap_count;
+        g_cache_tmap_vals = ctx.tmap_vals;
         entity_count = g_scratch_entities.size();
         observer_count = ctx.observer_count;
+        emap_cap = ctx.emap_cap;
+        emap_count = ctx.emap_count;
         g_snap.publish(obs, g_scratch_entities.data(), entity_count);
+
+        const uint64_t dt_ns = qpc_delta_ns(t0, qpc_now());
+        if (entity_count > 0 && !g_perf_logged_base) {
+            ++g_perf_scans;
+            g_perf_scan_ns_sum += dt_ns;
+            if (dt_ns > g_perf_scan_ns_max) g_perf_scan_ns_max = dt_ns;
+            if (g_perf_scans >= 120) {
+                g_perf_logged_base = true;
+                log_base_perf = true;
+                snap_scans = g_perf_scans;
+                snap_ns_sum = g_perf_scan_ns_sum;
+                snap_ns_max = g_perf_scan_ns_max;
+            }
+        }
+        if (entity_count >= kw_rel::kWarnManyEntities && !g_perf_logged_50) {
+            ++g_perf50_scans;
+            g_perf50_scan_ns_sum += dt_ns;
+            if (dt_ns > g_perf50_scan_ns_max) g_perf50_scan_ns_max = dt_ns;
+            if (g_perf50_scans >= 60) {
+                g_perf_logged_50 = true;
+                log_50_perf = true;
+                snap_scans = g_perf50_scans;
+                snap_ns_sum = g_perf50_scan_ns_sum;
+                snap_ns_max = g_perf50_scan_ns_max;
+            }
+        }
     }
     c_observer_scans.fetch_add(1, std::memory_order_relaxed);
+    if (log_base_perf || log_50_perf) {
+        const uint64_t hits = c_scalar_hits.load(std::memory_order_relaxed) + c_avx2_hits.load(std::memory_order_relaxed);
+        const uint64_t apply_ns = c_apply_ns_sum.load(std::memory_order_relaxed);
+        const double avg_us = snap_scans ? static_cast<double>(snap_ns_sum) / (static_cast<double>(snap_scans) * 1000.0) : 0.0;
+        const double max_us = static_cast<double>(snap_ns_max) / 1000.0;
+        const double apply_avg_ns = hits ? static_cast<double>(apply_ns) / static_cast<double>(hits) : 0.0;
+        KW_I("world.relevance_range: perf%s (%llu scans, entities=%zu, observers=%u, emap=%u/%llu): "
+             "observer_refresh avg=%.1f us max=%.1f us; custom_apply hits=%llu avg=%.0f ns",
+             log_50_perf ? "[50+]" : "", static_cast<unsigned long long>(snap_scans), entity_count, observer_count,
+             emap_count, static_cast<unsigned long long>(emap_cap), avg_us, max_us,
+             static_cast<unsigned long long>(hits), apply_avg_ns);
+    }
     if (kw_rel::should_warn_many_creatures(entity_count, observer_count) &&
         !g_warned_many_creatures.exchange(true, std::memory_order_acq_rel)) {
         KW_W("world.relevance_range: %zu live creature(s) have a custom visibilityRange with %u active player(s): "
@@ -335,10 +471,10 @@ void on_observers_after(gf::world::observerList::AfterEvent& ev) {
 void relevance_before_common(const void* track, const void* masks, const void* observers) {
     t_pending.valid = false;
     if (!track || !masks || !observers || g_faulted.load(std::memory_order_relaxed) || g_snap.empty()) return;
-    BeforeReadCtx ctx{track, masks, observers, 0xffffu, 0.0f, false};
-    unsigned long code = 0;
-    if (!seh_call(&before_read_body, &ctx, &code)) {
-        trip_fault("relevance before-hook faulted reading EntityTrack or RelMasks", code);
+    BeforeReadCtx ctx{track, masks, observers, 0xffffu, 0.0f, false, {"init", 0}};
+    SehFault fault{};
+    if (!seh_call_detail(&before_read_body, &ctx, &fault)) {
+        trip_fault_detail("relevance before-hook faulted reading EntityTrack or RelMasks", &ctx.trace, &fault);
         return;
     }
     if (!ctx.matched) return;
@@ -356,13 +492,16 @@ void relevance_after_common(bool avx2, bool unwinding, bool cancelled, const voi
     if (g_faulted.load(std::memory_order_relaxed)) return;
     if (!track || !masks || !pos || !observers) return;
 
-    ApplyRelCtx ctx{track, masks, pos, observers, saved.prev_cur, saved.range_meters, false};
-    unsigned long code = 0;
-    if (!seh_call(&apply_rel_body, &ctx, &code)) {
-        trip_fault(avx2 ? "RelevanceAvx2 after-hook faulted" : "RelevanceScalar after-hook faulted", code);
+    const uint64_t t0 = qpc_now();
+    ApplyRelCtx ctx{track, masks, pos, observers, saved.prev_cur, saved.range_meters, false, {"init", 0}};
+    SehFault fault{};
+    if (!seh_call_detail(&apply_rel_body, &ctx, &fault)) {
+        trip_fault_detail(avx2 ? "RelevanceAvx2 after-hook faulted" : "RelevanceScalar after-hook faulted", &ctx.trace,
+                          &fault);
         return;
     }
     if (ctx.applied) {
+        c_apply_ns_sum.fetch_add(qpc_delta_ns(t0, qpc_now()), std::memory_order_relaxed);
         if (avx2)
             c_avx2_hits.fetch_add(1, std::memory_order_relaxed);
         else
@@ -404,7 +543,7 @@ bool ensure_hooked() {
             KW_E("world.relevance_range: hook subscribe failed (obs=%d sc_b=%d sc_a=%d av_b=%d av_a=%d)",
                  static_cast<int>(s_obs.status()), static_cast<int>(s_sc_b.status()), static_cast<int>(s_sc_a.status()),
                  static_cast<int>(s_av_b.status()), static_cast<int>(s_av_a.status()));
-            trip_fault("one of the relevance hooks did not go in (see kiln.log)", 0);
+            trip_fault_detail("one of the relevance hooks did not go in (see kiln.log)", nullptr, nullptr);
             need_report = true;
             ok = false;
         } else {
@@ -436,7 +575,8 @@ void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
 
 void warn_large_range(KilnOwner owner, float range_m) {
     KW_W("world.relevance_range: owner %llu set visibilityRange to %.1f m (above %.0f m): Kiln applies it as asked, "
-         "but the server area sleeps past ~242-258 m (AI and flight pause), volumetric fog fades contrast around 350 m, "
+         "but the server unloads 256 m cells once all four corners are past 258 m from every player (roughly 258-620 m "
+         "depending on position in the cell, pausing AI and flight), volumetric fog fades contrast around 350 m, "
          "and many far creatures add client animation and network cost (see docs/kiln/modding/limits.md)",
          static_cast<unsigned long long>(owner), static_cast<double>(range_m), static_cast<double>(kw_rel::kWarnAboveMeters));
 }
@@ -517,8 +657,16 @@ KilnResult KILN_CALL r_get_entity(KilnEntity entity, KilnWorldRelevanceEntityInf
     ReadEntityCtx ctx{};
     ctx.storage = storage_of(w);
     ctx.entity_id = entity;
-    unsigned long code = 0;
-    if (!seh_call(&read_entity_body, &ctx, &code) || !ctx.ok) return KILN_ERR_INTERNAL;
+    ctx.trace = {"init", 0};
+    SehFault fault{};
+    if (!seh_call_detail(&read_entity_body, &ctx, &fault) || !ctx.ok) {
+        if (fault.code) {
+            KW_W("world.relevance_range: get_entity(%u) faulted at step=%s addr=0x%llx (exception 0x%08lx rip=0x%llx)",
+                 entity, ctx.trace.step ? ctx.trace.step : "none", static_cast<unsigned long long>(ctx.trace.addr),
+                 fault.code, static_cast<unsigned long long>(fault.rip));
+        }
+        return KILN_ERR_INTERNAL;
+    }
     if (!ctx.found) return KILN_ERR_NOT_FOUND;
 
     const float custom = ctx.has_template ? g_rules.effective_for(ctx.guid) : 0.0f;
@@ -566,6 +714,10 @@ const KilnWorldRelevanceApi kRelevanceTable = {
 }  // namespace
 
 void relevance_range_resolve() {
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    g_qpc_freq = freq.QuadPart;
+
     g_lay = kw_rel::Layout{};
     g_lay.track_flags = cst("world/track.flags");
     g_lay.relmasks_pred_inv = cst("world/relmasks.pred_inv");
@@ -584,7 +736,9 @@ void relevance_range_resolve() {
     g_lay.map_keys = L.map.keys;
     g_lay.map_values = L.map.values;
     g_lay.map_count = L.map.count;
-    g_lay.reg_templates = L.reg_templates;
+    g_lay.reg_template_map = cst("spawn/registry.template_map");
+    g_lay.reg_template_map_cap = cst("spawn/registry.template_map_cap");
+    g_lay.reg_template_map_values = cst("spawn/registry.template_map_values");
     g_lay.entity_id = L.entity_id;
     g_lay.record_template = cst("spawn/record.template");
 

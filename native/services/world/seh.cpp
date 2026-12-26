@@ -49,6 +49,36 @@ bool seh_call(void (*fn)(void*), void* ctx, unsigned long* code) {
     }
 }
 
+namespace {
+DWORD capture_seh_fault(EXCEPTION_POINTERS* ep, SehFault* out) {
+    if (out) {
+        *out = SehFault{};
+        if (ep && ep->ExceptionRecord) {
+            const auto* rec = ep->ExceptionRecord;
+            out->code = rec->ExceptionCode;
+            out->rip = reinterpret_cast<uintptr_t>(rec->ExceptionAddress);
+            if ((rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION ||
+                 rec->ExceptionCode == EXCEPTION_IN_PAGE_ERROR) &&
+                rec->NumberParameters >= 2) {
+                out->has_access = true;
+                out->access_kind = static_cast<uint32_t>(rec->ExceptionInformation[0]);
+                out->access_addr = static_cast<uintptr_t>(rec->ExceptionInformation[1]);
+            }
+        }
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+}  // namespace
+
+bool seh_call_detail(void (*fn)(void*), void* ctx, SehFault* fault) {
+    __try {
+        fn(ctx);
+        return true;
+    } __except (capture_seh_fault(GetExceptionInformation(), fault)) {
+        return false;
+    }
+}
+
 bool seh_read_u64(uintptr_t address, uint64_t* out) {
     __try {
         *out = *reinterpret_cast<const volatile uint64_t*>(address);

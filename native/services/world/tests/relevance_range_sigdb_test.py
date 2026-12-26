@@ -49,8 +49,8 @@ def resolve_feature(image: Image, doc: dict):
 
 def check_exe(side: str, path: Path) -> None:
     doc = sides.merged(ROOT / f"sigdb/symbols/{side}.json")
-    # Build a small sub-doc with just world/ObserverList + world-relevance entries so fail-closed
-    # checks run quickly without resolving unrelated symbols four times per exe.
+    # Build a small sub-doc with world/ObserverList, world-relevance, and spawn template-map entries
+    # so layout cross-checks and fail-closed checks run quickly per exe.
     sub = {"format": 1, "side": side, "symbols": {}, "constants": {}, "features": {FEATURE: doc["features"][FEATURE]}}
     for k in (
         "world/ObserverList",
@@ -60,12 +60,27 @@ def check_exe(side: str, path: Path) -> None:
         "@world/RelevanceScalar.stride",
         "world/RelevanceAvx2",
         "@world/ObserverList.radii",
+        "spawn/CreateEntity",
+        "@spawn/CreateEntity.fields",
+        "spawn/DestroyEntity",
+        "@spawn/DestroyEntity.fields",
+        "world/ResolveAccess",
+        "@world/ResolveAccess.maps",
     ):
         assert k in doc["symbols"], f"{side}: missing symbol def {k}"
         sub["symbols"][k] = doc["symbols"][k]
-    for k in REQUIRED_CONSTANTS:
-        assert k in doc["constants"], f"{side}: missing constant def {k}"
-        sub["constants"][k] = doc["constants"][k]
+    extra_consts = (
+        "spawn/registry.template_map",
+        "spawn/registry.template_map_cap",
+        "spawn/registry.template_map_values",
+        "spawn/record.template",
+        "world/registry.templates",
+    )
+    for k in REQUIRED_CONSTANTS + extra_consts:
+        if k in doc["constants"]:
+            sub["constants"][k] = doc["constants"][k]
+        else:
+            assert k not in REQUIRED_CONSTANTS, f"{side}: missing constant def {k}"
 
     image = Image(path)
     symbols, constants, missing = resolve_feature(image, sub)
@@ -89,6 +104,21 @@ def check_exe(side: str, path: Path) -> None:
     assert c["world/observers.entries"] >= 4, (side, c)
     assert c["world/observers.count"] >= c["world/observers.entries"] + 16 * c["world/observer.stride"], (side, c)
     assert c["world/relmasks.pred_inv"] >= 2, (side, c)
+
+    # Template map cross-checks: relevance_range MUST use spawn/registry.template_map (Guid[16] -> TemplateInfo*),
+    # NEVER world/registry.templates (+0x30 component-type u16 map), and its cap/values offsets must match L.map.
+    for k in ("spawn/registry.template_map", "spawn/registry.template_map_cap", "spawn/registry.template_map_values",
+              "spawn/record.template"):
+        assert constants.get(k, {}).get("ok"), (side, path.parent.name, k, constants.get(k))
+    tmap = constants["spawn/registry.template_map"]["value"]
+    tmap_cap = constants["spawn/registry.template_map_cap"]["value"]
+    tmap_vals = constants["spawn/registry.template_map_values"]["value"]
+    assert tmap_cap == tmap + 0x10, (side, hex(tmap), hex(tmap_cap))
+    assert tmap_vals == tmap + 0x40, (side, hex(tmap), hex(tmap_vals))
+    if constants.get("world/registry.templates", {}).get("ok"):
+        assert tmap != constants["world/registry.templates"]["value"], (
+            side, "spawn/registry.template_map collided with world/registry.templates"
+        )
 
     # Fail-closed checks: damaging RelevanceScalar, RelevanceAvx2, or ObserverList.radii turns FEATURE off
     # while leaving world/ObserverList intact.

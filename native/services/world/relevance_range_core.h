@@ -86,7 +86,9 @@ struct Layout {
     int64_t map_keys = -1;
     int64_t map_values = -1;
     int64_t map_count = -1;
-    int64_t reg_templates = -1;
+    int64_t reg_template_map = -1;         // spawn/registry.template_map (Guid[16] -> TemplateInfo*)
+    int64_t reg_template_map_cap = -1;     // spawn/registry.template_map_cap (cross-check)
+    int64_t reg_template_map_values = -1;  // spawn/registry.template_map_values (cross-check)
     int64_t entity_id = -1;
     int64_t record_template = -1;
 
@@ -94,6 +96,18 @@ struct Layout {
     int64_t tinfo_always_relevant = -1;
     int64_t tinfo_far_culling = -1;
 };
+
+struct StepTrace {
+    const char* step = "init";
+    uintptr_t addr = 0;
+};
+
+inline void trace_step(StepTrace* t, const char* step, uintptr_t addr) noexcept {
+    if (t) {
+        t->step = step;
+        t->addr = addr;
+    }
+}
 
 inline bool relevance_layout_ok(const Layout& l) noexcept {
     if (l.track_flags < 4 || l.relmasks_pred_inv < 2) return false;
@@ -104,8 +118,10 @@ inline bool relevance_layout_ok(const Layout& l) noexcept {
     if (l.observer_hot_z <= 0 || l.observer_hot_z + 4 > l.observer_stride) return false;
     if (l.observer_slot < 0 || l.observer_slot >= l.observer_stride) return false;
     if (l.observer_normal_radius < 0 || l.observer_normal_radius + 4 > l.observer_stride) return false;
-    if (l.storage_entities < 0 || l.reg_templates < 0 || l.entity_id < 0 || l.record_template < 0) return false;
+    if (l.storage_entities < 0 || l.reg_template_map < 0 || l.entity_id < 0 || l.record_template < 0) return false;
     if (l.map_bits < 0 || l.map_cap < 0 || l.map_keys < 0 || l.map_values < 0 || l.map_count < 0) return false;
+    if (l.reg_template_map_cap != l.reg_template_map + l.map_cap) return false;
+    if (l.reg_template_map_values != l.reg_template_map + l.map_values) return false;
     return true;
 }
 
@@ -164,14 +180,17 @@ inline T read_raw(const uint8_t* base, int64_t offset) noexcept {
 // Uses each observer's adaptive send factor (`normalRadius / 100.0f`), main position (posX, posZ),
 // second streaming point (hotX, hotZ), and +-2 m enter/leave hysteresis against `prev_cur_mask`.
 inline bool apply_custom_range(uint16_t prev_cur_mask, uint8_t* masks_base, uint8_t track_flags, const int32_t pos[3],
-                               const uint8_t* observers_base, const Layout& l, float range_meters) noexcept {
+                               const uint8_t* observers_base, const Layout& l, float range_meters,
+                               StepTrace* trace = nullptr) noexcept {
     if (!masks_base || !pos || !observers_base || !(range_meters > 0.0f) || !std::isfinite(range_meters)) return false;
     if ((track_flags & 1u) != 0) return false;  // alwaysRelevant: never restrict
 
+    trace_step(trace, "rel.observers_count", reinterpret_cast<uintptr_t>(observers_base + l.observers_count));
     const uint8_t raw_count = read_raw<uint8_t>(observers_base, l.observers_count);
     const uint32_t count = raw_count < kMaxObservers ? static_cast<uint32_t>(raw_count) : kMaxObservers;
     if (count == 0) return false;
 
+    trace_step(trace, "rel.masks_read", reinterpret_cast<uintptr_t>(masks_base));
     uint16_t mask = 0;
     std::memcpy(&mask, masks_base, sizeof mask);
 
@@ -180,6 +199,7 @@ inline bool apply_custom_range(uint16_t prev_cur_mask, uint8_t* masks_base, uint
 
     const uint8_t* entry = observers_base + l.observers_entries;
     for (uint32_t i = 0; i < count; ++i, entry += l.observer_stride) {
+        trace_step(trace, "rel.observer_entry", reinterpret_cast<uintptr_t>(entry));
         const uint8_t slot = read_raw<uint8_t>(entry, l.observer_slot);
         if (slot >= kMaxObservers) continue;
         const uint16_t bit = static_cast<uint16_t>(1u << slot);
@@ -204,6 +224,7 @@ inline bool apply_custom_range(uint16_t prev_cur_mask, uint8_t* masks_base, uint
         const int32_t hx = read_raw<int32_t>(entry, l.observer_hot_x);
         const int32_t hz = read_raw<int32_t>(entry, l.observer_hot_z);
 
+        trace_step(trace, "rel.pos_read", reinterpret_cast<uintptr_t>(pos));
         const U128 d2_main = dist_sq_2d(pos[0], pos[2], px, pz);
         const U128 d2_hot = dist_sq_2d(pos[0], pos[2], hx, hz);
 
@@ -220,6 +241,7 @@ inline bool apply_custom_range(uint16_t prev_cur_mask, uint8_t* masks_base, uint
         }
     }
 
+    trace_step(trace, "rel.masks_write", reinterpret_cast<uintptr_t>(masks_base));
     std::memcpy(masks_base, &mask, sizeof mask);
     return true;
 }
@@ -427,9 +449,10 @@ private:
 //
 // Correctness protocol:
 //  - `current_` packs `(gen << 4) | (has_items << 3) | idx`: emptiness is atomic with generation and slot index.
-//  - Each slot carries a per-slot even/odd `seq` counter: writers bump `seq` to odd with a release fence before
-//    mutating `observers_ptr`/`bloom`/`table` and to even with release after; Bloom-miss readers verify `seq` and
-//    `current_` after an acquire fence, so a reader can never return a false miss from a slot being refilled.
+//  - Each slot carries a per-slot even/odd `seq` counter: writers bump `seq` to odd (release) before mutating
+//    `observers_ptr`/`bloom`/`table` (release) and to even (release) after; Bloom-miss readers load `observers_ptr`
+//    and `bloom[word]` with acquire and re-verify `seq` (acquire) and `current_` (acquire), so any value read from a
+//    concurrent refill synchronizes-with the writer and forces a retry (zero RMWs on misses, TSan-clean).
 //  - Table readers pin `slots_[idx].readers` with `seq_cst` and re-check `current_` (`seq_cst`), pairing with writers'
 //    `current_.store(..., seq_cst)` + `slots_[cand].readers.load(seq_cst)` (Dekker ordering) so `s.table` is never
 //    mutated or freed while any reader probes it.
@@ -496,11 +519,10 @@ public:
 
         Slot& s = slots_[next];
         const uint64_t seq0 = s.seq.load(std::memory_order_relaxed);
-        s.seq.store(seq0 + 1ull, std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_release);
+        s.seq.store(seq0 + 1ull, std::memory_order_release);
 
-        s.observers_ptr.store(observers_ptr, std::memory_order_relaxed);
-        for (size_t w = 0; w < kBloomWords; ++w) s.bloom[w].store(0, std::memory_order_relaxed);
+        s.observers_ptr.store(observers_ptr, std::memory_order_release);
+        for (size_t w = 0; w < kBloomWords; ++w) s.bloom[w].store(0, std::memory_order_release);
 
         if (s.table.capacity() > kKeepTableCap && s.table.capacity() > cap * 4u) {
             std::vector<Bucket>().swap(s.table);
@@ -516,15 +538,13 @@ public:
             const uint32_t h = hash_entity_id(id);
             const size_t word = (h >> 6) & (kBloomWords - 1u);
             const uint64_t bit = uint64_t{1} << (h & 63u);
-            s.bloom[word].store(s.bloom[word].load(std::memory_order_relaxed) | bit, std::memory_order_relaxed);
+            s.bloom[word].store(s.bloom[word].load(std::memory_order_relaxed) | bit, std::memory_order_release);
             uint32_t pos = h & s.mask;
             while (s.table[pos].entity_id != 0 && s.table[pos].entity_id != id) pos = (pos + 1u) & s.mask;
             if (s.table[pos].entity_id == 0) ++inserted;
             s.table[pos] = Bucket{id, r};
         }
         s.count = inserted;
-
-        std::atomic_thread_fence(std::memory_order_release);
         s.seq.store(seq0 + 2ull, std::memory_order_release);
 
         const uint64_t next_tag = (((cur_tag >> kGenShift) + 1ull) << kGenShift) | kHasItemsBit | static_cast<uint64_t>(next);
@@ -570,11 +590,10 @@ public:
             const Slot& s = slots_[idx];
             const uint64_t seq1 = s.seq.load(std::memory_order_acquire);
             if ((seq1 & 1ull) != 0) continue;
-            const bool bloom_hit = (s.observers_ptr.load(std::memory_order_relaxed) == observers_ptr) &&
-                                   ((s.bloom[word].load(std::memory_order_relaxed) & bit) != 0);
+            const bool bloom_hit = (s.observers_ptr.load(std::memory_order_acquire) == observers_ptr) &&
+                                   ((s.bloom[word].load(std::memory_order_acquire) & bit) != 0);
             if (!bloom_hit) {
-                std::atomic_thread_fence(std::memory_order_acquire);
-                if (s.seq.load(std::memory_order_relaxed) != seq1 || current_.load(std::memory_order_acquire) != tag)
+                if (s.seq.load(std::memory_order_acquire) != seq1 || current_.load(std::memory_order_acquire) != tag)
                     continue;
                 return false;
             }
@@ -629,13 +648,11 @@ private:
             if (s.table.capacity() <= kKeepTableCap) continue;
             if (s.readers.load(std::memory_order_seq_cst) != 0) continue;
             const uint64_t seq0 = s.seq.load(std::memory_order_relaxed);
-            s.seq.store(seq0 + 1ull, std::memory_order_relaxed);
-            std::atomic_thread_fence(std::memory_order_release);
+            s.seq.store(seq0 + 1ull, std::memory_order_release);
+            s.observers_ptr.store(0, std::memory_order_release);
             std::vector<Bucket>().swap(s.table);
             s.count = 0;
             s.mask = 0;
-            s.observers_ptr.store(0, std::memory_order_relaxed);
-            std::atomic_thread_fence(std::memory_order_release);
             s.seq.store(seq0 + 2ull, std::memory_order_release);
         }
     }
@@ -653,37 +670,55 @@ struct ResolvedTemplate {
     float range_meters = 0.0f;
 };
 
-// Resolves each active custom-range GUID to its live TemplateInfo* from `registry + L.reg_templates`.
-// Returns false if the template map header looks invalid.
+// Resolves each active custom-range GUID to its live TemplateInfo* from `registry + L.reg_template_map`
+// (`spawn/registry.template_map`: HashMap<Guid[16], TemplateInfo*>). Compares the 16-byte key table first
+// so non-matching templates never dereference their values, and verifies matching TemplateInfo* starts with
+// the same 16-byte GUID. Returns false if the template map header or a matched TemplateInfo disagrees.
 inline bool resolve_templates_in_registry(uintptr_t registry, const Layout& l, const ActiveRule* rules, size_t rule_count,
-                                          std::vector<ResolvedTemplate>& out) noexcept {
+                                          std::vector<ResolvedTemplate>& out, uintptr_t* out_tmap_vals = nullptr,
+                                          StepTrace* trace = nullptr) noexcept {
     out.clear();
+    if (out_tmap_vals) *out_tmap_vals = 0;
     if (!registry || !rule_count) return true;
-    const auto* map = reinterpret_cast<const uint8_t*>(registry + static_cast<uintptr_t>(l.reg_templates));
+    const uintptr_t map_addr = registry + static_cast<uintptr_t>(l.reg_template_map);
+    trace_step(trace, "tmap.header", map_addr);
+    const auto* map = reinterpret_cast<const uint8_t*>(map_addr);
     const uint64_t cap = read_raw<uint64_t>(map, l.map_cap);
     const uint32_t cnt = read_raw<uint32_t>(map, l.map_count);
+    const uintptr_t vals_ptr = read_raw<uintptr_t>(map, l.map_values);
+    if (out_tmap_vals) *out_tmap_vals = vals_ptr;
     if (cnt == 0) return true;
     if (cap == 0 || (cap & (cap - 1)) != 0 || cap > kMaxTemplateMapCap) return false;
     const auto* bits = reinterpret_cast<const uint64_t*>(read_raw<uintptr_t>(map, l.map_bits));
-    const auto* vals = reinterpret_cast<const uintptr_t*>(read_raw<uintptr_t>(map, l.map_values));
-    if (!bits || !vals) return false;
+    const auto* keys = reinterpret_cast<const uint8_t*>(read_raw<uintptr_t>(map, l.map_keys));
+    const auto* vals = reinterpret_cast<const uintptr_t*>(vals_ptr);
+    if (!bits || !keys || !vals) return false;
 
     const uint64_t words = (cap + 63ull) / 64ull;
     for (uint64_t w = 0; w < words; ++w) {
+        trace_step(trace, "tmap.bits", reinterpret_cast<uintptr_t>(bits + w));
         uint64_t word = bits[w];
         while (word) {
             const uint64_t slot = (w << 6) + static_cast<uint64_t>(std::countr_zero(word));
             word &= word - 1;
             if (slot >= cap) break;
-            const uintptr_t ti = vals[slot];
-            if (!ti) continue;
-            const auto* ti_guid = reinterpret_cast<const uint8_t*>(ti);
+            const uint8_t* key = keys + slot * 16u;
+            trace_step(trace, "tmap.key", reinterpret_cast<uintptr_t>(key));
+            size_t matched_rule = rule_count;
             for (size_t r = 0; r < rule_count; ++r) {
-                if (std::memcmp(ti_guid, rules[r].guid.data(), 16) == 0) {
-                    out.push_back(ResolvedTemplate{ti, rules[r].range_meters});
+                if (std::memcmp(key, rules[r].guid.data(), 16) == 0) {
+                    matched_rule = r;
                     break;
                 }
             }
+            if (matched_rule == rule_count) continue;
+
+            trace_step(trace, "tmap.val", reinterpret_cast<uintptr_t>(vals + slot));
+            const uintptr_t ti = vals[slot];
+            if (!ti) return false;
+            trace_step(trace, "tmap.tinfo_guid", ti);
+            if (std::memcmp(reinterpret_cast<const uint8_t*>(ti), key, 16) != 0) return false;
+            out.push_back(ResolvedTemplate{ti, rules[matched_rule].range_meters});
             if (out.size() == rule_count) return true;
         }
     }
@@ -695,12 +730,20 @@ inline bool resolve_templates_in_registry(uintptr_t registry, const Layout& l, c
 // Because this runs once per server step right before RelevanceBatchWorker, destroyed entities are immediately purged
 // and reused entity IDs immediately inherit their new template's range (or none).
 inline bool collect_entities_for_templates(uintptr_t storage, const Layout& l, const ResolvedTemplate* targets,
-                                           size_t target_count, std::vector<EntityRange>& out) noexcept {
+                                           size_t target_count, std::vector<EntityRange>& out,
+                                           uint64_t* out_map_cap = nullptr, uint32_t* out_map_count = nullptr,
+                                           StepTrace* trace = nullptr) noexcept {
     out.clear();
+    if (out_map_cap) *out_map_cap = 0;
+    if (out_map_count) *out_map_count = 0;
     if (!storage || !target_count) return true;
-    const auto* map = reinterpret_cast<const uint8_t*>(storage + static_cast<uintptr_t>(l.storage_entities));
+    const uintptr_t map_addr = storage + static_cast<uintptr_t>(l.storage_entities);
+    trace_step(trace, "emap.header", map_addr);
+    const auto* map = reinterpret_cast<const uint8_t*>(map_addr);
     const uint64_t cap = read_raw<uint64_t>(map, l.map_cap);
     const uint32_t cnt = read_raw<uint32_t>(map, l.map_count);
+    if (out_map_cap) *out_map_cap = cap;
+    if (out_map_count) *out_map_count = cnt;
     if (cnt == 0) return true;
     if (cap == 0 || (cap & (cap - 1)) != 0 || cap > kMaxEntityMapCap) return false;
     const auto* bits = reinterpret_cast<const uint64_t*>(read_raw<uintptr_t>(map, l.map_bits));
@@ -710,18 +753,23 @@ inline bool collect_entities_for_templates(uintptr_t storage, const Layout& l, c
 
     const uint64_t words = (cap + 63ull) / 64ull;
     for (uint64_t w = 0; w < words; ++w) {
+        trace_step(trace, "emap.bits", reinterpret_cast<uintptr_t>(bits + w));
         uint64_t word = bits[w];
         while (word) {
             const uint64_t slot = (w << 6) + static_cast<uint64_t>(std::countr_zero(word));
             word &= word - 1;
             if (slot >= cap) break;
+            trace_step(trace, "emap.val", reinterpret_cast<uintptr_t>(vals + slot));
             const uintptr_t rec = vals[slot];
             if (!rec) continue;
+            trace_step(trace, "emap.rec_template", rec + static_cast<uintptr_t>(l.record_template));
             const uintptr_t ti = read_raw<uintptr_t>(reinterpret_cast<const uint8_t*>(rec), l.record_template);
             if (!ti) continue;
             for (size_t t = 0; t < target_count; ++t) {
                 if (ti == targets[t].template_info) {
+                    trace_step(trace, "emap.key", reinterpret_cast<uintptr_t>(keys + slot));
                     const uint32_t eid = keys[slot];
+                    trace_step(trace, "emap.rec_id", rec + static_cast<uintptr_t>(l.entity_id));
                     const uint32_t rec_id = read_raw<uint32_t>(reinterpret_cast<const uint8_t*>(rec), l.entity_id);
                     if (eid != 0 && rec_id == eid) {
                         out.push_back(EntityRange{eid, targets[t].range_meters});
@@ -737,11 +785,13 @@ inline bool collect_entities_for_templates(uintptr_t storage, const Layout& l, c
 // Looks up a single live entity's TemplateInfo* in `storage + L.storage_entities`.
 // Returns false if the map header is invalid; sets *out_found = false if entity is absent.
 inline bool find_entity_template(uintptr_t storage, const Layout& l, uint32_t entity_id, bool* out_found,
-                                 uintptr_t* out_ti) noexcept {
+                                 uintptr_t* out_ti, StepTrace* trace = nullptr) noexcept {
     *out_found = false;
     *out_ti = 0;
     if (!storage || !entity_id) return true;
-    const auto* map = reinterpret_cast<const uint8_t*>(storage + static_cast<uintptr_t>(l.storage_entities));
+    const uintptr_t map_addr = storage + static_cast<uintptr_t>(l.storage_entities);
+    trace_step(trace, "find.header", map_addr);
+    const auto* map = reinterpret_cast<const uint8_t*>(map_addr);
     const uint64_t cap = read_raw<uint64_t>(map, l.map_cap);
     const uint32_t cnt = read_raw<uint32_t>(map, l.map_count);
     if (cnt == 0) return true;
@@ -751,23 +801,24 @@ inline bool find_entity_template(uintptr_t storage, const Layout& l, uint32_t en
     const auto* vals = reinterpret_cast<const uintptr_t*>(read_raw<uintptr_t>(map, l.map_values));
     if (!bits || !keys || !vals) return false;
 
-    // Entity map uses FNV/Murmur or identity hash depending on version; scan linear probe from hash OR full bitset if
-    // entity map uses an unknown hash function. First try the engine's exact entity hash (matching ecs_lookup.h), and
-    // if not found there, fall back to a bounded bitset scan? No: let's match keen's exact entity hash AND scan on miss
-    // only? Wait: get_entity is cold (mod query), while ecs_lookup.h's id_hash is `id * 0x9e3779b1` or identity.
-    // Walking the occupied words directly is O(occupied_words) (~10 us) and never depends on the hash function at all!
+    // Walking occupied bitset words directly is O(occupied_words) (~10 us) and never depends on the hash function.
     const uint64_t words = (cap + 63ull) / 64ull;
     for (uint64_t w = 0; w < words; ++w) {
+        trace_step(trace, "find.bits", reinterpret_cast<uintptr_t>(bits + w));
         uint64_t word = bits[w];
         while (word) {
             const uint64_t slot = (w << 6) + static_cast<uint64_t>(std::countr_zero(word));
             word &= word - 1;
             if (slot >= cap) break;
+            trace_step(trace, "find.key", reinterpret_cast<uintptr_t>(keys + slot));
             if (keys[slot] == entity_id) {
+                trace_step(trace, "find.val", reinterpret_cast<uintptr_t>(vals + slot));
                 const uintptr_t rec = vals[slot];
                 if (!rec) return false;
+                trace_step(trace, "find.rec_id", rec + static_cast<uintptr_t>(l.entity_id));
                 if (read_raw<uint32_t>(reinterpret_cast<const uint8_t*>(rec), l.entity_id) != entity_id) return false;
                 *out_found = true;
+                trace_step(trace, "find.rec_template", rec + static_cast<uintptr_t>(l.record_template));
                 *out_ti = read_raw<uintptr_t>(reinterpret_cast<const uint8_t*>(rec), l.record_template);
                 return true;
             }

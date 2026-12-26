@@ -42,7 +42,9 @@ Layout make_layout() {
     l.map_keys = 0x28;
     l.map_values = 0x40;
     l.map_count = 0x54;
-    l.reg_templates = 0x30;
+    l.reg_template_map = 0x745810;
+    l.reg_template_map_cap = 0x745820;
+    l.reg_template_map_values = 0x745850;
     l.entity_id = 0x10;
     l.record_template = 0x28;
 
@@ -184,15 +186,23 @@ Guid make_guid(uint8_t tag) {
     return g;
 }
 
-// Fake ECS world storage + template registry for testing resolve_templates_in_registry,
-// collect_entities_for_templates, entity ID reuse, and find_entity_template.
+// Fake ECS world storage + template registry matching real engine layout:
+// - `registry + 0x30` (`world/registry.templates`) holds a component-type HashMap<u32, u16> with non-pointer values
+//   so any regression that reads +0x30 instead of `spawn/registry.template_map` (+0x745810) fails immediately.
+// - `registry + l.reg_template_map` holds HashMap<Guid[16], TemplateInfo*> with 16-byte keys at `map_keys`.
 struct FakeWorld {
     Layout l;
     alignas(16) uint8_t storage[0x300]{};
-    alignas(16) uint8_t registry[0x200]{};
+    std::vector<uint8_t> registry;
 
     static constexpr uint64_t kCap = 64;
+    uint64_t bogus_bits[1]{1ull};
+    uint32_t bogus_keys[kCap]{0x12345678u};
+    uint16_t bogus_vals[kCap]{1u, 2u, 3u, 4u};  // u16 type indices, NOT pointers!
+    uint32_t bogus_count = 1;
+
     uint64_t tmpl_bits[1]{};
+    uint8_t tmpl_keys[kCap * 16]{};
     uintptr_t tmpl_vals[kCap]{};
     uint32_t tmpl_count = 0;
 
@@ -211,11 +221,12 @@ struct FakeWorld {
     FakeTemplateInfo tmpls[16]{};
     FakeEntityRecord recs[64]{};
 
-    explicit FakeWorld(const Layout& layout) : l(layout) {
-        const uintptr_t reg_ptr = reinterpret_cast<uintptr_t>(registry);
+    explicit FakeWorld(const Layout& layout)
+        : l(layout), registry(static_cast<size_t>(layout.reg_template_map) + 0x100u, 0) {
+        const uintptr_t reg_ptr = reinterpret_cast<uintptr_t>(registry.data());
         std::memcpy(storage + 0, &reg_ptr, sizeof reg_ptr);
 
-        auto init_map = [&](uint8_t* map, uint64_t* bits, uint32_t* keys, uintptr_t* vals, uint32_t* cnt) {
+        auto init_map = [&](uint8_t* map, const void* bits, const void* keys, const void* vals, uint32_t* cnt) {
             const uintptr_t b = reinterpret_cast<uintptr_t>(bits);
             const uintptr_t k = reinterpret_cast<uintptr_t>(keys);
             const uintptr_t v = reinterpret_cast<uintptr_t>(vals);
@@ -225,7 +236,8 @@ struct FakeWorld {
             std::memcpy(map + l.map_values, &v, 8);
             std::memcpy(map + l.map_count, cnt, 4);
         };
-        init_map(registry + l.reg_templates, tmpl_bits, nullptr, tmpl_vals, &tmpl_count);
+        init_map(registry.data() + 0x30, bogus_bits, bogus_keys, bogus_vals, &bogus_count);
+        init_map(registry.data() + l.reg_template_map, tmpl_bits, tmpl_keys, tmpl_vals, &tmpl_count);
         init_map(storage + l.storage_entities, ent_bits, ent_keys, ent_vals, &ent_count);
     }
 
@@ -237,10 +249,19 @@ struct FakeWorld {
         t.bytes[l.tinfo_far_culling] = far_cull ? 1 : 0;
         const uintptr_t ptr = reinterpret_cast<uintptr_t>(t.bytes);
         tmpl_bits[0] |= (uint64_t{1} << idx);
+        std::memcpy(tmpl_keys + idx * 16u, g.data(), 16);
         tmpl_vals[idx] = ptr;
         ++tmpl_count;
-        std::memcpy(registry + l.reg_templates + l.map_count, &tmpl_count, 4);
+        std::memcpy(registry.data() + l.reg_template_map + l.map_count, &tmpl_count, 4);
         return ptr;
+    }
+
+    void add_poison_unmatched_template(size_t idx, const Guid& g, uintptr_t bad_ptr) {
+        tmpl_bits[0] |= (uint64_t{1} << idx);
+        std::memcpy(tmpl_keys + idx * 16u, g.data(), 16);
+        tmpl_vals[idx] = bad_ptr;
+        ++tmpl_count;
+        std::memcpy(registry.data() + l.reg_template_map + l.map_count, &tmpl_count, 4);
     }
 
     void put_entity(size_t slot, uint32_t eid, uintptr_t ti) {
@@ -276,9 +297,11 @@ struct FakeWorld {
             return;
         }
         std::vector<ResolvedTemplate> resolved;
-        assert(resolve_templates_in_registry(reinterpret_cast<uintptr_t>(registry), l, active.data(), active.size(), resolved));
+        assert(resolve_templates_in_registry(reinterpret_cast<uintptr_t>(registry.data()), l, active.data(), active.size(),
+                                             resolved));
         std::vector<EntityRange> matched;
-        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(storage), l, resolved.data(), resolved.size(), matched));
+        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(storage), l, resolved.data(), resolved.size(),
+                                              matched));
         assert(p.snap.publish(reinterpret_cast<uintptr_t>(obs.bytes), matched.data(), matched.size()));
     }
 };
@@ -601,6 +624,10 @@ void test_concurrent_workers_tsan() {
         assert(p.set_template(1, g.data(), r) == KILN_OK);
         world.sync_snapshot(p, obs);
     }
+    // On a busy machine all 300 changes can be over before each kind of worker had its first turn.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while ((p.scalar_hits.load() == 0 || p.avx2_hits.load() == 0) && std::chrono::steady_clock::now() < until)
+        std::this_thread::yield();
     stop.store(true, std::memory_order_release);
     for (auto& w : workers) w.join();
     assert(p.scalar_hits.load() > 0 && p.avx2_hits.load() > 0);
@@ -992,7 +1019,130 @@ void bench_one_creature_16_players() {
 
 }  // namespace
 
+void test_template_map_layout_guards_and_step_trace() {
+    std::printf("-- test_template_map_layout_guards_and_step_trace\n");
+    const Layout l = make_layout();
+    assert(relevance_layout_ok(l));
+
+    // Regression: substituting world/registry.templates (0x30) for spawn/registry.template_map (0x745810) fails layout check!
+    Layout wrong_tmap = l;
+    wrong_tmap.reg_template_map = 0x30;
+    assert(!relevance_layout_ok(wrong_tmap));
+    Layout wrong_vals = l;
+    wrong_vals.reg_template_map_values = l.reg_template_map + 0x38;
+    assert(!relevance_layout_ok(wrong_vals));
+
+    // Key-first matching: non-matching slots must NEVER dereference vals[slot]!
+    FakeWorld world(l);
+    const Guid g_poison = make_guid(40);
+    const Guid g_real = make_guid(41);
+    world.add_poison_unmatched_template(0, g_poison, static_cast<uintptr_t>(0xdeadbeef0000ull));
+    const uintptr_t ti_real = world.add_template(3, g_real, false, false);
+
+    const ActiveRule rule{g_real, 350.0f};
+    std::vector<ResolvedTemplate> resolved;
+    uintptr_t vals_ptr = 0;
+    StepTrace trace{};
+    assert(resolve_templates_in_registry(reinterpret_cast<uintptr_t>(world.registry.data()), l, &rule, 1, resolved,
+                                         &vals_ptr, &trace));
+    assert(resolved.size() == 1 && resolved[0].template_info == ti_real && resolved[0].range_meters == 350.0f);
+    assert(vals_ptr == reinterpret_cast<uintptr_t>(world.tmpl_vals));
+    assert(std::strcmp(trace.step, "tmap.tinfo_guid") == 0 && trace.addr == ti_real);
+
+    // Mismatched GUID inside TemplateInfo (e.g. wrong map/offset) must fail closed and report tmap.tinfo_guid.
+    world.tmpls[3].bytes[0] ^= 0xffu;
+    assert(!resolve_templates_in_registry(reinterpret_cast<uintptr_t>(world.registry.data()), l, &rule, 1, resolved,
+                                          nullptr, &trace));
+    assert(std::strcmp(trace.step, "tmap.tinfo_guid") == 0 && trace.addr == ti_real);
+
+    // Null TemplateInfo* on matched key must also fail closed at tmap.val.
+    world.tmpl_vals[3] = 0;
+    assert(!resolve_templates_in_registry(reinterpret_cast<uintptr_t>(world.registry.data()), l, &rule, 1, resolved,
+                                          nullptr, &trace));
+    assert(std::strcmp(trace.step, "tmap.val") == 0 &&
+           trace.addr == reinterpret_cast<uintptr_t>(world.tmpl_vals + 3));
+}
+
+void bench_fifty_creatures_16_players() {
+    const Layout l = make_layout();
+    // Realistic live-server entity map: 16,384 slots, 4,000 occupied entities, 50 custom creatures across 2 templates.
+    constexpr uint64_t kCap = 16384;
+    constexpr uint32_t kTotalEntities = 4000;
+    constexpr uint32_t kCustom = 50;
+    alignas(16) uint8_t storage[0x300]{};
+    std::vector<uint64_t> bits(kCap / 64, 0);
+    std::vector<uint32_t> keys(kCap, 0);
+    std::vector<uintptr_t> vals(kCap, 0);
+    struct Rec {
+        alignas(16) uint8_t bytes[0x40]{};
+    };
+    std::vector<Rec> recs(kTotalEntities);
+    const uintptr_t ti_other = 0x10001000ull;
+    const uintptr_t ti_a = 0x20002000ull;
+    const uintptr_t ti_b = 0x30003000ull;
+
+    for (uint32_t i = 0; i < kTotalEntities; ++i) {
+        const uint32_t slot = (i * 3u + 7u) & (static_cast<uint32_t>(kCap) - 1u);
+        const uint32_t eid = 10000u + i;
+        const uintptr_t ti = (i < kCustom) ? ((i & 1u) ? ti_b : ti_a) : ti_other;
+        std::memcpy(recs[i].bytes + l.entity_id, &eid, 4);
+        std::memcpy(recs[i].bytes + l.record_template, &ti, 8);
+        bits[slot >> 6] |= (uint64_t{1} << (slot & 63u));
+        keys[slot] = eid;
+        vals[slot] = reinterpret_cast<uintptr_t>(recs[i].bytes);
+    }
+    const uintptr_t b = reinterpret_cast<uintptr_t>(bits.data());
+    const uintptr_t k = reinterpret_cast<uintptr_t>(keys.data());
+    const uintptr_t v = reinterpret_cast<uintptr_t>(vals.data());
+    uint8_t* map = storage + l.storage_entities;
+    std::memcpy(map + l.map_bits, &b, 8);
+    std::memcpy(map + l.map_cap, &kCap, 8);
+    std::memcpy(map + l.map_keys, &k, 8);
+    std::memcpy(map + l.map_values, &v, 8);
+    std::memcpy(map + l.map_count, &kTotalEntities, 4);
+
+    const ResolvedTemplate targets[2] = {{ti_a, 360.0f}, {ti_b, 420.0f}};
+    EntitySnapshot snap;
+    FakeObservers obs;
+    obs.clear();
+    obs.set_count(16, l);
+    for (uint8_t i = 0; i < 16; ++i) obs.set_entry(i, i, i * 40, 0, i * 40, 0, 1.0f, l);
+
+    std::vector<EntityRange> scratch;
+    scratch.reserve(64);
+    constexpr int kSteps = 200;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int step = 0; step < kSteps; ++step) {
+        assert(collect_entities_for_templates(reinterpret_cast<uintptr_t>(storage), l, targets, 2, scratch));
+        assert(scratch.size() == kCustom);
+        assert(snap.publish(reinterpret_cast<uintptr_t>(obs.bytes), scratch.data(), scratch.size()));
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+
+    FakeMasks m;
+    m.set(0xffffu, 0, l);
+    int32_t pos[3] = {200, 50, 0};
+    uint64_t applied = 0;
+    const auto t2 = std::chrono::steady_clock::now();
+    for (int step = 0; step < kSteps; ++step) {
+        for (uint32_t i = 0; i < kCustom; ++i) {
+            float r = 0.0f;
+            if (snap.lookup(reinterpret_cast<uintptr_t>(obs.bytes), 10000u + i, &r) &&
+                apply_custom_range(m.cur_inv(), m.bytes, 0, pos, obs.bytes, l, r))
+                ++applied;
+        }
+    }
+    const auto t3 = std::chrono::steady_clock::now();
+    assert(applied == static_cast<uint64_t>(kSteps) * kCustom);
+
+    const double refresh_us = std::chrono::duration<double, std::micro>(t1 - t0).count() / static_cast<double>(kSteps);
+    const double apply50_us = std::chrono::duration<double, std::micro>(t3 - t2).count() / static_cast<double>(kSteps);
+    std::printf("-- bench (50 creatures, 4000/16384 entity map, 16 players): refresh=%.2f us/step, apply50=%.2f us/step\n",
+                refresh_us, apply50_us);
+}
+
 int main() {
+    test_template_map_layout_guards_and_step_trace();
     test_layout_and_scalar_avx2_parity_with_hysteresis();
     test_adaptive_factor_hot_point_and_multi_player();
     test_entity_id_reuse_and_hosted_isolation();
@@ -1002,6 +1152,7 @@ int main() {
     test_player_join_leave_over16_destroyed_and_partial_hook_fail();
     test_snapshot_edge_cases_reclamation_and_no_false_miss_tsan();
     bench_one_creature_16_players();
+    bench_fifty_creatures_16_players();
     std::printf("relevance_range_test: PASS\n");
     return 0;
 }
