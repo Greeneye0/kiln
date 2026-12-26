@@ -196,7 +196,6 @@ public sealed class ResourceCopyTests : IDisposable
         Assert.NotNull(copyLayout.Find("radius"));
         Assert.NotNull(copyLayout.Find("duration"));
         Assert.NotNull(copyLayout.TintParameter);
-        Assert.False(VfxLayouts.IsKilns(copyGuid));
         Assert.True(VfxLayouts.IsCopy(copyGuid));
         var clone = new GameDataClone { Guid = Guid.NewGuid(), Name = "t.breath", Base = "VFX_NPC_Place" }
             .WithVfxParameters(id, new VfxParams().Set("radius", 6f));

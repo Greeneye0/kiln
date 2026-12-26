@@ -542,9 +542,10 @@ Read the results after startup with `ResourceCopies.All()`, `ResourceCopies.Find
   refused. A resource already present at that key gives `ExistingGuid`. Neither overwrites the existing resource. Copies
   of different types or parts can share a GUID, as the game's own resources do. `ResourceCopies.Find(guid, type)` tells
   them apart.
-- Players need Kiln 0.2.0-dev.33.37 or newer and the mod for shared copies. Use `"clients": "mod"` for blocks that name a copied
-  effect. A 33.x client or a player without the mod has no copy to show. A 33.x server cannot create or
-  request these effects. For a local effect that the server never uses, set `"personal": true` in the copy.
+- Players need Kiln 0.2.0-dev.33.37 or newer and the mod for shared copies. Use `"clients": "mod"` for blocks that name
+  a copied effect, and say `"apiVersion": "0.2.80"` in `kiln.mod.json`, so an older Kiln refuses the mod with a clear
+  line. An older client or a player without the mod has no copy to show, and an older server cannot create or request
+  these effects. For a local effect that the server never uses, set `"personal": true` in the copy.
   Ordinary game effects work as before.
 
 ## Example: three changes of a data mod, in Kiln
