@@ -445,6 +445,9 @@ void test_non_reloadable_and_v1_compat() {
     g_world = &w;
     Engine eng(make_env(w));
     eng.register_mod("static-mod", false);
+    eng.register_mod("static-mod", true);  // ignored duplicate from a drop-in folder
+    ModStatus winner;
+    check(eng.find_status("static-mod", &winner) && !winner.reload_enabled, "a duplicate cannot opt another mod in");
     eng.note_non_reloadable_loaded("static-mod", 99, 1, 32768);
 
     KilnNativeContext ctx{};
@@ -454,6 +457,11 @@ void test_non_reloadable_and_v1_compat() {
     check(ctx.token == nullptr && ctx.enter == nullptr && ctx.leave == nullptr && ctx.safe_point == nullptr,
           "non-reloadable ctx has NULL token/enter/leave/safe_point (zero hook overhead)");
     check(ctx.keep != nullptr, "non-reloadable ctx still provides keep()");
+    ModStatus long_id;
+    long_id.id.assign(64, 'a');
+    KilnNativeReloadInfo info{};
+    info.size = sizeof info;
+    check(eng.fill_info(long_id, &info) && info.id == long_id.id, "every legal 64-byte id fits with its terminator");
     {
         kiln::NativeLease lease(&ctx);
         check(static_cast<bool>(lease), "NativeLease on non-reloadable ctx is active with zero locks");
@@ -691,6 +699,50 @@ void test_refusals_and_leases() {
     check(rc2 == KILN_NATIVE_RELOAD_BUSY && ans2.find("already in progress") != std::string::npos,
           "concurrent reload returns BUSY immediately without queueing");
     check(rc1 == KILN_NATIVE_RELOAD_OK, "first reload completes cleanly after concurrent caller refused");
+    ModStatus st;
+    check(eng.find_status("mod-a", &st) && st.attempt_count == 5,
+          "the read counts both attempts even when the second requested the same mod");
+}
+
+void test_safe_handover() {
+    FakeWorld w;
+    g_world = &w;
+    Env env = make_env(w);
+    env.quiescence_timeout_ms = 5;
+    Engine eng(env);
+    Generation* old = start_mod_a(eng, w, false);
+    std::string answer;
+
+    // A worker is still touching the mod's state. Prepare may destroy that state or join the worker.
+    std::atomic<bool> entered{}, release{};
+    std::thread worker([&] {
+        kiln::NativeLease lease(&old->ctx);
+        entered = static_cast<bool>(lease);
+        while (!release) std::this_thread::yield();
+    });
+    while (!entered) std::this_thread::yield();
+    const auto rc = eng.reload("mod-a", &answer);
+    release = true;
+    worker.join();
+    check(rc == KILN_NATIVE_RELOAD_BUSY && !w.prepare_calls && !w.resume_calls && w.invoke_target(1, 0) == 1,
+          "a busy lease refuses before prepare can destroy state under a running call");
+
+    env.create_owner = [](void*, std::string_view) -> KilnOwner { return 0; };
+    eng.set_env(env);
+    check(eng.reload("mod-a", &answer) == KILN_NATIVE_RELOAD_INIT_FAILED &&
+              w.live_hooks_for_owner(0) == 0 && w.invoke_target(1, 0) == 1 && w.resume_calls == 1,
+          "a missing replacement owner never gives the mod core ownership and restores the old mod");
+
+    env = make_env(w);
+    env.call_init = [](void* p, KilnNativeInitFn, const KilnNativeContext* ctx) -> CallOutcome {
+        static_cast<FakeWorld*>(p)->add_hook(ctx->owner, ctx->generation, ctx, 1, &mod_a_detour);
+        throw 123;
+    };
+    eng.set_env(env);
+    int result = 0;
+    try { result = eng.reload("mod-a", &answer); } catch (...) {}
+    check(result == KILN_NATIVE_RELOAD_INIT_FAILED && w.invoke_target(1, 0) == 1 && w.live_hooks_for_target(1) == 1,
+          "an exception partway through init revokes the failed owner and resumes the old one");
 }
 
 // 5. Two mods on one function + 100 reloads under heavy multithreaded load (TSan stress!).
@@ -791,6 +843,7 @@ int main() {
     test_keep_memory();
     test_decline_failures_rollback_and_forgotten();
     test_refusals_and_leases();
+    test_safe_handover();
     test_100_reloads_and_two_mods_under_load();
     std::printf("native_reload_test: %d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures ? 1 : 0;

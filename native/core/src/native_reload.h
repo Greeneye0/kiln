@@ -11,7 +11,7 @@
 //   - L_meta (meta_mu_, leaf): mod metadata and status counters for count/get/find/state reads. Never held across any
 //     Env callback, foreign code, or L_gate.
 //   - L_gate(mod) (hot_core::GateLock): shared on outermost enter() per thread, released on outermost leave().
-//     Exclusive ONLY via non-blocking try_lock() followed immediately by unlock() as a quiescence barrier (M5), with
+//     Exclusive ONLY via non-blocking try_lock() followed immediately by unlock() before prepare, with
 //     ZERO other locks held. NEVER held across LoadLibrary, prepare, hook suspend/revoke, init, ready, resume, or
 //     owner_revoke.
 //   - L_keep (KeepStore::mu_, leaf): process-lived zeroed memory shared by key (first size wins; mismatch returns
@@ -119,7 +119,7 @@ struct Env {
     void (*log)(void* ctx, int level, std::string_view message) = nullptr;
     double (*now_ms)(void* ctx) = nullptr;
     // M5 quiescence barrier budget (try_lock retries only; never blocking lock()).
-    uint32_t quiescence_timeout_ms = 500;
+    uint32_t quiescence_timeout_ms = 10;
     uint32_t quiescence_sleep_ms = 1;
 };
 
@@ -216,10 +216,7 @@ public:
         if (id.empty()) return nullptr;
         std::lock_guard lock(meta_mu_);
         for (ModRecord& m : mods_) {
-            if (m.id == id) {
-                m.reload_enabled = reload_enabled;
-                return &m;
-            }
+            if (m.id == id) return &m;  // resolve() keeps the first manifest for each id
         }
         ModRecord& m = mods_.emplace_back();
         m.id = std::string(id);
@@ -397,23 +394,24 @@ public:
             return KILN_NATIVE_RELOAD_NOT_FOUND;
         }
 
-        // M0.1: single-flight admission (non-blocking L_op — never silently queued).
+        std::string other;
         {
             std::lock_guard lock(op_mu_);
-            if (in_progress_) {
-                const std::string other = active_id_;
-                const std::string msg = "reload busy: another native mod reload is already in progress (" + other + ")";
-                logf(KILN_LOG_WARN, "native reload " + std::string(id) + ": " + msg);
-                // Do not overwrite the active reload's record if the same mod was requested concurrently.
-                ModRecord* target = nullptr;
-                if (other != id) {
-                    std::lock_guard mlock(meta_mu_);
-                    target = find_mod_locked(id);
-                }
-                return done(target, KILN_NATIVE_RELOAD_BUSY, msg, target != nullptr, false);
+            if (in_progress_) other = active_id_;
+            else {
+                active_id_ = std::string(id);
+                in_progress_ = true;
             }
-            in_progress_ = true;
-            active_id_ = std::string(id);
+        }
+        if (!other.empty()) {
+            // Logging and status writers can re-enter us. Never call out under the admission lock.
+            ModRecord* target;
+            {
+                std::lock_guard lock(meta_mu_);
+                target = find_mod_locked(id);
+            }
+            return done(target, KILN_NATIVE_RELOAD_BUSY,
+                        "reload busy: another native mod reload is already in progress (" + other + ")", true, false);
         }
         struct OpGuard {
             Engine* self;
@@ -507,18 +505,38 @@ public:
             return done(mod, KILN_NATIVE_RELOAD_LOAD_FAILED, msg, true, false);
         }
 
-        // M2: kiln_mod_prepare on the outgoing generation (outside L_gate).
+        // Prepare may close resources a worker is still using. Close admission first and use the gate
+        // only as a barrier. Even prepare may join a worker that needs to enter and leave.
+        mod->active.store(nullptr, std::memory_order_release);
+        if (!quiesce_gate(*mod)) {
+            mod->active.store(gen1, std::memory_order_release);
+            const std::string msg = "reload busy: a call is still running in " + mod->id + ". Try again.";
+            logf(KILN_LOG_WARN, msg);
+            return done(mod, KILN_NATIVE_RELOAD_BUSY, msg, true, false);
+        }
+        const KilnOwner owner_1 = gen1->owner;
+        struct Restore {
+            ModRecord* mod;
+            Generation* old;
+            void activate() noexcept {
+                if (mod) mod->active.store(old, std::memory_order_release);
+                mod = nullptr;
+            }
+            ~Restore() { activate(); }
+        } restore{mod, gen1};
         if (gen1->prepare_fn && env_.call_prepare) {
             char reason_buf[256] = {};
             const CallOutcome po = env_.call_prepare(env_.ctx, gen1->prepare_fn, reason_buf, sizeof(reason_buf));
             reason_buf[sizeof(reason_buf) - 1] = '\0';
             if (!po.ok) {
+                restore.activate();
                 const std::string msg = "reload declined: kiln_mod_prepare faulted (" + hex_u32(po.fault) +
                                         "); generation " + std::to_string(gen1->number) + " stays active";
                 logf(KILN_LOG_ERROR, "native reload " + mod->id + ": " + msg);
                 return done(mod, KILN_NATIVE_RELOAD_DECLINED, msg, true, false);
             }
             if (po.rc != 0) {
+                restore.activate();
                 const std::string why = reason_buf[0] ? std::string(reason_buf) : std::string("the mod declined the reload");
                 const std::string msg = "reload declined by " + mod->id + ": " + why;
                 logf(KILN_LOG_WARN, "native reload " + mod->id + ": " + msg);
@@ -526,50 +544,39 @@ public:
             }
         }
 
-        // M3: deactivate old generation token (new enter(gen1) calls see active == nullptr -> false).
-        mod->active.store(nullptr, std::memory_order_release);
-
-        // M4: reversibly suspend old generation's hooks, patches, timers and subscriptions (outside L_gate, no wait).
-        const KilnOwner owner_1 = gen1->owner;
-        if (env_.suspend_owner) env_.suspend_owner(env_.ctx, owner_1);
-
-        // M5: quiescence barrier on L_gate(mod) via non-blocking try_lock() + immediate unlock() (ZERO other locks held).
-        if (!quiesce_gate(*mod)) {
-            // Rollback without owner_2: restore gen1's registrations, reactivate gen1, call kiln_mod_resume.
-            const std::string reason = "timed out waiting for calls inside the mod's hooks to finish";
-            if (env_.resume_owner) env_.resume_owner(env_.ctx, owner_1);
-            mod->active.store(gen1, std::memory_order_release);
-            invoke_resume(*mod, *gen1, reason);
-            const std::string msg = "reload busy (" + reason + "); generation " + std::to_string(gen1->number) + " resumed";
-            logf(KILN_LOG_WARN, "native reload " + mod->id + ": " + msg);
-            return done(mod, KILN_NATIVE_RELOAD_BUSY, msg, true, false);
+        Generation* candidate = nullptr;
+        CallOutcome io{true, KILN_NATIVE_INIT_FAILED, 0};
+        bool threw = false;
+        try {
+            if (env_.suspend_owner) env_.suspend_owner(env_.ctx, owner_1);
+            candidate = &mod->generations.emplace_back();
+            Generation& gen2 = *candidate;
+            gen2.mod = mod;
+            gen2.number = next_gen;
+            gen2.owner = env_.create_owner ? env_.create_owner(env_.ctx, mod->id) : 0;
+            gen2.module_handle = lr.module_handle;
+            gen2.image_bytes = lr.image_bytes;
+            gen2.init_fn = lr.init_fn;
+            gen2.prepare_fn = lr.prepare_fn;
+            gen2.ready_fn = lr.ready_fn;
+            gen2.resume_fn = lr.resume_fn;
+            if (gen2.owner && env_.call_init) {
+                if (env_.fill_context) env_.fill_context(env_.ctx, mod->id, gen2, &gen2.ctx);
+                gen2.ctx.owner = gen2.owner;
+                gen2.ctx.module = gen2.module_handle;
+                stamp_reload_tail(gen2, true);
+                io = env_.call_init(env_.ctx, gen2.init_fn, &gen2.ctx);
+            }
+        } catch (...) {
+            threw = true;
         }
 
-        // M6: start new generation at the safe point (outside L_gate; mod->active is still nullptr).
-        Generation& gen2 = mod->generations.emplace_back();
-        gen2.mod = mod;
-        gen2.number = next_gen;
-        gen2.owner = env_.create_owner ? env_.create_owner(env_.ctx, mod->id) : 0;
-        gen2.module_handle = lr.module_handle;
-        gen2.image_bytes = lr.image_bytes;
-        gen2.init_fn = lr.init_fn;
-        gen2.prepare_fn = lr.prepare_fn;
-        gen2.ready_fn = lr.ready_fn;
-        gen2.resume_fn = lr.resume_fn;
-        if (env_.fill_context) env_.fill_context(env_.ctx, mod->id, gen2, &gen2.ctx);
-        gen2.ctx.owner = gen2.owner;
-        gen2.ctx.module = gen2.module_handle;
-        stamp_reload_tail(gen2, true);
-
-        CallOutcome io{};
-        if (env_.call_init) {
-            io = env_.call_init(env_.ctx, gen2.init_fn, &gen2.ctx);
-        } else {
-            io.rc = KILN_NATIVE_INIT_FAILED;
-        }
-
-        // M7a: happy path — publish gen2 active, call kiln_mod_ready, commit & retire owner_1.
-        if (io.ok && io.rc == KILN_NATIVE_INIT_OK) {
+        // Retire the old registrations before the new mod can serve calls.
+        if (!threw && io.ok && io.rc == KILN_NATIVE_INIT_OK) {
+            Generation& gen2 = *candidate;
+            if (env_.commit_suspended_owner) env_.commit_suspended_owner(env_.ctx, owner_1);
+            if (env_.retire_owner) env_.retire_owner(env_.ctx, owner_1);
+            restore.mod = nullptr;
             mod->active.store(&gen2, std::memory_order_release);
             {
                 std::lock_guard lock(meta_mu_);
@@ -583,9 +590,6 @@ public:
                                              hex_u32(ready_fault) + ") on generation " + std::to_string(gen2.number));
                 }
             }
-            if (env_.commit_suspended_owner) env_.commit_suspended_owner(env_.ctx, owner_1);
-            if (env_.retire_owner) env_.retire_owner(env_.ctx, owner_1);
-
             char ms_buf[32];
             std::snprintf(ms_buf, sizeof(ms_buf), "%.1f", std::max(0.0, now_ms() - t0));
             const std::string msg = "reloaded to generation " + std::to_string(gen2.number) + " (" + ms_buf + " ms)";
@@ -595,13 +599,15 @@ public:
 
         // M7b: failure / rollback path — tear down owner_2 (no wait!), restore owner_1, reactivate gen1, call resume.
         std::string fail_reason;
-        if (!io.ok) fail_reason = "init faulted (" + hex_u32(io.fault) + ")";
+        if (threw) fail_reason = "an exception interrupted the new generation's start";
+        else if (!candidate || !candidate->owner) fail_reason = "could not create the new generation's owner";
+        else if (!io.ok) fail_reason = "init faulted (" + hex_u32(io.fault) + ")";
         else if (io.rc == KILN_NATIVE_INIT_UNSUPPORTED) fail_reason = "init returned KILN_NATIVE_INIT_UNSUPPORTED (2)";
         else fail_reason = "init returned " + std::to_string(io.rc);
 
-        if (gen2.owner && env_.retire_owner) env_.retire_owner(env_.ctx, gen2.owner);
+        if (candidate && candidate->owner && env_.retire_owner) env_.retire_owner(env_.ctx, candidate->owner);
         if (env_.resume_owner) env_.resume_owner(env_.ctx, owner_1);
-        mod->active.store(gen1, std::memory_order_release);
+        restore.activate();
         invoke_resume(*mod, *gen1, fail_reason);
 
         const std::string msg = "reload failed (" + fail_reason + "); generation " + std::to_string(gen1->number) +

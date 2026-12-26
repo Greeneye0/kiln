@@ -59,7 +59,7 @@ internal sealed unsafe class NativeModReloader(IHostServices host) : INativeRelo
         public ulong RetainedImageBytes;
         public int LastResult;
         public uint Reserved;
-        public fixed byte Id[64];
+        public fixed byte Id[65];
         public fixed byte LastAnswer[256];
     }
 
@@ -97,7 +97,7 @@ internal sealed unsafe class NativeModReloader(IHostServices host) : INativeRelo
             rc = table->Find(new KilnStr { Ptr = p, Len = (nuint)idBytes.Length }, &info);
         if (rc != KilnAbi.Ok) return null;
         return new NativeReloadEntry(
-            Text(info.Id, 64),
+            Text(info.Id, 65),
             info.Generation,
             info.ReloadEnabled != 0,
             info.ReloadCount,

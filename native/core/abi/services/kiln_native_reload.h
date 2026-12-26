@@ -52,7 +52,7 @@ typedef struct KilnNativeReloadInfo {
     uint64_t retained_image_bytes; /* sum of PE SizeOfImage bytes of all retained DLL copies for this mod */
     int32_t last_result;           /* KILN_NATIVE_RELOAD_* of the most recent attempt */
     uint32_t reserved;             /* 0 */
-    char id[64];                   /* native.json "id" */
+    char id[65];                   /* native.json "id" */
     char last_answer[256];         /* human-readable last reload answer (empty when last_result == NONE) */
 } KilnNativeReloadInfo;
 

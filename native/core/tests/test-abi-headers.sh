@@ -62,7 +62,7 @@ native_probe='#include <stddef.h>
 #endif
 NAT_ASSERT(KILN_NATIVE_CONTEXT_V1_SIZE == 128 && offsetof(KilnNativeContext, generation) == 128, "KilnNativeContext v1 prefix stays 128 bytes");
 NAT_ASSERT(offsetof(KilnNativeContext, reload_enabled) == 132 && offsetof(KilnNativeContext, token) == 136 && offsetof(KilnNativeContext, enter) == 144 && offsetof(KilnNativeContext, leave) == 152 && offsetof(KilnNativeContext, safe_point) == 160 && offsetof(KilnNativeContext, keep) == 168 && sizeof(KilnNativeContext) == 176, "KilnNativeContext hot-reload tail");
-NAT_ASSERT(sizeof(KilnNativeReloadInfo) == 360 && offsetof(KilnNativeReloadInfo, retained_image_bytes) == 24 && offsetof(KilnNativeReloadInfo, id) == 40 && offsetof(KilnNativeReloadInfo, last_answer) == 104, "KilnNativeReloadInfo layout");
+NAT_ASSERT(sizeof(KilnNativeReloadInfo) == 368 && offsetof(KilnNativeReloadInfo, retained_image_bytes) == 24 && offsetof(KilnNativeReloadInfo, id) == 40 && offsetof(KilnNativeReloadInfo, last_answer) == 105, "KilnNativeReloadInfo layout");
 NAT_ASSERT(sizeof(KilnNativeReloadApi) == 48 && offsetof(KilnNativeReloadApi, count) == 8 && offsetof(KilnNativeReloadApi, poll_triggers) == 40, "KilnNativeReloadApi layout");'
 printf '%s\n' "$native_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$native_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
