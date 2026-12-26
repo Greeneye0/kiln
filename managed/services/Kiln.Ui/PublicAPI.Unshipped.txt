@@ -2048,3 +2048,5 @@ Kiln.GameUserSettings
 static Kiln.GameUserSettings.OnChanged(System.Action! changed) -> System.IDisposable!
 static Kiln.GameUserSettings.TryGetBinding(Kiln.GameAction action, out Kiln.GameBinding! binding) -> bool
 static Kiln.GameUserSettings.TryGetVolumes(out Kiln.GameVolumes volumes) -> bool
+static Kiln.Ui.World.LocalSilhouette(Kiln.Color tint) -> System.IDisposable!
+static Kiln.Ui.World.LocalSilhouetteTint.get -> Kiln.Color?

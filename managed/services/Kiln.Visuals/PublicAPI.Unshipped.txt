@@ -71,3 +71,6 @@ static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
 static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void
 [KILNX037]static Kiln.Appearance.ClientOf(Kiln.EntityId character) -> Kiln.CharacterLook?
 [KILNX037]static Kiln.BodyPlaces.TriedOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart?>!
+static Kiln.Visuals.ClearInvisibleOutline(Kiln.EntityId player) -> bool
+static Kiln.Visuals.InvisibleOutlineOf(Kiln.EntityId player) -> Kiln.Color?
+static Kiln.Visuals.SetInvisibleOutline(Kiln.EntityId player, Kiln.Color tint) -> void
