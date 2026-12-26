@@ -429,7 +429,6 @@ internal sealed class TamingEngine
         if (_claims.TryGetValue(target.Id, out var claimant) && _attempts.TryGetValue(claimant, out var other) && !Terminal(other.State))
             return Refuse(requestId, "Busy: another taming of this target runs");
         if (_attempts.Values.Count(a => !Terminal(a.State)) >= MaxActive) return Refuse(requestId, "Capacity: 512 attempts run in this world");
-        if (_tombstones.Count >= MaxTombstones) return Refuse(requestId, "Capacity: this world's closed attempts are at their limit");
         var asked = (TamingBeginningEvent)Ask(new TamingBeginningEvent(new TamingBeginContext(requestId, player, target, def.Id, def.Steps.Count)));
         if (asked.Canceled) return Refuse(requestId, $"RefusedByMod: {asked.CanceledBy ?? "a mod"} refused it");
         // a handler may have begun another attempt on this target meanwhile: one claimant per target, the first one wins
@@ -1117,6 +1116,7 @@ internal sealed class TamingEngine
                 else Expire(a, ExpiryCause(a));
             }
         }
+        // the oldest closed ids go first: a full list never refuses a new attempt (its ids are new GUIDs)
         while (_tombOrder.Count > MaxTombstones) _tombstones.Remove(_tombOrder.Dequeue());
         // a save's holds of an earlier session (the Gate's petState hands them back after the world loads): asked once a second
         if (now - _restoreChecked >= HeldCheckSeconds || now < _restoreChecked)
