@@ -40,6 +40,10 @@ internal static unsafe class ShellScenes
         // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
         // inner part selected, the question about unsaved changes, a controller with a hidden part selected, a player's bar dragged
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
+        ["hud-mouse-en"] = new(1280, 720, r => HudScenes.Mouse(r, false, false)) { UiScale = 1 },
+        ["hud-mouse-de"] = new(1280, 720, r => HudScenes.Mouse(r, true, false)) { UiScale = 1 },
+        ["keys-hud-mouse-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)),
+        ["keys-hud-mouse-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)),
         ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
         ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
         ["hud-paused"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Screen = ScreenKind.PauseMenu })),

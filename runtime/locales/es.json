@@ -1431,6 +1431,16 @@
       "act": "Descartar"
     }
   },
+  "hudmouse": {
+    "key": "Usar paneles del HUD",
+    "hold": "Mantén {key} · Ratón",
+    "press": "Pulsa {key} · Ratón",
+    "hold_help": "Mantén pulsado para usar el ratón.",
+    "toggle_help": "Pulsa para activar o desactivar el ratón.",
+    "sticks": "Mantén pulsado el stick izquierdo y pulsa el derecho.",
+    "use_hold": "Cambiar a mantener",
+    "use_toggle": "Cambiar a alternar"
+  },
   "hudarrange": {
     "title": "Organizar el HUD",
     "key": "Organizar el HUD",

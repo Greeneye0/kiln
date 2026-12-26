@@ -1536,6 +1536,16 @@
       "act": "Odrzuć"
     }
   },
+  "hudmouse": {
+    "key": "Obsługa paneli HUD",
+    "hold": "Przytrzymaj {key} · Mysz",
+    "press": "Naciśnij {key} · Mysz",
+    "hold_help": "Przytrzymaj, aby używać myszy.",
+    "toggle_help": "Naciśnij, aby włączyć lub wyłączyć mysz.",
+    "sticks": "Przytrzymaj wciśnięty lewy drążek i wciśnij prawy.",
+    "use_hold": "Zmień na przytrzymanie",
+    "use_toggle": "Zmień na przełączanie"
+  },
   "hudarrange": {
     "title": "Ułóż HUD",
     "key": "Ułóż HUD",

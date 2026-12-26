@@ -1500,6 +1500,16 @@
       "act": "Scarta"
     }
   },
+  "hudmouse": {
+    "key": "Usa i pannelli dell’HUD",
+    "hold": "Tieni premuto {key} · Mouse",
+    "press": "Premi {key} · Mouse",
+    "hold_help": "Tieni premuto per usare il mouse.",
+    "toggle_help": "Premi per attivare o disattivare il mouse.",
+    "sticks": "Tieni premuto lo stick sinistro e premi quello destro.",
+    "use_hold": "Usa pressione prolungata",
+    "use_toggle": "Usa pressione singola"
+  },
   "hudarrange": {
     "title": "Disponi l'HUD",
     "key": "Disponi l'HUD",

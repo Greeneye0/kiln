@@ -502,6 +502,8 @@ internal enum KeysButton
     ResetOwner,
     /// <summary>Show or hide the raw ID.</summary>
     Raw,
+    /// <summary>Use the shared HUD key by holding it or pressing it once.</summary>
+    HudMouseMode,
 }
 
 internal static partial class KeysModel
@@ -531,6 +533,7 @@ internal static partial class KeysModel
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
         var list = new List<KeysButton>(5);
+        if (a.Id == HudMouseKey.Id) list.Add(KeysButton.HudMouseMode);
         // none on a second key's cell: its default is no key, and Unbind ("Remove this key") is that reset
         var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden && !slot.Second : a.Changed;
         if (changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);
@@ -548,6 +551,9 @@ internal static partial class KeysModel
     public static string? PadHowTo(KeyChord pad)
     {
         if (!pad.IsPad || (pad.Mods & PadKeys.Mods) == KeyMods.None) return null;
+        // The HUD key's default. Inserting two button labels like "Left stick press" in a sentence
+        // repeats the verb in several languages and can crowd the other action out of the clash list.
+        if (pad is { VirtualKey: PadKeys.RS, Mods: KeyMods.PadLS }) return KilnText.T("hudmouse.sticks");
         var held = new List<string>(3);
         foreach (var vk in (ReadOnlySpan<uint>)[PadKeys.LB, PadKeys.RB, PadKeys.LT, PadKeys.RT, PadKeys.LS, PadKeys.RS])
             if ((pad.Mods & PadKeys.ModOf(vk)) != 0) held.Add(PadWords(new KeyChord(vk, KeyMods.None)));
@@ -728,6 +734,7 @@ internal sealed class KeyCapture
                 return Bind(chord);
             }
             if (!pad && vk == 0x1B) return End(CaptureStep.Cancel);  // Escape
+            if (_id == HudMouseKey.Id && MouseKeys.IsWheel(vk)) return CaptureStep.Pass;
             if (!classic && pad && vk == PadKeys.B && (mods & PadKeys.Mods) == 0 && _held == 0) return End(CaptureStep.Cancel);  // B alone: Back
             if (_modifierOnly)
             {

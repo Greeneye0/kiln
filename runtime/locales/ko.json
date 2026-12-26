@@ -1416,6 +1416,16 @@
       "act": "버리기"
     }
   },
+  "hudmouse": {
+    "key": "HUD 패널 사용",
+    "hold": "{key} 길게 누르기 · 마우스",
+    "press": "{key} 누르기 · 마우스",
+    "hold_help": "길게 누르면 패널을 클릭할 수 있습니다.",
+    "toggle_help": "누를 때마다 마우스 조작을 전환합니다.",
+    "sticks": "왼쪽 스틱을 누른 채 오른쪽 스틱을 누르세요.",
+    "use_hold": "길게 누르기로 변경",
+    "use_toggle": "누를 때마다 전환"
+  },
   "hudarrange": {
     "title": "HUD 배치",
     "key": "HUD 배치",

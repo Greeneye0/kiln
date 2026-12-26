@@ -1431,6 +1431,16 @@
       "act": "Verwerfen"
     }
   },
+  "hudmouse": {
+    "key": "HUD bedienen",
+    "hold": "{key} halten · Maus",
+    "press": "{key} drücken · Maus",
+    "hold_help": "Zum Klicken gedrückt halten.",
+    "toggle_help": "Zum Ein- und Ausschalten drücken.",
+    "sticks": "Linken Stick gedrückt halten, dann den rechten drücken.",
+    "use_hold": "Auf Halten wechseln",
+    "use_toggle": "Auf Umschalten wechseln"
+  },
   "hudarrange": {
     "title": "HUD anordnen",
     "key": "HUD anordnen",

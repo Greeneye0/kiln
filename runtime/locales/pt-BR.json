@@ -1431,6 +1431,16 @@
       "act": "Descartar"
     }
   },
+  "hudmouse": {
+    "key": "Usar painéis do HUD",
+    "hold": "Segure {key} · Mouse",
+    "press": "Pressione {key} · Mouse",
+    "hold_help": "Segure para clicar nos painéis.",
+    "toggle_help": "Pressione para ativar ou desativar o mouse.",
+    "sticks": "Mantenha o analógico esquerdo pressionado e aperte o direito.",
+    "use_hold": "Mudar para segurar",
+    "use_toggle": "Mudar para alternar"
+  },
   "hudarrange": {
     "title": "Organizar o HUD",
     "key": "Organizar o HUD",
