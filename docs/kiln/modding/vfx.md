@@ -52,6 +52,49 @@ var burst = Blocks.Define("frost_burst", new VfxBlock
 - **Renames.** Ids come from your mod's id and the block's name. After a rename say `"was": "old_name"`.
 - **A light** is one point light for the life of the effect: `color`, `radius`, `brightness`, `lifetime`, `fadeIn`, `fadeOut`, `flicker`, `offset`, and `fog`, which says how much it lights the game's fog ([Lights and fog](#lights-and-fog)).
 
+### Keep a particle on a joint
+
+Since 1.0, set `"space": "local"` on a model or sprite to carry it with the effect for its whole life.
+For example, keep a lantern on a player's hip and leave a trail of sparks behind it.
+
+```jsonc
+{ "format": 1, "vfx": { "hip_lantern": { "particles": [
+  { "burst": 1, "speed": 0, "lifetime": 30, "space": "local", "model": "prop:Prop_Lantern_01" },
+  { "rate": 4, "duration": 30, "speed": 0.3, "lifetime": 0.5, "size": 0.04, "color": "#ffbf70" }
+] } } }
+```
+
+In C#, define the block once and play it on `Slot.Pelvis` or `Slot.HandR`. Use a rigid model key from your game or mod.
+
+```csharp
+var lantern = Blocks.Define("hip_lantern", new VfxBlock
+{
+    Particles = [
+        new ParticleBlock { Burst = 1, Speed = 0, Lifetime = 30, Space = ParticleSpace.Local,
+                            Model = GameModelRef.Prop("Prop_Lantern_01") },
+        new ParticleBlock { Rate = 4, Duration = 30, Speed = 0.3f, Lifetime = 0.5f, Size = 0.04f, Color = "#ffbf70" }
+    ]
+});
+var handle = Vfx.PlayOn(lantern, player, Slot.Pelvis, lifetime: TimeSpan.FromSeconds(30));
+```
+
+- **Local** uses the current slot and offset, even after a turn or teleport. Speed zero keeps the particle at its spawn point
+  relative to the slot unless a force moves it. Gravity acts on the effect's own y axis. Acceleration uses its axes too.
+  The effect's current scale stretches the path and orbit. The play's `size` changes only the picture. A model's
+  [fallback sprite](../services/model-presentation.md#model-particles) follows the same path without the orbit.
+- **World** (`"space": "world"`, or leave it out) keeps the path in world coordinates after birth. A model still turns with
+  the effect. Neither space adds ground collisions. A ground-aligned sprite stays level in both.
+- A paused draw follows the current pose without advancing a local particle. Hidden instances draw nothing. Removing the
+  entity stops its attached effect as usual. Existing particles can finish their lives after emission stops.
+- Lights and decals already follow the effect. Only particles take `space`. Custom particle `shader` hooks and the
+  `gameSpriteModule` diagnostic need world space.
+
+**Co-op.** The server sends the same effect id and slot as before. Each client uses its own block. To support 33.x,
+keep the same mod id, version and block name and omit `space` in the 33.x build. That client sees the world-space
+effect from a 1.0 server. A 1.0 client with a local layer follows the joint even on a 33.x server. A 33.x reader
+rejects JSON with the new field. The server cannot supply a missing block. The usual [attachment checks](../services/vfx.md)
+still apply. Local motion has been tested in the shader simulator and still needs a two-player game check.
+
 ### Where particles start, and which way they go
 `"shape"` places each new particle in the effect's space (its scale and rotation apply): `{"sphere": 2}` (add `"inner": 1` for a hollow
 one), `{"shell": 2}`, `{"hemisphere": 2}`, `{"box": [2, 1, 2]}`, `{"disc": 1.5}`, `{"ring": 1.5}`, `{"line": 4}`. `"spread": "outward"` sends them
