@@ -142,9 +142,15 @@ struct Record {
     std::string error;
 };
 
+// A copy of the published boot generation that is not made yet.
+struct Planned {
+    std::string mod, name, guid, type;
+};
+
 struct State {
     bool applied = false;
     std::vector<Record> copies;
+    std::vector<Planned> planned;  // only until `applied`
 };
 
 inline nlohmann::json state_json(const State& st) {
@@ -169,7 +175,9 @@ inline nlohmann::json state_json(const State& st) {
         if (!r.error.empty()) item["error"] = r.error;
         arr.push_back(std::move(item));
     }
-    return {{"applied", st.applied}, {"copies", std::move(arr)}};
+    nlohmann::json out = {{"applied", st.applied}, {"copies", std::move(arr)}};
+    for (const Planned& p : st.planned) out["planned"].push_back({{"mod", p.mod}, {"name", p.name}, {"guid", p.guid}, {"type", p.type}});
+    return out;
 }
 
 }  // namespace kc::rescopy

@@ -70,6 +70,77 @@ public sealed class ResourceCopyTests : IDisposable
     }
 
     [Fact]
+    public void A_copy_with_its_own_guid_is_named_right_before_it_is_made()
+    {
+        // OnLoad runs before the game's resources are up: kiln.content knows the published copies, and none is made yet.
+        var own = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        ResourceCopiesNative.StateOverrideForTests = () => $$$"""
+            {"applied":false,"copies":[],"planned":[{"mod":"example","name":"breath","guid":"{{{own}}}","type":"keen::VfxResource"}]}
+            """;
+        Assert.Equal(own, ResourceCopies.VfxIdOf("example", "breath").Guid);
+        Assert.Equal(own, ResourceCopies.VfxIdOf("other", "example:breath").Guid);
+        Assert.Equal(ResourceCopies.DeriveGuid("other", "breath", ResourceCopies.VfxType), ResourceCopies.VfxIdOf("other", "breath").Guid);
+        Assert.Empty(ResourceCopies.All());  // the read-back still says nothing of a copy that is not made
+        Assert.Null(ResourceCopies.Find("example:breath"));
+    }
+
+    [Fact]
+    public void The_finished_copies_are_read_once_however_often_an_effect_plays()
+    {
+        var asked = 0;
+        var applied = "false";
+        var copy = ResourceCopies.DeriveGuid("example", "breath", ResourceCopies.VfxType);
+        ResourceCopiesNative.StateOverrideForTests = () =>
+        {
+            asked++;
+            return $$$"""
+                {"applied":{{{applied}}},"copies":[{"mod":"example","name":"breath","guid":"{{{copy}}}","base":"{{{FogDragonFireBreath}}}",
+                    "type":"keen::VfxResource","served":true}]}
+                """;
+        };
+        ResourceCopies.All();
+        ResourceCopies.All();
+        Assert.Equal(2, asked);  // not made yet: the next answer can differ
+        applied = "true";
+        for (var i = 0; i < 100; i++) Assert.Equal(copy, ResourceCopies.VfxIdOf("example", "breath").Guid);
+        Assert.Equal(3, asked);
+    }
+
+    [Fact]
+    public void Copies_of_two_types_can_share_a_guid_and_are_told_apart_by_type()
+    {
+        var both = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        ResourceCopiesNative.StateOverrideForTests = () => $$$"""
+            {"applied":true,"copies":[
+              {"mod":"example","name":"skin","guid":"{{{both}}}","base":"{{{FogDragonFireBreath}}}","type":"keen::RenderMaterialResource","served":true},
+              {"mod":"example","name":"breath","guid":"{{{both}}}","base":"{{{FogDragonFireBreath}}}","type":"keen::VfxResource","served":true}]}
+            """;
+        Assert.Equal("skin", ResourceCopies.Find(both)!.Name);
+        Assert.Equal("breath", ResourceCopies.Find(both, ResourceCopies.VfxType)!.Name);
+        Assert.Null(ResourceCopies.Find(both, "keen::RenderModel"));
+    }
+
+    [Fact]
+    public void A_null_guid_in_a_blocks_file_is_a_derived_one()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kiln-rescopy-null-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dir, "blocks"));
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "blocks", "fx.json"), $$$"""
+                {"format":1,"resourceCopies":{"breath":{"resource":"{{{FogDragonFireBreath}}}","type":"keen::VfxResource","guid":null} } }
+                """);
+            var mod = new ModBlocks("example", 1) { ManifestClients = "mod" };
+            BlockJson.Read(mod, dir);
+            Assert.Equal(ResourceCopies.DeriveGuid("example", "breath", ResourceCopies.VfxType), mod.ResourceCopies["breath"].Guid);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
     public void Derived_vfx_guid_matches_VfxId_Named_and_other_types_use_resourceCopy_kind()
     {
         var vfxGuid = ResourceCopies.DeriveGuid("example", "soft-dragon-fire", ResourceCopies.VfxType);

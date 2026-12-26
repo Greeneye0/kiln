@@ -590,6 +590,50 @@ void test_refusals_and_collisions() {
           "ExistingGuid recorded in read-back");
 }
 
+// The game's key is GUID, type and part: copies of two types may share a GUID (a clip and its root motion do in the game).
+void test_one_guid_for_two_types() {
+    reset_state();
+    const std::string mine = "11111111-2222-3333-4444-555555555555";
+    g_store[make_key(kFogDragonGuid, rescopy::kVfxType)] = fixture(48, 64);
+    g_store[make_key(kMaterialGuid, "keen::RenderMaterialResource")] = std::vector<uint8_t>(8, 1);
+    auto p = prep(envelope({"mod-a"}, {
+        {{"owner", "mod-a"}, {"key", "resourceCopies@effect"}, {"document", {{"resource", kFogDragonGuid}, {"type", rescopy::kVfxType}, {"guid", mine}}}},
+        {{"owner", "mod-a"}, {"key", "resourceCopies@material"}, {"document", {{"resource", kMaterialGuid}, {"type", "keen::RenderMaterialResource"}, {"guid", mine}}}}
+    }));
+    check(p.ok, "one GUID for copies of two types is accepted");
+    g_active = p.plan;
+    apply(nullptr);
+    g_active = nullptr;
+    p.destroy(p.plan);
+    check(g_faults.empty() && g_store.count(make_key(mine, rescopy::kVfxType)) == 1 &&
+              g_store.count(make_key(mine, "keen::RenderMaterialResource")) == 1 && read_copies_state()["copies"].size() == 2,
+          "both are served under it");
+}
+
+// Mods load before the game's resources are up: the GUID a copy will have is answered from the published plan.
+void test_guid_known_before_the_copies_are_made() {
+    reset_state();
+    g_copies = {};
+    const std::string mine = "11111111-2222-3333-4444-555555555555";
+    g_store[make_key(kFogDragonGuid, rescopy::kVfxType)] = fixture(48, 64);
+    auto p = prep(envelope({"mod-a"}, {
+        {{"owner", "mod-a"}, {"key", "resourceCopies@breath"}, {"document", {{"resource", kFogDragonGuid}, {"type", rescopy::kVfxType}, {"guid", mine}}}}
+    }));
+    check(p.ok, "plan ok");
+    auto st = read_copies_state();
+    check(st["applied"] == false && !st.contains("planned"), "nothing is said of a generation that is not published");
+    g_active = p.plan;
+    st = read_copies_state();
+    check(st["applied"] == false && st["copies"].empty() && st.contains("planned") && st["planned"].size() == 1 && st["planned"][0]["mod"] == "mod-a" &&
+              st["planned"][0]["name"] == "breath" && st["planned"][0]["guid"] == mine && st["planned"][0]["type"] == rescopy::kVfxType,
+          "the published plan names the copy to come: " + st.dump());
+    apply(nullptr);
+    st = read_copies_state();
+    check(st["applied"] == true && st["copies"].size() == 1 && !st.contains("planned"), "made: only the copies themselves are named");
+    g_active = nullptr;
+    p.destroy(p.plan);
+}
+
 // 5. General GUID-addressed non-VFX type (keen::RenderMaterialResource), dedicated server client-only & personal,
 //    blocks/*.json file-over-staged precedence, and zero overhead when no copies exist.
 void test_general_type_server_files_and_zero_overhead() {
@@ -765,6 +809,8 @@ void safety() {
 int main(int argc, char** argv) {
     init_types();
     init_services();
+    if (argc == 2 && std::string(argv[1]) == "two-types") { test_one_guid_for_two_types(); return 0; }
+    if (argc == 2 && std::string(argv[1]) == "before-ready") { test_guid_known_before_the_copies_are_made(); return 0; }
     if (argc == 2 && std::string(argv[1]) == "safety") { safety(); return 0; }
     if (argc == 3) {
         auto read = [](const char* file) {
@@ -792,6 +838,8 @@ int main(int argc, char** argv) {
     test_original_byte_for_byte_unchanged();
     test_game_update_fallback();
     test_refusals_and_collisions();
+    test_one_guid_for_two_types();
+    test_guid_known_before_the_copies_are_made();
     test_general_type_server_files_and_zero_overhead();
     bow_mist(fixture(11, 4400, true));
     safety();

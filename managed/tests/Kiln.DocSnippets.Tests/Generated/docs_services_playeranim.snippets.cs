@@ -145,7 +145,7 @@ public sealed class Middle : Mod
 
 namespace DocSnippets.docs_services_playeranim_10
 {
-#line 522 "docs/kiln/services/playeranim.md"
+#line 523 "docs/kiln/services/playeranim.md"
 public sealed class Pieces : Mod
 {
     public override void OnBoot(BootContext boot)

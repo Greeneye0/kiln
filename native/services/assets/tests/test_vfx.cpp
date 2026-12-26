@@ -544,6 +544,18 @@ void room_copies() {
     store_vfx_set_data_sink(nullptr, nullptr);
     check(bytes == 1280, "reports both early and late copies exactly once");
 }
+// The copies are counted before the game's resources start and put only then: an effect that is put in between must not take
+// their places while the larger table can still be had.
+void room_copies_first() {
+    static Room r;
+    check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
+    check(store_vfx_need_room(10) == 2048 && !r.calls, "there is room for 10 copies");
+    check(mod_effects("mod.a", 20000, 463) == 463 && !r.calls, "and for 463 effects beside them");
+    check(named_put(200, vk(30000), "mod.a") == KILN_OK && r.calls == 1 && r.need == 2049 && budget().capacity == 4096,
+          "one more effect asks for the larger table: the copies' places are not free");
+    g_S = 1; on_resource_system_ready(1);
+    check(mod_effects("mod.copies", 40000, 10) == 10, "every copy has its place once the resources are up");
+}
 void room_late() {
     static Room r;
     check(op_vfx_set_room_request(100, &room_request, &r) == KILN_OK, "registered");
@@ -672,6 +684,7 @@ int main(int argc, char** argv) {
     else if (mode == "trim-overridden-chain") trim_overridden_chain();
     else if (mode == "room") room(4096);
     else if (mode == "room-copies") room_copies();
+    else if (mode == "room-copies-first") room_copies_first();
     else if (mode == "room-stock") room(2048);
     else if (mode == "room-late") room_late();
     else if (mode == "room-revoked") room_revoked();
