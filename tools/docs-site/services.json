@@ -2198,6 +2198,10 @@
           "members": 1
         },
         {
+          "name": "ui.game_hud_play_hide",
+          "members": 1
+        },
+        {
           "name": "ui.gemforge.inspect",
           "members": 2
         },
