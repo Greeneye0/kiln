@@ -648,6 +648,22 @@ fn the_save_folder_is_not_guessed() {
     s.assert_refused(&name, &[crate::server::game::CONFIG, "nothing was changed"]);
 }
 
+/// A backup took the old default ./savegame for the save folder when the config could not be read, or lacked a queryPort:
+/// it "succeeded" with another folder than the world's. It is refused now, and saveDirectory alone says where the world is.
+#[test]
+fn a_backup_takes_the_save_folder_from_the_config_or_refuses() {
+    let s = Server::new();
+    s.put(crate::server::game::CONFIG, b"{");
+    let err = create(&s.instance, &mut crate::task::NoProgress).unwrap_err();
+    assert!(err.message.contains(crate::server::game::CONFIG), "{}", err.message);
+    s.put(crate::server::game::CONFIG, br#"{"saveDirectory":"./world2"}"#);
+    s.put("world2/3ad85aea", b"world of today");
+    let name = s.backup();
+    s.put("world2/3ad85aea", b"played on");
+    s.restore(&name).0.unwrap();
+    assert_eq!(s.get("world2/3ad85aea"), b"world of today");
+}
+
 #[test]
 fn the_server_folder_as_save_folder_is_never_moved() {
     let s = Server::new();
