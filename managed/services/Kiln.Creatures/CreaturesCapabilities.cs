@@ -18,8 +18,8 @@ internal static unsafe class CreaturesCaps
     /// <summary>The sigdb features kiln.creatures serves.</summary>
     public static readonly string[] Features =
     [
-        "creatures.ai", "creatures.arsenal_writer", Arsenals, Attacks, "creatures.commands", "creatures.ready",
-        "creatures.reflection", "creatures.rules", "creatures.slots", "creatures.table",
+        "creatures.ai", "creatures.animation_time", "creatures.arsenal_writer", Arsenals, Attacks, "creatures.commands",
+        "creatures.ready", "creatures.reflection", "creatures.rules", "creatures.slots", "creatures.table",
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);
