@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
+#include "clip_part.h"
 
 namespace kpa {
 
@@ -94,6 +95,7 @@ struct State {
     bool sync = false;   // a pose that begins as far through its clip as the pose before it was through its own
     bool villagers = false;  // asked for in the villagers' graph too
     bool from_boot = false;  // a mod may also supply states in its file
+    ClipPart part{};         // only for a timed pose from code, bounded by the served clip at boot
     bool merge_unavailable = false;  // the merge failed before this state could go live
     std::optional<std::string> kind, machine, status, reason;
     std::vector<std::string> warnings;
