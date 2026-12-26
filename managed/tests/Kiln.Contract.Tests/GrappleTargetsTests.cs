@@ -254,6 +254,23 @@ public sealed unsafe class GrappleTargetsTests : IDisposable
     }
 
     [Fact]
+    public void ALabStandInSpeaksForItsOwnBotAndNobodyElseDoes()
+    {
+        const uint lab = 0x80000004; // the bit is in the id the server's lab port gives, not in anything a client sends
+        var bot = new Player { Entity = P1, State = PlayerState.InGame, Handle = 64, JoinedStep = 23 };
+        var raw = new PlayerSlotRaw(64, 7, 3, 0, 0, P1.Value, 0, 0, 0, 0, 0, 0);
+        Assert.NotEqual(0UL, GrappleNet.Assignment(Peer(lab, P1.Value), bot, raw));
+        Assert.Equal(GrappleNet.Assignment(Peer(7, P1.Value), bot, raw), GrappleNet.Assignment(Peer(lab, P1.Value), bot, raw));
+
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(6, P1.Value), bot, raw));    // an ordinary peer, another connection's slot
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(6), bot, raw));
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(lab, P2.Value), bot, raw));  // stands in for a different player
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(lab), bot, raw));            // stands in for nobody any more
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(lab, P1.Value), bot, raw with { State = 1 }));
+        Assert.Equal(0UL, GrappleNet.Assignment(Peer(lab, P1.Value), bot, raw with { Handle = 128 }));
+    }
+
+    [Fact]
     public void AuthorityNeedsAMatchingLiveSlotAndPlayerSessionEvenOnTheSameConnection()
     {
         var peer = Peer(6, P1.Value);
