@@ -28,23 +28,29 @@ def verify(path):
         assert not image.find(part["symbols"]["ui/PostListWorlds"]["find"][0]["pattern"])
         print(path.parent.name, "no client list poster")
         return
-    r = Resolver(image, client)
-    missing = [k for k in part["symbols"] if not r.resolve(k)]
+    names = set(part["symbols"])
+    names.update(f["scope"]["symbol"] for s in part["symbols"].values() for f in s["find"] if "scope" in f)
+    subset = dict(part, symbols={k: client["symbols"][k] for k in names if k in client["symbols"]})
+    r = Resolver(image, subset)
+    resolved, _, features = r.run()
+    missing = [k for k in part["symbols"] if not resolved[k]["ok"]]
     assert not missing, (path.parent.name, missing)
+    assert features["ui.menu_sessions"]
     values = {k: {n for n, _ in r.const_votes[k]} for k in part["constants"]}
     assert all(len(v) == 1 for v in values.values()), values
     nums = {k: next(iter(v)) for k, v in values.items()}
     assert nums["menu/text.length"] == 1026
     assert len({v for k, v in nums.items() if "/cmd." in k}) == 5
     print(path.parent.name, len(part["symbols"]), "probes", len(nums), "captures")
-    for key in ("ui/PlaySelectMenu.TileFocusCall", "ui/PlaySelectMenu.TileSizeCall", "ui/PlaySelectMenu.JoinTileSizeCall",
+    r = Resolver(image, client)
+    for key in ("ui/PlaySelectTile.PictureCall", "ui/PlaySelectMenu.TileFocusCall", "ui/PlaySelectMenu.TileSizeCall", "ui/PlaySelectMenu.JoinTileSizeCall",
                 "ui/PlaySelectMenu.SessionStarterTileCall", "ui/PregameMainMenu.PlayEntryCall", "ui/Image", "ui/PregameCommand"):
         assert r.resolve(key), (key, path)
     a = r.symbols["ui/PlaySelectTile.PictureCall"]["rva"]
     assert image.img[a] == 0xe8 and a + 5 + struct.unpack_from("<i", image.img, a + 1)[0] == r.symbols["ui/Image"]["rva"]
     if "27410447" in str(path):
         # Check both variant sizes against the consumer independently of the posters.
-        at = r.symbols["ui/PregameCommand"]["rva"]
+        at, = image.find("0F B6 02 48 8B F2 83 C0 FE 48 8B F9 3D 96 00 00 00")
         program = image.img[at:at + 160]
         i = program.index(bytes.fromhex("41 0f b6 84 02"))
         variants, = struct.unpack_from("<I", program, i + 5)

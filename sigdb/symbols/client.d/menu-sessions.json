@@ -68,10 +68,18 @@
         }
       ]
     },
+    "@menu/JoinPoster": {
+      "find": [
+        {
+          "scope": { "symbol": "ui/JoinServer", "size": 40 },
+          "pattern": "48 8B D9 E8 {menu/JoinPoster:rel32} 48 8B 83 D0 00 00 00"
+        }
+      ]
+    },
     "@menu/ServerCommand": {
       "find": [
         {
-          "scope": { "symbol": "ui/JoinServer", "size": 12288 },
+          "scope": { "symbol": "menu/JoinPoster", "size": 160 },
           "pattern": "88 43 22 41 8D 40 23 66 C7 03 {menu/cmd.join:d8} 00 89 47 40 48 8B 57 10 48 FF C2"
         }
       ]
@@ -118,7 +126,7 @@
   "features": {
     "ui.menu_sessions": {
       "comment": "Main menu requests also require the qualified save and selection layout in menu-start.json.",
-      "symbols": ["@menu/StartFlags", "@menu/ListCommand", "@menu/BrowserQueue", "@menu/PasswordText", "@menu/ServerCommand", "@menu/SessionError"],
+      "symbols": ["@menu/StartFlags", "@menu/ListCommand", "@menu/BrowserQueue", "@menu/PasswordText", "@menu/JoinPoster", "menu/JoinPoster", "@menu/ServerCommand", "@menu/SessionError"],
       "constants": ["menu/ui.start_option", "menu/start.option", "menu/ui.starting", "menu/cmd.list", "menu/world.page",
                     "menu/queue.capacity", "menu/queue.used", "menu/queue.entries", "menu/cmd.close_browser",
                     "menu/cmd.text", "menu/text.length", "menu/cmd.password", "menu/cmd.join", "menu/error.visible"]

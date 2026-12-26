@@ -31,7 +31,7 @@ inline bool posted(gf::CallResult<bool> r) { return r.ok() && r.value; }
 inline bool fill_password(Address a, KilnStr secret) noexcept {
     if (!a) return false;
     __try {
-        // kiln-game-value: menu/text.length is verified at 1026, immediately after the 1024-byte text buffer.
+        // kiln-game-value: sigdb menu/text.length is verified at 1026, immediately after the 1024-byte text buffer.
         auto dst = reinterpret_cast<volatile char*>(a + 2);
         for (size_t i = 0; i < secret.len; ++i) dst[i] = secret.ptr[i];
         for (size_t i = secret.len; i < 1024; ++i) dst[i] = 0;
