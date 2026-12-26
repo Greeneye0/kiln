@@ -26,8 +26,9 @@ public sealed class CookMeshPackingTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    private Dictionary<string, string> Pack(string exclude, string? manifestJson = null)
+    private Dictionary<string, string> Pack(string exclude, string? manifestJson = null, string? folders = null)
     {
+        var modFolders = folders is null ? "" : $"<KilnModFolders>{folders}</KilnModFolders>";
         foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
             Write($"managed/{name}/{name}.csproj",
                 """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
@@ -49,6 +50,7 @@ public sealed class CookMeshPackingTests : IDisposable
                 <KilnWrites>false</KilnWrites>
                 <KilnPrograms>false</KilnPrograms>
                 <KilnPackExclude>{exclude}</KilnPackExclude>
+                {modFolders}
               </PropertyGroup>
               <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
               <Import Project="{Path.Combine(AppContext.BaseDirectory, "Kiln.Mod.targets")}" />
@@ -126,6 +128,25 @@ public sealed class CookMeshPackingTests : IDisposable
     {
         Write("mod/assets/assets.json", text);
         Assert.Equal(text, Pack("assets/cooked/**")["assets/assets.json"]);
+    }
+
+    /// <summary>A list of mod folders with a trailing separator or spaces (<c>assets; </c>) means those folders. It made the
+    /// glob of the drive's root, <c>/**</c>, which every file of the project matched: notes and readmes went into the
+    /// package.</summary>
+    [Theory]
+    [InlineData("assets; ")]
+    [InlineData("assets;;quests")]
+    [InlineData(";assets")]
+    [InlineData("assets,")]
+    [InlineData("\n      assets;\n      quests\n    ")]
+    public void Mod_folders_with_a_trailing_separator_pack_only_those_folders(string folders)
+    {
+        Mod();
+        Write("mod/notes/secret.txt", "not for players");
+        Write("mod/readme.md", "the author's");
+        var files = Pack("assets/cooked/**", folders: folders);
+        Assert.Contains("assets/assets.json", files.Keys);
+        Assert.DoesNotContain(files.Keys, k => k.Contains("secret.txt") || k.EndsWith("readme.md"));
     }
 
     [Fact]
