@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Exercise the real shell and widgets. Each device has its own process and scratch catalog.
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Kiln.UiPreview;
 
@@ -45,18 +44,13 @@ internal static unsafe class NavigationCheck
         mods.Invalidate();
         PlatesShell.Open(r, ShellSection.Mods, "mod:second");
 
-        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_focused");
         var key = (delegate* unmanaged[Cdecl]<uint, int, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_nav_key");
         const string rail = "##kiln.shell.tools", tabs = "##kiln.tools.tabs", level = "##kiln.tools.level";
-        bool Focused(string id)
-        {
-            fixed (byte* p = Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
-        }
         static void Require(bool ok, string what)
         {
             if (!ok) throw new InvalidOperationException(what);
         }
-        bool CanOpenTools() => KilnShell.Shows(ShellSection.Mods) && Focused(rail);
+        bool CanOpenTools() => KilnShell.Shows(ShellSection.Mods) && Plates.Focused(rail);
         void Press(PadButtons button, string? expect = null, bool activate = false)
         {
             // Only the Tools rail item may receive Enter/A (and what a check says it activates). Never activate a mod or a Tools action.
@@ -69,7 +63,7 @@ internal static unsafe class NavigationCheck
             Plates.Key(k, 0);
             for (var i = 0; i < 4; i++) r.Frame();
             Require(UiWidgets.Input.PadHeld == PadButtons.None, $"stuck button {button}");
-            if (expect != null) Require(Focused(expect), $"{button} did not focus {expect}");
+            if (expect != null) Require(Plates.Focused(expect), $"{button} did not focus {expect}");
         }
 
         Require(UiWidgets.Available && UiWidgets.Input.Live && UiWidgets.Input.PadConnected == pad, "widgets or input missing");
@@ -79,14 +73,14 @@ internal static unsafe class NavigationCheck
         void RoundTrip(int index, string target)
         {
             var row = mods.Library.Rows[index];
-            Require(Focused(row.Key) && mods.Library.Selected == row, $"expected focused {row.Mod.Engine} row {index} before {target}");
+            Require(Plates.Focused(row.Key) && mods.Library.Selected == row, $"expected focused {row.Mod.Engine} row {index} before {target}");
             Press(PadButtons.Right, target);
             Require(mods.Library.Selected == row && KilnShell.Shows(ShellSection.Mods), "Right changed the mod or page");
             Press(PadButtons.Left, row.Key);
             Require(mods.Library.Selected == row, "Left changed the selection");
         }
         Press(PadButtons.Right);  // the first press can just reveal the navigation cursor
-        if (Focused(primary)) Press(PadButtons.Left, mods.Library.Rows[1].Key);
+        if (Plates.Focused(primary)) Press(PadButtons.Left, mods.Library.Rows[1].Key);
         RoundTrip(1, primary);
         Press(PadButtons.Up, mods.Library.Rows[0].Key);
         RoundTrip(0, primary);
@@ -133,16 +127,16 @@ internal static unsafe class NavigationCheck
             Press(PadButtons.Down, "##kiln.tools.l1");
             tools.SetLogForTests([first], minimum);
             for (var i = 0; i < 4; i++) r.Frame();
-            Require(Focused("##kiln.tools.l0"), "lost focus when the log shrank");
+            Require(Plates.Focused("##kiln.tools.l0"), "lost focus when the log shrank");
             tools.SetLogForTests(filtered ? [new("00:03", LogRowLevel.Info, "test", "Filtered out")] : [], minimum);
             for (var i = 0; i < 4; i++) r.Frame();
-            Require(Focused(level), $"lost focus when the log became {(filtered ? "fully filtered" : "empty")}");
+            Require(Plates.Focused(level), $"lost focus when the log became {(filtered ? "fully filtered" : "empty")}");
             Press(PadButtons.Up, tabs);
         }
-        KeysRows(r, Focused, b => Press(b, activate: true), Require, input);
-        ServerWindows(r, Focused, b => Press(b), Require, input);
-        ItemSettings(r, Focused, b => Press(b, activate: true), Require, input);
-        LuaWindow(r, Focused, b => Press(b), Require, input);
+        KeysRows(r, Plates.Focused, b => Press(b, activate: true), Require, input);
+        ServerWindows(r, Plates.Focused, b => Press(b), Require, input);
+        ItemSettings(r, Plates.Focused, b => Press(b, activate: true), Require, input);
+        LuaWindow(r, Plates.Focused, b => Press(b), Require, input);
     }
 
     // The Keys page's clash rows as controls (HadToRegister, 1.0): from a list cell to the side panel's rows, on to its
@@ -196,12 +190,7 @@ internal static unsafe class NavigationCheck
         PlayerLook.Use(PlayerLook.Current with { TextScale = 1.4f });
         UiGameLook.SetPlayer(1.4f, false, false);
         Plates.SetInput(Plates.Lib, input);
-        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_focused");
         var key = (delegate* unmanaged[Cdecl]<uint, int, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_nav_key");
-        bool Focused(string id)
-        {
-            fixed (byte* p = Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
-        }
         void Move(PadButtons button)
         {
             var k = key((uint)button, pad ? 1 : 0);
@@ -217,29 +206,29 @@ internal static unsafe class NavigationCheck
 
         string[] ids = ["flame-altars.ledger", "hearth-home.ledger", "busy-hands.board", "flamebound-ledger.quick", "dressed-to-kill.mirror"];
         PlatesSystemPages.KeysClash(r, 5);
-        for (var i = 0; i < 3 && !Focused(KeysCell(ids[0], "c")); i++) Move(PadButtons.Right);
+        for (var i = 0; i < 3 && !Plates.Focused(KeysCell(ids[0], "c")); i++) Move(PadButtons.Right);
         Move(PadButtons.Right);
-        var first = ids.Skip(1).FirstOrDefault(id => Focused(KeysName(id)) || Focused(KeysCap(id)));
+        var first = ids.Skip(1).FirstOrDefault(id => Plates.Focused(KeysName(id)) || Plates.Focused(KeysCap(id)));
         Require(first is not null, "Keys rows, largest: Right did not reach another action's row first");
-        if (Focused(KeysName(first!))) Move(PadButtons.Right);
-        Require(Focused(KeysCap(first!)), "Keys rows, largest: Right did not reach the first row's key cap");
+        if (Plates.Focused(KeysName(first!))) Move(PadButtons.Right);
+        Require(Plates.Focused(KeysCap(first!)), "Keys rows, largest: Right did not reach the first row's key cap");
         var seen = new HashSet<string> { first! };
         for (var i = 1; i < ids.Length; i++)
         {
             Move(PadButtons.Down);
-            var now = ids.FirstOrDefault(id => Focused(KeysCap(id)));
+            var now = ids.FirstOrDefault(id => Plates.Focused(KeysCap(id)));
             Require(now is not null && seen.Add(now), $"Keys rows, largest: Down {i} reached no new row");
         }
         Move(PadButtons.Down);
-        Require(KeysButtons.Any(Focused), "Keys rows, largest: Down from the last row reached no button");
+        Require(KeysButtons.Any(Plates.Focused), "Keys rows, largest: Down from the last row reached no button");
         Move(PadButtons.Up);
-        Require(ids.Any(id => Focused(KeysCap(id)) || Focused(KeysName(id))), "Keys rows, largest: Up did not reach the rows");
-        if (Focused(KeysCap(ids[0]))) Move(PadButtons.Up);  // the shown action's own row, last: it has no name
-        if (ids.Any(id => Focused(KeysCap(id)))) Move(PadButtons.Left);
-        var there = ids.FirstOrDefault(id => Focused(KeysName(id)));
+        Require(ids.Any(id => Plates.Focused(KeysCap(id)) || Plates.Focused(KeysName(id))), "Keys rows, largest: Up did not reach the rows");
+        if (Plates.Focused(KeysCap(ids[0]))) Move(PadButtons.Up);  // the shown action's own row, last: it has no name
+        if (ids.Any(id => Plates.Focused(KeysCap(id)))) Move(PadButtons.Left);
+        var there = ids.FirstOrDefault(id => Plates.Focused(KeysName(id)));
         Require(there is not null, "Keys rows, largest: Left from a cap did not reach its name");
         Move(PadButtons.A);
-        Require(Focused(KeysCell(there!, "k")), "Keys rows, largest: the name did not go there");
+        Require(Plates.Focused(KeysCell(there!, "k")), "Keys rows, largest: the name did not go there");
         Console.WriteLine($"keys rows, largest ({input}): five rows, buttons and go there passed");
     }
 
@@ -256,12 +245,7 @@ internal static unsafe class NavigationCheck
         PlayerLook.Use(PlayerLook.Current with { TextScale = 1.4f });
         UiGameLook.SetPlayer(1.4f, false, false);
         Plates.SetInput(Plates.Lib, input);
-        var focus = (delegate* unmanaged[Cdecl]<byte*, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_focused");
         var key = (delegate* unmanaged[Cdecl]<uint, int, int>)NativeLibrary.GetExport(Plates.Lib, "kiln_preview_nav_key");
-        bool Focused(string id)
-        {
-            fixed (byte* p = Encoding.UTF8.GetBytes(id + "\0")) return focus(p) != 0;
-        }
         void Move(PadButtons button)
         {
             var k = key((uint)button, pad ? 1 : 0);
@@ -278,19 +262,19 @@ internal static unsafe class NavigationCheck
         var mods = (PageMods)KilnShell.Provided(ShellSection.Mods)!;
         PlatesSystemPages.Shell(r, ShellSection.Mods);
         string Row() => mods.Library.Selected!.Key;
-        for (var i = 0; i < 3 && !Focused(Row()); i++) Move(PadButtons.Down);
-        Require(Focused(Row()), "Mods, one pane: no row has the focus");
+        for (var i = 0; i < 3 && !Plates.Focused(Row()); i++) Move(PadButtons.Down);
+        Require(Plates.Focused(Row()), "Mods, one pane: no row has the focus");
         var row = Row();
         const string primary = "###kiln.mods.primary", line = "##kiln.mods.back";
         void Open(PadButtons with)
         {
             Move(with);
-            Require(Focused(primary), $"Mods, one pane: {with} on a row did not open its detail on the main action");
+            Require(Plates.Focused(primary), $"Mods, one pane: {with} on a row did not open its detail on the main action");
         }
         void Back(PadButtons with)
         {
             Move(with);
-            Require(Focused(row) && Row() == row, $"Mods, one pane: {with} did not go back to the row");
+            Require(Plates.Focused(row) && Row() == row, $"Mods, one pane: {with} did not go back to the row");
         }
 
         Open(PadButtons.A);
@@ -298,8 +282,8 @@ internal static unsafe class NavigationCheck
         Open(PadButtons.A);
         Back(PadButtons.Left);
         Open(PadButtons.Right);
-        for (var i = 0; i < 10 && !Focused(line); i++) Move(PadButtons.Up);
-        Require(Focused(line), "Mods, one pane: Up did not reach the back line");
+        for (var i = 0; i < 10 && !Plates.Focused(line); i++) Move(PadButtons.Up);
+        Require(Plates.Focused(line), "Mods, one pane: Up did not reach the back line");
         Back(PadButtons.A);
         Console.WriteLine($"mods one pane, largest ({input}): open, Back, Left and the back line passed");
     }

@@ -215,12 +215,21 @@ internal static unsafe class PlatesSystemPages
         k.Open("binding:flame-altars.ledger", null!);
         for (var i = 0; i < 6; i++) r.Frame();
         if (!listen) return;
-        // as the player: Right to the Controller cell, Right again to the first row's cap, Down to the second row's, Enter
-        foreach (var key in (int[])[ImGuiKeyRight, ImGuiKeyRight, ImGuiKeyDown, ImGuiKeyEnter])
+        void Press(int key)
         {
             Plates.Key(key, 1); r.Frame(); Plates.Key(key, 0);
             for (var i = 0; i < 3; i++) r.Frame();
         }
+        // The first arrow can reveal the cursor. A short inspector can put the other action first.
+        for (var i = 0; i < 3 && !Plates.Focused("##kiln.keys.flame-altars.ledger.c"); i++) Press(ImGuiKeyRight);
+        Press(ImGuiKeyRight);
+        if (Plates.Focused("##kiln.clash.flame-altars.ledger.k.cap")) Press(ImGuiKeyDown);
+        if (Plates.Focused("##kiln.clash.hearth-home.ledger.k.name")) Press(ImGuiKeyRight);
+        if (!Plates.Focused("##kiln.clash.hearth-home.ledger.k.cap"))
+            throw new InvalidOperationException("The settlement ledger’s key cap did not get focus.");
+        Press(ImGuiKeyEnter);
+        if (!k.Capture.Armed || k.Capture.Id != "hearth-home.ledger")
+            throw new InvalidOperationException("The settlement ledger’s key cap did not start capture.");
     }
 
     /// <summary>A captured key that is asked about: the altar ledger's F6 becomes <paramref name="key"/> (J: another mod's key
