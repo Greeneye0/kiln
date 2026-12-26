@@ -69,16 +69,19 @@ public sealed class BodyHitShapesTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "assets", "cooked", "models_creature.model.json"), model.ToJsonString());
     }
 
+    private static CreatureBlock Creature(BodyBlock body) => new()
+    {
+        Name = "Test Creature",
+        Body = body,
+        Animation = new AnimationBlock { Clips = "models/creature.glb", Idle = "Idle" },
+        AI = AIs.Still,
+    };
+
+    private ModBlocks NewMod() => new("hs-test", 1) { ManifestClients = "mod", BootDirectory = _root };
+
     private (CreatureHandle Handle, Lowered Low) CompileCreature(string name, BodyBlock body)
     {
-        var mod = new ModBlocks("hs-test", 1) { ManifestClients = "mod", BootDirectory = _root };
-        var (handle, low, _) = Compiler.Lower(mod, name, new CreatureBlock
-        {
-            Name = "Test Creature",
-            Body = body,
-            Animation = new AnimationBlock { Clips = "models/creature.glb", Idle = "Idle" },
-            AI = AIs.Still,
-        });
+        var (handle, low, _) = Compiler.Lower(NewMod(), name, Creature(body));
         return (Assert.IsType<CreatureHandle>(handle), low);
     }
 
@@ -118,7 +121,7 @@ public sealed class BodyHitShapesTests : IDisposable
         // Child collider templates follow:
         // joint_00 has 2 boxes with identical (name="head", factor=2.0, enabled=true, kind=Box) -> merged into 1 child template!
         var headTpl = templates.Select(n => n!.AsObject())
-            .Single(t => t["name"]!.GetValue<string>() == "hs-test.serpent.hs.0");
+            .Single(t => t["name"]!.GetValue<string>() == "hs-test.serpent.hs.box2.1");
         Assert.Equal(BodyHitShapes.BaseColliderTemplate, (string)headTpl["base"]!);
         Assert.Equal("BoxColliderData", (string)headTpl["growArrays"]!["ColliderResourceComponent.colliders[0].dataArray"]!["type"]!);
         Assert.Equal(3, (int)headTpl["growArrays"]!["ColliderResourceComponent.colliders[0].dataArray"]!["count"]!);
@@ -155,6 +158,102 @@ public sealed class BodyHitShapesTests : IDisposable
         var clawIdx = summary.Select((n, idx) => (n!.AsObject(), idx)).Single(x => (string?)x.Item1["name"] == "claw_L").idx;
         var clawTpl = templates[1 + clawIdx]!.AsObject();
         Assert.False((bool)clawTpl["fields"]!["ServerToggleState.state"]!);
+    }
+
+    private const string Collider = "ColliderResourceComponent.colliders[0]";
+
+    // The child templates of a creature with these shapes: guid, name, the record's structure and the physics hash
+    private List<(string Guid, string Name, string Structure, uint Hash)> Parts(params HitShapeBlock[] shapes)
+    {
+        var (_, low) = CompileCreature("reloaded", new BodyBlock { Model = "models/creature.glb", HitShapes = shapes });
+        return low.Json["templates"]!.AsArray().Skip(1).Select(n => n!.AsObject()).Select(t => (
+            (string)t["guid"]!, (string)t["name"]!, t["growArrays"]?.ToJsonString() ?? "",
+            (uint)t["fields"]![$"{Collider}.joltObjects[0].hash.value"]!)).ToList();
+    }
+
+    // The game keeps a built physics shape by its hash for as long as it runs. A reload that changes a shape's numbers
+    // alone would get the old shape back under the old hash.
+    [Fact]
+    public void A_reload_that_changes_a_shape_changes_its_physics_hash()
+    {
+        WriteCooked("reloaded.animation.graph.json", ["head", "tail"]);
+        HitShapeBlock Head(float x = 0.4f, float y = 0f) => HitShapeBlock.Box("head", new Vector3(x, 0.3f, 0.3f), new Vector3(0f, y, 0f), name: "head");
+        var first = Assert.Single(Parts(Head()));
+
+        Assert.Equal(first, Assert.Single(Parts(Head())));  // the same shape keeps its hash
+        var bigger = Assert.Single(Parts(Head(x: 0.8f)));
+        var moved = Assert.Single(Parts(Head(y: 0.5f)));
+        var turned = Assert.Single(Parts(Head() with { Orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f) }));
+        Assert.All([bigger, moved, turned], p => Assert.Equal(first.Guid, p.Guid));  // the template stays
+        Assert.Equal(4, new[] { first.Hash, bigger.Hash, moved.Hash, turned.Hash }.Distinct().Count());
+
+        var capsules = new[] { HitShapeBlock.Capsule("tail", 0.2f, 0.5f), HitShapeBlock.Capsule("tail", 0.3f, 0.5f), HitShapeBlock.Capsule("tail", 0.2f, 0.7f) }
+            .Select(c => Assert.Single(Parts(c)).Hash).ToList();
+        Assert.Equal(3, capsules.Distinct().Count());
+        Assert.NotEqual(Assert.Single(Parts(HitShapeBlock.Sphere("tail", 0.2f))).Hash, Assert.Single(Parts(HitShapeBlock.Sphere("tail", 0.3f))).Hash);
+        Assert.All(capsules, h => Assert.NotEqual(0u, h));
+    }
+
+    // A template's record is built once while the game runs; a reload writes only its fields again. So a template must
+    // always have the same number and kind of shapes, however the shapes are reordered, added or taken away.
+    [Fact]
+    public void A_reload_never_gives_a_built_template_shapes_of_another_kind_or_number()
+    {
+        WriteCooked("reloaded.animation.graph.json", ["head", "neck", "tail"]);
+        var head = HitShapeBlock.Box("head", new Vector3(0.4f, 0.3f, 0.3f), name: "head");
+        var horn = HitShapeBlock.Box("head", new Vector3(0.1f, 0.1f, 0.4f), name: "head");
+        var neck = HitShapeBlock.Capsule("neck", 0.2f, 0.5f, name: "neck");
+        var tail = HitShapeBlock.Sphere("tail", 0.3f, name: "tail");
+        HitShapeBlock[][] reloads =
+        [
+            [head, neck, tail], [tail, head, neck], [neck, tail], [head, horn, neck, tail], [tail, tail with { Name = "tip" }, head], [head, neck, tail],
+        ];
+
+        var built = new Dictionary<string, (string Name, string Structure)>();
+        foreach (var shapes in reloads)
+        {
+            var parts = Parts(shapes);
+            Assert.Equal(parts.Count, parts.Select(p => p.Guid).Distinct().Count());
+            Assert.Equal(parts.Count, parts.Select(p => p.Name).Distinct().Count());
+            foreach (var p in parts)
+            {
+                built.TryAdd(p.Guid, (p.Name, p.Structure));
+                Assert.Equal(built[p.Guid], (p.Name, p.Structure));
+            }
+        }
+        // the game's template table has few free places: only a structure not seen before may take one
+        Assert.Equal(5, built.Count);  // box, capsule, sphere, two boxes, a second sphere
+    }
+
+    [Fact]
+    public void A_shape_that_can_never_be_switched_on_and_very_many_parts_are_warned_about()
+    {
+        var joints = Enumerable.Range(0, 40).Select(i => $"j{i:D2}").ToArray();
+        WriteCooked("warned.animation.graph.json", joints);
+        List<string> Warnings(params HitShapeBlock[] shapes)
+        {
+            var mod = NewMod();
+            var before = Lowered._sinkOverride;
+            Lowered._sinkOverride = new NoGame();
+            try { Compiler.Define(mod, "warned", Creature(new BodyBlock { Model = "models/creature.glb", HitShapes = shapes })); }
+            finally { Lowered._sinkOverride = before; }
+            return [.. mod.Warnings.Where(w => w.Contains("hitShapes", StringComparison.Ordinal))];
+        }
+
+        Assert.Contains("hitShapes[0].enabled", Assert.Single(Warnings(HitShapeBlock.Sphere("j00", 0.2f, enabled: false))));
+        Assert.Empty(Warnings(HitShapeBlock.Sphere("j00", 0.2f, name: "guard", enabled: false), HitShapeBlock.Sphere("j01", 0.2f)));
+
+        // the parts count, not the shapes: shapes of one joint, name, factor and kind are one part
+        Assert.Empty(Warnings([.. joints.Take(32).SelectMany(j => new[] { HitShapeBlock.Sphere(j, 0.2f), HitShapeBlock.Sphere(j, 0.3f) })]));
+        Assert.Contains("33 parts", Assert.Single(Warnings([.. joints.Take(33).Select(j => HitShapeBlock.Sphere(j, 0.2f))])));
+    }
+
+    private sealed class NoGame : Lowered.ILoweredSink
+    {
+        public void Program(ulong owner, Guid guid, byte[] blob) { }
+        public void Clone(ulong owner, string section, JsonObject def) { }
+        public void Item(ulong owner, ItemDefinition d) { }
+        public void Recipe(ulong owner, RecipeDefinition d) { }
     }
 
     [Fact]
