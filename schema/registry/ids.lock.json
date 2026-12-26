@@ -2581,8 +2581,7 @@
           "readOnly": false,
           "joinedClient": "serverOnly",
           "min": 0,
-          "max": 3.4028234663852886e+38,
-          "unit": "m"
+          "max": 3.4028234663852886e+38
         }
       },
       "retired": {}
@@ -26841,6 +26840,58 @@
           "stackArgs": 1,
           "tapMasks": []
         },
+        "world.relevanceScalar": {
+          "id": 677,
+          "since": "0.1.53",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RelevanceScalar",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "track:constOpaquePtr@rcx",
+            "masks:opaquePtr@rdx",
+            "position:constOpaquePtr@r8",
+            "thresholds:constOpaquePtr@r9",
+            "observers:constOpaquePtr@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": []
+        },
+        "world.relevanceAvx2": {
+          "id": 678,
+          "since": "0.1.53",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/RelevanceAvx2",
+          "modes": [
+            "observe",
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "track:constOpaquePtr@rcx",
+            "masks:opaquePtr@rdx",
+            "position:constOpaquePtr@r8",
+            "thresholds:constOpaquePtr@r9",
+            "observers:constOpaquePtr@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 1,
+          "tapMasks": []
+        },
         "render.createInstance": {
           "id": 683,
           "since": "0.1.49",
@@ -26934,66 +26985,6 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
-        },
-        "world.relevanceScalar": {
-          "id": 677,
-          "since": "0.1.53",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/RelevanceScalar",
-          "modes": [
-            "observe",
-            "before",
-            "after"
-          ],
-          "taps": [],
-          "thread": "jobWorker",
-          "params": [
-            "track:constOpaquePtr@rcx",
-            "masks:opaquePtr@rdx",
-            "position:constOpaquePtr@r8",
-            "thresholds:constOpaquePtr@r9",
-            "observers:constOpaquePtr@stack0"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 1,
-          "tapMasks": [],
-          "capability": "world.relevance_range",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
-        },
-        "world.relevanceAvx2": {
-          "id": 678,
-          "since": "0.1.53",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "world/RelevanceAvx2",
-          "modes": [
-            "observe",
-            "before",
-            "after"
-          ],
-          "taps": [],
-          "thread": "jobWorker",
-          "params": [
-            "track:constOpaquePtr@rcx",
-            "masks:opaquePtr@rdx",
-            "position:constOpaquePtr@r8",
-            "thresholds:constOpaquePtr@r9",
-            "observers:constOpaquePtr@stack0"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 1,
-          "tapMasks": [],
-          "capability": "world.relevance_range",
-          "tapCapabilities": [],
-          "callingConvention": "win64",
-          "sret": false
         }
       },
       "retired": {},

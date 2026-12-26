@@ -86,6 +86,10 @@ public sealed partial class CreatureEntry : IRegistryEntry
     /// <summary>The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Writable since dev.32 round 3, at once for every animal of the entry: another bait template (game:foodbait_* or a mod's own); an id that is no bait is refused.</summary>
     [RegistryField("creatures.favoriteBait", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryId? FavoriteBait { get => RegistryCells.OptionalId(_c, CreatureFields.FavoriteBait, _i); set => RegistryCells.SetOptional(_c, CreatureFields.FavoriteBait, _i, value); }
+
+    /// <summary>How far horizontally (X and Z, in metres) the server sends creatures of this entry to players. 0 (the default) uses the game's own rule (100 m normal, 200 m with farCulling, infinite with alwaysRelevant). Scaled by each player's adaptive send factor, with +-2 m enter/leave hysteresis and each player's second streaming point. Works with older and unmodified game clients; hooks install only when a mod sets a non-zero range. Kiln imposes no upper limit, but logs a warning above 400 m: around 242 to 258 m the server's area sleeps (AI and flight pause; see limits.md), and volumetric fog fades contrast around 350 m.</summary>
+    [RegistryField("creatures.visibilityRange", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double VisibilityRange { get => RegistryCells.Double(_c, CreatureFields.VisibilityRange, _i); set => RegistryCells.Set(_c, CreatureFields.VisibilityRange, _i, value); }
 }
 
 /// <summary>How the creature's health grows. Health itself comes from its level through the game's formulas.</summary>
@@ -408,4 +412,5 @@ internal static class CreatureFields
     internal const int Tameable = 0x00070026;
     internal const int TamingSteps = 0x00070027;
     internal const int FavoriteBait = 0x00070028;
+    internal const int VisibilityRange = 0x0007002f;
 }

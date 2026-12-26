@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2696,
-    "constants": 2942,
-    "features": 575
+    "symbols": 2702,
+    "constants": 2952,
+    "features": 576
   },
   "features": {
     "abilities.attributes": true,
@@ -661,6 +661,7 @@
     "world.programs": true,
     "world.queue": true,
     "world.read_other": true,
+    "world.relevance_range": true,
     "world.rider_fall_guard": true,
     "world.rider_mount_ids": true,
     "world.rider_mount_push": true,
@@ -2315,6 +2316,8 @@
     "world/ReadOther": "0x9b9950",
     "world/RegisterAllPrograms": "0x4b30b0",
     "world/RegisterProgram": "0x9e9ba0",
+    "world/RelevanceAvx2": "0xa2b020",
+    "world/RelevanceScalar": "0xa2adf0",
     "world/ResolveAccess": "0xa091a0",
     "world/ResolveEvents": "0x990fd0",
     "world/ResolveSingletons": "0x991330",
@@ -5205,6 +5208,14 @@
     "world/layout.offsets": "0x84",
     "world/layout.strides": "0xa84",
     "world/lifetime.emplace_inserted": "0x8",
+    "world/observer.hot_x": "0xc",
+    "world/observer.hot_z": "0x10",
+    "world/observer.normal_radius": "0x18",
+    "world/observer.pos_z": "0x8",
+    "world/observer.slot": "0x14",
+    "world/observer.stride": "0x20",
+    "world/observers.count": "0x204",
+    "world/observers.entries": "0x4",
     "world/programs.count": "0xe18b50",
     "world/programs.max": "0x380",
     "world/programs.names": "0x746360",
@@ -5229,6 +5240,7 @@
     "world/registry.singletons.keys": "0x7459f8",
     "world/registry.singletons.values": "0x745a10",
     "world/registry.templates": "0x30",
+    "world/relmasks.pred_inv": "0x4",
     "world/resolve.submerge": "0x48",
     "world/riderContact.found": "0x20",
     "world/riderContact.hits": "0x1c48",
@@ -5256,6 +5268,7 @@
     "world/teleport.applied": "0x48",
     "world/teleport.find_ground": "0x49",
     "world/teleport.target_entity": "0x38",
+    "world/track.flags": "0xd",
     "world/world.may_finalize": "0xe19558",
     "worldtables/alloc.alloc": "0x8",
     "worldtables/alloc.free": "0x10",
@@ -13543,6 +13556,34 @@
       },
       "features": {
         "ui.world_faces.depth": "static"
+      }
+    },
+    "world-relevance": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@world/ObserverList.radii": "static",
+        "@world/RelevanceScalar.body": "static",
+        "@world/RelevanceScalar.entry": "static",
+        "@world/RelevanceScalar.stride": "static",
+        "world/RelevanceAvx2": "static",
+        "world/RelevanceScalar": "static"
+      },
+      "constants": {
+        "world/observer.hot_x": "static",
+        "world/observer.hot_z": "static",
+        "world/observer.normal_radius": "static",
+        "world/observer.pos_z": "static",
+        "world/observer.slot": "static",
+        "world/observer.stride": "static",
+        "world/observers.count": "static",
+        "world/observers.entries": "static",
+        "world/relmasks.pred_inv": "static",
+        "world/track.flags": "static"
+      },
+      "features": {
+        "world.relevance_range": "static"
       }
     }
   }

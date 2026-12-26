@@ -17366,6 +17366,70 @@
       },
       "sha256": "22de3c0b0e32d4add6be9f15d3d7318dd63d33f60159be08b9ad57a0a87f3104"
     },
+    "native/core/abi/services/kiln_world_relevance.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnWorldRelevanceApi": {
+          "align": 8,
+          "fields": {
+            "available": 8,
+            "clear_owner": 24,
+            "get_entity": 48,
+            "get_template": 40,
+            "header": 0,
+            "set_registry": 32,
+            "set_template": 16,
+            "status": 56
+          },
+          "size": 64
+        },
+        "KilnWorldRelevanceEntityInfo": {
+          "align": 8,
+          "fields": {
+            "custom_meters": 12,
+            "effective_meters": 8,
+            "has_template": 16,
+            "hooked": 20,
+            "reserved": 40,
+            "size": 0,
+            "source": 4,
+            "template_guid": 24
+          },
+          "size": 48
+        },
+        "KilnWorldRelevanceStatus": {
+          "align": 8,
+          "fields": {
+            "active_entities": 20,
+            "active_templates": 16,
+            "available": 4,
+            "avx2_hits": 32,
+            "detail": 56,
+            "faulted": 12,
+            "faults": 48,
+            "hooked": 8,
+            "observer_scans": 40,
+            "scalar_hits": 24,
+            "size": 0
+          },
+          "size": 72
+        },
+        "KilnWorldRelevanceTemplateInfo": {
+          "align": 4,
+          "fields": {
+            "has_registry": 4,
+            "owner_layers": 16,
+            "owner_meters": 20,
+            "range_meters": 8,
+            "registry_meters": 12,
+            "size": 0
+          },
+          "size": 24
+        }
+      },
+      "sha256": "73537b9e490ed1bbad5c47d29a76de09ac90c06bd5415682ebba10dac63cbea8"
+    },
     "native/core/abi/services/kiln_worldtables.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -17730,7 +17794,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "7a7ff9b06fddbf9f10f979e0aaea66cea9bbb7d3fb21509bafc9a6b2431e4759",
+    "src/layout.rs": "875f543db4a8b5c8d5ad2c55e0917c0694dc76d58e984878325ed60bd7095489",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17881,8 +17945,9 @@
     "src/services/kiln_world.rs": "b276555526416c4bc5730da9204f7e9242caa9413d1cec52f9fd8555af8e0a1f",
     "src/services/kiln_world_area.rs": "dd53fafd521a4c1e9e8de84f1c1c9e4e5c724c10de8c32772911aa5dc8697f30",
     "src/services/kiln_world_budget.rs": "5a61d24fd70f4a4ade2a6b54252cce372275b6efb173b44b2c75b898874d77e9",
+    "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "f17fa9be555bd0150ac9ccad021864a6b6cfb955a80e45a7033a7d3b9b020be5"
+    "src/services/mod.rs": "02cabf728406161608d651eda68357937bff9f2fc72681d40b20b1651c63333c"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

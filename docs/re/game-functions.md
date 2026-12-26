@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.52, stable
+- Version: 0.1.53, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -236,7 +236,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `gameplay.terraformImpact` | Terraform Impact Native | both | jobWorker | service | observe, before, after, cancel, override | `-` | `gameplay/TerraformImpact` | - |
 | `core.simStep` | Simulation Step | both | any | service | observe, before, after | `-` | `SimStep` | - |
 | `spawn.spawnWrapper` | Spawn Entity Wrapper | both | any | service | call, observe, before, after, cancel, override | `-` | `SpawnWrapper` | - |
-| `world.observerList` | Build Observer List | both | any | internal | observe, before | `world.keep_area.relevance` | `world/ObserverList` | - |
+| `world.observerList` | Build Observer List | both | any | internal | observe, before, after | `world.keep_area.relevance` | `world/ObserverList` | - |
+| `world.relevanceScalar` | Evaluate Entity Relevance (Scalar) | both | jobWorker | internal | observe, before, after | `world.relevance_range` | `world/RelevanceScalar` | - |
+| `world.relevanceAvx2` | Evaluate Entity Relevance (AVX2) | both | jobWorker | internal | observe, before, after | `world.relevance_range` | `world/RelevanceAvx2` | - |
 | `world.despawnGather` | Gather Despawn Player Positions | both | jobWorker | internal | observe, before, after | `world.keep_area.creatures` | `world/DespawnGather` | - |
 | `world.sceneCellUnload` | Unload Scene Cell | both | any | internal | observe, before, cancel, override | `world.keep_area.cells` | `world/SceneCellUnload` | - |
 | `world.iterNext` | ECS Iterator Next | both | jobWorker | service | call, observe, before, after, cancel, override | `-` | `world/IterNext` | - |
@@ -3005,13 +3007,33 @@ Creates an entity in the server world from a 16-byte template GUID and a SpawnSl
 
 ### `world.observerList`
 
-Builds per-player streaming observer points once per world step (native/services/world/area.cpp). Hooked lazily to write kept-area hot points into server storage before the game reads them.
+Builds per-player streaming observer points once per world step (native/services/world/area.cpp, relevance_range.cpp). Hooked lazily before for kept-area hot points and after for per-template visibility-range entity snapshots.
 
 - Stable id: `0x003600cf`
 - Symbol: `world/ObserverList` (both, any, win64)
 - Stability: internal; capability: `world.keep_area.relevance`
 - Parameters: block: opaquePtr (rcx), storage: opaquePtr (rdx), simd: u8 (r8b)
 - Returns: `opaquePtr`
+
+### `world.relevanceScalar`
+
+Evaluates per-player replication relevance masks for one entity on the scalar path (native/services/world/relevance_range.cpp). Hooked lazily only when a mod sets a custom creature visibility range.
+
+- Stable id: `0x003602a5`
+- Symbol: `world/RelevanceScalar` (both, jobWorker, win64)
+- Stability: internal; capability: `world.relevance_range`
+- Parameters: track: constOpaquePtr (rcx), masks: opaquePtr (rdx), position: constOpaquePtr (r8), thresholds: constOpaquePtr (r9), observers: constOpaquePtr (stack0)
+- Returns: `void`
+
+### `world.relevanceAvx2`
+
+Evaluates per-player replication relevance masks for one entity on the AVX2 path (native/services/world/relevance_range.cpp). Hooked lazily only when a mod sets a custom creature visibility range.
+
+- Stable id: `0x003602a6`
+- Symbol: `world/RelevanceAvx2` (both, jobWorker, win64)
+- Stability: internal; capability: `world.relevance_range`
+- Parameters: track: constOpaquePtr (rcx), masks: opaquePtr (rdx), position: constOpaquePtr (r8), thresholds: constOpaquePtr (r9), observers: constOpaquePtr (stack0)
+- Returns: `void`
 
 ### `world.despawnGather`
 

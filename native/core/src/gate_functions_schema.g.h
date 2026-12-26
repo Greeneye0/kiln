@@ -1451,6 +1451,22 @@ inline constexpr KilnSigArg kParams_World_ObserverList[] = {
     {{"simd", 4}, KILN_SIG_U8, 1u},
 };
 
+inline constexpr KilnSigArg kParams_World_RelevanceScalar[] = {
+    {{"track", 5}, KILN_SIG_PTR, 8u},
+    {{"masks", 5}, KILN_SIG_PTR, 8u},
+    {{"position", 8}, KILN_SIG_PTR, 8u},
+    {{"thresholds", 10}, KILN_SIG_PTR, 8u},
+    {{"observers", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_World_RelevanceAvx2[] = {
+    {{"track", 5}, KILN_SIG_PTR, 8u},
+    {{"masks", 5}, KILN_SIG_PTR, 8u},
+    {{"position", 8}, KILN_SIG_PTR, 8u},
+    {{"thresholds", 10}, KILN_SIG_PTR, 8u},
+    {{"observers", 9}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_World_DespawnGather[] = {
     {{"list", 4}, KILN_SIG_PTR, 8u},
     {{"query", 5}, KILN_SIG_PTR, 8u},
@@ -4225,7 +4241,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"gameplay.terraformImpact", "Terraform Impact Native", "gameplay/TerraformImpact", "", 0x003600ccu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u, "kiln.set,kiln.shroudforge,kiln.npcai", "kiln.creatures,kiln.build,kiln.rules", 0},
     {"core.simStep", "Simulation Step", "SimStep", "", 0x003600cdu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"spawn.spawnWrapper", "Spawn Entity Wrapper", "SpawnWrapper", "", 0x003600ceu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
-    {"world.observerList", "Build Observer List", "world/ObserverList", "world.keep_area.relevance", 0x003600cfu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"world.observerList", "Build Observer List", "world/ObserverList", "world.keep_area.relevance", 0x003600cfu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"world.relevanceScalar", "Evaluate Entity Relevance (Scalar)", "world/RelevanceScalar", "world.relevance_range", 0x003602a5u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"world.relevanceAvx2", "Evaluate Entity Relevance (AVX2)", "world/RelevanceAvx2", "world.relevance_range", 0x003602a6u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"world.despawnGather", "Gather Despawn Player Positions", "world/DespawnGather", "world.keep_area.creatures", 0x003600d0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"world.sceneCellUnload", "Unload Scene Cell", "world/SceneCellUnload", "world.keep_area.cells", 0x003600d1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"world.iterNext", "ECS Iterator Next", "world/IterNext", "", 0x003600d2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL | KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
@@ -4898,6 +4916,8 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Core_SimStep, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Spawn_SpawnWrapper, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_World_ObserverList, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 5u, kParams_World_RelevanceScalar, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 5u, kParams_World_RelevanceAvx2, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_World_DespawnGather, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_World_SceneCellUnload, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_World_IterNext, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},

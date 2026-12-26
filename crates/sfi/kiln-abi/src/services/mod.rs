@@ -150,4 +150,5 @@ pub mod kiln_window_clock;
 pub mod kiln_world;
 pub mod kiln_world_area;
 pub mod kiln_world_budget;
+pub mod kiln_world_relevance;
 pub mod kiln_worldtables;

@@ -396,6 +396,10 @@
           "members": 4
         },
         {
+          "name": "world.relevance_range",
+          "members": 1
+        },
+        {
           "name": "worldtables.budgets",
           "members": 2
         },
@@ -861,6 +865,10 @@
         {
           "name": "visuals.creature_model",
           "members": 1
+        },
+        {
+          "name": "world.relevance_range",
+          "members": 2
         }
       ],
       "samples": [
@@ -2340,6 +2348,10 @@
         },
         {
           "name": "world.program_budget",
+          "members": 1
+        },
+        {
+          "name": "world.relevance_range",
           "members": 1
         },
         {
