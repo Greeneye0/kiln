@@ -552,7 +552,7 @@ public:
 
     const char* registry_missing() const override { return g_reg_missing; }
 
-    bool usage(void* fxc, PoolUse* out) override {
+    bool usage(void* fxc, PoolUse* out, bool warn_on_miss) override {
         if (!g_can_count || !fxc) return false;
         const uintptr_t pool = reinterpret_cast<uintptr_t>(fxc) + L.fxc_pool;
         const uintptr_t scene = scene_of(reinterpret_cast<uintptr_t>(fxc));
@@ -563,12 +563,9 @@ public:
             seh_read(scene + L.inst_live, &r.inst, sizeof r.inst) &&
             seh_read(scene + L.sim + L.sim_cap, &r.sim_cap, sizeof r.sim_cap) &&
             seh_read(scene + L.sim + L.sim_live, &r.sim, sizeof r.sim);
-        if (read && pool_use(r, out)) {
-            unread_ = 0;
-            return true;
-        }
+        if (read && pool_use(r, out)) return true;
         // said only when it stays so: a world that is still loading may miss a few updates
-        if (unread_ <= kUnreadSaid && ++unread_ == kUnreadSaid) {
+        if (warn_on_miss) {
             if (!read)
                 KV_W("vfx: the game's effect pools could not be read (scene 0x%llx): Vfx.Usage answers nothing", static_cast<unsigned long long>(scene));
             else
@@ -587,9 +584,6 @@ public:
     }
 
 private:
-    static constexpr uint32_t kUnreadSaid = 600;  // updates in a row, about 5 to 10 seconds
-    uint32_t unread_ = 0;                         // FxController update thread only
-
     static void trace_window() {
         if (const uint64_t ms = g_trace_ms.load(std::memory_order_relaxed)) g_trace_until.store(GetTickCount64() + ms, std::memory_order_relaxed);
     }

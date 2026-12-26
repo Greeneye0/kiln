@@ -252,6 +252,9 @@ static void test_usage(const uint8_t known[16]) {
     check(after.effects == before && after.instances_peak >= playing.instances && after.simulating_peak >= playing.simulating &&
               after.effects_peak == playing.effects,
           "usage: the counts fall, the peaks stay");
+    core_world_ended();
+    ticks(1);
+    check(use().effects_peak == before, "usage: reusing the controller does not carry the peak into another world");
     std::this_thread::sleep_for(std::chrono::milliseconds(2200));
     u.size = sizeof u;
     check(core_usage(&u) == KILN_ERR_UNAVAILABLE, "usage: stale after two seconds without an update");
@@ -692,6 +695,27 @@ static int logged(const char* part, int level = -1) {
     int n = 0;
     for (const auto& [l, line] : g_log) n += (level < 0 || l == level) && line.find(part) != std::string::npos;
     return n;
+}
+
+static void test_usage_warning() {
+    const char* warning = "vfx: the game's effect pools";
+    sim_set_usage_missing(true);
+    ticks(599);
+    core_world_ended();
+    ticks(1);
+    check(!logged(warning), "usage: a new world starts its own wait");
+    ticks(599);
+    check(logged(warning) == 1, "usage: one warning after 600 unreadable updates");
+    sim_set_usage_missing(false);
+    ticks(1);
+    sim_set_usage_missing(true);
+    ticks(605);
+    check(logged(warning) == 1, "usage: no second warning after a good update");
+    core_world_ended();
+    ticks(600);
+    check(logged(warning) == 2, "usage: another world can warn again");
+    sim_set_usage_missing(false);
+    ticks(1);
 }
 
 static std::array<uint8_t, 16> nth_guid(uint8_t family, uint32_t n) {
@@ -1281,6 +1305,7 @@ int main(int argc, char** argv) {
     core_set_build_hooks(nullptr, nullptr, nullptr);
 
     test_usage(known);
+    test_usage_warning();
     test_pool_use();
     test_move(known);
     test_resend(known2);
