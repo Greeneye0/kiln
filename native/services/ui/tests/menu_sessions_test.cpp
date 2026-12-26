@@ -289,7 +289,13 @@ void worlds() {
     menu();
     assert(queue.count == 1 && commands[0][0] == layout.list);
     reset_queue();
-    requests.pregame = reinterpret_cast<Address>(pg);
+    KilnCallFrame pregame_args{};
+    KilnGameFuncCall menu_call{};
+    menu_call.frame = &pregame_args;
+    gf::detail::write_arg<0>(&pregame_args, pg);
+    gf::detail::write_arg<1>(&pregame_args, uint8_t{2});
+    gf::emf::pregameState::BeforeEvent entered(&menu_call);
+    state(entered);
     tick();
     auto state = inspect(1, records);
     assert(state.ready && !state.busy && state.worlds == 1 && state.characters == 1);
@@ -305,6 +311,10 @@ void worlds() {
     assert(table->cancel(1) == KILN_MENU_CANCELLED);
     tick();
     assert(!queue.count && inspect(1).result == KILN_MENU_CANCELLED);
+    assert(table->start(3, 258, 4, 0) == KILN_MENU_PENDING);
+    kui::sessions_owner_retired(3);
+    tick();
+    assert(!queue.count && !inspect(1).busy);
     assert(begin() == KILN_MENU_PENDING);
     live[1] = 26; // stale layout now points at Delete
     tick();
@@ -330,6 +340,14 @@ void worlds() {
     tick();
     assert(inspect(1).result == KILN_MENU_CHANGED && !queue.count);
     save[10] = 4;
+    assert(begin() == KILN_MENU_PENDING);
+    tick();
+    reset_queue();
+    kui::clock_ms += 1000;
+    fail = ui::postStart::kStableId;
+    tick();
+    assert(!queue.count && !queue.used && !data[layout.starting] && inspect(1).result == KILN_MENU_UNAVAILABLE);
+    fail = 0;
     assert(begin() == KILN_MENU_PENDING);
     tick();
     reset_queue();
@@ -403,6 +421,8 @@ void joins() {
     session_state = KILN_SESSION_REMOTE;
     frame(end);
     assert(inspect(1).result == KILN_MENU_STARTED);
+    assert(table->join(1, target, secret) == KILN_MENU_IN_WORLD);
+    assert(table->start(1, 1, 4, 0) == KILN_MENU_IN_WORLD);
     History disk;
     disk.load();
     assert(disk.last.world == 258 && disk.server.ip == 0x7f000001 && disk.server.port == 15637);
