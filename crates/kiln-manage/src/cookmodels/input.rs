@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Decode glTF buffer views, with the scene traversal and small matrices supplied by Python.
 use super::geometry::{self, V, Weights};
-use super::{MAX_INDICES, MAX_VERTICES};
 use std::collections::BTreeSet;
 
 struct Reader<'a>(&'a [u8]);
@@ -116,7 +115,7 @@ pub(super) struct Part {
     pub indices: Vec<u16>,
 }
 
-pub(super) fn read(bytes: &[u8]) -> Option<Model> {
+pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Option<Model> {
     let mut r = Reader(bytes);
     let nj = r.word()?;
     if nj > 65535 {
@@ -124,7 +123,6 @@ pub(super) fn read(bytes: &[u8]) -> Option<Model> {
     }
     let joints = (0..nj).map(|_| r.vector::<3>()).collect::<Option<Vec<_>>>()?;
     let mut parts = Vec::new();
-    let (mut vertices, mut indices) = (MAX_VERTICES, MAX_INDICES);
     while !r.0.is_empty() {
         let mut p = Part { lod: r.word()?, ..Part::default() };
         let n = r.word()?;
@@ -244,5 +242,5 @@ pub(super) fn read(bytes: &[u8]) -> Option<Model> {
         }
         parts.push(p);
     }
-    Some(Model { parts, joints })
+    (vertices == 0 && indices == 0).then_some(Model { parts, joints })
 }

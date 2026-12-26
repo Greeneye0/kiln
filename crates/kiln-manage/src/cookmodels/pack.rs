@@ -132,7 +132,9 @@ impl Checks {
                 let [a, b, c] = p.normal[i];
                 let len = py_sum(&[x * x, y * y, z * z]).sqrt();
                 let d = py_sum(&[a * x, b * y, c * z]) / if len == 0. { 1. } else { len };
-                self.normal = self.normal.min(d);
+                if d < self.normal {
+                    self.normal = d;
+                }
             }
             for (a, b) in p.uv[i].iter().zip(uv) {
                 self.uv = self.uv.max((a - b).abs());
@@ -227,4 +229,24 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
         out.extend(v.to_le_bytes());
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn half_precision_uvs() {
+        for h in 0..=u16::MAX {
+            if h & 0x7c00 != 0x7c00 {
+                assert_eq!(half(unpack_half(&h.to_le_bytes())), Some(h));
+            }
+        }
+        assert_eq!(half(-0.), Some(0x8000));
+        assert_eq!(half(2f64.powi(-25)), Some(0));
+        assert_eq!(half(3. * 2f64.powi(-25)), Some(2));
+        assert_eq!(half(1. + 2f64.powi(-11)), Some(0x3c00));
+        assert_eq!(half(1. + 2f64.powi(-11) + f64::EPSILON), Some(0x3c01));
+        assert_eq!(half(65520.), None);
+    }
 }

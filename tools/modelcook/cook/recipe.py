@@ -774,7 +774,7 @@ def _make_models(k, t, plan, jobs, say, sources, cache=None):
     shared.asked.update(memo.asked)
     miss_jobs = [job for _, job in misses]
     miss_pos = {idx: pos for pos, (idx, _) in enumerate(misses)}
-    sizes = _mesh_bytes(miss_jobs) if miss_jobs and (jobs != 1 or os.environ.get("KILN_COOK_MODELS")) else {}
+    sizes = _mesh_bytes(miss_jobs) if miss_jobs and jobs != 1 else {}
     compiled = native.start(k, t, miss_jobs, jobs, sizes) if miss_jobs else None
     farm = pool.start_models(k, t, miss_jobs, jobs, sizes) if not compiled and miss_jobs and jobs != 1 else None
     n = 0

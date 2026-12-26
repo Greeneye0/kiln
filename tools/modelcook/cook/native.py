@@ -54,7 +54,7 @@ def _exchange(exe, batch, play):
             with proc.stdin as stream:
                 stream.write(b"KMM1" + WORD.pack(len(batch)))
                 for job in batch:
-                    stream.write(WORD.pack(len(job.data)))
+                    stream.write(struct.pack("<III", len(job.data), job.vertices, job.indices))
                     stream.write(job.data)
         except OSError:
             pass
@@ -169,7 +169,7 @@ class Batches:
 
 def start(k, t, jobs, wanted, sizes):
     exe = os.environ.get("KILN_COOK_MODELS")
-    if not exe or not os.path.isabs(exe) or not os.path.isfile(exe):
+    if not exe or not os.path.isabs(exe) or not os.path.isfile(exe) or all(kw.get("physics") is not None for _, kw, _ in jobs):
         return None
     return Batches(exe, k, t, jobs, wanted, sizes)
 

@@ -305,6 +305,7 @@ def read(path, *, sources=None, layouts=None):
     ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     for ni in scene.get("nodes", []):
         visit(ni, ident, [])
+    del visit  # Break the recursive closure's reference to the source buffers between models.
     if not prims:
         raise GltfError("no mesh primitives in the default scene")
     nodes = doc.get("nodes", [])

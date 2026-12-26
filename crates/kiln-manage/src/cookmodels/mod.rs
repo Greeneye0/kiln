@@ -50,16 +50,22 @@ fn batch(mut r: impl Read, mut w: impl Write) -> io::Result<()> {
     thread::scope(|scope| {
         let mut workers = Vec::new();
         let mut remaining = MAX_INPUT;
+        let mut vertices = MAX_VERTICES;
+        let mut indices = MAX_INDICES;
         for _ in 0..count {
             let len = word(&mut r)?;
+            let nv = word(&mut r)?;
+            let ni = word(&mut r)?;
             remaining = remaining.checked_sub(len).ok_or(io::ErrorKind::InvalidData)?;
+            vertices = vertices.checked_sub(nv).ok_or(io::ErrorKind::InvalidData)?;
+            indices = indices.checked_sub(ni).ok_or(io::ErrorKind::InvalidData)?;
             let mut frame = Vec::new();
             r.by_ref().take(len as u64).read_to_end(&mut frame)?;
             if frame.len() != len {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             workers.push(thread::Builder::new().spawn_scoped(scope, move || {
-                let model = input::read(&frame)?;
+                let model = input::read(&frame, nv, ni)?;
                 drop(frame);
                 pack::encode(model)
             })?);
@@ -90,7 +96,15 @@ mod tests {
             assert!(batch(bad, Vec::new()).is_err());
         }
         let mut out = Vec::new();
-        batch(b"KMM1\x02\0\0\0\x04\0\0\0\xff\xff\xff\xff\0\0\0\0".as_slice(), &mut out).unwrap();
+        let mut input = b"KMM1\x02\0\0\0".to_vec();
+        input.extend([0; 24]);
+        batch(&input[..], &mut out).unwrap();
         assert_eq!(out, b"KMR1\0\0\0\0\0\0\0\0");
+        for (offset, cap) in [(8, MAX_INPUT), (12, MAX_VERTICES), (16, MAX_INDICES)] {
+            let mut bad = input.clone();
+            bad[offset..offset + 4].copy_from_slice(&(cap as u32).to_le_bytes());
+            bad[offset + 12] = 1;
+            assert!(batch(&bad[..], Vec::new()).is_err());
+        }
     }
 }

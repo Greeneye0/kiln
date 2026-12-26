@@ -308,7 +308,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     skin_stream = bytearray()
     morph_stream = bytearray()
     known_groups = {}
-    indices = bytearray()
+    indices = bytearray() if packed else []
     meshes = []
     lod_desc = []
     vcount_total = 0
@@ -328,7 +328,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
                 sb = S.encode_stream(p["influences"], model_index) if skin else b""
                 mb = encode_morphs(p, morphs)
                 nv = len(p["positions"])
-                ib = struct.pack(f"<{len(p['indices'])}H", *p["indices"])
+                ib = p["indices"]
             if half:
                 # The Grid shader sees the rounded positions. Include those in the model bounds
                 # without changing the quantization used to encode neighbouring Pbr groups.
@@ -354,8 +354,8 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
                 "boundingSphere": {"center": _vec(c), "radius": float(r)},
                 "materialIndex": p["material_slot"],
                 "vertexCount": nv,
-                "indexOffset": len(indices) // 2,
-                "indexCount": len(ib) // 2,
+                "indexOffset": len(indices) // 2 if packed else len(indices),
+                "indexCount": len(ib) // 2 if packed else len(ib),
                 "meshletOffset": 0, "meshletCount": 0,
                 "vertexDataByteOffset": group[0],
                 "blendShapeByteOffset": group[2],
@@ -370,7 +370,7 @@ def build(lods, materials, base, name, pixel_sizes=None, skin=None, morphs=None,
     sdata = bytes(skin_stream)
     mdata = bytes(morph_stream)
     mpad = bytes(-(len(vdata) + len(sdata) + len(mdata)) & 3)
-    idata = bytes(indices)
+    idata = bytes(indices) if packed else struct.pack(f"<{len(indices)}H", *indices)
     blob = vdata + sdata + mdata + mpad + idata
     c, r = packed.sphere if packed else _half_bounds(allp) if have_half else G.bounding_sphere(allp)
     radius = packed.radius if packed else max((q[0] ** 2 + q[1] ** 2 + q[2] ** 2) ** 0.5 for q in allp)
