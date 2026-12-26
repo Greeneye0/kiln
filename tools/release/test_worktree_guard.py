@@ -255,6 +255,20 @@ class PublishRefusesATestBuild(unittest.TestCase):
             self.assertNotIn("was not built from a commit", err)
             self.assertIn("no Nexus API key", err)
 
+    def test_a_build_of_a_commit_with_other_build_scripts_is_never_published(self):
+        # release.sh KILN_RELEASE_OVERLAY: README.txt names the commit, then says it is a test build
+        d = self.folder("commit 0123abc with build scripts from /x/overlay (a test build, not a release)")
+        r, marker = self.publish(d)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("is a test build", r.stderr)
+        self.assertNotIn("== checking", r.stdout)
+        self.assertFalse(marker.exists())
+        self.assertIsNone(nexus.built_from_commit(str(d)))
+        g = subprocess.run(["bash", str(HERE / "github-draft.sh"), str(d), "--dry-run"], capture_output=True, text=True,
+                           timeout=60, env={"PATH": os.environ["PATH"], "HOME": str(self.root / "home")})
+        self.assertEqual(g.returncode, 1, g.stderr)
+        self.assertIn("is a test build", g.stderr)
+
     def test_built_from_commit_reads_readme_like_github_draft(self):
         self.assertEqual(nexus.built_from_commit(str(self.folder("commit 0123abc"))), "0123abc")
         self.assertIsNone(nexus.built_from_commit(str(self.folder("the working tree at 0123abc (a test build, not a release)"))))

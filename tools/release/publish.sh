@@ -79,6 +79,10 @@ done
 # reads it, or nothing is done
 grep -Eq 'from commit [0-9a-f]{7,40}' "$dir/README.txt" 2>/dev/null ||
   { echo "$dir was not built from a commit (a test build of a working tree?): never published" >&2; exit 1; }
+# a build of a commit with other build scripts (release.sh KILN_RELEASE_OVERLAY) names the commit too, then says it is a test build
+if grep -qF '(a test build, not a release)' "$dir/README.txt" 2>/dev/null; then
+  echo "$dir is a test build (README.txt says so): never published" >&2; exit 1
+fi
 if grep -q '^Built without --to-publish' "$dir/README.txt"; then
   echo "WARNING: built without release.sh --to-publish: players' launchers of this folder send no usage counts (releasing.md, \"The build that goes to players\")" >&2
 fi
