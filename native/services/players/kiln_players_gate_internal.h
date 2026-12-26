@@ -27,6 +27,8 @@ typedef struct KilnPlayersGateInternalApi {
     void(KILN_CALL* knowledge_done)(KilnOwner owner, KilnEntity target, uint32_t id, uint32_t value, uint32_t op,
                                     uint32_t ok, KilnStr why);
     void(KILN_CALL* rules_set)(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* before, const KilnRulesPlayer* after);
+    /* During server movement only. Clock of this step's accepted input, or the step's own clock. */
+    uint32_t(KILN_CALL* movement_clock)(uint32_t entity, uint32_t connection, uint64_t step, uint32_t clock);
 } KilnPlayersGateInternalApi;
 }
-static_assert(sizeof(KilnPlayersGateInternalApi) == 24, "kiln.internal.players.gate v2 (Kiln-internal)");
+static_assert(sizeof(KilnPlayersGateInternalApi) == 32, "kiln.internal.players.gate v2 (Kiln-internal)");

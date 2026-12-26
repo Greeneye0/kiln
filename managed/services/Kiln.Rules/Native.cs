@@ -382,6 +382,7 @@ internal static unsafe class RulesInternalNative
         public delegate* unmanaged[Cdecl]<uint, uint, uint, uint, double, double, uint, double*, uint*, int> SetGateField;
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> SetGateLayer;
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> GetGateLayer;
+        public delegate* unmanaged[Cdecl]<void*, void*, uint, uint, ulong, uint*, uint*, int> AirStep;
     }
 
     private static Api* _t;
