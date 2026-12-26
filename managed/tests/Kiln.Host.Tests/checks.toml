@@ -12,10 +12,17 @@ reads = [
     "native/services/content/tests/gate_generation_cases.json",
     "native/services/world/tests/parity.json",
     "schema/fixtures/dependency-floor.json",
+    "schema/fixtures/dirhash/**",
     "schema/fixtures/libraries/**",
     "schema/fixtures/manifest/**",
     "schema/fixtures/resolver/**",
     "schema/fixtures/semver/**",
+    "tools/animcook/**",
+    "tools/impact/**",
+    "tools/kfc/**",
+    "tools/modelcook/**",
+    "tools/package/fetch-python.sh",
+    "tools/soundcook/**",
 ]
 deps = [
     "managed-check:bin/CampLights/**",

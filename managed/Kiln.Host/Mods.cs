@@ -2742,7 +2742,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     ["folder"] = e.Directory,
                     ["source"] = r?.Source ?? SourceOf(e.Directory),
                     ["state"] = e.State.ToString().ToLowerInvariant(),
-                    ["reason"] = e.Error,
+                    ["reason"] = e.Error ?? (e.IsLoaded ? _packages.CookWarnings?.GetValueOrDefault(e.Id) : null),
                     ["loadIndex"] = e.LoadIndex >= 0 ? e.LoadIndex : null,
                     ["side"] = m is null ? null : m.Side.ToString().ToLowerInvariant(),
                     ["clients"] = m is null ? null : Manifest.ClientsName(m.Clients),

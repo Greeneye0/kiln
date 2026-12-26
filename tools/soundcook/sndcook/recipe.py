@@ -413,6 +413,14 @@ def _source_opts(spec, defaults, what):
     return o
 
 
+def _hash_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _cook_pcm(job, native, cross_check):
     o = job["opts"]
     seed = P.fnv1a64("sound:" + job["name"])
@@ -610,13 +618,34 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
                          "lang_cues": lang_cues, "subtitles": subs, "base": base}
             rec["voiceovers"].append(name)
 
+    # A server needs the index and voice-over durations. It never plays the client waveforms.
+    server_no_native = game is not None and game.side == "server" and native is None
     # 2. decode, resample, encode every source (native helper in parallel, or the Python path)
     # 3. make resources in order as batches become ready
     jobs = list(sounds.values())
+    if server_no_native:
+        for j in jobs:
+            o = j["opts"]
+            try:
+                frames_48k, ch, src_info = P.probe_duration_frames(j["src"], o["start"], o["end"])
+            except P.PcmError as e:
+                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}") from e
+            j["skipped"] = "only a game client plays audio"
+            j["stats"] = {"frames": frames_48k, "channels": ch, "source": src_info}
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
     spool = None
+
+    def skip(j):
+        j["mode"] = j["mode"] or "new"
+        j["streamed"] = None
+        skipped_files.add(sub / f"{j['name']}.sound.bin")
+        skipped_files.add(sub / f"{j['name']}.qoa")
+        reports[("sound", j["name"])] = {
+            "kind": "sound", "name": j["name"], "guid": j["guid"], "mode": j["mode"], "src": j["src_rel"],
+            "source": j["stats"]["source"], "frames": j["stats"]["frames"], "channels": j["stats"]["channels"],
+            "skipped": j["skipped"], "checks": {}, "warnings": [], "ok": True}
 
     def resource(j):
         nonlocal spool
@@ -661,7 +690,10 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
     # Historically all source errors preceded any resource error. Finish reading the source
     # results in order even after a resource fails, without writing anything to the mod.
     resource_error = None
-    for j in V.checked_sounds(_cooked(jobs, native, cross_check)):
+    for j in jobs:
+        if j.get("skipped"):
+            skip(j)
+    for j in V.checked_sounds(_cooked([j for j in jobs if not j.get("skipped")], native, cross_check)):
         try:
             if resource_error is None:
                 resource(j)
@@ -751,18 +783,28 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
         elif cu["mode"] == "override":
             warns.append("override not checked against the game (no installed client)")
         if desc["hasPosition"]:
-            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] != 1]
+            stereo = [by_guid[g]["name"] for g in ks if g in by_guid and by_guid[g]["stats"]["channels"] not in (None, 1)]
             if stereo:
                 warns.append(f"positional cue with non-mono takes ({', '.join(stereo)}): 3D sounds should be mono")
         fc = sub / f"{name}.cue.bin"
-        files[fc] = data
+        skip_cue_bin = server_no_native and any(by_guid.get(e["value"]["sound"], {}).get("skipped") for e in desc["entries"])
+        if skip_cue_bin:
+            skipped_files.add(fc)
+            cu["skipped_bin"] = True
+        else:
+            files[fc] = data
         frames = [take_frames(e["value"]["sound"]) for e in desc["entries"]]
         cu.update(desc=back, bin=fc, durationMs=(max(frames) * 1000 // R.RATE) if frames and None not in frames else None,
                   playScene=cu["fields"].get("playScene") or _default_play_scene(back["scene"]))
-        reports[("cue", name)] = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
-                                  "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
-                                  "takes": [e["value"]["sound"] for e in back["entries"]], "bin": c.rel_recipe(fc),
-                                  "bin_size": len(data), "checks": checks, "warnings": warns, "ok": all(checks.values())}
+        cue_rep = {"kind": "cue", "name": name, "guid": cu["guid"], "mode": cu["mode"],
+                   "base": c.inputs[cu["base"]]["guid"] if cu["base"] else None, "scene": back["scene"],
+                   "takes": [e["value"]["sound"] for e in back["entries"]], "checks": checks, "warnings": warns,
+                   "ok": all(checks.values())}
+        if skip_cue_bin:
+            cue_rep["skipped"] = "skipped on a dedicated server: only a game client plays audio"
+        else:
+            cue_rep.update(bin=c.rel_recipe(fc), bin_size=len(data))
+        reports[("cue", name)] = cue_rep
 
     # 5. voice-overs
     cue_guids = {cu["guid"] for cu in cues.values()}
@@ -784,9 +826,16 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
             slots[si] = cues[cn]["guid"]
             ms = cues[cn]["durationMs"]
             lang_ms[lk] = ms
-            longest_ns = max(R.duration_ns(by_guid[g]["stats"]["frames"]) for g in
-                             (e["value"]["sound"] for e in cues[cn]["desc"]["entries"]))
-            durs[si] = longest_ns // 10_000_000 if vo["narration"] else 0
+            if vo["narration"]:
+                take_fr = [by_guid[g]["stats"]["frames"] for g in
+                           (e["value"]["sound"] for e in cues[cn]["desc"]["entries"])]
+                if any(fr is None for fr in take_fr):
+                    raise RecipeError(f"{what}: narration duration for {lk} cannot be read without kiln-soundcook "
+                                      "(use WAV, FLAC or OGG, or cook with kiln cook)")
+                longest_ns = max(R.duration_ns(fr) for fr in take_fr)
+                durs[si] = longest_ns // 10_000_000
+            else:
+                durs[si] = 0
         if vo["fallback"] is not None:
             fi = R.LANGS.index(vo["fallback"])
             if slots[fi] == R.NULL_GUID:
@@ -818,6 +867,8 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
     for rec in steps:
         for sn in rec["sounds"]:
             j = sounds[sn]
+            if j.get("skipped"):
+                continue
             res_e = {"kind": "resource", "guid": j["guid"], "type": R.SOUND, "part": 0, "file": c.rel_manifest(j["bin"]),
                      "mode": j["mode"], "side": "client"}
             if j["streamed"]:
@@ -827,7 +878,7 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
             entries.append(res_e)
         for cn in rec["cues"]:
             cu = cues[cn]
-            if cu.get("skipped"):
+            if cu.get("skipped") or cu.get("skipped_bin"):
                 continue
             entries.append({"kind": "resource", "guid": cu["guid"], "type": R.CUE, "part": 0,
                             "file": c.rel_manifest(cu["bin"]), "mode": cu["mode"], "side": "client"})
@@ -840,9 +891,10 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
     index = {"format": 1, "tool": TOOL, "mod": mod_id, "guidNamespace": doc.get("guidNamespace"), "sounds": {},
              "cues": {}, "voiceovers": {}}
     for j in jobs:
-        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": j["stats"]["frames"],
+        fr = j["stats"]["frames"]
+        index["sounds"][j["name"]] = {"guid": j["guid"], "mode": j["mode"], "frames": fr,
                                       "channels": j["stats"]["channels"], "streamed": j["streamed"],
-                                      "durationMs": j["stats"]["frames"] * 1000 // R.RATE}
+                                      "durationMs": (fr * 1000 // R.RATE) if fr is not None else None}
     for name, cu in cues.items():
         if cu.get("skipped"):
             continue
@@ -912,7 +964,7 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
         rel = c.rel_recipe(j["src"])
         if rel not in seen:
             seen.add(rel)
-            srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
+            srcs.append({"file": rel, "sha256": _hash_file(j["src"])})
     output_hash = CP.output_hasher()
 
     def digest(data):

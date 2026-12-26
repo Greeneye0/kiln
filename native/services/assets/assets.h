@@ -83,8 +83,9 @@ std::string blob_hash_refusal(const std::string& file, const std::string* text, 
 HashK content_hash_of(const void* data, size_t len);  // SHA-256 rule (kiln_assets.h / docs)
 
 // What of an assets.json only a game client uses, by what the entry is: a dedicated server skips it, whether or not its file is there
-// (a server's cook makes no model, and the manifest is the same file on both sides). The types are the cook's list
-// (tools/modelcook/cook/recipe.py CLIENT_ONLY_TYPES: what a dedicated server's files never hold).
+// (a server's cook makes no model or client sound, and the manifest is the same file on both sides). The types are the cook tools'
+// client-only lists (modelcook CLIENT_ONLY_TYPES + soundcook CLIENT_ONLY: what a dedicated server's files never hold).
+bool client_only_render_type(uint32_t type);
 bool client_only_type(uint32_t type);
 struct ManifestItem {  // one entry, as far as the rule looks at it
     std::string kind, file;
