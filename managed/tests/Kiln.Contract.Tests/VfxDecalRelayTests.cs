@@ -423,6 +423,22 @@ public sealed unsafe class VfxDecalRelayTests : FakeTableTest
     }
 
     [Fact]
+    public void An_effect_on_an_entity_is_not_sent_again_for_another_entity_that_got_its_id()
+    {
+        // the bearer went and another entity got its id: the clients and the host played the effect on that one
+        ulong serial = 7;
+        Swap(typeof(VfxRelay), nameof(VfxRelay.SerialOf), (Func<EntityId, ulong>)(e => e == Bearer ? serial : 0));
+        _entities[Bearer] = Here;
+        Join(12);
+        var on = Ring(Bearer);
+        Assert.Single(SentAt(1001));  // the same bearer: sent again, to follow it
+        serial = 8;                   // another one has the id now, in the same place
+        Assert.Empty(SentAt(1006));
+        Assert.Empty(SentAt(1011));
+        Assert.Equal(VfxState.Playing, Vfx.State(on));  // its mod still has to stop it
+    }
+
+    [Fact]
     public void What_a_player_lacks_goes_before_what_is_sent_again()
     {
         var peer = Join(90);

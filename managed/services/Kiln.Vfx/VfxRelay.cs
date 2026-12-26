@@ -86,6 +86,18 @@ internal static class VfxRelay
     internal static Func<List<Viewer>> Viewers = ServerViewers;
     internal static Func<Viewer, PlayMsg, bool> SendPlay = static (v, m) => _channel is { } ch && ch.SendTo((NetPeer)v.Peer, m);
     internal static Func<EntityId, WorldPosition?> EntityAt = PositionOf;
+    /// <summary>An entity's serial (EntityRef); 0 when it can't be told.</summary>
+    internal static Func<EntityId, ulong> SerialOf = static e =>
+    {
+        try
+        {
+            return !e.IsNone && Game.IsTickThread && EntityRef.Of(e) is { IsNone: false } r ? r.Serial : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    };
 
     /// <summary>Kiln.Blocks: the VFX block <paramref name="vfx"/> draws ground decals and runs <paramref name="length"/> (null: it has
     /// none).</summary>
@@ -165,6 +177,7 @@ internal static class VfxRelay
         public Quaternion? Rotation;  // PlayAt's, then the last move's that gave one
         public float Scale;
         public EntityId Entity;
+        public ulong EntitySerial;  // the entity's when it began (EntityRef); 0: can't be told
         public Slot Slot;
         public Offset Offset;
         public long LifetimeNs;
@@ -538,6 +551,7 @@ internal static class VfxRelay
             var s = new Sent_(owner, ends, ++_seq, Lifecycle.ServerSession)
             {
                 Kind = kind, At = at, Rotation = rotation, Scale = scale, Entity = entity, Slot = slot, Offset = offset, LifetimeNs = lifetimeNs,
+                EntitySerial = kind == KindOn ? SerialOf(entity) : 0,
                 Vfx = vfx, Started = Now, Age0 = age, Speed0 = speed, Kiln = VfxLayouts.IsKilns(vfx),
             };
             if (decals && kind != KindFor)
@@ -627,9 +641,10 @@ internal static class VfxRelay
         lock (Lock)
             foreach (var r in running) r.Audience.Keep(connected);
         if (viewers.Count == 0) return;
-        // where each is now: an effect on an entity is where the entity is, and goes with it
+        // where each is now: an effect on an entity is where the entity is, and goes with it (another entity that got its id
+        // is not it: the place alone can't tell)
         var places = running.OrderBy(r => r.Sent.Seq)
-            .Select(r => (r.Token, r.Sent, r.Audience, At: r.Sent.Kind == KindOn ? EntityAt(r.Sent.Entity) : r.Sent.At,
+            .Select(r => (r.Token, r.Sent, r.Audience, At: r.Sent.Kind == KindOn ? (SameEntity(r.Sent) ? EntityAt(r.Sent.Entity) : null) : r.Sent.At,
                 Speed: r.Sent.Kind == KindOn ? Speed(r.Sent.Entity) : 0)).ToList();
         lock (Lock)
             foreach (var r in places)
@@ -655,6 +670,8 @@ internal static class VfxRelay
             }
         }
     }
+
+    private static bool SameEntity(Sent_ s) => s.EntitySerial == 0 || SerialOf(s.Entity) is var now && (now == 0 || now == s.EntitySerial);
 
     // The host's own copy of an effect on an entity. One on the ground plays from the start, wherever the host's player is.
     private static void HostAgain(PlayMsg m)
