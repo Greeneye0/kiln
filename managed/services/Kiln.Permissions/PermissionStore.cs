@@ -188,6 +188,7 @@ internal static class PermissionStore
         {
             var m = Model.Clone();
             edit(m);
+            KeepBroken();
             Write(m, CurrentText());
             _model = m;
         }
@@ -440,6 +441,23 @@ internal static class PermissionStore
         return _lastText;
     }
 
+    // Lock held. The file has a hand edit with a mistake in it (the rules from before it are in use): a change made now writes
+    // the file anew, so what the admin typed is kept next to it first.
+    private static void KeepBroken()
+    {
+        if (_badText is null || _stamp != StampOf(FilePath)) return;
+        var copy = FilePath + ".broken";
+        try
+        {
+            File.WriteAllText(copy, _badText, new UTF8Encoding(false));
+            Backend.Current.Log(0, LogLevel.Warn, $"permissions: {FilePath} has a mistake and is written anew with this change; what it had is kept in {copy}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Backend.Current.Log(0, LogLevel.Warn, $"permissions: {FilePath} has a mistake and is written anew with this change; what it had could not be kept in {copy}: {e.Message}");
+        }
+    }
+
     // `source`: the text the new one replaces, whose comments of an admin's stay at their keys (null: none).
     private static void Write(PermissionModel m, string? source = null)
     {
@@ -455,6 +473,7 @@ internal static class PermissionStore
             File.WriteAllText(FilePath + ".tmp", text, new UTF8Encoding(false));
             File.Move(FilePath + ".tmp", FilePath, overwrite: true);
             _lastText = text;
+            _badText = null;  // the file holds this text now
             _stamp = StampOf(FilePath);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -362,6 +362,24 @@ public sealed class PermissionsTests : KilnTest
         Assert.True(Backend.Logged("keeping the previous rules"));
     }
 
+    // An admin's hand edit with one mistake in it was written over by the next change made in game: the rules from before it
+    // and the change, and nothing of what the admin had typed. What the file had is now kept next to it.
+    [Fact]
+    public void A_change_made_while_the_file_has_a_mistake_keeps_what_the_file_had()
+    {
+        Permissions.SetPlayerNode(Gus, "t.x", true);
+        var broken = "{ \"players\": { \"76561190000000009\": { \"nodes\": { \"t.typed\": true } } }, oops";
+        Rules(broken);
+        PermissionStore.Load("file");
+        Permissions.SetPlayerNode(Gus, "t.y", true);
+        Assert.True(Permissions.Has(PermissionSubject.ForSteamId(Gus), "t.y"));
+        Assert.Equal(broken, File.ReadAllText(PermissionStore.FilePath + ".broken"));
+        Assert.True(Backend.Logged(PermissionStore.FilePath + ".broken"));
+        File.Delete(PermissionStore.FilePath + ".broken");
+        Permissions.SetPlayerNode(Gus, "t.z", true);  // the file is whole again: nothing more is kept
+        Assert.False(File.Exists(PermissionStore.FilePath + ".broken"));
+    }
+
     [Fact]
     public void Nodes_belong_to_their_mod()
     {
