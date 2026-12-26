@@ -24,6 +24,15 @@ public enum FlightPhase
     /// <see cref="LostAuthority"/> here. Since 0.2.0-dev.33.28.</summary>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
     Falling = 6,
+    /// <summary>The server is not moving this body now, for example because no player is near enough for its world area to
+    /// be active. The flight stays in force within Kiln's readiness wait (30 s before ending with
+    /// <see cref="LostAuthority"/>) and resumes automatically when the server moves the body again, while
+    /// <see cref="FlightReading.Velocity"/> reads zero. Only <see cref="CreatureControl.ReadFlight"/>, a ride and
+    /// <see cref="FlightPhaseChangedEvent"/> report it; <see cref="CreatureControl.InspectFlight"/> keeps reporting the
+    /// underlying phase. A mod made for mod API 0.2.79 or earlier reads that underlying phase everywhere but in the event,
+    /// with <see cref="FlightResult.NotReady"/>. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+    Suspended = 7,
 }
 
 /// <summary>The outcome of a server flight operation.</summary>
@@ -257,7 +266,13 @@ public static unsafe partial class CreatureControl
     /// <summary>Flies at a velocity for one server step. Works in every flight mode. The last order of a step wins, whichever
     /// <c>DriveFlight</c> it came through. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>Kiln passes the velocity on as it is: no smoothing, no gravity and no limit of speed, sink or height. The
-    /// creature has all of it at once, in the step after the order. Only at the side of the world Kiln stops a flying body in
+    /// creature has all of it at once, in the step after the order. When the server is not moving this body now (for example,
+    /// no player is near enough for its world area to be active), this call still accepts each step's order and returns
+    /// <see cref="FlightResult.Accepted"/> so existing callers keep driving without dropping their flight and resume at their
+    /// commanded velocity on the first ready step; inspect
+    /// <see cref="CreatureControl.ReadFlight"/> (which reports <see cref="FlightPhase.Suspended"/>,
+    /// <see cref="FlightResult.NotReady"/> and zero velocity) or <see cref="FlightPhaseChangedEvent"/> to detect it (since
+    /// mod API 0.2.80). Only at the side of the world Kiln stops a flying body in
     /// every mode, 1 m before the edge, because the game deletes a creature that leaves it: the body slides along there as along
     /// a wall. The game's own countdown for a player outside the world starts only past the edge itself, so a rider never sees
     /// it there.</remarks>
@@ -328,7 +343,7 @@ public static unsafe partial class CreatureControl
         var key = FlightKey(authority);
         var reply = EmptyReading();
         Check(table->ReadFlight(OwnerOfCaller(), &key, &reply), "CreatureControl.ReadFlight");
-        return ConvertReading(in reply);
+        return AsKnownTo(ModContext.CurrentMod, ConvertReading(in reply), authority);
     }
 
     // The same reading for Kiln's own code that follows a flight in every step (the ride seats, the gait driver): under the
@@ -344,11 +359,38 @@ public static unsafe partial class CreatureControl
         return table->ReadFlight(owner, &key, &reply) == CreatureControlNative.Ok ? ConvertReading(in reply) : default;
     }
 
+    // FlightPhase.Suspended came after mod API 0.2.79. A mod made for an earlier one can't know it, and one that takes an
+    // unknown phase for a lost flight would give its flight up. It reads the phase under it, as it did before, with the
+    // result NotReady. FlightPhaseChangedEvent is one for all mods and says Suspended.
+    private static readonly Version SuspendedSince = new(0, 2, 80);
+
+    internal static FlightReading AsKnownTo(ModContext? mod, FlightReading reading, ControlLeaseSnapshot authority) =>
+        reading.Phase == FlightPhase.Suspended && MadeBeforeSuspended(mod)
+            ? reading with { Phase = PhaseUnder(mod, authority) } : reading;
+
+    internal static FlightPhase AsKnownTo(ModContext? mod, FlightPhase phase, ControlLeaseSnapshot? authority) =>
+        phase == FlightPhase.Suspended && MadeBeforeSuspended(mod) ? PhaseUnder(mod, authority) : phase;
+
+    // Not known (Kiln's own code, a test) is no: a Version's < would take null for the oldest one.
+    private static bool MadeBeforeSuspended(ModContext? mod) => mod?.BuiltForApi is { } made && made < SuspendedSince;
+
+    // Landing or Airborne. A body the engine flies by itself has no flight to ask for: Airborne.
+    private static FlightPhase PhaseUnder(ModContext? mod, ControlLeaseSnapshot? authority)
+    {
+        var table = FlightTable();
+        if (authority is null || table == null || table->Inspect == null) return FlightPhase.Airborne;
+        var key = FlightKey(authority);
+        CreatureControlNative.FlightState state = default;
+        state.Size = (uint)sizeof(CreatureControlNative.FlightState);
+        return table->Inspect(mod is { Owner: not 0 } m ? m.Owner : OwnerOfCaller(), &key, &state) == CreatureControlNative.Ok && state.Phase == (uint)FlightPhase.Landing
+            ? FlightPhase.Landing : FlightPhase.Airborne;
+    }
+
     // A flight of Kiln's is under way: taken off and not down again. The engine flying a body by itself (a stock flyer) is
     // none: the reading says NotStarted there.
     internal static bool InFlight(in FlightReading reading) =>
         reading.Step != 0 && reading.Result != FlightResult.NotStarted &&
-        reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling;
+        reading.Phase is FlightPhase.TakingOff or FlightPhase.Airborne or FlightPhase.Landing or FlightPhase.Falling or FlightPhase.Suspended;
 
     /// <summary>Whether a landing right below would be accepted, and why not. Since 0.2.0-dev.33.28.</summary>
     /// <remarks>For a flight started with <c>StartFlight</c> the first answer is <see cref="LandingRefusal.Pending"/>: Kiln
@@ -431,6 +473,7 @@ public static unsafe partial class CreatureControl
         if (!Events.HasSubscribers<FlightPhaseChangedEvent>())
         {
             lease.Flight = null;
+            lease.FlightWasLanding = false;
             return;
         }
         var table = PlayerFlight(Entry.ReadFlight);
@@ -453,7 +496,9 @@ public static unsafe partial class CreatureControl
         var before = lease.Flight ?? (phase == FlightPhase.TakingOff ? FlightPhase.Grounded : phase);
         lease.Flight = phase;
         if (phase == before) return;
-        var refusal = before == FlightPhase.Landing && phase == FlightPhase.Airborne ? broken : LandingRefusal.None;
+        var wasLanding = before == FlightPhase.Landing || (before == FlightPhase.Suspended && lease.FlightWasLanding);
+        lease.FlightWasLanding = phase == FlightPhase.Suspended && (before == FlightPhase.Landing || lease.FlightWasLanding);
+        var refusal = wasLanding && phase == FlightPhase.Airborne ? broken : LandingRefusal.None;
         Events.Post(new FlightPhaseChangedEvent(new ControlLeaseId(lease.Handle), now.Body.Entity, before, phase, refusal, step));
     }
 

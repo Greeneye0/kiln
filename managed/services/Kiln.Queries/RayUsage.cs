@@ -42,7 +42,7 @@ internal static unsafe partial class QueriesNative
     }
 }
 
-/// <summary>One user of the shared ray budget in a step (<see cref="Queries.RayUsage"/>). Since mod API 0.2.80 (0.2.0-dev.33.x).</summary>
+/// <summary>One user of the shared ray budget in a step (<see cref="Queries.RayUsage"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class RayBudgetUser
 {
     internal RayBudgetUser(ulong owner, int rays, int refused, TimeSpan time)
@@ -76,7 +76,7 @@ public sealed class RayBudgetUser
         string.Create(CultureInfo.InvariantCulture, $"{DisplayName}: {Rays} rays, {Refused} refused, {Time.TotalMicroseconds:0} µs");
 }
 
-/// <summary>What the shared ray budget gave in one finished server step (<see cref="Queries.RayUsage"/>). Since mod API 0.2.80 (0.2.0-dev.33.x).</summary>
+/// <summary>What the shared ray budget gave in one finished server step (<see cref="Queries.RayUsage"/>). Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
 public sealed class RayBudgetUsage
 {
     internal RayBudgetUsage(ulong step, int rays, int refused, TimeSpan time, int maxRays, TimeSpan maxTime, IReadOnlyList<RayBudgetUser> users)
@@ -117,7 +117,7 @@ public static unsafe partial class Queries
 
     /// <summary>What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and Kiln
     /// itself) gave in the last finished step: the totals, the limits, and each user's rays, refusals and time. Kiln's own
-    /// counts: it asks the game nothing, uses no ray, and needs no voxel ray. Since mod API 0.2.80 (0.2.0-dev.33.x).</summary>
+    /// counts: it asks the game nothing, uses no ray, and needs no voxel ray. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <returns>The reading; null when no server world runs on this thread yet, or kiln.queries is not loaded or older than
     /// mod API 0.2.80.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

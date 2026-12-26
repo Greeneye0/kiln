@@ -244,6 +244,13 @@ typedef struct KilnFlightState {
  * inspect_flight goes on saying KILN_FLIGHT_LOST_AUTHORITY there. */
 enum { KILN_FLIGHT_FALLING = 6 };
 
+/* Only in KilnFlightReading.phase (since mod API 0.2.80): the server is not moving this body now (for example, no player is near
+ * enough for its world area to be active). The flight stays in force and resumes when the server moves the body again.
+ * ReadFlight reports KILN_FLIGHT_SUSPENDED with KILN_FLIGHT_NOT_READY and zero velocity/commanded velocity;
+ * drive_flight_velocity keeps returning KILN_FLIGHT_ACCEPTED (storing the order for resume, compatible with
+ * callers made before mod API 0.2.80); inspect_flight keeps reporting the underlying phase. */
+enum { KILN_FLIGHT_SUSPENDED = 7 };
+
 enum { KILN_TAKE_OFF_LIFT = 0, KILN_TAKE_OFF_RUNNING = 1 };
 /* DROP: the engine stops flying the body where it is, whatever is below it. */
 enum { KILN_LAND_SETTLE = 0, KILN_LAND_RUNNING = 1, KILN_LAND_DROP = 2 };

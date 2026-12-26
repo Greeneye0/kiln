@@ -454,11 +454,17 @@ it; `InspectFlight` keeps saying `LostAuthority` there.
 A creature that swims or dives is `Grounded` too, also when it slides into the water after a landing at a run: it doesn't
 have to stand there first, and your ground orders count again at once.
 
-**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back while the terrain or the scene
-around the creature isn't loaded, for example when the players near it are suddenly far away. It holds the creature in its
-place then. The flight waits with its orders, `ReadFlight` says `NotReady` in the phase `Airborne`, and it goes on by itself
-once the creature is ready again. After 30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at
-once.
+**A creature that isn't ready for gameplay keeps its flight.** The game takes that word back (and marks its movement
+collider not ready for the world) while the terrain or the scene around the creature isn't loaded horizontally around any
+player — for example when every player is far away along the ground (height alone does not unload it). The server holds
+the creature in place then. The flight stays in force: `ReadFlight` reports `FlightPhase.Suspended`,
+`FlightResult.NotReady` and zero `Velocity` / `CommandedVelocity` (and `FlightPhaseChangedEvent` fires
+`Airborne` → `Suspended`), while `DriveFlightVelocity` still returns `FlightResult.Accepted` (accepting each step's
+order so a mod made before mod API 0.2.80 does not drop its flight and resumes at its commanded velocity on the first ready
+step) and `InspectFlight` keeps reporting the underlying phase. A mod made for mod API 0.2.79 or earlier can't know
+`Suspended`: `ReadFlight` and its rides go on telling it `Airborne` or `Landing` there, with `NotReady`; only the event says
+`Suspended` to every mod. It goes on by itself once the server moves the body again. After
+30 seconds it is over (`LostAuthority`). A dead or removed creature ends its flight at once.
 
 **kiln.log says why a flight ended by itself.** One line when it turns to `LostAuthority`, `TimedOut` or `Falling`, or waits and
 goes on, with the reason, the speed, the height and the place.

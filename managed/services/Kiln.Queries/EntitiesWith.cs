@@ -40,7 +40,7 @@ public static unsafe partial class Queries
     /// call's with the others left out. Only the entities that have the component have their position read, so in a
     /// crowded place it costs far less than asking for everything and looking at each. The thing itself is looked at, not
     /// its template. A component the world does not know gives nothing. A late call after mod unload returns
-    /// <c>Ok = false</c>, <c>OwnerRetired</c> without throwing. Tick thread, server world. Since mod API 0.2.80 (0.2.0-dev.33.x).</summary>
+    /// <c>Ok = false</c>, <c>OwnerRetired</c> without throwing. Tick thread, server world. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
     /// <exception cref="ArgumentException"><paramref name="component"/> is null or empty, a number is not finite,
     /// <paramref name="radius"/> is below 0, or <paramref name="max"/> is not 1 to <see cref="MaxEntities"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off, or kiln.queries is older than mod API 0.2.80.</exception>

@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX038]Kiln.FlightPhase.Suspended = 7 -> Kiln.FlightPhase

@@ -293,21 +293,23 @@ public readonly record struct FlightContact
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightReading
 {
-    /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
-    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
+    /// <summary>Ground, take-off, air, landing, falling or suspended. Also <see cref="FlightPhase.Airborne"/> (or
+    /// <see cref="FlightPhase.Suspended"/> when the server is not moving it) for a body the engine flies by itself;
+    /// <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
-    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits, and while an
-    /// <see cref="FlightPhase.Airborne"/> flight waits for a body that isn't ready for gameplay. Null only in an empty
-    /// value.</summary>
+    /// there is none, and <see cref="FlightResult.NotReady"/> while the lease still waits or when the server is not moving
+    /// this body now (with <see cref="FlightPhase.Suspended"/>). Null only in an empty value.</summary>
     public FlightResult? Result { get; init; }
 
     /// <summary>The server step of this reading, zero when nothing was read.</summary>
     public ulong Step { get; init; }
 
-    /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something. With a
-    /// <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in here.</summary>
+    /// <summary>The velocity the creature really has, in m/s in the world. Zero when <see cref="Phase"/> is
+    /// <see cref="FlightPhase.Suspended"/> (the server is holding the body still), and lower than asked for when it hits
+    /// something. With a <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in
+    /// here.</summary>
     public Vector3 Velocity { get; init; }
 
     /// <summary>The velocity Kiln gave the engine in this step: a <see cref="FlightVelocity"/> as it came, but for the part cut
