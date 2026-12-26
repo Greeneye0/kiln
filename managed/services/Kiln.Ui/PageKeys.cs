@@ -2003,20 +2003,26 @@ internal sealed class PageKeys : IKilnPage
     // In a crowded list keep short pairs side by side. Give just the rows that need it a line for the mod,
     // then as many lines as the action and its context need. The same height drives scrolling and both hit boxes.
     private readonly record struct ClashLayout(float Height, float Size, string[]? Owner = null, string[]? Name = null,
-        string[]? Context = null);
+        string[]? Context = null, bool StandardStack = false);
 
-    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, bool stack, bool narrow, bool snug, bool hasSubtitle)
+    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, float standard, bool narrow, bool hasSubtitle)
     {
         var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
         var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
         var cw = a.ContextLabel is { } context ? d.U(10) + d.Measure(context, GameTextStyle.UiSecondary, 17).W : 0;
-        if (!stack && ow + d.U(10) + nw + cw <= room) return new(d.U(ClashRowUnits), 22);
+        if (!narrow)
+        {
+            if (standard == 0 && ow + d.U(10) + nw + cw <= room) return new(d.U(ClashRowUnits), 22);
+            // Preserve the kit's two-line spacing where the unwrapped names already fit.
+            if (standard > 0 && ow <= room && nw + cw <= room && oh + nh <= standard)
+                return new(standard, 22, StandardStack: true);
+        }
 
         var size = narrow ? TextFit.SizeFor(nw, room, 22, 18) : 22;
         if (size != 22) (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, size);
         var owner = d.Wrap(a.Group, GameTextStyle.UiSecondary, 16, room);
         var name = d.Wrap(a.Name, GameTextStyle.UiControl, size, room);
-        var height = d.U(snug ? 4 : 10) + owner.Length * oh + name.Length * nh;
+        var height = d.U(narrow && standard == 0 ? 4 : 10) + owner.Length * oh + name.Length * nh;
         // In the narrow inspector the selected HUD action already has its subtitle just above the rows.
         if (hasSubtitle) return new(height, size, owner, name, []);
         if (a.ContextLabel is not { } label || nw + cw <= room) return new(height, size, owner, name);
@@ -2039,8 +2045,8 @@ internal sealed class PageKeys : IKilnPage
         {
             var row = rows[i];
             var hasSubtitle = narrow && row.Name == null && row.Action.Subtitle != null && !Capture.Armed;
-            var layout = MeasureClash(d, row.Action, room, stack || narrow, narrow, !stack && narrow, hasSubtitle);
-            rows[i] = rows[i] with { Layout = layout };
+            var layout = MeasureClash(d, row.Action, room, stack ? tall : 0, narrow, hasSubtitle);
+            rows[i] = row with { Layout = layout };
             height += layout.Height;
         }
         var pulse = EmberPulse(d.Ctx.NowMs, d.T.ReducedMotion);
@@ -2182,9 +2188,11 @@ internal sealed class PageKeys : IKilnPage
         var nh = d.Measure(a.Name, GameTextStyle.UiControl, layout.Size).H;
         if (layout.Owner is not { } owner || layout.Name is not { } name)
         {
-            d.Text(x, cy - oh / 2, a.Group, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-            var offset = ow + d.U(10);
-            return NameAndContext(d, a, x + offset, cy - nh / 2, room - offset, GameTextStyle.UiControl, layout.Size, UiToken.Sub);
+            var ownerY = layout.StandardStack ? cy - layout.Height / 2 + d.U(4) : cy - oh / 2;
+            d.Text(x, ownerY, a.Group, GameTextStyle.UiSecondary, 16, UiToken.Gold);
+            var offset = layout.StandardStack ? 0 : ow + d.U(10);
+            var nameY = layout.StandardStack ? ownerY + d.U(1) + oh : cy - nh / 2;
+            return NameAndContext(d, a, x + offset, nameY, room - offset, GameTextStyle.UiControl, layout.Size, UiToken.Sub);
         }
         var ch = layout.Context is null ? 0 : d.Measure(a.ContextLabel, GameTextStyle.UiSecondary, 17).H;
         var top = cy - (owner.Length * oh + name.Length * nh + (layout.Context?.Length ?? 0) * ch) / 2;
