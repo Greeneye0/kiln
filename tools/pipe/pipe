@@ -284,11 +284,6 @@ class Door:
         except posts.Away:
             return {}
 
-
-def sizes_of(store, steps, machine, door):
-    """plans.sizes, with what the door knows of machines like this one."""
-    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
-
     def listen(self, engine):
         """A cold run has no helpers, and hears from the door only that it is to stop."""
         def loop():
@@ -324,6 +319,11 @@ def sizes_of(store, steps, machine, door):
             return self.line.ask("accepts").get("accepts", [])
         except posts.Away:
             return []
+
+
+def sizes_of(store, steps, machine, door):
+    """plans.sizes, with what the door knows of machines like this one."""
+    return plans.sizes(store, steps, machine.cls, door and door.usage(steps, machine.cls))
 
 
 def pick(l, target, only=(), anew=(), ahead=False):

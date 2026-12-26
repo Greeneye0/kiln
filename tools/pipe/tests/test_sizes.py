@@ -5,6 +5,7 @@ import json
 import unittest
 
 from tests.made_up import SmallBuild, events
+from tests.made_up_door import SeveralMachines
 
 import execute
 import graph as graphs
@@ -93,6 +94,29 @@ class Sizes(SmallBuild):
         one = self.result("a")["wall_s"] + self.result("b")["wall_s"]
         said = json.loads(self.pipe("plan", "two", "--json", want=0, PIPE_RAM_GB="8").stdout)
         self.assertLess(said["seconds"]["1"], 0.75 * one, "side by side")
+
+
+class FromTheDoor(SeveralMachines):
+    """A machine that was rented this morning has seen nothing: the door says what such steps took."""
+
+    def two(self):
+        self.write("run/nap.sh", "#!/bin/bash\nsleep 1\n")
+        self.steps("".join(f'[step.{n}]\nrun = "run/nap.sh"\nwhy = "{n}"\nkind = "check"\nsrc = ["run/nap.sh"]\nram_gb = 1.5\n' for n in ("a", "b")) +
+                   '[target.two]\nwhy = "two"\nsteps = ["a", "b"]\n')
+
+    def order(self):
+        return [e["ev"] for e in self.lines() if e["ev"] in ("start", "end")]
+
+    def test_what_the_door_knows_is_held(self):
+        self.two()
+        self.door.ask_usage = lambda _, m: {"usage": {s: [20, 0.1] for s in m["steps"]}}
+        self.home_run("two")   # with 2 GB: two of 1.5 GB do not fit side by side
+        self.assertEqual(["start", "start", "end", "end"], self.order())
+
+    def test_a_door_that_does_not_know_the_question(self):
+        self.two()
+        self.home_run("two")
+        self.assertEqual(["start", "end", "start", "end"], self.order())
 
 
 if __name__ == "__main__":
