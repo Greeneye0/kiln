@@ -1526,6 +1526,9 @@ pub struct NativeManifest {
     pub phase: NativePhase,
     #[serde(default)]
     pub init: Option<String>,
+    /// Opt-in hot reload (since 1.0.0; requires `init`, not allowed with `phase: "dllmain"`).
+    #[serde(default)]
+    pub reload: bool,
     #[serde(default)]
     pub after: Vec<String>,
     #[serde(default)]
@@ -1703,13 +1706,25 @@ pub fn parse_native(text: &str) -> Result<NativeManifest> {
             _ => return Err(nbad(format!("phase {} must be early, boot, world or dllmain", p.raw(text)))),
         },
     };
+    let mut has_init = false;
     if let Some(i) = root.get("init").filter(|n| !n.is_null()) {
         match i.as_str() {
-            Some(s) if init_rule(s) => {}
+            Some(s) if init_rule(s) => has_init = true,
             _ => return Err(nbad(format!("init {} must be the name of an export of dlls[0] (or null)", i.raw(text)))),
         }
         if phase == NativePhase::Dllmain {
             return Err(nbad("init must be null for phase dllmain (the proxy only loads the DLL)"));
+        }
+    }
+    if let Some(r) = root.get("reload").filter(|n| !n.is_null()) {
+        let Some(reload) = r.as_bool() else {
+            return Err(nbad("reload must be true or false"));
+        };
+        if reload && phase == NativePhase::Dllmain {
+            return Err(nbad("reload: true is not allowed with phase dllmain"));
+        }
+        if reload && !has_init {
+            return Err(nbad("reload: true requires init in native.json"));
         }
     }
     for k in ["after", "before", "requires"] {
@@ -2222,5 +2237,26 @@ mod tests {
         assert_eq!(read_kiln(&dir).unwrap().id, "x");
         assert_eq!(read_kiln(&dir.join("missing")).unwrap_err().code, ErrorCode::NotFound);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_reload_manifest_rules() {
+        let base = r#"{"format": 1, "id": "hot-mod", "version": "1.0.0", "dlls": ["hot.dll"]"#;
+        // Default: reload is false
+        let m = parse_native(&format!("{base}}}")).unwrap();
+        assert!(!m.reload);
+        // Opt-in with init works on early/boot/world
+        let m = parse_native(&format!(r#"{base}, "phase": "boot", "init": "kiln_native_init", "reload": true}}"#)).unwrap();
+        assert!(m.reload);
+        // reload: false without init works
+        let m = parse_native(&format!(r#"{base}, "reload": false}}"#)).unwrap();
+        assert!(!m.reload);
+        // reload: true requires init
+        assert!(parse_native(&format!(r#"{base}, "reload": true}}"#)).is_err());
+        assert!(parse_native(&format!(r#"{base}, "init": null, "reload": true}}"#)).is_err());
+        // reload: true is refused with phase dllmain
+        assert!(parse_native(&format!(r#"{base}, "phase": "dllmain", "reload": true}}"#)).is_err());
+        // reload must be boolean
+        assert!(parse_native(&format!(r#"{base}, "init": "kiln_native_init", "reload": "yes"}}"#)).is_err());
     }
 }

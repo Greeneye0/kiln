@@ -25,6 +25,7 @@ Ultimate ASI Loader when Kiln is not installed: [modding/native-asi.md](modding/
   "dlls": ["creative.dll", "lib/creative-ui.dll"],   // required: relative paths, loaded in this order
   "phase": "early",                      // early (default) | boot | world | dllmain
   "init": "kiln_native_init",            // optional export of dlls[0]; null = a plain DLL mod
+  "reload": false,                       // (1.0) opt-in hot reload (requires init; not allowed with phase dllmain)
   "requires": ["fps-unlock"],            // must be present and load first, else this mod fails
   "after": [], "before": [],             // ordering only, when present
   "incompatible": ["creative-legacy"],   // or {"id": "<range>"}
@@ -169,6 +170,72 @@ still compiles as an alias of the struct of whichever of the two headers comes f
 (`KILN_PROGRAM_INFO_ALIAS` is 1 for kiln_world.h's, 2 for kiln_abilities.h's), so code that includes one header keeps
 building; in a file with both, the old name means the first header's struct. `native/core/tests/test-abi-headers.sh`
 compiles both orders (C and C++).
+
+## Hot reload (`"reload": true`, since 1.0)
+Opt-in by setting `"reload": true` in `native.json` (requires `"init"`; refused with `"phase": "dllmain"`). Without
+`"reload": true` nothing changes: `ctx->reload_enabled == 0`, `ctx->token`/`enter`/`leave`/`safe_point` are `NULL`, no
+shadow copy is made, not a single extra instruction runs on the mod's hooks, and `reload <id>` answers `RestartRequired`.
+
+### How a reload runs
+1. **Shadow copies and memory cost:** Every generation of a `"reload": true` mod (starting with generation 1) is copied
+   into a hidden `<mod folder>/.hot/<stem>.<pid>.<generation>.dll` beside the original DLL and loaded from there so you
+   can overwrite the DLL on disk while the game runs. **Kiln never calls `FreeLibrary` on an old generation**: a late
+   call on any thread always lands in mapped code. Each reload therefore retains the previous generation's virtual image
+   (`SizeOfImage` bytes — typically tens to hundreds of kilobytes per DLL) in process memory until the game exits. Both
+   `kiln.native.reload` and `state/native.json` report `retainedCopies` and `retainedImageBytes` so you can see the exact
+   cost at any time.
+2. **Immediate refusals (never silently queued):** A reload request is refused immediately with a clear reason if another
+   native mod reload is already running, if the calling thread holds an active mod lease, while a world is loading
+   (`kiln.saves` `LOADING`, or on a client `kiln.ui.activity` `LOADING` / `area_loaded == NOT_LOADED`), or while a player
+   is joining (`kiln.players` `JOINING` / not yet in gameplay, or `kiln.net` held/handshake peer).
+3. **Exact sequence:**
+   - **Load:** Copy and load the new DLL generation outside every mod lock and look up `"init"`. If the file is missing,
+     fails `LoadLibrary`, or lacks `"init"`, the reload stops here with the error and the old generation stays untouched.
+   - **`kiln_mod_prepare(char* reason, size_t reason_cap)`** (optional export on the old generation): stop your own
+     background threads and flush state. Return `0` to proceed, or non-zero to decline (writing a UTF-8 reason into
+     `reason`, which is shown to the caller and logged in `kiln.log`). Old hooks stay active on a decline.
+   - **Old registrations go (no wait for in-flight calls):** The old generation's token is deactivated, its hooks,
+     patches, patch groups, tick/world/log subscriptions, and `kiln.gate.functions` subscriptions are suspended without
+     waiting for calls still inside hooks, and a non-blocking quiescence barrier waits for active per-thread `enter`/`leave`
+     leases of this mod only (other mods hooked on the same function keep running throughout).
+   - **New generation starts:** A fresh `KilnOwner` (`"native:<id>"`) is created and the new DLL's `"init"` runs at the
+     safe point with `ctx->generation` incremented (`2`, `3`, ...).
+   - **`kiln_mod_ready(const KilnNativeContext* ctx)`** (optional export on the new generation): called once the new
+     generation is active. The old generation's suspended hooks, patches, timers, subscriptions, and network handlers
+     (`kiln.net`, `kiln.players`, `kiln.tasks`, `kiln.gate.functions`, ...) are permanently retired even if the mod
+     forgot to remove them.
+   - **Rollback (`kiln_mod_resume(const char* reason)`):** If the new generation's `"init"` returns non-zero or faults,
+     anything the new generation registered is revoked (never waiting for calls inside hooks), the old generation's
+     hooks, patches, timers, and subscriptions are restored, the old generation becomes active again, and its optional
+     `kiln_mod_resume` export runs with the failure reason.
+
+### Per-thread leases, `safe_point`, and `keep`
+The hot-reload fields are appended after byte 128 of `KilnNativeContext` (`KILN_NATIVE_CONTEXT_V1_SIZE`); mods built
+against the older 128-byte table work unchanged. Check `KILN_NATIVE_CONTEXT_HAS(ctx, keep)` before reading them:
+- **`enter(ctx->token)` / `leave()`** (or C++ RAII `kiln::NativeLease lease(ctx);`): counted per thread (up to 64 nested
+  calls per thread without re-acquiring the mod's lock). Bracket access to mod-owned state inside every detour; if
+  `enter` returns `false`, skip mod state and call on to the original. Always pair every `enter` with `leave` on the
+  same thread.
+- **`safe_point()`**: optional hint a reloadable mod may call when it holds no lease on the current thread to drain
+  deferred retirement work without waiting.
+- **`keep(key, size, &out_ptr, &out_size)`**: process-lived zeroed memory surviving reloads, shared by UTF-8 `key`. The
+  first call with `size > 0` allocates `size` zeroed bytes and fixes that size for the process. Passing `size == 0`
+  queries an existing block (`KILN_ERR_NOT_FOUND` if absent). Passing a different non-zero `size` for an existing key
+  returns `KILN_NATIVE_ERR_SIZE_MISMATCH` (`200`), sets `*out_ptr = NULL` and `*out_size = <existing size>`, and never
+  reallocates or crashes.
+
+### Triggering and reading status
+- **Triggers (same paths as C# and Greeneye mods, no new watcher thread):**
+  - `kiln reload <id>` (or `kiln reload` inside a native mod project folder),
+  - `kiln/control/<name>.cmd` containing `reload <id>` or `reload-test <id> <n>`,
+  - `Kiln.Mods.ReloadAsync(id)` from managed code,
+  - creating `<mod folder>/reload` (picked up by `Kiln.Host`'s existing control poller, deleted, and answered in
+    `<mod folder>/hotload.status`).
+- **Live reads:**
+  - Native service `kiln.native.reload` v1 (`native/core/abi/services/kiln_native_reload.h`): `count`, `get`, `find`,
+    `reload`, `poll_triggers` (any thread for reads).
+  - `<game>/kiln/state/native.json`: each mod entry includes `reload`, `generation`, `reloads`, `attempts`,
+    `retainedCopies`, `retainedImageBytes`, and (after any attempt) `lastResult` and `lastAnswer`.
 
 ## At exit: `on_unload` (plugins only, not native mods)
 A native mod gets no call at exit. A plugin (`kiln_plugin_main`, `kiln_api.h`) may set `KilnPluginInfo.on_unload`:

@@ -190,8 +190,10 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     // pool timer reads and deletes the .cmd files while a world steps, the step runs them.
     private const int ControlEveryMs = 1000;
     private OffTickPoller? _controlPoller;
-    private readonly ConcurrentQueue<(string Text, string Result)> _controlIn = new();
+    private readonly ConcurrentQueue<(string Text, string Result, bool HotloadStatus)> _controlIn = new();
     private long _lastStepAt;  // Environment.TickCount64 of the last StepMods: the folder is looked at only while a world steps
+    private DateTime _nativeStateWriteUtc;
+    private (string Id, string Folder)[] _reloadableNativeFolders = [];
     private const int StatsEverySteps = 1470;   // ~60 s
     private const int StartedFallbackSteps = 2450;  // ~100 s without "LoadEcsScene to Run": start anyway
     private const int MaxQueuedGameLines = 4096;
@@ -207,6 +209,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private readonly ulong _owner;
     private readonly string _version;
     private readonly string _control;
+    private readonly string _state;
     private readonly HostConfig _config;
     private readonly ModManager _mods;
     private readonly LibraryWorldDriver? _libraryWorld;
@@ -294,6 +297,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         var config = _profile.ConfigDirectory ?? NativeCalls.TryPath(api, KilnAbi.PathConfig);
         if (!string.IsNullOrEmpty(config)) KilnPaths.Config = config;
         var state = NativeCalls.TryPath(api, KilnAbi.PathState) ?? Path.Combine(kiln, "state");
+        _state = state;
         _config = HostConfig.Read(Path.Combine(kiln, "kiln.json"), Log);
         KilnBuildInfo build = default;
         build.Size = (uint)sizeof(KilnBuildInfo);
@@ -1387,20 +1391,66 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
     private void LookControl()
     {
         if (Environment.TickCount64 - Volatile.Read(ref _lastStepAt) > 2 * ControlEveryMs) return;  // no world steps: the files wait
-        if (!Directory.Exists(_control)) return;
-        foreach (var file in Directory.EnumerateFiles(_control, "*.cmd").Order(StringComparer.Ordinal).Take(8))
+        if (Directory.Exists(_control))
         {
-            string text;
-            try
+            foreach (var file in Directory.EnumerateFiles(_control, "*.cmd").Order(StringComparer.Ordinal).Take(8))
             {
-                text = File.ReadAllText(file).Trim();
-                File.Delete(file);
+                string text;
+                try
+                {
+                    text = File.ReadAllText(file).Trim();
+                    File.Delete(file);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    continue;  // still being written
+                }
+                _controlIn.Enqueue((text, Path.ChangeExtension(file, ".result.json"), false));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        }
+        LookNativeReloadTriggers();
+    }
+
+    /// <summary>Polls <c>&lt;mod folder&gt;/reload</c> for opt-in (<c>"reload": true</c>) native mods on the existing
+    /// control poller thread (no new watcher thread, no disk I/O on the tick thread). Zero work when no native mod
+    /// declares <c>"reload": true</c>.</summary>
+    private void LookNativeReloadTriggers()
+    {
+        try
+        {
+            var nativeState = Path.Combine(_state, "native.json");
+            if (!File.Exists(nativeState)) return;
+            var writeUtc = File.GetLastWriteTimeUtc(nativeState);
+            if (writeUtc != _nativeStateWriteUtc)
             {
-                continue;  // still being written
+                _nativeStateWriteUtc = writeUtc;
+                var list = new List<(string Id, string Folder)>();
+                using var doc = JsonDocument.Parse(File.ReadAllText(nativeState));
+                if (doc.RootElement.TryGetProperty("mods", out var mods) && mods.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var m in mods.EnumerateArray())
+                    {
+                        if (m.ValueKind != JsonValueKind.Object) continue;
+                        if (!m.TryGetProperty("reload", out var r) || r.ValueKind != JsonValueKind.True) continue;
+                        if (!m.TryGetProperty("state", out var st) || st.GetString() != "loaded") continue;
+                        var id = m.TryGetProperty("id", out var i) ? i.GetString() : null;
+                        var folder = m.TryGetProperty("folder", out var f) ? f.GetString() : null;
+                        if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(folder)) list.Add((id, folder));
+                    }
+                }
+                _reloadableNativeFolders = [.. list];
             }
-            _controlIn.Enqueue((text, Path.ChangeExtension(file, ".result.json")));
+            foreach (var (id, folder) in _reloadableNativeFolders)
+            {
+                var trigger = Path.Combine(folder, "reload");
+                if (!File.Exists(trigger)) continue;
+                try { File.Delete(trigger); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+                _controlIn.Enqueue(($"reload {id}", Path.Combine(folder, "hotload.status"), true));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
         }
     }
 
@@ -1413,11 +1463,12 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         {
             try
             {
-                Execute(c.Text, c.Result);
+                Execute(c.Text, c.Result, c.HotloadStatus);
             }
             catch (Exception e)
             {
-                WriteResult(c.Result, c.Text, false, e.Message);
+                if (c.HotloadStatus) WriteHotloadStatus(c.Result, false, e.Message);
+                else WriteResult(c.Result, c.Text, false, e.Message);
             }
         }
     }
@@ -1451,7 +1502,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
 
     private readonly MetadataCommand _metadataCommand = new();
 
-    private void Execute(string command, string resultFile)
+    private void Execute(string command, string resultFile, bool hotloadStatus = false)
     {
         var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (args.Length == 0) throw new ArgumentException("empty command");
@@ -1459,7 +1510,8 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         if (RefusedWhileDebugging(args, DebuggerAttached()) is { } refused)
         {
             Log(LogLevel.Warn, $"control: {refused}");
-            WriteResult(resultFile, command, false, refused);
+            if (hotloadStatus) WriteHotloadStatus(resultFile, false, refused);
+            else WriteResult(resultFile, command, false, refused);
             return;
         }
         switch (args[0])
@@ -1486,9 +1538,11 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             case "reload" when args.Length == 2:
             {
                 var r = _mods.Execute(ModOperation.Reload, args[1]);
+                if (hotloadStatus)
+                    WriteHotloadStatus(resultFile, r.Ok, r.Message);
                 // reloaded (not refused, not still waiting for its unload): the reply waits for the reload's registry work and
                 // says what of it waits for a restart (data.registry)
-                if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
+                else if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
                     _reloadReplies.Add(resultFile, command, r, r.Affected.Prepend(args[1]), Environment.TickCount64, ContentStatusProbe.Generation(this));
                 else
                     WriteResult(resultFile, command, r.Ok, r.Message, new { affected = r.Affected });
@@ -1496,7 +1550,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             }
             case "reload-test" when args.Length == 3 && int.TryParse(args[2], out var n) && n > 0:
                 if (_reloadTest is not null) throw new InvalidOperationException("a reload test is already running");
-                if (_mods.Find(args[1]) is null) throw new ArgumentException($"mod {args[1]} is not loaded");
+                if (_mods.Find(args[1]) is null && !_mods.IsReloadableNativeMod(args[1])) throw new ArgumentException($"mod {args[1]} is not loaded");
                 _reloadTest = new ReloadTest { Id = args[1], Total = n, ResultFile = resultFile };
                 _mods.SuppressAutoTests = true;
                 break;
@@ -1574,4 +1628,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         var json = JsonSerializer.Serialize(new { command, ok, message, data, time = DateTime.UtcNow }, ResultJson);
         OffTickWriter.Write(file, json);  // off the tick: a slow disk does not hold the step (a failure is logged)
     }
+
+    private static void WriteHotloadStatus(string file, bool ok, string message) =>
+        OffTickWriter.Write(file, (ok ? "ok: " : "refused: ") + message + "\n");
 }

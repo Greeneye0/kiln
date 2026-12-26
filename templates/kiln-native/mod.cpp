@@ -29,12 +29,14 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 }  // namespace
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
-    if (ctx->size < sizeof(KilnNativeContext)) return KILN_NATIVE_INIT_UNSUPPORTED;  // an older Kiln core
+    if (ctx->size < KILN_NATIVE_CONTEXT_V1_SIZE) return KILN_NATIVE_INIT_UNSUPPORTED;  // an older Kiln core
     g_api = ctx->api;
     g_owner = ctx->owner;
     char buf[512];
-    std::snprintf(buf, sizeof buf, "KilnNative1 %.*s loaded (%s, hooks %s); data in %.*s", static_cast<int>(ctx->version.len),
-                  ctx->version.ptr, ctx->side == KILN_SIDE_CLIENT ? "client" : "server", ctx->hooks_enabled ? "on" : "off",
+    const unsigned gen = KILN_NATIVE_CONTEXT_HAS(ctx, generation) ? ctx->generation : 1u;
+    std::snprintf(buf, sizeof buf, "KilnNative1 %.*s gen %u loaded (%s, hooks %s); data in %.*s",
+                  static_cast<int>(ctx->version.len), ctx->version.ptr, gen,
+                  ctx->side == KILN_SIDE_CLIENT ? "client" : "server", ctx->hooks_enabled ? "on" : "off",
                   static_cast<int>(ctx->data_dir.len), ctx->data_dir.ptr);
     say(buf);
     // Services and ticks need hooks (phase boot or later, not in safe idle): ctx->api->service(KilnStr{"kiln.players", 12}, 1), ...

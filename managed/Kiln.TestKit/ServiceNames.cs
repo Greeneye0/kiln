@@ -85,6 +85,7 @@ internal static class ServiceNames
         "kiln.markers.lab",
         "kiln.markers.map",
         "kiln.mod-values",
+        "kiln.native.reload",
         "kiln.net",
         "kiln.net.holds",
         "kiln.nightlight",

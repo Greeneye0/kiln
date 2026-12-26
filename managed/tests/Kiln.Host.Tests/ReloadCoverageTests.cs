@@ -24,4 +24,55 @@ public sealed class ReloadCoverageTests : ModsFixture
         Assert.StartsWith("RestartRequired: creative-mode is a native mod", manager.ReloadCore("creative-mode").Message);  // a profile's, from kiln-core's state
         Assert.Equal("mod nothing-here is not loaded", manager.ReloadCore("nothing-here").Message);
     }
+
+    [Fact]
+    public void ReloadableNativeModRoutesThroughKilnNativeReload()
+    {
+        var fake = new FakeNativeReload();
+        fake.Entries["hot-native"] = new NativeReloadEntry("hot-native", 1, true, 0, 0, 1, 65536, NativeReloadResult.None, "");
+        fake.Entries["static-native"] = new NativeReloadEntry("static-native", 1, false, 0, 0, 1, 65536, NativeReloadResult.None, "");
+        fake.NextReply = new NativeReloadReply(NativeReloadResult.Ok, "reloaded to generation 2 (1.2 ms)");
+
+        using var manager = NewManager(new FakeHost(), new ModManagerOptions { NativeReload = fake });
+        var dropStatic = Directory.CreateDirectory(Path.Combine(Root, "native", "static-native")).FullName;
+        File.WriteAllText(Path.Combine(dropStatic, "native.json"), """{"format": 1, "id": "static-native", "version": "1.0.0", "dlls": ["s.dll"]}""");
+
+        // Reloadable native mod succeeds through kiln.native.reload.
+        Assert.True(manager.IsReloadableNativeMod("hot-native"));
+        Assert.False(manager.IsReloadableNativeMod("static-native"));
+        var ok = manager.ReloadCore("hot-native");
+        Assert.True(ok.Ok);
+        Assert.Equal("reloaded to generation 2 (1.2 ms)", ok.Message);
+        Assert.Equal(["hot-native"], ok.Affected);
+
+        // Refusals (declined, world-loading, player-joining, busy) propagate directly with clear reason.
+        foreach (var (code, msg) in new[]
+        {
+            (NativeReloadResult.Declined, "reload declined by hot-native: busy writing save"),
+            (NativeReloadResult.WorldLoading, "reload refused while the world is loading"),
+            (NativeReloadResult.PlayerJoining, "reload refused while a player is joining"),
+            (NativeReloadResult.Busy, "reload busy: another native mod reload is already in progress"),
+        })
+        {
+            fake.NextReply = new NativeReloadReply(code, msg);
+            var r = manager.ReloadCore("hot-native");
+            Assert.False(r.Ok);
+            Assert.Equal(msg, r.Message);
+            Assert.Empty(r.Affected);
+        }
+
+        // Non-reloadable native mod keeps exact RestartRequired message.
+        var nr = manager.ReloadCore("static-native");
+        Assert.False(nr.Ok);
+        Assert.StartsWith("RestartRequired: static-native is a native mod (native.json)", nr.Message);
+    }
+
+    private sealed class FakeNativeReload : INativeReload
+    {
+        public Dictionary<string, NativeReloadEntry> Entries { get; } = new(StringComparer.Ordinal);
+        public NativeReloadReply NextReply { get; set; } = new(NativeReloadResult.NotFound, "not found");
+        public bool Available => true;
+        public NativeReloadEntry? Find(string id) => Entries.TryGetValue(id, out var e) ? e : null;
+        public NativeReloadReply Reload(string id) => NextReply;
+    }
 }
