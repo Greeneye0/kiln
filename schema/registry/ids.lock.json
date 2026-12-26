@@ -40088,6 +40088,32 @@
           "callingConvention": "win64",
           "sret": false
         },
+        "ui.postListWorlds": {
+          "id": 974,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PostListWorlds",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "first:u32@edx",
+            "count:u32@r8d"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "ui.postSelectCharacter": {
           "id": 970,
           "since": "1.0.0",

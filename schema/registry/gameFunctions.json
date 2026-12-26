@@ -28841,6 +28841,23 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "ui.postListWorlds",
+      "displayName": "List Saved Worlds",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/PostListWorlds",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": ["call"],
+      "doc": "Requests a page of saved worlds in the main menu. Use Client.Sessions.Worlds for the list.",
+      "params": [
+        { "name": "uiRoot", "type": "opaquePtr", "reg": "rcx" },
+        { "name": "first", "type": "u32", "reg": "edx" },
+        { "name": "count", "type": "u32", "reg": "r8d" }
+      ],
+      "returns": "bool"
+    },
+    {
       "id": "ui.postSelectCharacter",
       "displayName": "Select Character",
       "side": "client",
