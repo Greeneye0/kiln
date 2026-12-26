@@ -284,9 +284,7 @@ public static unsafe class PadTriggers
         };
         var calling = Assembly.GetCallingAssembly();
         // The mod of this thread has unloaded: do not start an effect in Kiln's name.
-        if (!UiModCalls.TryThreadsMod("PadTriggers.Set", out var mod)) return default;
-        mod ??= ModAttribution.Calling("PadTriggers.Set", calling);
-        if (UiModCalls.Late("PadTriggers.Set", mod)) return default;
+        if (!ModContext.TryCaller("PadTriggers.Set", calling, out var mod)) return default;
         if (mod is not null && !PadRumble.Watch(mod)) return default;
         var handle = 0UL;
         if (UiNative.Input->TriggerPlay(UiModCalls.OwnerId(mod), &t, &handle) != UiNative.Ok) return default;
@@ -342,9 +340,7 @@ public static unsafe class PadTriggers
     {
         if (!UiNative.InputHasTriggers) return 0;
         var calling = Assembly.GetCallingAssembly();
-        if (!ModContext.TryCaller("PadTriggers.StopAll", out var mod)) return 0;
-        mod ??= ModAttribution.Calling("PadTriggers.StopAll", calling);
-        if (ModContext.LateCall("PadTriggers.StopAll", mod)) return 0;
+        if (!ModContext.TryCaller("PadTriggers.StopAll", calling, out var mod)) return 0;
         return (int)UiNative.Input->TriggerStopOwner(UiModCalls.OwnerId(mod));
     }
 
@@ -399,10 +395,8 @@ public static unsafe class PadTriggers
     {
         ArgumentNullException.ThrowIfNull(handler);
         var caller = Assembly.GetCallingAssembly();
-        if (!UiModCalls.TryThreadsMod("PadTriggers.OnGameEffect", out var mod)) return UiModCalls.Nothing();
+        if (!ModContext.TryCallerOrRetired("PadTriggers.OnGameEffect", caller, out var mod, handler)) return UiModCalls.Nothing();
         if (!UiNative.InputHasTriggers) throw new KilnUnavailableException(GameCapability, NoTriggerTable);
-        mod ??= ModContext.OwnerOfAssembly(caller) ?? ModContext.OwnerOf(handler) ?? ModAttribution.Calling("PadTriggers.OnGameEffect", caller);
-        if (UiModCalls.Late("PadTriggers.OnGameEffect", mod)) return UiModCalls.Nothing();
         return GameTriggerPump.Add(handler, mod);
     }
 }
@@ -473,15 +467,22 @@ internal static unsafe class GameTriggerPump
         get { lock (Lock) return _subs.Length; }
     }
 
+    // A callback on a retiring mod keeps its refusal. Its worker may have raced unload with nobody to catch a throw.
+    private static IDisposable Unloading(ModContext mod)
+    {
+        ModContext.LateCall("PadTriggers.OnGameEffect", mod);
+        UiModCalls.Refuse(mod);
+        return UiModCalls.Nothing();
+    }
+
     internal static IDisposable Add(Action<GameTriggerChange> handler, ModContext? mod)
     {
-        UiModCalls.RequireAlive(mod);
-        if (mod is { Unloading: true }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is { Unloading: true } or { Alive: false }) return Unloading(mod);
         ulong listener = 0;
         var rc = UiNative.Input->GameTriggerListen(UiModCalls.OwnerId(mod), &listener);
         if (rc != UiNative.Ok)
         {
-            if (mod is { Unloading: true } or { Alive: false }) throw new InvalidOperationException("the mod is unloading");
+            if (mod is { Unloading: true } or { Alive: false }) return Unloading(mod);
             throw new KilnUnavailableException(PadTriggers.GameCapability,
                 rc == UiNative.Unavailable ? "Kiln can't read the game's trigger effect in this game build"
                     : $"kiln.ui.input refused to listen ({rc})");
@@ -506,7 +507,7 @@ internal static unsafe class GameTriggerPump
         if (mod is null || (mod.TryOnRetiring(sub.Dispose) && mod is { Alive: true, Unloading: false })) return sub;
 
         sub.Dispose();
-        if (mod is not { Alive: true, Unloading: false }) throw new InvalidOperationException("the mod is unloading");
+        if (mod is not { Alive: true, Unloading: false }) return Unloading(mod);
         // The mod runs only its OnBoot, and that ended during this call. Log it as a call that came too late.
         ModContext.LateCall("PadTriggers.OnGameEffect", mod);
         return UiModCalls.Nothing();

@@ -392,6 +392,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
         {
             _whileListening = worker.Retire;
             Assert.Same(UiModCalls.Nothing(), PadTriggers.OnGameEffect(_ => { }));
+            Assert.False(worker.Alive);  // the native listen call ran and retired this mod
             Assert.Empty(Listeners);
             Assert.Equal(0, GameTriggerPump.Subscribers);
             Assert.Equal(0, _uiTick);
