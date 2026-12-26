@@ -368,9 +368,6 @@ fn a_pin_names_one_release_and_one_runtime_and_only_their_addresses() {
 
 // ---------------------------------------------------------------- the pack
 
-/// The checked-in release is what this code makes, and its zip comes back from its pack byte for byte, on every system
-/// this runs on. After an update of the deflate or zip crate its bytes may change (each release makes its zip and its
-/// launchers with the same ones): KILN_WRITE_FIXTURE=1 writes it again.
 #[cfg(feature = "runtime-pack-mt")]
 #[test]
 fn parallel_release_pack_is_reproducible() {
@@ -383,10 +380,15 @@ fn parallel_release_pack_is_reproducible() {
     let (a, pin) = make("one");
     let (b, again) = make("two");
     assert_eq!(pin, again);
+    // Every builder must also agree with every other builder, including a single-core one.
+    assert_eq!(pin.pack.sha256, "f850ecca5c2f46298b8feb6393777f5b6e15a4c46f0f6ace8d535185a50a8db3");
     assert!(std::fs::read(a).unwrap() == std::fs::read(b).unwrap());
     println!("parallel release pack {}", pin.pack.sha256);
 }
 
+/// The checked-in release is what this code makes, and its zip comes back from its pack byte for byte, on every system
+/// this runs on. After an update of the deflate or zip crate its bytes may change (each release makes its zip and its
+/// launchers with the same ones): KILN_WRITE_FIXTURE=1 writes it again.
 #[test]
 fn the_fixture_is_this_codes_and_its_zip_comes_back_byte_for_byte() {
     let t = tmp("fixture");

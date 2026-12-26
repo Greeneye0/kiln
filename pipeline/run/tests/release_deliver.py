@@ -251,7 +251,7 @@ class ApiRecord(Step):
         super().setUp()
         os.makedirs(f"{self.t}/upstream")
         self.git("init", "-q", "-b", "main")
-        self.commit({"PublicAPI.Shipped.txt": "#nullable enable\nKiln.A -> int\n", "PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\n", "Mods.cs": 'const string ApiVersion = "0.2.1";\n'})
+        self.commit({"PublicAPI.Shipped.txt": "#nullable enable\nKiln.A -> int\n", "PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\n", "Mods.cs": 'public const string ApiVersion = "0.2.1";\n'})
         self.git("clone", "-q", f"{self.t}/upstream", f"{self.t}/clone", at=self.t)
         self.git("tag", "v0.2.0-dev.1")
         self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="origin")
@@ -277,7 +277,7 @@ class ApiRecord(Step):
         new = {"PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\nKiln.C -> int\n"}
         self.commit(new)
         self.ask("new API needs a higher number", code=1)
-        self.commit({"Mods.cs": 'const string ApiVersion = "0.2.2";\n'})
+        self.commit({"Mods.cs": 'public const string ApiVersion = "0.2.2";\n'})
         self.ask("API version 0.2.1 at v0.2.0-dev.1 -> 0.2.2: fine")
         self.git("tag", "v0.2.0-dev.2")          # published, and built once more: held against the release before, not against itself
         self.ask("since v0.2.0-dev.1")
