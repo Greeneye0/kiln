@@ -276,19 +276,18 @@ internal static unsafe class ShellScenes
     private const int ImGuiKeyRight = 514;
     private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
 
-    /// <summary>Renders the scenes named (<paramref name="which"/>: a name, several with commas, or "all") that have this
-    /// window size into <paramref name="outDir"/>. 0: at least one rendered.</summary>
+    /// <summary>Renders the scenes named (<paramref name="which"/>: a name or "all") that have this window size into
+    /// <paramref name="outDir"/>. 0: at least one rendered.</summary>
     public static int Run(string which, string outDir, int w, int h, string? glyphs)
     {
         var mock = MockDir();
         var rendered = 0;
-        var asked = which.Split(',');
         foreach (var (name, scene) in All)
         {
-            if (which != "all" && !asked.Contains(name)) continue;
+            if (which != "all" && which != name) continue;
             if (scene.W != w || scene.H != h)
             {
-                if (asked.Contains(name)) Console.Error.WriteLine($"shell: {name} is drawn at {scene.W}x{scene.H} (--size {scene.W}x{scene.H})");
+                if (which == name) Console.Error.WriteLine($"shell: {name} is drawn at {scene.W}x{scene.H} (--size {scene.W}x{scene.H})");
                 continue;
             }
             var work = Path.Combine(outDir, "work", name);
