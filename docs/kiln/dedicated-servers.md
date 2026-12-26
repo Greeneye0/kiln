@@ -352,9 +352,38 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe** (`assets/cook.json`: player animations, models, sounds) are made from the game's files on each
-machine; a mod archive doesn't carry them. A mod with player animation states needs its cooked clips on the server too:
-without them the server refuses those states, and then refuses every player whose game has them. Cook it on the server:
+**Mods with a cook recipe (automatic server cooking since 1.0).** Mods with a `cook.json` (`assets/cook.json`,
+`impact/cook.json`: player animations, creature bodies/animations, visual templates, Impact programs, voice-overs,
+sound indexes) are made from the game's files on each machine; a mod archive doesn't carry them. A mod with player
+animation states needs its cooked clips on the server too: without them the server refuses those states, and then
+refuses every player whose game has them.
+
+Since 1.0, Kiln checks due server cooks at start before the world loads:
+- **Nothing due or client-only only:** servers without a due server cook pay no startup cost. Mods whose recipes only
+  make client-only files (meshes, worn looks, body regions, bone sets/clips, icons, textures) are skipped cleanly and
+  never refused by the server.
+- **What is logged (Point 1):** when a mod's server cook is due and cooking cannot run (turned off, no Python, or the
+  host forbids starting another program), `kiln/logs/kiln.log` logs one clear line naming the mod, why it is due, and
+  what to do.
+- **How the server cooks by itself (Point 2):** the server pack and runtime ship the Python cook tools in
+  `kiln/cooktools/` (pure Python and data, no `.exe` files). To run them, Kiln checks `KILN_PYTHON`, `"python"` in
+  `kiln/config/cook.json`, `kiln/python/python.exe`, a cached verified unpack under `kiln/data/cook/python/`, a
+  pre-uploaded `kiln/cook/python.zip`, and `PATH` for Python 3.10+ with a zstd decoder.
+  - **No unconsented downloads:** Kiln never downloads anything at server start unless you opt in. Set
+    `{"download": true}` in `kiln/config/cook.json` to let Kiln download the pinned Windows embeddable Python 3.14.10
+    archive from `python.org` once (~12.6 MB), verify its exact SHA-256, and unpack it into `kiln/data/cook/python/`.
+  - **Rented FTP hosts without downloads:** download `python-3.14.10-embed-amd64.zip` from `python.org` on your PC and
+    upload it as `kiln/cook/python.zip` (it is a `.zip`, not an `.exe`). Kiln checks its pinned SHA-256 and unpacks it
+    automatically on the next start without touching the network.
+  - **Pool, bounds, and failure isolation:** several due mods cook side by side using Kiln's shared `kiln-cook-slots`
+    pool with bounded memory and per-tool run/quiet time limits. A cook that fails never stops the server from starting:
+    the previous cooked files are restored, that mod is switched off for this start with the cook error as its reason in
+    `kiln.log` and `kiln/state/mods.json`, and the other mods load normally.
+  - **Off switch:** put `{"enabled": false}` in `kiln/config/cook.json`.
+  - **Hosts that forbid starting another program:** Kiln logs the clear line naming the due mod(s) and continues
+    starting; cook the mod on a PC running the same Enshrouded build and copy `assets/cooked` to the server.
+
+You can still cook a mod by hand with the `kiln` CLI whenever you have shell access:
 
 ```
 kiln cook <server folder>/kiln/mods/<mod> --game <server folder>
@@ -450,6 +479,7 @@ the default applies. (On a player's own game the folder is often another one: [f
 | `characters.json` | `importProgress`, `storage`: whether the server takes the progress and storage a character brings | [services/character-data.md](services/character-data.md) |
 | `combat.json` | `meleeSampling: false` turns melee hit sampling off (read at start) | [services/combat.md](services/combat.md) |
 | `build.json` | `fixBaseWaterSave` (default `true`): with Kiln's save regions on (`build.persist`), base water saved from then on comes back where it was after a restart (water a base edge cuts in half may still be lost); `false` leaves the game's own save, which moves it half a metre at each restart (read at start, since 0.2.0-dev.32.17) | [services/build.md](services/build.md#water-since-020-dev3217) |
+| `cook.json` | `enabled` (default `true`), `download` (default `false`: opt in to fetch pinned Python 3.14.10 from `python.org` by SHA-256), `python`, `timeoutSeconds` (default `600`), `quietTimeoutSeconds` (default `300`), `memoryLimitMb` (default `0` auto), `maxJobs` (default `0` auto) (read at start, since 1.0) | [modding/cooking.md](modding/cooking.md#who-cooks-and-when) |
 
 ```json
 { "fixBaseWaterSave": false }
