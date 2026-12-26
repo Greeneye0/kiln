@@ -22,4 +22,9 @@ emit() {
     emit kVertex vert
     emit kFragment frag
     echo "}"
-} > mesh_spv.h
+} > "$t/mesh_spv.h"
+if [[ ${1:-} == --check ]]; then
+    cmp mesh_spv.h "$t/mesh_spv.h"
+else
+    cp "$t/mesh_spv.h" mesh_spv.h
+fi

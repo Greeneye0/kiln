@@ -12,6 +12,7 @@ imgui=$here/../../../third_party/imgui
 if command -v glslc >/dev/null; then
     bash "$here/../shaders/gen_overlay.sh" --check
     bash "$here/../shaders/gen_rings.sh" --check
+    bash "$here/../shaders/gen_mesh.sh" --check
 else
     echo "SKIP the stored shaders against their sources: no glslc here (the check gen-shaders compares them)"
 fi
