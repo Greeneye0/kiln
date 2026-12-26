@@ -2537,3 +2537,14 @@ Kiln.SceneMesh.Dispose() -> void
 Kiln.SceneMesh.Read() -> Kiln.MeshReading!
 Kiln.SceneMesh.Update(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0) -> bool
 static Kiln.Render.DrawMesh(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null) -> Kiln.SceneMesh!
+Kiln.PlayMenuEntry
+Kiln.PlayMenuEntry.Active.get -> bool
+Kiln.PlayMenuEntry.Description.get -> string!
+Kiln.PlayMenuEntry.DisplayName.get -> string!
+Kiln.PlayMenuEntry.Dispose() -> void
+Kiln.PlayMenuEntry.Order.get -> int
+Kiln.PlayMenuEntry.Picture.get -> Kiln.NativeUiPicture?
+Kiln.PlayMenuEntry.Slide.get -> uint
+static Kiln.Ui.Menus.AddBeforePlay(string! title, System.Action! onClick, int order = 0) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.AddPlayTile(string! title, string! description, System.Action! onClick, int order = 0, uint slide = 0, Kiln.NativeUiPicture? picture = null) -> Kiln.PlayMenuEntry?
+static Kiln.Ui.Menus.OnPlayMenu(System.Action! run) -> System.IDisposable?

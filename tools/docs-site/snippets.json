@@ -1,7 +1,7 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
-    "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}}},
+    "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
@@ -18,7 +18,10 @@
     "docs/kiln/modding/sounds.md": {"cover": "listed", "fences": {"3": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
-      "2": { "wrap": "method" }
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method", "stubs": ["Player player"] },
+      "4": { "wrap": "method", "stubs": ["Player player", "float radians", "bool doingTrick"] },
+      "5": { "wrap": "method", "stubs": ["Player player", "bool castingStarted", "bool interrupted"] }
     } },
     "docs/kiln/modding/character-bones.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
@@ -119,7 +122,8 @@
       "4": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"], "before": ["EntityId chest = default;", "WorldPosition at = default;"] },
       "5": { "wrap": "method", "stubs": ["void ShowHint(string text) { }", "void SetMyVolume(float volume) { }", "void RedrawHints() { }"] },
       "6": { "wrap": "method", "stubs": ["void PickLines(string voice) { }"] },
-      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] }
+      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] },
+      "8": { "wrap": "method" }
     } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
@@ -346,7 +350,7 @@
       "4": { "wrap": "file" },
       "6": { "wrap": "method", "stubs": ["Player player"] }
     } },
-    "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" } } },
+    "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
       "1": { "wrap": "method" },
       "2": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },

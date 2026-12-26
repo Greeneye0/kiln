@@ -227,6 +227,30 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         Assert.True(layout.Refresh(shot, page, null));
         Assert.Equal(layout.Exit, shot[layout.State]);
 
+        // The game's own words for a running line, looked up here by name and not through the layout under test.
+        var info = Find("ecs::TargetInfo");
+        var (list, listSize) = Find("ecs::SelectedTargets").Field("targets");
+        var held = list + (int)Find("ecs::TargetType").Value("HookAttached") * info.Size;
+        Assert.InRange(held, 0, list + listSize - info.Size);
+        var (heldId, heldFlags, heldAt) = (held + info.Field("targetEntityId").Offset, held + info.Field("flags").Offset,
+            held + info.Field("targetTransform").Offset + Find("WorldTransform").Field("position").Offset);
+        const uint creature = 777;
+        var stockTargets = targets.ToArray();
+        layout.Show(targets, page, creature, Point);   // the game's program hasn't written the page yet
+        layout.Unshow(targets, page, creature);
+        Assert.Equal(stockTargets, targets);
+        MemoryMarshal.Write(targets.AsSpan(heldId), page);
+        layout.Show(targets, page, 0, Point);          // a free point: a place, no body
+        Assert.Equal(page, GrappleLayout.Id(targets, heldId));
+        Assert.Equal(14L << 32, BitConverter.ToInt64(targets, heldAt + 2 * sizeof(long)));
+        layout.Show(targets, page, creature, Point);
+        Assert.Equal(creature, GrappleLayout.Id(targets, heldId));
+        Assert.Equal(3, targets[heldFlags] & 3);       // Static and Updated: the game leaves the place alone
+        layout.Unshow(targets, page, creature + 1);
+        Assert.Equal(creature, GrappleLayout.Id(targets, heldId));
+        layout.Unshow(targets, page, creature);
+        Assert.Equal(page, GrappleLayout.Id(targets, heldId));
+
         using var kiln = new KilnHarness();
         kiln.Step();
         void Program(string name, string[] read, string[] write)
@@ -240,7 +264,7 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
         }
         Program("player_update_hookshot_targeting", ["PlayerInput", "HookShot", "SlotSelection"], ["HookShotTargeting", "SelectedTargets"]);
         Program("hook_shot_enter_exit", ["HookShotTargeting"], ["HookShot"]);
-        Program("hook_shot_update", ["HookShotTargeting"], ["HookShot"]);
+        Program("hook_shot_update", ["HookShotTargeting"], ["HookShot", "SelectedTargets"]);
         var who = kiln.Entities.Create();
         void Set(string name, byte[] data) => kiln.Entities.SetBytes(who, name, data);
         var bars = new byte[Find("ecs::SlotSelection").Size];
@@ -256,7 +280,7 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
             kiln.Run(() => { stages.Ready(); });
             kiln.Step(2);
             Assert.True(kiln.Run(stages.Ready));
-            GrappleFrame frame = new(who, 1, 1, page, Point, default, 1);
+            GrappleFrame frame = new(who, 1, 1, page, creature, Point, default, 1);
             var line = stages.Lines[who] = new(frame, 1);
             var trigger = new byte[layout.ShotSize];
             MemoryMarshal.Write(trigger.AsSpan(layout.Trigger), page);
@@ -267,8 +291,14 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
             entered[layout.State] = layout.Update;
             Set("HookShot", entered);
             line.Current = frame with { Point = new(9, 0, 1) };
+            var hanging = new byte[layout.SelectedSize];
+            MemoryMarshal.Write(hanging.AsSpan(heldId), page);
+            Set("SelectedTargets", hanging);
             kiln.Step();
             Assert.True(line.Held);
+            hanging = kiln.Entities.GetBytes(who, "SelectedTargets")!;
+            Assert.Equal(creature, GrappleLayout.Id(hanging, heldId));  // where the game's rope goes
+            Assert.Equal(9L << 32, BitConverter.ToInt64(hanging, heldAt));
             Assert.Equal(9L << 32, BitConverter.ToInt64(kiln.Entities.GetBytes(who, "HookShot")!, layout.Position));
             line.Current = null;
             kiln.Step();
@@ -279,55 +309,255 @@ public sealed class GrappleAnchorTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TurningAtTwelveMetresPerSecondWithLossAnd150msEachWay()
+    public void TheHandlerSeesWhereTheBodyIsNowAndWhereTheHookPulledTo()
     {
-        // Deterministic 60 Hz clock, 12 m radius at 1 rad/s. Client keeps the
-        // button down until authority receives it. Model the player as a 30 m/s
-        // pursuer, not a reproduction of the game's ramp, collision or animation.
-        const int delay = 9;
-        static bool Lost(int step) => step % 17 is 0 or 1;
-        static long TimeAt(int i) => 5_000_000_000L + i * 1_000_000_000L / 60;
-        static WorldPosition PointAt(int i) => new(12 * Math.Sin(i / 60d), 0, 8 + 12 * Math.Cos(i / 60d));
-        static Vector3 Follow(Vector3 player, Vector3 target) =>
-            player + Vector3.Normalize(target - player) * Math.Min(.5f, Vector3.Distance(player, target));
-        var client = Vector3.Zero;
-        var server = Vector3.Zero;
-        var high = 0d;
-        var players = 0f;
-        var start = -1;
-        var local = -1;
-        var remote = -1;
-        var dropped = 0;
-        for (var i = 0; i < 180; ++i)
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        EntityRef body = new(new(4200), 23);
+        kiln.Grapple.Body(body, Point, "Generic00");
+        var events = new List<GrappleChange>();
+        GrappleAnchor Attach(double within) => kiln.As(mod, () => GrappleAnchors.Attach(body, events.Add,
+            new() { Slot = new("Generic00"), ArrivalDistance = within }));
+        var hook = Attach(.25);
+        Assert.Equal(.25, hook.Options.ArrivalDistance);
+        Assert.Null(hook.TimeLeft);
+        Assert.True(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step();
+        // 24 m/s in a 50 ms step. The game lands the player where the point was at the start of it.
+        WorldPosition next = new(1.2, 0, 14);
+        kiln.Grapple.Body(body, next, "Generic00");
+        kiln.Grapple.Pull(Host, new(-.3, 0, 14));
+        kiln.Step();
+        Assert.Equal(GrappleChangeKind.Held, Assert.Single(events).Kind);   // 30 cm short of the whole way
+        WorldPosition last = new(2.4, 0, 14);
+        kiln.Grapple.Body(body, last, "Generic00");
+        kiln.Grapple.Pull(Host, new(1.8, .2, 14));                          // 60 cm from both ends, on the way between them
+        kiln.Step();
+        Assert.Equal(GrappleChangeKind.Arrived, events[^1].Kind);
+        Assert.Equal((next, last), (events[^1].AimedAt, events[^1].Target));
+        Assert.Equal(last, hook.Position);
+        kiln.Step();
+        Assert.True(hook.Velocity.X > 1);
+        kiln.As(mod, hook.Dispose);
+        Assert.Equal(TimeSpan.Zero, hook.TimeLeft);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Attach(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Attach(double.NaN));
+    }
+
+    [Theory]
+    // The body flies from x 0 to 1.2 during the step. Where the feet are after it, how near counts, and whether they arrived.
+    [InlineData(0, 0, 1, true)]        // where the game puts the player: the body has gone on more than a metre
+    [InlineData(1.2, 0, 1, true)]
+    [InlineData(-1.1, 0, 1, false)]
+    [InlineData(2.3, 0, 1, false)]
+    [InlineData(1.2, .6, .25, false)]
+    [InlineData(-2, 0, 2.5, true)]
+    public void ArrivedIsNearTheWayTheBodyWentInTheStep(double x, double y, double within, bool arrived)
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        EntityRef body = new(new(4200), 23);
+        kiln.Grapple.Body(body, new(0, 0, 14), "Belly");
+        var events = new List<GrappleChangeKind>();
+        var hook = kiln.As(mod, () => GrappleAnchors.Attach(body, e => events.Add(e.Kind),
+            new() { From = OfferOrigin.Joint("Belly"), ArrivalDistance = within }));
+        Assert.True(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step();
+        kiln.Grapple.Body(body, new(1.2, 0, 14), "Belly");
+        kiln.Grapple.Pull(Host, new(x, y, 14));
+        kiln.Step();
+        Assert.Equal(arrived ? [GrappleChangeKind.Held, GrappleChangeKind.Arrived] : [GrappleChangeKind.Held], events);
+    }
+
+    [Fact]
+    public void ASlotThatCannotBeReadSaysSoAndNeverAnswersWithTheRestPose()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        EntityRef body = new(new(4200), 23);
+        kiln.Grapple.Body(body, Point, "Generic00", live: false);
+        var events = new List<GrappleChangeKind>();
+        GrappleAnchor Attach(GrappleAnchorOptions o) => kiln.As(mod, () => GrappleAnchors.Attach(body, e => events.Add(e.Kind), o));
+        var hook = Attach(new() { Slot = new("Generic00") });
+        Assert.False(hook.Live);
+        Assert.False(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step(40);
+        Assert.True(hook.Active);     // the body is there: its slot may still come
+        kiln.Grapple.Body(body, Point, "Generic00");
+        kiln.Step(2);
+        Assert.True(hook.Live);
+        Assert.True(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step();
+        kiln.Grapple.Body(body, Point, "Generic00", live: false);
+        kiln.Step(2);
+        Assert.Equal([GrappleChangeKind.Held], events);   // a missing step or two is no loss
+        kiln.Step(40);
+        Assert.Equal([GrappleChangeKind.Held, GrappleChangeKind.TargetGone], events);
+        Assert.True(hook.Active);
+        Assert.Throws<ArgumentException>(() => Attach(new() { Slot = new("Tail99") }));
+        Assert.Throws<ArgumentException>(() => Attach(new() { Slot = new("Generic00"), From = OfferOrigin.Joint("Generic00") }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Attach(new() { Slot = new("Generic00") { Rest = default(AttachmentOffset) } }));
+        Assert.Throws<ArgumentException>(() => kiln.As(mod, () => GrappleAnchors.Add(Point, _ => { }, new() { Slot = new("Generic00") })));
+    }
+
+    [Fact]
+    public void APointOnASlotIsWhereTheRiderOfThatSeatIs()
+    {
+        // A neck joint that lies on its side at rest and rolls 45 degrees, on a body that has turned.
+        AttachmentOffset rest = new(new(0, 1.6f, 1), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2));
+        AttachmentOffset roll = new(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4));
+        var now = RidePlaces.Compose(roll, rest);
+        AttachmentOffset seat = new(new(0, 2.6f, 1), Quaternion.Identity);
+        var turn = Quaternion.CreateFromYawPitchRoll(1, .3f, 0);
+        WorldPosition root = new(5000.25, 400, -3000);
+        WorldPosition At(AttachmentOffset place)
         {
-            var last = i - delay;
-            while (Lost(last)) { --last; ++dropped; }
-            var point = PointAt(last);
-            var velocity = (point.ToVector3() - PointAt(last - 1).ToVector3()) * 60;
-            GrappleFrame f = new(Host, 1, 1, 5000, point, velocity, TimeAt(last));
-            var line = new GrappleStages.Line(f, 1) { Received = Environment.TickCount64, Latency = .15 };
-            var predicted = line.Sample(TimeAt(i))!.Value;
-            var actual = PointAt(i);
-            high = Math.Max(high, actual.DistanceTo(predicted));
-            if (start < 0 && i >= delay && !Lost(i - delay)) start = i;
-            if (local < 0)
-            {
-                client = Follow(client, predicted.ToVector3());
-                if (WorldPosition.From(client).DistanceTo(predicted) <= GrappleAnchors.Arrival) local = i;
-            }
-            if (start >= 0 && remote < 0)
-            {
-                server = Follow(server, actual.ToVector3());
-                if (WorldPosition.From(server).DistanceTo(actual) <= GrappleAnchors.Arrival) remote = i;
-            }
-            players = Math.Max(players, Vector3.Distance(server, client));
-            if (local >= 0 && remote >= 0) break;
+            var way = Vector3.Transform(place.Position, turn);
+            return new(root.X + way.X, root.Y + way.Y, root.Z + way.Z);
         }
-        output.WriteLine($"Turn: endpoint max {high:F4} m, player max {players:F4} m, server start {start}, client arrival {local}, server arrival {remote}, skipped samples {dropped}.");
-        Assert.Equal(11, start);
-        Assert.InRange(high, .1, .25);
-        Assert.InRange(players, 5, 7);
-        Assert.InRange(local, 1, 179);
-        Assert.InRange(remote, start, 179);
+
+        var follow = new SlotFollow(_ => now);
+        follow.Set(new("Generic00") { Rest = rest }, 16, 0);
+        AnchorSpot spot = new(default, new("Generic00") { Rest = rest }, seat.Position);
+        Assert.InRange(spot.At(root, turn, now).DistanceTo(At(follow.Put(seat))), 0, .001);
+        // Turned with the body only, the same metre is three quarters of a metre off.
+        Assert.InRange(spot.At(root, turn, now).DistanceTo(At(RidePlaces.Compose(new(now.Position, Quaternion.Identity), new(Vector3.UnitY, Quaternion.Identity)))), .7, .85);
+        // Without a place at rest the offset goes along the joint's own axes.
+        AnchorSpot own = new(default, new("Generic00"), new(0, 0, 1));
+        Assert.InRange(own.At(root, turn, now).DistanceTo(At(RidePlaces.Compose(now, new(Vector3.UnitZ, Quaternion.Identity)))), 0, .001);
+
+        using var kiln = new KilnHarness();
+        kiln.Step();
+        var body = kiln.Entities.Create(new(10, 0, 0));
+        AttachmentOffset? there = rest with { Orientation = Quaternion.Identity }, last = null;
+        try
+        {
+            BodySlots.ForTests = new(0, 32, 48, 36, 0, 12, 24, 36, new Dictionary<string, byte> { ["Generic00"] = 16 });
+            BodySlots.PlaceForTests = (id, slot) => id == body && slot == 16 ? there : null;
+            AnchorPlace? Read() => kiln.Run(() => LiveAnchorWorld.Place(body, own, ref last));
+            Assert.Equal(new AnchorPlace(new(10, 1.6f, 2), true), Read());
+            there = null;
+            kiln.Entities.SetPosition(body, new(20, 0, 0));
+            Assert.Equal(new AnchorPlace(new(20, 1.6f, 2), false), Read());  // the last place it was read at, on the body
+            last = null;
+            Assert.Equal(new AnchorPlace(new(20, 0, 0), false), Read());
+            Assert.False(new LiveAnchorWorld().Knows(new("Tail99")));
+        }
+        finally { (BodySlots.ForTests, BodySlots.PlaceForTests) = (null, null); }
+    }
+
+    [Fact]
+    public void EveryoneNearSeesWhoHangsOnALineUntilItEnds()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkCommandsMod>();
+        kiln.Step();
+        Assert.Empty(GrappleLines.All);
+        EntityRef body = new(new(4200), 23);
+        kiln.Grapple.Body(body, Point);
+        var hook = kiln.As(mod, () => GrappleAnchors.Attach(body, _ => { }, new() { Offset = Vector3.UnitY }));
+        Assert.True(kiln.Grapple.Hold(hook, Host, default));
+        kiln.Step();
+        var line = Assert.Single(GrappleLines.All);
+        Assert.Equal((Host, body.Id, false, true), (line.Player, line.Body, line.Drawn, line.GameRope));
+        Assert.Equal(new WorldPosition(0, 1, 14), line.Point);
+        Assert.Equal(Host, GrappleLines.Of(Host)?.Player);
+        Assert.Null(GrappleLines.Of(Guest));
+        kiln.As(mod, hook.Dispose);
+        Assert.Empty(GrappleLines.All);
+
+        var news = GrappleNews.Of(hook, Guest) with { Slot = 16, InSlot = new(1, 2, 3), Velocity = new(0, 6, 23) };
+        var w = new NetWriter();
+        news.Encode(w);
+        var r = new NetReader(w.WrittenSpan);
+        Assert.Equal(news, GrappleNews.Decode(ref r));
+        Assert.Equal(0, r.Remaining);
+        GrappleLines.Heard(news with { Velocity = new(float.NaN) });
+        Assert.Empty(GrappleLines.All);
+        GrappleLines.Heard(news);
+        Assert.Equal(Guest, Assert.Single(GrappleLines.All).Player);
+        GrappleLines.Clear();
+    }
+
+    [Fact]
+    public void AGuessReachesAWholeRoundTripAndAStepOnEitherSide()
+    {
+        GrappleFrame f = new(Guest, 1, 1, 5000, 0, Point, new(24, 0, 0), 5_000_000_000);
+        var line = new GrappleStages.Line(f, 1) { Received = Environment.TickCount64, Latency = .3 };
+        Assert.Equal(24 * .4, line.Sample(5_400_000_000)!.Value.X, 2);
+        Assert.Equal(24 * .5, line.Sample(5_900_000_000)!.Value.X, 2);  // no further than that
+        Assert.InRange(line.Sample(0)!.Value.X, 24 * .3, 24 * .35);      // no clock: the round trip
+    }
+
+    // What the game's program does to a player it pulls to itself, read out of the program (client 27410447) and not measured in
+    // a game: 0.3 s of wind-up, then along the line from the start to where the point is now, eased out, no faster than 1.15 times
+    // the curve and half a second up to 30 m/s. Its arc, collision and animation are left out.
+    private sealed class Pulled(Vector3 at)
+    {
+        internal Vector3 At = at;
+        private Vector3 _start = at;
+
+        internal void Step(Vector3 point, double t, double dt)
+        {
+            if (t < .3)
+            {
+                _start = At;
+                return;
+            }
+            var way = point - _start;
+            double far = way.Length(), time = Math.Max(far / 30 + .25, dt);
+            var part = Math.Clamp(Vector3.Dot(At - _start, way) / (far * far), 0, 1);
+            var next = _start + way * (float)(1 - Math.Pow(1 - Math.Min(1, part + dt / time), 3));
+            var most = 1.15 * Math.Max(far, 3 * far * (1 - part) * (1 - part)) / time;
+            if (t - .3 < .5) most = Math.Min(most, 30 * (t - .3) / .5);
+            var step = next - At;
+            At += step * (float)Math.Min(1, most * dt / Math.Max(step.Length(), 1e-6));
+        }
+    }
+
+    [Theory]
+    // speed, turn in degrees a second, climb, where the point is when the hook is thrown from 0,0,0, steps a second
+    [InlineData(12, 57.3, 0, 0, 0, 14, 60)]
+    [InlineData(12, 57.3, 0, 0, 0, 14, 20)]
+    [InlineData(24, 22, 6, -20, 15, 10, 60)]   // it comes towards the player
+    [InlineData(24, 22, 6, 0, 20, 20, 60)]     // it crosses
+    [InlineData(24, 22, 6, 18, 15, 10, 60)]    // it flies away
+    [InlineData(24, 22, 6, -20, 15, 10, 20)]
+    [InlineData(24, 22, 6, 0, 20, 20, 20)]
+    [InlineData(24, 22, 6, 18, 15, 10, 20)]
+    public void ARisingTurnWithLossAnd150msEachWayIsReachedOnBothSides(double speed, double degrees, double climb,
+        double x, double y, double z, int rate)
+    {
+        // By the player's own steps: the server runs step k 150 ms after the client did, with the point of that moment, and the
+        // newest sample the client had for it was read a whole round trip of steps before.
+        double dt = 1d / rate, turn = degrees * Math.PI / 180, radius = Math.Sqrt(speed * speed - climb * climb) / turn;
+        WorldPosition PointAt(int k) => new(x + radius * Math.Sin(turn * k * dt), y + climb * k * dt, z + radius * (Math.Cos(turn * k * dt) - 1));
+        long TimeAt(int k) => 5_000_000_000L + (long)(k * 1e9 * dt);
+        static bool Lost(int k) => ((k % 17) + 17) % 17 is 0 or 1;
+        var trip = (int)Math.Round(.3 / dt);
+        Pulled client = new(Vector3.Zero), server = new(Vector3.Zero);
+        double guess = 0, apart = 0;
+        var arrived = -1;
+        for (var k = 0; k < 8 * rate && arrived < 0; ++k)
+        {
+            var last = k - trip;
+            while (Lost(last)) --last;
+            GrappleFrame f = new(Host, 1, 1, 5000, 0, PointAt(last), GrappleAnchors.Way(PointAt(last - 1), PointAt(last)) * rate, TimeAt(last));
+            var line = new GrappleStages.Line(f, 1) { Received = Environment.TickCount64, Latency = .3 };
+            var guessed = line.Sample(TimeAt(k))!.Value;
+            guess = Math.Max(guess, guessed.DistanceTo(PointAt(k)));
+            client.Step(guessed.ToVector3(), k * dt, dt);
+            server.Step(PointAt(k).ToVector3(), k * dt, dt);
+            apart = Math.Max(apart, Vector3.Distance(client.At, server.At));
+            if (GrappleAnchor.Reached(WorldPosition.From(server.At), PointAt(k), PointAt(k + 1), 1)) arrived = k;
+        }
+        output.WriteLine($"{speed} m/s, {rate} Hz: the guess is off by {guess:F2} m at most, the player's own screen by {apart:F2} m, " +
+            $"arrival after {arrived * dt:F2} s, {server.At.Length():F0} m away.");
+        Assert.InRange(guess, .1, rate == 60 ? .75 : 1.1);
+        Assert.InRange(apart, 0, .8);
+        Assert.InRange(arrived * dt, .5, 4.3);
     }
 }

@@ -142,3 +142,25 @@ public sealed class Middle : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_playeranim_10
+{
+#line 522 "docs/kiln/services/playeranim.md"
+public sealed class Pieces : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var all = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+        if (all.Status == PlayerAnimStateStatus.Refused) Log.Warn($"No pieces: {all.Reason}");
+    }
+
+    public async Task Wave(EntityId player)   // server tick thread
+    {
+        var request = PlayerAnimStates.RequestPoseFrom(player, "all-moves", AnimationStart.Ago(TimeSpan.FromSeconds(4.13)));
+        if (request.Lease is not { } lease) return;
+        await Task.Delay(TimeSpan.FromSeconds(0.6));
+        ActorAnimations.Release(lease);
+    }
+}
+#line default
+}

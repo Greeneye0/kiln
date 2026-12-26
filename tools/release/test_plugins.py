@@ -255,6 +255,10 @@ def deploy_fixture(root):
         out / "host/Kiln.Host.dll": b"MZ fixture",
         server / "enshrouded_server.exe": b"MZ fake server exe for the deploy test\n",
     }
+    # the cook tools a dedicated server gets: the real stager, over one file of each tool
+    files[repo / "tools/package/stage-cooktools.py"] = (ROOT / "tools/package/stage-cooktools.py").read_bytes()
+    for entry in ("animcook/animcook.py", "impact/impact.py", "kfc/kfc/archive.py", "modelcook/modelcook.py", "soundcook/soundcook.py"):
+        files[repo / "tools" / entry] = b"# fixture\n"
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
         files[out / "cmake/bin/services" / name] = b"MZ fixture"
     for mod, dll in (("labbot-test", "LabBotTest"), ("lab-agent", "LabAgent"), ("hit-listener", "HitListener"), ("tools-test", "ToolsTest"), ("aitarget-lab", "AiTargetLab"),
@@ -285,6 +289,7 @@ class WiringTests(unittest.TestCase):
             result = run_deploy(root)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((server / "kiln/regmap/notread.json").read_bytes(), (repo / "regmap/notread.json").read_bytes())
+            self.assertTrue((server / "kiln/cooktools/tools/animcook/animcook.py").is_file(), "a server gets the cook tools")
 
     def test_lab_only_parts_are_deployed_to_labs_only(self):
         # tools/deploy-server.sh deploys labs (--policy any) and also real servers: tools/live/live.sh upgrades the live

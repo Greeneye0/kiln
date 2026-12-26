@@ -62,9 +62,10 @@ internal static unsafe partial class RiderViews
         return t != null && t->Read(child.Value, id, &result) == 0 ? result : AttachmentArrival.Unavailable;
     }
 
-    // The handshake already carries the Kiln version. No new hello bytes for games that never use this.
-    internal static bool SupportsArrival(string? version) =>
-        version is not null && int.TryParse(version.AsSpan(0, Math.Max(0, version.IndexOf('.'))), out var major) && major >= 1;
+    // A game says at the handshake that it draws the way into a seat. Not by its version: this came to two lines of Kiln.
+    internal const string EaseProperty = "kiln.rides.ease";
+    internal static string Eases => ArrivalNative != null ? "1" : "";
+    internal static bool SupportsArrival(NetPeer game) => game.Properties.GetValueOrDefault(EaseProperty) == "1";
 
     private static void StartArrivalTick()
     {
@@ -92,7 +93,7 @@ internal static unsafe partial class RiderViews
                 foreach (var p in Network.Peers)
                 {
                     if (p.IsServer || p.State != NetPeerState.Ready || !p.HasChannel(ChannelName) ||
-                        !SupportsArrival(p.KilnVersion) || p.Player.IsNone) continue;
+                        !SupportsArrival(p) || p.Player.IsNone) continue;
                     if (p.Player != m.Child && at is { } body && World.Position(p.Player) is { } there &&
                         there.DistanceTo(body) > Near) continue;
                     if (!channel.SendTo(p, m)) continue;

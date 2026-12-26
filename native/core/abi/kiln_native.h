@@ -64,7 +64,7 @@ enum {
 /* Passed to init. Filled by the core; the struct and every string in it stay valid for the life of the process.
  * Append-only: check `size` (KILN_NATIVE_CONTEXT_HAS) before reading fields added after v1 (128 bytes). */
 typedef struct KilnNativeContext {
-    uint32_t size;          /* sizeof(KilnNativeContext) of the core that filled it: check before using later fields */
+    uint32_t size;          /* bytes supplied by the core. Require KILN_NATIVE_CONTEXT_V1_SIZE for the original fields. */
     uint32_t abi_version;   /* KILN_NATIVE_ABI_VERSION */
     uint32_t phase;         /* KILN_NATIVE_PHASE_* this call runs in */
     uint32_t side;          /* KILN_SIDE_SERVER or KILN_SIDE_CLIENT */
@@ -87,7 +87,8 @@ typedef struct KilnNativeContext {
     void* token;             /* opaque generation token passed to enter(token); NULL when reload_enabled == 0 */
     /* Per-thread counted lease (same model as Greeneye Loader's enter/leave):
      * Returns true while `token`'s generation is active (nested calls on one thread are counted without re-acquiring
-     * the mod's gate). Returns false when superseded, mid-swap, or on nesting overflow: skip mod state and call on to
+     * the mod's gate). The same token may nest on that thread even during closure. Returns false for new calls
+     * during closure, superseded tokens or nesting overflow: skip mod state and call on to
      * the original. Every enter() MUST be paired with leave() on the same thread (even when enter() returned false). */
     bool(KILN_CALL* enter)(void* token);
     void(KILN_CALL* leave)(void);
@@ -105,6 +106,11 @@ typedef struct KilnNativeContext {
 } KilnNativeContext;
 
 #define KILN_NATIVE_CONTEXT_V1_SIZE ((uint32_t)offsetof(KilnNativeContext, generation))
+/* True for a usable ABI 1 context, including the 128 bytes supplied by 33.x.
+ * Pass a pointer variable. Check individual later fields with KILN_NATIVE_CONTEXT_HAS. */
+#define KILN_NATIVE_CONTEXT_HAS_V1(ctx) \
+    ((ctx) != NULL && (ctx)->size >= KILN_NATIVE_CONTEXT_V1_SIZE && \
+     (ctx)->abi_version == KILN_NATIVE_ABI_VERSION && (ctx)->api != NULL)
 #define KILN_NATIVE_CONTEXT_HAS(ctx, field) \
     ((ctx) != NULL && (ctx)->size >= offsetof(KilnNativeContext, field) + sizeof(((const KilnNativeContext*)0)->field))
 

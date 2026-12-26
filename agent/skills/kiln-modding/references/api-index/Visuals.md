@@ -45,6 +45,11 @@ enum: Own, Loading, Chosen, Refused
 ## CreatureModelStates `0.2.74` — Display names of `CreatureModelState` values.
 - `static DisplayName(CreatureModelState state) -> string` — A readable name of `state`, never null or empty.
 
+## GliderWing `1.0.0` — Turn the glider's rigid wing around the hand mount for everyone watching a player.
+- `static Clear(EntityId player) -> bool` — Remove this mod's turn.
+- `static Of(EntityId player) -> Quaternion?` — The latest turn on either side, or null when no mod is turning this wing.
+- `static Set(EntityId player, Quaternion rotation) -> bool` — Apply a local turn, for example the roll of a body trick.
+
 ## ItemDyeResult `1.0.0` — The result of setting an item's dye channel.
 enum: Applied, NoChannel, ModelUnavailable, ModUnloaded
 
@@ -87,6 +92,32 @@ enum: Spread, Fade
 - `Layer { get; init; } -> OverlayLayer` — The layer as it was set.
 - `Mine { get; init; } -> bool` — The mod whose code reads set it, on a joined client too: this is the layer `Visuals.OverlayOf` answers for its key.
 - `Mod { get; init; } -> string` — The id of the mod that set it.
+
+## PlayerAttachment `1.0.0` — A temporary, rigid item model on a player.
+- `PlayerAttachment(string Joint, EquipmentSlot? Slot = null, ItemId Item = default(ItemId))`
+- `HideOriginal { get; init; } -> bool` — Hide a matching dynamic model attached to the player's back while showing this copy.
+- `HideWhenDrawn { get; init; } -> bool` — Hide this copy while the player's ranged weapon is in hand.
+- `Item { get; init; } -> ItemId` — Show this item even when the player does not own it.
+- `Joint { get; init; } -> string` — One player bone, for example `j15_Chest`.
+- `Offset { get; init; } -> Vector3` — Metres along the joint's local axes.
+- `Rotation { get; init; } -> Quaternion` — Local turn after the joint's own turn.
+- `Scale { get; init; } -> float` — Uniform size of just this copy.
+- `Slot { get; init; } -> EquipmentSlot?` — Follow the item equipped here, including changes to it.
+
+## PlayerAttachments `1.0.0` — Show a copy of an item in a registered body place.
+- `static Clear(EntityId player, string place) -> bool` — Remove this mod's choice on the server, revealing what was underneath it.
+- `static EndTryOn(EntityId player, string place) -> bool` — End this mod's local preview and show the previous choice again.
+- `static Of(EntityId player, string place) -> PlayerAttachmentState?` — The server's choice in this place on either side, or null if there is none.
+- `static Set(EntityId player, string place, PlayerAttachment attachment) -> bool` — Show this mod's choice to everyone.
+- `static Shown(EntityId player, string place) -> PlayerAttachmentState?` — The local choice including previews, or null if empty, unresolved or hidden while drawn.
+- `static TryOn(EntityId player, string place, PlayerAttachment attachment) -> bool` — Show a named item or try a new fit for the server's item source here on this screen only.
+
+## PlayerAttachmentState `1.0.0` — The latest choice in a place and the item it currently follows.
+- `PlayerAttachmentState(PlayerAttachment Attachment, ItemId Item, Guid Model)`
+- `Attachment { get; init; } -> PlayerAttachment` — How the model follows the player.
+- `DisplayName { get; } -> string` — The resolved item's name for players, falling back to its number or the joint for an empty place.
+- `Item { get; init; } -> ItemId` — The resolved item, or none for an empty slot.
+- `Model { get; init; } -> Guid` — The item's render model, or empty while unavailable.
 
 ## ShownModelColors `0.2.74` — What one creature is shown with (`Visuals.ModelColorsOf`).
 - `Colors { get; init; } -> ModelColors` — The colours that show.

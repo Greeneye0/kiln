@@ -40113,7 +40113,14 @@
           "capability": "",
           "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false
+          "sret": false,
+          "calls": [
+            {
+              "name": "picture",
+              "callee": "ui.image",
+              "symbol": "ui/PlaySelectTile.PictureCall"
+            }
+          ]
         },
         "ui.playSelectTileTexts": {
           "id": 771,
@@ -42339,6 +42346,158 @@
           "callingConvention": "win64",
           "sret": false
         },
+        "ui.postSelectCharacter": {
+          "id": 970,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSelectCharacter",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "player:u32@edx",
+            "slot:u16@r8w"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postSelectWorld": {
+          "id": 971,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSelectWorld",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "slot:u16@dx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postSessionArea": {
+          "id": 972,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostSessionArea",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "mode:u8@dl"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postStart": {
+          "id": 973,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "emf/PostStart",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.postListWorlds": {
+          "id": 974,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/PostListWorlds",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "uiRoot:opaquePtr@rcx",
+            "first:u32@edx",
+            "count:u32@r8d"
+          ],
+          "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.tileRowBegin": {
+          "id": 975,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/TileRowBegin",
+          "modes": [
+            "observe"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "scope:opaquePtr@rcx",
+            "name:constOpaquePtr@rdx",
+            "spacing:f32@xmm2"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "world.actorRotation": {
           "id": 1030,
           "since": "1.0.0",
@@ -43905,6 +44064,11 @@
               "name": "tileFocus",
               "callee": "ui.focusGroupBegin",
               "symbol": "ui/PlaySelectMenu.TileFocusCall"
+            },
+            {
+              "name": "tileRow",
+              "callee": "ui.tileRowBegin",
+              "symbol": "ui/PlaySelectMenu.TileRowCall"
             },
             {
               "name": "tileSize",

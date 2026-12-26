@@ -173,7 +173,7 @@ Kiln.AttachmentCurve.Even = 0 -> Kiln.AttachmentCurve
 Kiln.AttachmentCurve.EaseOut = 1 -> Kiln.AttachmentCurve
 Kiln.AttachmentEase
 Kiln.AttachmentEase.AttachmentEase() -> void
-Kiln.AttachmentEase.AttachmentEase(System.TimeSpan Over, float MaxDistance = 6, Kiln.AttachmentCurve Curve = Kiln.AttachmentCurve.EaseOut) -> void
+Kiln.AttachmentEase.AttachmentEase(System.TimeSpan Over, float MaxDistance = 16, Kiln.AttachmentCurve Curve = Kiln.AttachmentCurve.EaseOut) -> void
 Kiln.AttachmentEase.Deconstruct(out System.TimeSpan Over, out float MaxDistance, out Kiln.AttachmentCurve Curve) -> void
 Kiln.AttachmentEase.Equals(Kiln.AttachmentEase other) -> bool
 Kiln.AttachmentEase.Over.get -> System.TimeSpan

@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.
+
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -229,14 +236,17 @@
 - `Reads { get; } -> int` — How many times Kiln read a table of this harness (a table is read once, then kept).
 
 ## TestKit.HarnessGrapple `0.2.61` — The scripted world of a harness behind `GrappleTargets` (`KilnHarness.Grapple`).
+- `Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) -> void` `1.0.0` — Script a body root, or its named joint or slot, with identity rotation.
 - `ConnectClient(EntityId player, bool sameMods = true) -> void` — On the authority (hosting or a dedicated server): a client connects as `player`.
 - `DisconnectClient(EntityId player) -> bool` — The client of `player` leaves.
 - `DisplayName { get; } -> string` — A name for logs, never null or empty.
 - `Eligible(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> bool` — Whether the game would treat `target` as a pull target for `player` after the subscriptions (`HarnessGrapple.Offer`...
+- `Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) -> bool` `1.0.0` — Take hold if this player can reach and use the point.
 - `Linked { get; set; } -> bool` — The game's pull-target check resolves here (row `gameplay.grapple_eligibility`).
 - `LocalPlayer { get; set; } -> EntityId` — This client's own player while hosting or joined (default player 1).
 - `Offer(EntityId player, EntityId target, bool original = false, bool flyingEnemy = false) -> GrappleDecision` — Asks about one pull-target candidate as the game's link would, on the calling thread: the answer of the...
 - `Offers { get; } -> int` — How many candidates `HarnessGrapple.Offer` and `HarnessGrapple.Eligible` asked about in this harness.
+- `Pull(EntityId player, WorldPosition feet, GrappleChangeKind? end = null) -> void` `1.0.0` — Script the game's next feet or interruption.
 - `Role { get; set; } -> ClientState` — What runs: `ClientState.Hosting` (default), `ClientState.DedicatedServer`, `ClientState.Remote` (a joined client) or...
 - `ServerMatches { get; set; } -> bool` — While joined (`ClientState.Remote`): the server declares this side's registrations (the same mods, revisions and facts).
 
@@ -419,10 +429,3 @@
 - `Injections { get; } -> IReadOnlyList<(uint Peer, GameChannel Channel, byte[] Bytes)>` — Inject attempts in call order, with copies of the requested bytes, including refused requests.
 - `Touches { get; } -> IReadOnlyList<EntityId>` — Touch requests in call order, including requests for missing entities or entities without a carrier.
 - `ValidateSend { get; set; } -> Func<GameChannel, ReadOnlyMemory<byte>, bool>?` — Supplies the test's verdict for injected bytes and send rewrites.
-
-## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
-- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
-- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
-- `Queued { get; } -> int` — How many changes wait for the next step.
-- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
-- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.

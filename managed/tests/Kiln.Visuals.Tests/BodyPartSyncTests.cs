@@ -320,6 +320,8 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.Equal((24, 56, 24, 32), (sizeof(VisualsNative.PlacedModelData), sizeof(VisualsNative.PlacedPartDefData),
             sizeof(VisualsNative.PlacedPartData), sizeof(VisualsNative.PlacedStateData)));
         Assert.Equal((160, 184), (sizeof(VisualsNative.TableCreatures), sizeof(VisualsNative.TablePlaced)));
+        Assert.Equal((76, 36, 192, 56), (sizeof(VisualsNative.RigidPartData), sizeof(VisualsNative.WingData),
+            sizeof(VisualsNative.TableWings), sizeof(PlayerModelRow)));
     }
 
     [Fact]
@@ -337,6 +339,9 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
         Assert.Equal([0, 4, 8, 12, 16, 20], new[]
             { At(&p, &p.Place), At(&p, &p.Item), At(&p, &p.Flags), At(&p, &p.Color0), At(&p, &p.Color1), At(&p, &p.Color2) });
         VisualsNative.PlacedStateData s;
+        VisualsNative.RigidPartData x;
+        Assert.Equal([0, 24, 40, 44, 56, 72], new[]
+            { At(&x, &x.Part), At(&x, &x.Model), At(&x, &x.Joint), At(&x, &x.Offset), At(&x, &x.Rotation), At(&x, &x.Scale) });
         Assert.Equal([0, 4, 8, 12, 16], new[]
             { At(&s, &s.Place), At(&s, &s.Item), At(&s, &s.State), At(&s, &s.BoneSet), At(&s, &s.Model) });
 

@@ -22,6 +22,7 @@
 #include "launch.h"
 #include "log.h"
 #include "native_mods.h"
+#include "native_reload.h"
 #include "packs.h"
 #include "profile.h"
 #include "progress.h"
@@ -220,9 +221,20 @@ struct Published {
     KilnOwner owner;
     std::string name;
     const void* table;
+    bool issued = false;
 };
 std::mutex g_published_mutex;
 std::vector<Published> g_published;
+
+// A native reload is single-flight. During it both owners' names are reserved
+// in g_published. No consumer may acquire a table until we know who survived.
+struct PublicationSwap {
+    KilnOwner previous = 0, candidate = 0;
+    bool sealed = false;
+    std::vector<Published> notifications;
+    bool reserved(KilnOwner owner) const { return owner && (owner == previous || owner == candidate); }
+};
+PublicationSwap g_swap;  // under g_published_mutex
 
 // Kiln-internal tables (docs/kiln/services/README.md "Kiln-internal tables"): a name under "kiln.internal." is
 // published and resolved only through the KilnApi the service loader hands the DLLs of kiln/services (Kiln's own, same
@@ -267,6 +279,66 @@ void service_owner_add(KilnOwner owner) {
     std::lock_guard lock(g_published_mutex);
     g_service_owners.push_back(owner);
 }
+
+bool reserve_services(KilnOwner owner, std::string& why) {
+    std::lock_guard lock(g_published_mutex);
+    if (!owner || g_swap.previous ||
+        std::find(g_service_owners.begin(), g_service_owners.end(), owner) != g_service_owners.end()) {
+        why = "cannot reserve this owner's services for reload";
+        return false;
+    }
+    for (const auto& p : g_published) {
+        if (p.owner == owner && p.issued) {
+            why = "a caller already obtained a service table. Please restart to replace " + p.name;
+            return false;
+        }
+    }
+    g_swap.previous = owner;
+    return true;
+}
+
+void stage_services(KilnOwner owner) {
+    std::lock_guard lock(g_published_mutex);
+    g_swap.candidate = owner;
+}
+
+bool validate_services(std::string& why) {
+    std::lock_guard lock(g_published_mutex);
+    if (!reg::owner_alive(g_swap.candidate)) {
+        why = "the replacement owner was revoked during init";
+        return false;
+    }
+    // Copy the pending announcements before the irreversible part. A missing
+    // replacement must roll back even if the DLL ignored a registration error.
+    for (const auto& p : g_published) {
+        if (p.owner == g_swap.candidate) g_swap.notifications.push_back(p);
+        if (p.owner == g_swap.previous &&
+            std::none_of(g_published.begin(), g_published.end(), [&](const Published& other) {
+                return other.owner == g_swap.candidate && other.name == p.name;
+            })) {
+            why = "init did not republish service " + p.name;
+            return false;
+        }
+    }
+    g_swap.sealed = true;
+    return true;
+}
+
+void finish_services(bool commit) {
+    std::vector<Published> announce;
+    {
+        std::lock_guard lock(g_published_mutex);
+        const KilnOwner remove = commit ? g_swap.previous : g_swap.candidate;
+        if (remove) std::erase_if(g_published, [remove](const Published& p) { return p.owner == remove; });
+        if (commit) announce.swap(g_swap.notifications);
+        g_swap = {};
+    }
+    // Capabilities subscribers can look up their new table immediately.
+    for (const auto& p : announce)
+        caps::service_published(p.owner, p.name, static_cast<const KilnServiceHeader*>(p.table)->version);
+}
+
+constexpr native_reload::ServiceReload kServiceReload{reserve_services, stage_services, validate_services, finish_services};
 
 // load_one's choice for a kiln/services DLL: a service owner (and the services' KilnApi) only for a DLL of this very
 // build; every other DLL loads with the plugins' KilnApi and no internal access. `why` says which case refused.
@@ -341,10 +413,13 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     if (!g_hooks) return sv(name) == KILN_HOOKS_SERVICE ? svc::find(sv(name), min_version) : nullptr;
     if (const void* t = svc::find(sv(name), min_version)) return t;
     std::lock_guard lock(g_published_mutex);
-    for (const auto& p : g_published) {
+    for (auto& p : g_published) {
         if (p.name != sv(name)) continue;
+        if (g_swap.reserved(p.owner)) return nullptr;
         const auto* h = static_cast<const KilnServiceHeader*>(p.table);
-        return h->version >= min_version && reg::owner_alive(p.owner) ? p.table : nullptr;
+        if (h->version < min_version || !reg::owner_alive(p.owner)) return nullptr;
+        p.issued = true;  // serialized with reserve_services, including the first successful lookup
+        return p.table;
     }
     return nullptr;
 }
@@ -396,9 +471,14 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
                    static_cast<int>(name.len), name.ptr, reg::owner_name(owner).c_str());
             return KILN_ERR_INVALID_ARGUMENT;
         }
+        const bool staging = owner && owner == g_swap.candidate;
+        if ((owner && owner == g_swap.previous) || (staging && g_swap.sealed) || !reg::owner_alive(owner))
+            return KILN_ERR_REVOKED;
         for (const auto& p : g_published)
-            if (p.name == sv(name)) return KILN_ERR_INVALID_ARGUMENT;
+            if (p.name == sv(name) && !(staging && p.owner == g_swap.previous))
+                return KILN_ERR_INVALID_ARGUMENT;
         g_published.push_back({owner, std::string(sv(name)), table});
+        if (staging) return KILN_OK;  // advertise only after commit
     }
     KLOG_I("service %.*s v%u published by %s", static_cast<int>(name.len), name.ptr, h->version,
            reg::owner_name(owner).c_str());
@@ -427,7 +507,8 @@ KilnResult KILN_CALL api_register_service_services(KilnOwner owner, KilnStr name
 constexpr std::string_view kRegistryHostService = "kiln.internal.registry";
 constexpr std::string_view kRegistryNumbersService = "kiln.internal.registry.numbers";
 // Every applied-number read must still see the very same live service. Its
-// table has process lifetime and a published name cannot be rebound. Reuse only
+// table has process lifetime. Internal services never participate in native
+// replacement and a successful lookup also pins the publisher. Reuse only
 // a successful lookup while no owner has retired (like the call owner cache).
 // Read the revision before lookup so a concurrent withdrawal cannot stamp an
 // old answer with the new revision. Never cache absence during startup.
@@ -907,6 +988,8 @@ void KILN_CALL run_ready(void* p) {
 
 const std::vector<PluginRecord>& plugin_records() { return g_plugin_records; }
 
+const native_reload::ServiceReload& native_service_reload() { return kServiceReload; }
+
 bool service_owner(KilnOwner owner) {
     if (!owner) return false;
     std::lock_guard lock(g_published_mutex);
@@ -932,6 +1015,7 @@ std::vector<std::string> published_services() {
     std::vector<std::string> out;
     std::lock_guard lock(g_published_mutex);
     for (const auto& p : g_published) {
+        if (p.owner && p.owner == g_swap.candidate) continue;
         const auto* h = static_cast<const KilnServiceHeader*>(p.table);
         if (reg::owner_alive(p.owner)) out.push_back(p.name + "@" + std::to_string(h->version));
     }

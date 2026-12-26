@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Wing mount geometry adapted from Air Time, wing.h, Copyright (c) 2026 Greeneye0 (licenses/AirTime-LICENSE.txt).
 // Parts in mods' places (kiln.visuals, body_places.cpp): which models a character gets, when one is drawn and what changes
 // from one step to the next. No game access here (tests/body_places_test.cpp runs it): the stage hands in what it read of
 // the character and a `Game` that makes the calls.
@@ -24,6 +25,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "bone_layer_core.h"
 
 namespace kpl {
 
@@ -77,9 +79,74 @@ struct Def {
     std::vector<Guid> regions;
 };
 
+// WorldTransform as submitted to CreateInstance and InstanceSetTransforms. Position is 32.32.
+struct Transform {
+    int64_t xyz[3]{};
+    kbc::Quat turn;
+    kbc::Vec3 scale{1, 1, 1};
+    uint32_t padding = 0;
+};
+// kiln-game-value: kiln.types keen::ecs::RenderTransform.transform, checked in resolve_layout for the running build
+static_assert(sizeof(Transform) == 56 && offsetof(Transform, turn) == 24 && offsetof(Transform, scale) == 40);
+
+struct Rigid {
+    Guid model;
+    uint32_t joint = 0;
+    kbc::Vec3 offset;
+    kbc::Quat turn;
+    float scale = 1;
+};
+
+inline bool unit(const kbc::Quat& q) {
+    return std::abs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1.f) < 0.001f;
+}
+
+inline bool translate(Transform& at, kbc::Vec3 delta) {
+    // kiln-game-value: record keen::WorldPosition: metres in 32.32 fixed point
+    const double steps[] = {delta.x * 4294967296., delta.y * 4294967296., delta.z * 4294967296.};
+    for (int i = 0; i < 3; ++i) {
+        if (!(steps[i] >= -0x1p63 && steps[i] < 0x1p63)) return false;
+        const auto n = static_cast<int64_t>(steps[i]);
+        if ((n > 0 && at.xyz[i] > INT64_MAX - n) || (n < 0 && at.xyz[i] < INT64_MIN - n)) return false;
+        at.xyz[i] += n;
+    }
+    return true;
+}
+
+// The model faces back along the rig. Keep the hands at the same pivot as a body turn, even on a banked glide.
+inline bool turn_wing(const Transform& original, kbc::Quat turn, Transform& result) {
+    if (!unit(original.turn) || !unit(turn)) return false;
+    constexpr float height = 1.10f;  // kiln-game-value: not a game value: Air Time's chosen pivot in metres
+    const auto q = original.turn;
+    const auto up = kbl::rotate(q, {0, height, 0});
+    const kbc::Vec3 arm{-up.x, height - up.y, -up.z};
+    result = original;
+    result.turn = kbc::normalized(kbc::mul(q, kbl::conj(turn)));
+    const auto moved = kbl::rotate(result.turn, kbl::rotate(kbl::conj(q), arm));
+    return translate(result, {moved.x - arm.x, moved.y - arm.y, moved.z - arm.z});
+}
+
+inline bool attach(Transform& at, const Rigid& r, const float* m) {
+    if (!unit(at.turn) || !unit(r.turn)) return false;
+    for (int axis = 0; axis < 3; ++axis) {
+        const auto* a = m + axis * 4;
+        const auto length = a[0]*a[0] + a[1]*a[1] + a[2]*a[2];
+        if (!std::isfinite(length) || length <= 0) return false;
+    }
+    const auto axis = [&](int i) {
+        return m[12+i] + r.offset.x*m[i] + r.offset.y*m[4+i] + r.offset.z*m[8+i];
+    };
+    const auto s = at.scale;
+    if (!translate(at, kbl::rotate(at.turn, {s.x*axis(0), s.y*axis(1), s.z*axis(2)}))) return false;
+    at.turn = kbc::normalized(kbc::mul(kbc::mul(at.turn, kbl::turn_of_axes(m)), r.turn));
+    at.scale = {s.x*r.scale, s.y*r.scale, s.z*r.scale};
+    return std::isfinite(at.scale.x) && std::isfinite(at.scale.y) && std::isfinite(at.scale.z);
+}
+
 // One part of one character, as the caller gave it (KilnVisualsPlacedPart).
 struct Part {
     uint32_t place = 0, item = 0, flags = 0, color0 = 0, color1 = 0, color2 = 0;
+    Rigid rigid{};
 };
 
 // The variant for a character: of those whose fits the character has all, the one with the most, then the one with Female,
@@ -270,7 +337,7 @@ private:
             e.regions = l->regions;
             e.parts.reserve(l->parts.size());
             for (const Part& p : l->parts) {
-                auto d = def_locked(p.item);
+                auto d = p.rigid.model.zero() ? def_locked(p.item) : nullptr;
                 if (d) {
                     e.hides_twice |= e.hides & d->hides;
                     e.hides |= d->hides;
@@ -322,6 +389,7 @@ public:
         Guid model;           // of the instance
         uint32_t bone_set = 0, pose = 0;
         uint32_t color[3]{};
+        uint32_t rigid_colors = 0;
         uint32_t gradient = 0;
         int visible = -1;     // unknown
         bool set = false;     // colours and visibility have been sent once
@@ -385,7 +453,7 @@ public:
             const uint32_t others = p.def ? (planned.hides & ~p.def->hides) | planned.hides_twice : 0;
             row.state = one(*at, p, c, others, game, row);
             row.failed = at->failed;
-            if (row.there) hides |= p.def->hides;
+            if (row.there && p.def) hides |= p.def->hides;
             s.rows.push_back(row);
         }
         publish(planned.entity, s.rows, hides);
@@ -505,9 +573,51 @@ private:
         return (p.flags >> i & 1u) ? own[i] : c.colors[i];
     }
 
+    // Never bind an item's mesh to a player skin. Resolve the final position before creating it, even for
+    // its first frame. On a swap discard the old weapon immediately while the replacement loads.
+    template <class Game>
+    uint32_t rigid_item(Drawn& d, const Part& p, const Character& c, Game& game, Seen& row) {
+        alignas(16) Transform at;
+        alignas(16) float m[16]{};
+        const auto& r = p.rigid;
+        row.model = r.model;
+        if (c.transform) std::memcpy(&at, c.transform, sizeof at);
+        if (!c.transform || !c.pose || !game.joint(c.pose, r.joint, m) || !attach(at, r, m)) {
+            drop(d, game);
+            return kNoPose;
+        }
+        if (d.pose || d.wanted != r.model || (d.rigid_colors & ~p.flags)) {
+            drop(d, game);
+            d.wanted = r.model;
+            loads_anew(d);
+        }
+        if (!d.handle) {
+            Character placed = c;
+            placed.transform = &at;
+            auto state = make(d, r.model, placed, game);
+            if (state != kDrawn) return state;
+            game.visible(d.handle, false);
+            d.visible = 0;
+        }
+        game.place(d.handle, &at, !d.set || c.teleport);
+        d.rigid_colors = p.flags & 7u;
+        for (uint32_t i = 0; i < 3; ++i) {
+            if (!(p.flags >> i & 1u)) continue;
+            const auto color = color_of(p, c, i);
+            if (!d.set || d.color[i] != color) game.color(d.handle, i, color);
+            d.color[i] = color;
+        }
+        const bool show = c.hide != kAllHidden && !c.own_first_person;
+        if (d.visible != int(show)) game.visible(d.handle, show);
+        d.visible = show;
+        d.set = true;
+        return show ? kDrawn : kHidden;
+    }
+
     // One part of one character; returns its state.
     template <class Game>
     uint32_t one(Drawn& d, const PlanPart& p, const Character& c, uint32_t others, Game& game, Seen& row) {
+        if (!p.part.rigid.model.zero()) return rigid_item(d, p.part, c, game, row);
         const Def* def = p.def.get();
         if (!def) {
             drop(d, game);

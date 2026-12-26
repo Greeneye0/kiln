@@ -4659,6 +4659,42 @@ inline constexpr KilnSigArg kParams_Ui_FocusGroupBegin[] = {
     {{"config", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_TileRowBegin[] = {
+    {{"scope", 5}, KILN_SIG_PTR, 8u},
+    {{"name", 4}, KILN_SIG_PTR, 8u},
+    {{"spacing", 7}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostListWorlds[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"first", 5}, KILN_SIG_U32, 4u},
+    {{"count", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSelectCharacter[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"player", 6}, KILN_SIG_U32, 4u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSelectWorld[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"slot", 4}, KILN_SIG_U16, 2u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostSessionArea[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+    {{"mode", 4}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_PostStart[] = {
+    {{"uiRoot", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr CallDesc kCalls_Ui_PlaySelectTile[] = {
+    {"picture", "Play Tile Picture", "ui/PlaySelectTile.PictureCall", "", 0x003602b0u, KILN_GF_SIDE_CLIENT},
+};
+
 inline constexpr KilnSigArg kParams_Ui_PlaySelectTile[] = {
     {{"picture", 7}, KILN_SIG_PTR, 8u},
     {{"scale", 5}, KILN_SIG_F32, 4u},
@@ -5394,6 +5430,7 @@ inline constexpr CallDesc kCalls_Ui_MaterialCatalog[] = {
 
 inline constexpr CallDesc kCalls_Ui_PlaySelectMenu[] = {
     {"tileFocus", "Play Menu: Tile Focus Group", "ui/PlaySelectMenu.TileFocusCall", "", 0x00360301u, KILN_GF_SIDE_CLIENT},
+    {"tileRow", "Play Menu: Space Between Tiles", "ui/PlaySelectMenu.TileRowCall", "", 0x003603cfu, KILN_GF_SIDE_CLIENT},
     {"tileSize", "Play Menu: Tile Size", "ui/PlaySelectMenu.TileSizeCall", "", 0x003602fdu, KILN_GF_SIDE_CLIENT},
     {"joinTileSize", "Play Menu: Join Tile Size", "ui/PlaySelectMenu.JoinTileSizeCall", "", 0x003602fdu, KILN_GF_SIDE_CLIENT},
     {"sessionStarterTile", "Play Menu: Session Starter Tile", "ui/PlaySelectMenu.SessionStarterTileCall", "", 0x003601cdu, KILN_GF_SIDE_CLIENT},
@@ -6246,7 +6283,13 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.drawImageRef", "Draw Image By Reference", "ui/DrawImageRef", "", 0x003602ffu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.errorRespond", "Error Window Respond", "ui/ErrorRespond", "", 0x00360300u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.focusGroupBegin", "Focus Group Begin", "ui/FocusGroupBegin", "", 0x00360301u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
-    {"ui.playSelectTile", "Play Screen Tile", "ui/PlaySelectTile", "", 0x00360302u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.tileRowBegin", "Play Tile Row", "ui/TileRowBegin", "", 0x003603cfu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"ui.postListWorlds", "List Saved Worlds", "ui/PostListWorlds", "", 0x003603ceu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSelectCharacter", "Select Character", "emf/PostSelectCharacter", "", 0x003603cau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSelectWorld", "Select World", "emf/PostSelectWorld", "", 0x003603cbu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postSessionArea", "Set Session Mode", "emf/PostSessionArea", "", 0x003603ccu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.postStart", "Start Play", "emf/PostStart", "", 0x003603cdu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
+    {"ui.playSelectTile", "Play Screen Tile", "ui/PlaySelectTile", "", 0x00360302u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectTile, 1u},
     {"ui.playSelectTileTexts", "Play Screen Tile Texts", "ui/PlaySelectTileTexts", "", 0x00360303u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.pushTextCommand", "Push Text Command", "ui/PushTextCommand", "", 0x00360304u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"ui.closeServerBrowser", "Close Server Browser", "ui/CloseServerBrowser", "", 0x00360305u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
@@ -6379,7 +6422,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.mapControlHints", "Map Control Hints", "ui/MapControlHints", "", 0x0036043au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapControlHints, 1u},
     {"ui.mapTravelNote", "Map Travel Note", "ui/MapTravelNote", "", 0x0036043bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MapTravelNote, 1u},
     {"ui.materialCatalog", "Material Catalog", "ui/MaterialCatalog", "", 0x0036043cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_MaterialCatalog, 1u},
-    {"ui.playSelectMenu", "Play Menu", "ui/PlaySelectMenu", "", 0x0036043du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectMenu, 4u},
+    {"ui.playSelectMenu", "Play Menu", "ui/PlaySelectMenu", "", 0x0036043du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_PlaySelectMenu, 5u},
     {"ui.savedWorldInspector", "Saved World Inspector", "ui/SavedWorldInspector", "", 0x0036043eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_SavedWorldInspector, 1u},
     {"ui.textInputDialog", "Text Input Dialog", "ui/TextInputDialog", "", 0x0036043fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_S32, 4u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Ui_TextInputDialog, 6u},
     {"players.localTravelRefusal", "Local Travel Refusal", "players/LocalTravelRefusal", "", 0x00360440u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Players_LocalTravelRefusal, 1u},
@@ -7166,6 +7209,12 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 4u, kParams_Ui_DrawImageRef, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_ErrorRespond, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_FocusGroupBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_TileRowBegin, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PostListWorlds, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_PostSelectCharacter, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_PostSelectWorld, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_PostSessionArea, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Ui_PostStart, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_PlaySelectTile, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_PlaySelectTileTexts, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_PushTextCommand, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},

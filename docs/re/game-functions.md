@@ -780,6 +780,12 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.drawImageRef` | Draw Image By Reference | client | clientMain | internal | call | `-` | `ui/DrawImageRef` | - |
 | `ui.errorRespond` | Error Window Respond | client | clientMain | internal | call | `-` | `ui/ErrorRespond` | - |
 | `ui.focusGroupBegin` | Focus Group Begin | client | clientMain | internal | observe | `-` | `ui/FocusGroupBegin` | - |
+| `ui.tileRowBegin` | Play Tile Row | client | clientMain | internal | observe | `-` | `ui/TileRowBegin` | - |
+| `ui.postListWorlds` | List Saved Worlds | client | clientMain | internal | call | `-` | `ui/PostListWorlds` | - |
+| `ui.postSelectCharacter` | Select Character | client | clientMain | internal | call | `-` | `emf/PostSelectCharacter` | - |
+| `ui.postSelectWorld` | Select World | client | clientMain | internal | call | `-` | `emf/PostSelectWorld` | - |
+| `ui.postSessionArea` | Set Session Mode | client | clientMain | internal | call | `-` | `emf/PostSessionArea` | - |
+| `ui.postStart` | Start Play | client | clientMain | internal | call | `-` | `emf/PostStart` | - |
 | `ui.playSelectTile` | Play Screen Tile | client | clientMain | internal | call | `-` | `ui/PlaySelectTile` | - |
 | `ui.playSelectTileTexts` | Play Screen Tile Texts | client | clientMain | internal | call | `-` | `ui/PlaySelectTileTexts` | - |
 | `ui.pushTextCommand` | Push Text Command | client | clientMain | internal | call | `-` | `ui/PushTextCommand` | - |
@@ -9371,6 +9377,66 @@ Opens a group of widgets the controller moves between and returns the group. con
 - Parameters: group: opaquePtr (rcx), config: opaquePtr (rdx)
 - Returns: `opaquePtr`
 
+### `ui.tileRowBegin`
+
+Opens the named horizontal row on the Play screen. The game closes this scope after drawing both tiles.
+
+- Stable id: `0x003603cf`
+- Symbol: `ui/TileRowBegin` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: scope: opaquePtr (rcx), name: constOpaquePtr (rdx), spacing: f32 (xmm2)
+- Returns: `opaquePtr`
+
+### `ui.postListWorlds`
+
+Requests a page of saved worlds in the main menu. Use Client.Sessions.Worlds for the list.
+
+- Stable id: `0x003603ce`
+- Symbol: `ui/PostListWorlds` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), first: u32 (edx), count: u32 (r8d)
+- Returns: `bool`
+
+### `ui.postSelectCharacter`
+
+Selects a character for a local player in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603ca`
+- Symbol: `emf/PostSelectCharacter` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), player: u32 (edx), slot: u16 (r8w)
+- Returns: `bool`
+
+### `ui.postSelectWorld`
+
+Selects an existing save slot in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cb`
+- Symbol: `emf/PostSelectWorld` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), slot: u16 (dx)
+- Returns: `bool`
+
+### `ui.postSessionArea`
+
+Chooses the session mode in the menu. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cc`
+- Symbol: `emf/PostSessionArea` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx), mode: u8 (dl)
+- Returns: `bool`
+
+### `ui.postStart`
+
+Asks the menu to start the selected session. Use Client.Sessions for the checked sequence. Only inside the main menu on the UI thread.
+
+- Stable id: `0x003603cd`
+- Symbol: `emf/PostStart` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: uiRoot: opaquePtr (rcx)
+- Returns: `bool`
+
 ### `ui.playSelectTile`
 
 Draws a picture tile like the ones of the Play screen in the current widget and returns true in the frame it was clicked. scale is a factor (1 is the picture's own size), interactive lets the tile take the click, hint shows the key hint. Watch out: call it only while a widget of the interface is open. Kiln's own way: Ui.Window and UiDraw.
@@ -9380,6 +9446,10 @@ Draws a picture tile like the ones of the Play screen in the current widget and 
 - Stability: internal; capability: `-`
 - Parameters: picture: constOpaquePtr (rcx), scale: f32 (xmm1), interactive: bool (r8b), hint: bool (r9b)
 - Returns: `bool`
+
+| Named call | Display name | Goes to | Side | Symbol | Notes |
+|---|---|---|---|---|---|
+| `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | `ui/PlaySelectTile.PictureCall` | Resolves the background image inside a Play tile. |
 
 ### `ui.playSelectTileTexts`
 
@@ -10884,6 +10954,7 @@ Draws the menu in which a game is picked. Listed for the named calls inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | `ui/PlaySelectMenu.TileFocusCall` | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileRow` | Play Menu: Space Between Tiles | `ui.tileRowBegin` | client | `ui/PlaySelectMenu.TileRowCall` | Opens the row containing Start and Join. |
 | `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.TileSizeCall` | Sets the size of the tile the game calls sessionStarterTile. |
 | `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | `ui/PlaySelectMenu.JoinTileSizeCall` | Sets the size of the Join tile. |
 | `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | `ui/PlaySelectMenu.SessionStarterTileCall` | Opens the box of the tile the game calls sessionStarterTile. |

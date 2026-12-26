@@ -17,6 +17,7 @@ void places_ready(const KilnCapsApi* caps, const KilnWorldApi* world);
 bool places_drawn();
 void places_retire(KilnOwner owner);
 void places_unload();
+KilnResult KILN_CALL wings(KilnOwner owner, const KilnVisualsWing* rows, uint32_t count);
 
 // For the equipment hook (any thread): whether some character's parts hide body parts or raise fits, and the masks of one.
 // places_caller first, with the resolve's return address: only the program Kiln draws the parts after takes their masks.

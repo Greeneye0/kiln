@@ -446,7 +446,11 @@ internal static class BodyPartSync
         foreach (var (entity, list) in pending) BodyPlacesClient.Received(entity, list);
     }
 
-    private static void OnClientTick(in TickInfo _) => ClientTick();
+    private static void OnClientTick(in TickInfo _)
+    {
+        ClientTick();
+        PlayerModels.ClientPump(); // after a world change has dropped the old lists, on the thread that reads the hand
+    }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
     internal static void Disconnected()

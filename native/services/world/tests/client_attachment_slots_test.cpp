@@ -1318,16 +1318,22 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                 return a;
             };
             uint64_t id = 0;
-            const auto simulate = [&](const char* who, int lag, int child_lag, int body_lag) {
+            // How the parent flies, where and how fast the child falls, the longest way that is drawn, and the largest step allowed.
+            struct Flight { double speed, turn, climb, above, fall; float limit; double most; };
+            constexpr Flight round{15, 1, 0, 3, 10, 8, 0.55};
+            // 24 m/s in a rising turn of 22 degrees a second, caught 4.5 m below at a fall of 20 m/s, with AttachmentEase's default.
+            constexpr Flight fast{24, 0.384, 6, -4.5, 20, 16, 1.1};
+            const auto simulate = [&](const char* who, const Flight& fly, int lag, int child_lag, int body_lag) {
                 ++id;
                 double worst = 0, raw = 0;
-                const auto mount = [](double t) {
-                    // Circle of radius 15 m, turning at 1 radian/s. Put the world origin far from the action.
-                    rv::Pose p{{float(15 * std::sin(t)), 0, float(15 * (std::cos(t) - 1))}, {}};
-                    quat_from_axis_angle(0, 1, 0, t, p.turn);
+                const auto mount = [&fly](double t) {
+                    // A circle. Put the world origin far from the action.
+                    const double radius = std::sqrt(fly.speed * fly.speed - fly.climb * fly.climb) / fly.turn, a = fly.turn * t;
+                    rv::Pose p{{float(radius * std::sin(a)), float(fly.climb * t), float(radius * (std::cos(a) - 1))}, {}};
+                    quat_from_axis_angle(0, 1, 0, a, p.turn);
                     return p;
                 };
-                const auto falling = [](double t) { return rv::Pose{{0, float(3 - 10 * t), 0}, {0, 0, 1, 0}}; };
+                const auto falling = [&fly](double t) { return rv::Pose{{0, float(fly.above - fly.fall * t), 0}, {0, 0, 1, 0}}; };
                 const auto put = [&](uint32_t entity, const rv::Pose& p) {
                     WorldTransformData tf{};
                     for (int i = 0; i < 3; ++i) tf.position[i] = to_fixed(300000 + double(p.at[i]));
@@ -1338,7 +1344,7 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                 const int told = lag + lag, attached = told + 2;
                 for (int f = 0; f <= attached + 30; ++f) {
                     now += 1.0 / 60;
-                    if (f == told) check(view->ease(1, 77, id, 0.35f, 8, 0) == KILN_OK, "asked once");
+                    if (f == told) check(view->ease(1, 77, id, 0.35f, fly.limit, 0) == KILN_OK, "asked once");
                     kw::client_attachment_slots::pre(nullptr);
                     const auto body = mount((f - lag - body_lag) / 60.0);
                     auto picture = falling((f - lag - child_lag) / 60.0);
@@ -1370,12 +1376,15 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
                     plain = normal;
                 }
                 std::printf("catch %s maximum step (m) without %.6f with %.6f\n", who, raw, worst);
-                check(raw > 1 && worst < 0.55 && worst < raw / 2, "catch takes out the large step");
+                check(raw > 1 && raw < fly.limit && worst < fly.most && worst < raw / 2, "catch takes out the large step");
                 check(view_of(id).state == 3 && !rv::drawing(), "at the seat, no more reads");
             };
-            simulate("rider", 9, -9, 4);
-            simulate("observer", 9, 2, 4);
-            simulate("host", 0, 0, 2);
+            simulate("rider", round, 9, -9, 4);
+            simulate("observer", round, 9, 2, 4);
+            simulate("host", round, 0, 0, 2);
+            simulate("rider at 24 m/s", fast, 9, -9, 9);
+            simulate("observer at 24 m/s", fast, 9, 2, 9);
+            simulate("host at 24 m/s", fast, 0, 0, 2);
             const auto begin = [&](float limit) {
                 check(view->ease(1, 77, ++id, 1, limit, 1) == KILN_OK, "ease out");
                 kw::client_attachment_slots::pre(nullptr);

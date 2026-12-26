@@ -76,7 +76,18 @@ struct Fake {
         return !broken.count(id) && !loading.count(id);
     }
     bool may_make() { return makes > 0; }
-    uint32_t create(const Guid& g, const void*) {
+    bool has_joint = false;
+    int joint_reads = 0;
+    Transform made{}, moved{};
+    bool joint(uint32_t pose, uint32_t joint, float* matrix) {
+        ++joint_reads;
+        if (!has_joint || pose != 7 || joint != 15) return false;
+        matrix[0] = matrix[5] = matrix[10] = matrix[15] = 1;
+        matrix[13] = 2;
+        return true;
+    }
+    uint32_t create(const Guid& g, const void* at) {
+        if (at) std::memcpy(&made, at, sizeof made);
         --makes;
         if (full) {
             say("full");
@@ -129,7 +140,10 @@ struct Fake {
             CHECK(met == p.count);
         }
     }
-    void place(uint32_t h, const void*, bool teleport) { say((teleport ? "jump:" : "place:") + n(h)); }
+    void place(uint32_t h, const void* at, bool teleport) {
+        if (at) std::memcpy(&moved, at, sizeof moved);
+        say((teleport ? "jump:" : "place:") + n(h));
+    }
     void color(uint32_t h, uint32_t i, uint32_t v) { say("color:" + n(h) + ":" + n(i) + ":" + n(v)); }
     void gradient(uint32_t h, uint32_t t) { say("gradient:" + n(h) + ":" + n(t)); }
     void visible(uint32_t h, bool v) { say((v ? "show:" : "hide:") + n(h)); }
@@ -339,6 +353,65 @@ static void gradients() {
     w.table.set_entity(kA, 1, {part(5, 102), part(6, 101)}, {});
     w.run({c});
     CHECK_CALLS(w.game, "place:1 gradient:1:0 place:2");
+}
+
+static void wing_turn() {
+    Transform source{}, result{};
+    source.xyz[0] = 4711;
+    CHECK(turn_wing(source, {0,0,1,0}, result));
+    CHECK(result.turn.z == -1 && source.turn.z == 0);
+    CHECK(result.xyz[0] == 4711 && result.scale.y == 1);
+    source.turn = {0,0,1,0};
+    CHECK(turn_wing(source, {0,0,1,0}, result));
+    CHECK(result.xyz[1] < -(int64_t{4} << 32) && !source.xyz[1]);
+    CHECK(!turn_wing(source, {0,0,0,0}, result));
+}
+
+static void rigid_item_in_a_place() {
+    World w;
+    Character c = character(1);
+    Transform at{};
+    c.transform = &at;
+    w.run({c});
+    CHECK(!w.table.wanted() && !w.game.joint_reads && !w.game.asked);
+    // No item definition or player pose binding. A weapon has its own mesh.
+    Part bow = part(5, 101);
+    bow.rigid = {model(9), 15, {1, 0, 0}, {0, 0, 1, 0}, 0.5f};
+    w.table.set_entity(kA, 1, {bow}, {});
+    w.run({c});
+    CHECK(w.state(1) == kNoPose && !w.game.asked && w.game.live.empty());
+    w.game.has_joint = true;
+    w.game.loading = {9};
+    w.run({c});
+    CHECK(w.state(1) == kNotLoaded && w.game.live.empty());
+    w.game.loading.clear();
+    w.run({c});
+    CHECK_CALLS(w.game, "create:9 hide:1 jump:1 show:1");
+    CHECK(w.game.made.xyz[0] == (int64_t{1} << 32) && w.game.made.xyz[1] == (int64_t{2} << 32));
+    CHECK(w.game.made.turn.z == 1 && w.game.made.scale.y == 0.5f && w.state(1) == kDrawn);
+    bow.rigid.scale = 2;
+    w.table.set_entity(kA, 1, {bow}, {});
+    w.run({c});
+    CHECK_CALLS(w.game, "place:1");
+    CHECK(w.game.moved.scale.x == 2 && at.scale.x == 1 && w.game.alive.empty());
+    bow.flags = 7;
+    bow.color0 = 0xff123456;
+    w.table.set_entity(kA, 1, {bow}, {});
+    w.run({c});
+    w.game.take();
+    bow.flags = 0;
+    w.table.set_entity(kA, 1, {bow}, {});
+    w.run({c});
+    CHECK(w.game.take().find("remove:1") != std::string::npos); // the last dye must not stick to an undyed swap
+    // No old model at the new place while the new weapon is loading.
+    bow.rigid.model = model(10);
+    w.game.loading = {10};
+    w.table.set_entity(kA, 1, {bow}, {});
+    w.run({c});
+    CHECK(w.game.live.empty() && w.game.held() == 1);
+    w.table.set_entity(kA, 1, {}, {});
+    w.run({c});
+    CHECK(!w.game.held() && !w.table.wanted());
 }
 
 static void places_and_changes() {
@@ -791,6 +864,8 @@ int main(int argc, char** argv) {
         threads();
     } else {
         variants();
+        rigid_item_in_a_place();
+        wing_turn();
         hidden_rules();
         steps();
         gradients();

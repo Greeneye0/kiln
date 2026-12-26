@@ -1,5 +1,9 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.
+
 ## GearResult `0.2.12` — The result of a gear write.
 - `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
 - `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.

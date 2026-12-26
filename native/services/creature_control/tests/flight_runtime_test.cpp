@@ -2495,6 +2495,22 @@ void test_ground_order_stops() {
         CHECK(v.x == 6 && w.state() == KILN_FLIGHT_WALK_ON_GROUND);
     }
     {
+        Walker w(3617);  // high over deep water: it goes on at its height, and doesn't sink to the ground below the water
+        w.body->position = {0, 12, 0};
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        auto v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        v = w.step({});
+        CHECK(v.x == 0 && v.y == 0 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.h.wet_at = [](double, double y, double) { return y < 0.3; };  // a ford: it comes down in it
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+        w.body->position = {0, 3, 0};  // under the water already: down to the ground, where it may walk out
+        w.h.wet_at = [](double, double y, double) { return y < 4; };
+        v = w.step({6, 0, 0});
+        CHECK(v.x == 6 && v.y < -1 && w.state() == KILN_FLIGHT_WALK_COMING_DOWN);
+    }
+    {
         Walker w(3615);  // nothing can be read: it stands
         w.h.ray_reason = "NotLoaded";
         stopped(w, KILN_FLIGHT_WALK_UNKNOWN);
@@ -5506,6 +5522,14 @@ void test_flight_suspended_when_world_collider_not_ready() {
     const auto wr = h.read(wb);
     CHECK(wr.phase == KILN_FLIGHT_SUSPENDED && wr.result == KILN_FLIGHT_NOT_STARTED &&
           wr.velocity[0] == 0 && wr.velocity[1] == 0 && wr.velocity[2] == 0);
+
+    // With its collider off (MovementCollider.isEnabled) the game's step leaves before it looks at the flag: the body
+    // moves on, and its flight goes on.
+    body.collider_world_ready = false;
+    body.collider_enabled = false;
+    CHECK(h.fly(a, {18, 0, 0}) == KILN_FLIGHT_ACCEPTED);
+    h.tick();
+    CHECK(h.read(a).phase == KILN_FLIGHT_AIRBORNE && h.read(a).result == KILN_FLIGHT_ACCEPTED && h.read(a).velocity[0] == 18);
 }
 
 // It doesn't wait for good, and a body that lost what a flight needs, or is gone, ends it at once.

@@ -2,7 +2,7 @@
 // gate: binder frame (kiln.world: the entity lifetime ledger's paired lifetime observers, record retirement and the entity map's emplace, and their record reads, on a qualified build)
 // kiln.world's entity lifetime ledger in the game (world.entity_incarnation, dev.33; lifetime_ledger.h has the rules,
 // docs/re/entity-lifetime.md the reverse engineering): paired lifetime observers, installed at load and only on an exact
-// build sigdb qualifies (qualified/world.entity_incarnation, server storage only):
+// build sigdb qualifies (qualified/world.entity_incarnation, server and, on request, client storage):
 //   - world/EntityRetire, the lower retirement routine (storage, record, reason): the record's incarnation ends before
 //     the routine's teardown runs. Every engine destroy path calls it (five direct calls, no other reference);
 //   - world/EntityMapEmplace, the entity map's emplace (map, result, &id): the id's incarnation ends before the call,
@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <mutex>
+#include <unordered_set>
 #include <string>
 
 #include "game_functions/core.g.h"
@@ -32,6 +34,7 @@
 #include "lifetime_retired.h"
 #include "services/kiln_caps.h"
 #include "world_internal.h"
+#include "../owner_retire.h"
 
 namespace kw {
 namespace {
@@ -55,6 +58,20 @@ uintptr_t g_map = 0;        // spawn/storage.entity_map: the entity map inside a
 uintptr_t g_record_id = 0;  // spawn/record.id
 uintptr_t g_inserted = 0;   // world/lifetime.emplace_inserted: the "inserted" byte of the emplace's result
 std::atomic<bool> g_covering{false};
+// An independent sequence, stack and epoch. A client world can stop while its host is saving.
+// Leave the table unallocated until a mod asks. No new hooks or scans.
+std::atomic<bool> g_client_tracking{false};
+std::mutex g_client_mu;
+std::unordered_set<KilnOwner> g_client_readers;
+lifetime::Ledger& client_ledger() {
+    static auto* const ledger = new lifetime::Ledger;
+    return *ledger;
+}
+
+void unknown_storage(const char* why) {
+    lifetime::ledger().invalidate(why);
+    if (g_client_tracking.load(std::memory_order_acquire)) client_ledger().invalidate(why);
+}
 std::atomic<bool> g_observer_failed{false};
 std::atomic<bool> g_reported_live{false};
 const char* g_off = "kiln.world's lifetime ledger has not started";  // static strings only
@@ -80,12 +97,8 @@ void observer_disabled(KilnHandle) {
 // the first tick, so use the engine's storage kind even before server_world() is published.
 bool storage_kind(uintptr_t storage, uint8_t* kind) {
     if (storage && seh_copy(kind, reinterpret_cast<const void*>(storage + L.storage_kind), sizeof *kind)) return true;
-    lifetime::ledger().invalidate("an entity storage kind could not be read");
+    unknown_storage("an entity storage kind could not be read");
     return false;
-}
-bool authoritative(uintptr_t storage) {
-    uint8_t kind{};
-    return storage_kind(storage, &kind) && kind == KILN_WORLD_SERVER;
 }
 
 // The DestroyEntity calls on this thread. A retirement inside one is that call's doing.
@@ -107,13 +120,15 @@ void before_retire(const retire::BeforeEvent& event) {
     const auto storage = reinterpret_cast<uintptr_t>(event.storage);
     uint8_t kind{};
     if (!storage_kind(storage, &kind)) return g_retired.push_lost();
-    if (kind != KILN_WORLD_SERVER) return;
+    if (kind != KILN_WORLD_SERVER && (kind != KILN_WORLD_CLIENT || !g_client_tracking.load(std::memory_order_acquire))) return;
     uint32_t id = 0;
     const auto record = reinterpret_cast<uintptr_t>(event.record);
     if (!record || !seh_copy(&id, reinterpret_cast<const void*>(record + g_record_id), sizeof id) || !id) {
+        if (kind == KILN_WORLD_CLIENT) return client_ledger().invalidate("a client retirement could not be read");
         lifetime::ledger().invalidate("a retired entity record could not be read");
         return g_retired.push_lost();
     }
+    if (kind == KILN_WORLD_CLIENT) return client_ledger().retiring(storage, id, record);
     lifetime::ledger().retiring(storage, id, record);
     if (!(id & lifetime::kWorldObjectBit)) return;
     const auto* call = g_destroys_observed.load(std::memory_order_acquire) ? t_destroys.retiring(storage, id) : nullptr;
@@ -130,6 +145,8 @@ struct Insertion {
     unsigned level;
 };
 thread_local Insertion pending[8];
+thread_local Insertion client_pending[8];
+thread_local unsigned client_tracked = 0;
 thread_local unsigned depth = 0, tracked = 0;
 
 void before_emplace(const emplace::BeforeEvent& event) {
@@ -138,34 +155,43 @@ void before_emplace(const emplace::BeforeEvent& event) {
     ++depth;
     const auto map = reinterpret_cast<uintptr_t>(event.map);
     if (map <= g_map) {
-        lifetime::ledger().invalidate("an entity map could not be identified");
+        unknown_storage("an entity map could not be identified");
         return;
     }
     const auto storage = map - g_map;
-    if (!authoritative(storage)) return;
-    if (tracked >= std::size(pending)) {
-        lifetime::ledger().suspend("entity map insertion nesting exceeded the tracking limit");
+    uint8_t kind{};
+    if (!storage_kind(storage, &kind)) return;
+    const bool client = kind == KILN_WORLD_CLIENT;
+    if (kind != KILN_WORLD_SERVER && (!client || !g_client_tracking.load(std::memory_order_acquire))) return;
+    auto& ledger = client ? client_ledger() : lifetime::ledger();
+    auto& n = client ? client_tracked : tracked;
+    auto& stack = client ? client_pending : pending;
+    if (n >= std::size(stack)) {
+        ledger.suspend("entity map insertion nesting exceeded the tracking limit");
         return;
     }
-    auto& entry = pending[tracked++];
-    entry = {storage, 0, event.out, lifetime::ledger().epoch(), depth};
+    auto& entry = stack[n++];
+    entry = {storage, 0, event.out, ledger.epoch(), depth};
     if (!event.key || !seh_copy(&entry.id, event.key, sizeof entry.id) || !entry.id) {
         entry.out = nullptr;
-        lifetime::ledger().invalidate("an entity map or its key could not be identified");
+        ledger.invalidate("an entity map or its key could not be identified");
         return;
     }
-    lifetime::ledger().before_insert(entry.storage, entry.id);
+    ledger.before_insert(entry.storage, entry.id);
 }
 
 void after_emplace(const emplace::AfterEvent& event) {
     if (!depth) {
-        lifetime::ledger().invalidate("unpaired entity map insertion");
+        unknown_storage("unpaired entity map insertion");
         return;
     }
     const unsigned level = depth--;
-    if (!tracked || pending[tracked - 1].level != level) return;
-    const auto entry = pending[--tracked];
-    if (entry.epoch != lifetime::ledger().epoch()) return;
+    const bool client = client_tracked && client_pending[client_tracked - 1].level == level;
+    if (!client && (!tracked || pending[tracked - 1].level != level)) return;
+    const auto entry = client ? client_pending[--client_tracked] : pending[--tracked];
+    if (client && !g_client_tracking.load(std::memory_order_acquire)) return;
+    auto& ledger = client ? client_ledger() : lifetime::ledger();
+    if (entry.epoch != ledger.epoch()) return;
     uintptr_t record = 0;
     uint32_t id = 0;
     uint8_t fresh = 0;
@@ -174,10 +200,10 @@ void after_emplace(const emplace::AfterEvent& event) {
         !event.key || !seh_copy(&id, event.key, sizeof id) || id != entry.id ||
         !seh_copy(&record, entry.out, sizeof record) ||
         !seh_copy(&fresh, static_cast<const uint8_t*>(entry.out) + g_inserted, sizeof fresh) || fresh > 1) {
-        lifetime::ledger().invalidate("an entity map emplace could not be confirmed");
+        ledger.invalidate("an entity map emplace could not be confirmed");
         return;
     }
-    lifetime::ledger().inserted(entry.storage, entry.id, record, fresh != 0, entry.epoch);
+    ledger.inserted(entry.storage, entry.id, record, fresh != 0, entry.epoch);
 }
 
 uintptr_t server_storage() {
@@ -274,6 +300,34 @@ const char* lifetime_refusal() {
 
 KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation) { return t_current(entity, incarnation); }
 
+uint32_t KILN_CALL t_client_incarnation(KilnOwner owner, KilnEntity entity) {
+    if (!owner || lifetime_refusal() || !g_api->session || g_api->side() != KILN_SIDE_CLIENT) return 0;
+    auto& ledger = client_ledger();
+    {
+        std::lock_guard lock(g_client_mu);
+        if (kiln::retire::gone(owner)) return 0;
+        if (g_client_readers.insert(owner).second && g_client_readers.size() == 1) {
+            ledger.start(1);
+            g_client_tracking.store(true, std::memory_order_release);
+        }
+    }
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    if (!entity || g_api->session(&s) != KILN_OK || !s.worlds[KILN_WORLD_CLIENT]) return 0;
+    uint32_t value = 0;
+    const auto storage = storage_of(s.worlds[KILN_WORLD_CLIENT]);
+    return ledger.lookup(storage, entity, 0, &value) == lifetime::Answer::Enrolled ? value : 0;
+}
+
+void client_lifetime_retire(KilnOwner owner) {
+    kiln::retire::mark(owner);
+    std::lock_guard lock(g_client_mu);
+    if (g_client_readers.erase(owner) && g_client_readers.empty()) {
+        g_client_tracking.store(false, std::memory_order_release);
+        client_ledger().invalidate("the last client reader unloaded");
+    }
+}
+
 void lifetime_init(bool world_events) {
     if (!world_events || !g_api->feature(ks("world.lifecycle"))) {
         g_off = "the entity lifetime ledger requires server world stop notifications";
@@ -367,7 +421,9 @@ void lifetime_world_stopping(const KilnWorldEvent& event) {
     // A hosting client's server, client and prediction storage may stop independently.
     // An unidentifiable storage is the only case that needs a global invalidation.
     if (!event.world || L.world_storage <= 0 || event.world > UINTPTR_MAX - static_cast<uintptr_t>(L.world_storage))
-        return ledger.invalidate("the stopping world's storage could not be identified");
+        return unknown_storage("the stopping world's storage could not be identified");
+    if (event.kind == KILN_WORLD_CLIENT && g_client_tracking.load(std::memory_order_acquire))
+        client_ledger().invalidate("the client world stopped"); // late emplace returns cannot enroll after this
     if (event.kind != KILN_WORLD_SERVER) return ledger.storage_stopped(storage_of(event.world));
     const lifetime::Stats s = lifetime::ledger().stats();
     KW_I("entity lifetime ledger: the server world stops after %llu births, %llu rebirths, %llu retirements (%llu of ids "

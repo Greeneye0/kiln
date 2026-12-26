@@ -411,6 +411,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
 | `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | clientMain | Whether the marker menu's fast travel may be used now. |
+| `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | clientMain | Resolves the background image inside a Play tile. |
 | `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | jobWorker | Whether the player has learned the skill this jump needs. |
 | `world.guardedTeleportUpdate#firstRow` | Teleport System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `world.guardedTeleportUpdate#nextRow` | Teleport System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
@@ -464,6 +465,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `ui.mapTravelNote#travelCheck` | Map Travel Note: Travel Check | `players.travelRefusal` | client | clientMain | Whether the player may fast travel now. |
 | `ui.materialCatalog#hintBar` | Material Catalog: Hint Bar | `ui.actionHints` | client | clientMain | Draws the window's key hints. |
 | `ui.playSelectMenu#tileFocus` | Play Menu: Tile Focus Group | `ui.focusGroupBegin` | client | clientMain | Starts the focus group of the tiles. |
+| `ui.playSelectMenu#tileRow` | Play Menu: Space Between Tiles | `ui.tileRowBegin` | client | clientMain | Opens the row containing Start and Join. |
 | `ui.playSelectMenu#tileSize` | Play Menu: Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the tile the game calls sessionStarterTile. |
 | `ui.playSelectMenu#joinTileSize` | Play Menu: Join Tile Size | `ui.frameSetSize` | client | clientMain | Sets the size of the Join tile. |
 | `ui.playSelectMenu#sessionStarterTile` | Play Menu: Session Starter Tile | `ui.uiScopeOpen` | client | clientMain | Opens the box of the tile the game calls sessionStarterTile. |

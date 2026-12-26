@@ -125,5 +125,19 @@ int main() {
     assert(!draw_world(300ms) && input[0] == 0 && input[1] == 1); // expiry restores original input
     // Retiring owner 11 while owner 10 already expired leaves plan empty.
     assert(plan.replace(11, 0, 0, nullptr, 0, now + 150ms) == KILN_OK && plan.empty());
+    a = {};
+    a.size = sizeof a;
+    a.flags = KILN_VISUALS_ATTACH_PLAYER_BACK;
+    a.parent = 50;
+    a.model_guid[0] = 1;
+    a.model_guid[8] = 2;
+    assert(!kav::valid_attachment(a)); // not a creature request
+    assert(kav::back_slot("Chest") && !kav::back_slot("HandR") && !kav::back_slot("HandL"));
+    assert(set(1) == KILN_OK);
+    plan.apply(ev, [&](void*, uint32_t* out) { *out = child; return true; },
+               [&](uint32_t, uint64_t, const auto& copy) { return copy.child == child && copy.parent == 50; }, now);
+    assert(ev.hide != nullptr);
+    a.child = child;
+    assert(set(1) == KILN_ERR_INVALID_ARGUMENT);
     std::puts("attachment visibility: PASS");
 }

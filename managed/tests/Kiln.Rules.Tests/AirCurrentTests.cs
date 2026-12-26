@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Reflection;
 using Kiln.TestKit;
 using Xunit;
 
@@ -9,8 +10,19 @@ public class AirCurrentTests(ITestOutputHelper output)
     private static readonly AirColumn Fire = new(new(0, 0, 0), 60, 5, 18, 10);
     private static readonly WorldPosition Center = new(0, 1, 0);
 
-    [Fact]
-    public void NoColumnNoWrapAndNoPilotRead()
+    // The tests with a harness run in fresh Kiln assemblies (HarnessIsolationTests says why).
+    [Theory]
+    [InlineData(nameof(NoColumnNoWrapAndNoPilotRead))]
+    [InlineData(nameof(NamedPilotLeavesAndAReplacementGlidesNormally))]
+    [InlineData(nameof(UnloadWithdrawsOnlyItsOwnColumnAndKeepsTheReplay))]
+    [InlineData(nameof(WithdrawnBeforeStartAndWorldCloseBothClearFutureLift))]
+    [InlineData(nameof(FireExampleExpiresAndInvalidNumbersFailAtTheCall))]
+    public void WithAHarness(string scenario) => CreativePauseTests.InIsolation(typeof(AirCurrentTests), scenario);
+
+    public static void Run(string scenario) =>
+        typeof(AirCurrentTests).GetMethod(scenario, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(new AirCurrentTests(null!), null);
+
+    internal void NoColumnNoWrapAndNoPilotRead()
     {
         using var kit = new KilnHarness();
         kit.Boot();
@@ -185,8 +197,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.Equal(AirSupport.Unavailable, RulesNet.AirSupportOf(p));
     }
 
-    [Fact]
-    public void NamedPilotLeavesAndAReplacementGlidesNormally()
+    internal void NamedPilotLeavesAndAReplacementGlidesNormally()
     {
         using var kit = new KilnHarness();
         var a = kit.Players.Join("Ada");
@@ -216,8 +227,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.Equal(0, kit.Run(() => AirCurrents.For(next.Entity)).Disagreements);
     }
 
-    [Fact]
-    public void UnloadWithdrawsOnlyItsOwnColumnAndKeepsTheReplay()
+    internal void UnloadWithdrawsOnlyItsOwnColumnAndKeepsTheReplay()
     {
         using var kit = new KilnHarness();
         var mod = kit.Load<AirProbeMod>(new ModManifest("air-probe"));
@@ -247,8 +257,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         Assert.False(AirRuntime.Running);
     }
 
-    [Fact]
-    public void WithdrawnBeforeStartAndWorldCloseBothClearFutureLift()
+    internal void WithdrawnBeforeStartAndWorldCloseBothClearFutureLift()
     {
         using var kit = new KilnHarness();
         var p = kit.Players.Join("Ada").Entity;
@@ -298,8 +307,7 @@ public class AirCurrentTests(ITestOutputHelper output)
         return AirCurrents.Create(air);
     }
 
-    [Fact]
-    public void FireExampleExpiresAndInvalidNumbersFailAtTheCall()
+    internal void FireExampleExpiresAndInvalidNumbersFailAtTheCall()
     {
         using var kit = new KilnHarness();
         kit.Boot();

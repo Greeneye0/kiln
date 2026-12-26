@@ -114,7 +114,7 @@ Assert.Equal(GrappleDecision.Original, kiln.Grapple.Offer(new EntityId(2), wolf)
 
 Since 1.0, use `GrappleAnchors` in Kiln.Gameplay on the server tick thread.
 Give this method the creature's captured identity and a seat on that creature.
-The creature needs a joint named `Belly`. Use its actual slot name on another body.
+The point is the rider's own place: the seat's slot, as it moves now, and the seat's offset.
 
 ```csharp
 public static class FlyingSeat
@@ -126,17 +126,30 @@ public static class FlyingSeat
                 _ = RideSeats.Board(seat, change.Player);
         }, new GrappleAnchorOptions
         {
-            From = OfferOrigin.Joint("Belly"),
-            Offset = new(0, -.4f, 0),
-            Lifetime = TimeSpan.FromSeconds(6)
+            Slot = seat.Slot,
+            Offset = seat.Offset.Position,
+            Lifetime = TimeSpan.FromSeconds(8)
         });
 }
 ```
 
 Keep the handle if you want to close the point early with `Dispose()`. Anyone who
-reaches it in those six seconds gets a boarding attempt. The seat's own rules
+reaches it in those eight seconds gets a boarding attempt. A creature at 24 m/s takes the hook up to
+4.2 of them. The seat's own rules
 still apply. Check the return value from `Board` and follow the ride with
 `RideSeats.Inspect` if you need to know who actually sat down.
+
+To draw a rope of your own on every screen, set `GameRope = false` and read who is on a line there:
+
+```csharp
+public static class Ropes
+{
+    public static void Draw(Action<EntityId, WorldPosition> rope)   // in every frame, on a player's game
+    {
+        foreach (var line in GrappleLines.All) rope(line.Player, line.Point);
+    }
+}
+```
 
 For a free point, call `GrappleAnchors.Add(position, changed)` and call
 `Move(position)` on the handle. No entity or collider is created.

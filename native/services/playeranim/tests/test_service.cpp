@@ -1300,6 +1300,12 @@ bool boot_state_staging_tests() {
         define_json(sequence_form({{"name", "other"}, {"timed", true}})).rc == KILN_ERR_INVALID_ARGUMENT,
         "define_json: all sequences for one timed creature state agree on its part");
     g_actor_sequences.erase({"b", "buck"});
+    creature_part.erase("to");
+    const auto open_end = define_json(sequence_form({{"timed", true}, {"part", creature_part}}));
+    const auto open_def = g_actor_sequences.find({"b", "buck"});
+    say(open_end.rc == KILN_OK && open_def != g_actor_sequences.end() && open_def->second.part.from == 1 && open_def->second.part.to < 0,
+        "define_json: a creature's clip part without a last second goes to the end of the clip");
+    g_actor_sequences.erase({"b", "buck"});
     g_creature_timed = {9, 3, 9};
     use_numbers();
     const size_t counted = numbers::status().numbers;

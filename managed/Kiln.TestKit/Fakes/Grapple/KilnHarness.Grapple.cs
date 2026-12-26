@@ -137,9 +137,18 @@ public sealed class HarnessGrapple
             _ => original,
         };
 
-    /// <summary>Script a body root or named joint with identity rotation. A different serial replaces the body. Since 1.0.</summary>
-    public void Body(EntityRef body, WorldPosition at, string? joint = null) =>
-        _harness.Run(() => { State.Bodies[body.Id] = (body, joint, at); });
+    /// <summary>Script a body root, or its named joint or slot, with identity rotation. While a point runs, a body that is
+    /// there already goes to <paramref name="at"/> during the next step's movement, as in the game. A different serial
+    /// replaces the body at once. Since 1.0.</summary>
+    /// <param name="body">The body.</param>
+    /// <param name="at">Where the root, joint or slot is.</param>
+    /// <param name="joint">The name for <c>OfferOrigin.Joint</c> or <c>RideSlot</c>, or null for the root.</param>
+    /// <param name="live">False: the body's animation doesn't place that joint now (<c>GrappleAnchor.Live</c>).</param>
+    public void Body(EntityRef body, WorldPosition at, string? joint = null, bool live = true) => _harness.Run(() =>
+    {
+        var goes = GrappleAnchors.Running && State.Bodies.TryGetValue(body.Id, out var old) && old.Body == body && old.Joint == joint;
+        State.Bodies[body.Id] = new(body, joint, goes ? State.Bodies[body.Id].At : at, at, live);
+    });
 
     /// <summary>Take hold if this player can reach and use the point. The next step delivers Held. Since 1.0.</summary>
     public bool Hold(GrappleAnchor anchor, EntityId player, WorldPosition feet) => _harness.Run(() =>
