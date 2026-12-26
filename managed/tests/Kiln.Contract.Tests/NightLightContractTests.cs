@@ -127,13 +127,18 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
             // as a timer or a task made in a mod's handler runs: the flow is the mod's, CurrentMod is empty
             Exception? failed = null;
             var before = ModAttribution.Enter(mod);
+            Backend.TickThread = false;  // as a timer's thread in the game (unless told, the fake says every thread ticks)
             try
             {
                 var t = new Thread(() => { try { work(); } catch (Exception e) { failed = e; } });
                 t.Start();
                 t.Join();
             }
-            finally { ModAttribution.Restore(before); }
+            finally
+            {
+                Backend.TickThread = true;
+                ModAttribution.Restore(before);
+            }
             if (failed is not null) throw failed;
         }
 
