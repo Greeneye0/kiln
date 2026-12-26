@@ -126,7 +126,10 @@ public static class CreatureVariants
     private static readonly Dictionary<string, Entry> ById = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Rule> Rules = [];
     private static readonly Dictionary<EntityId, string> Applied = [];  // entity -> variant id (this session)
-    private static readonly Dictionary<ModContext, List<EntityId>> Despawn = [];
+    // the DespawnOnUnload creatures of each mod, with their serials: the game hands ids out again, so the unload destroys
+    // only those still alive, and the ones that went are dropped as the list grows
+    private static readonly Dictionary<ModContext, List<EntityRef>> Despawn = [];
+    private const int DespawnPruneAt = 64;
     private static readonly HashSet<ModContext> Persisting = [];
     private static readonly Random Rng = new();
     private static EventSubscription? _natural;
@@ -325,7 +328,7 @@ public static class CreatureVariants
         Persisting.Remove(mod);
         if (Despawn.Remove(mod, out var list))
             foreach (var e in list)
-                try { Spawn.Destroy(e); } catch { /* not on the tick thread or already gone */ }
+                try { Spawn.DestroyIfAlive(e); } catch { /* not on the tick thread or already gone */ }
     }
 
     // A DespawnOnUnload spawn has landed (tick thread, as the unload). A mod that only spawns calls nothing else that
@@ -340,14 +343,30 @@ public static class CreatureVariants
         }
         Creatures.Watch(mod);
         if (!Despawn.TryGetValue(mod, out var l)) Despawn[mod] = l = [];
-        l.Add(e);
+        // at each doubling past DespawnPruneAt the ones that went are dropped: amortized, and a long run stays small
+        if (l.Count >= DespawnPruneAt && (l.Count & (l.Count - 1)) == 0)
+            l.RemoveAll(r => !Alive(r));
+        l.Add(RefOf(e));
         return true;
+    }
+
+    // the id with its serial; a ref without one (no entity source gives serials) checks only that the id exists, as before
+    private static EntityRef RefOf(EntityId e)
+    {
+        try { return EntityRef.Of(e) is { IsNone: false } r ? r : new EntityRef(e, 0); }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return new EntityRef(e, 0); }
+    }
+
+    private static bool Alive(EntityRef r)
+    {
+        try { return r.IsAlive; }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return true; }
     }
 
     // the creature is somebody else's now (a pet's body, Kiln.Pets): the unload of the mod that spawned it leaves it
     internal static void ForgetDespawn(EntityId e)
     {
-        foreach (var list in Despawn.Values) list.Remove(e);
+        foreach (var list in Despawn.Values) list.RemoveAll(r => r.Id == e);
     }
 
     internal static IReadOnlyList<string> ApplyTo(EntityId entity, Entry e, bool natural)
