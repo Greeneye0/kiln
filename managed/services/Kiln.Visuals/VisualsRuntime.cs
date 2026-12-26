@@ -267,6 +267,7 @@ internal static unsafe partial class VisualsRuntime
     private static readonly object StateLock = new();
 
     private static IVisualsHost _host = LiveVisualsHost.Instance;
+    internal static IVisualsHost ModelHost => _host;
     private static bool _started;
     private static int _startGeneration = -1;
     private static NetChannel? _channel;
@@ -430,6 +431,8 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"local outline sync unavailable ({ex.Message})"); }
                 try { HeldTints.Open(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"held item tint sync unavailable ({ex.Message})"); }
+                try { PlayerModels.Open(); }
+                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"player model sync unavailable ({ex.Message})"); }
                 try { OpenModelColorsChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
@@ -506,6 +509,7 @@ internal static unsafe partial class VisualsRuntime
             _host = host ?? LiveVisualsHost.Instance;
         }
         BodyPlacesClient.Reset();
+        PlayerModels.Reset();
         lock (TargetGate) _targetOwner = 0;
         VisualsItemColors.Reset();
         AppearanceRuntime.Reset();
@@ -1373,6 +1377,7 @@ internal static unsafe partial class VisualsRuntime
         PurgeGlowEntity(e.Player.Entity);
         VisualsOverlayRuntime.Purge(e.Player.Entity);
         InvisibleOutlines.Purge(e.Player.Entity);
+        PlayerModels.Purge(e.Player.Entity);
     }
 
     internal static void PurgeEntity(EntityId entity)
@@ -1495,6 +1500,7 @@ internal static unsafe partial class VisualsRuntime
         PumpGlows();
         VisualsOverlayRuntime.ServerPump();
         InvisibleOutlines.Pump(serverSession);
+        PlayerModels.Pump(serverSession);
         PumpModelColors();
 
         lock (StateLock)
@@ -1543,6 +1549,7 @@ internal static unsafe partial class VisualsRuntime
         OnGlowServerStopping();
         VisualsOverlayRuntime.OnServerStopping();
         InvisibleOutlines.StopServer();
+        PlayerModels.StopServer();
         HeldTints.Stop();
         OnModelColorsServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
@@ -1557,6 +1564,7 @@ internal static unsafe partial class VisualsRuntime
             PurgeGlowEntity(e.Peer.Player);
             VisualsOverlayRuntime.Purge(e.Peer.Player);
             InvisibleOutlines.Purge(e.Peer.Player);
+            PlayerModels.Purge(e.Peer.Player);
         }
     }
 
@@ -1570,6 +1578,7 @@ internal static unsafe partial class VisualsRuntime
         OnGlowClientDisconnected();
         VisualsOverlayRuntime.OnClientDisconnected();
         InvisibleOutlines.Disconnect();
+        PlayerModels.Disconnect();
         HeldTints.Disconnect();
         OnModelColorsClientDisconnected();
     }
