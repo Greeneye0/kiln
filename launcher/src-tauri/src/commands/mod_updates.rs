@@ -24,7 +24,7 @@ mod imp {
     use super::*;
     use crate::commands::app::{launcher_log, spawn_task, to_value};
     use crate::state::{blocking, dirs, game};
-    use kiln_manage::updates::apply::server::{server_of, SettingsChoice};
+    use kiln_mod_updates::apply::server::{server_of, SettingsChoice};
     use kiln_manage::crucible::Crucible;
     use kiln_manage::game::GameInstall;
     use kiln_manage::manifest::ModKind;
@@ -34,9 +34,10 @@ mod imp {
     use kiln_manage::profile::Profile;
     use kiln_manage::semver::{ApiRequirement, SemVersion, VersionRange};
     use kiln_manage::task::{NoProgress, Progress};
-    use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
-    use kiln_manage::updates::choice::{self, Choice};
-    use kiln_manage::updates::{auto, before, history, ModUpdateStatus};
+    use kiln_mod_updates::apply::{self, Ctx, Outcome, Plan, Ready, Wanted};
+    use kiln_mod_updates::choice::{self, Choice};
+    use kiln_mod_updates::{auto, before, history};
+    use kiln_manage::updates::ModUpdateStatus;
     use serde::{Deserialize, Serialize};
     use std::sync::Mutex;
     use tauri::Emitter;
@@ -365,6 +366,7 @@ mod imp {
     }
 
     pub(crate) fn startup(app: AppHandle, dirs: &DataDirs) {
+        kiln_mod_updates::register();
         let mut notes = Vec::new();
         let switched = with_ctx(dirs, None, &running_or_starting, apply::recover);
         for part in [switched, before::recover(dirs, &running_or_starting)] {
@@ -722,7 +724,7 @@ pub async fn mod_updates_server_preview(game_id: Option<String>, server_id: Stri
 /// (`"keep"`) or the ones from before (`"before"`).
 #[tauri::command]
 pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String, history: u64,
-                                     settings: Option<kiln_manage::updates::apply::server::SettingsChoice>) -> Result<Value, Error> {
+                                     settings: Option<kiln_mod_updates::apply::server::SettingsChoice>) -> Result<Value, Error> {
     imp::server_back(game_id, server_id, history, settings).await
 }
 

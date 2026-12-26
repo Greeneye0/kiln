@@ -10,8 +10,9 @@ use crate::task::NoProgress;
 use std::sync::Mutex;
 
 /// Update checks from Crucible packs for mods with no source of their own (super::mod_updates), against this fake.
-mod mod_updates;
+pub(super) mod mod_updates;
 /// (0.2.0-dev.32.37) A server's pack for its players and a Crucible code put on a server, against this fake.
+#[cfg(test)]
 mod server_pack;
 
 const KEY: &str = "sessionkeysessionkeysessionkeysessionkey123"; // 43 characters, as a relay session

@@ -6,9 +6,10 @@ use kiln_manage::manifest::ModKind;
 use kiln_manage::paths::DataDirs;
 use kiln_manage::server::instance::{self, ServerInstance, ServerRunner};
 use kiln_manage::task::{NoProgress, Progress};
-use kiln_manage::updates::apply::server::{self, Entry, Host, Live, Reach, SettingsChoice, State};
-use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready};
-use kiln_manage::updates::{auto, before, choice, history, ModUpdateStatus};
+use kiln_mod_updates::apply::server::{self, Entry, Host, Live, Reach, SettingsChoice, State};
+use kiln_mod_updates::apply::{self, Ctx, Outcome, Plan, Ready};
+use kiln_mod_updates::{auto, before, choice, history};
+use kiln_manage::updates::ModUpdateStatus;
 use kiln_manage::Error;
 use serde_json::{json, Value};
 

@@ -19,8 +19,8 @@ crate-type = ["rlib"]
 [features]
 # Two capabilities only some programs have, features of this library until each is a crate of its own (a trait in
 # program.rs, as the self-update). The direct program turns both on, so the library is built once per kind of program.
-# Updating installed mods (commands/mod_updates, kiln_manage::updates::apply).
-mod-updates = ["kiln-manage/mod-updates"]
+# Updating installed mods (commands/mod_updates, crate kiln-mod-updates).
+mod-updates = ["dep:kiln-mod-updates"]
 # Downloading the Kiln runtime the launcher is paired with (pair.rs, kiln_manage::runtime_fetch).
 runtime-fetch = ["mod-updates", "kiln-manage/runtime-fetch"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
@@ -40,6 +40,7 @@ embed-resource = "3"
 
 [dependencies]
 kiln-manage = { path = "../../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
+kiln-mod-updates = { path = "../../../crates/kiln-mod-updates", optional = true }
 # tray-icon: the tray icon and "Keep running in the tray when closed" (tray.rs; Linux loads libayatana-appindicator3
 # at run time, the AppImage and the deb bring it, tray.rs checks it loads before making the icon)
 tauri = { version = "2.12", features = ["tray-icon"] }

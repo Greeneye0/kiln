@@ -1,7 +1,6 @@
-//! The copy of a mod's settings and data before an update, and Undo (kiln_manage::updates::before): what comes back,
+//! The copy of a mod's settings and data before an update, and Undo (kiln_mod_updates::before): what comes back,
 //! what stays, which files are whose, and that a stop at any point loses nothing. The updates are made with the real
-//! switch (kiln_manage::updates::apply::switch) over mods already in the Library, so no network is used.
-#![cfg(feature = "mod-updates")]
+//! switch (kiln_mod_updates::apply::switch) over mods already in the Library, so no network is used.
 
 use kiln_manage::game::{GameInstall, GameKind, PathMode, Platform};
 use kiln_manage::library::{self, LibraryRef};
@@ -10,9 +9,9 @@ use kiln_manage::net::{Response, Transport, WireRequest};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
 use kiln_manage::task::NoProgress;
-use kiln_manage::updates::apply::{self, Ctx, Outcome, Ready, ReadyMod};
-use kiln_manage::updates::before::{self, DataState, UndoStep};
-use kiln_manage::updates::history;
+use kiln_mod_updates::apply::{self, Ctx, Outcome, Ready, ReadyMod};
+use kiln_mod_updates::before::{self, DataState, UndoStep};
+use kiln_mod_updates::history;
 use kiln_manage::{kept, profile, quick, ErrorCode};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -61,6 +60,7 @@ struct World {
 /// A game with Kiln in it, known to the launcher: under Proton, on Windows the game itself. `copy`: the prefix has no Z:
 /// drive, so the game has its own copy of the profile.
 fn world_in(tag: &str, copy: bool) -> World {
+    kiln_mod_updates::register();
     let t = tmp(tag);
     let root = t.0.clone();
     let dirs = DataDirs::at(root.join("data"));

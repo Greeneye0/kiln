@@ -18,7 +18,7 @@ pub(crate) fn too_large(limit: u64) -> Error {
     Error::new(ErrorCode::Refused, format!("This archive would unpack to more than {} MiB, the limit for a download of this size.", limit >> 20))
 }
 
-pub(crate) fn file_size(size: u64) -> Result<()> {
+pub fn file_size(size: u64) -> Result<()> {
     if size > FILE {
         return Err(Error::new(ErrorCode::Refused, format!("One file is larger than {} GiB.", FILE >> 30)));
     }
@@ -28,7 +28,7 @@ pub(crate) fn file_size(size: u64) -> Result<()> {
 /// Ask once on the destination volume for new bytes that must coexist. Old versions, existing downloads and
 /// source files are already charged to free space. A rename costs no copy. Until a cook runs, reserve one more
 /// unpacked tree for its output. Include the usual rounding, 5% and 256 MiB margin (data_folder::needed_bytes).
-pub(crate) fn room(dir: &Path, package: u64, unpacked: u64, cook: bool, files: u64) -> Result<()> {
+pub fn room(dir: &Path, package: u64, unpacked: u64, cook: bool, files: u64) -> Result<()> {
     check(crate::fetch::space(dir), footprint(package, unpacked, cook), files)
 }
 

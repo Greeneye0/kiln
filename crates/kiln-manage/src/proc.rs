@@ -542,16 +542,17 @@ pub fn parse_stat_state(stat: &str) -> Option<char> {
 
 #[cfg(not(windows))]
 fn proc_root() -> &'static Path {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-version"))]
     if NO_TABLE.get() { return Path::new("/dev/null/no-process-table"); }
     Path::new("/proc")
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(all(any(test, feature = "test-version"), not(windows)))]
 thread_local! { static NO_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
-#[cfg(all(test, not(windows)))]
-pub(crate) fn without_table(f: impl FnOnce(&crate::game::GameInstall)) {
+#[cfg(all(any(test, feature = "test-version"), not(windows)))]
+#[doc(hidden)]
+pub fn without_table(f: impl FnOnce(&crate::game::GameInstall)) {
     use crate::game::{GameInstall, GameKind, PathMode, Platform};
     let g = GameInstall {
         id: "test".into(), kind: GameKind::Client, path: "/dev/null/game".into(),

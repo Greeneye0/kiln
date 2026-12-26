@@ -244,8 +244,9 @@ pub fn run_status(cmd: &mut Command, what: &str) -> Result<()> {
 /// until its exec (close-on-exec closes them only then), and on Unix the lock belongs to the open file, so it outlives
 /// this process's close for that moment. A lock taken again right after (the next move, the next quick operation)
 /// would then be refused as if another launcher held it. Unlocking releases it for every copy at once.
+#[doc(hidden)]
 #[derive(Debug)]
-pub(crate) struct LockedFile(pub(crate) std::fs::File);
+pub struct LockedFile(pub std::fs::File);
 
 impl Drop for LockedFile {
     fn drop(&mut self) {
@@ -390,7 +391,8 @@ pub fn write_atomic_exclusive(path: &Path, data: &[u8]) -> Result<()> {
 }
 
 /// Streams a file through the same exclusively created temporary sibling as [`write_atomic_exclusive`].
-pub(crate) fn copy_atomic_exclusive(from: &Path, to: &Path) -> Result<()> {
+#[doc(hidden)]
+pub fn copy_atomic_exclusive(from: &Path, to: &Path) -> Result<()> {
     let file = std::fs::File::open(from).map_err(io_at(from, "opening"))?;
     let perms = file.metadata().map_err(io_at(from, "inspecting"))?.permissions();
     write_atomic_reader_exclusive(to, file, Some(perms))

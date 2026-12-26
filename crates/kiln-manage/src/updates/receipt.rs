@@ -371,9 +371,9 @@ pub fn capture_archive(dirs: &DataDirs, refs: &[LibraryRef], sha256: &str) -> Re
 }
 
 /// A GitHub update: the release and the file these entries came out of.
-#[cfg(feature = "mod-updates")]
-pub(crate) fn capture_github(dirs: &DataDirs, refs: &[LibraryRef], repository: &str, release_id: &str, tag: &str, asset_id: &str,
-                             sha256: &str) -> Result<()> {
+#[doc(hidden)]
+pub fn capture_github(dirs: &DataDirs, refs: &[LibraryRef], repository: &str, release_id: &str, tag: &str, asset_id: &str,
+                      sha256: &str) -> Result<()> {
     update(dirs, |f| {
         for r in refs {
             let x = f.receipt_mut(r);

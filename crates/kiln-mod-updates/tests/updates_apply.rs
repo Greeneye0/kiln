@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Updating installed mods (kiln_manage::updates::apply) over a fake GitHub and a fake Nexus Mods.
+//! Updating installed mods (kiln_mod_updates::apply) over a fake GitHub and a fake Nexus Mods.
 
 use kiln_manage::bundle::{self, CreateOptions};
 use kiln_manage::game::{self, GameInstall, GameKind, PathMode, Platform};
@@ -11,13 +11,13 @@ use kiln_manage::nexus::{api, catalog::Catalog};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::pe::build_test_dll;
 use kiln_manage::task::{NoProgress, Progress};
-use kiln_manage::updates::apply::{self, Ctx, Outcome, Plan, Ready, Step, Wanted, Why};
-use kiln_manage::updates::auto::{self, Pass, Rule};
-use kiln_manage::updates::before;
-use kiln_manage::updates::choice::{self, Choice};
+use kiln_mod_updates::apply::{self, Ctx, Outcome, Plan, Ready, Step, Wanted, Why};
+use kiln_mod_updates::auto::{self, Pass, Rule};
+use kiln_mod_updates::before;
+use kiln_mod_updates::choice::{self, Choice};
 use kiln_manage::updates::coordinator::{self, CheckOptions};
 use kiln_manage::updates::github::{self, GithubProvider};
-use kiln_manage::updates::history;
+use kiln_mod_updates::history;
 use kiln_manage::updates::status::{CandidateIdentity, Compatibility, ModUpdateStatus, Provider, SourceInfo, SourceOrigin, UnknownReason, UpdateState};
 use kiln_manage::{fetch, modpack::pack, profile, ErrorCode};
 use serde_json::{json, Value};
@@ -175,6 +175,7 @@ struct World {
 }
 
 fn world(tag: &str) -> World {
+    kiln_mod_updates::register();
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("updates-apply-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -389,7 +390,7 @@ fn data_too_big_to_copy_is_said_before_the_update() {
     for folder in [w.dirs.profile(&w.pid).join("data/lamp"), w.game.path.join("kiln/data/lamp")] {
         put(&folder, "big.bin", b"");
         let file = std::fs::File::options().write(true).open(folder.join("big.bin")).unwrap();
-        file.set_len(kiln_manage::updates::before::DATA_COPY_LIMIT + 1).unwrap();
+        file.set_len(kiln_mod_updates::before::DATA_COPY_LIMIT + 1).unwrap();
     }
     assert!(w.plan(&hub, &wanted).groups[0].mods[0].data_too_big);
 }
@@ -1498,4 +1499,27 @@ fn offers_say_what_each_row_may_do_without_asking_a_source() {
     assert_eq!(ids(&["kiln/lib"]), ["lib", "tool"]);
     assert_eq!(ids(&["kiln/tool"]), ["lib", "tool"]);
     assert_eq!(ids(&["kiln/lamp"]), ["lamp"]);
+}
+
+/// A candidate from an installed pack, planned, fetched and switched in the player's own profile.
+#[test]
+fn an_update_from_a_pack_goes_into_the_profile() {
+    use kiln_mod_updates::apply::Source;
+    kiln_mod_updates::register();
+    kiln_manage::crucible::with_pack_update(|b, main, fake, cb, status| {
+        let ctx = Ctx { dirs: b, game: None, github: fake, nexus: None, crucible: Some(cb), running: &|_| Ok(false) };
+        let wanted = [Wanted { status, confirmed: false }];
+        let has_version = |version: &str| library::list(b, Some(ModKind::Kiln)).unwrap().iter()
+            .any(|e| e.id == "alpha" && e.versions.iter().any(|v| v.version == version));
+        let plan = apply::plan(&ctx, main, &wanted, &mut NoProgress).unwrap();
+        assert!(plan.blocked.is_empty(), "{:?}", plan.blocked);
+        assert!(matches!(plan.groups[0].mods[0].source, Source::Crucible { .. }), "{plan:?}");
+        assert!(!has_version("1.1.0"), "a plan downloads nothing");
+
+        let out = apply::update(&ctx, &plan, None, &mut NoProgress).unwrap();
+        assert!(matches!(&out[..], [Outcome::Updated(_)]), "{out:?}");
+        let alpha = profile::get(b, main).unwrap().mods.kiln.into_iter().find(|m| m.id == "alpha").unwrap();
+        assert_eq!(alpha.version, "1.1.0");
+        assert!(has_version("1.0.0"), "the old version stays");
+    });
 }

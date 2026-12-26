@@ -54,7 +54,8 @@ pub(crate) fn sha256_file_io(path: &Path) -> std::io::Result<(String, u64)> {
     hash_file(path, &mut crate::task::NoProgress)
 }
 
-pub(crate) fn sha256_file_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<(String, u64)> {
+#[doc(hidden)]
+pub fn sha256_file_with(path: &Path, progress: &mut dyn crate::task::Progress) -> Result<(String, u64)> {
     match hash_file(path, progress) {
         Err(_) if progress.canceled() => Err(Error::new(ErrorCode::Canceled, "Canceled.")),
         result => Ok(result?),
@@ -187,7 +188,8 @@ pub fn is_kiln_mod(root: &Path) -> bool {
 }
 
 /// The files kdh1 counts in a folder on disk (dot entries skipped), with their sizes and hashes.
-pub(crate) fn dir_records(root: &Path) -> Result<Vec<Record>> {
+#[doc(hidden)]
+pub fn dir_records(root: &Path) -> Result<Vec<Record>> {
     records_of(root, false, crate::mod_package::fast_read::play_workers(), &|| false)
 }
 
