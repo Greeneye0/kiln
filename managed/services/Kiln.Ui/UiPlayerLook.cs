@@ -160,7 +160,7 @@ internal static unsafe class PlayerLook
         lock (FileLock)
         {
             _stamp = Stamp();
-            s = Read(KilnJson, w => UiEngine.Log(LogLevel.Warn, "kiln.json: " + w));
+            s = Read(KilnJson, w => UiEngine.Log(LogLevel.Warn, "kiln.json: " + w), _current);
             icons = ItemIconLimits.Read(KilnJson, w => UiEngine.Log(LogLevel.Warn, "kiln.json: " + w));
         }
         // the item icon cache's limits (GitHub issue #138): kiln.json "ui": {"item_icons": {...}}
@@ -182,7 +182,7 @@ internal static unsafe class PlayerLook
 
     /// <summary>kiln.json's <c>ui</c> section (the defaults for what it lacks; values clamped). <paramref name="warn"/> hears
     /// about a file it cannot read and an unknown look.</summary>
-    internal static LookSettings Read(string path, Action<string>? warn = null)
+    internal static LookSettings Read(string path, Action<string>? warn = null, LookSettings? keep = null)
     {
         string text;
         try
@@ -192,13 +192,16 @@ internal static unsafe class PlayerLook
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            warn?.Invoke($"not readable ({e.Message}): the default look");
-            return LookSettings.Default;
+            // held by another program for a moment (a virus scan, a sync): the look in use stays, as Kiln's graphics
+            // settings do; the defaults would be written over the file's ui keys by the player's next look change
+            warn?.Invoke($"not readable ({e.Message}): {(keep is null ? "the default look" : "the look stays as it is")}");
+            return keep ?? LookSettings.Default;
         }
-        return Parse(text, warn);
+        return Parse(text, warn, keep);
     }
 
-    internal static LookSettings Parse(string text, Action<string>? warn = null)
+    /// <param name="whenInvalid">What text that is not valid JSON gives (a half-saved or mistyped file); else the defaults.</param>
+    internal static LookSettings Parse(string text, Action<string>? warn = null, LookSettings? whenInvalid = null)
     {
         try
         {
@@ -223,8 +226,8 @@ internal static unsafe class PlayerLook
         }
         catch (JsonException e)
         {
-            warn?.Invoke($"not valid JSON ({e.Message}): the default look");
-            return LookSettings.Default;
+            warn?.Invoke($"not valid JSON ({e.Message}): {(whenInvalid is null ? "the default look" : "the look stays as it is")}");
+            return whenInvalid ?? LookSettings.Default;
         }
     }
 
