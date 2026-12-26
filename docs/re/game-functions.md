@@ -911,6 +911,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
 | `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
 | `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
+| `ui.adaptiveTriggers` | Player Adaptive Triggers | client | clientMain | service | observe | `ui.pad_triggers.game` | `triggers/AdaptiveTriggers` | picked |
 
 ## Signatures and taps
 
@@ -10890,4 +10891,18 @@ The game's program unlocked_recipes_ui. Listed for the named calls inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.adaptiveTriggers`
+
+The effect that the game requests in each step for the controller's adaptive triggers, for the local player (weapon, spell and fishing actions). On PC the game passes the effect to a function that does nothing. Scope anchor for its picked tap. Kiln's own way: PadTriggers.
+
+- Stable id: `0x00360441`
+- Symbol: `triggers/AdaptiveTriggers` (client, clientMain, win64)
+- Stability: service; capability: `ui.pad_triggers.game`
+- Parameters: context: opaquePtr (rcx)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `picked` | `triggers/AdaptiveTriggersPicked` | observe | no | `ui.pad_triggers.game` | effect:u64 (rbx), settings:opaquePtr (rdi) | - |
 

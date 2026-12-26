@@ -15813,11 +15813,26 @@
       "function_macros": [],
       "inline_helpers": [],
       "layouts": {
+        "KilnUiGameTrigger": {
+          "align": 8,
+          "fields": {
+            "effect": 4,
+            "flags": 28,
+            "seq": 8,
+            "setting": 24,
+            "size": 0,
+            "time_ms": 16
+          },
+          "size": 32
+        },
         "KilnUiInputApi": {
           "align": 8,
           "fields": {
             "disown": 24,
             "game_rumble": 88,
+            "game_trigger_listen": 184,
+            "game_trigger_read": 200,
+            "game_trigger_unlisten": 192,
             "header": 0,
             "owns": 32,
             "pad_state": 40,
@@ -15834,9 +15849,13 @@
             "subscribe_owned": 8,
             "touch_read": 104,
             "touch_status": 96,
+            "trigger_play": 152,
+            "trigger_state": 176,
+            "trigger_stop": 160,
+            "trigger_stop_owner": 168,
             "unsubscribe": 16
           },
-          "size": 152
+          "size": 208
         },
         "KilnUiOwnedInput": {
           "align": 4,
@@ -16001,9 +16020,36 @@
             "slot": 12
           },
           "size": 32
+        },
+        "KilnUiTrigger": {
+          "align": 4,
+          "fields": {
+            "controller": 4,
+            "duration_ms": 32,
+            "effect": 12,
+            "end": 20,
+            "hz": 28,
+            "size": 0,
+            "start": 16,
+            "strength": 24,
+            "trigger": 8
+          },
+          "size": 36
+        },
+        "KilnUiTriggerState": {
+          "align": 4,
+          "fields": {
+            "backend": 16,
+            "controller": 4,
+            "effects": 8,
+            "playing": 12,
+            "size": 0,
+            "slot": 20
+          },
+          "size": 24
         }
       },
-      "sha256": "496629966de103fab5953f4592e6fdb36378d179949e464e1451c2d24b5e4c30"
+      "sha256": "f433641f46ab31e52b16b76f1f274fcb090679458d9b492ee833185eb96650f3"
     },
     "native/core/abi/services/kiln_ui_inventory.h": {
       "function_macros": [],
@@ -18779,7 +18825,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "16bd2605d0eef9f2dd20e6301df82410c3a624254e4a33680bfb85b497e4b6fb",
+    "src/layout.rs": "de2c9b8beba4af9a7f375edc97a27d0deb2dec6e7665b80d715a9d7223e1384c",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18917,7 +18963,7 @@
     "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
-    "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",
+    "src/services/kiln_ui_input.rs": "eefd7379691cdb9f4da0ac0f2d8092a5e3124031ecd8a726b8c7b9603af657de",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",

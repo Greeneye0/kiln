@@ -29,6 +29,7 @@ using Triggers = std::array<std::optional<Bytes>, 2>;
 
 inline bool any(const Triggers& t) { return t[0] || t[1]; }
 
+// kiln-game-value: not a game value: DualSense USB adaptive trigger effect modes (TriggerEffectGenerator)
 inline constexpr uint8_t kModeOff = 0x05, kModeResistance = 0x21, kModeWeapon = 0x25, kModeVibration = 0x26;
 
 inline constexpr Bytes off() { return {kModeOff}; }
