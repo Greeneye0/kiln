@@ -26,7 +26,7 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         {
             System.IO.Directory.CreateDirectory(directory);
             var now = DateTime.Now;
-            var path = Path.Combine(directory, $"crash-{now:yyyy-MM-dd_HH.mm.ss.fff}-{kind}.txt");
+            var name = Path.Combine(directory, $"crash-{now:yyyy-MM-dd_HH.mm.ss.fff}-{kind}");
             var sb = new StringBuilder();
             sb.Append("---- Kiln crash report ----\n");
             sb.Append($"Time: {now:yyyy-MM-dd HH:mm:ss.fff} local, {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ}\n");
@@ -47,8 +47,15 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
             }
             sb.Append("\n-- Last kiln.log lines --\n");
             foreach (var line in logFile is null ? [] : Tail(logFile, 60)) sb.Append(line).Append('\n');
-            File.WriteAllText(path + ".tmp", sb.ToString());
-            File.Move(path + ".tmp", path, overwrite: true);
+            // one .tmp per thread: reports that several threads write in the same millisecond have the same name
+            var tmp = $"{name}.{Environment.CurrentManagedThreadId}.tmp";
+            File.WriteAllText(tmp, sb.ToString());
+            var path = Place(tmp, name);
+            if (path is null)
+            {
+                log?.Invoke(LogLevel.Error, $"crash report ({kind}) could not be written: every name of its millisecond is taken");
+                return null;
+            }
             Prune();
             return path;
         }
@@ -105,6 +112,27 @@ internal sealed class CrashReports(string directory, string? logFile, Func<strin
         {
             return [];
         }
+    }
+
+    // Moves a written report to <name>.txt, or, when a report of the same millisecond holds that name, to <name>-2.txt
+    // ... <name>-9.txt, as the native writer does: never over another report. Null, with the .tmp removed, when every
+    // name is taken.
+    private static string? Place(string tmp, string name)
+    {
+        for (var i = 1; i <= 9; i++)
+        {
+            var path = i == 1 ? name + ".txt" : $"{name}-{i}.txt";
+            try
+            {
+                File.Move(tmp, path, overwrite: false);
+                return path;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+            }
+        }
+        File.Delete(tmp);
+        return null;
     }
 
     private void Prune()
