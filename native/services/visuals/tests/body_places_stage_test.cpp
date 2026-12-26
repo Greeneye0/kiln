@@ -102,6 +102,7 @@ static Model& model_of(const Guid& g) {
     return *m;
 }
 static bool g_in_program = false, g_scene_full = false, g_no_models = false;
+static int g_acquired = 0;
 static int g_calls = 0;
 // Every call Kiln makes of the game starts here. The one named in g_fault_in dies 16 bytes behind its start.
 static std::string_view g_fault_in;
@@ -226,6 +227,7 @@ static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
 static void* game_acquire(void* models, const uint8_t* guid) {
     enter("AcquireModel", &game_acquire);
     CHECK(g_in_program && models == &g_models);
+    ++g_acquired;
     if (g_no_models) return nullptr;
     Model& m = model_of(Guid::of(guid));
     ++m.refs;
@@ -1050,6 +1052,39 @@ static void late_model() {
     all_off();
 }
 
+static void many_late_models() {
+    set_defs({{199, kPlaceB, kPartB}});
+    for (uint32_t e = 10; e < 26; ++e) {
+        spawn(e);
+        set_list(e, {{kPlaceB, 199}});
+    }
+    g_no_models = true;
+    steps(2);
+    set_list(25, {});
+    despawn(24);
+    // One other character gets the same part right away. This isn't the recovery of the first one.
+    g_no_models = false;
+    spawn(26);
+    set_list(26, {{kPlaceB, 199}});
+    const auto before = times("is drawn on character 26 now");
+    steps(2);
+    CHECK(state_of(26, kPlaceB) == KILN_VISUALS_PLACED_DRAWN && times("is drawn on character 26 now") == before);
+    int peak = 0;
+    for (int i = 0; i < 70; ++i) {
+        g_acquired = 0;
+        step();
+        peak = std::max(peak, g_acquired);
+    }
+    CHECK(peak > 0 && peak <= 4);
+    CHECK(parts_up() == 15);
+    for (uint32_t e = 10; e < 27; ++e) {
+        if (e != 24) despawn(e);
+        set_list(e, {});
+    }
+    steps(3);
+    CHECK(quiet());
+}
+
 // Off-thread slices must not call the lock-free renderer and must warn once.
 static void off_thread_slice() {
     set_defs({{100, kPlaceA, kPartA}});
@@ -1177,6 +1212,7 @@ int main(int argc, char** argv) {
     world_end();
     eight_characters();
     late_model();
+    many_late_models();
     off_thread_slice();
     owner_gone();
 

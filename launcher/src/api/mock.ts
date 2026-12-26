@@ -698,7 +698,9 @@ function cookJobs(jobs: CookJob[]): ModCook[] {
     return { id: j.id, name: j.name, reason: j.reason!, ok, ...(ok ? {} : { error: m.fails }) };
   });
 }
-const cookSteps = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
+const cookLines = (due: CookJob[]) => due.flatMap((j, i) => [`Cooking ${j.name} (${i + 1} of ${due.length})`, `${j.name}: kiln: cooking assets/cook.json (modelcook)`]);
+/** The lines as steps of a task: a single mod's cook gives no number (nothing to count). */
+const cookSteps = (due: CookJob[], stage: string): TaskStep[] => cookLines(due).map((message) => ({ stage, message, ...(due.length === 1 ? { progress: null } : {}) }));
 
 /** The background cook (commands/cook_ahead.rs): what is due, in a task of its own. When several mods are due,
  *  simulates parallel cooking (comma-separated stage ids and steady multi-mod counts); a single mod keeps the exact
@@ -708,10 +710,9 @@ function cookAhead(gid: string): string | null {
   if (!due.length || running[gid] || cookAheads.has(gid)) return null;
   const ahead = { waiting: [] as ((mods: ModCook[]) => void)[] };
   cookAheads.set(gid, ahead);
-  let steps: { stage: string; message: string }[];
+  let steps: TaskStep[];
   if (due.length === 1) {
-    const lines = cookSteps(due);
-    steps = lines.map((message) => ({ stage: `${gid}/${due[0].id}`, message }));
+    steps = cookSteps(due, `${gid}/${due[0].id}`);
   } else {
     steps = [];
     for (let done = 0; done < due.length; done++) {
@@ -941,7 +942,7 @@ function emitTask(t: Task) { tasks.set(t.id, t); mockEmit("kiln://task", clone(t
  *  activation of that kind. `fail`: the task then fails with this message, or this whole error, instead of finishing. */
 const taskHolds = new Map<string, TaskHold>();
 
-type TaskStep = string | { stage: string; message: string };
+type TaskStep = string | { stage: string; message: string; progress?: null };
 /** Waits for `gate` before the task's end, or before it leaves `stage`; then goes on, or fails with `fail`. */
 type TaskHold = { gate: string; fail?: string | KilnError; stage?: string };
 
@@ -954,7 +955,7 @@ function startTask(kind: string, title: string, steps: readonly TaskStep[], fini
   let t: Task = { id, kind, title, state: "running", progress: 0, message: null, started: now(), finished: null };
   const emitStep = (step: TaskStep, progress: number) => {
     const fields = typeof step === "string" ? { message: step } : step;
-    t = { ...t, ...fields, progress };
+    t = { ...t, progress, ...fields };
     emitTask(t);
   };
   if (steps.length) emitStep(steps[0], 0);
@@ -3178,14 +3179,15 @@ const handlers: Record<string, Handler> = {
     // Play joins the background cook: it waits for it and cooks nothing a second time
     if (ahead) {
       const id = `t${++taskSeq}-cook_run`;
-      const task: Task = { id, kind: "cook_run", title: "Cook mods", state: "running", progress: 0, message: "Cooking", started: now(), finished: null };
+      const task: Task = { id, kind: "cook_run", title: "Cooking mods", state: "running", progress: null, message: "Cooking", stage: `${gid}/`, started: now(), finished: null };
       emitTask(task);
       ahead.waiting.push((mods) => emitTask({ ...task, state: "done", progress: 1, message: "Done", finished: now(), result: { mods } }));
       return id;
     }
     const due = jobs.filter((j) => j.reason);
-    const steps = cookSteps(due);
-    return startTask("cook_run", one ? `Cooking ${one}` : "Cooking mods", steps.length ? steps : ["Nothing to cook"], () => {
+    const stage = one ? "" : `${gid}/`; // Play's cook alone says whose it is
+    const steps = cookSteps(due, stage);
+    return startTask("cook_run", one ? `Cooking ${one}` : "Cooking mods", steps.length ? steps : [{ stage, message: "Nothing to cook" }], () => {
       if (running[gid]) reject("game_running", "Close the game first: a cook writes the files the game is using.");
       return { mods: cookJobs(due) };
     }, cookStepMs);

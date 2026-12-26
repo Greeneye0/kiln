@@ -328,6 +328,59 @@ def unsafe_source_preserves_copy():
     return g
 
 
+def mods_folder_unusable():
+    """<game>/mods is a link or a file: no error for a player without an Enshwick mod; with one, the line names folder and reason."""
+    g = Game("mods_folder_unusable")
+    g.bundled()
+    error = "[E] [enshwick] kiln-enshwick: the folder "
+    os.makedirs(g.p("elsewhere"))
+    os.symlink(g.p("elsewhere"), g.p("mods"))
+    g.run()
+    g.status("nothing")
+    g.lacks("[E]")
+    g.has("no Enshwick mods; the loader does not start (the folder ")
+    g.has("cannot be used: symlink, junction or wrong file type")
+    # A mod installed by hand behind the link would have run: that is an error.
+    g.pack("elsewhere/you.hand", "you.hand")
+    g.run()
+    g.status("failed")
+    g.has(error)
+    g.has("Enshwick mods stay off")
+    # With a profile that reads no folder it does not count; a switched off entry is no error either.
+    g.pack("kiln/library/enshwick/you.a", "you.a")
+    g.profile([{"id": "you.a", "path": "library/enshwick/you.a", "enabled": False}])
+    g.run()
+    g.status("nothing")
+    g.lacks("[E]")
+    g.profile([{"id": "you.a", "path": "library/enshwick/you.a"}])
+    g.run()
+    g.status("failed")
+    g.has(error)
+    g.expect([(m.get("folder"), m.get("action")) for m in g.state().get("mods", [])] == [("you.a", "not-loaded")],
+             f"the entry is reported as not loaded: {g.state().get('mods')!r}")
+    g.expect(not os.path.exists(g.p("elsewhere/you.a")), "nothing copied through the link")
+    # "always": true asks for the loader, so a folder it cannot use is an error.
+    g.profile([])
+    g.put("kiln/config/kiln-enshwick.json", '{"always": true}')
+    g.run()
+    g.status("failed")
+    os.remove(g.p("kiln/config/kiln-enshwick.json"))
+    # A file of that name.
+    os.remove(g.p("mods"))
+    g.put("mods", "not a folder")
+    g.run()
+    g.status("nothing")
+    g.lacks("[E]")
+    g.expect(g.ens == "", "the loader wrote no log")
+    # Enshwick's own loader runs: the profile's mod is reported with the same reason.
+    g.profile([{"id": "you.a", "path": "library/enshwick/you.a"}])
+    g.copy(os.path.join(TESTS, "enshwick.dll"), "renamed-loader.dll")
+    g.run(1500, "--load", "renamed-loader.dll")
+    g.status("stepped-aside")
+    g.has("Kiln could not copy this mod there (the folder ")
+    return g
+
+
 def no_mods():
     """Play-once no-mods: the loader never starts and mods/ is left alone."""
     g = Game("no_mods")
@@ -523,7 +576,7 @@ SCENARIOS = [bundled_server, game_loader_preferred, alpha_game_loader, renamed_a
              step_aside_older_loader,
              step_aside_profile,
              stub_present_not_loaded, other_powrprof, forwarding_powrprof, stub_claimed, client_no_hold, hold_expires, no_loader,
-             broken_loader, renamed_loader_loaded, unsafe_source_preserves_copy]
+             broken_loader, renamed_loader_loaded, unsafe_source_preserves_copy, mods_folder_unusable]
 
 
 def main():

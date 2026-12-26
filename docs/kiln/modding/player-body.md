@@ -74,7 +74,9 @@ CharacterBody.Set(player.Entity, shape with { Proportions = null });
 
 - **Try-ons and turns** end when the player or creature leaves this client's world, including when the game unloads it
   at a distance. Apply them again when it returns or your own character respawns with a new id. Looking away or taking
-  off an equipped part keeps them.
+  off an equipped part keeps them. Your own character should keep them through travel or respawn while the client
+  still identifies the same local player. If the client loses its peer or misses a batch of entity events, Kiln
+  clears all try-ons and turns because it cannot tell which ids changed hands.
 - **A client never changes another player's body, nor its own, for others.** Kiln has no message for it. A mod that lets players
   choose sends its own request and lets the server decide.
 - **Players without Kiln** see the game's own body and are sent nothing of this. A Kiln before 0.2.0-dev.33.34 shows the same.

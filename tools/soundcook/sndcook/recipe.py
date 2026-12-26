@@ -652,9 +652,12 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
         frames, ch = j["stats"]["frames"], j["stats"]["channels"]
         if ch not in R.CHANNEL_CONFIG:
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
-        desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
-        data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
+        try:
+            desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
+            data = R.encode(t, R.SOUND, desc)
+            checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
+        except Exception as exc:
+            raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {exc}") from exc
         if j["opts"].get("warnings"):
             warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
@@ -693,15 +696,19 @@ def _run(path, game, native, update_manifest, cross_check, log, stack):
     for j in jobs:
         if j.get("skipped"):
             skip(j)
-    for j in V.checked_sounds(_cooked([j for j in jobs if not j.get("skipped")], native, cross_check)):
-        try:
-            if resource_error is None:
-                resource(j)
-        except Exception as exc:
-            resource_error = exc
-        finally:
-            del j["pcm"], j["qoa"]
-            j.pop("checked", None)
+    # The batch validator can suspend between yields with an open pool. Close both generators even on Ctrl-C.
+    pending = [j for j in jobs if not j.get("skipped")]
+    with (contextlib.closing(_cooked(pending, native, cross_check)) as cooked,
+          contextlib.closing(V.checked_sounds(cooked)) as checked):
+        for j in checked:
+            try:
+                if resource_error is None:
+                    resource(j)
+            except Exception as exc:
+                resource_error = exc
+            finally:
+                del j["pcm"], j["qoa"]
+                j.pop("checked", None)
     if resource_error is not None:
         raise resource_error
 

@@ -173,7 +173,10 @@ pub fn play_once(mode: &str, profile: Option<String>, dir: Option<PathBuf>, real
     if mode == PlayOnceMode::Profile {
         let Some(pid) = &profile else { bail!("play-once profile needs --profile <id>") };
         let dirs = data_dirs()?;
-        kiln_manage::profile::write_once(&dirs, pid, &g).km()?;
+        let file = kiln_manage::profile::write_once(&dirs, pid, &g).km()?;
+        for line in kiln_manage::profile::native_path_warnings(&dirs, &g, &file) {
+            println!("  note: {line}");
+        }
     } else if profile.is_some() {
         bail!("--profile only goes with mode profile");
     }

@@ -94,6 +94,9 @@ pub struct LaunchResult {
     /// (profile::refresh_active), with what it kept in the game folder (`retained`, `keptFiles`, `warnings`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<crate::profile::Activation>,
+    /// Notes for the profile selected for this start only. The active profile and its notes stay in place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub once_warnings: Vec<String>,
     /// (dev.29.17) How the game was started: `steam` (`uri` was opened) or `direct` (the launcher started the exe;
     /// `uri` is empty).
     #[serde(default = "steam_start")]
@@ -803,6 +806,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     // a start with another profile for once: the lock of each mod folder that profile loads, until Steam was asked (as
     // play_with holds them for the active profile)
     let mut _once_folders = Vec::new();
+    let mut once_warnings = Vec::new();
     // (the flag's mode first, then the gate, then the flag)
     let once_mode = match request.mode {
         LaunchMode::Profile => {
@@ -816,6 +820,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
                 _ => {
                     let pid = request.profile_id.as_deref().ok_or_else(|| Error::invalid("launch mode once needs a profileId"))?;
                     let file = gate.once_file(dirs, pid, install)?;
+                    once_warnings = crate::profile::native_path_warnings(dirs, install, &file);
                     // before the flag below: without it no start reads that file. A flag an earlier request left would
                     // now name the file just written: it goes with this refusal
                     _once_folders = hold_folders(install, &file).inspect_err(|_| {
@@ -905,7 +910,7 @@ fn start(dirs: &DataDirs, install: &GameInstall, request: &LaunchRequest, saves:
     let started = crate::util::rfc3339(now);
     let rec = LastLaunch { fingerprint, mode: request.mode, profile_id: request.profile_id.clone(), launched: started.clone() };
     let _ = crate::util::write_json_atomic(&last_launch_path(dirs, install), &rec);
-    Ok(LaunchResult { game_id: install.id.clone(), mode: request.mode, nonce, backup, uri, started, activation: None, via })
+    Ok(LaunchResult { game_id: install.id.clone(), mode: request.mode, nonce, backup, uri, started, activation: None, once_warnings, via })
 }
 
 /// Where a direct start's umu-run, Proton or Wine output goes: `<data>/logs/game-start-<installId>.log` (written again at every

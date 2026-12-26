@@ -13,6 +13,37 @@ public sealed unsafe class VisualsFakeTests
     private static VisualsNative.Table* T => (VisualsNative.Table*)KitBackend.Instance.Service(VisualsNative.Service, 1);
 
     [Fact]
+    public void The_same_local_player_keeps_a_try_on_through_travel_and_respawn_but_not_a_track_gap()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var me = new EntityId(31);
+        kiln.Visuals.SetLocalPlayer(me);
+        var saved = BodyPlacesClient.Write;
+        PlacedDraw? last = null;
+        try
+        {
+            BodyPlacesClient.Write = (_, draw) => last = draw;
+            Assert.True(BodyPlacesClient.TryOn(me.Value, 7, new PlacedRow(7, 101, 0, 0, 0, 0)));
+            VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 10));
+            VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Absent, 0));
+            Assert.NotNull(last);
+            VisualsRuntime.MarkVisualBoundary(2, me.Value);
+            VisualsRuntime.MarkVisualBoundary(1, me.Value);
+            VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 11));
+            Assert.NotNull(last);
+            VisualsRuntime.MarkVisualBoundary(5, 0);
+            VisualsRuntime.PumpLocalVisuals();
+            Assert.Null(last);
+        }
+        finally
+        {
+            BodyPlacesClient.Reset();
+            BodyPlacesClient.Write = saved;
+        }
+    }
+
+    [Fact]
     public void A_respawn_with_a_new_id_ends_the_old_characters_try_on()
     {
         using var kiln = new KilnHarness();
