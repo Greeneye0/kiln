@@ -780,7 +780,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudClear` | Shroud Sample Clear | both | jobWorker | internal | observe, after, override | `-` | `world/ShroudClear` | - |
 | `players.jumpStep` | Jump Step | both | jobWorker | internal | observe | `-` | `players/JumpStep` | - |
 | `players.terminalFallSpeed` | Terminal Fall Speed | both | jobWorker | internal | observe | `-` | `players/TerminalFallSpeed` | - |
-| `players.buttonHeld` | Player Button Test | both | any | internal | observe | `-` | `players/ButtonHeld` | - |
+| `players.buttonHeld` | Player Button Test | both | any | internal | call, observe | `-` | `players/ButtonHeld` | - |
 | `abilities.abilityTest` | Ability Test | both | jobWorker | internal | observe | `-` | `abilities/AbilityTest` | - |
 | `abilities.startSequence` | Start Sequence | both | jobWorker | internal | observe | `-` | `abilities/StartSequence` | - |
 | `world.collectEvents` | Collect Events | both | jobWorker | internal | observe | `-` | `world/CollectEvents` | - |
@@ -9360,7 +9360,7 @@ Returns the speed a fall ends at, in metres a second (20 for a player). Watch ou
 
 ### `players.buttonHeld`
 
-Tells whether a button of the player's input changed in this step: input holds two u64 bit masks, and it returns true when the button's bit is set in the one at 8 and not in the one at 0. button is the bit's number (32 jump, 37 glide). Watch out: despite its name it isn't true for as long as the button is held, and it runs many times in every step. Kiln's own way: PlayerStates.InputOf.
+Tests a button in the input passed by the caller. Its bit must be set in the u64 mask at 8 and clear in the mask at 0. The loot system uses this test for AreaLoot when choosing the player's pickup radius. For a player's input use PlayerStates.InputOf.
 
 - Stable id: `0x0036030b`
 - Symbol: `players/ButtonHeld` (both, any, win64)

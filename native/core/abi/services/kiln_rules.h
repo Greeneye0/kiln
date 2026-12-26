@@ -29,8 +29,9 @@
  *    decay_radius); MINE_ANY asks the terrain damage function again with softer hardness where it refused a material.
  *    Server world only.
  *  - Shroud: the Shroud timer's drain (fog_resistance_update): SHROUD_FREEZE skips the drain while in the Shroud and
- *    the Shroud's kill; shroud_floor holds the timer at a fraction of its max. Server world only (the HUD shows the
- *    server's replicated value).
+ *    the Shroud's kill; shroud_floor holds the timer at a fraction of its max. Server world and the client's prediction
+ *    world (the player's own game decides ahead of the server whether the Shroud killed them; the HUD shows the server's
+ *    replicated value).
  *  - gliding: the glider's step (locomotion_execution), its gravity and its stamina: GLIDE_UNLIMITED drains no stamina,
  *    glide_sink scales the sink, GLIDE_BOOST flies like a plane: the path takes its pitch from the camera, climbing
  *    trades speed for height and diving height for speed, sprint pushes along the path (up to glide_max_speed, climbing
@@ -243,13 +244,20 @@ typedef struct KilnRulesPlayer {
      * as does a non-finite number or an older struct; 0 with KILN_RULES_GLIDE_PULL_UP_SET is a stick that does not raise
      * the nose. Read by the same steering step on both sides */
     float glide_pull_up;
-    /* since 1.0 (size 136): with KILN_RULES_GLIDE_STEER (HOOK2_GLIDE_TURN), x the game's turn rate of the player's glider:
-     * any number, below 0 it turns the other way. 0 says nothing (the game's rate), as does a non-finite number or an
-     * older struct; 0 with KILN_RULES_GLIDE_TURN_SET is a glider that does not turn. The player's yaw step only; the glider
-     * item every player shares is not changed. Server world and the client's prediction world (the same number on both) */
+    /* since 1.0 (size 136): with HOOK2_GLIDE_TURN (with or without KILN_RULES_GLIDE_STEER), x the game's turn rate of
+     * the player's glider: any number, below 0 it turns the other way. 0 says nothing (the game's rate), as does a
+     * non-finite number or an older struct; 0 with KILN_RULES_GLIDE_TURN_SET is a glider that does not turn. The
+     * player's yaw step only; the glider item every player shares is not changed. Server world and the client's
+     * prediction world (the same number on both) */
     float glide_turn;
-    /* since 1.0 (size 136): KILN_RULES_GLIDE_* option bits, read with KILN_RULES_GLIDE_STEER (an older struct = 0) */
+    /* since 1.0 (size 136): KILN_RULES_GLIDE_* option bits (an older struct = 0; GLIDE_PULL_UP_SET is read with
+     * KILN_RULES_GLIDE_STEER, the rest with or without it) */
     uint32_t glide_options;
+    /* since 1.0 (size 140): with HOOK2_GLIDE_TURN, x the game's turn rate while Back (S, or back on the movement stick
+     * in stick mode 0) is held; while held it takes the place of glide_turn. 0 says nothing (glide_turn counts), as does
+     * a non-finite number or an older struct; 0 with KILN_RULES_GLIDE_TURN_BACK_SET stops turning while Back is held.
+     * Read from PlayerInput on both sides so the server and the player's prediction agree */
+    float glide_turn_back;
 } KilnRulesPlayer;
 #define KILN_RULES_PLAYER_V1_SIZE 24u
 
@@ -262,6 +270,8 @@ enum {
     KILN_RULES_GLIDE_TURN_SET = 0x2u,
     /* the same for glide_pull_up */
     KILN_RULES_GLIDE_PULL_UP_SET = 0x4u,
+    /* the same for glide_turn_back */
+    KILN_RULES_GLIDE_TURN_BACK_SET = 0x8u,
 };
 
 /* KilnRulesStatus.hooks bits: which hooks are installed on this build and side */
@@ -327,7 +337,7 @@ enum {
     KILN_RULES_HOOK2_AIR_JUMPS = 0x01u, /* the game's double jump (AIR_JUMPS, air_jump_speed) */
     KILN_RULES_HOOK2_UPDRAFTS = 0x02u,  /* the glider's updraft (UPDRAFTS) */
     KILN_RULES_HOOK2_LANDING_ROLL = 0x04u, /* the roll of a braced landing (NO_LANDING_ROLL) */
-    KILN_RULES_HOOK2_GLIDE_TURN = 0x08u, /* the steered glider's turn step (glide_turn) */
+    KILN_RULES_HOOK2_GLIDE_TURN = 0x08u, /* the glider's turn step (glide_turn, glide_turn_back) */
     KILN_RULES_HOOK2_GLIDE_DIVE = 0x10u, /* the dive's "let go of forward first" (KILN_RULES_GLIDE_DIVE_ON_HELD) */
 };
 

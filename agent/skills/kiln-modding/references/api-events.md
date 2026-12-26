@@ -178,7 +178,8 @@ without them the rules are denied (`toolRadiusUnavailable`, `mineAnyMaterialUnav
 mod's: apply a rule set to each player of the group. Not yet seen in a running game.
 1.0+ movement: `PlayerRules.AirJumps` (jumps in the air per fall), `AirJumpSpeed` (m/s, least upward speed of one),
 `UpdraftsPerFlight` (1 = the game's) and `NoLandingRoll`; guards `RulesStatus.AirJumps` / `Updrafts` / `NoLandingRoll`.
-Glide shape: `GlideBoostRule.MinSpeed`, `DiveThrust`, `DiveMaxSpeed` and `GlideSteerRule.PullUpFactor`, `TurnFactor` (unset
-= the game's) and `DiveOnHeldForward`. All of them run in the player's game too, so a player without Kiln keeps the game's own. 1.0+ fast travel (server decides):
+Glider rules include `GlideBoostRule.MinSpeed`, `DiveThrust`, `DiveMaxSpeed` and `GlideSteerRule.PullUpFactor`. `PlayerRules.GlideTurn` works with or without `GlideSteer`. `GlideTurnRule.Factor` sets the turn rate, `FactorWhileBack` overrides it while Back is held if set, and `DiveOnHeldForward` lets a player dive on take-off. Players without Kiln keep the game's controls.
+
+The server decides fast travel in 1.0 and later.
 `TravelFromShroud`, `TravelWhileFalling`, `TravelWhileGliding`, `TravelUnderWater`, `TravelWaitForGround`. Not yet seen in
 a running game.

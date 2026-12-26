@@ -379,8 +379,8 @@ internal static class BodyPartSync
                     _held = true;
                     foreach (var e in entries) Received.Add(e.Entity);
                 }
-                foreach (var e in gone) Apply(e, null);
-                foreach (var e in entries) Apply(e.Entity, e.Draw);
+                foreach (var e in gone) BodyPlacesClient.Received(e, null);
+                foreach (var e in entries) BodyPlacesClient.Received(e.Entity, e.Draw);
                 return true;
             }
             case BodyPartWire.MsgClear:
@@ -391,7 +391,7 @@ internal static class BodyPartSync
                     AdoptSessionLocked();
                     foreach (var e in entities) Received.Remove(e);
                 }
-                foreach (var e in entities) Apply(e, null);
+                foreach (var e in entities) BodyPlacesClient.Received(e, null);
                 return true;
             }
             default:
@@ -399,10 +399,7 @@ internal static class BodyPartSync
         }
     }
 
-    // what the server holds for a character, with this PC's TryOn over it, into native
-    private static void Apply(uint entity, PlacedDraw? fromServer) => Write(entity, BodyPlacesClient.Received(entity, fromServer));
-
-    /// <summary>This client: a list into native's table (BodyPlacesClient.Write, for a TryOn).</summary>
+    /// <summary>Writes this client's list into native's table after applying its try-ons.</summary>
     internal static void Write(uint entity, PlacedDraw? draw)
     {
         var ok = _host.Native(entity, draw, out var failure);
@@ -437,6 +434,7 @@ internal static class BodyPartSync
                 if (_host.IsServer)
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
+        BodyPlacesClient.FlushRedraws();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
         {
@@ -445,7 +443,7 @@ internal static class BodyPartSync
             pending = [.. Pending];
             Pending.Clear();
         }
-        foreach (var (entity, list) in pending) Apply(entity, list);
+        foreach (var (entity, list) in pending) BodyPlacesClient.Received(entity, list);
     }
 
     private static void OnClientTick(in TickInfo _) => ClientTick();
@@ -482,7 +480,7 @@ internal static class BodyPartSync
         return false;
     }
 
-    // BodyPlacesClient's two ends on this side: TryOn writes through Write, StateOf asks native
+    // BodyPlacesClient writes the combined list through Write and asks native for StateOf.
     private static void Hook()
     {
         BodyPlacesClient.Write = Write;

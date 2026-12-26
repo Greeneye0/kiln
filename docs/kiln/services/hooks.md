@@ -47,10 +47,56 @@ Stability tiers are informational:
 
 The 1.0 promise covers only **advanced**. On a mod's first use of a **service** or **internal** entry, Kiln logs one
 information line per mod and function (`<mod> uses <function>, which is <tier>: it may change in any Kiln release.`)
-and records the same entry in `state/hooks.json` under `gameFunctions.nonAdvancedUses`. Priority ranges, the engine
+and records the same entry in `state/hooks.json` under `gameFunctions.nonAdvancedUses`. After the first 8 lines for a
+mod, Kiln folds further functions into one summary line per mod when `state/hooks.json` is written, while still listing
+every function there. Priority ranges, the engine
 boundary (`INT32_MIN`), `KILN_GF_SUB_TYPED_ISOLATED`, and link aliases remain reserved for Kiln's own services.
 `KILN_GF_ERR_STABILITY_DENIED` remains defined in the ABI; only the host's community library catalog projection
 answers it now.
+
+### Work on each renderer before it submits a frame (native, since 1.0)
+
+Use `render.instanceStage` on a client. Each subscribed owner runs once before
+the game stages **that renderer's** instances. A frame can have several renderers.
+Use the renderer passed to the callback, keep separate handles per renderer and
+keep the subscription alive. Kiln runs the next handler and the game for you.
+
+Here `view(renderer)` is your mod's checked view of this renderer. It supplies
+the VFX scene, a loaded effect id, a world transform, settings, a handle and
+whether the light should still be there. The two native signatures below are
+for the game's Win64 entries. Bind the generated headers to the service first.
+
+```cpp
+namespace gf = kiln::gate::functions;
+using Create = uint32_t* (*)(uint32_t*, void*, const void*, const void*, const void*);
+using Move = void (*)(void*, uint32_t, const void*);
+auto create = reinterpret_cast<Create>(gf::vfx::createInstance::address());
+auto move = reinterpret_cast<Move>(gf::vfx::setTransform::address());
+auto stage = gf::render::instanceStage::before(owner, [=](gf::render::instanceStage::BeforeEvent& e) {
+    auto& v = view(e.scene);
+    if (!v.scene || !create || !move) return;
+    if (!v.wanted && v.handle) {
+        if (gf::vfx::destroyInstance::call(owner, v.scene, v.handle).ok()) v.handle = 0;
+    } else if (v.wanted && !v.handle && v.hasRoom) {
+        create(&v.handle, v.scene, v.guid, &v.transform, v.settings);
+    } else if (v.wanted && v.handle) move(v.scene, v.handle, &v.transform);
+});
+```
+
+Use the client build's `vfx/holder.scene` constant and a checked pointer read
+from the renderer to obtain its VFX scene. Verify that the scene and the
+instance's full handle (including its generation) still match before each use.
+Drop stale handles. Pass the effect's 16 resource-id bytes, a 56-byte world
+transform and its own user parameters with the game's override flags.
+`gf::vfx::setSettings::call` updates a running instance's parameters at the same
+stage. Request removal while you still have the stage callback, then release
+the subscription. A removed hook does not destroy a game instance.
+
+The direct calls here are specific to the stage before submission. Creation
+has no generated `call`, and the generated `setTransform::call` is for the
+client main thread. A native address has no thread or argument checks.
+Do not keep a scene pointer for work on another thread. The function names
+are available in `game_functions/render.g.h` and `game_functions/vfx.g.h`.
 
 ### Wrap a function: one native hook that calls the game in the middle
 

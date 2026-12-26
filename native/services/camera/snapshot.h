@@ -12,7 +12,7 @@
 //
 // The renderer is opaque: no size is assumed, nothing is allocated or copied whole. A Renderer borrow reads only the
 // regions the chapter allows (2.10b): the client-world field, the selected pose (56 bytes) and lens, the projection
-// descriptor's prefix; and it writes only the selected pose's 52 value bytes (S5). Every access goes through a
+// descriptor's prefix; and it can write the selected pose's 52 value bytes and the clip pair. Every access goes through a
 // RendererMem, which is a structured-exception guarded copy in the game and a byte buffer in the host tests.
 //
 // Threads. The hooks run on the render path (any thread; not measured, G7): they read atomics and the renderer, write
@@ -61,7 +61,7 @@ struct RenderLayout {
     static bool make(const std::function<bool(const char* name, int64_t* out)>& constant, RenderLayout* out, std::string* why);
     // The chapter's permitted regions: [client_world, +8), [pose, +56), [sel_near, +12), [proj_aspect - 4, +20).
     bool readable(uint64_t offset, size_t n) const;
-    // Only the selected pose's first 52 bytes (position and rotation; the scale and the padding stay).
+    // The selected pose's first 52 bytes and the adjacent near/far pair as a single operation.
     bool writable(uint64_t offset, size_t n) const;
 };
 
@@ -156,10 +156,11 @@ public:
     void capture(const Renderer& r);
 
     // ---- what the render transaction wrote (render_tx.h) ----
-    enum : uint32_t { kWrotePose = 1, kWroteFov = 2 };
+    enum : uint32_t { kWrotePose = 1, kWroteFov = 2, kWroteClip = 4 };
     struct Expected {
         uint64_t gen = 0;    // the plan whose values were written (0: nothing was written this frame)
-        uint32_t wrote = 0;  // kWrotePose | kWroteFov
+        uint32_t wrote = 0;  // kWrotePose | kWroteFov | kWroteClip
+        float clip[2]{}, original_clip[2]{};
         float fov = 0;       // radians, as handed to the game's store
         int64_t position[3] = {0, 0, 0};
         float rotation[4] = {0, 0, 0, 0};
@@ -207,7 +208,7 @@ private:
         uint32_t epoch = 0, pad = 0;
         Expected expected;
     };
-    static_assert(sizeof(Expected) == 128 && sizeof(Pending) % 8 == 0, "copied as whole words");
+    static_assert(sizeof(Expected) == 144 && sizeof(Pending) % 8 == 0, "copied as whole words");
     struct OutcomeSlot {
         std::atomic<uint64_t> seq{0}, gen{0}, frame{0}, matched{0};  // matched: bit 0 matched, bit 1 the pose below
         std::atomic<uint64_t> position[3]{}, rotation[2]{}, captured{0};

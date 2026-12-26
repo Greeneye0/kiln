@@ -12,6 +12,18 @@ public static class LocalRender
     public static readonly global::Kiln.GateField<int> Outlines = new("localRender", "outlines");
     /// <summary>Kiln's overlay has the input (its menu or a window takes the mouse). (read-only)</summary>
     public static readonly global::Kiln.GateField<bool> OverlayOpen = new("localRender", "overlayOpen");
+    /// <summary>The <c>lights</c> fields.</summary>
+    public static class Lights
+    {
+        /// <summary>The <c>reach</c> fields.</summary>
+        public static class Reach
+        {
+            /// <summary>Distance where the far lights start fading on this client, in metres. (read-only)</summary>
+            public static readonly global::Kiln.GateField<double> Min = new("localRender", "lights.reach.min");
+            /// <summary>Distance where the far lights disappear on this client, in metres. (read-only)</summary>
+            public static readonly global::Kiln.GateField<double> Max = new("localRender", "lights.reach.max");
+        }
+    }
     /// <summary>Outlines an entity for the calling mod in the game's own highlight (kiln_render.h outline).</summary>
     public static global::Kiln.GateAction Outline(global::Kiln.GateKey key, long entity, long rgba, long? priority = null, long? durationMs = null)
     {
@@ -33,5 +45,19 @@ public static class LocalRender
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "gameUi", a);
+    }
+    /// <summary>Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.</summary>
+    public static global::Kiln.GateAction SetLightReach(global::Kiln.GateKey key, double min, double max)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("min", min);
+        a.Set("max", max);
+        return global::Kiln.GateActions.Of(Name, key, "setLightReach", a);
+    }
+    /// <summary>Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.</summary>
+    public static global::Kiln.GateAction ClearLightReach(global::Kiln.GateKey key)
+    {
+        var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "clearLightReach", a);
     }
 }

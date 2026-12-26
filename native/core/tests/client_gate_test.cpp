@@ -13,8 +13,7 @@
 //    markers/gate_spec.h): the schema's checked arguments to the services' own records; what the schema cannot say is
 //    refused gate:range;
 //  - v1-gate-media: localAudio.voiceover/narrate, localMarkers.set and playerMarkers.send list their arguments in the catalog
-//    and stay unproven (gate:unproven before any side rule or handler); under an isolated test activation the real dispatch
-//    runs one handler call with one record, and the side rules hold.
+//    and dispatch once with one record under the shipping side rules.
 // Run by test-client-gate.sh (ASan/UBSan).
 #include <chrono>
 #include <cstdio>
@@ -310,10 +309,9 @@ void server_stand_ins() {
             check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned"),
                   std::string("server: ") + ref + " is refused gate:client_owned (" + r.reason + ")");
         }
-        // an action the schema leaves unproven is named by its state first, on every side (as localMarkers.set is)
         const KilnGateResult vo = s.act(s.mod, "localAudio[world].voiceover", "{}", KILN_WORLD_SERVER);
-        check(vo.outcome == KILN_GATE_REFUSED && has(vo.reason, "gate:unproven"),
-              std::string("server: the unproven localAudio.voiceover is refused gate:unproven (") + vo.reason + ")");
+        check(vo.outcome == KILN_GATE_REFUSED && has(vo.reason, "gate:client_owned"),
+              std::string("server: voiceover belongs to the client (") + vo.reason + ")");
         check(screen.calls.empty(), "server: no binder ran (the service's own localScreen neither)");
         const char* const fields[] = {"localScreen[world].playing", "localAudio[world].live", "localRender[world].outlines",
                                       "localUi[world].providers",   "localMap[world].open",   "localPlayer[world].entity"};
@@ -537,6 +535,12 @@ void camera_mapper() {
               r.endpoint == KILN_CAMERA_LOCAL_VISUAL && r.player_entity == 0 && r.lens_source == KILN_CAMERA_LENS_CONSTANT &&
               r.fov_y_degrees == 40 && r.duration_ms == 3000 && r.priority == 5 && r.input_policy == KILN_CAMERA_VISUAL_ONLY,
           "camera: a lens lease for the local player (player 0: LOCAL_VISUAL's local player)");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":500,"durationMs":350})", &a, &why) &&
+              kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why) && r.parts == KILN_CAMERA_CLIP &&
+              r.near_plane == 2 && r.far_plane == 500 &&
+              !kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why), "camera: clip pair alone and local only");
+    check(args_of(gs::kLocalCameraActions, gs::kLocalCameraActClip, R"({"near":2,"far":2,"durationMs":350})", &a, &why) &&
+              !kcam::visual_from_args(a, KILN_CAMERA_LOCAL_VISUAL, 0, &r, &why), "camera: coincident planes refused");
     check(args_of(gs::kPlayerCameraActions, gs::kPlayerCameraActVisual, R"({"durationMs": 800, "shakeAmplitude": 0.2, "shakeFalloffMs": 300})", &a, &why) &&
               kcam::visual_from_args(a, KILN_CAMERA_REMOTE_VISUAL, 9, &r, &why) && r.parts == KILN_CAMERA_SHAKE && r.player_entity == 9 &&
               r.shake.amplitude_metres == 0.2f && r.shake.frequency_hz == 8.0f && r.shake.falloff_ms == 300 && r.lens_source == 0,
@@ -692,9 +696,7 @@ void media_mapper() {
     }
 }
 
-// v1-gate-media on the real Gate: the four actions' catalog entries carry their arguments and stay unproven on this build:
-// refused gate:unproven before any side rule or handler. Under an isolated test activation (set_mapping 0 on this test's
-// own Gate, never a lock or a schema) the real dispatch runs the handler once and records the call once with its receipt;
+// The shipping Gate dispatches each media action once and records its receipt once;
 // a client-owned action is refused gate:client_owned on a server, and a server-owned one on a joined client becomes a
 // request (gate:server_owned without a channel), never run there.
 uint32_t g_media_calls = 0;
@@ -762,39 +764,22 @@ void media_gate() {
                           e_set = entry_of(cat, "localMarkers.set"), e_send = entry_of(cat, "playerMarkers.send");
         // each argument: type, required, then its range or values, then its doc
         check(has(e_vo, R"("line":{"type":"string","required":false,)") && has(e_vo, R"("speaker":{"type":"int","required":false,"min":0,"max":4294967295,)") &&
-                  has(e_vo, R"("at":{"type":"vec3","required":false,)") && has(e_vo, R"("receipt":{"sound":"int"})") && has(e_vo, R"("state":"unproven")"),
-              "media: the catalog lists voiceover's arguments, none required on the wire, its receipt, unproven (" + e_vo.substr(0, 400) + ")");
+                  has(e_vo, R"("at":{"type":"vec3","required":false,)") && has(e_vo, R"("receipt":{"sound":"int"})") && has(e_vo, R"("state":"proven")"),
+              "media: the catalog lists voiceover's arguments, none required on the wire, its receipt, proven (" + e_vo.substr(0, 400) + ")");
         check(has(e_nr, R"("line":{"type":"string","required":false,)") && has(e_nr, R"("nameLoca":{"type":"int","required":false,"min":0,"max":4294967295,)") &&
-                  has(e_nr, R"("descriptionLoca":{)") && has(e_nr, R"("state":"unproven")"),
+                  has(e_nr, R"("descriptionLoca":{)") && has(e_nr, R"("state":"proven")"),
               "media: ... narrate's");
         for (const std::string* e : {&e_set, &e_send})
             check(has(*e, R"("key":{"type":"string","required":false,)") && has(*e, R"("position":{"type":"vec3","required":false,)") &&
                       has(*e, R"("textStyle":{"type":"enum","required":false,"values":["none","playerName","mapPlayerName","mapLabel","placeName","bossName","title","notice","hint"])") &&
                       has(*e, R"("shape":{"type":"enum","required":false,"values":["diamond","circle","square","none"])") && !has(*e, "\"follow\"") &&
-                      has(*e, R"("state":"unproven")"),
+                      has(*e, R"("state":"proven")"),
                   "media: ... set's and send's, the marker JSON's names (" + e->substr(0, 200) + ")");
         check(has(e_set, R"("receipt":{"affected":"int"})") && has(e_send, R"("committed":"bool")") && has(e_send, R"("affected":"int")") &&
                   has(e_send, R"("queued":"int")") && has(e_send, R"("refused":"int")") && has(e_send, R"("delivery":"string")") &&
                   has(e_send, R"("side":"server")") && has(e_set, R"("side":"client")"),
               "media: set's receipt is affected; send's keeps committed and the delivery");
 
-        // this build: unproven, refused before the side rules (no request either) and before any handler
-        const struct { const char* ref; const char* json; uint32_t world; } prod[] = {
-            {"localAudio[world].voiceover", vo, KILN_WORLD_CLIENT}, {"localAudio[world].narrate", nr, KILN_WORLD_CLIENT},
-            {"localMarkers[world].set", mark, KILN_WORLD_CLIENT},   {"playerMarkers[e:3].send", mark, KILN_WORLD_SERVER},
-            {"localAudio[world].voiceover", "{}", KILN_WORLD_CLIENT}};
-        for (const auto& x : prod) {
-            const KilnGateResult r = c.act(c.mod, x.ref, x.json, x.world);
-            check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven") && g_media_calls == 0 && c.sent == 0,
-                  std::string("media: ") + x.ref + " is refused gate:unproven on this build, no handler, no request (" + r.reason + ")");
-        }
-
-        // the isolated test activation: this test's Gate only
-        check(c.g->set_mapping(audio->field(gs::kLocalAudioFieldVoiceover), 0, ks("")) == KILN_OK &&
-                  c.g->set_mapping(audio->field(gs::kLocalAudioFieldNarrate), 0, ks("")) == KILN_OK &&
-                  c.g->set_mapping(local->field(gs::kLocalMarkersFieldSet), 0, ks("")) == KILN_OK &&
-                  c.g->set_mapping(player->field(gs::kPlayerMarkersFieldSend), 0, ks("")) == KILN_OK,
-              "media: a test activation of the four (set_mapping 0 on this Gate)");
         KilnGateResult r = c.act(c.mod, "localAudio[world].voiceover", vo, KILN_WORLD_CLIENT);
         std::string rec = c.records();
         check(r.outcome == KILN_GATE_APPLIED && g_media_calls == 1 && c.sent == 0 && count_of(rec, R"("receipt":{"sound":5})") == 1 &&
@@ -832,13 +817,7 @@ void media_gate() {
         check(audio->attach(&s.t, &kActionsInternal, s.svc) && local->attach(&s.t, &kActionsInternal, s.svc) &&
                   player->attach(&s.t, &kActionsInternal, s.svc),
               "media: the three register on a server");
-        KilnGateResult r = s.act(s.mod, "playerMarkers[e:3].send", mark, KILN_WORLD_SERVER);
-        check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven") && g_media_calls == 4,
-              std::string("media: send on a server: unproven on this build (") + r.reason + ")");
-        s.g->set_mapping(audio->field(gs::kLocalAudioFieldVoiceover), 0, ks(""));
-        s.g->set_mapping(local->field(gs::kLocalMarkersFieldSet), 0, ks(""));
-        s.g->set_mapping(player->field(gs::kPlayerMarkersFieldSend), 0, ks(""));
-        r = s.act(s.mod, "localAudio[world].voiceover", vo, KILN_WORLD_SERVER);
+        KilnGateResult r = s.act(s.mod, "localAudio[world].voiceover", vo, KILN_WORLD_SERVER);
         check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned") && g_media_calls == 4,
               std::string("media: voiceover activated on a server is refused gate:client_owned, no handler (") + r.reason + ")");
         r = s.act(s.mod, "localMarkers[world].set", mark, KILN_WORLD_SERVER);

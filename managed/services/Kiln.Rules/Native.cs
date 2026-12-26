@@ -46,6 +46,7 @@ internal static unsafe class RulesNative
     public const uint GlideDiveOnHeld = 0x1; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
     public const uint GlideTurnSet = 0x2; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
     public const uint GlidePullUpSet = 0x4; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
+    public const uint GlideTurnBackSet = 0x8; // kiln-game-value: not a game value: Kiln's own C ABI option bit (kiln_rules.h)
 
     // KilnRulesStatus.hooks
     public const uint HookFly = 0x01, HookCursor = 0x02, HookCosts = 0x04, HookDig = 0x08, HookZone = 0x10, HookShroud = 0x20,
@@ -129,8 +130,9 @@ internal static unsafe class RulesNative
         public float GlideDiveThrust;
         public float GlideDiveMax;
         public float GlidePullUp;  // since 1.0 (size 128); x the steered glider's pull-up rate, with GlidePullUpSet
-        public float GlideTurn;  // since 1.0 (size 136); x the steered glider's turn rate, with GlideTurnSet
-        public uint GlideOptions;  // GlideDiveOnHeld, GlideTurnSet and GlidePullUpSet, read with the steering
+        public float GlideTurn;  // since 1.0 (size 136); x the glider's turn rate, with GlideTurnSet
+        public uint GlideOptions;  // GlideDiveOnHeld, GlideTurnSet, GlidePullUpSet and GlideTurnBackSet
+        public float GlideTurnBack;  // since 1.0 (size 140); x the glider's turn rate while Back is held, with GlideTurnBackSet
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -283,7 +285,7 @@ internal static unsafe class RulesNative
         FlightVerticalSpeed = p.FlightVerticalSpeed, FlightVerticalSprint = p.FlightVerticalSprint,
         AirJumps = (uint)Math.Max(p.AirJumps, 0), AirJumpSpeed = p.AirJumpSpeed, Updrafts = (uint)Math.Max(p.Updrafts, 0),
         GlideMinSpeed = p.GlideMinSpeed, GlideDiveThrust = p.GlideDiveThrust, GlideDiveMax = p.GlideDiveMax,
-        GlidePullUp = p.GlidePullUp, GlideTurn = p.GlideTurn, GlideOptions = p.GlideOptions,
+        GlidePullUp = p.GlidePullUp, GlideTurn = p.GlideTurn, GlideOptions = p.GlideOptions, GlideTurnBack = p.GlideTurnBack,
     };
 
     public static string Text(byte* p, int max)
@@ -321,7 +323,7 @@ internal static unsafe class RulesInternalNative
         ExtRakeRadius = 1u << 11, ExtOvergrowthRadius = 1u << 12, ExtDecayRadius = 1u << 13, ExtMineAny = 1u << 14,
         ExtFlightBaseOnly = 1u << 15, ExtFlightPose = 1u << 16, ExtFlightSpeeds = 1u << 17,
         ExtAirJumps = 1u << 18, ExtAirJumpSpeed = 1u << 19, ExtUpdrafts = 1u << 20,
-        ExtNoLandingRoll = 1u << 21;
+        ExtNoLandingRoll = 1u << 21, ExtGlideTurn = 1u << 22;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Policy
@@ -454,7 +456,7 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     float FlightVerticalSpeed = RulesNativePart.DefaultFlightVerticalSpeed,
     float FlightVerticalSprint = RulesNativePart.DefaultFlightVerticalSprint, int AirJumps = 0, float AirJumpSpeed = 0f,
     int Updrafts = 0, float GlideMinSpeed = 0f, float GlideDiveThrust = 0f, float GlideDiveMax = 0f,
-    float GlidePullUp = 0f, float GlideTurn = 0f, uint GlideOptions = 0)
+    float GlidePullUp = 0f, float GlideTurn = 0f, uint GlideOptions = 0, float GlideTurnBack = 0f)
 {
     // since 0.2.0-dev.33.23: the flight's vertical speed (m/s) and sprint factor before the rule (flight_math.h kClimb, kFast)
     public const float DefaultFlightVerticalSpeed = 8f, DefaultFlightVerticalSprint = 2.5f;
@@ -467,13 +469,13 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     private const uint GlideFlags = RulesNative.GlideUnlimited | RulesNative.GlideBoost | RulesNative.GlideSteer | RulesNative.GlideStrength;
 
     /// <summary>Changes the glide (which the player's game predicts).</summary>
-    public bool HasGlide => (Flags & GlideFlags) != 0 || GlideSink != 1f;
+    public bool HasGlide => (Flags & GlideFlags) != 0 || GlideSink != 1f || HasGlideTurn || HasGlideDive;
 
     public RulesNativePart WithoutGlide => this with
     {
         Flags = Flags & ~GlideFlags, GlideSink = 1f, GlideThrust = 0f, GlideMaxSpeed = 0f, GlideLift = 0f, GlideCoast = 0f,
         GlideClimb = 0f, GlideSteerLimit = 0f, GlideMinSpeed = 0f, GlideDiveThrust = 0f, GlideDiveMax = 0f,
-        GlidePullUp = 0f, GlideTurn = 0f, GlideOptions = 0,
+        GlidePullUp = 0f, GlideTurn = 0f, GlideOptions = 0, GlideTurnBack = 0f,
     };
 
     /// <summary>The glide's 1.0 values: the boost's lowest speed and dive speed, the steered glider's pull-up factor (which
@@ -490,20 +492,27 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
     };
 
     /// <summary>Without glider steering: for a game that has not confirmed it predicts the steering hook, the glide
-    /// (GlideBoost's plane path included) runs as before steering existed.</summary>
+    /// (GlideBoost's plane path included) runs as before steering existed. GlideTurn and DiveOnHeldForward stay.</summary>
     public RulesNativePart WithoutSteer => this with
     {
-        Flags = Flags & ~RulesNative.GlideSteer, GlideSteerLimit = 0f, GlidePullUp = 0f, GlideTurn = 0f, GlideOptions = 0,
+        Flags = Flags & ~RulesNative.GlideSteer, GlideSteerLimit = 0f, GlidePullUp = 0f,
+        GlideOptions = GlideOptions & ~RulesNative.GlidePullUpSet,
     };
 
-    /// <summary>The steered glider's turn factor, and its dive on a held forward (each a hook of its own, which the player's
-    /// game predicts). Since 1.0.</summary>
-    public bool HasGlideTurn => (GlideOptions & RulesNative.GlideTurnSet) != 0;  // any number, 0 and below too
+    /// <summary>The glider's turn factors (plain and while Back is held), and its dive on a held forward (each a hook of
+    /// its own, which the player's game predicts). Since 1.0.</summary>
+    public bool HasGlideTurn => (GlideOptions & (RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet)) != 0;  // any number, 0 and below too
+    public bool HasGlideTurnFactor => (GlideOptions & RulesNative.GlideTurnSet) != 0;
+    public bool HasGlideTurnBack => (GlideOptions & RulesNative.GlideTurnBackSet) != 0;
     public bool HasGlideDive => (GlideOptions & RulesNative.GlideDiveOnHeld) != 0;
 
     /// <summary>Without them: for a game that has not confirmed the hook (it would turn, or ignore the held forward, while
     /// the server's character does not).</summary>
-    public RulesNativePart WithoutGlideTurn => this with { GlideTurn = 0f, GlideOptions = GlideOptions & ~RulesNative.GlideTurnSet };
+    public RulesNativePart WithoutGlideTurn => this with
+    {
+        GlideTurn = 0f, GlideTurnBack = 0f,
+        GlideOptions = GlideOptions & ~(RulesNative.GlideTurnSet | RulesNative.GlideTurnBackSet),
+    };
     public RulesNativePart WithoutGlideDive => this with { GlideOptions = GlideOptions & ~RulesNative.GlideDiveOnHeld };
 
     private const uint FlightFlags = RulesNative.CharacterFlight | RulesNative.FlightBaseOnly | RulesNative.FlightKey | RulesNative.FlightOn |
@@ -581,7 +590,9 @@ internal readonly record struct RulesNativePart(uint Flags, float BuildCost, flo
         (GlideMinSpeed > 0f || GlideDiveThrust > 0f || GlideDiveMax > 0f
             ? $", glide at least {GlideMinSpeed} m/s, dive {GlideDiveThrust} m/s² up to {GlideDiveMax} m/s" : "") +
         (HasGlidePullUp ? $", pull-up x{GlidePullUp}" : "") +
-        (HasGlideTurn ? $", turn x{GlideTurn}" : "") + (HasGlideDive ? ", a held forward dives" : "") +
+        (HasGlideTurnFactor ? $", turn x{GlideTurn}" : "") +
+        (HasGlideTurnBack ? $", turn while back x{GlideTurnBack}" : "") +
+        (HasGlideDive ? ", a held forward dives" : "") +
         (HasNoLandingRoll ? ", no landing roll" : "") +
         (Landing != 0 ? $", protected teleport {Landing}" : "");
 }

@@ -33,17 +33,15 @@ const Row kRows[] = {
     {"wine, unknown value", "11.0", "yes", true, true, true,
      "on (Wine 11.0; kiln.json \"unloadAtExit\": \"yes\", counted as auto)"},
     {"wine, a JSON true", "11.0", "true", true, true, true, "on (Wine 11.0;"},
-    // native Windows: the link is placed for Kiln's own exit steps; the plugins' handlers only with "on"
-    {"native, not set", "", nullptr, true, false, false,
-     "Kiln's own exit steps only on native Windows (plugin on_unload handlers are off there by default, not yet "
-     "proven; kiln.json \"unloadAtExit\" not set: auto)"},
-    {"native, auto", "", "auto", true, false, false, "Kiln's own exit steps only on native Windows"},
-    {"native, on", "", "on", true, true, false,
-     "on on native Windows (kiln.json \"unloadAtExit\": \"on\"; proven under Wine only)"},
+    {"native, not set", "", nullptr, true, true, false, "on (native Windows; kiln.json \"unloadAtExit\" not set: auto)"},
+    {"native, auto", "", "auto", true, true, false, "on (native Windows; kiln.json \"unloadAtExit\": auto)"},
+    {"native, on", "", "on", true, true, false, "on (native Windows; kiln.json \"unloadAtExit\": \"on\")"},
     {"native, off", "", "off", false, false, false, "off (kiln.json \"unloadAtExit\": \"off\")"},
-    {"native, unknown value", "", "maybe", true, false, true, "Kiln's own exit steps only on native Windows"},
-    {"native, empty string", "", "", true, false, true, "Kiln's own exit steps only on native Windows"},
-    {"native, \"ON\" (case does not matter)", "", "ON", true, true, false, "on on native Windows"},
+    {"native, unknown value", "", "maybe", true, true, true,
+     "on (native Windows; kiln.json \"unloadAtExit\": \"maybe\", counted as auto)"},
+    {"native, empty string", "", "", true, true, true, "on (native Windows;"},
+    {"native, \"ON\" (case does not matter)", "", "ON", true, true, false, "on (native Windows;"},
+    {"native, \"Off\" (case does not matter)", "", "Off", false, false, false, "off ("},
     {"wine, \"Off\" (case does not matter)", "9.0-ge", "Off", false, false, false, "off ("},
 };
 }  // namespace

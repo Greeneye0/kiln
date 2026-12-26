@@ -70,4 +70,5 @@ static Kiln.Visuals.OverlaysOf(Kiln.EntityId entity) -> System.Collections.Gener
 static Kiln.Visuals.SetLocalOverlayPreview(Kiln.OverlayLayer! layer) -> void
 static Kiln.Visuals.SetOverlay(Kiln.EntityId entity, Kiln.OverlayLayer! layer) -> void
 [KILNX037]static Kiln.Appearance.ClientOf(Kiln.EntityId character) -> Kiln.CharacterLook?
+[KILNX037]static Kiln.BodyPlaces.EndTryOnAt(Kiln.EntityId character, Kiln.BodyPlaceRef place) -> bool
 [KILNX037]static Kiln.BodyPlaces.TriedOn(Kiln.EntityId character) -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPlaceRef, Kiln.PlacedPart?>!

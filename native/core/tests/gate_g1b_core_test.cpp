@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "nlohmann/json.hpp"
@@ -156,8 +157,7 @@ std::vector<uint64_t> take_tickets(const KilnGateNetApi* net) {
     return tickets;
 }
 
-// Use the shipping descriptors and client binder without enabling an unproven
-// action. suppress and send use the same entity key formatter.
+// Test the shipping entity key formatter and a temporary refusal on this Gate alone.
 void request_keys() {
     namespace schema = kiln::gate::schema;
     World c(KILN_SIDE_CLIENT);
@@ -221,13 +221,18 @@ void request_keys() {
     check(notices == std::vector<std::string>(2, "playerMarkers.suppress"),
           "keys: the client gets both refusals without inventing an entity ref");
     w.field = markers.field(schema::kPlayerMarkersFieldSend);
+    check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:no_key") && take().empty(),
+          "keys: send also refuses a holder before encoding");
+    gate.turn(KILN_WORLD_CLIENT, 2);
+    check(gate.set_mapping(w.field, KILN_REGISTRY_UNPROVEN, ks("test mapping")) == KILN_OK,
+          "keys: simulate a build where the action is unavailable");
     check(gate.write(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") && take_tickets(net).empty(),
           "keys: the unproven mapping still takes precedence");
     notices.clear();
     w.key = kiln::clientgate::entity(100);
     check(gate.request(owner, &w, &t) == KILN_OK && has(res(gate, t).reason, "gate:unproven") &&
               res(gate, t).outcome == KILN_GATE_REFUSED, "keys: a valid recipient cannot bypass an unproven mapping");
-    gate.turn(KILN_WORLD_CLIENT, 2);
+    gate.turn(KILN_WORLD_CLIENT, 3);
     check(notices == std::vector<std::string>{"playerMarkers.send", "playerMarkers[e:100].send"},
           "keys: both mapping refusals reach the joined client with honest refs");
     notices.clear();

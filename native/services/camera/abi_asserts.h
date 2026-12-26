@@ -55,7 +55,7 @@ static_assert(sizeof(KilnCameraCloser) == 16, "closer");
 static_assert(KILN_CAMERA_REQUEST_V1_BYTES == 128 && offsetof(KilnCameraRequest, closer) == KILN_CAMERA_REQUEST_V1_BYTES, "a request's released part");
 static_assert(sizeof(KilnCameraSpeedRow) == 16 && KILN_CAMERA_MAX_SPEED_ROWS == 16 && sizeof(KilnCameraMotion) == 280 && offsetof(KilnCameraMotion, speed_rows) == 24, "motion");
 static_assert(sizeof(KilnCameraTilt) == 16 && sizeof(KilnCameraKick) == 24 && offsetof(KilnCameraKick, rise_ms) == 16, "tilt and kick");
-static_assert(sizeof(KilnCameraRequest) == 440 && offsetof(KilnCameraRequest, tilt) == 424 && offsetof(KilnCameraRequest, motion) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
+static_assert(sizeof(KilnCameraRequest) == 448 && offsetof(KilnCameraRequest, near_plane) == 440 && offsetof(KilnCameraRequest, tilt) == 424 && offsetof(KilnCameraRequest, motion) == 144 && offsetof(KilnCameraRequest, priority) == 32 && offsetof(KilnCameraRequest, fov_y_degrees) == 40 &&
                   offsetof(KilnCameraRequest, camera_id) == 44 && offsetof(KilnCameraRequest, profile) == 48 && offsetof(KilnCameraRequest, shake) == 100 &&
                   offsetof(KilnCameraRequest, key_count) == 116 && offsetof(KilnCameraRequest, keys) == 120,
               "request");
@@ -72,7 +72,7 @@ static_assert(KILN_CAMERA_LEASE_PENDING == 1 && KILN_CAMERA_LEASE_ACTIVE == 2 &&
               "lease states and flags");
 static_assert(offsetof(KilnCameraLeaseInfo, flags) == 20 && offsetof(KilnCameraLeaseInfo, owner) == 24 && offsetof(KilnCameraLeaseInfo, lease) == 32 &&
                   offsetof(KilnCameraLeaseInfo, revision) == 40 && offsetof(KilnCameraLeaseInfo, elapsed_ms) == 48 && offsetof(KilnCameraLeaseInfo, request) == 56 &&
-                  sizeof(KilnCameraLeaseInfo) == 496 && sizeof(KilnCameraLeaseInfo) == 56 + sizeof(KilnCameraRequest),
+                  sizeof(KilnCameraLeaseInfo) == 504 && sizeof(KilnCameraLeaseInfo) == 56 + sizeof(KilnCameraRequest),
               "lease info");
 static_assert(sizeof(KilnCameraApi) == 112 && offsetof(KilnCameraApi, capabilities) == 8 && offsetof(KilnCameraApi, get_visual) == 56 &&
                   offsetof(KilnCameraApi, transport_ended) == 80 && offsetof(KilnCameraApi, lease_info) == 88 && offsetof(KilnCameraApi, leases_of) == 96 &&

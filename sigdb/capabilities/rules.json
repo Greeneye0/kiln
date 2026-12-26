@@ -1233,6 +1233,7 @@
           "kiln.rules"
         ],
         "literals": [
+          "native/services/rules/glide_steer_math.h#steers_mode movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)",
           "native/services/rules/glide_steer_math.h#steers_mode movementStickInputMode 0 = YawSpeedPitchSpeed (the only mode steered)"
         ]
       },
@@ -1244,6 +1245,23 @@
         }
       ],
       "writes": [
+        {
+          "what": "actor_rotation's pitch step (xmm6) replaced by steer_step for GLIDE_STEER",
+          "via": [
+            "rules/GlideSteer"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.actor_input",
+            "rules/rot.player_input",
+            "rules/rot.move_z",
+            "rules/input.stick_mode"
+          ],
+          "literals": [
+            "native/services/rules/glide_steer_math.h#steers_mode stick mode 0"
+          ],
+          "at": "native/services/rules/steer.cpp#steer_body"
+        },
         {
           "what": "actor_rotation's pitch step (xmm6) replaced by steer_step for GLIDE_STEER",
           "via": [
@@ -1283,17 +1301,25 @@
       "confidence": "checked",
       "inputs": {
         "capabilities": [
-          "kiln.rules"
+          "kiln.rules",
+          "rules.glide_stick"
         ],
         "symbols": [
           "rules/GlideSteerInput"
         ],
         "constants": [
           "rules/rot.ctx",
-          "rules/rot.player_input"
+          "rules/rot.player_input",
+          "rules/input.stick",
+          "rules/input.stick_mode"
         ]
       },
       "hooks": [
+        {
+          "symbol": "rules/GlideTurnStep",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
+        },
         {
           "symbol": "rules/GlideTurnStep",
           "mode": "steer",
@@ -1311,17 +1337,30 @@
             "rules/rot.player_input"
           ],
           "at": "native/services/rules/glide_input.cpp#turn_body"
+        },
+        {
+          "what": "actor_rotation's held yaw step (xmm7) multiplied by the player's GlideTurn.Factor, or FactorWhileBack while Back is held in stick mode 0 (the shared glider item is not written)",
+          "via": [
+            "rules/GlideTurnStep"
+          ],
+          "constants": [
+            "rules/rot.ctx",
+            "rules/rot.player_input",
+            "rules/input.stick",
+            "rules/input.stick_mode"
+          ],
+          "at": "native/services/rules/glide_input.cpp#turn_body"
         }
       ],
       "api": [
-        "PlayerRules.GlideSteer"
+        "PlayerRules.GlideTurn"
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules-glide-input.json",
         "native/services/rules/glide_input.cpp#turn_body",
         "native/services/rules/glide_input.cpp#install"
       ],
-      "note": "Installed lazily on the tick thread while a rule set steers with a TurnFactor other than 1 and taken out again when none does (glide_input.cpp tick())."
+      "note": "Installed lazily on the tick thread while a rule set asks for a GlideTurn factor other than 1 and taken out again when none does (glide_input.cpp tick())."
     },
     "rules.glide_dive": {
       "kind": "sigdb-feature",
@@ -1349,6 +1388,11 @@
           "symbol": "rules/GlideDiveArm",
           "mode": "steer",
           "at": "native/services/rules/glide_input.cpp#tick"
+        },
+        {
+          "symbol": "rules/GlideDiveArm",
+          "mode": "steer",
+          "at": "native/services/rules/glide_input.cpp#tick"
         }
       ],
       "writes": [
@@ -1362,17 +1406,28 @@
             "rules/motion.glide_dive_ready"
           ],
           "at": "native/services/rules/glide_input.cpp#dive_body"
+        },
+        {
+          "what": "DynamicLocomotion's 'forward may dive' byte set for a gliding player with GlideTurn.DiveOnHeldForward, as the game sets it when the stick is let go",
+          "via": [
+            "rules/GlideDiveArm"
+          ],
+          "constants": [
+            "rules/glide_dive.motion",
+            "rules/motion.glide_dive_ready"
+          ],
+          "at": "native/services/rules/glide_input.cpp#dive_body"
         }
       ],
       "api": [
-        "PlayerRules.GlideSteer"
+        "PlayerRules.GlideTurn"
       ],
       "evidence": [
         "sigdb/symbols/server.d/rules-glide-input.json",
         "native/services/rules/glide_input.cpp#dive_body",
         "native/services/rules/glide_input.cpp#install"
       ],
-      "note": "Installed lazily on the tick thread while a rule set steers with DiveOnHeldForward and taken out again when none does (glide_input.cpp tick())."
+      "note": "Installed lazily on the tick thread while a rule set asks for GlideTurn.DiveOnHeldForward and taken out again when none does (glide_input.cpp tick())."
     },
     "rules.glide_stick": {
       "kind": "sigdb-feature",

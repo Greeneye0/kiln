@@ -559,6 +559,31 @@
      "readOnly": false,
      "type": "float"
     },
+    "glideTurn.diveOnHeldForward": {
+     "applies": "now",
+     "joinedClient": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "glideTurn.factor": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "glideTurn.factorWhileBack": {
+     "applies": "now",
+     "joinedClient": "now",
+     "max": 1.7976931348623157e+308,
+     "min": -1.7976931348623157e+308,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
     "ignoreActiveAltarRemovalInhibitors": {
      "applies": "now",
      "joinedClient": "now",

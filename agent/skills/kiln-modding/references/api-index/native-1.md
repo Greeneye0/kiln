@@ -34,7 +34,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.engine_host` @224 `1.0.0` — engine_host (since 1.0.0): whether a native mod hosts 'engine''s mods in this start (native.json "hosts").
 
 ## services/kiln_abilities.h — service `kiln.abilities`
-### KilnAbilitiesApi — 400 bytes
+### KilnAbilitiesApi — 424 bytes
 - kiln_abilities.h `KilnAbilitiesApi.status` @8 — any thread
 - kiln_abilities.h `KilnAbilitiesApi.set_listener` @16 — NULL removes it
 - kiln_abilities.h `KilnAbilitiesApi.hold_filter` @24 — Narrows HOLD to instances of these programs (count 0 = hold every new instance while HOLD interest is set).
@@ -84,6 +84,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.impact_notes` @376 `0.2.56` — The notes since the last call, oldest first: at most 'cap' (each out[i].size set by the caller), *count =...
 - kiln_abilities.h `KilnAbilitiesApi.impact_self` @384 `0.2.56` — Appended since 0.2.0-dev.32.37: the entity a live impact instance runs on (its self: a swing's impact, a...
 - kiln_abilities.h `KilnAbilitiesApi.sequence_play_used` @392 `0.2.61` — Appended since 0.2.0-dev.33.3 (ask S; old tables end at 392): sequence_play with a real used item (and...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_play_ex` @400 `1.0.0` — Appended since 1.0 (old tables end at 400): checked sequence play (without used item), harvest-swing state...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_outcomes` @408 `1.0.0` — Drains post-step drop notifications since the last call (oldest first; ring capacity 256). pending is...
+- kiln_abilities.h `KilnAbilitiesApi.sequence_last_play` @416 `1.0.0` — Reads the latest tracked play outcome (PENDING, STARTED, or DROPPED) for 'entity' (NOT_FOUND if none).
 
 ## services/kiln_action_speed.h — service `kiln.combat.speed`
 ### KilnActionSpeedApi — 152 bytes

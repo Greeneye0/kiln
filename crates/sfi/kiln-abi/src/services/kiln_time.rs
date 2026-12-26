@@ -6,7 +6,7 @@ pub type KilnTimeWeatherDoneFn = Option<unsafe extern "C" fn(*const KilnTimeWeat
 pub const KILN_TIME_SERVICE: &[u8] = b"kiln.time\0";
 pub const KILN_TIME_SET_FORWARD: i32 = 0;
 pub const KILN_TIME_SET_GAME: i32 = 1;
-pub const KILN_TIME_VERSION: u32 = 6;
+pub const KILN_TIME_VERSION: u32 = 7;
 pub const KILN_TIME_WEATHER_DONE: i32 = 0;
 pub const KILN_TIME_WEATHER_DROPPED: i32 = 1;
 pub const KILN_TIME_WEATHER_EVERYONE: i32 = 8;
@@ -153,6 +153,18 @@ pub struct KilnTimeClientWeather {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnTimeLocalState {
+    pub size: u32,
+    pub catching_up: u32,
+    pub shown_hours: f64,
+    pub true_hours: f64,
+    pub wanted_hours: f64,
+    pub holder: KilnOwner,
+    pub lease: KilnHandle,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnTimeApi {
     pub header: KilnServiceHeader,
     pub get: Option<unsafe extern "C" fn(*mut KilnTimeState) -> KilnResult>,
@@ -176,4 +188,7 @@ pub struct KilnTimeApi {
     pub weather_change_owner: Option<unsafe extern "C" fn(u64, *mut KilnOwner) -> KilnResult>,
     pub reset_weather_by: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub client_weather: Option<unsafe extern "C" fn(*mut KilnTimeClientWeather) -> KilnResult>,
+    pub set_local: Option<unsafe extern "C" fn(KilnOwner, f64, *mut KilnHandle) -> KilnResult>,
+    pub clear_local: Option<unsafe extern "C" fn(KilnOwner, KilnHandle) -> KilnResult>,
+    pub get_local: Option<unsafe extern "C" fn(*mut KilnTimeLocalState) -> KilnResult>,
 }

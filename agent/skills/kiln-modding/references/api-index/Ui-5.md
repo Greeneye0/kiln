@@ -1,5 +1,16 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
+- `Dispose() -> void` — Ends the id scope.
+
+## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
+- `Dispose() -> void` — Ends the look, if it is still the one on top.
+
+## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1), `UiDraw.PushVar` (kind 2) or `UiDraw.Strikethrough` (kind 3).
+- `PopScope()`
+- `PopScope(int kind)`
+- `Dispose() -> void` — Takes the colour or spacing off again.
+
 ## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
 enum: Standard, Close, Linear, Press
 

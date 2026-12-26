@@ -431,7 +431,13 @@ public sealed record CameraModeRequest(CameraMode Mode, CameraTransitionOverride
 public sealed partial record CameraOverride(CameraModeRequest? Mode = null, CameraProfile? Profile = null,
     CameraPath? Path = null, CameraLens? Lens = null, CameraShake? Shake = null,
     TimeSpan Duration = default, int Priority = 0, CameraBlend? Blend = null,
-    CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly);
+    CameraInputPolicy InputPolicy = CameraInputPolicy.VisualOnly)
+{
+    /// <summary>Local near clip distance in metres. Set both planes or leave both to the game. Since 1.0.</summary>
+    public float? NearPlane { get; init; }
+    /// <summary>Local far clip distance in metres. Must exceed the positive near distance. Since 1.0.</summary>
+    public float? FarPlane { get; init; }
+}
 
 /// <summary>The answer to a camera request.</summary>
 /// <param name="Ok">True when it happened: see <paramref name="CommitScope"/> for what that proves.</param>

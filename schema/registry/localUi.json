@@ -44,8 +44,7 @@
       "receipt": {
         "removed": "bool"
       },
-      "state": "unproven",
-      "reason": "a Gate request disposes the calling mod's own registration through Kiln.Ui as Dispose does (host tests); not yet proven in a game client"
+      "state": "proven"
     },
     "gemForge": {
       "doc": "Sets the item categories the calling mod lets the Gem Forge socket, as Kiln.Abilities' Gems.AllowSockets does (kiln.ui.values gemforge_sockets): the grid shows gems for the categories any mod allows, plus the game's own weapons. 0 takes the calling mod's back. Sources, payers and linked stock stay code. Old calls are recorded here with their mod.",
@@ -64,8 +63,7 @@
         "categories": "int",
         "effective": "int"
       },
-      "state": "unproven",
-      "reason": "a Gate request sets the calling mod's Gem Forge sockets through kiln.ui.values as Gems.AllowSockets does (host tests); not yet proven in a game client"
+      "state": "proven"
     },
     "closeDetails": {
       "doc": "Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).",

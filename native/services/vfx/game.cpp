@@ -25,6 +25,9 @@
 #include "resource_read.h"
 #include "texture_pool_hook.h"
 #include "game_functions/vfx.g.h"
+#include "game_functions/render.g.h"
+#include "services/kiln_hooks.h"
+#include <mutex>
 #include "game_functions/world.g.h"
 
 namespace kvx {
@@ -316,6 +319,27 @@ void on_fx_update_before(gf::vfx::fxUpdate::BeforeEvent& ev) {
 }
 
 // ---- the Game interface ----
+// The renderer owns the current scene. Never keep a resource pointer across a table lookup.
+// Only the actual renderer callback (or the final world teardown) can write the pair.
+const KilnHooksApi* g_distance_hooks = nullptr;
+void KILN_CALL retire_distances(KilnOwner owner, void*) { core_culling_retire(owner); }
+void before_instance_stage(gf::render::instanceStage::BeforeEvent& ev) {
+    if (ev.scene) core_culling_frame(ev.scene);
+}
+
+uintptr_t seh_distance(uintptr_t sys, const MapView* v, const uint8_t* id, KilnVfxDistance* value) {
+    __try {
+        uintptr_t ptr = 0;
+        if (L.slot_resource < 0 || L.slot_resource > 0xc0 - sizeof(uintptr_t) ||
+            !resource_pointer(*v, id, sizeof *value, 0xc0, static_cast<uint32_t>(L.slot_resource),
+                [sys](ResourceTable* t) { return read_table(sys, t); }, &seh_read, &ptr) ||
+            !seh_read(ptr, value, sizeof *value)) return 0;
+        return ptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
 class RealGame final : public Game {
 public:
     bool can_play() const override { return g_play_on.load(std::memory_order_relaxed); }
@@ -355,6 +379,35 @@ public:
         if (!sys && !fxc) sys = g_sys.load(std::memory_order_relaxed);
         MapView v;
         return sys && L.sys_table >= 0 && read_view(sys, &v) && seh_resource(sys, &v, guid, out, n);
+    }
+
+    bool enable_culling() override {
+        static std::mutex install;
+        static bool installed = false;
+        std::lock_guard lock(install);
+        if (installed) return true;
+        if (!g_distance_hooks || bytes_missing() || L.holder_scene < 0 || L.scene_sys < 0) return false;
+        auto stage = gf::render::instanceStage::before(g_owner, &before_instance_stage, 0, 0, "vfx/draw distance");
+        if (!stage) return false;
+        stage.detach();
+        installed = true;
+        return true;
+    }
+
+    uintptr_t culling_slot(void* renderer, const uint8_t* id, KilnVfxDistance* value) override {
+        uintptr_t sys = g_sys.load(std::memory_order_relaxed);
+        if (renderer) {
+            uintptr_t scene = 0;
+            if (!seh_read(reinterpret_cast<uintptr_t>(renderer) + L.holder_scene, &scene, sizeof scene)) return 0;
+            sys = sys_of_scene(scene);
+        }
+        MapView view;
+        return sys && !bytes_missing() && read_view(sys, &view) ? seh_distance(sys, &view, id, value) : 0;
+    }
+    bool write_culling(uintptr_t where, const KilnVfxDistance& value) override {
+        // The service holds one physical write for the whole stack. A withdrawing mod must not
+        // revert a newer mod's hold, or try to write into an unloaded resource.
+        return g_distance_hooks && g_distance_hooks->write_owned(g_owner, where, &value, sizeof value) == KILN_OK;
     }
 
     struct PlayGuard {
@@ -612,6 +665,13 @@ void real_game_trace(double seconds) {
 Game* real_game(const KilnApi* api, KilnOwner owner) {
     g_api = api;
     g_owner = owner;
+    const auto* hooks = static_cast<const KilnHooksApi*>(api->service(
+        KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, 2));
+    KilnHandle observer = 0;
+    if (hooks && hooks->header.size >= offsetof(KilnHooksApi, write_owned) + sizeof(void*) &&
+        hooks->write_owned && hooks->subscribe_owner_retiring &&
+        hooks->subscribe_owner_retiring(owner, &retire_distances, nullptr, &observer) == KILN_OK)
+        g_distance_hooks = hooks;
     gf::bind_from(api);
     if (!feat("vfx.guard")) {
         KV_W("vfx: the guard's signatures did not resolve on this game build (sigdb client.d/vfx.json): kiln.vfx is off, mods play nothing");

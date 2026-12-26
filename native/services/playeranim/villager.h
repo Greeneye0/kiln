@@ -28,6 +28,7 @@ struct VillagerStyle {
 extern const VillagerStyle kVillagerStyles[5];
 
 struct VillagerMergeResult {
+    std::optional<Bytes> legacy;    // 33.x merge from these same inputs before any ranged additions
     std::optional<Bytes> graph;     // the merged villager graph, only when report["graph"] is "merged"
     nlohmann::ordered_json report;  // villagergraph's report, field for field
     std::vector<uint32_t> entered;  // merged: every state-input id the merged graph compares, sorted, once each (entry_ids())

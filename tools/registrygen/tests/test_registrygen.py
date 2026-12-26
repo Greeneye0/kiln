@@ -1566,20 +1566,41 @@ class Repository(unittest.TestCase):
         """48: the world's volumetric fog (rlooks sections 1 and 4): one client-only entry, five named materials (each its element of
         the game's array, never by position in Kiln's names) with density and extinction, the weather's and the barriers' extinctions;
         the height fog's two values mapped with read "never" (startup resource overwritten by weather each frame; live fog applies
-        WorldLoad/live edits)."""
+        WorldLoad/live edits). The renderer owns the five noise blends, camera fade and detail, cloud and barrier noise."""
+        materials = ("decorative", "dangerous", "deadly", "cloud", "trees")
+        live = {f"{m}.noiseBlend": [f"materials[{i}].noiseBlend"] for i, m in enumerate(materials)}
+        live.update({
+            "cameraFade.slope": ["cameraFadeOutEnd", "cameraFadeOutScale", "cameraFadeOutPower"],
+            "cameraFade.offset": ["cameraFadeOutScale"],
+            "cameraFade.power": ["cameraFadeOutPower"],
+            "noise.detail.scaleX": ["detailNoiseScale.x"],
+            "noise.detail.scaleY": ["detailNoiseScale.y"],
+            "noise.detail.scaleZ": ["detailNoiseScale.z"],
+            "noise.detail.morphSpeed": ["detailNoiseMorphSpeed"],
+            "noise.cloud.tiling": ["cloudDetailNoiseTiling"],
+            "noise.cloud.windScale": ["cloudDetailNoiseWindScale"],
+            "noise.barrier.scale": ["barrierDetailNoiseScale"],
+            "noise.barrier.morphSpeed": ["barrierDetailNoiseMorphSpeed"],
+        })
         reg, rows, mapping = self.client_look(
             "fog", "Fog", 48,
             {"kind": "single", "resourceType": "keen::VolumetricFog3Resource", "resourceGuid": "55ea8659-a6c6-400f-9734-2b392524400c",
-             "unnamed": "fog", "side": "client"}, never_read=("height.density", "height.extinction"))
-        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(("decorative", "dangerous", "deadly", "cloud", "trees"))
+             "unnamed": "fog", "side": "client"}, never_read=("height.density", "height.extinction"), live=live)
+        self.assertIn("camera fade and noise go to the renderer when the world opens", reg.doc["doc"])
+        self.assertIn("Height fields require live fog", reg.doc["doc"])
+        paths = {f"{m}.{k}": [f"materials[{i}].{g}"] for i, m in enumerate(materials)
                  for k, g in (("density", "densityScale"), ("extinction", "extinction"))}
         paths.update({"weather.rain": ["rainExtinction"], "weather.snow": ["snowExtinction"], "weather.blizzard": ["blizzardExtinction"],
                       "barrier.dangerous": ["dangerousBarrierFogMaterial.extinction"], "barrier.deadly": ["deadlyBarrierFogMaterial.extinction"],
                       "height.density": ["heightFogMaterial.densityScale"], "height.extinction": ["heightFogMaterial.extinction"]})
-        self.assertEqual({p: mapping["rows"][p]["paths"] for p in mapping["rows"]}, paths)
+        self.assertEqual({p: rm["paths"] for p, rm in mapping["rows"].items()}, paths | live)
+        formulas = {"cameraFade.slope": "fog.cameraFadeSlope", "cameraFade.offset": "fog.cameraFadeOffset"}
         flt = 3.4028234663852886e+38
         for name, r in rows.items():
-            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"], mapping["rows"][name]["conv"]), ("float", "number", -flt, flt, "float"), name)
+            rm = mapping["rows"][name]
+            self.assertEqual((r.kind, r.ops, r.spec["min"], r.spec["max"]), ("float", "number", -flt, flt), name)
+            self.assertEqual(rm["conv"], "formula" if name in formulas else "float", name)
+            self.assertEqual((r.spec.get("formula"), rm.get("formula")), (formulas.get(name), formulas.get(name)), name)
         self.assertTrue(rg.singleton(reg))
         self.assertNotIn("height", [p.split(".")[0] for p in rows if rows[p].spec.get("readOnly")])
 
@@ -1676,14 +1697,15 @@ class Repository(unittest.TestCase):
 
     # 0.2.0-dev.32.2 (client-looks): registries a player's own game owns (schema side client, every field restart + localOnly, regmap
     # rows boot + clientNeeds on a client-only source). The ids are fixed by the coordinator (46 and 52 are taken elsewhere).
-    def client_look(self, name, type_name, reg_id, entries, unproven=(), never_read=(), version="0.1.0"):
+    def client_look(self, name, type_name, reg_id, entries, unproven=(), never_read=(), version="0.1.0", live=()):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         reg = m.registries[name]
         self.assertEqual((reg.type_name, *said(reg), reg.doc.get("side")), (type_name, *pin(reg, version), "client"))
         self.assertFalse(reg.doc["entry"]["add"] or reg.doc["entry"]["remove"])
         self.assertTrue(reg.doc["entry"]["addDoc"] and reg.doc["entry"]["removeDoc"])
-        for words in ("Client-authored", "after a restart", "never sent to a server or compared when a player joins",
+        restart = "Other startup edits require a restart" if live else "after a restart"
+        for words in ("Client-authored", restart, "never sent to a server or compared when a player joins",
                       "Not checked in a real game yet", "Since 0.2.0-dev.32.2"):
             self.assertIn(words, reg.doc["doc"])
         self.assertEqual(rg.read_lock(REPO)["registries"][name]["id"], reg_id)
@@ -1694,11 +1716,11 @@ class Repository(unittest.TestCase):
         for path, r in rows.items():
             with self.subTest(field=path):
                 self.assertEqual((r.spec.get("side"), r.spec.get("joinedClient"), r.applies, r.read_only),
-                                 ("client", "localOnly", "restart", False))
+                                 ("client", "localOnly", "now" if path in live else "restart", False))
                 if "[]" not in path:
-                    self.assertIn("Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
+                    self.assertIn("Since 1.0." if path in live else "Since 0.2.0-dev.32.2", r.spec.get("doc", ""))
                 rm = mapping["rows"][path]
-                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("boot", True))
+                self.assertEqual((rm["backend"], rm.get("clientNeeds")), ("live" if path in live else "boot", True))
                 self.assertTrue(rm.get("evidence"))
                 if path in unproven:
                     self.assertEqual((rm.get("state"), rm["read"]), ("unproven", "unknown"))

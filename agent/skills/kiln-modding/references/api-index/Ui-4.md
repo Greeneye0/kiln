@@ -1,5 +1,15 @@
 # Ui (Kiln.Ui): part 4 of 6
 
+## Ui.GameCompass `0.2.41` — A mod's marks on the game's own compass, the strip of bearings at the top of the play HUD (Kiln's own compass strip is another thing: Markers).
+- `static Available { get; } -> bool` — Marks can show here (capability `ui.game_compass`): a game client whose compass Kiln found, with kiln-core's...
+- `const Capability = "ui.game_compass" -> string` — The capability row: `ui.game_compass`.
+- `static Clear() -> void` — Takes all of your mod's marks away (unloading the mod does too).
+- `static Get(string id) -> GameCompassMark?` `0.2.71` — Your mod's mark `id` as `GameCompass.Set` kept it, or null when there is none (never set, refused, removed, or your...
+- `static Remove(string id) -> bool` — Takes your mod's mark `id` away; false when there was none.
+- `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
+- `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
+- `static UnavailableReason { get; } -> string` — Why `GameCompass.Available` is false, in plain words; empty when it is true.
+
 ## Ui.GameHints `0.2.41` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
 - `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
 - `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
@@ -400,14 +410,3 @@ enum: Stretch, Fixed
 - `FontScope()`
 - `FontScope(bool pushed)`
 - `Dispose() -> void` — Ends the font size scope.
-
-## UiDraw.IdScope — The scope `UiDraw.Id` returns; dispose it to leave the id scope.
-- `Dispose() -> void` — Ends the id scope.
-
-## UiDraw.LookScope — Ends a `UiDraw.Look` or `UiDraw.Theme`.
-- `Dispose() -> void` — Ends the look, if it is still the one on top.
-
-## UiDraw.PopScope — Ends a `UiDraw.PushColor` (kind 1), `UiDraw.PushVar` (kind 2) or `UiDraw.Strikethrough` (kind 3).
-- `PopScope()`
-- `PopScope(int kind)`
-- `Dispose() -> void` — Takes the colour or spacing off again.

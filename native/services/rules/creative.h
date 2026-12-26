@@ -33,8 +33,8 @@ bool any_fall_speed();
 bool any_air();  // some snapshot carries AIR_JUMPS or an air_jump_speed now
 bool any_updraft();  // some snapshot carries UPDRAFTS now
 bool any_landing_roll();  // some snapshot carries NO_LANDING_ROLL now
-bool any_glide_turn();    // some snapshot steers the glider with a turn factor other than 1 now
-bool any_glide_dive();    // some snapshot steers the glider with GLIDE_DIVE_ON_HELD now
+bool any_glide_turn();    // some snapshot carries a glider turn factor (plain or while Back is held) other than 1 now
+bool any_glide_dive();    // some snapshot carries GLIDE_DIVE_ON_HELD now
 uint32_t program_entity(void* program_ctx);  // a program's current entity (0: none)
 // The glider's gravity tap is armed (rules.cpp sync_rule_hooks): FallSpeed's top speed waits for its falling gravity.
 bool fall_gravity_armed();
@@ -221,7 +221,7 @@ uint64_t faults();
 }  // namespace kiln_rules_roll
 
 namespace kiln_rules_glide_input {
-// GlideSteer's turn factor and dive on a held forward stick (glide_input.cpp; features rules.glide_turn, rules.glide_dive;
+// GlideTurn's turn factors and dive on a held forward stick (glide_input.cpp; features rules.glide_turn, rules.glide_dive;
 // docs/re/rules.md 7.7). One mid hook each. Boot: resolves and checks, places nothing. Returns the
 // KILN_RULES_HOOK2_GLIDE_TURN and _DIVE bits of what is available; `off` says why not.
 uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off);

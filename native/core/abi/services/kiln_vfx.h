@@ -171,6 +171,16 @@ typedef struct KilnVfxUsage {
     uint32_t simulating, simulating_max, simulating_peak;
 } KilnVfxUsage;
 
+/* Since 1.0. Client VfxResource culling distances in metres. The game pair is the baseline before
+ * any hold. The shown pair changes on the renderer. wanted and mine require held and own respectively. */
+typedef struct KilnVfxDistance {
+    float min_m, max_m;
+} KilnVfxDistance;
+typedef struct KilnVfxCullingInfo {
+    uint32_t size, held, own;
+    KilnVfxDistance game, shown, wanted, mine;
+} KilnVfxCullingInfo;
+
 typedef struct KilnVfxApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnVfxStatus* out);
@@ -295,6 +305,13 @@ typedef struct KilnVfxApi {
      * pools are not found, no client world, or none has updated for two seconds (a server, the main menu); out is untouched.
      * A snapshot the update thread keeps: never a read of game memory. Any thread. */
     KilnResult(KILN_CALL* usage)(KilnVfxUsage* out);
+
+    /* Since 1.0. Check header.size. get takes out->size and returns NOT_FOUND until the resource loads.
+     * set queues a hold for every instance, including future instances. The latest owner wins until
+     * clear, owner retirement or world exit. Requires finite 0 <= min_m <= max_m. Any thread. */
+    KilnResult(KILN_CALL* get_culling)(KilnOwner owner, const uint8_t guid[16], KilnVfxCullingInfo* out);
+    KilnResult(KILN_CALL* set_culling)(KilnOwner owner, const uint8_t guid[16], float min_m, float max_m);
+    KilnResult(KILN_CALL* clear_culling)(KilnOwner owner, const uint8_t guid[16]);
 } KilnVfxApi;
 
 #ifdef __cplusplus

@@ -286,6 +286,10 @@ inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = tr
     nlohmann::json copy = nlohmann::json::object();
     for (const char* c : kBrainComponents) copy[c] = brain->source;
     copy["HitReactionBehavior"] = kPlayerTemplate;
+    // The spawn event uses the combat target when the shooter's RangedWeapon asks it
+    // to turn. Use the game's empty, holstered component. The item and ammo still have
+    // to come from this actor's inventory. See docs/re/villager-ranged.md.
+    copy["RangedWeapon"] = kPlayerTemplate;
     nlohmann::json features = nlohmann::json::array();
     for (const char* f : kFeatures) features.push_back(f);
     nlohmann::json set = {
@@ -296,6 +300,7 @@ inline nlohmann::json patch(const Body& b, const Villager& v, bool settings = tr
         {"Enemy01BehaviorState.guardSetup.canGuardPlayer", false},
         {"Enemy01BehaviorState.dodgingSetup.isEnabled", false},
         {"Enemy01BehaviorState.flankingSetup.isEnabled", false},
+        {"RangedWeapon.shallPlayerTurnTowardsTarget", true},
         {"ClientLocomotion.runSpeed", 4.5},
     };
     nlohmann::json flags = nlohmann::json::array();

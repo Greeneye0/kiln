@@ -62,6 +62,9 @@ public enum SequencePlayResult
     /// <summary>A <see cref="SequenceCostEvent"/> handler refused the cost: nothing played, nothing changed (an attack is
     /// skipped).</summary>
     CostRefused = 12,
+    /// <summary>No sub-sequence of the sequence matches the actor's current state (for example, a missing required state
+    /// or a forbidden state); nothing was triggered. Since 1.0.</summary>
+    RequirementsNotMet = 13,
 }
 
 public static unsafe partial class Abilities
@@ -141,10 +144,33 @@ public static unsafe partial class Abilities
         var t = AbilitiesNative.Require("Abilities.TryPlaySequence");
         if (options.UsedItem is null)
         {
-            var trigger = options.AbortCurrent ? AbilitiesNative.TriggerAbortOverride : AbilitiesNative.TriggerExternal;
-            var rc = t->SequencePlay(actor.Value, IdOf(sequence), trigger | (options.HoldInputs ? AbilitiesNative.SequenceHold : 0));
+            var trigger = (options.AbortCurrent ? AbilitiesNative.TriggerAbortOverride : AbilitiesNative.TriggerExternal)
+                          | (options.HoldInputs ? AbilitiesNative.SequenceHold : 0);
+            var tp = SequencePlayNative.TableOf(t);
+            // Inside a native callback the game may still be stepping. Preserve the old
+            // plain trigger there. State writes and the drop watcher belong to Pre/Post.
+            if (!AbilitiesDispatch.InsideHandler && tp != null && tp->SequencePlayEx != null)
+            {
+                SequencePlayNative.PlayRequest req = default;
+                req.Size = (uint)sizeof(SequencePlayNative.PlayRequest);
+                req.Entity = actor.Value;
+                req.Sequence = IdOf(sequence);
+                req.Trigger = trigger;
+                var rcEx = tp->SequencePlayEx(&req);
+                if (rcEx == AbilitiesNative.Unavailable)
+                {
+                    AbilitiesCaps.Ensure();
+                    throw ServiceCaps.Unavailable(AbilitiesCaps.Sequences, "PlaySequence is unavailable on this build");
+                }
+                var outcome = PlayExOutcome(rcEx, req.Status);
+                if (outcome == SequencePlayResult.Started)
+                    SequenceDropWatch.Arm();
+                return outcome;
+            }
+            var plainTrigger = options.AbortCurrent ? AbilitiesNative.TriggerAbortOverride : AbilitiesNative.TriggerExternal;
+            var rc = t->SequencePlay(actor.Value, IdOf(sequence), trigger);
             if (rc == AbilitiesNative.InvalidArgument && options.HoldInputs)  // an older kiln.abilities: no hold flag
-                rc = t->SequencePlay(actor.Value, IdOf(sequence), trigger);
+                rc = t->SequencePlay(actor.Value, IdOf(sequence), plainTrigger);
             if (rc == AbilitiesNative.Unavailable)
             {
                 AbilitiesCaps.Ensure();
@@ -246,8 +272,11 @@ public static unsafe partial class Abilities
             throw ServiceCaps.Unavailable(AbilitiesCaps.Sequences,
                 "PlaySequence with a used item is unavailable on this build (sequences, the trigger context's used item, cost item or ammunition, or kiln.items: kiln.log says which)");
         }
-        return UsedOutcome(rc, u.Status)
+        var outcome = UsedOutcome(rc, u.Status)
                ?? throw new InvalidOperationException($"Abilities.TryPlaySequence: kiln.abilities answered {AbilitiesNative.Describe(rc)} (status {u.Status})");
+        if (outcome == SequencePlayResult.Started && SequencePlayNative.TableOf((AbilitiesNative.Table*)t) != null)
+            SequenceDropWatch.Arm();
+        return outcome;
     }
 
     /// <summary>The result for sequence_play_used's answer, or null for an error the caller turns into an exception.</summary>
@@ -267,6 +296,7 @@ public static unsafe partial class Abilities
             SequenceUseNative.AmmoNotOwnSlot => SequencePlayResult.AmmunitionNotOwnSlot,
             SequenceUseNative.AmmoEmptySlot => SequencePlayResult.AmmunitionEmptySlot,
             SequenceUseNative.AmmoOtherItem => SequencePlayResult.AmmunitionOtherItem,
+            SequencePlayNative.UseRequirementsNotMet => SequencePlayResult.RequirementsNotMet,
             _ => null,
         },
         _ => null,

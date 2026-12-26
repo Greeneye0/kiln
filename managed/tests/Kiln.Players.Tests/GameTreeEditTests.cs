@@ -132,6 +132,32 @@ public sealed unsafe class GameTreeEditTests
     }
 
     [Fact]
+    public void Inactive_picture_is_independent_on_nodes_edits_and_pool_assignments()
+    {
+        WithFake(() =>
+        {
+            var active = Guid.NewGuid();
+            var grey = Guid.NewGuid();
+            var node = new GameNodeDefinition
+            {
+                Guid = Guid.NewGuid(), Name = "ember", Entry = true, Position = (7000, 4300),
+                Icon = active, IconInactive = grey, Pool = "utility",
+            };
+            GameTree.Define(node);
+            var row = JsonNode.Parse(Sent[^1])!["nodes"]![0]!;
+            Assert.Equal(active.ToString(), (string?)row["icon"]);
+            Assert.Equal(grey.ToString(), (string?)row["iconInactive"]);
+            Assert.Equal("utility", (string?)row["pool"]);
+            GameTree.Edit(0x81d8b64f, e => e.IconInactive = grey);
+            Assert.Equal(grey.ToString(), (string?)LastEdit()["iconInactive"]);
+            Assert.False(LastEdit().ContainsKey("icon"));
+            GameTree.Edit(0x81d8b64f, e => e.IconFile = "icons/old.png");
+            Assert.False(LastEdit().ContainsKey("iconInactiveFile"));
+            Assert.False(LastEdit().ContainsKey("iconInactive"));
+        });
+    }
+
+    [Fact]
     public void Link_colour_is_preserved_when_baking_nodes_and_edits()
     {
         GameTree.Baking = true;

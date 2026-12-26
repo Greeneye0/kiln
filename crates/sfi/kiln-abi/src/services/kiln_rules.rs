@@ -32,6 +32,7 @@ pub const KILN_RULES_GLIDE_DIVE_ON_HELD: i32 = 1;
 pub const KILN_RULES_GLIDE_PULL_UP_SET: i32 = 4;
 pub const KILN_RULES_GLIDE_STEER: i32 = 8192;
 pub const KILN_RULES_GLIDE_STRENGTH: i32 = 8388608;
+pub const KILN_RULES_GLIDE_TURN_BACK_SET: i32 = 8;
 pub const KILN_RULES_GLIDE_TURN_SET: i32 = 2;
 pub const KILN_RULES_GLIDE_UNLIMITED: i32 = 128;
 pub const KILN_RULES_HOOK2_AIR_JUMPS: i32 = 1;
@@ -135,6 +136,7 @@ pub struct KilnRulesPlayer {
     pub glide_pull_up: f32,
     pub glide_turn: f32,
     pub glide_options: u32,
+    pub glide_turn_back: f32,
 }
 
 #[repr(C)]

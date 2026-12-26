@@ -204,7 +204,7 @@
       ]
     },
     "players/ButtonHeld": {
-      "comment": "Whether a button's bit is set in the input's u64 mask at 8 and not in the one at 0 (32 jump, 37 glide): it changed in this step, it is not held. Observe only. Many of its 68 callers go through a jump to it, at 0x480070 (server 0x2156d0). Which of the two masks is the newer one is not measured.",
+      "comment": "Whether a button's bit is set in the input's u64 mask at 8 and clear in the one at 0 (8 area loot, 32 jump, 37 glide). Several callers go through a jump to it. The loot pass asks this question to distinguish the key from automatic pickup.",
       "find": [
         {
           "pattern": "4C 8B C1 B8 01 00 00 00 0F B6 CA 48 D3 E0 49 85 40 08"

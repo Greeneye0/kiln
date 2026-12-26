@@ -211,6 +211,9 @@ public:
     // How full the effect pools are (since 0.2.0-dev.33.28, feature vfx.usage). false: not known on this build, or a read failed.
     // FxController update thread only, not inside the queue's lock. Not pure, as can_move.
     virtual bool usage(void* /*fxc*/, PoolUse* /*out*/) { return false; }
+    virtual bool enable_culling() { return false; }
+    virtual uintptr_t culling_slot(void*, const uint8_t*, KilnVfxDistance*) { return 0; }
+    virtual bool write_culling(uintptr_t, const KilnVfxDistance&) { return false; }
     // Moving a live instance (since 0.2.0-dev.32.12, feature vfx.move): the game's VfxSetTransform on the VFX scene. A stale
     // instance is a no-op in the game. Not pure, so an embedder without it (an older test double) answers "cannot".
     virtual bool can_move() const { return false; }
@@ -241,6 +244,11 @@ KilnResult core_preload(const uint8_t guid[16]);
 KilnResult core_bind_guid(KilnVfx vfx, const uint8_t guid[16]);
 KilnResult core_status_json(char* buf, size_t cap, size_t* out_len);
 KilnResult core_usage(KilnVfxUsage* out);
+KilnResult core_get_culling(KilnOwner, const uint8_t*, KilnVfxCullingInfo*);
+KilnResult core_set_culling(KilnOwner, const uint8_t*, float, float);
+KilnResult core_clear_culling(KilnOwner, const uint8_t*);
+void core_culling_frame(void* renderer);
+void core_culling_retire(KilnOwner);
 
 // Supplied by the embedder (vfx.cpp, tests).
 void vlog(int level, const char* fmt, ...);
