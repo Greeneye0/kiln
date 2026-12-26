@@ -121,6 +121,21 @@ public sealed record PlayerAnimStateInfo(string Mod, string Name, Guid Guid, uin
     /// <summary>Why it is not in the villagers' graph; empty when it is, or when it was not asked for. Since
     /// 0.2.0-dev.33.33.</summary>
     public string VillagerReason { get; init; } = "";
+
+    /// <summary>First second in the original clip. Zero for a whole clip. Since 1.0.</summary>
+    public float From { get; init; }
+
+    /// <summary>Last second of the selected part, after fitting it to the served clip. Null without a part. Since 1.0.</summary>
+    public float? To { get; init; }
+
+    /// <summary>Clip seconds per second of playback. One at the cooked pace. Since 1.0.</summary>
+    public float Speed { get; init; } = 1;
+
+    /// <summary>This pose uses the server clock. Includes parts and poses that play once. False on an older service. Since 1.0.</summary>
+    public bool Timed { get; init; }
+
+    /// <summary>Whether the pose repeats. Null for an older service or a state that leaves this to the clip. Since 1.0.</summary>
+    public bool? Loop { get; init; }
 }
 
 /// <summary>Whose animation graph a graph resource is, as this side serves it (<see cref="AnimationGraphInfo.Source"/>).
@@ -447,6 +462,11 @@ public static unsafe partial class PlayerAnimStates
         s->Like.ToString(), s->Machine.ToString(), s->Reason.ToString())
     {
         Sync = s->Sync != 0,
+        From = s->ClipFrom,
+        To = s->ClipSpeed > 0 && s->ClipTo >= 0 ? s->ClipTo : null,
+        Speed = s->ClipSpeed > 0 ? s->ClipSpeed : 1,
+        Timed = (s->PlaybackFlags & 1) != 0,
+        Loop = (s->PlaybackFlags & 2) == 0 ? null : (s->PlaybackFlags & 4) != 0,
         Villagers = s->Villagers != 0,
         VillagerStatus = s->Villagers == 0 ? null
             : s->VillagerStatus <= (uint)PlayerAnimStateStatus.Unavailable ? (PlayerAnimStateStatus)s->VillagerStatus : PlayerAnimStateStatus.Unavailable,
