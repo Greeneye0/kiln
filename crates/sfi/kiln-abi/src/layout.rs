@@ -4806,6 +4806,16 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, base) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, source) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsCheckedMoveRequest, destination) == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsChestWitness>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsChestWitness>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestWitness, player) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestWitness, handle) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestWitness, joined_step) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestWitness, chest_serial) == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsChestMoveRequest>() == 96);
+    assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsChestMoveRequest>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestMoveRequest, checked) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsChestMoveRequest, chest) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsMoveChange>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsMoveChange>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsMoveChange, from_slot) == 0);
@@ -5451,6 +5461,10 @@ const _: () = {
     assert!(core::mem::align_of::<crate::services::kiln_items_inventory_kinds::KilnItemsInventoryKindsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_inventory_kinds::KilnItemsInventoryKindsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items_inventory_kinds::KilnItemsInventoryKindsApi, find) == 8);
+    assert!(core::mem::size_of::<crate::services::kiln_items_inventory_kinds::KilnItemsChestApi>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_items_inventory_kinds::KilnItemsChestApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_inventory_kinds::KilnItemsChestApi, base) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_items_inventory_kinds::KilnItemsChestApi, check_chest) == 16);
     assert!(core::mem::size_of::<crate::services::kiln_items_layout::KilnLayoutSlotV1>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_items_layout::KilnLayoutSlotV1>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_layout::KilnLayoutSlotV1, size) == 0);

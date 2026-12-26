@@ -26,6 +26,37 @@ int main() {
     api.on_tick_thread = [] { return true; };
     g_api = &api; g_owner = 1; g_world.store(1);
     E.read_ok = true; E.setup_initialized = 0x53;
+    // 1.0: the move queue must reject an incomplete or ambiguous chest request and keep the full witness.
+    uint8_t tx[16]{};
+    g_tx = tx; E.tx_ok = E.move_ok = true; g_program = KILN_ITEMS_PROGRAM_RUNNING;
+    KilnItemsChestMoveRequest req{};
+    auto& m = req.checked.base;
+    m.size = sizeof req;
+    m.flags = KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST;
+    m.from = 1; m.to = 5000; m.slot = KILN_SLOT_ID(2, 1); m.to_slot = KILN_SLOT_ID(5001, 2); m.count = 1;
+    req.checked.source = {17, 3, 0, 0};
+    req.chest = {1, 64, 20, 0x4000000700000003ull};
+    auto submit = [&] { return move_submit(1, &m, nullptr, nullptr, nullptr, nullptr); };
+    const auto valid = req;
+    m.size = sizeof req.checked; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    m.flags = KILN_ITEMS_MOVE_CHEST; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    m.flags |= KILN_ITEMS_MOVE_ACTIONBAR; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    req.chest.player = 2; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    req.chest.chest_serial = 0; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    req.chest.handle = 0; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    m.to = 2; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    m.to_slot = 0; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    m.count = 2; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    CHECK(g_move_pending.empty());
+    CHECK(submit() == KILN_OK && g_move_pending.size() == 1 &&
+          g_move_pending.front().job.chest.chest_serial == req.chest.chest_serial &&
+          g_move_pending.front().job.chest.joined_step == 20 && g_move_pending.front().job.chest.handle == 64);
+    drop_moves_locked(1);
+    CHECK(g_move_pending.empty() && g_move_done.size() == 1 && g_move_done.front().status == KILN_ITEMS_DROPPED &&
+          g_move_done.front().message[0] && !g_move_done.front().done && !g_move_done.front().change_count);
+    g_move_done.clear();
+    sync_queue_flags_locked();
+    g_tx = nullptr; E.tx_ok = E.move_ok = false; g_program = KILN_ITEMS_PROGRAM_NONE;
     std::map<uint32_t, std::array<uint8_t, kSetupSize>> setups;
     std::map<uint32_t, std::array<uint8_t, kInventorySize>> pages;
     uint32_t shortened = 0;

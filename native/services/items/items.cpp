@@ -150,6 +150,8 @@ static_assert(sizeof(KilnItemsSlotWitness) == 16 && offsetof(KilnItemsSlotWitnes
               sizeof(KilnItemsCheckedMoveRequest) == 72 && offsetof(KilnItemsCheckedMoveRequest, source) == 40 &&
               offsetof(KilnItemsCheckedMoveRequest, destination) == 56);
 static_assert(KILN_ITEMS_MOVE_CHECKED == 0x10u && KILN_ITEMS_HAS_CHECKED_MOVE == 0x01u);
+static_assert(sizeof(KilnItemsChestMoveRequest) == 96 && offsetof(KilnItemsChestMoveRequest, chest) == 72);
+static_assert(KILN_ITEMS_MOVE_CHEST == 0x80u && KILN_ITEMS_HAS_CHEST_MOVE == 0x200u);
 static_assert(sizeof(KilnItemsMoveChange) == 32);
 static_assert(sizeof(KilnItemsMoveResult) == 736 && offsetof(KilnItemsMoveResult, changes) == 64 &&
               offsetof(KilnItemsMoveResult, message) == 576);
@@ -611,7 +613,7 @@ void run_move_jobs(const Access& a) {
             note.begin(a, holders, 2);
         }
         if (!run_move(a, batch[i].job, g_tx, &res, &code)) {
-            abandon_tx(g_tx);
+            if (!(res.flags & KILN_ITEMS_MOVE_CHEST)) abandon_tx(g_tx); // the chest path owns its fault cleanup
             res.status = KILN_ITEMS_UNAVAILABLE;
             res.done = 0;
             res.change_count = 0;
@@ -1265,6 +1267,13 @@ void poll_world_program() {
 // The game closes the server world (a client leaving its hosted game). Requests queued for it end as dropped; the
 // next server world's program run verifies its accessors and registry again (kiln.world, or the RegisterAllPrograms
 // hook, registers kiln_items into each new server world).
+void drop_moves_locked(uint64_t step) {
+    while (!g_move_pending.empty()) {
+        g_move_done.push_back(move_failure(g_move_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
+        g_move_pending.pop_front();
+    }
+}
+
 void drop_world(const char* why) {
     received_world_closed();  // 0.2.0-dev.32.11: rows of the closed world are not delivered
     {
@@ -1289,10 +1298,7 @@ void drop_world(const char* why) {
             g_fuel_done.push_back(fuel_failure(g_fuel_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
             g_fuel_pending.pop_front();
         }
-        while (!g_move_pending.empty()) {
-            g_move_done.push_back(move_failure(g_move_pending.front(), KILN_ITEMS_DROPPED, "the server world closed", step));
-            g_move_pending.pop_front();
-        }
+        drop_moves_locked(step);
         if (!g_keeps.empty()) LOGI("server world closed: %zu keep-full entr%s ended", g_keeps.size(), g_keeps.size() == 1 ? "y" : "ies");
         g_keeps.clear();
         g_keep_count.store(0);
@@ -1619,7 +1625,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
 KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
                        uint64_t* out_ticket, bool* caller_pending) {
     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
-                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP;
+                                  KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_AS_PICKUP | KILN_ITEMS_MOVE_CHEST;
     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
         r->kind > KILN_MOVE_ALL || (r->flags & ~kAllowed))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1640,6 +1646,19 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
     MoveRequest q{};
     q.ticket = g_next_ticket.fetch_add(1);
     q.owner = owner;
+    if (r->flags & KILN_ITEMS_MOVE_CHEST) {
+        if (r->flags != (KILN_ITEMS_MOVE_CHECKED | KILN_ITEMS_MOVE_CHEST) || r->size < sizeof(KilnItemsChestMoveRequest) ||
+            r->kind != KILN_MOVE_STACK || r->count != 1 || !r->to_slot)
+            return KILN_ERR_INVALID_ARGUMENT;
+        const auto& request = *reinterpret_cast<const KilnItemsChestMoveRequest*>(r);
+        const auto& c = request.chest;
+        if (!c.player || c.player > kMaxPlayer || !c.handle || (c.player != r->from && c.player != r->to) ||
+            (c.player == r->from ? r->to : r->from) <= kMaxPlayer ||
+            (c.chest_serial >> 60) != 4 || !static_cast<uint32_t>(c.chest_serial) ||
+            (request.checked.source.pide && request.checked.source.count != 1))
+            return KILN_ERR_INVALID_ARGUMENT;
+        q.job.chest = c;
+    }
     if (r->flags & KILN_ITEMS_MOVE_CHECKED) {
         if (r->kind != KILN_MOVE_STACK || r->size < sizeof(KilnItemsCheckedMoveRequest))
             return KILN_ERR_INVALID_ARGUMENT;
@@ -1752,6 +1771,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_MOVE_WITHIN;  // moves within one owner (0.2.0-dev.32.11); xfer_status ORs its own bits
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
+    out->reserved |= KILN_ITEMS_HAS_CHEST_MOVE;
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.11: give takes the declared replacement
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
@@ -2146,9 +2166,9 @@ const KilnItemsLayoutApiV1 kLayoutTable = {
     sizeof(KilnLayoutRequestV1),
 };
 
-const KilnItemsInventoryKindsApi kKindsTable = {
-    {sizeof(KilnItemsInventoryKindsApi), KILN_ITEMS_INVENTORY_KINDS_VERSION},
-    &t_kinds_find,
+const KilnItemsChestApi kKindsTable = {
+    {{sizeof(KilnItemsChestApi), KILN_ITEMS_INVENTORY_KINDS_VERSION}, &t_kinds_find},
+    &check_chest,
 };
 
 const KilnItemsApi kTable = {

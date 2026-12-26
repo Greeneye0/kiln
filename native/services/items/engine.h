@@ -364,7 +364,9 @@ bool access_from_tx_reads(void* tx, Access* a, TxWhy* why);  // with why it did 
 struct MoveJob {
     KilnItemsMoveRequest r{};
     KilnItemsSlotWitness source{}, destination{};
+    KilnItemsChestWitness chest{};
 };
+int32_t check_chest_move(const KilnItemsChestWitness& witness, KilnEntity chest, const char** why);
 bool run_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, unsigned long* code);
 
 // ---- kiln.component_changes (since 0.2.0-dev.29, chapter 07 S7) ----
