@@ -5,6 +5,7 @@ import math
 import os
 import struct
 import subprocess
+import sys
 import threading
 
 from kfc import sound as S
@@ -20,6 +21,7 @@ MAX_CLIPPED = 0.001     # 0.1 % of samples: above this warns of heavy distortion
 
 
 TIMEOUT = 30
+BATCH_BYTES = 16 << 20
 MAX_INPUT = 64 << 20
 MAX_SOUNDS = 4096
 
@@ -44,7 +46,10 @@ def _check_batch(exe, jobs):
                         dst.write(struct.pack("<II", j["stats"]["frames"], j["stats"]["channels"]))
                         dst.write(j["qoa"])
                         pcm = j["pcm"]
-                        dst.write(pcm if isinstance(pcm, bytes) else P.to_bytes(pcm))
+                        if sys.byteorder == "big" and not isinstance(pcm, bytes):
+                            pcm = pcm[:]
+                            pcm.byteswap()
+                        dst.write(pcm)
                 reply.append(src.read(size + 1))
         except OSError:
             pass
@@ -72,29 +77,44 @@ def _check_batch(exe, jobs):
         offset = end
 
 
-def check_sounds(jobs):
-    """Optional compiled version of tools/kfc's decoder. Leave failed or oversized jobs to sound()."""
+def checked_sounds(jobs):
+    """Yield in recipe order. Retain one batch, or one large sound, only while the helper works."""
     exe = os.environ.get("KILN_COOK_SOUNDS")
     if not exe or not os.path.isabs(exe) or not os.path.isfile(exe):
+        yield from jobs
         return
     batch, size = [], 0
-    try:
-        for j in jobs:
-            n, ch = j["stats"]["frames"], j["stats"]["channels"]
-            pcm_size = len(j["pcm"]) * (1 if isinstance(j["pcm"], bytes) else 2)
-            length = len(j["qoa"]) + pcm_size
-            if (ch not in R.CHANNEL_CONFIG or n < 1 or length > MAX_INPUT
-                    or pcm_size != 2 * n * ch or len(j["qoa"]) != S.qoa_size(n, ch)):
-                continue
-            if size + length > MAX_INPUT or len(batch) == MAX_SOUNDS:
-                _check_batch(exe, batch)
-                batch, size = [], 0
-            batch.append(j)
-            size += length
-        if batch:
+
+    def flush():
+        nonlocal exe, size
+        try:
             _check_batch(exe, batch)
-    except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
-        return  # no repeated launch attempts after a failure
+        except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
+            exe = None  # this cook continues in Python, including later batches
+        yield from batch
+        batch.clear()
+        size = 0
+
+    for j in jobs:
+        if not exe:
+            yield j
+            continue
+        n, ch = j["stats"]["frames"], j["stats"]["channels"]
+        pcm_size = len(j["pcm"]) * (1 if isinstance(j["pcm"], bytes) else 2)
+        length = len(j["qoa"]) + pcm_size
+        valid = (ch in R.CHANNEL_CONFIG and n > 0 and length <= MAX_INPUT
+                 and pcm_size == 2 * n * ch and len(j["qoa"]) == S.qoa_size(n, ch))
+        if batch and (not valid or size + length > BATCH_BYTES):
+            yield from flush()
+        if not exe or not valid:
+            yield j
+            continue
+        batch.append(j)
+        size += length
+        if size >= BATCH_BYTES or len(batch) == MAX_SOUNDS:
+            yield from flush()
+    if batch:
+        yield from flush()
 
 
 def _snr(num, den):
@@ -134,7 +154,7 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None, checked=No
             # The report names the original decoder. Reuse the independent sums only on exact agreement.
             if not checked or hashlib.sha256(raw).digest() != checked[1]:
                 checked = None
-                per = P.split(P.from_bytes(raw), channels)
+                per = P.split(P.samples(raw), channels)
         else:
             info["decoder"] = "tools/kfc"
             if not checked:
@@ -142,7 +162,7 @@ def sound(t, data, blob, pcm16, frames, channels, stats, native=None, checked=No
         if checked:
             sums = checked[0]
         else:
-            pcm = P.from_bytes(pcm16) if isinstance(pcm16, bytes) else pcm16
+            pcm = P.samples(pcm16) if isinstance(pcm16, bytes) else pcm16
             sums = []
             for c, decoded in enumerate(per):
                 ref = pcm[c::channels]

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
 from unittest import mock
 
@@ -45,7 +46,7 @@ class IndependentCheck(unittest.TestCase):
                 for data in (rand.randbytes(size), bytes(size), b"\xff" * size, b"\xdb\xb6\x6d\xfb" * (size // 4)):
                     cases.append(example(frames, ch, data, rand.randbytes(2 * frames * ch)))
         with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=EXE):
-            V.check_sounds(cases)
+            self.assertEqual(list(V.checked_sounds(cases)), cases)
         for i, job in enumerate(cases):
             with self.subTest(case=i):
                 self.assertEqual(job["checked"], reference(job))
@@ -59,7 +60,7 @@ class IndependentCheck(unittest.TestCase):
             with self.subTest(program=program), mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
                     mock.patch.object(V, "TIMEOUT", .4), mock.patch.object(subprocess, "Popen", side_effect=start) as run:
                 jobs = [example(48000, 1, bytes(19200), bytes(96000)) for _ in range(4)]
-                V.check_sounds(jobs)
+                self.assertEqual(list(V.checked_sounds(jobs)), jobs)
                 self.assertEqual(run.call_count, 1)
                 self.assertFalse(any("checked" in job for job in jobs))
 
@@ -122,5 +123,63 @@ class IndependentCheck(unittest.TestCase):
 
         job = example(1, 1, bytes(8), bytes(2))
         with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), mock.patch.object(subprocess, "Popen", side_effect=start):
-            V.check_sounds([job])
+            self.assertEqual(list(V.checked_sounds([job])), [job])
         self.assertNotIn("checked", job)
+
+
+class Streaming(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name) / "assets"
+        base.mkdir()
+        S.write_wav(base / "tick.wav", 48000, [list(range(200))])
+        self.path = base / "cook.json"
+        steps = [dict(op="sound", name=f"s{i}", src="tick.wav") for i in range(7)]
+        self.path.write_text(json.dumps(dict(format=1, tool="soundcook", steps=steps,
+                                             guidNamespace="11111111-2222-4333-8444-555555555555")), encoding="utf-8")
+
+    def test_batches_release_samples_and_slices_in_order(self):
+        seen, refs, batches = [], [], []
+
+        def exchange(exe, jobs):
+            self.assertTrue(all(ref() is None for ref in refs))
+            self.assertTrue(all("pcm" not in j and "qoa" not in j for j in seen))
+            seen.extend(jobs)
+            batches.append(len(jobs))
+            for j in jobs:
+                self.assertEqual(j["pcm"].itemsize, 2)
+                refs.append(weakref.ref(j["pcm"]))
+
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
+                mock.patch.object(V, "BATCH_BYTES", 1000, create=True), mock.patch.object(V, "_check_batch", exchange):
+            report = recipe.run(self.path, update_manifest=True)
+        self.assertTrue(report["ok"])
+        self.assertEqual(batches, [2, 2, 2, 1])
+        self.assertEqual([j["name"] for j in seen], [f"s{i}" for i in range(7)])
+        self.assertTrue(all(ref() is None for ref in refs))
+        self.assertTrue(all("pcm" not in j and "qoa" not in j for j in seen))
+
+    def test_single_over_target_and_one_failed_launch_per_cook(self):
+        batches = []
+
+        def exchange(exe, jobs):
+            batches.append(len(jobs))
+            raise OSError("unavailable")
+
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), \
+                mock.patch.object(V, "BATCH_BYTES", 100, create=True), mock.patch.object(V, "_check_batch", exchange):
+            for _ in range(2):
+                self.assertTrue(recipe.run(self.path, update_manifest=True)["ok"])
+        self.assertEqual(batches, [1, 1])
+
+    def test_source_errors_precede_earlier_resource_errors(self):
+        def bad(job, native, cross):
+            if job["name"] in ("s3", "s5"):
+                raise ValueError("bad source")
+            return [], b"", dict(frames=1, channels=3), "test", None
+
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=""), mock.patch.object(recipe, "_cook_pcm", bad):
+            with self.assertRaisesRegex(recipe.RecipeError, r"step 3 sound s3 \(tick.wav\): bad source"):
+                recipe.run(self.path, update_manifest=True)
+        self.assertFalse((self.path.parent / "cooked").exists())
