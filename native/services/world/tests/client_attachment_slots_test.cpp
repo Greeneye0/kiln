@@ -1306,6 +1306,118 @@ void test_runtime_wrap_lifecycle(const std::filesystem::path& types_dir) {
         frame(0.01);
         check(drawn_x(1) == 1.0f && kw::g_env.read_slots == looked, "then the game's again");
 
+        // Each screen has its own last picture. At 60 Hz an offer takes nine frames each way.
+        // Lose the first snapshot carrying the attachment, then receive the next one two frames later.
+        // The reliable Kiln message can arrive before the first replicated attachment.
+        {
+            make_entity(77, true, true, false, false, rider_mask, true);
+            kw::g_env.slice_entities.pop_back();
+            const auto& view_of = [&](uint64_t id) {
+                rv::Arrival a{};
+                check(view->arrival(1, id, &a) == KILN_OK, "arrival can be read");
+                return a;
+            };
+            uint64_t id = 0;
+            // How the parent flies, where and how fast the child falls, the longest way that is drawn, and the largest step allowed.
+            struct Flight { double speed, turn, climb, above, fall; float limit; double most; };
+            constexpr Flight round{15, 1, 0, 3, 10, 8, 0.55};
+            // 24 m/s in a rising turn of 22 degrees a second, caught 4.5 m below at a fall of 20 m/s, with AttachmentEase's default.
+            constexpr Flight fast{24, 0.384, 6, -4.5, 20, 16, 1.1};
+            const auto simulate = [&](const char* who, const Flight& fly, int lag, int child_lag, int body_lag) {
+                ++id;
+                double worst = 0, raw = 0;
+                const auto mount = [&fly](double t) {
+                    // A circle. Put the world origin far from the action.
+                    const double radius = std::sqrt(fly.speed * fly.speed - fly.climb * fly.climb) / fly.turn, a = fly.turn * t;
+                    rv::Pose p{{float(radius * std::sin(a)), float(fly.climb * t), float(radius * (std::cos(a) - 1))}, {}};
+                    quat_from_axis_angle(0, 1, 0, a, p.turn);
+                    return p;
+                };
+                const auto falling = [&fly](double t) { return rv::Pose{{0, float(fly.above - fly.fall * t), 0}, {0, 0, 1, 0}}; };
+                const auto put = [&](uint32_t entity, const rv::Pose& p) {
+                    WorldTransformData tf{};
+                    for (int i = 0; i < 3; ++i) tf.position[i] = to_fixed(300000 + double(p.at[i]));
+                    std::memcpy(tf.orientation, p.turn, sizeof p.turn);
+                    encode_render_transform(kw::g_env.entities[entity].render_tf.data(), layout, tf);
+                };
+                rv::Pose last{}, plain{};
+                const int told = lag + lag, attached = told + 2;
+                for (int f = 0; f <= attached + 30; ++f) {
+                    now += 1.0 / 60;
+                    if (f == told) check(view->ease(1, 77, id, 0.35f, fly.limit, 0) == KILN_OK, "asked once");
+                    kw::client_attachment_slots::pre(nullptr);
+                    const auto body = mount((f - lag - body_lag) / 60.0);
+                    auto picture = falling((f - lag - child_lag) / 60.0);
+                    put(77, body);
+                    put(1, picture);
+                    const auto normal = f < attached ? picture : rv::compose(body, there);
+                    if (f >= attached) {
+                        run_slice(KILN_WORLD_CLIENT, 2);
+                        rv::Attachment drawn{};
+                        std::memcpy(&drawn, kw::g_env.entities[1].seen_attachment.data(), sizeof drawn);
+                        rv::Pose local{};
+                        std::memcpy(local.at, drawn.local, sizeof local.at);
+                        std::memcpy(local.turn, drawn.turn, sizeof local.turn);
+                        picture = rv::compose(body, local);
+                        put(1, picture);
+                        if (f == attached) {
+                            check(rv::same_place(last, picture), "no position or turn at the catch");
+                            check(view_of(id).state == 2, "first picture begins the clock");
+                        }
+                        if (f == attached + 10)
+                            check(near_f(view_of(id).progress, 10.f / 21, 1e-4f), "measured from the first picture");
+                        if (f > attached + 21) check(rv::same_place(picture, normal), "back at the exact seat");
+                    }
+                    if (f) {
+                        raw = std::max(raw, rv::apart(plain, normal));
+                        worst = std::max(worst, rv::apart(last, picture));
+                    }
+                    last = picture;
+                    plain = normal;
+                }
+                std::printf("catch %s maximum step (m) without %.6f with %.6f\n", who, raw, worst);
+                check(raw > 1 && raw < fly.limit && worst < fly.most && worst < raw / 2, "catch takes out the large step");
+                check(view_of(id).state == 3 && !rv::drawing(), "at the seat, no more reads");
+            };
+            simulate("rider", round, 9, -9, 4);
+            simulate("observer", round, 9, 2, 4);
+            simulate("host", round, 0, 0, 2);
+            simulate("rider at 24 m/s", fast, 9, -9, 9);
+            simulate("observer at 24 m/s", fast, 9, 2, 9);
+            simulate("host at 24 m/s", fast, 0, 0, 2);
+            const auto begin = [&](float limit) {
+                check(view->ease(1, 77, ++id, 1, limit, 1) == KILN_OK, "ease out");
+                kw::client_attachment_slots::pre(nullptr);
+                frame(0);
+            };
+            frame(0);
+            // frame() draws the child at new_tf in the fake original. Put the two near each other for Pre.
+            const auto near = [&] {
+                for (auto e : {1, 77}) encode_render_transform(kw::g_env.entities[e].render_tf.data(), layout, old_tf);
+            };
+            near();
+            begin(0.1f);
+            check(view_of(id).state == 4 && drawn_x(1) == 1, "too far sits at once");
+            near();
+            begin(8);
+            frame(0.5);
+            check(near_f(drawn_x(1), 0.75f, 1e-4f), "ease out has gone three quarters after half the time");
+            view->ease(1, 77, id - 1, 0, 0, 0);
+            check(view_of(id).state == 2, "an old end cannot cancel a new ride");
+            view->ease(1, 77, id, 0, 0, 0);
+            frame(0);
+            check(!rv::drawing() && drawn_x(1) == 1, "interrupt leaves no trace");
+            near();
+            begin(8);
+            kw::client_attachment_slots::pre(nullptr);
+            kw::client_attachment_slots::pre(nullptr);
+            check(view_of(id).state == 7 && !rv::drawing(), "lost attachment stops before reuse");
+            kw::g_env.entities.erase(77);
+            begin(8);
+            check(view_of(id).state == 5 && drawn_x(1) == 1, "missing parent draws no way");
+            check(view->ease(1, 77, ++id, NAN, 2, 0) == KILN_ERR_INVALID_ARGUMENT, "invalid message");
+        }
+
         // 13c. A rider on slot 5 of mount 90, which turns, is one and a half times as big and moves that joint every frame.
         {
             constexpr KilnEntity mount = 90;
