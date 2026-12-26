@@ -257,8 +257,10 @@ public sealed partial class KeysPageClashTests
             case "escape":
                 Assert.True(PressKey(0x1B));
                 break;
-            case "cancel":
-                Click(page, "kiln.keys.cancel");
+            case "cancel":  // no captured key to wait out: the capture is still up
+                _clickButton = "kiln.keys.cancel";
+                Frame(page);
+                Assert.Null(_clickButton);
                 break;
             case "keep":
                 Assert.True(PressKey(0x4B));
@@ -368,7 +370,8 @@ public sealed partial class KeysPageClashTests
         Frame(page, device: ShellDevice.Gamepad);
         Assert.Equal("Pad:X", b.PadKey.ToString());
         Assert.Equal((a.Id, KeyDevice.Controller, 0), page.SelectedForTests);
-        Assert.DoesNotContain(Frame(page, device: ShellDevice.Gamepad), ClashTarget);
+        // the controller clash is solved; the two still share their keyboard key
+        Assert.DoesNotContain(Frame(page, device: ShellDevice.Gamepad), c => ClashTarget(c) && c.Contains(".c.", StringComparison.Ordinal));
     });
 
     [Fact]
