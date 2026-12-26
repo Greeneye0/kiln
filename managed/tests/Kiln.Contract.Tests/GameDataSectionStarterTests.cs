@@ -59,6 +59,18 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
         return Copy(_waiting, buf, cap, len);
     }
 
+    // The starter's own lines about Kiln.Blocks, whatever came of it. Kiln.Blocks and another test's late task may log at any
+    // moment, from another thread.
+    private string[] BlocksStarts
+    {
+        get
+        {
+            lock (Backend.Lines)
+                return [.. Backend.Lines.Where(l => l.Contains("Kiln.Content: start", StringComparison.Ordinal) && l.Contains(" Kiln.Blocks", StringComparison.Ordinal)
+                    || l.Contains("Kiln.Content: a mod has a blocks/ folder", StringComparison.Ordinal))];
+        }
+    }
+
     // as the native copy_out, without allocating: the cost test counts this thread's bytes
     private static int Copy(string json, byte* buf, nuint cap, nuint* len)
     {
@@ -117,12 +129,12 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
 
         // Before ModsLoaded, MenuStepBase + 1 does not trigger the initial check (nor wait on % 250).
         GameDataSectionStarter.Tick(menuStepBase + 1);
-        Assert.DoesNotContain(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Empty(BlocksStarts);
 
         // As soon as Mods.LoadAll finishes, the very next client menu step (step >= 2^40, step % 250 != 17) starts Kiln.Blocks.
         Lifecycle.ModsLoaded = true;
         GameDataSectionStarter.Tick(menuStepBase + 2);
-        Assert.Single(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Single(BlocksStarts);
     }
 
     [Fact]
@@ -133,7 +145,7 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
         Lifecycle.ModsLoaded = true;
         // Initial check runs right away when no mod has blocks/ yet.
         GameDataSectionStarter.Tick(menuStepBase + 1);
-        Assert.DoesNotContain(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Empty(BlocksStarts);
 
         // A mod with blocks/ is hot-loaded later in the session.
         var dir = Path.Combine(Path.GetTempPath(), $"kiln-gd-hot-{Guid.NewGuid():N}");
@@ -145,11 +157,11 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
 
         // Non-poll ticks do not re-scan every frame; the 250-step poll still picks it up.
         GameDataSectionStarter.Tick(menuStepBase + 2);
-        Assert.DoesNotContain(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Empty(BlocksStarts);
         var nextPoll = menuStepBase + 2;
         while (nextPoll % 250 != 17) nextPoll++;
         GameDataSectionStarter.Tick(nextPoll);
-        Assert.Single(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Single(BlocksStarts);
     }
 
     [Fact]
@@ -160,7 +172,7 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
         Lifecycle.ModsLoaded = true;
         // Client main menu runs its initial check with no client blocks mods loaded.
         GameDataSectionStarter.Tick(menuStepBase + 1);
-        Assert.DoesNotContain(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Empty(BlocksStarts);
 
         // Player hosts a world: server-only mod with blocks/ loads and the server world starts at step 1.
         var dir = Path.Combine(Path.GetTempPath(), $"kiln-gd-hosted-{Guid.NewGuid():N}");
@@ -172,7 +184,7 @@ public sealed unsafe class GameDataSectionStarterTests : FakeTableTest
 
         // Must pick up the server-only blocks mod by step 7 (without waiting for step 17 or 250).
         for (ulong s = 1; s <= 7; s++) GameDataSectionStarter.Tick(s);
-        Assert.Single(Backend.Lines, l => l.Contains("Kiln.Blocks", StringComparison.Ordinal));
+        Assert.Single(BlocksStarts);
     }
 
     private sealed class StaticMods(params ModEntry[] entries) : IModsBackend
