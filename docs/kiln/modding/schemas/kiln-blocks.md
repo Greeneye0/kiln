@@ -72,6 +72,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `rarityRolls` | object |  | Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names. |
 | `rarityUpgrades` | object |  | Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, "name") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games. |
 | `recipes` | object |  | Recipes of their own: one more way to make any item at a station, such as a game item at the game's workbench. |
+| `resourceCopies` | object |  | A mod's own changed copies of game resources, served under new GUIDs before the game reads its resources while leaving the originals untouched (a mod with "boot": true; docs/kiln/modding/resource-patches.md, Resource copies). Not blocks: kiln.content makes and serves them. |
 | `resourcePatches` | object |  | Changes to the game's own resources, made before the game reads them: fields, a template's components, a list's length (a mod with "boot": true; docs/kiln/modding/resource-patches.md). Not blocks: kiln.content applies them. |
 | `routines` | object |  | A villager's day plan can schedule ordinary tasks, walks to named places and jobs at stations. An NPC block or Routines.Assign binds the plan on the server. |
 | `rules` | object |  | Rules, for behaviours to name. |
@@ -2018,6 +2019,28 @@ What it takes to use it. item, count, uses and time are the game's own lock, sho
 | `unless` | [states](#states) |  | Not while the player is in any of these. |
 | `uses` | boolean |  | The use takes item from the bag, as a lockpick goes. |
 | `when` | [states](#states) |  | Only while the player is in one of these. |
+
+## resourceCopy
+
+A mod's own changed copy of one game resource, served under a new GUID while leaving the original untouched (since 1.0). Takes the same edits as resourcePatch (optional: leaving edits out serves an unmodified copy). If a field moved in a new game build, Kiln warns and serves the plain unmodified base resource instead.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `addComponents` | [addComponents](#resourcepatch) |  |  |
+| `append` | [append](#resourcepatch) |  |  |
+| `clear` | [clear](#resourcepatch) |  |  |
+| `copyComponents` | [copyComponents](#resourcepatch) |  |  |
+| `format` | `1` |  |  |
+| `guid` | string |  | Optional GUID for the copy. When omitted, Kiln derives a deterministic GUID from the mod id, copy name and type (for keen::VfxResource, matching VfxId.Named). |
+| `omitVfxLayers` | array of integer |  | For keen::VfxResource, skip these zero-based particle indices after other edits. An emitter and its child are one layer. |
+| `part` | integer |  | The part index; 0 when left out. min 0 max 2147483647 |
+| `personal` | boolean |  | Declares this copy client-local. Dedicated server processes skip it; clients, including hosts, apply it normally. Default `false`. |
+| `remove` | [remove](#resourcepatch) |  |  |
+| `removeComponents` | [removeComponents](#resourcepatch) |  |  |
+| `replace` | [replace](#resourcepatch) |  |  |
+| `resource` | string | yes | The base game resource's GUID to copy from. |
+| `set` | [set](#resourcepatch) |  |  |
+| `type` | string | yes | The resource's qualified type name, such as keen::VfxResource. min length 1 |
 
 ## resourcePatch
 
