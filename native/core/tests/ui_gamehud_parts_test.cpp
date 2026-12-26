@@ -932,7 +932,7 @@ static void engine_tests() {
         CHECK(eng.live(2).drawn);
         eng.frame_end();  // a frame without it
         CHECK(!eng.live(2).drawn && eng.live(2).seen);
-        CHECK(!eng.live(14).seen && !eng.live(14).drawn);  // no such part
+        CHECK(!eng.live(14).seen && !eng.live(14).drawn);  // no play scope for the map edge
     }
     {  // a part with no snapshot entry is tracked and read, not written
         engine_start(false);
@@ -1431,7 +1431,22 @@ static void play_hide_tests() {
     g_read_fails_at = 0;
 }
 
+static void part_readback_tests() {
+    pt::Engine engine;
+    for (uint32_t cap = 12; cap <= 16; ++cap) {
+        KilnUiGameHudPart rows[17]{};
+        uint32_t count = 99;
+        CHECK(pt::copy_rows(engine, rows, cap, &count, true) == (cap < 13 ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK));
+        CHECK(count == (cap < 15 ? cap : 15));
+        for (uint32_t i = 0; i < count; ++i) CHECK(rows[i].id == i && rows[i].size == sizeof(rows[i]));
+        CHECK(rows[count].size == 0);
+        if (cap >= 14) CHECK(rows[13].id == KILN_UI_GAMEHUD_PART_STAMINA_RING && rows[13].flags == 0);
+        if (cap >= 15) CHECK(rows[14].id == KILN_UI_GAMEHUD_PART_MAP_EDGE && rows[14].flags == KILN_UI_GAMEHUD_PART_EDITED);
+    }
+}
+
 int main() {
+    part_readback_tests();
     parts_tests();
     edit_tests();
     box_tests();

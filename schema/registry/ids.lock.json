@@ -5435,6 +5435,19 @@
           "min": 0,
           "max": 1000000,
           "unit": "m"
+        },
+        "uiTextureBytes": {
+          "id": 946,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "side": "client",
+          "joinedClient": "localOnly",
+          "min": 134217728,
+          "max": 2147483647,
+          "unit": "bytes"
         }
       },
       "retired": {},

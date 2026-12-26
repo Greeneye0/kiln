@@ -4530,3 +4530,5 @@ static Kiln.Registry.LoreNotes.UnavailableReason.get -> string?
 static Kiln.Registry.RegistryEntryOperations.SetTexts(this Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>! entries, Kiln.Registry.RegistryId id, Kiln.Registry.RegistryTexts! texts) -> void
 *REMOVED*[KILNX031]Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
 Kiln.Registry.RegistryStage.Lore.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.LoreEntry!>!
+Kiln.Registry.LimitsEntry.UiTextureBytes.get -> int
+Kiln.Registry.LimitsEntry.UiTextureBytes.set -> void

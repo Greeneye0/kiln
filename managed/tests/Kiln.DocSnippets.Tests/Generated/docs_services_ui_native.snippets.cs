@@ -81,3 +81,26 @@ public static class RecordedBadgeExample
 }
 #line default
 }
+
+namespace DocSnippets.docs_services_ui_native_3
+{
+    using Kiln;
+#line 228 "docs/kiln/services/ui-native.md"
+
+
+public static class MenuTitle
+{
+    public static void Draw(NativeUiDraw ui)
+    {
+        if (!ui.TryStyle("namedStyles.menu.header1", out var heading)) return;
+        if (ui.TryColor("menu.basicWidgetColorHighlighted", out var tint))
+            heading = heading with { Color = tint };
+        if (!ui.TryMetric("menu.fancyBox.frame.border.left", out var pad)) pad = 8;
+        if (!ui.TrySize("preGame.playSelectTopRowTileSize", out var tile)) return;
+        ui.Text(pad, pad, tile.X, 40, GameLanguage.Current, heading);
+        if (ui.TryImage("primitives.separatorLineHorizontal.image", out var line))
+            ui.Image(pad, pad + 40, tile.X, 2, line);
+    }
+}
+#line default
+}

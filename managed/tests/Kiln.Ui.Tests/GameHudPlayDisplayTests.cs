@@ -353,6 +353,27 @@ public sealed unsafe class GameHudPlayDisplayTests : IDisposable
     }
 
     [Fact]
+    public void Play_display_and_map_edge_holds_are_independent()
+    {
+        Owner("film");
+        using var play = Ui.GameHud.HidePlayDisplay();
+        GameHudPlayHide.Tick(InGame);
+        Assert.Equal((true, false), FakeGameHud.LastPlayHidden);
+        Assert.Empty(FakeGameHud.Current);
+        Assert.Equal(0, FakeGameHud.PartsCalls);
+        Owner("map");
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        GameHudParts.Tick(InGame);
+        Assert.Equal(14u, Assert.Single(FakeGameHud.Current).Id);
+        Assert.Single(Ui.GameHud.PlayDisplay.Holders);
+        play.Dispose();
+        GameHudPlayHide.Tick(InGame);
+        GameHudParts.Tick(InGame);
+        Assert.Equal((false, false), FakeGameHud.LastPlayHidden);
+        Assert.Equal(14u, Assert.Single(FakeGameHud.Current).Id);
+    }
+
+    [Fact]
     public void Stamina_ring_is_a_first_class_game_hud_part()
     {
         Assert.Equal((GameHudPart)13, GameHudPart.StaminaRing);

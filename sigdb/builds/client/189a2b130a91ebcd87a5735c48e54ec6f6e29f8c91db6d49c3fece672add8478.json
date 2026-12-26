@@ -94,7 +94,7 @@
     }
   },
   "declared": {
-    "symbols": 3156,
+    "symbols": 3157,
     "constants": 3117,
     "features": 623
   },
@@ -2762,7 +2762,8 @@
     "items/DepositIterator": "0x27908f",
     "items/DepositPassSite": "0x279163",
     "items/DepositRecord": "0x2791b3",
-    "items/StationUseSite": "0x2cb66a"
+    "items/StationUseSite": "0x2cb66a",
+    "limits/UiTextureBudget": "0x859f5b"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -9922,7 +9923,8 @@
       "symbols": {
         "@limits/GiftCheck.getter": "static",
         "limits/AltarLimit": "static",
-        "limits/GiftRange": "static"
+        "limits/GiftRange": "static",
+        "limits/UiTextureBudget": "static"
       },
       "constants": {
         "limits/altars.cap": "static",

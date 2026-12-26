@@ -26,6 +26,10 @@ public sealed partial class LimitsEntry : IRegistryEntry
     [RegistryField("limits.maxAltars", RegistryApplies.Restart, JoinedClient = "restart")]
     public int MaxAltars { get => RegistryCells.Int(_c, LimitsFields.MaxAltars, _i); set => RegistryCells.Set(_c, LimitsFields.MaxAltars, _i, value); }
 
+    /// <summary>Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0.</summary>
+    [RegistryField("limits.uiTextureBytes", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
+    public int UiTextureBytes { get => RegistryCells.Int(_c, LimitsFields.UiTextureBytes, _i); set => RegistryCells.Set(_c, LimitsFields.UiTextureBytes, _i, value); }
+
     /// <summary>How far apart two players may be for one to give the other an item, in metres. The game's own is 50 m. The host checks the gift; a player's game uses it to offer the gift.</summary>
     [RegistryField("limits.giftingRange", RegistryApplies.Restart, JoinedClient = "restart")]
     public double GiftingRange { get => RegistryCells.Double(_c, LimitsFields.GiftingRange, _i); set => RegistryCells.Set(_c, LimitsFields.GiftingRange, _i, value); }
@@ -34,5 +38,6 @@ public sealed partial class LimitsEntry : IRegistryEntry
 internal static class LimitsFields
 {
     internal const int MaxAltars = 0x000f0001;
+    internal const int UiTextureBytes = 0x000f03b2;
     internal const int GiftingRange = 0x000f0002;
 }

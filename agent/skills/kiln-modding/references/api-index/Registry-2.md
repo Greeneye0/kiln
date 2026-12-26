@@ -342,6 +342,7 @@ enum: ShroudRoot, ElixirWell
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
 - `MaxAltars { get; set; } -> int` — The most Flame Altars the game allows at any Flame level: its altar check answers the smaller of...
 - `Registry { get; } -> string` — The registry's name.
+- `UiTextureBytes { get; set; } -> int` — Memory reserved for the game's UI pictures at startup, in bytes.
 
 ## Registry.LootRulesEntry `1.0.0` — An entry of the lootRules registry.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32): the registry's name as words ("Loot...

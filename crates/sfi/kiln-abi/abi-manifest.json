@@ -15850,7 +15850,7 @@
           "size": 40
         }
       },
-      "sha256": "e7df50b2ccecdd133c98cf5a1f13ea9b7f61bda02d0ae4fb843248a1bebe7707"
+      "sha256": "0cf5053567216093dd2a3e899893696ddb4defcf459189b2f725cc2622246ee1"
     },
     "native/core/abi/services/kiln_ui_hudline.h": {
       "function_macros": [],
@@ -16345,6 +16345,7 @@
             "draw_image_ref": 144,
             "draw_key_hint": 240,
             "draw_nine_slice": 120,
+            "draw_picture": 280,
             "draw_rect": 104,
             "draw_slider": 168,
             "draw_text": 128,
@@ -16359,8 +16360,13 @@
             "list_remove": 56,
             "list_set": 40,
             "list_update": 48,
+            "picture_create": 248,
+            "picture_overlay": 272,
+            "picture_release": 264,
+            "picture_update": 256,
             "pop_draw_order": 232,
             "push_draw_order": 224,
+            "read_bundle": 288,
             "release_text_input": 200,
             "resolve_image": 152,
             "set_text_field_value": 192,
@@ -16368,7 +16374,18 @@
             "subscribe": 16,
             "unsubscribe": 24
           },
-          "size": 248
+          "size": 296
+        },
+        "KilnUiNativeBundleValue": {
+          "align": 4,
+          "fields": {
+            "image": 16,
+            "rgba": 4,
+            "style": 0,
+            "x": 8,
+            "y": 12
+          },
+          "size": 32
         },
         "KilnUiNativeCmd": {
           "align": 8,
@@ -16497,7 +16514,7 @@
           "size": 24
         }
       },
-      "sha256": "fb25e12238d89d716920e194029f25a1d28224df473c2a3d9f68c6b07f6a5448"
+      "sha256": "a76ff4146ff16d0fca7afd56667786eba5376453ccb76270ec53d351998726dc"
     },
     "native/core/abi/services/kiln_ui_playerbars.h": {
       "function_macros": [],
@@ -19181,7 +19198,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "80cd50c36b0ef86c3e80eed17c6cfe6620faa21af42da0bf767c36bc09f64b40",
+    "src/layout.rs": "202b39fc150a1c9b54fd25166655622bd6dbbb22d4834a130932bd8d2d1dc378",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19316,13 +19333,13 @@
     "src/services/kiln_ui_enemybars.rs": "f7f1281558fdf59bc4f7ee06ff43f503a2b718c1178795a97e6aed6b629a70de",
     "src/services/kiln_ui_entity_check.rs": "c7f7263a2fb8aed81644f038802f4134066ba78651f406e6b23a240c9561175a",
     "src/services/kiln_ui_entity_screens.rs": "b69e113d3b7d6de1fe9f7c3f68322fd15cb9e2e1a3d14338299706ebeadb66f3",
-    "src/services/kiln_ui_gamehud.rs": "7244c8baa7d3204e73d8346b7b029311b3a3bd1489c6dd3e5b62080b782e80e3",
+    "src/services/kiln_ui_gamehud.rs": "13e0d449dcce7269e0c2d8fac8c75013ecec1b4fb412a5e6306b0adefe9d6fd8",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
     "src/services/kiln_ui_input.rs": "f8bd849164b92f0f918b5faa7c73e38365437c1780b0b25852555d441cde53dd",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
-    "src/services/kiln_ui_native.rs": "994239093204227e133925d689b290898e818b876fc14bd3b0cb1073b3852bb8",
+    "src/services/kiln_ui_native.rs": "5795a2940f74be20183add20f7f95e4786fa8829d7a88ac93a578f58b379fe15",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",

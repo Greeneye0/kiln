@@ -27,6 +27,8 @@
 #include "game_functions/ui.g.h"
 #include "native_pass.h"
 #include "native_pass_core.h"
+#include "native_bundle.h"
+#include "native_images.h"
 #include "ui.h"
 #include "theme.h"
 
@@ -550,7 +552,21 @@ void dispatch_screen(uint32_t phase) {
 }
 
 class GameBackend final : public Backend {
+    kui::native_pass::BundleFields bundle_fields_;
+
 public:
+    KilnResult read_bundle(uint32_t kind, std::string_view path, KilnUiNativeBundleValue& out) override {
+        auto* bundle = read_ui_bundle();
+        if (!bundle || !g_api || !g_api->service) return KILN_ERR_UNAVAILABLE;
+        const auto* tp = static_cast<const KilnTypesApi*>(
+            g_api->service({KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, KILN_TYPES_VERSION));
+        if (!tp || tp->header.size < offsetof(KilnTypesApi, type_field) + sizeof(tp->type_field))
+            return KILN_ERR_UNAVAILABLE;
+        return bundle_fields_.read(*tp, reinterpret_cast<uintptr_t>(bundle), kind, path, out,
+                                   [](uintptr_t at, auto& v) { return peek(at, v); })
+                   ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    }
+
     bool available(std::string& reason_out) const override {
         if (!g_api || !g_api->side || g_api->side() != KILN_SIDE_CLIENT) {
             reason_out = "kiln.ui.native is client-only";
@@ -1079,7 +1095,9 @@ public:
         if (!gf_api || !gf::ui::nativeTextLine::is_resolved(gf_api) || !gf::ui::nativeTextDraw::is_resolved(gf_api))
             return KILN_ERR_UNAVAILABLE;
         uint8_t* bundle = read_ui_bundle();
-        if (!bundle || !L.label_style) return KILN_ERR_UNAVAILABLE;
+        if (!bundle || (!style.flags && !L.label_style)) return KILN_ERR_UNAVAILABLE;
+        uint32_t label_style = static_cast<uint32_t>(L.label_style);
+        if (style.flags && !bundle_fields_.style_offset(style.flags, label_style)) return KILN_ERR_UNAVAILABLE;
 
         alignas(16) uint8_t box[kui::native_pass::kBoxSlotBytes]{};
         float rect[4]{};
@@ -1087,7 +1105,7 @@ public:
 
         const GameText gt = rt().strings.make(text);
         alignas(16) uint8_t label[kLabelDescBytes]{};
-        const auto lr = gf::ui::nativeTextLine::call(gf_api, g_owner, label, &gt, bundle + L.label_style,
+        const auto lr = gf::ui::nativeTextLine::call(gf_api, g_owner, label, &gt, bundle + label_style,
                                                      style.variant);
         if (lr.ok()) {
             const uint16_t align_word = style.align == KILN_UI_NATIVE_ALIGN_CENTER ? 0x0202u
@@ -1119,6 +1137,23 @@ public:
                                                      pack_colour(rgba, brightness));
         end_box(box);
         return r.ok() ? KILN_OK : KILN_ERR_INTERNAL;
+    }
+
+    KilnResult draw_picture(KilnOwner owner, KilnHandle picture, float x, float y, float w, float h,
+                            uint32_t rgba, float brightness) override {
+        const auto* api = native_pass_gf_api();
+        if (!api || !gf::ui::drawImageColour::is_resolved(api)) return KILN_ERR_UNAVAILABLE;
+        alignas(16) uint8_t box[kui::native_pass::kBoxSlotBytes]{};
+        float rect[4]{x, y, w, h};
+        if (!begin_box(box, x, y, w, h, 0, rect)) return KILN_ERR_UNAVAILABLE;
+        KilnResult result = KILN_OK;
+        try {
+            const auto id = native_images::picture_resolve(owner, picture, box);
+            if (id && !gf::ui::drawImageColour::call(api, g_owner, box, rect, id, pack_colour(rgba, brightness)).ok())
+                result = KILN_ERR_INTERNAL;
+        } catch (...) { result = KILN_ERR_INTERNAL; }
+        end_box(box);
+        return result;
     }
 
     KilnResult resolve_image(const KilnUiNativeImageRef& ref, uint32_t& out_image_id) override {
@@ -1626,6 +1661,15 @@ KilnResult KILN_CALL t_draw_key_hint(uint32_t vk, uint32_t mods, KilnStr label, 
     return core().draw_key_hint(vk, mods, label, divider_before);
 }
 
+KilnResult KILN_CALL t_draw_picture(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness) {
+    return core().draw_picture(x, y, w, h, picture, rgba, brightness);
+}
+
+KilnResult KILN_CALL t_read_bundle(uint32_t kind, KilnStr path, KilnUiNativeBundleValue* out) {
+    try { return core().read_bundle(kind, path, out); }
+    catch (...) { return KILN_ERR_INTERNAL; }
+}
+
 const KilnUiNativeApi kTable = {
     {sizeof(KilnUiNativeApi), KILN_UI_NATIVE_VERSION},
     &t_status,
@@ -1658,6 +1702,12 @@ const KilnUiNativeApi kTable = {
     &t_push_draw_order,
     &t_pop_draw_order,
     &t_draw_key_hint,
+    &native_images::picture_create,
+    &native_images::picture_update,
+    &native_images::picture_release,
+    &native_images::picture_overlay,
+    &t_draw_picture,
+    &t_read_bundle,
 };
 
 }  // namespace kui::native_pass_impl

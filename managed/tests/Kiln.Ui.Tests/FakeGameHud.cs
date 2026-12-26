@@ -13,13 +13,15 @@ internal static unsafe class FakeGameHud
     public const uint Hints = 1, Compass = 2, Parts = 4, Scale = 8, PlayHide = 16;
     public static uint Ready = Parts | Scale | PlayHide;
     public static readonly List<uint> PrepareKinds = [];
-    public static (uint Flags, float X, float Y, float W, float H)[] Layout = new (uint, float, float, float, float)[14];
+    public static (uint Flags, float X, float Y, float W, float H)[] Layout = new (uint, float, float, float, float)[GameHudNative.PlayPartCount];
+    public static uint Rows = GameHudNative.PartCount;
     public static float SpaceW = 2084, SpaceH = 1080;
     public static int PartsCalls;
     public static readonly List<GameHudNative.PartEdit[]> Sets = [];
     public static GameHudNative.PartEdit[] Current = [];
     /// <summary>set_part_edits answers INVALID_ARGUMENT (nothing kept) while this is set; Refused counts those calls.</summary>
     public static bool Refuse;
+    public static bool RefuseEdge;
     public static int Refused;
     public static Action? DuringPrepare;
     public static int PlayHiddenCalls;
@@ -53,13 +55,15 @@ internal static unsafe class FakeGameHud
     {
         Ready = Parts | Scale | PlayHide;
         PrepareKinds.Clear();
-        Layout = new (uint, float, float, float, float)[14];
+        Layout = new (uint, float, float, float, float)[GameHudNative.PlayPartCount];
+        Rows = GameHudNative.PartCount;
         SpaceW = 2084;
         SpaceH = 1080;
         PartsCalls = 0;
         Sets.Clear();
         Current = [];
         Refuse = false;
+        RefuseEdge = false;
         Refused = 0;
         DuringPrepare = null;
         PlayHiddenCalls = 0;
@@ -126,12 +130,12 @@ internal static unsafe class FakeGameHud
     {
         PartsCalls++;
         if (!_prepared) return 3;
-        for (var i = 0; i < Math.Min(cap, 14u); i++)
+        *count = Math.Min(cap, Rows);
+        for (var i = 0; i < *count; i++)
         {
-            var l = Layout[i];
+            var l = i < Layout.Length ? Layout[i] : default;
             parts[i] = new GameHudNative.Part { Size = (uint)sizeof(GameHudNative.Part), Id = (uint)i, Flags = l.Flags, X = l.X, Y = l.Y, W = l.W, H = l.H };
         }
-        *count = Math.Min(cap, 14u);
         if (w != null) *w = SpaceW;
         if (h != null) *h = SpaceH;
         return 0;
@@ -141,6 +145,13 @@ internal static unsafe class FakeGameHud
     private static int SetEdits(GameHudNative.PartEdit* edits, uint count)
     {
         if (!_prepared) return 3;  // UNAVAILABLE: the parts are not ready
+        for (var i = 0; i < count; ++i)
+            if (edits[i].Id >= Rows) { ++Refused; return 1; }
+        if (RefuseEdge)
+        {
+            for (var i = 0; i < count; ++i)
+                if (edits[i].Id == (uint)GameHudPart.MapEdge) { ++Refused; return 3; }
+        }
         if (Refuse)
         {
             Refused++;

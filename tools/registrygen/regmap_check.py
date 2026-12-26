@@ -191,6 +191,7 @@ def split_path(dotted):
 # A hooks registry's values (regmap entries kind "hooks"; native registry/limits.h kValues): name -> (the Kiln value's type, the
 # sigdb symbols and constants of Kiln's hook of it, which must resolve on the exe for the row to be ok there)
 HOOK_VALUES = {"altarCap": ("int", ("limits/AltarLimit",), ("limits/altars.cap", "limits/altars.table", "limits/altars.registry")),
+               "uiTextureBytes": ("int", ("limits/UiTextureBudget",), ()),
                "giftRange": ("float", ("limits/GiftRange",), ())}
 
 
@@ -1261,6 +1262,10 @@ def check_hooks(root, db, name, e, rows, specs, res):
             errs.append(f"{q}: a hooks registry's field goes through the hook back-end (backend hook)")
         elif spec_row.applies != "restart":
             errs.append(f"{q}: a hook takes its value at start, the schema says {spec_row.applies}")
+        side = spec_row.spec.get("side", "both")
+        if db.side and side not in ("both", db.side):
+            res.errors += errs
+            continue
         missing = [n for n in (hv[1] + hv[2] if hv else ()) if resolved is not None and n not in resolved]
         if missing:
             errs.append(f"{q}: Kiln's hook of it does not resolve on this exe ({', '.join(missing)})")

@@ -305,13 +305,14 @@ enum: Star, Diamond, Dot
 - `DisplayName { get; } -> string` — The label in the game's language now; never null.
 - `Key { get; init; } -> KeyChord` — The keyboard key or mouse button the game draws while the player uses the keyboard and mouse: a key with Ctrl, Shift...
 - `Label { get; } -> UiText` — The text beside the glyph: literal (not a localization key), one per game language if you like (`UiText.Of`).
+- `OnItemCard { get; init; } -> bool` `1.0.0` — Also show this hint on the item's card and chest rows while a nonempty inventory slot is pointed at.
 - `Order { get; init; } -> int` — Kiln's entries are ordered by this (lower first, then in the order they were set).
 - `Pad { get; init; } -> KeyChord` — The controller button the game draws while the player uses a controller ("Pad:A", "Pad:LB+X": at most three held...
 - `Screens { get; init; } -> IReadOnlyList<HudScreen>?` — The game's screens the entry shows on (`GameScreen.Hud`); null or empty: every screen with a hint bar.
 - `When { get; init; } -> Func<GameScreen, bool>?` — Shows the entry only while this answers true (called on the game's UI thread once a UI frame while the screen...
 
-## GameHudPart `0.2.59` — The pieces of the game's own HUD that Kiln can move, hide and scale (`GameHud`).
-enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool
+## GameHudPart `0.2.59` — The game's play HUD parts and the hide-only map edge (`GameHud`).
+enum: Vitals, Buffs, Hotbar, Compass, Shroud, Quests, Oxygen, Loot, Boss, Crosshair, Chat, Notifications, Multitool, StaminaRing `1.0.0`, MapEdge `1.0.0`
 
 ## GameHudPartInfo `0.2.59` — One of the game's own HUD parts as `GameHud.Parts` reports it.
 - `DisplayName { get; } -> string` — The part's name for players, in Kiln's language: "Hotbar", "Quest tracker".

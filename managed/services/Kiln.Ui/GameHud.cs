@@ -56,6 +56,10 @@ public sealed class GameHint
     /// game's own.</summary>
     public int Order { get; init; }
 
+    /// <summary>Also show this hint on the item's card and chest rows while a nonempty inventory slot is
+    /// pointed at. The main bar still follows Screens and When. Since 1.0.</summary>
+    public bool OnItemCard { get; init; }
+
     /// <summary>The label in the game's language now; never null.</summary>
     public string DisplayName => Label.ToString();
 }
@@ -121,7 +125,7 @@ public readonly record struct GameHudResult(bool Ok, string Reason) : IKilnResul
     internal static GameHudResult No(string why) => new(false, why);
 }
 
-/// <summary>The pieces of the game's own HUD that Kiln can move, hide and scale (<see cref="Ui.GameHud"/>). The numbers are
+/// <summary>The game's play HUD parts and the hide-only map edge (<see cref="Ui.GameHud"/>). The numbers are
 /// kiln-core's part ids. Since 0.2.0-dev.33.1.</summary>
 public enum GameHudPart
 {
@@ -153,10 +157,12 @@ public enum GameHudPart
     Multitool = 12,
     /// <summary>The floating stamina ring drawn beside the player while sprinting, gliding or climbing. Since 1.0.</summary>
     StaminaRing = 13,
+    /// <summary>The border art around the world on the map. Hide only, without a layout rectangle. Since 1.0.</summary>
+    MapEdge = 14,
 }
 
 /// <summary>Options for <see cref="Ui.GameHud.HidePlayDisplay"/>: a disposable hold that hides the game's whole play
-/// display (all HUD parts, floating stamina ring, prompts, world names and health bars, damage numbers, tips, banners
+/// display (all play HUD parts including the floating stamina ring, prompts, world names and health bars, damage numbers, tips, banners
 /// and vignettes) while keeping menus, dialogs, the pause menu, chat and the death screen visible. Since 1.0.</summary>
 public sealed class PlayDisplayHoldOptions
 {
@@ -241,7 +247,7 @@ public sealed class GameHudPartInfo
     /// (<see cref="GameHudPart.Crosshair"/>), or no frame has measured the display yet.</summary>
     public UiRect? ScreenRect { get; }
     /// <summary>The part is hidden on purpose, by the player's layout or by a mod's <see cref="Ui.GameHud.Hide"/>. False
-    /// while an arrangement is open: it shows the hidden parts.</summary>
+    /// for play HUD parts while an arrangement is open. The map edge keeps its own hide handles.</summary>
     public bool IsHidden { get; }
     /// <summary>The part's name for players, in Kiln's language: "Hotbar", "Quest tracker". Never null or empty.</summary>
     public string DisplayName => GameHudPartsPlan.Title(Part);
@@ -287,7 +293,7 @@ public static partial class Ui
         [AnyThread]
         public static PlayDisplayState PlayDisplay => GameHudPlayHide.Read();
 
-        /// <summary>Hides everything the game draws while playing (all HUD parts, floating stamina ring, interaction
+        /// <summary>Hides everything the game draws while playing (all play HUD parts including the floating stamina ring, interaction
         /// prompts, names and health bars over heads, damage numbers, tips, banners and vignettes) until the returned
         /// handle is disposed, its <see cref="PlayDisplayHoldOptions.Timeout"/> expires, your mod unloads or throws an
         /// unhandled exception, or the player returns to the main menu. Multiple mods' holds are reference-counted: the
@@ -341,7 +347,8 @@ public static partial class Ui
 
         /// <summary>Hides the game's <paramref name="part"/> for your mod until you dispose the handle or your mod unloads.
         /// A part is hidden while the player's layout hides it or any mod's handle does, and shown while an arrangement is
-        /// open so an editor can select it. Moving a part you hid is the player's layout's business. A part inside another
+        /// open so an editor can select it. The map edge is hide-only and independent of arrangements and
+        /// <see cref="HidePlayDisplay"/>. A part inside another
         /// (<see cref="GameHudPart.Buffs"/>, <see cref="GameHudPart.Shroud"/>, <see cref="GameHudPart.Oxygen"/>) goes with its outer
         /// part. The hide takes effect at the next UI frame once the hooks are in. Any thread.</summary>
         /// <param name="part">Which part.</param>
@@ -533,7 +540,8 @@ internal static unsafe class GameHudNative
     public const uint Hints = 1, Compass = 2, Parts = 4, PartScale = 8, PlayHide = 16;
     public const uint PartHidden = 1, PartOutline = 2;
     public const uint PartSeen = 1, PartDrawn = 2, PartEdited = 4;
-    public const int PartCount = 14;
+    public const int PlayPartCount = (int)GameHudPart.StaminaRing + 1;
+    public const int PartCount = (int)GameHudPart.MapEdge + 1;
     public const int LabelBytes = 128;
     public const string NoService = "kiln.ui.gamehud is not here (a dedicated server, or a kiln-core older than 0.2.0-dev.32.13)";
     public const string NoParts = "kiln.ui.gamehud has no HUD parts (a kiln-core older than 0.2.0-dev.33.1)";
@@ -814,6 +822,7 @@ internal static unsafe class GameHintsRuntime
     {
         var n = new GameHudNative.Hint
         {
+            Reserved = h.OnItemCard ? 1u : 0u,
             Key = key.VirtualKey, KeyMods = (uint)(key.Mods & (KeyMods.Ctrl | KeyMods.Shift | KeyMods.Alt)),
             Pad = pad.VirtualKey, PadMods = (uint)(pad.Mods & PadKeys.Mods),
         };
@@ -846,8 +855,17 @@ internal static unsafe class GameHintsRuntime
         {
             var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             var language = GameLanguage.KeyOf(screen.LanguageId);
+            bool? pointed = null;
             foreach (var (h, key, pad) in Pick(screen, gamepad))
-                Scratch[count++] = ToNative(h, key, pad, language);
+            {
+                var entry = ToNative(h, key, pad, language);
+                if (h.OnItemCard)
+                {
+                    pointed ??= UiInventoryBridge.PointerScreen(screen) && Ui.Inventory.Pointed is { Item.Value: > 0 };
+                    if (!pointed.Value) entry.Reserved = 0;
+                }
+                Scratch[count++] = entry;
+            }
         }
         var now = Scratch.AsSpan(0, count);
         if (Same(now, _pushed)) return;

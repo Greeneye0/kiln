@@ -95,11 +95,11 @@ internal static class HudEntries
             s.GamePart, s.LineGroup, why);
     }
 
-    /// <summary>The editor's entries: every snapshot, and a greyed entry for each game part that has none.</summary>
+    /// <summary>Every snapshot plus a greyed entry for each missing play HUD part that supports a layout.</summary>
     public static IReadOnlyList<HudEntry> Build(IEnumerable<HudPanelSnapshot> panels, IEnumerable<GameHudPartInfo> parts) =>
         Merge(panels.Select(From), parts.Select(p => (p.Part, p.Seen)));
 
-    /// <summary><paramref name="entries"/> and an entry for each part of <paramref name="parts"/> they do not have, except the
+    /// <summary><paramref name="entries"/> and an entry for each missing play part in <paramref name="parts"/>, except the
     /// crosshair (its rectangle is not in screen space: Kiln offers it to no layout): <see cref="HudNoRect.NotSeen"/> for a part
     /// the game has not shown, <see cref="HudNoRect.NoPlace"/> for one it shows that has no entry.</summary>
     public static IReadOnlyList<HudEntry> Merge(IEnumerable<HudEntry> entries, IEnumerable<(GameHudPart Part, bool Seen)> parts)
@@ -108,7 +108,7 @@ internal static class HudEntries
         var have = all.Where(e => e.Part != null).Select(e => e.Part!.Value).ToHashSet();
         foreach (var (part, seen) in parts)
         {
-            if (part == GameHudPart.Crosshair || have.Contains(part)) continue;
+            if (!GameHudPartsPlan.IsPlayPart(part) || part == GameHudPart.Crosshair || have.Contains(part)) continue;
             all.Add(Unseen(part, seen));
         }
         return all;
