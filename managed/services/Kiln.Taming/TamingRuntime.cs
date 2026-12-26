@@ -42,7 +42,7 @@ internal sealed class GameTamingWorld : ITamingWorld
     {
         reason = null;
         Player? p = null;
-        try { p = !player.Entity.IsNone ? Players.Find(player.Entity.Id) : Players.FindPerson(player); }
+        try { p = Named(player); }
         catch (NotSupportedException) { /* no kiln.players */ }
         if (p is not { InGame: true })
         {
@@ -54,6 +54,32 @@ internal sealed class GameTamingWorld : ITamingWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
         if (entity.IsNone) entity = new EntityRef(p.Entity, 0);
         return new TamingOwner(new PlayerRef(p.SteamId, p.CharacterId, entity), entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
+    }
+
+    /// <summary>The player <paramref name="player"/> names, now (null: not in game).</summary>
+    internal static Player? Named(PlayerRef player) => NamedPlayer(player, Players.Find, Players.FindPerson, SerialOf, p => p.CharacterId);
+
+    private static ulong SerialOf(Player p)
+    {
+        try { return EntityRef.Of(p.Entity).Serial; }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or KilnUnavailableException) { return 0; }
+    }
+
+    /// <summary>The player a ref names: the one in its session entity's slot while that is the same session (its serial)
+    /// or, for a ref without one, the same person; else the person wherever they are. Never whoever has the slot now: a
+    /// kept ref of a player who left would act for the next player in the slot (they would pay, their character get the pet).</summary>
+    internal static Player? NamedPlayer(PlayerRef player, Func<EntityId, Player?> bySlot, Func<PlayerRef, Player?> byPerson,
+        Func<Player, ulong> serialOf, Func<Player, Guid> characterOf)
+    {
+        if (player.Entity.IsNone) return byPerson(player);
+        var knowsPerson = player.SteamId != 0 || player.HasCharacter;
+        if (bySlot(player.Entity.Id) is { } p)
+        {
+            var same = player.Entity.HasSerial ? serialOf(p) == player.Entity.Serial
+                : !knowsPerson || (player.SteamId != 0 && p.SteamId != 0 ? player.SteamId == p.SteamId : characterOf(p) == player.CharacterId);
+            if (same) return p;
+        }
+        return knowsPerson ? byPerson(player with { Entity = EntityRef.None }) : null;
     }
 
     public TamingOwner? Returned(PlayerRef person)
