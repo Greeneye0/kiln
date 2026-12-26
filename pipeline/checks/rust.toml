@@ -75,7 +75,7 @@ protects = "kiln-manage, kilnctl and the command line, and that the linter and t
 why      = "the Rust tests of kiln-manage, kilnctl, kiln-cli and kiln-stamp"
 
 [check.rust-launcher]
-run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi' '-p kiln-launcher-update'"
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi,mod-updates,runtime-fetch' '-p kiln-launcher-update'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
             "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
 covers   = ["launcher/src-tauri/tests/*.rs"]
