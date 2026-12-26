@@ -76,12 +76,8 @@ class Decoder:
             return [names.get(i, i) for i in range(8 * t["size"]) if (v >> i) & 1]
         if k == R.K_STRUCT:
             out = {}
-            for f in self.t.all_fields(t):
-                ft = self.t.get(f["type"])
-                if ft is None:
-                    out[f["name"]] = None
-                    continue
-                out[f["name"]] = self._value(ft, b, o + f["offset"], depth + 1)
+            for name, ft, offset in self.t.field_types(t):
+                out[name] = self._value(ft, b, o + offset, depth + 1) if ft is not None else None
             return out
         if k == R.K_STATIC_ARRAY:
             el = self.t.get(t["inner"])

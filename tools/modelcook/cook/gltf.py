@@ -24,7 +24,7 @@ class GltfError(Exception):
     pass
 
 
-def _load(path):
+def _load(path, *, sources=None):
     path = Path(path)
     raw = path.read_bytes()
     bins = []
@@ -52,7 +52,10 @@ def _load(path):
         elif uri.startswith("data:"):
             buffers.append(base64.b64decode(uri.split(",", 1)[1]))
         else:
-            buffers.append((path.parent / uri).read_bytes())
+            external = path.parent / uri
+            buffers.append(external.read_bytes())
+            if sources is not None:
+                sources.add(external)
     return doc, buffers
 
 
@@ -234,14 +237,16 @@ def _skins(doc, buffers):
     return out
 
 
-def read(path):
+def read(path, *, sources=None, layouts=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
     "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
     file's own indices (a mesh used by two nodes gives two primitives with the same pair, "node" tells them apart). The vertices stay as the file
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
-    A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space."""
-    doc, buffers = _load(path)
+    A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space.
+    With layouts, collect the accessor descriptions and transforms instead of expanding the vertex buffers. The compiled model maker
+    reads those buffers directly."""
+    doc, buffers = _load(path, sources=sources)
     scene = doc.get("scenes", [{}])[doc.get("scene", 0)] if doc.get("scenes") else {"nodes": list(range(len(doc.get("nodes", []))))}
     prims = []
 
@@ -255,6 +260,12 @@ def read(path):
                 if p.get("mode", 4) != 4:
                     raise GltfError("only triangle lists are supported")
                 at = p["attributes"]
+                if layouts is not None:
+                    mi = p.get("material")
+                    mname = doc["materials"][mi].get("name", f"material{mi}") if mi is not None and doc.get("materials") else None
+                    prims.append({"material": mi, "material_name": mname, "ancestors": above})
+                    layouts.append((doc, buffers, p, m, skin))
+                    continue
                 raw_pos = _accessor(doc, buffers, at["POSITION"])
                 raw_nrm = _accessor(doc, buffers, at["NORMAL"]) if "NORMAL" in at else None
                 raw_tan = _accessor(doc, buffers, at["TANGENT"]) if "TANGENT" in at else None
@@ -291,6 +302,7 @@ def read(path):
     ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     for ni in scene.get("nodes", []):
         visit(ni, ident, [])
+    del visit  # Break the recursive closure's reference to the source buffers between models.
     if not prims:
         raise GltfError("no mesh primitives in the default scene")
     nodes = doc.get("nodes", [])

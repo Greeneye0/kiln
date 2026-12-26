@@ -14,6 +14,11 @@ from kfc import modjson as J  # noqa: E402
 
 
 class ModJson(unittest.TestCase):
+    def test_plain_text_skips_rewriting(self):
+        for text in ('{"name": "a/b", "value": [1, 2]}', '["a", "b", "c"]'):
+            self.assertIs(J._plain(text), text)
+        self.assertEqual(J.loads(b"[1,2, \t\r\n]", finite=True), [1, 2])
+
     def test_what_the_game_reads(self):
         for text, value in (
             ('{"a": 1, // one, ] }\n "b": [1, 2, ], /* , } */ }', {"a": 1, "b": [1, 2]}),

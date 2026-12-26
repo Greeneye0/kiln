@@ -183,12 +183,9 @@ def run(path, g, update_manifest=False):
     except CP.Refused as e:
         raise RecipeError(f"{p}: {e}") from e
     m = json.loads(man.read_text()) if man.exists() else {"format": 1, "entries": []}
-    have = {(e.get("kind"), e.get("file")): e for e in m.get("entries", [])}
-    missing = [e for e in entries if (e["kind"], e["file"]) not in have]
-    mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
+    missing, mismatched, others = CP.compare(m.get("entries", []), entries)
     if update_manifest and (missing or mismatched):
-        names = {(e["kind"], e["file"]) for e in entries}
-        m["entries"] = [x for x in m.get("entries", []) if (x.get("kind"), x.get("file")) not in names] + entries
+        m["entries"] = others + entries
         CP.write(man, (json.dumps(m, indent=2) + "\n").encode())
         missing, mismatched = [], []
     ok = all(s["ok"] for s in steps) and not missing and not mismatched

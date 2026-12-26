@@ -400,6 +400,32 @@ class RecipeTests(unittest.TestCase):
             (cooked / recipe.report_name(recipe.load(self.path))).write_text(broken)
             self.assertTrue(recipe.needs_cook(self.path), broken)
 
+    def test_a_second_id_of_a_cooked_file_stays_listed(self):
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        listed = self.root / "assets" / "assets.json"
+        man = json.loads(listed.read_text())
+        own = next(e for e in man["entries"] if e["file"] == "cooked/sound/hello.vo.bin")
+        second = dict(own, guid="11111111-2222-3333-4444-555555555555")
+        # before and behind the file's own entry: the cook finds its own one either way
+        for entries in ([second, *man["entries"]], [*man["entries"], second]):
+            listed.write_text(json.dumps({"format": 1, "entries": entries}))
+            self.assertTrue(self.run_recipe()["ok"])
+        # repairing another file's entry leaves it alone
+        broken = [dict(e, guid=second["guid"]) if e["file"].endswith("chime.sound.bin") else e for e in [second, *man["entries"]]]
+        listed.write_text(json.dumps({"format": 1, "entries": broken}))
+        self.assertEqual({e["file"] for e in self.run_recipe()["manifest"]["mismatched"]}, {"cooked/sound/chime.sound.bin"})
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertIn(second, after)
+        self.assertIn(own, after)
+        self.assertEqual(len(after), len(man["entries"]) + 1)
+        # without the file's own entry the second one may be an old id of the cook: it is replaced
+        listed.write_text(json.dumps({"format": 1, "entries": [second if e == own else e for e in man["entries"]]}))
+        self.assertTrue(self.run_recipe(update_manifest=True)["ok"])
+        after = json.loads(listed.read_text())["entries"]
+        self.assertNotIn(second, after)
+        self.assertIn(own, after)
+
     def test_manifest_mismatch_and_stale(self):
         r = self.run_recipe()
         self.assertFalse(r["ok"])                      # no assets.json yet: every entry is missing

@@ -97,11 +97,11 @@ what it says.
   again (so is a package's folder whose earlier cooked files could not be put back after a failed cook).
   "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
   [../launcher/app.md](../launcher/app.md), "Cooking mods".
-- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
-  cooks every recipe whose own check says it is needed, and every recipe no receipt of that game lists yet (files
-  cooked before receipts existed are cooked again once, so the game knows them); `--force`: every recipe, after a game
-  update, or after a Kiln update when a recipe uses something new in it (`kiln cook`'s check does not look at which
-  Kiln cooked). It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
+- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
+  cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
+  cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
+  Kiln or cook-tool version. Without a game, as on a build server, only the recipe's own check decides, so the cooked
+  files that came with the mod stay. `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
   that folder has Kiln (`kiln/`). `kiln build` runs the same cook first. [cli.md](cli.md).
   The cook tools need Python 3.10 or newer, and every supported Python version cooks the same bytes on the same
   system. `--check` works without a zstd decoder, as do sound and animation steps
@@ -126,14 +126,25 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first.
+- **Unchanged models are kept in a local cache across cooks.** A cook can reuse a model when its sources,
+  materials, options, skeleton, platform, tools and game build still match. It prints how many it reused.
+  The cache usually lives in `%LOCALAPPDATA%\Kiln\model-cache` on Windows or `~/.cache/kiln/model-cache` on Linux.
+  When set, `KILN_DATA_DIR` or `KILN_OUT` takes precedence. Set `KILN_MODEL_CACHE` to choose a folder or
+  `KILN_MODEL_CACHE_MB` to change the 1024 MiB limit. Older entries are removed first.
+  Use `kiln cook --force --no-cache` to cook every step from scratch, or set `KILN_MODEL_CACHE=0` to disable the cache.
+- **Kiln packs model vertices and indices in compiled code.** Python handles meshes that need features such as cloth
+  or morph targets. If the helper fails, the cook logs the fallback and finishes those models in Python.
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
-  model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
+  model helpers, and the clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
   Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
-  background free memory drops below reserve, and a small mod spawns none. In a container its own limits count, not the
+  background free memory drops below reserve. Small mods skip the Python worker pool. In a container its own limits count, not the
   machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
   answer for four minutes, leaves its models to the cook.
+- **Kiln checks sounds in batches.** Each batch holds at most one decoded sound per worker. Streamed tracks wait
+  in a temporary file until the output paths have passed their checks. If the compiled check fails, the cook logs
+  the fallback and verifies the remaining sounds in Python.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
@@ -156,7 +167,8 @@ While it works, a cook with several models or clips prints a line before each: `
 ## For authors
 
 - Ship the recipe, the sources and the manifest the cook writes (`assets/assets.json`, with `--update-manifest`, which
-  `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out.
+  `kiln build` and `kiln cook` pass). Never ship `assets/cooked`: `kiln pack` leaves it out. You can list a cooked file under
+  a second id beside the cook's own entry: later cooks leave that entry alone.
 - Test with your client: `kiln build` cooks against your installed game and records the cook there; `kiln deploy` to
   your game's `kiln/mods` copies files your cook made, which are this machine's. Deploying to a server copies files
   cooked from your client: the server warns about them (`"warn"`) or does not load them (`"local"`), and `kiln deploy`

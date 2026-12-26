@@ -87,8 +87,8 @@ from pathlib import Path
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
-from . import boneclip as BC, boneset as BS, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
-from . import region as RG
+from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import native, region as RG
 from .gltf import external_buffers
 
 OPS = ("model", "visual", "worn", "region", "boneSet", "boneClip")
@@ -615,7 +615,7 @@ def _json_list(file, key):
         return []
 
 
-def _mesh_bytes(jobs):
+def _mesh_bytes(jobs, python_files=None):
     """{glTF file the model steps read: the bytes of numbers in it}, wherever they are kept (in it, or in a .bin beside it), without its pictures: what
     says whether helpers are worth starting, and how much memory one needs."""
     sizes, numbers = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}, {5120: 1, 5121: 1, 5122: 2, 5123: 2}
@@ -630,6 +630,8 @@ def _mesh_bytes(jobs):
                     continue
                 doc = json.loads(r.read(int.from_bytes(head[12:16], "little")) if head[:4] == b"glTF" else head + r.read())
             out[f] = sum(a["count"] * sizes.get(a["type"], 1) * numbers.get(a["componentType"], 4) for a in doc.get("accessors", []))
+            if python_files is not None and native.needs_python(doc):
+                python_files.add(f)
         except Exception:  # not there, or no glTF: the step that reads it says so
             out[f] = 0
     return out
@@ -717,13 +719,45 @@ def _set_physics(mp, s, model_file):
     return replace(mp, chains=s.chains) if mp is not None else PH.ModelPhysics(model_file, chains=s.chains, source=s.where, where=s.where)
 
 
-def _make_models(k, t, plan, jobs, say):
+def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=None):
     """The plan's steps in order, each with what it made: (step of the plan, (files, entries, report) or None for a step that makes nothing here).
-    Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result."""
+    Model steps of one mesh share it (cook/reuse.py), and with --jobs they are made side by side (cook/pool.py); which makes no difference to the result.
+    With `cache` (a cache.ModelCache), unchanged models come back from disk without cooking again."""
+    if sources is None:
+        sources = set()
     models = [x["model"] for x in plan if "model" in x]
-    shared = RU.Shared(mesh for _, _, mesh in models)
-    farm = pool.start_models(k, t, models, jobs, _mesh_bytes(models)) if models and jobs != 1 else None
+    keys = []
+    hits = {}
+    memo = RU.Shared()
+    if cache is not None and models:
+        for idx, (args, kwargs, _) in enumerate(models):
+            try:
+                ck, ext = CA.key(k, t, *args, memo=memo, exe_sha256=exe_sha256, **kwargs)
+            except Exception:
+                # A bad input belongs to the ordinary step, with its block name and leave-out policy.
+                ck, ext = None, None
+            keys.append((ck, ext))
+            if ck is not None:
+                got = cache.get(ck, args[0])
+                if got is not None:
+                    hits[idx] = got
+    if cache is not None:
+        cache.note_run(len(hits), len(models))
+    misses = [(idx, job) for idx, job in enumerate(models) if idx not in hits]
+    shared = RU.Shared(mesh for _, (_, _, mesh) in misses)
+    shared.asked.update(memo.asked)
+    miss_jobs = [job for _, job in misses]
+    python_files = set() if os.environ.get("KILN_COOK_MODELS") else None
+    sizes = _mesh_bytes(miss_jobs, python_files) if miss_jobs and jobs != 1 else {}
+    compiled = shared.compiled = native.start(k, t, miss_jobs, jobs, sizes, python_files) if miss_jobs else None
+    # Farm results use the index within its own list, even with hits and native jobs in between.
+    python_jobs = [(idx, job) for idx, job in misses if not compiled or job[2] not in compiled.todo]
+    farm_pos = {idx: pos for pos, (idx, _) in enumerate(python_jobs)}
+    farm = pool.start_models(k, t, [job for _, job in python_jobs], jobs, sizes, alongside=compiled) if python_jobs and jobs != 1 else None
+    if compiled:
+        compiled.farm = farm
     n = 0
+    attempted = False
     failed = []  # models of blocks a player's cook goes on without: all that fail are found in this pass
     try:
         for step in plan:
@@ -731,20 +765,33 @@ def _make_models(k, t, plan, jobs, say):
                 args, kwargs, mesh = step["model"]
                 if say and len(models) > 1:
                     say(f"modelcook: model {n + 1} of {len(models)}")
-                try:
-                    made = farm.result(n) if farm else None
-                    if made is None:
-                        made = S.model(k, t, *args, shared=shared, mesh=mesh, **kwargs)
-                except Exception as e:
-                    e.blocks = step["blocks"]
-                    if not e.blocks or isinstance(e, (OSError, MemoryError)):
-                        raise
-                    from anicook import blocks as AB
-                    if not AB.may_leave_out():
-                        raise
-                    failed.append(e)
-                    made = None
-                shared.used(mesh)
+                hit = hits.pop(n, None)
+                if hit is not None:
+                    *made, read = hit
+                    sources |= read
+                else:
+                    try:
+                        made = farm.result(farm_pos[n]) if farm and n in farm_pos else None
+                        if made is None:
+                            read = set()
+                            made = S.model(k, t, *args, shared=shared, mesh=mesh, sources=read, **kwargs)
+                        else:
+                            *made, read = made
+                    except Exception as e:
+                        e.blocks = step["blocks"]
+                        if not e.blocks or isinstance(e, (OSError, MemoryError)):
+                            raise
+                        from anicook import blocks as AB
+                        if not AB.may_leave_out():
+                            raise
+                        failed.append(e)
+                        made = None
+                    shared.used(mesh)
+                    if made is not None:
+                        sources |= read
+                    if made is not None and cache is not None and keys[n][0] is not None and made[2].get("ok"):
+                        attempted = True
+                        cache.put(keys[n][0], made[0], made[1], made[2], keys[n][1])
                 n += 1
                 if made is not None:
                     yield step, made
@@ -774,10 +821,14 @@ def _make_models(k, t, plan, jobs, say):
     finally:
         if farm:
             farm.close()
+        if cache is not None and attempted:
+            cache.prune()
 
 
-def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None):
-    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress."""
+def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, say=None, cache=None):
+    """Cooks a recipe. jobs: how many model steps may be made side by side (cook/pool.py): 1 none, 0 as the machine carries. say: takes one line of progress.
+    cache: None/False disables the per-model cache (cook/cache.py); True uses the default cache folder; a path or ModelCache uses that folder."""
+    model_cache = CA.resolve(cache)
     p = Path(path).absolute()  # cookpaths puts a relative path on the recipe's folder
     doc = load(p, given)
     out_dir(p, doc)
@@ -935,7 +986,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         unreadable = e
 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
-    for step, made in _make_models(k, t, plan, jobs, say):
+    for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model or region step on a dedicated server
             generated, said = step["skipped"]
@@ -1009,7 +1060,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
     if eager and update_manifest:
         man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-    have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
     want = {(e["kind"], e["file"]): e for e in entries}
     # "side": "client" on a model's entry, the entry otherwise as cooked. A server's cook of 0.2.0-dev.26 wrote that mark into its copy of the
     # file; a mod's author may have written it too. It is taken out only with evidence that a cook wrote it: that cook's report in this folder
@@ -1019,8 +1069,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         legacy = bool(marked) and _legacy_server_report(json.loads(CP.fs_path(report_file).read_text()))
     except (OSError, ValueError):
         legacy = False
-    missing = [e for e in entries if (e["kind"], e["file"]) not in have]
-    mismatched = [e for e in entries if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e and not _is_marked(have[(e["kind"], e["file"])], e)]
+    missing, mismatched, others = CP.compare(man.get("entries", []), entries, lambda x, e: x == e or _is_marked(x, e))
     unmarked = []
     heal = legacy and update_manifest
     if update_manifest and (missing or mismatched or heal or eager or deferred_files and not mp.exists()):
@@ -1031,9 +1080,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if missing or mismatched:
             # the entries that differ are written as cooked; one that differs only by a mark the mod's author wrote keeps it (it counts
             # as matching above, and repairing another entry is no reason to take it out)
-            keep = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in want]
             authored = {(x.get("kind"), x.get("file")): x for x in marked}
-            man["entries"] = SH.without_unused(keep + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
+            man["entries"] = SH.without_unused(others + [authored.get((e["kind"], e["file"]), e) for e in entries], looks)
         _checked(mp, CP.write, (json.dumps(man, indent=2) + "\n").encode())
         missing, mismatched = [], []
 
@@ -1073,12 +1121,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     missing += body_missing
     mismatched += body_mismatched + ([] if update_manifest else eager)
     ok = all(r.get("ok") for r in reports) and not missing and not mismatched
+    output_digest = CP.output_hasher()
     report = {
         "recipe": CP.named(p), "recipe_sha256": S.sha256(_recipe_bytes(p, given)), "ok": ok,
         "game": dict({"kfc": Path(k.path).name, "version": k.version, "exe_sha256": exe_sha256}, **({"side": "server"} if server else {})),
         "inputs": in_report,
         "sources": {src: S.sha256((base_dir / src).read_bytes()) for src in sources_of(doc, p) if not _made_here(base_dir / src, mod_dir, mod_files)},
-        "outputs": [{"file": rel, "size": len(d), "sha256": S.sha256(d)} for rel, d in files.items()],
+        "outputs": [{"file": rel, "size": len(d), "sha256": output_digest(d)} for rel, d in files.items()],
         "manifest": dict({"missing": missing, "mismatched": mismatched, "marked": [x["file"] for x in marked]}, **({"unmarked": unmarked} if unmarked else {}),
                          **({"legacyMarks": True} if legacy and marked else {})),
         "steps": reports,
@@ -1090,13 +1139,17 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             report["warnings"] = [warning]
     if left_over:
         report["warnings"] = report.get("warnings", []) + left_over
+    if v := CP.kiln_version():
+        report["kiln"] = v
+    if tid := CP.tool_id():
+        report["tool_id"] = tid
     report = CP.private(report, p, CP.game_dir_of(getattr(k, "path", None)))  # it ships with a mod that ships its cooked files
     report_bytes = (json.dumps(report, indent=2) + "\n").encode()
     _checked(report_file, CP.write, report_bytes)
     # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
     try:
         game_dir = CP.game_dir_of(getattr(k, "path", None))
-        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes})
+        CP.receipt(game_dir, p, "modelcook.looks" if doc.get("looks") else TOOL, {**outputs, report_file: report_bytes}, output_digest)
         if ok and AB is not None:
             try:
                 AB.body_receipt(p, game_dir)

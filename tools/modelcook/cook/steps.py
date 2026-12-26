@@ -364,9 +364,9 @@ def _chains(t, physics, target, attach, lods, features, global_scale, mod, anima
     return {"data": data, "smap": smap, "model_index": index, "report": report, "palette": ordinary + plan.simulated, "swinging": swinging, "warnings": warns}
 
 
-def _bound(k, t, gltf_files, target, attach, shared):
+def _bound(k, t, gltf_files, target, attach, shared, sources=None):
     """A model step's glTF files, bound to its skeleton. -> (docs, the joint "attach" names, warnings)"""
-    docs = [gltf.read(f) for f in gltf_files]
+    docs = [gltf.read(f, sources=sources) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")
@@ -419,7 +419,7 @@ def server_side(k, t, gltf_files, guid, name, target, attach=None, physics=None,
 
 def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None, material_map=None,
           pixel_sizes=None, stem=None, subdir="cooked", target=None, global_scale=None, own_materials=None, attach=None,
-          physics=None, features=frozenset(), mod=None, animated=None, bounds=None, shared=None, mesh=None):
+          physics=None, features=frozenset(), mod=None, animated=None, bounds=None, shared=None, mesh=None, sources=None):
     """glTF (one file per LOD, LOD 0 first) -> RenderModel .bin + renderData .blob. `base` is a game model whose materials are the defaults, or None. With `target`
     (a skin.Target) the model is skinned on that skeleton, and with `attach` too (a slot's name or j<index>) rigid on one of its joints. Morph targets named as keen::BlendShapeFlags
     become blend shapes. own_materials {"blocks", "mod"}: the mod's MaterialBlocks, which material and material_map may name.
@@ -464,8 +464,16 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         slots[key] = len(materials)
         materials.append(_material_entry(k, t, g, base_desc["materials"], own_materials, shared))
 
-    if made is None:
-        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared)
+    packed = shared.compiled.take(mesh) if made is None and shared.compiled else None
+    if packed is not None:
+        docs, joint, warnings, read = packed.docs, packed.joint, packed.warnings, packed.read
+        lods = [doc["primitives"] for doc in docs]
+        for lod in lods:
+            for p in lod:
+                p["material_slot"] = slot_for(p)
+    if made is None and packed is None:
+        read = set()
+        docs, joint, warnings = _bound(k, t, gltf_files, target, attach, shared, sources=read)
         lods = []
         for doc in docs:
             lod = []
@@ -474,10 +482,13 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 p["material_slot"] = slot_for(prim)
                 lod.append(p)
             lods.append(lod)
-    else:  # the mesh is made: this step's materials, in the slots its parts have
-        docs, lods, joint, target, warnings = made.docs, made.lods, made.joint, made.target, list(made.warnings)
+    elif made is not None:
+        docs, lods, joint, target, warnings, read = made.docs, made.lods, made.joint, made.target, list(made.warnings), made.read
+        packed = made.packed
         for key in made.slot_keys:
             slot_of(key)
+    if sources is not None:
+        sources |= read
     warnings += [w for w in SK.check_limits(lods, pixel_sizes, materials, skinned=target is not None) if w not in warnings]
     if physics is not None:
         warnings += [w for w in PH.warnings(_own_physics(physics)) if w not in warnings]
@@ -509,12 +520,12 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset) \
             if physics is not None and physics.cloth else (None, [])
         warnings += [w for w in cloth_warnings if w not in warnings]
-        exact_box = _exact_box(lods)
+        exact_box = {"min": RM._vec(packed.lo), "max": RM._vec(packed.hi)} if packed else _exact_box(lods)
         if bounds and joint is not None:  # "bounds" is in the file's axes, and an attached model's file has its origin at the joint
             bounds = {side: [float(v) + o for v, o in zip(bounds[side], attach_offset)] for side in ("min", "max")}
-        desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds)
+        desc, blob = RM.build(lods, materials, base_desc, name, pixel_sizes, skin=skin, morphs=morphs, cloth=cloth, chains=chains, bounds=bounds, packed=packed)
         made = Mesh(docs=docs, lods=lods, joint=joint, target=target, warnings=list(warnings), slot_keys=list(slots), morphs=morphs, cloth=cloth,
-                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds)
+                    chains=chains, exact_box=exact_box, desc=desc, blob=blob, bounds=bounds, read=read, packed=packed)
         if mesh is not None:
             shared.keep(mesh, made)
     else:
@@ -525,7 +536,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
     fb, fo = f"{subdir}/{stem}.bin", f"{subdir}/{stem}.blob"
     own_guids = {m["material"] for m in materials if not k.has(ResourceKey(m["material"], t.get("keen::RenderMaterialResource")["hash"], 0))} if own_materials else ()
     report = validate(k, t, data, blob, against=base_key.guid if base_key else None, gltf_docs=docs, target=target, own_materials=own_guids,
-                      palette=chains["palette"] if chains else None, memo=made.memo)
+                      palette=chains["palette"] if chains else None, memo=made.memo, packed=packed)
     failed = sorted(c for c, ok in report["checks"].items() if c.startswith(("cloth_", "chain_")) and not ok)
     if failed:  # physics the game would read wrong is not written: no file of this model leaves the step
         raise StepError(f"{(physics.where + ': ') if physics is not None else ''}the cooked model's cloth or chains did not read back as written "

@@ -213,6 +213,8 @@ def needs_cook(path):
         return True
     if not isinstance(r, dict) or r.get("recipe_sha256") != sha256(p.read_bytes()) or not r.get("ok"):
         return True
+    if {i for i, _ in own_steps(doc)} - {st.get("step") for st in r.get("steps", []) if isinstance(st, dict)}:
+        return True
     had = r.get("sources", {})
     if not isinstance(had, dict):
         return True
@@ -739,28 +741,30 @@ class Run:
         eager = [e for e in man.get("entries", []) if e.get("file") in deferred_files]
         if eager and update_manifest:
             man["entries"] = [e for e in man["entries"] if e.get("file") not in deferred_files]
-        have = {(e.get("kind"), e.get("file")): e for e in man.get("entries", [])}
-        missing = [e for e in normal if (e["kind"], e["file"]) not in have]
-        mismatched = [e for e in normal if (e["kind"], e["file"]) in have and have[(e["kind"], e["file"])] != e]
+        missing, mismatched, others = CP.compare(man.get("entries", []), normal)
         if update_manifest and (missing or mismatched or eager or deferred_files and not mp.exists()):
-            keys = {(e["kind"], e["file"]) for e in normal}
-            man["entries"] = [x for x in man.get("entries", []) if (x.get("kind"), x.get("file")) not in keys] + normal
+            man["entries"] = others + normal
             CP.write(mp, (json.dumps(man, indent=2) + "\n").encode())
             missing, mismatched = [], []
         missing += body_missing
         mismatched += body_mismatched + ([] if update_manifest else eager)
         ok = all(r.get("ok") for r in self.reports) and not missing and not mismatched
+        digest = CP.output_hasher()
         rep = {"recipe": CP.named(self.p), "recipe_sha256": sha256(self.p.read_bytes()), "ok": ok, "mod": self.mod, "game": game_info, "types": types_info,
                "sources": {s: sha256((self.dir / s).read_bytes()) for s in sources_of(self.doc, self.dir)},
-               "outputs": [{"file": rel, "size": len(d), "sha256": sha256(d)} for rel, d in self.files.items()],
+               "outputs": [{"file": rel, "size": len(d), "sha256": digest(d)} for rel, d in self.files.items()],
                "manifest": {"missing": missing, "mismatched": mismatched}, "steps": self.reports}
+        if v := CP.kiln_version():
+            rep["kiln"] = v
+        if tid := CP.tool_id():
+            rep["tool_id"] = tid
         rep = CP.private(rep, self.p, CP.game_dir_of(getattr(self.k, "path", None)))  # it ships with a mod that ships its cooked files
         report_bytes = (json.dumps(rep, indent=2) + "\n").encode()
         try:
             CP.write(report_file, report_bytes)
             # what this cook wrote into assets/cooked, recorded in the game it read: what that game's kiln.assets loads (cookpaths.receipt)
             game_dir = CP.game_dir_of(getattr(self.k, "path", None))
-            CP.receipt(game_dir, self.p, TOOL, {**outputs, report_file: report_bytes})
+            CP.receipt(game_dir, self.p, TOOL, {**outputs, report_file: report_bytes}, digest)
             if ok:
                 B.body_receipt(self.p, game_dir)
         except (B.BlocksError, CP.Refused, OSError) as e:
