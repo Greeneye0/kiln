@@ -112,22 +112,11 @@ public sealed class ReloadCoverageTests : ModsFixture
         fake.Entries["static-native"] = new NativeReloadEntry("static-native", 1, false, 0, 0, 1, 65536, NativeReloadResult.None, "");
         fake.NextReply = new NativeReloadReply((NativeReloadResult)result, answer);
         using var manager = NewManager(new FakeHost(), new ModManagerOptions { NativeReload = fake });
-        var host = (HostRuntime)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(HostRuntime));
-        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        typeof(HostRuntime).GetField("_mods", flags)!.SetValue(host, manager);
-        var folder = Directory.CreateDirectory(Path.Combine(Root, "status")).FullName;
 
-        string Status(string id)
-        {
-            var file = Path.Combine(folder, id + ".status");
-            typeof(HostRuntime).GetMethod("Execute", flags)!.Invoke(host, [$"reload {id}", file, true]);
-            Assert.True(SpinWait.SpinUntil(() => File.Exists(file) && new FileInfo(file).Length > 0, TimeSpan.FromSeconds(10)));
-            return File.ReadAllText(file);
-        }
-
-        Assert.Equal(line, Status("hot-native"));
-        Assert.StartsWith("refused (not-reloadable): ", Status("static-native"));
-        Assert.StartsWith("refused (not-found): ", Status("nothing-here"));
+        Assert.Equal(line, manager.ReloadNativeModForStatus("hot-native"));
+        Assert.Equal("refused (not-reloadable): native mod static-native has no \"reload\": true in its native.json\n",
+            manager.ReloadNativeModForStatus("static-native"));
+        Assert.Equal("refused (not-found): native mod nothing-here is not loaded\n", manager.ReloadNativeModForStatus("nothing-here"));
     }
 
     [Fact]

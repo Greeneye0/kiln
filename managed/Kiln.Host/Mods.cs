@@ -1842,6 +1842,15 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         return new ModOperationResult(ok, reply.Answer, ok ? [id] : []);
     }
 
+    /// <summary>Reloads a native mod for its <c>reload</c> file and returns the line for its <c>hotload.status</c>.</summary>
+    internal string ReloadNativeModForStatus(string id)
+    {
+        var r = TryReloadNativeMod(id, out var result);
+        return NativeReloadStatus.Line(result.Code(), r?.Message ?? (result == NativeReloadResult.NotReloadable
+            ? $"native mod {id} has no \"reload\": true in its native.json"
+            : $"native mod {id} is not loaded"));
+    }
+
     internal bool IsReloadableNativeMod(string id) =>
         Manifest.IdPattern.IsMatch(id) && _nativeReload.Find(id) is { ReloadEnabled: true, Generation: > 0 };
 

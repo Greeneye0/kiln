@@ -1584,15 +1584,15 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 break;
             case "reload" when args.Length == 2:
             {
-                var code = NativeReloadResult.None;
-                var r = hotloadStatus
-                    ? _mods.TryReloadNativeMod(args[1], out code) ?? new ModOperationResult(false, $"native mod {args[1]} is not loaded", [])
-                    : _mods.Execute(ModOperation.Reload, args[1]);
                 if (hotloadStatus)
-                    WriteHotloadStatus(resultFile, code.Code(), r.Message);
+                {
+                    OffTickWriter.Write(resultFile, _mods.ReloadNativeModForStatus(args[1]));
+                    break;
+                }
+                var r = _mods.Execute(ModOperation.Reload, args[1]);
                 // reloaded (not refused, not still waiting for its unload): the reply waits for the reload's registry work and
                 // says what of it waits for a restart (data.registry)
-                else if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
+                if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
                     _reloadReplies.Add(resultFile, command, r, r.Affected.Prepend(args[1]), Environment.TickCount64, ContentStatusProbe.Generation(this));
                 else
                     WriteResult(resultFile, command, r.Ok, r.Message, new { affected = r.Affected });
