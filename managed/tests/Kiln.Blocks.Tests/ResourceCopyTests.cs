@@ -128,7 +128,7 @@ public sealed class ResourceCopyTests : IDisposable
         try
         {
             File.WriteAllText(Path.Combine(dir, "blocks", "fx.json"), $$$"""
-                {"format":1,"resourceCopies":{"breath":{"resource":"{{{FogDragonFireBreath}}}","type":"keen::VfxResource","guid":null}}}
+                {"format":1,"resourceCopies":{"breath":{"resource":"{{{FogDragonFireBreath}}}","type":"keen::VfxResource","guid":null} } }
                 """);
             var mod = new ModBlocks("example", 1) { ManifestClients = "mod" };
             BlockJson.Read(mod, dir);
