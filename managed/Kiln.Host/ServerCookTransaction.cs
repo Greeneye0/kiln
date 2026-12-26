@@ -52,7 +52,8 @@ internal sealed class ServerCookTransaction : IDisposable
             bytes += new FileInfo(path).Length;
             files++;
         }
-        PackageSpace.Require(Path.Combine(_game, "kiln", "state"), bytes, files);
+        // Loading the installed package only needs one tree. Cooking needs a separate copy and reserve.
+        PackageSpace.Require(Path.Combine(_game, "kiln", "state"), bytes, files, reserve: true);
         Directory.CreateDirectory(Receipts);
         Directory.CreateDirectory(Replaced);
         Directory.CreateDirectory(Work);

@@ -1445,16 +1445,21 @@ public sealed class ServerCookTests : IDisposable
         Assert.Contains("mod changed", error.Message);
     }
 
-    [Fact]
-    public void Insufficient_Staging_Space_Reports_Both_Amounts_Before_Copy_And_Keeps_Mod()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Insufficient_Staging_Space_Reports_Both_Amounts_Before_Copy_And_Keeps_Mod(bool package)
     {
         var (game, kiln, mods, data, config, state) = MakeServer("space");
         var mod = WriteMod(mods, "large");
         var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
         File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"impact"}""");
-        var old = Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "old.bin");
-        File.WriteAllText(old, "old");
         using (var file = File.Create(Path.Combine(mod, "payload"))) file.SetLength(8L << 20);
+        if (package)
+        {
+            ZipFile.CreateFromDirectory(mod, mod + ".kiln", CompressionLevel.NoCompression, false);
+            Directory.Delete(mod, recursive: true);
+        }
         MakeFakeTools(Path.Combine(kiln, "cooktools"));
         var python = Directory.CreateDirectory(Path.Combine(kiln, "python")).FullName;
         File.WriteAllText(Path.Combine(python, OperatingSystem.IsWindows() ? "python.exe" : "python3"), "fake");
@@ -1462,9 +1467,20 @@ public sealed class ServerCookTests : IDisposable
         using var manager = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
         var started = false;
         var copied = false;
-        PackageSpace.TestSpace = (12, 4096);
+        // The package fits on the drive. A second copy with the cook reserve does not.
+        long free = package ? 32L << 20 : 12;
+        string old;
+        PackageSpace.TestSpace = (free, 4096);
         try
         {
+            if (package)
+            {
+                manager.PreparePackageFiles();
+                mod = Assert.Single(manager.ServerCookCandidates((_, why) => Assert.Fail(why))).PhysicalDirectory;
+                Assert.Equal(8L << 20, new FileInfo(Path.Combine(mod, "payload")).Length);
+            }
+            old = Path.Combine(Directory.CreateDirectory(Path.Combine(mod, "assets", "cooked")).FullName, "old.bin");
+            File.WriteAllText(old, "old");
             var result = ServerCookPreflight.Run(game, data, config, "1.0.0", manager, host.Log,
                 new() { PathEnv = "", EnvRepo = "", Prober = (_, _, _) => new(true, 3, 14, "stdlib", false, null) },
                 new() { Threads = 2, FreeMemoryOverride = 8L << 30, PlacesDir = Path.Combine(_root, "places") },
@@ -1479,7 +1495,7 @@ public sealed class ServerCookTests : IDisposable
             Assert.False(copied);
             var reason = Assert.Single(result.CookWarnings).Value;
             Assert.Contains("bytes needed", reason);
-            Assert.Contains("12 bytes free", reason);
+            Assert.Contains($"{free:N0} bytes free", reason);
             Assert.Contains("space", reason, StringComparison.OrdinalIgnoreCase);
         }
         finally { PackageSpace.TestSpace = null; }
