@@ -534,20 +534,23 @@ internal sealed class SpawnerStore(string file, SpawnerEngine engine)
         var id = CreatureDataFile.OptString(req, "id");
         var spec = SpawnerSpec.Parse(req, id);
         if (spec.Place is { } p && !placeExists(p)) throw new AdminError($"no place named '{p}'");
+        // saved first: a spawner that can't be kept never runs (Put can despawn the old one's creatures)
+        Write(CreatureDataFile.With(engine.Specs, spec, null, s => s.Id));
         engine.Put(spec);
-        Save();
         return spec;
     }
 
     public SpawnerSpec Remove(string? id)
     {
         var spec = (id is null ? null : engine.Get(id)) ?? throw new AdminError($"no spawner '{id}'");
+        Write(CreatureDataFile.With(engine.Specs, null, spec.Id, s => s.Id));
         engine.Remove(spec.Id);
-        Save();
         return spec;
     }
 
-    public void Save() => CreatureDataFile.Write(file, "spawners", [.. engine.Specs.Select(s => (JsonNode)s.ToJson())]);
+    public void Save() => Write(engine.Specs);
+
+    private void Write(IEnumerable<SpawnerSpec> specs) => CreatureDataFile.Write(file, "spawners", [.. specs.Select(s => (JsonNode)s.ToJson())]);
 
     public JsonArray ToJson() => [.. engine.Specs.Select(s =>
     {

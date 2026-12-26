@@ -87,8 +87,9 @@ internal static partial class Ops
             var edits = _edits.Items.Where(e => !(e.Item == item && e.Field == field)).ToList();
             if (edits.Count >= MaxItemEdits) throw new AdminError($"at most {MaxItemEdits} item edits");
             edits.Add(new ItemEdit(item, field, value));
+            var before = _edits.Items;
             _edits.Items = [.. edits.OrderBy(e => e.Item, StringComparer.Ordinal).ThenBy(e => e.Field, StringComparer.Ordinal)];
-            SaveEdits();
+            SaveEdits(() => _edits.Items = before);
             log.Info($"kiln-admin: item edit {item} {field} = {value?.ToJsonString()} ({AppliesName(spec.Applies)})");
             var live = spec.Applies == RegistryApplies.Restart ? null : LiveItemEdit(item, field, path, value);
             return new JsonObject
@@ -102,9 +103,10 @@ internal static partial class Ops
         {
             var item = ItemIdOf(req);
             var (field, spec, _) = ItemFieldOf(req);
+            var before = _edits.Items.ToList();
             var n = _edits.Items.RemoveAll(e => e.Item == item && e.Field == field);
             if (n == 0) throw new AdminError($"no edit of {item} {field}");
-            SaveEdits();
+            SaveEdits(() => _edits.Items = before);
             log.Info($"kiln-admin: item edit {item} {field} removed ({AppliesName(spec.Applies)})");
             JsonObject? live = null;
             if (LiveEdits.Remove((item, field), out var change)) live = RevertLive(change);
@@ -139,12 +141,13 @@ internal static partial class Ops
             if (!req.ContainsKey("levelCap") && !req.ContainsKey("skillPointsPerLevel") && !req.ContainsKey("skillCost"))
                 throw new AdminError("give levelCap, skillPointsPerLevel or skillCost");
             var changed = (cap, points, cost) != (e.LevelCap, e.SkillPointsPerLevel, e.SkillCost);
+            var before = (e.LevelCap, e.SkillPointsPerLevel, e.SkillCost);
             e.LevelCap = cap;
             e.SkillPointsPerLevel = points;
             e.SkillCost = cost;
             if (changed)
             {
-                SaveEdits();
+                SaveEdits(() => (e.LevelCap, e.SkillPointsPerLevel, e.SkillCost) = before);
                 log.Info($"kiln-admin: progression rules: level cap {cap?.ToString() ?? "the game's"}, skill points per level " +
                          $"{points?.ToString() ?? "the game's"} (both at the next restart), skill unlock cost {(cost is { } x ? $"x{x}" : "the game's")} (now)");
                 ApplySkillCost(log);
@@ -177,9 +180,19 @@ internal static partial class Ops
         }
     }
 
-    private static void SaveEdits()
+    // undo: puts the in-memory edits back when the kept file can't be written, so the op fails having changed nothing
+    // (nothing is live yet then: each op applies its live change after this)
+    private static void SaveEdits(Action undo)
     {
-        Bridge.WriteAtomic(EditsPath, JsonSerializer.Serialize(_edits, EditsJson));
+        try
+        {
+            Bridge.WriteAtomic(EditsPath, JsonSerializer.Serialize(_edits, EditsJson));
+        }
+        catch
+        {
+            undo();
+            throw;
+        }
         SyncPack(_editsLog, atLoad: false);
     }
 
