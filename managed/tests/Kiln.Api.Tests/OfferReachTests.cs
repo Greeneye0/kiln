@@ -150,8 +150,13 @@ public sealed class OfferReachTests : KilnTest
             Offers.Step();
             Assert.Equal(target.Value, Assert.Single(Assert.Single(sent)).Entity);
             Assert.False(Offers.RejectRequest(4, Offers.CurrentOffer(target.Value)));
-            w.Positions[4] = new(0, 0, 4.6);
+            w.Positions[4] = new(0, 0, 5.2);  // 0.7 m past the reach: the creature ran on while the press was under way
+            Assert.False(Offers.RejectRequest(4, Offers.CurrentOffer(target.Value)));
+            Assert.DoesNotContain(Backend.Lines, s => s.Contains("turned down a press"));
+            w.Positions[4] = new(0, 0, 5.3);
             Assert.True(Offers.RejectRequest(4, Offers.CurrentOffer(target.Value)));
+            Assert.True(Offers.RejectRequest(4, Offers.CurrentOffer(target.Value)));
+            Assert.Single(Backend.Lines.Where(s => s.Contains("turned down a press from 2.3 m off head")));
             Offers.Step();
             Assert.Single(sent);
             As(owner, () => Offers.Replace(target, null, 0, _ => { }, opts with { Reach = 2 }));

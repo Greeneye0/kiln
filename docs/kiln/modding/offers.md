@@ -91,7 +91,8 @@ Missing geometry or an unavailable picker leaves the game's normal distance in e
 
 The game still tests the view and chooses among candidates. A host uses the same server geometry
 for both picks. A joined 1.0 client receives nearby geometry on optional channel `kiln:offer-reach`
-and can lag behind a moving body. The server decides the press. A 33.x client on a 1.0 server
+and can lag behind a moving body. The server decides the press and takes one up to 0.75 m past `Reach`,
+for what a running creature moves meanwhile. A 33.x client on a 1.0 server
 keeps the ordinary local pick. A 1.0 client on a 33.x server receives no geometry and keeps the
 ordinary pick too. Existing offers keep their distance. Binary checks and tests cover the distance
 calculation. Prompt visibility and timing on a moving creature still need a live multiplayer check.

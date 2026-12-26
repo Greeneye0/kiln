@@ -170,9 +170,15 @@ internal static class OfferReach
         OfferReachSync.Send(Active);
     }
 
-    internal static bool InRange(Offers.Entry entry, WorldPosition from) =>
-        entry.Spec.Reach is null || !Active.TryGetValue(entry.Entity, out var shape) ||
-        !OfferReachSync.Installed || shape.Pose.Distance(from.ToVector3()) <= shape.Reach;
+    // The picker used the same geometry a moment ago: a running creature may have moved on since, as with RangeMeters.
+    internal static bool TakesPress(Offers.Entry entry, WorldPosition from)
+    {
+        if (entry.Spec.Reach is null || !OfferReachSync.Installed || !Active.TryGetValue(entry.Entity, out var shape)) return true;
+        var distance = shape.Pose.Distance(from.ToVector3());
+        if (distance <= shape.Reach + Offers.MoveMargin) return true;
+        Warn(entry, "press", FormattableString.Invariant($"turned down a press from {distance:0.0} m off {entry.Spec.From.JointName ?? "the skin"}. Its Reach is {shape.Reach} m, and a press is taken up to {Offers.MoveMargin} m past that. This is said once for a prompt"));
+        return false;
+    }
 
     // SelectedTargets, slot Interaction. Read the root rather than the part a player hit.
     internal static EntityId ReadPick(EntityId player)

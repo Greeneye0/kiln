@@ -418,6 +418,9 @@ public static class Offers
     // allow for, and the 1.25 m are ours; the rest of the 2 m is for what a running creature moves until the press gets here.
     private const int PressMargin = 2;
 
+    // The same movement allowance for an offer with its own Reach, which already is the whole distance to the skin or joint.
+    internal const double MoveMargin = PressMargin - 1.25;
+
     /// <summary>From how far a press is taken, in metres to the entity's position.</summary>
     internal static int PressReach(Spec s) => s.Range + PressMargin;
 
@@ -806,7 +809,7 @@ public static class Offers
         var w = World;
         if (w.Position(guest) is not { } from || w.Position(entry.Entity) is not { } to) return true;
         var distance = from.DistanceTo(to);
-        if (distance <= PressReach(entry.Spec)) return !OfferReach.InRange(entry, from);
+        if (distance <= PressReach(entry.Spec)) return !OfferReach.TakesPress(entry, from);
         var s = entry.Spec;
         if (Warned.Add((ModInvoke.Name(entry.Owner), s.Verb, s.Range)))
             Log(entry, FormattableString.Invariant($"with {(s.Text is { } text ? $"the words \"{text}\"" : $"verb 0x{s.Verb:X8}")} turned down a press from {Math.Ceiling(distance * 10) / 10} m. ") +
