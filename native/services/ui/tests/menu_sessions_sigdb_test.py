@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check session anchors against read-only game binaries. No argument runs the catalog checks only."""
+import json
+import struct
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+root = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(root / "tools/sigport"))
+from peimg import Image
+from sides import merged
+from sigdb_check import Resolver
+
+db = root / "sigdb/symbols"
+part = json.loads((db / "client.d/menu-sessions.json").read_text())
+client = merged(db / "client.json")
+server = merged(db / "server.json")
+assert "ui.menu_sessions" in client["features"] and "ui.menu_sessions" not in server["features"]
+assert not part["symbols"].keys() & server["symbols"].keys()
+print("menu sessions: client-only catalog passed")
+
+
+def verify(path):
+    image = Image(str(path))
+    if "server" in path.parent.name.lower() or "server" in path.name.lower():
+        assert not image.find(part["symbols"]["ui/PostListWorlds"]["find"][0]["pattern"])
+        print(path.parent.name, "no client list poster")
+        return
+    r = Resolver(image, client)
+    missing = [k for k in part["symbols"] if not r.resolve(k)]
+    assert not missing, (path.parent.name, missing)
+    values = {k: {n for n, _ in r.const_votes[k]} for k in part["constants"]}
+    assert all(len(v) == 1 for v in values.values()), values
+    nums = {k: next(iter(v)) for k, v in values.items()}
+    assert nums["menu/text.length"] == 1026
+    assert len({v for k, v in nums.items() if "/cmd." in k}) == 5
+    print(path.parent.name, len(part["symbols"]), "probes", len(nums), "captures")
+    for key in ("ui/PlaySelectMenu.TileFocusCall", "ui/PlaySelectMenu.TileSizeCall", "ui/PlaySelectMenu.JoinTileSizeCall",
+                "ui/PlaySelectMenu.SessionStarterTileCall", "ui/PregameMainMenu.PlayEntryCall", "ui/Image", "ui/PregameCommand"):
+        assert r.resolve(key), (key, path)
+    a = r.symbols["ui/PlaySelectTile.PictureCall"]["rva"]
+    assert image.img[a] == 0xe8 and a + 5 + struct.unpack_from("<i", image.img, a + 1)[0] == r.symbols["ui/Image"]["rva"]
+    if "27410447" in str(path):
+        # Check both variant sizes against the consumer independently of the posters.
+        at = r.symbols["ui/PregameCommand"]["rva"]
+        program = image.img[at:at + 160]
+        i = program.index(bytes.fromhex("41 0f b6 84 02"))
+        variants, = struct.unpack_from("<I", program, i + 5)
+        offsets, = struct.unpack_from("<I", program, i + 13)
+
+        def dispatch(name):
+            index = image.img[variants + nums["menu/cmd." + name] - 2]
+            dest, = struct.unpack_from("<I", image.img, offsets + 4 * index)
+            return image.img[dest:dest + 48]
+
+        assert bytes.fromhex("48 8d 42 02") in dispatch("password")
+        assert bytes.fromhex("0f b7 80 00 04 00 00") in dispatch("password")
+        assert bytes.fromhex("0f 10 42 01") in dispatch("join")
+        assert bytes.fromhex("0f b7 42 21") in dispatch("join")
+        print("menu sessions: target and password variants checked in pregame dispatch")
+
+
+for arg in sys.argv[1:]:
+    verify(Path(arg))

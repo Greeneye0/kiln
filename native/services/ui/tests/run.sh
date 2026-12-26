@@ -141,6 +141,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_images_sigdb_test.py"
 # 17-hint SmallDynamicArray guard, self-retiring owner, thread discipline, recorded lists (ASan/UBSan + TSan + bench)
 bash "$here/native_pass_test.sh"
 bash "$here/menu_sessions_test.sh"
+python3 -I "$here/menu_sessions_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_pass_sigdb_test.py"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \

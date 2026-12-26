@@ -6,13 +6,45 @@ using System.Text;
 namespace Kiln;
 
 /// <summary>How to open an existing world from the main menu. Since 1.0.</summary>
-public enum WorldMode { Offline = 0, Hosted = 2 }
+public enum WorldMode
+{
+    /// <summary>Play on this machine alone.</summary>
+    Offline = 0,
+    /// <summary>Host a multiplayer game.</summary>
+    Hosted = 2,
+}
 
 /// <summary>A menu request's immediate answer, or its latest outcome in <see cref="Client.Sessions.Result"/>.</summary>
 public enum MenuResult
 {
-    Unavailable, Idle, Pending, Started, Cancelled, Busy, InWorld, NotReady, Invalid,
-    SelectionChanged, GameError, TooLate, ModUnloaded, WrongThread,
+    /// <summary>The client cannot take menu requests on this build.</summary>
+    Unavailable,
+    /// <summary>This mod has no previous request.</summary>
+    Idle,
+    /// <summary>Accepted. Poll Result to see what happened.</summary>
+    Pending,
+    /// <summary>The game entered the world.</summary>
+    Started,
+    /// <summary>Your request was withdrawn.</summary>
+    Cancelled,
+    /// <summary>Another start or join is underway.</summary>
+    Busy,
+    /// <summary>The player is already in a world.</summary>
+    InWorld,
+    /// <summary>The menu is absent or could not load the requested saves.</summary>
+    NotReady,
+    /// <summary>The endpoint, password length, slots or mode were invalid.</summary>
+    Invalid,
+    /// <summary>The game did not confirm the requested selection.</summary>
+    SelectionChanged,
+    /// <summary>The game opened its error window. Read Client.Sessions.GameError.</summary>
+    GameError,
+    /// <summary>You have no request left to cancel.</summary>
+    TooLate,
+    /// <summary>The calling mod has ended.</summary>
+    ModUnloaded,
+    /// <summary>Join must run inside a menu callback.</summary>
+    WrongThread,
 }
 
 /// <summary>A world or character in the game's save list. Since 1.0.</summary>
@@ -21,7 +53,9 @@ public sealed class MenuSave
     internal MenuSave(ushort slot, string name) => (Slot, DisplayName) = (slot, name.Length == 0 ? $"Slot {slot & 255}" : name);
     /// <summary>Pass this identifier to StartWorld. It includes the storage location.</summary>
     public ushort Slot { get; }
+    /// <summary>True for a cloud save.</summary>
     public bool Cloud => Slot > 255;
+    /// <summary>The name in the save list, or a slot number if unnamed.</summary>
     public string DisplayName { get; }
 }
 

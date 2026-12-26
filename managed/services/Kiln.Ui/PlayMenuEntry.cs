@@ -26,11 +26,17 @@ public sealed unsafe class PlayMenuEntry : IDisposable
         Picture = picture;
     }
 
+    /// <summary>Text on the button or tile.</summary>
     public string DisplayName { get; }
+    /// <summary>Second line of a tile.</summary>
     public string Description { get; }
+    /// <summary>Lower numbers appear first.</summary>
     public int Order { get; }
+    /// <summary>Zero-based intro slide for a tile.</summary>
     public uint Slide { get; }
+    /// <summary>Optional picture supplied by the mod.</summary>
     public NativeUiPicture? Picture { get; }
+    /// <summary>Whether the entry remains registered.</summary>
     public bool Active => Volatile.Read(ref _handle) != 0;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -84,6 +90,7 @@ public sealed unsafe class PlayMenuEntry : IDisposable
         catch { UiEngine.Log(LogLevel.Error, "Play menu callback failed."); }
     }
 
+    /// <summary>Remove the entry and stop the callback.</summary>
     public void Dispose()
     {
         var handle = Interlocked.Exchange(ref _handle, 0);

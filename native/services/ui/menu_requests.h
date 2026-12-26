@@ -31,6 +31,7 @@ inline bool posted(gf::CallResult<bool> r) { return r.ok() && r.value; }
 inline bool fill_password(Address a, KilnStr secret) noexcept {
     if (!a) return false;
     __try {
+        // kiln-game-value: menu/text.length is verified at 1026, immediately after the 1024-byte text buffer.
         auto dst = reinterpret_cast<volatile char*>(a + 2);
         for (size_t i = 0; i < secret.len; ++i) dst[i] = secret.ptr[i];
         for (size_t i = secret.len; i < 1024; ++i) dst[i] = 0;
@@ -87,7 +88,7 @@ struct Requests {
         std::memcpy(info + 1, &target.steam, sizeof target.steam);
         std::memcpy(info + 9, &target.ip, sizeof target.ip);
         std::memcpy(info + 13, &target.port, sizeof target.port);
-        const KilnStr blank{"*", 1};
+        const Label blank{"*", 1, 0};
         Address text{};
         if ((prefix && (!posted(ui::pushTextCommand::call(g_owner, m.context(), &blank)) || !m.count_is(1) ||
                         !(text = m.command(0, layout.text)))) ||
