@@ -5773,9 +5773,16 @@ void deposit_test() {
     check(!waiting() && !drive(tx, A) && !take_result(), "deposit: no old request in a new world");
 }
 
+#include "station_use_fixture.h"
+
 int main(int argc, char** argv) {
     setup_engine();
     const std::string mode = argc > 1 ? argv[1] : "all";
+    if (mode == "station-use") {
+        station_fixture::test();
+        std::printf("station use test: %d failure(s)\n", failures);
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     if (mode == "deposit") {
         deposit_test();
         std::printf("items deposit test: %d failure(s)\n", failures);

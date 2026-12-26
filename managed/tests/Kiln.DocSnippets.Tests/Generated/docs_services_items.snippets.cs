@@ -53,3 +53,26 @@ foreach (var row in result.Entries)
         }
     }
 }
+
+namespace DocSnippets.docs_services_items_25
+{
+    using static DocSnippets.docs_services_items_25.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId station => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 2355 "docs/kiln/services/items.md"
+if (!Capabilities.Is("items.station_use")) return;
+var blocked = station;
+Events.On<StationUsedEvent>(use =>
+{
+    if (use.Station == blocked) use.Cancel();
+});
+#line default
+        }
+    }
+}

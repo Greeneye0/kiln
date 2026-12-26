@@ -66,7 +66,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public TransferRulesTests()
     {
         _previous = _fields.Select(f => f.GetValue(null)).ToArray();
-        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(AreaDepositNative.Table));
+        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(StationUse.Table));
         _t->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.TableV3), Version = 3 };
         _t->Move = &Move;
         _t->GetStatus2 = &Status2;
@@ -93,6 +93,62 @@ public sealed unsafe class TransferRulesTests : IDisposable
     {
         _canceled = ticket;
         return ItemsNative.Ok;
+    }
+    private static delegate* unmanaged[Cdecl]<uint, uint, byte*, byte> _station;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Listen(delegate* unmanaged[Cdecl]<uint, uint, byte*, byte> handler)
+    {
+        _station = handler;
+        return ItemsNative.Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte Listening() => _station == null ? (byte)0 : (byte)1;
+
+    [Fact]
+    public void Station_use_dispatches_only_to_exact_live_handlers_and_releases_the_bridge()
+    {
+        Assert.Equal(576, sizeof(StationUse.Table));
+        Assert.False(Items.StationUseListening);
+        _t->V2.V1.Header = new() { Size = (uint)sizeof(StationUse.Table), Version = 9 };
+        var table = (StationUse.Table*)_t;
+        table->Listen = &Listen;
+        table->Listening = &Listening;
+        Kiln.Backend.Current = new Backend("items.station_use");
+        var old = StationUse.AddTick;
+        Action<ulong>? tick = null;
+        StationUse.AddTick = (_, fn) => { tick = fn; return new Cleanup(() => tick = null); };
+        try
+        {
+            int general = 0, seen = 0;
+            using var all = Events.On<KilnEvent>(_ => ++general);
+            Assert.False(Items.StationUseListening);
+            using var bad = Events.On<StationUsedEvent>(e => { e.Cancel(); throw new Exception("test"); });
+            Assert.True(Items.StationUseListening);
+            Assert.Equal(0, _station(2, Chest.Value, null));
+            using var sub = Events.On<StationUsedEvent>(e =>
+            {
+                Assert.Equal(new EntityId(2), e.Player);
+                Assert.True(e.Involves(Chest));
+                Assert.False(e.Involves(default));
+                Assert.Equal("Quick Stack Station", e.DisplayName);
+                ++seen;
+                e.Cancel();
+            });
+            Assert.Equal(1, _station(2, Chest.Value, null));
+            Assert.Equal(1, seen);
+            Assert.Equal(0, general);
+            Assert.Equal("Large Quick Stack Station", StationUse.Name(new TemplateInfo(Guid.NewGuid(),
+                "Prop_Storage_Loot_Drop_Station_24x24", "", default, true, true)));
+            Assert.Equal("Store supplies", StationUse.Name(new TemplateInfo(Guid.NewGuid(), "custom",
+                "Store supplies", default, false, true)));
+            sub.Dispose();
+            bad.Dispose();
+            Assert.Equal(0, _station(2, Chest.Value, null));
+            tick!(1);
+            Assert.Null(tick);
+            Assert.False(Items.StationUseListening);
+        }
+        finally { StationUse.AddTick = old; }
     }
     private static int _asked;
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

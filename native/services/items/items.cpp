@@ -188,7 +188,7 @@ static_assert(offsetof(KilnItemsApi, gear_scale_by) == 392);
 static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
               offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
               offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
-              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 560);
+              offsetof(KilnItemsApi, loot_knowledge_take) == 496 && sizeof(KilnItemsApi) == 576);
 static_assert(sizeof(KilnItemsUnmovedTakeRequest) == 56 && offsetof(KilnItemsUnmovedTakeRequest, mark) == 48);
 static_assert(KILN_ITEMS_TAKE_UNMOVED == 0x10000u && KILN_ITEMS_HAS_MOVE_MARKS == 0x40u);
 static_assert(sizeof(KilnItemsGiveEquipRequest) == 24 && offsetof(KilnItemsEquipResult, reserved) == 80);
@@ -2181,6 +2181,7 @@ const KilnItemsApi kTable = {
     &salvage::t_status, &salvage::t_salvage, &salvage::t_salvage_take,
     &xfer_kept_amount,
     &deposit::targets, &deposit::area, &deposit::take,
+    &deposit::station_listen, &deposit::station_listening,
 };
 
 // ============================================================================================= self-test =======

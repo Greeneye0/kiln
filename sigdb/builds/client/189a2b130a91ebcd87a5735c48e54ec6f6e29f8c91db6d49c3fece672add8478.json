@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3144,
+    "symbols": 3149,
     "constants": 3096,
-    "features": 617
+    "features": 619
   },
   "features": {
     "abilities.attributes": true,
@@ -297,6 +297,7 @@
     "items.catalog": true,
     "items.client_equip": true,
     "items.client_moves": true,
+    "items.deposit": true,
     "items.equip": true,
     "items.equip_sets": true,
     "items.fuel": true,
@@ -327,6 +328,7 @@
     "items.salvage": true,
     "items.scan": true,
     "items.sort_workspace_growth": true,
+    "items.station_use": true,
     "items.storage": true,
     "items.storage.ammo_lookup": true,
     "items.tool_wear_debit": true,
@@ -1261,6 +1263,10 @@
     "items/ComponentMapFind": "0x9b8e70",
     "items/CreateEntity": "0x98bb20",
     "items/CreatePide": "0x417260",
+    "items/DepositCopy": "0x279494",
+    "items/DepositIterator": "0x27908f",
+    "items/DepositPassSite": "0x279163",
+    "items/DepositRecord": "0x2791b3",
     "items/EnableDurability": "0xec3e80",
     "items/EquipImpactSlot": "0x38b12f",
     "items/EquipInPlaceOwned": "0x41c3a0",
@@ -1333,6 +1339,7 @@
     "items/SortWorkspaceFree": "0x8a2f00",
     "items/SourceEntityId": "0x9c9d60",
     "items/SpawnWearCall": "0x22b7fc",
+    "items/StationUseSite": "0x2cb66a",
     "items/StorageDestroyEntity": "0x9a9770",
     "items/StringsInsert": "0xe8f600",
     "items/TombstoneCheck": "0xec0ff0",
@@ -9799,6 +9806,23 @@
         "items.transfer": "static",
         "items.transfer.sort": "static",
         "items.volume": "static"
+      }
+    },
+    "items-deposit": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "items/DepositCopy": "static",
+        "items/DepositIterator": "static",
+        "items/DepositPassSite": "static",
+        "items/DepositRecord": "static",
+        "items/StationUseSite": "static"
+      },
+      "constants": {},
+      "features": {
+        "items.deposit": "static",
+        "items.station_use": "static"
       }
     },
     "items-loot": {

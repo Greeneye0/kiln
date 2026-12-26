@@ -1,4 +1,10 @@
 #nullable enable
+Kiln.StationUsedEvent
+Kiln.StationUsedEvent.DisplayName.get -> string!
+Kiln.StationUsedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.StationUsedEvent.Player.get -> Kiln.EntityId
+Kiln.StationUsedEvent.Station.get -> Kiln.EntityId
+static Kiln.Items.StationUseListening.get -> bool
 Kiln.AreaDepositResult
 Kiln.AreaDepositResult.Entries.get -> System.Collections.Generic.IReadOnlyList<Kiln.DepositEntry!>!
 Kiln.AreaDepositResult.Outcome.get -> Kiln.DepositOutcome

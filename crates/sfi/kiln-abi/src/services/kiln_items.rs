@@ -18,6 +18,7 @@ pub type KilnSetDoneV1 = Option<unsafe extern "C" fn(*const KilnSetResultV1, *mu
 pub type KilnItemsGearDoneFn = Option<unsafe extern "C" fn(*const KilnItemsGearResult, *mut core::ffi::c_void)>;
 pub type KilnItemsUpgradeDoneFn = Option<unsafe extern "C" fn(*const KilnItemsUpgradeResult, *mut core::ffi::c_void)>;
 pub type KilnItemsRenameDoneFn = Option<unsafe extern "C" fn(*const KilnItemsRenameResult, *mut core::ffi::c_void)>;
+pub type KilnStationUseFn = Option<unsafe extern "C" fn(KilnEntity, KilnEntity, *const u8) -> u8>;
 pub const KILN_DEPOSIT_DONE: u32 = 1;
 pub const KILN_DEPOSIT_KEPT: u32 = 1;
 pub const KILN_DEPOSIT_MOVED: u32 = 0;
@@ -1203,4 +1204,6 @@ pub struct KilnItemsApi {
     pub deposit_targets: Option<unsafe extern "C" fn(KilnEntity, i32, KilnEntity, *mut KilnEntity, u32, *mut u32) -> KilnResult>,
     pub deposit_area: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, i32, KilnEntity, u32, *mut u64) -> KilnResult>,
     pub deposit_take: Option<unsafe extern "C" fn(u64, *mut u32, *mut KilnDepositRow, u32, *mut u32) -> KilnResult>,
+    pub station_listen: Option<unsafe extern "C" fn(KilnStationUseFn) -> KilnResult>,
+    pub station_listening: Option<unsafe extern "C" fn() -> u8>,
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: binder inventoryState (kiln.items: add one local AreaDepositEvent, move through the game's transaction)
-// gate: raw-function items/DepositPassSite is a checked mid hook inside the event loop, not a callable function.
-// Based on Greeneye0's Quick Deposit (MIT). The job copies 16 bytes of each event into areaDeposit, then
+// gate: raw-function items/DepositPassSite and items/StationUseSite are mid hooks inside the two event paths.
+// Based on Greeneye0's Quick Deposit (MIT, Copyright (c) 2026 Greeneye0).
+// The job copies 16 bytes of each event into areaDeposit, then
 // commits on zero error and rolls back otherwise. We append only to an empty pass owned by this login.
 // No game object is retained by the ticket. The live vector and iterator never leave the pass's thread.
 #include "deposit.h"
@@ -17,6 +18,8 @@
 
 #include "engine.h"
 #include "game_functions/items.g.h"
+#include "game_functions/players.g.h"
+#include "services/kiln_client.h"
 #include "game_functions/world.g.h"
 #include "kiln_game_enum.hpp"
 #include "kiln_hook.hpp"
@@ -449,4 +452,108 @@ void world_reset() {
     relist();
     writer.store(0);
 }
+
+// The client allocates its interaction event twice. The target is live in edi before the named
+// useEvent call, while r13 is the program. Only a paired allocation for the local player can be stopped.
+namespace {
+using StationEmit = void* (*)(void*, uint32_t, uint32_t, uint16_t);
+std::atomic<StationEmit> emit_next{};
+std::atomic<KilnStationUseFn> station_listener{};
+kiln::MidHook2 station_site;
+bool station_installed = false;
+const KilnClientApi* client_service = nullptr;
+const KilnWorldApi* world_service = nullptr;
+struct Interaction {
+    void* program;
+    void* queue;
+    uint32_t station;
+};
+thread_local Interaction interaction{};
+struct VerdictCache {
+    uint32_t generation, player, station;
+    uint64_t step;
+    bool cancel;
+};
+std::mutex use_lock;
+VerdictCache last_use{};
+
+void capture_use(KilnRegisters& regs) {
+    interaction = {};
+    if (!station_listener.load()) return;
+    interaction = {reinterpret_cast<void*>(regs.r13), reinterpret_cast<void*>(regs.rax), static_cast<uint32_t>(regs.rdi)};
+}
+
+bool local_interaction(void* program, uint32_t player, uintptr_t world) {
+    __try {
+        if (!program || !E.world_storage) return false;
+        void* job = *static_cast<void**>(program);
+        if (!job) return false;
+        const auto storage = gf::items::jobStorage::call(items_owner(), job);
+        if (!storage.ok() || !storage.value) return false;
+        const auto source = reinterpret_cast<uintptr_t>(storage.value) - E.world_storage;
+        if (source != world && (!source || source != items_api()->world(KILN_WORLD_PREDICTION))) return false;
+        alignas(16) uint32_t who[16]{};
+        return gf::world::currentEntityId::call(items_owner(), program, who).ok() && who[0] == player;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+bool intercept(const Interaction& use, KilnStationUseFn listener) {
+    KilnClientState cs{};
+    cs.size = sizeof cs;
+    if (client_service->state(&cs) != KILN_OK || !cs.local_player) return false;
+    const auto world = items_api()->world(KILN_WORLD_CLIENT);
+    if (!world || !local_interaction(use.program, cs.local_player, world) || !station_offer(world, use.station)) return false;
+    {
+        std::lock_guard guard(use_lock);
+        if (cs.generation == last_use.generation && cs.local_player == last_use.player && use.station == last_use.station &&
+            cs.client_steps - last_use.step <= 1) return last_use.cancel;
+    }
+    uint8_t guid[16]{};
+    const auto* w = world_service;
+    if (w && w->header.size >= offsetof(KilnWorldApi, ecs_template_uuid) + sizeof(w->ecs_template_uuid) &&
+        w->entity_open && w->ecs_template_uuid) {
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        if (w->entity_open(items_owner(), items_owner(), KILN_WORLD_CLIENT, 0, use.station, &ref) == KILN_OK &&
+            w->ecs_template_uuid(items_owner(), &ref, guid) != KILN_OK) std::memset(guid, 0, sizeof guid);
+    }
+    const bool canceled = listener(cs.local_player, use.station, guid) != 0;
+    std::lock_guard guard(use_lock);
+    last_use = {cs.generation, cs.local_player, use.station, cs.client_steps, canceled};
+    return canceled;
+}
+
+void* emit_use(void* queue, uint32_t hash, uint32_t size, uint16_t flags) {
+    const auto use = std::exchange(interaction, {});
+    const auto listener = station_listener.load();
+    // kiln-game-value: kept: AcceptOfferedInteractionEvent and its byte size are part of items/StationUseSite.
+    if (listener && hash == 0x82e404b2u && size == 24 && queue && use.queue == queue && use.station &&
+        intercept(use, listener)) return nullptr;
+    return emit_next.load()(queue, hash, size, flags);
+}
+}  // namespace
+
+KilnResult KILN_CALL station_listen(KilnStationUseFn listener) {
+    const auto* api = items_api();
+    if (!api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (listener && !station_installed) {
+        if (api->side() != KILN_SIDE_CLIENT || !api->feature({"items.station_use", 17})) return KILN_ERR_UNAVAILABLE;
+        constexpr char site_name[] = "items/StationUseSite";
+        constexpr char client[] = KILN_CLIENT_SERVICE, world[] = KILN_WORLD_SERVICE;
+        client_service = static_cast<const KilnClientApi*>(api->service({client, sizeof client - 1}, KILN_CLIENT_VERSION));
+        world_service = static_cast<const KilnWorldApi*>(api->service({world, sizeof world - 1}, KILN_WORLD_VERSION));
+        uintptr_t at = 0;
+        if (!client_service || !client_service->state || !gf::world::currentEntityId::is_resolved() ||
+            !gf::world::getComponent::is_resolved() || !gf::items::jobStorage::is_resolved() ||
+            api->symbol({site_name, sizeof site_name - 1}, &at) != KILN_OK || !at ||
+            !station_site.install_checked(api, items_owner(), at, &capture_use, "items/StationUse") ||
+            !wrap<gf::players::useInteraction::call_useEvent>("items/StationUseEvent", &emit_use, emit_next))
+            return KILN_ERR_UNAVAILABLE;
+        station_installed = true;
+    }
+    std::lock_guard guard(use_lock);
+    if (station_listener.exchange(listener) != listener) last_use = {};
+    return KILN_OK;
+}
+uint8_t KILN_CALL station_listening() { return station_listener.load() ? 1 : 0; }
 }  // namespace kitems::deposit

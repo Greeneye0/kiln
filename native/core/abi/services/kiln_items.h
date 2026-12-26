@@ -1680,6 +1680,9 @@ typedef struct KilnDepositRow {
     uint32_t reserved;
 } KilnDepositRow;
 
+/* The permanent managed service dispatches this synchronous client worker callback. A nonzero answer
+ * suppresses the game's interaction. The template UUID is a 16-byte copy valid only during the call. */
+typedef uint8_t(KILN_CALL* KilnStationUseFn)(KilnEntity player, KilnEntity station, const uint8_t* template_uuid);
 typedef struct KilnItemsApi {
     KilnServiceHeader header; /* { sizeof(KilnItemsApi), KILN_ITEMS_VERSION } */
 
@@ -2025,7 +2028,8 @@ typedef struct KilnItemsApi {
      * Any thread. Does not include whole-slot and whole-item rules. */
     uint32_t(KILN_CALL* transfer_kept_amount)(KilnEntity source, KilnItemId item, uint32_t kind);
     /* Tick thread, server world. A base index (station=0) or the station's base (index=-1).
-     * The player must be in that base. A zero chest limit means the whole base. */
+     * The player must be in that base. A zero chest limit means the whole base. cancel(ticket) withdraws
+     * a waiting request. A worker that has started checks for cancellation before returning for commit. */
     KilnResult(KILN_CALL* deposit_targets)(KilnEntity player, int32_t index, KilnEntity station,
                                           KilnEntity* out, uint32_t capacity, uint32_t* count);
     KilnResult(KILN_CALL* deposit_area)(KilnOwner owner, KilnEntity player, int32_t index, KilnEntity station,
@@ -2033,6 +2037,9 @@ typedef struct KilnItemsApi {
     /* A short buffer leaves the answer in place. A successful read of a final answer consumes it. */
     KilnResult(KILN_CALL* deposit_take)(uint64_t ticket, uint32_t* state, KilnDepositRow* rows,
                                        uint32_t capacity, uint32_t* count);
+    /* Since 1.0. Service bridge only. Tick thread to change the listener. Null detaches it. */
+    KilnResult(KILN_CALL* station_listen)(KilnStationUseFn listener);
+    uint8_t(KILN_CALL* station_listening)(void);
 } KilnItemsApi;
 
 #ifdef __cplusplus

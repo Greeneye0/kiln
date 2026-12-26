@@ -3508,6 +3508,27 @@
       ],
       "confidence": "checked"
     },
+    "items.station_use": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "symbols": ["players/UseInteraction", "players/UseInteraction.UseEventCall", "items/StationUseSite",
+                    "world/CurrentEntityId", "items/JobStorage", "GetComponent"]
+      },
+      "hooks": [
+        {"symbol": "items/StationUseSite", "mode": "observe", "at": "native/services/items/deposit.cpp#capture_use"},
+        {"symbol": "players/UseInteraction.UseEventCall", "mode": "steer", "at": "native/services/items/deposit.cpp#emit_use"}
+      ],
+      "writes": [
+        {"what": "A cancellation answers the local interaction event allocation with null.",
+         "via": ["players/UseInteraction.UseEventCall"], "at": "native/services/items/deposit.cpp#emit_use"}
+      ],
+      "api": ["kiln.items", "Kiln.StationUsedEvent"],
+      "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/station_use_fixture.h"],
+      "confidence": "checked"
+    },
     "items.deposit": {
       "kind": "sigdb-feature",
       "sides": ["client", "server"],

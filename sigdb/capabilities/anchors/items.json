@@ -346,8 +346,14 @@
     "native/services/items/deposit.cpp#capture": [
       "void capture(KilnRegisters"
     ],
+    "native/services/items/deposit.cpp#capture_use": [
+      "void capture_use(KilnRegisters"
+    ],
     "native/services/items/deposit.cpp#collect": [
       "void collect(void* out"
+    ],
+    "native/services/items/deposit.cpp#emit_use": [
+      "void* emit_use(void*"
     ],
     "native/services/items/deposit.cpp#on_area": [
       "void on_area(gf::items"

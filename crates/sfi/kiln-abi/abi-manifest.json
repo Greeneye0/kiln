@@ -6677,6 +6677,8 @@
             "set_release_snapshot": 248,
             "set_status": 256,
             "socket_roll": 288,
+            "station_listen": 560,
+            "station_listening": 568,
             "status": 96,
             "status2": 184,
             "take": 16,
@@ -6686,7 +6688,7 @@
             "transfer_report": 168,
             "transfer_rule": 152
           },
-          "size": 560
+          "size": 576
         },
         "KilnItemsChange": {
           "align": 8,
@@ -7589,7 +7591,7 @@
           "size": 40
         }
       },
-      "sha256": "261699cc26ae81d610f3c0e6e50eeeef053de4575bb6d64e340e61c5f31fbfb1"
+      "sha256": "5979b362cfd2ec98e1dee6684675158fb006a9e0c17e8b79bf3c6ec2f22f54ef"
     },
     "native/core/abi/services/kiln_items_client.h": {
       "function_macros": [],
@@ -18964,7 +18966,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "9f65fdbcc2da07d2b594e04dbcc3b8b9a31fd3c29ad0fc41ea54545ef5c4bed1",
+    "src/layout.rs": "8759e1da6605500398f0c2e5b6a49d7f096126babefe5b456c7b48ee7db8e229",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19024,7 +19026,7 @@
     "src/services/kiln_hit_shapes_internal.rs": "1a2aa2bd06d4452310d59a1d20b0f958dd7375279bdfdf597b2250d33fb42f17",
     "src/services/kiln_hooks.rs": "d7d9a8b44829e6e2eae948e45818215da9b55e4d9de8baa64ddd5612e9b39daa",
     "src/services/kiln_item_costs.rs": "5fa10857366b149d6a3970d60a423518f3b4f060733883a01db12ba41f6cdc1b",
-    "src/services/kiln_items.rs": "93d1c0e03a56b1d1587812f2af8e8382df292ae54b81e64948771ab1ab108eab",
+    "src/services/kiln_items.rs": "362859fff40a9868d2aa8637f208d6d1f8d18a8ee0f24e2de1609bc0fee2dfc9",
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",

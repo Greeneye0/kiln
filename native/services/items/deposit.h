@@ -9,4 +9,6 @@ KilnResult KILN_CALL take(uint64_t, uint32_t*, KilnDepositRow*, uint32_t, uint32
 void end_owner(KilnOwner);
 bool cancel_ticket(uint64_t);
 void world_reset();
+KilnResult KILN_CALL station_listen(KilnStationUseFn);
+uint8_t KILN_CALL station_listening();
 }

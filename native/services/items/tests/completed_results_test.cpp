@@ -29,7 +29,7 @@ int main() {
                       offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
                       offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
                       offsetof(KilnItemsApi, loot_knowledge_take) == 496 && offsetof(KilnItemsApi, transfer_kept_amount) == 528 &&
-                      sizeof(KilnItemsApi) == 560,
+                      sizeof(KilnItemsApi) == 576,
                   "peek appended one row without moving the v3 ABI; v4 appends after it, v5 (equip) after v4, v6 (sets) after v5, "
                   "v7 (socket_roll) after v6, v8 (gear) after v7, then the rarity rolls (P5), gear_upgrade (P3) and the scales (P7), "
                   "v9 (container_rename, rename_status) after v8, then give_equip, gear_scale_by and read_marked (0.2.0-dev.32.12) "

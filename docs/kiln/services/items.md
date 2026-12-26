@@ -2344,6 +2344,28 @@ A row with no chest stayed in the bags because of a minimum, no matching stack, 
 no room in an eligible stack. `Done` can mean nothing fit. A joined player without Kiln sees the game's
 ordinary inventory changes. The receipt is for server mods.
 
+## When the local player uses a Quick Stack Station
+
+Since 1.0.0, a client mod can handle `StationUsedEvent` before the game accepts a station interaction.
+Subscribe to this exact type. The callback may run on a game worker. Decide from copied values and
+thread-safe mod state. Schedule any later game work on a tick. The local event sends no network message.
+Only cancel if your mod can handle the use. Cancellation suppresses the ordinary station action.
+
+```csharp
+if (!Capabilities.Is("items.station_use")) return;
+var blocked = station;
+Events.On<StationUsedEvent>(use =>
+{
+    if (use.Station == blocked) use.Cancel();
+});
+```
+
+`use.DisplayName` is the station's name for the player. `Items.StationUseListening` tells you whether the client
+bridge is listening. A client without Kiln keeps the ordinary station action.
+The server needs its own deposit mod to accept a request. An older server still handles normal station use.
+Tests cover transfers and cancellation with simulated inventories and interactions. Live multiplayer and
+save and reload during a deposit still need an in-game check.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
