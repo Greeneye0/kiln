@@ -204,31 +204,39 @@ struct Seg {
     ch: [Chan; 3],
 }
 
-/// The frame of `(a, b)` that is farthest off its Hermite curve (first of equals); `None` if all are within `tol`.
-fn worst_between(v: &[Quat], t: &[Quat], a: usize, b: usize, n: usize, tol: f64) -> Option<(f64, usize)> {
+/// Split a span at its worst frame (first of equals) until each span fits. A split only
+/// changes its own two children, so the order of visiting other spans cannot change the
+/// keys. A segment covers at most 64 frames including its two endpoints.
+fn key_mask(v: &[Quat], t: &[Quat], a: usize, b: usize, n: usize, tol: f64) -> u64 {
     let dt = (b - a) as f64;
-    let mut e = tol;
-    let mut at = None;
+    let mut worst = tol;
+    let mut split = None;
     for f in a + 1..b {
-        let ba = hermite_basis((f - a) as f64 / dt);
-        let mut w = 0.0f64;
+        let basis = hermite_basis((f - a) as f64 / dt);
+        let mut error = 0.0f64;
         for c in 0..n {
-            let x = (hermite(v[a][c], t[a][c], v[b][c], t[b][c], &ba, dt) - v[f][c]).abs();
-            if x > w {
-                w = x;
-            }
+            let fitted = hermite(v[a][c], t[a][c], v[b][c], t[b][c], &basis, dt);
+            error = error.max((fitted - v[f][c]).abs());
         }
-        if w > e {
-            e = w;
-            at = Some(f);
+        if error > worst {
+            worst = error;
+            split = Some(f);
         }
     }
-    at.map(|f| (e, f))
+    match split {
+        None => (1 << a) | (1 << b),
+        Some(f) => key_mask(v, t, a, f, n, tol) | key_mask(v, t, f, b, n, tol),
+    }
+}
+
+fn tangent(v: &[Quat], i: usize) -> Quat {
+    let (l, h) = (i.saturating_sub(1), (i + 1).min(v.len() - 1));
+    let d = (h - l) as f64;
+    std::array::from_fn(|k| (v[h][k] - v[l][k]) / d)
 }
 
 fn fit_channel(
     tracks: &[Vec<Quat>],
-    tans: &[Vec<Quat>],
     dflt: &[Quat],
     tol: f64,
     vs: f64,
@@ -256,31 +264,23 @@ fn fit_channel(
             kinds.push(Kind::Constant(c));
             continue;
         }
-        let t = &tans[j];
-        let mut spans = vec![(start, end, worst_between(v, t, start, end, n, tol))];
-        loop {
-            let mut best: Option<(usize, f64, usize)> = None;
-            for (i, s) in spans.iter().enumerate() {
-                if let Some((e, f)) = s.2 {
-                    if best.is_none_or(|b| e > b.1) {
-                        best = Some((i, e, f));
-                    }
-                }
-            }
-            let Some((i, _, f)) = best else { break };
-            let (a, b, _) = spans[i];
-            spans[i] = (a, f, worst_between(v, t, a, f, n, tol));
-            spans.insert(i + 1, (f, b, worst_between(v, t, f, b, n, tol)));
+        // Only animated tracks need tangents here. Include the adjacent frames
+        // across segment boundaries, as the Python fitter does.
+        let mut tangents = [[0.0; 4]; SEG_FRAMES + 1];
+        for (i, t) in tangents.iter_mut().take(vals.len()).enumerate() {
+            *t = tangent(v, start + i);
         }
-        let mut mask = 0u64;
-        let mut keys = Vec::with_capacity(spans.len() + 1);
-        for f in spans.iter().map(|s| s.0).chain([end]) {
-            mask |= 1u64 << (f - start);
+        let mask = key_mask(vals, &tangents, 0, end - start, n, tol);
+        let mut keys = Vec::with_capacity(mask.count_ones() as usize);
+        let mut remaining = mask;
+        while remaining != 0 {
+            let f = remaining.trailing_zeros() as usize;
+            remaining &= remaining - 1;
             let mut kv = [0i16; 4];
             let mut kt = [0i16; 4];
             for k in 0..n {
-                kv[k] = clamp16(v[f][k] / vs)?;
-                kt[k] = clamp16(t[f][k] / ts)?;
+                kv[k] = clamp16(vals[f][k] / vs)?;
+                kt[k] = clamp16(tangents[f][k] / ts)?;
             }
             keys.push((kv, kt));
         }
@@ -370,7 +370,12 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     }
 
     let tracks_of: Vec<Option<&[Option<Track>; 3]>> = ctx.node_of.iter().map(|x| x.and_then(|node| chans.get(&node))).collect();
-    let mut frames = Vec::with_capacity(n + 1);
+    // Store samples once in fitting order. Keep only the current frame for retargeting.
+    let sk = ctx.retarget.as_ref().map_or(&ctx.src, |p| &p.dst);
+    let joints = sk.rest.len();
+    let tracks = || (0..joints).map(|_| Vec::<Quat>::with_capacity(n + 1)).collect::<Vec<_>>();
+    let (mut rots, mut poss, mut scls) = (tracks(), tracks(), tracks());
+    let q4 = |v: &V3| [v[0], v[1], v[2], 0.0];
     for f in 0..=n {
         let t = t0 + (t1 - t0) * f as f64 / n as f64;
         let fr: Frame = ctx
@@ -413,20 +418,26 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
             Some(plan) => retarget_frame(plan, &ctx.src, &fr)?,
             None => fr,
         };
-        frames.push(fr);
+        for (j, (mut q, p, s)) in fr.into_iter().enumerate() {
+            // qdeg uses the absolute dot product, so this sign choice also
+            // preserves the source rotations for seam and error checks.
+            if f > 0 && dot4(&rots[j][f - 1], &q) < 0.0 {
+                q = q.map(|v| -v);
+            }
+            rots[j].push(q);
+            poss[j].push(q4(&p));
+            scls[j].push(q4(&s));
+        }
     }
 
-    let sk = ctx.retarget.as_ref().map_or(&ctx.src, |p| &p.dst);
-    let joints = sk.rest.len();
     let mut warnings = Vec::new();
     if job.is_loop {
-        let (a, b) = (&frames[0], &frames[n]);
         let mut w = 0.0f64;
         let mut wp = 0.0f64;
         for j in 0..joints {
-            w = w.max(qdeg(&a[j].0, &b[j].0));
+            w = w.max(qdeg(&rots[j][0], &rots[j][n]));
             for k in 0..3 {
-                wp = wp.max((a[j].1[k] - b[j].1[k]).abs());
+                wp = wp.max((poss[j][0][k] - poss[j][n][k]).abs());
             }
         }
         if w > 2.0 || wp > 0.02 {
@@ -436,51 +447,23 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         }
     }
 
-    let q4 = |v: &V3| [v[0], v[1], v[2], 0.0];
-    let mut rots: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| f[j].0).collect()).collect();
-    for tr in &mut rots {
-        for i in 1..tr.len() {
-            if dot4(&tr[i - 1], &tr[i]) < 0.0 {
-                tr[i] = tr[i].map(|x| -x);
-            }
-        }
-    }
-    let poss: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| q4(&f[j].1)).collect()).collect();
-    let scls: Vec<Vec<Quat>> = (0..joints).map(|j| frames.iter().map(|f| q4(&f[j].2)).collect()).collect();
-
-    let tangents = |v: &[Vec<Quat>]| -> Vec<Vec<Quat>> {
-        v.iter()
-            .map(|t| {
-                (0..=n)
-                    .map(|i| {
-                        let (l, h) = (i.saturating_sub(1), (i + 1).min(n));
-                        let d = (h - l).max(1) as f64;
-                        std::array::from_fn(|k| (t[h][k] - t[l][k]) / d)
-                    })
-                    .collect()
-            })
-            .collect()
-    };
-    let (rt, pt, st) = (tangents(&rots), tangents(&poss), tangents(&scls));
-
-    let maxabs = |v: &[Vec<Quat>]| -> Option<f64> {
+    // The position tangent scale uses every sample, even those that fit a constant.
+    let maxabs = |v: &[Vec<Quat>], derivative: bool| -> Option<f64> {
         let mut m = 0.0f64;
         for t in v {
-            for f in t {
-                for &x in &f[..3] {
+            for (i, &f) in t.iter().enumerate() {
+                let sample = if derivative { tangent(t, i) } else { f };
+                for &x in &sample[..3] {
                     if !x.is_finite() {
                         return None;
                     }
-                    let ax = x.abs();
-                    if ax > m {
-                        m = ax;
-                    }
+                    m = m.max(x.abs());
                 }
             }
         }
         Some(or1(m) / 32767.0)
     };
-    let (pf, ptf, sf) = (maxabs(&poss)?, maxabs(&pt)?, maxabs(&scls)?);
+    let (pf, ptf, sf) = (maxabs(&poss, false)?, maxabs(&poss, true)?, maxabs(&scls, false)?);
     let dq: Vec<Quat> = sk.rest.iter().map(|r| r.1).collect();
     let dp: Vec<Quat> = sk.rest.iter().map(|r| q4(&r.0)).collect();
     let ds: Vec<Quat> = sk.rest.iter().map(|r| q4(&r.2)).collect();
@@ -492,9 +475,9 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
         segs.push(Seg {
             start,
             ch: [
-                fit_channel(&rots, &rt, &dq, job.rot_tol, ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE, 4, true, start, end)?,
-                fit_channel(&poss, &pt, &dp, job.pos_tol, pf, ptf, 3, false, start, end)?,
-                fit_channel(&scls, &st, &ds, job.scale_tol, sf, ORIENT_TANGENT_SCALE, 3, false, start, end)?,
+                fit_channel(&rots, &dq, job.rot_tol, ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE, 4, true, start, end)?,
+                fit_channel(&poss, &dp, job.pos_tol, pf, ptf, 3, false, start, end)?,
+                fit_channel(&scls, &ds, job.scale_tol, sf, ORIENT_TANGENT_SCALE, 3, false, start, end)?,
             ],
         });
         start += SEG_FRAMES;
@@ -549,18 +532,6 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
     // check_clip: sample the quantized clip at every frame with the game's arithmetic against the source frames.
     let (mut ed, mut ep, mut es, mut keys) = (0.0f64, 0.0f64, 0.0f64, 0usize);
     let scales = [(ORIENT_VALUE_SCALE, ORIENT_TANGENT_SCALE), (pf32 as f64, pt32 as f64), (sf32 as f64, ORIENT_TANGENT_SCALE)];
-    let masks: Vec<Vec<usize>> = segs
-        .iter()
-        .flat_map(|s| s.ch.iter())
-        .flat_map(|c| c.kinds.iter())
-        .map(|k| {
-            if let Kind::Animated(m, _) = k {
-                (0..64).filter(|i| (m >> i) & 1 == 1).collect()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect();
     for s in &segs {
         for c in &s.ch {
             for k in &c.kinds {
@@ -570,10 +541,10 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
             }
         }
     }
-    for (f, fr) in frames.iter().enumerate() {
+    for f in 0..=n {
         let tf = (f as f64).min(n as f64 - 1.0 + 0.999);
         let fi = tf as usize;
-        let si = segs.iter().position(|s| fi < s.start + SEG_FRAMES).unwrap_or(segs.len() - 1);
+        let si = fi / SEG_FRAMES;
         let s = &segs[si];
         for (ci, ch) in s.ch.iter().enumerate() {
             let (vs, ts) = scales[ci];
@@ -582,14 +553,16 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
                 let got: Quat = match k {
                     Kind::Default => [&dq, &dp, &ds][ci][j],
                     Kind::Constant(v) => std::array::from_fn(|c| v[c] as f64 * vs),
-                    Kind::Animated(_, kvs) => {
-                        let fs = &masks[(si * 3 + ci) * joints + j];
-                        let lim = (fi - s.start + 1).min(63);
-                        let lo = fs.partition_point(|x| *x < lim).saturating_sub(1);
-                        let hi = (lo + 1).min(fs.len() - 1);
-                        let (f0, f1) = (s.start + fs[lo], s.start + fs[hi]);
+                    Kind::Animated(mask, kvs) => {
+                        // The first and last frame are always keys. tf is strictly before
+                        // the segment end, even on the last frame of the clip.
+                        let before = mask & ((1u64 << (fi - s.start + 1)) - 1);
+                        let lo = before.count_ones() as usize - 1;
+                        let hi = lo + 1;
+                        let f0 = s.start + 63 - before.leading_zeros() as usize;
+                        let f1 = s.start + (mask ^ before).trailing_zeros() as usize;
                         let dt = f1 as f64 - f0 as f64;
-                        let u = if dt != 0.0 { (tf - f0 as f64) / dt } else { 0.0 };
+                        let u = (tf - f0 as f64) / dt;
                         let b = hermite_basis(u);
                         let q: Quat = std::array::from_fn(|c| {
                             if c < m {
@@ -608,14 +581,14 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
                 };
                 match ci {
                     0 => {
-                        let d = qdeg(&got, &fr[j].0);
+                        let d = qdeg(&got, &rots[j][f]);
                         if d > ed {
                             ed = d;
                         }
                     }
                     1 => {
                         for c in 0..3 {
-                            let d = (got[c] - fr[j].1[c]).abs();
+                            let d = (got[c] - poss[j][f][c]).abs();
                             if d > ep {
                                 ep = d;
                             }
@@ -623,7 +596,7 @@ pub fn cook_one(ctx: &StepContext, job: &ClipJob) -> Option<ClipOut> {
                     }
                     _ => {
                         for c in 0..3 {
-                            let d = (got[c] - fr[j].2[c]).abs();
+                            let d = (got[c] - scls[j][f][c]).abs();
                             if d > es {
                                 es = d;
                             }
