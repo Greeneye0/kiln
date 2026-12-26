@@ -13,16 +13,21 @@
 namespace kiln_rules_falls { uint32_t tick() { return 0; } }
 namespace kiln_rules_flight { void refresh() {} }
 namespace kiln_rules_noclip { void tick() {} }
+namespace kiln_rules_air { int tick() { return 0; } }
+namespace kiln_rules_updraft { int tick() { return 0; } }
+namespace kiln_rules_roll { int tick() { return 0; } }
+namespace kiln_rules_glide_input { int tick() { return 0; } uint32_t lost() { return 0; } }
 
 namespace {
 // rules.cpp's world ticks (its Windows-only part; test-rules.sh cuts them out), with what they read
-std::atomic<uint32_t> g_hooks{0};
+std::atomic<uint32_t> g_hooks{0}, g_hooks2{0};
 std::mutex g_detail_mu;
 std::string g_detail = "every hook installed";
 uint32_t g_client_guards = 0;
 void resolve_build_programs() {}
 void refresh_player_from_server() {}
 #include "rules_ticks.inc"
+void drop_lost_hooks() {}  // writes capability rows for hooks that went away: not this test's part
 uint32_t session_state = KILN_SESSION_REMOTE;
 KilnResult KILN_CALL session(KilnSessionInfo* out) { out->state = session_state; return KILN_OK; }
 void KILN_CALL log_line(KilnOwner, int32_t, KilnStr) {}  // rules.cpp's log once g_api is set
