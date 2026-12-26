@@ -232,12 +232,20 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   **Remove this key** or **Remove this button**; resetting the mod's group takes it away too. Click modifiers, the chat
   log, the menu's own key and EMF mods' keys have none. A shortcut that works only inside a mod's windows takes a
   second keyboard key, but no second button.
-- **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel's
-  buttons, **Up** and **Down** to move between them, and **Left** to go back to the row.
+- **With a controller**: press **Right** (the D-pad or the left stick) on a row's last cell to reach the side panel: its
+  clash rows when it lists any (below), else its buttons; **Up** and **Down** to move between them, and **Left** to go back
+  to the row.
 - A controller combination is "hold, then press": **RT + RB** fires when you hold RT and press RB. The side panel says
   which button to hold for the action shown.
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
+- **Solve a clash from the side panel** (since 1.0): each row of the panel's list has two controls. Choose the **key cap**
+  to change that action's key right there: it waits for the new key as a cell does (the same question when the new key is
+  used too, the same **Esc** and controller rules), and the panel stays where it is, so you see at once whether the clash is
+  gone. Choose the **name** to go to that action's cell; if the search or a filter hides it, Kiln turns off only what hides
+  it and says so. While a new key is asked about, choosing a row keeps the old key and goes there. A key that can't be
+  changed (a locked setting of an EMF mod) has a plain cap and says why. More rows than fit scroll. With a keyboard or a
+  controller, **Right** from a row's last cell goes to the first of these rows, **Down** on to the buttons, **Left** back.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
 - **Sort** (since 0.2.0-dev.33.18): the selector beside the search orders the groups with the Mods page's choices: **Name**
   (the list starts in it), **Load order**, **Author** or the day a mod was **added**, each both ways. Kiln's group stays
