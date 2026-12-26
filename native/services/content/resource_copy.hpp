@@ -18,7 +18,7 @@ namespace kc::rescopy {
 constexpr char kKind[] = "resourceCopies";
 constexpr char kPrefix[] = "resourceCopies@";
 constexpr char kVfxType[] = "keen::VfxResource";
-// Offset of gpuResourceData.count in keen::VfxResource (data_store.h kResourceHead = 0x34, u32 at 0x30).
+// kiln-game-value: kiln.types VfxResource.gpuResourceData count, the same format as vfx/data_store.h (kResourceHead).
 constexpr size_t kVfxDataBytesOffset = 0x30;
 
 // Deterministic UUIDv5 matching managed/services/Kiln.Vfx/Vfx.cs (VfxId.Named) and native/services/vfx/cook/ids.cpp (block_id):
@@ -61,6 +61,7 @@ inline void sha1(const uint8_t* data, size_t len, uint8_t out[20]) {
 }
 
 inline void derive_guid(std::string_view mod, std::string_view name, std::string_view type, uint8_t out[16]) {
+    // kiln-game-value: not a game value: Kiln's UUIDv5 namespace, shared with VfxId.Named.
     static constexpr uint8_t ns[16] = {0x6f, 0x6d, 0x2a, 0x44, 0x53, 0xc1, 0x5c, 0x52, 0x9d, 0x51, 0x0a, 0x3c, 0x6e, 0x1f, 0x2b, 0x77};
     const std::string kind = type == kVfxType ? "vfx" : "resourceCopy";
     std::vector<uint8_t> all(ns, ns + 16);

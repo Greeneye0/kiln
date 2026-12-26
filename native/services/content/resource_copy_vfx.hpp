@@ -30,12 +30,14 @@ inline bool finish_vfx(const uint8_t* base, size_t len, std::vector<uint8_t>& da
     };
     size_t particles, states, gpu;
     const uint32_t n = word(0x18);
+    // kiln-game-value: kiln.types VfxResource.particles and gpuResourceData counts, verified by kiln.types in gamedata_bootpatch.cpp.
     if (!array(0x14, particle, particles) || !array(0x1c, state, states) || !array(0x2c, 1, gpu) ||
         n > 64 || n != word(0x20) || n != read(base + 0x18) || word(0x30) < read(base + 0x30))
         return fail("particles, stateInfos or gpuResourceData no longer fit the effect; use omitVfxLayers to remove a layer");
     if (n && particles < states + n * state && states < particles + n * particle)
         return fail("particles and stateInfos overlap");
     // Avoid changing the layout the game and the inherited parameter catalog read.
+    // kiln-game-value: kiln.types VfxResource.parameters count, checked by field_at in gamedata_bootpatch.cpp.
     if (word(0x70) != read(base + 0x70)) return fail("parameters: cannot change a copied effect's layout");
     std::vector<uint8_t> skip(n);
     for (uint32_t index : omit) {
@@ -97,9 +99,11 @@ inline bool finish_vfx(const uint8_t* base, size_t len, std::vector<uint8_t>& da
         move(s, t, state);
         if (!relocate(p, q, 1) || !relocate(p + 88, q + 88, 1) || !relocate(s, t, 20))
             return fail("omitVfxLayers: a particle or state array no longer fits");
+        // kiln-game-value: kiln.types VfxParticleSystem.parent, checked by field_at before compaction.
         if (parent != UINT32_MAX) write(q + 12, index[parent]);
         if (child) {
             if (!index[child]) return fail("omitVfxLayers: a child cannot occupy particle zero");
+            // kiln-game-value: kiln.types VfxParticleSystem.child, checked by field_at before compaction.
             write(q + 16, index[child]);
         }
     }
