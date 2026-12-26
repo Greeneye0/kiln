@@ -51,6 +51,7 @@ internal static partial class Ops
             var steps = new JsonArray();
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge players_progression_set");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             if (req["level"] is not null) steps.Add(await Run(Progression.SetLevel(p.Entity, ProgInt(req, "level", 1, 1000))));
             if (req["experience"] is not null)
                 steps.Add(await Run(Progression.SetExperience(p.Entity, (uint)ProgInt(req, "experience", 0, 100_000_000))));
@@ -68,6 +69,7 @@ internal static partial class Ops
                 : ExperienceSource.None;
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge give_xp");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             return Guarded(await Run(Progression.AddExperience(p.Entity, (uint)ProgInt(req, "amount", 1, 100_000_000), source)), guard);
         });
         bridge.RegisterAsync("give_skill_points", async req =>
@@ -75,6 +77,7 @@ internal static partial class Ops
             var p = RequirePlayer(req);
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge give_skill_points");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             return Guarded(await Run(Progression.GiveSkillPoints(p.Entity, ProgInt(req, "amount", 1, 1000))), guard);
         });
         // {entity, node ("0x…" or a number), force?}
@@ -83,6 +86,7 @@ internal static partial class Ops
             var p = RequirePlayer(req);
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge skill_unlock");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             return Guarded(await Run(Progression.Unlock(p.Entity, NodeOf(req), ProgBool(req, "force"))), guard);
         });
         bridge.RegisterAsync("skill_lock", async req =>
@@ -90,6 +94,7 @@ internal static partial class Ops
             var p = RequirePlayer(req);
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge skill_lock");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             return Guarded(await Run(Progression.Lock(p.Entity, NodeOf(req), ProgBool(req, "force"))), guard);
         });
         bridge.RegisterAsync("skill_respec", async req =>
@@ -97,6 +102,7 @@ internal static partial class Ops
             var p = RequirePlayer(req);
             var guard = await SteamGuardRelay.LatchFor(p.Entity, "admin bridge skill_respec");
             await TickThread();  // the answer may come back off the tick thread: the writes below run on it
+            StillThere(p);
             return Guarded(await Run(Progression.Respec(p.Entity)), guard);
         });
         bridge.Register("skill_nodes", req =>
@@ -121,6 +127,19 @@ internal static partial class Ops
 
     // The bridge's answer carries the achievement guard's outcome for the affected player(s): "Protected",
     // "UnprotectedFailed" or "UnprotectedVanilla", plus a plain note when not protected.
+    /// <summary>Whether <paramref name="now"/> is still the session <paramref name="before"/> was: the next player in a slot
+    /// is another (its handle and join step), as is the same player rejoined. Pure.</summary>
+    internal static bool SameSession(Player before, Player? now) =>
+        now is { InGame: true } && now.Handle == before.Handle && now.JoinedStep == before.JoinedStep;
+
+    /// <summary>After a wait (the Steam guard's latch, up to 3 s): the change is for the player asked about, never for whoever
+    /// has the slot by now.</summary>
+    internal static void StillThere(Player before)
+    {
+        if (!SameSession(before, Players.Find(before.Entity)))
+            throw new AdminError($"{before.Name} left while the change waited for their game: nothing changed");
+    }
+
     internal static JsonNode? Guarded(JsonNode? result, GuardOutcome guard)
     {
         if (result is JsonObject o)
