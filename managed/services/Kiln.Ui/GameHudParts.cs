@@ -42,6 +42,7 @@ internal static unsafe class GameHudParts
     private static GameHudNative.PartEdit[] _refused = [];  // the last set kiln-core refused (tick thread)
     private static int _prepared;  // 0 not yet, 1 ready, -1 refused
     private static bool _scaleReady;
+    private static bool _edgeRefused; // older providers and clients without the map art gate
     private static bool _off;  // the parts went off after they were prepared (Off ran): tick thread
     private static long _readUntil;
     private static bool _readDemand;
@@ -253,7 +254,8 @@ internal static unsafe class GameHudParts
             var plan = plans[i];
             var scale = scaleOn ? plan.Scale : 1;
             // an open arrangement shows what the player's layout or a mod hides, so an editor can select it
-            var hidden = !arranging && (plan.Hidden || (modHidden & (1u << i)) != 0);
+            var hidden = !arranging && (plan.Hidden || (modHidden & (1u << i)) != 0) &&
+                         !(part == GameHudPart.MapEdge && _edgeRefused);
             if (hidden || Math.Abs(plan.Dx) > 0.001f || Math.Abs(plan.Dy) > 0.001f || Math.Abs(scale - 1) > 0.0001f)
                 edits.Add(new GameHudNative.PartEdit
                 {
@@ -332,6 +334,15 @@ internal static unsafe class GameHudParts
             _refused = [];
             return;
         }
+        // The optional map gate can be absent even when every scoped HUD part works. Publish the
+        // other owners' edits, including an empty set when the previous owner has retired.
+        if (edits.Length > 0 && edits[^1].Id == (uint)GameHudPart.MapEdge)
+        {
+            _edgeRefused = true;
+            UiEngine.Log(LogLevel.Warn, $"game HUD parts: map edge art is unavailable ({rc})");
+            PushEdits(edits[..^1]);
+            return;
+        }
         // kiln-core keeps nothing of a refused set and refuses the same set again: it is not sent again (nor logged) until the
         // set changes, so one bad set costs one line, not a line every UI frame
         if (edits.Length == 0) return;
@@ -367,6 +378,7 @@ internal static unsafe class GameHudParts
         _refused = [];
         _prepared = 0;
         _scaleReady = false;
+        _edgeRefused = false;
         _off = false;
         _readUntil = 0;
         _readDemand = false;

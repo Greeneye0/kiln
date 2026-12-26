@@ -370,6 +370,7 @@ bool install_parts(std::string* why) {
 void parts_notices() {
     for (uint32_t n = g_parts.take_notice(); n; n = g_parts.take_notice()) {
         if (n == 1) {
+            map_edge_hide(false); // the independent map tap must also stop when HUD edits are disabled
             logf(KILN_LOG_WARN, "ui.game_hud_parts: a read or write of the game's HUD memory failed; the HUD parts are not "
                                 "moved, hidden or scaled any more this session (transforms already pushed are popped)");
             if (env().row_off) env().row_off(kPartsRow, "a read or write of the game's HUD memory failed");
@@ -598,7 +599,7 @@ KilnResult KILN_CALL set_part_edits(const KilnUiGameHudPartEdit* edits, uint32_t
         if (map_edge_prepare() != KILN_OK) return KILN_ERR_UNAVAILABLE;
     }
     const KilnResult rc = g_parts.set_edits(batch.scopes, batch.count, env().tick_ms ? env().tick_ms() : 0);
-    if (rc == KILN_OK) map_edge_hide(batch.hide_edge);
+    if (rc == KILN_OK) map_edge_hide(batch.hide_edge && g_parts.on());
     return rc;
 }
 

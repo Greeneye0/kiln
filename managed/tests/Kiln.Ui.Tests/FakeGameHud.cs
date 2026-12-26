@@ -20,6 +20,7 @@ internal static unsafe class FakeGameHud
     public static GameHudNative.PartEdit[] Current = [];
     /// <summary>set_part_edits answers INVALID_ARGUMENT (nothing kept) while this is set; Refused counts those calls.</summary>
     public static bool Refuse;
+    public static bool RefuseEdge;
     public static int Refused;
     private static bool _prepared;
     private static GameHudNative.PartsTable* _table;
@@ -51,6 +52,7 @@ internal static unsafe class FakeGameHud
         Sets.Clear();
         Current = [];
         Refuse = false;
+        RefuseEdge = false;
         Refused = 0;
         _prepared = false;
         FakeUiTable.Features.Clear();
@@ -126,6 +128,11 @@ internal static unsafe class FakeGameHud
     private static int SetEdits(GameHudNative.PartEdit* edits, uint count)
     {
         if (!_prepared) return 3;  // UNAVAILABLE: the parts are not ready
+        if (RefuseEdge)
+        {
+            for (var i = 0; i < count; ++i)
+                if (edits[i].Id == (uint)GameHudPart.MapEdge) { ++Refused; return 3; }
+        }
         if (Refuse)
         {
             Refused++;

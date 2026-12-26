@@ -216,6 +216,27 @@ public sealed unsafe class GameHudPartsTests : IDisposable
     }
 
     [Fact]
+    public void Missing_map_edge_gate_does_not_block_others_or_leave_retired_edits_in_place()
+    {
+        FakeGameHud.SeeTheHud();
+        Owner("old");
+        var first = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        Tick();
+        first.Dispose();
+        FakeGameHud.RefuseEdge = true;
+        Owner("second");
+        using var edge = Ui.GameHud.Hide(GameHudPart.MapEdge);
+        Tick();
+        Tick();
+        Assert.Empty(FakeGameHud.Current);
+        Assert.False(Ui.GameHud.Parts[(int)GameHudPart.MapEdge].IsHidden);
+        using var another = Ui.GameHud.Hide(GameHudPart.Hotbar);
+        Tick();
+        Assert.Equal(GameHudNative.PartHidden, Edit(GameHudPart.Hotbar).Flags);
+        Assert.Equal(1, FakeGameHud.Refused);
+    }
+
+    [Fact]
     public void Map_edge_is_hide_only_and_last_owner_restores_it()
     {
         Owner("first");
