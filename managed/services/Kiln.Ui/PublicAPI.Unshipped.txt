@@ -2526,3 +2526,22 @@ Kiln.PlayMenuEntry.Slide.get -> uint
 static Kiln.Ui.Menus.AddBeforePlay(string! title, System.Action! onClick, int order = 0) -> Kiln.PlayMenuEntry?
 static Kiln.Ui.Menus.AddPlayTile(string! title, string! description, System.Action! onClick, int order = 0, uint slide = 0, Kiln.NativeUiPicture? picture = null) -> Kiln.PlayMenuEntry?
 static Kiln.Ui.Menus.OnPlayMenu(System.Action! run) -> System.IDisposable?
+Kiln.UiWindowOptions.HudMouse.get -> bool
+Kiln.UiWindowOptions.HudMouse.init -> void
+Kiln.HudMousePanel
+Kiln.HudMousePanel.<Clone>$() -> Kiln.HudMousePanel!
+Kiln.HudMousePanel.Deconstruct(out string! ModId, out string! DisplayName) -> void
+Kiln.HudMousePanel.DisplayName.get -> string!
+Kiln.HudMousePanel.DisplayName.init -> void
+Kiln.HudMousePanel.Equals(Kiln.HudMousePanel? other) -> bool
+Kiln.HudMousePanel.HudMousePanel(string! ModId, string! DisplayName) -> void
+Kiln.HudMousePanel.ModId.get -> string!
+Kiln.HudMousePanel.ModId.init -> void
+override Kiln.HudMousePanel.Equals(object? obj) -> bool
+override Kiln.HudMousePanel.GetHashCode() -> int
+override Kiln.HudMousePanel.ToString() -> string!
+static Kiln.HudMousePanel.operator !=(Kiln.HudMousePanel? left, Kiln.HudMousePanel? right) -> bool
+static Kiln.HudMousePanel.operator ==(Kiln.HudMousePanel? left, Kiln.HudMousePanel? right) -> bool
+static Kiln.Hud.MouseActive.get -> bool
+static Kiln.Hud.MouseChanged -> System.Action<bool>?
+static Kiln.Hud.MousePanels.get -> System.Collections.Generic.IReadOnlyList<Kiln.HudMousePanel!>!

@@ -73,6 +73,7 @@ const KilnUiChromeApi* chrome_table() __attribute__((weak));
 // ---- the parts of kiln.ui the theme's files call that live in ui.cpp, vk.cpp and outline.cpp in the game ----
 namespace kui {
 std::atomic<bool> g_overlay_failed{false};
+uint64_t vk_presents() { return 0; }  // the offline renderer never presents a Vulkan frame
 void vk_extent(uint32_t* w, uint32_t* h) {
     const ImVec2 s = ImGui::GetCurrentContext() ? ImGui::GetIO().DisplaySize : ImVec2(0, 0);
     *w = static_cast<uint32_t>(s.x);

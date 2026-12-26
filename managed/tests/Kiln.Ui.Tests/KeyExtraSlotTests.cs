@@ -80,6 +80,38 @@ public sealed unsafe class KeyExtraSlotTests : IDisposable
     // ---- the slots ----
 
     [Fact]
+    public void HudMouse_mode_and_both_rebindings_follow_the_profile()
+    {
+        var key = Track(HudMouseKey.Register());
+        Assert.False(KeyBindings.HudMouseToggle);
+        var holdHelp = KeysModel.HelpOf(key.Help);
+        Assert.Equal("Hold F2 · Mouse", HudMouseKey.Hint(key.Keys, false));
+        Assert.Equal("Hold LS+RS · Mouse", HudMouseKey.Hint(key.Keys, true));
+        Assert.True(KeyBindings.RebindSlot(key.Id, "keyboard", "F10"));
+        Assert.True(KeyBindings.RebindSlot(key.Id, "controller", "Pad:LB+Up"));
+        KeyBindings.HudMouseToggle = true;
+        KeyBindings.Save();
+        Assert.True((bool)File()["hudMouseToggle"]!);
+        ForgetSaved();
+        KeyBindings.HudMouseToggle = false;
+        KeyBindings.Load();
+        Assert.True(KeyBindings.HudMouseToggle);
+        Assert.NotEqual(holdHelp, KeysModel.HelpOf(key.Help));
+        Assert.Equal("F10", key.KeyboardKey.ToString());
+        Assert.Equal("Pad:LB+Up", key.PadKey.ToString());
+        Assert.Equal("Press F10 · Mouse", HudMouseKey.Hint(key.Keys, false));
+        Assert.Equal("Press LB+Up · Mouse", HudMouseKey.Hint(key.Keys, true));
+        Assert.Empty(HudMouseKey.Hint(KeySlots.None, true));
+        System.IO.File.WriteAllText(KeyBindings.FilePath!, "{}");
+        ForgetSaved();
+        KeyBindings.Load();
+        Assert.False(KeyBindings.HudMouseToggle);
+        Assert.Equal(holdHelp, KeysModel.HelpOf(key.Help));
+        Assert.Equal("F2", key.KeyboardKey.ToString());
+        Assert.Equal("Pad:LS+RS", key.PadKey.ToString());
+    }
+
+    [Fact]
     public void A_plain_action_reads_as_before_until_a_second_key_is_set_then_lists_it_after_its_own_slots()
     {
         var back = Register("t.back", "Escape");

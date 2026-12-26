@@ -491,9 +491,21 @@ internal sealed class PageTools : IKilnPage
         try
         {
             float x0 = r.X + d.U(35), x1 = r.Right - d.U(35);
-            var y = d.InfoTop(r, "icons.genericIcons.settings", KilnText.T("toolspage.info.caption"), KilnText.T("toolspage.info.title"));
-            y += d.Paragraph(x0, y, x1 - x0, KilnText.T("toolspage.info.text"), GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: 3, lineGap: 1.36f) +
-                 d.U(12 + SystemDraw.InfoSectionGap);
+            // Keep all four status rows above the button. Drop the ornament and shorten the introduction first.
+            var width = x1 - x0;
+            var caption = KilnText.T("toolspage.info.caption");
+            var title = KilnText.T("toolspage.info.title");
+            var intro = KilnText.T("toolspage.info.text");
+            var buttonTop = d.FootBottom(r) - d.U(49);
+            var limit = buttonTop - d.U(12 + 4 * 42 + 16 + 10) - d.Line(GameTextStyle.UiCaption, 16);
+            var gap = d.U(12 + SystemDraw.InfoSectionGap);
+            var motif = d.InfoBodyTop(r, caption, title, true) + gap +
+                        d.Kit.ParagraphHeight(intro, GameTextStyle.UiBody, 24, width, 3, 1.36f) <= limit;
+            if (!motif && d.InfoBodyTop(r, caption, title, false) > limit)
+                title = d.Fit(title, GameTextStyle.UiWindowTitle, 43, width);
+            var y = d.InfoTop(r, "icons.genericIcons.settings", caption, title, motif);
+            var lines = Math.Min(3, d.LinesIn(limit - y - gap, GameTextStyle.UiBody, 24, 1.36f));
+            if (lines > 0) y += d.Paragraph(x0, y, width, intro, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: lines, lineGap: 1.36f) + gap;
             y = d.Divider(x0, x1, y, KilnText.T("toolspage.info.services"));
             var st = Ui.Status;
             var overlayOk = st.Hooked && st.Swapchain && st.Error.Length == 0;
@@ -504,12 +516,15 @@ internal sealed class PageTools : IKilnPage
             y = d.Pair(x0, x1, y, KilnText.T("toolspage.info.hooks"), hooks + " / 4", hooks == 4 ? UiToken.Ink : UiToken.Warn);
             var failed = ModCatalog.Snapshot(TimeSpan.FromSeconds(5)).Problems;
             d.Pair(x0, x1, y, KilnText.T("toolspage.info.failed"), ToolsWords.N(failed), failed > 0 ? UiToken.Bad : UiToken.Ink);
-            d.At(x0, d.FootBottom(r) - d.U(49));
-            if (ui.ActionButton(KilnText.T("toolspage.test_notice") + "##kiln.tools.toast", UiButtonKind.Primary))
+            d.At(x0, buttonTop);
+            var notice = KilnText.T("toolspage.test_notice");
+            var label = d.Fit(notice, GameTextStyle.UiButton, 0, width - d.U(2 * UiKit.ButtonPadUnits));
+            if (ui.ActionButton(label + "###kiln.tools.toast", UiButtonKind.Primary))
             {
                 Hud.Toast(KilnText.T("overlay.test_toast_text"), ToastKind.Success);
                 UiGameLook.PlaySound(UiSound.Notice);
             }
+            if (label != notice && (ui.LastWidget.Hovered || ui.LastWidget.Focused)) d.Tip(x0, buttonTop, notice, r.Right);
         }
         finally
         {
@@ -548,7 +563,7 @@ internal sealed class PageTools : IKilnPage
     {
         var h = d.U(42);
         var (_, nh) = d.Measure("Ag", GameTextStyle.UiControl, 21);
-        d.Text(x0, y + (h - nh) / 2, name, GameTextStyle.UiControl, 21, UiToken.Sub);
+        d.Text(x0, y + (h - nh) / 2, d.Fit(name, GameTextStyle.UiControl, 21, x1 - x0 - d.BadgeWidth(word) - d.U(8)), GameTextStyle.UiControl, 21, UiToken.Sub);
         d.Badge(x1, y + h / 2, word, tone);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
         return y + h;

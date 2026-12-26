@@ -1263,7 +1263,8 @@
     "hide_raw": "Nascondi l'ID grezzo",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: tasti riportati ai predefiniti"
+      "reset": "{owner}: tasti riportati ai predefiniti",
+      "unhidden": "{action}: disattivata la ricerca o il filtro che nascondeva l'azione"
     },
     "pad": {
       "up": "Croce su",
@@ -1502,6 +1503,17 @@
       "keep": "Modifica ancora",
       "act": "Scarta"
     }
+  },
+  "hudmouse": {
+    "key": "Usa i pannelli dell’HUD",
+    "mode": "Modalità mouse",
+    "hold": "Tieni premuto {key} · Mouse",
+    "press": "Premi {key} · Mouse",
+    "hold_help": "Tieni premuto per usare il mouse.",
+    "toggle_help": "Premi per attivare o disattivare il mouse.",
+    "sticks": "Tieni premuto lo stick sinistro e premi quello destro.",
+    "use_hold": "Usa pressione prolungata",
+    "use_toggle": "Usa pressione singola"
   },
   "hudarrange": {
     "title": "Disponi l'HUD",

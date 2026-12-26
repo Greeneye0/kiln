@@ -321,6 +321,7 @@ internal static unsafe partial class UiEngine
             KilnText.Changed += () => commands.Description = KilnText.T("menu.sections.commands");  // the Keys page in Kiln's language
             ChatLogKey.Register();  // #44 S4.2: the chat log panel's key in the chat field (default PageUp)
             HudArrange.RegisterKey();  // the HUD editor's arrange mode in play (kiln.hud, unbound until the player gives it a key)
+            HudMouseKey.Register();
         }
         finally { ModContext.CurrentMod = bindingOwner; }
         ApplyMenuKey(KeyBindings.MenuKey);
@@ -743,6 +744,8 @@ internal static unsafe partial class UiEngine
         KeyBindings.RemoveOwnedBy(mod);
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
+        HudMouseKey.Changed.RemoveOwnedBy(mod);
+        HudMouseKey.PanelClosed();
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
         HudLayouts.Flush();
@@ -1154,7 +1157,14 @@ internal static unsafe partial class UiEngine
         if (!o.Movable) flags |= ImGuiFlags.NoMove;
         if (!o.Resizable) flags |= ImGuiFlags.NoResize;
         // no mouse, no keyboard or pad focus: unless something captures, or the window holds a panel share (GameInput.Share)
-        if (!o.Interactive && !ui.Capturing && w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
+        if (!o.Interactive && !ui.Capturing)
+        {
+            if (o.HudMouse && HudMouseKey.AcceptsInput(w))
+            {
+                if (HudMouseKey.TakeFocus()) ui.FocusNextWindow();
+            }
+            else if (w.InputShare is not { Panel: true }) flags |= ImGuiFlags.NoInputs;
+        }
         var open = true;
         bool shown;
         var titles = w.Titles;  // one title for the whole frame (UiWindow.Title / TitleNote may change it on any thread)
@@ -1185,6 +1195,8 @@ internal static unsafe partial class UiEngine
             }
             ui.ClassicHere = false;
             ui.RestoreLooks(inner);  // a look the callback left on goes before the window ends
+            if (o.HudMouse && !o.Interactive && !ui.Capturing && open && w.Open && !w.Disposed)
+                HudMouseKey.DrawHint(ui, rx, ry, rw, rh);
         }
         if (chrome) UiWindowChrome.End();
         else ui.EndWindow();
@@ -1533,7 +1545,8 @@ internal static unsafe partial class UiEngine
         // a Kiln screen has the mouse (the Keys page had its chance above): the wheel scrolls it, and no mouse press fires
         // a binding there; a button's release still ends a hold that began in play
         // a pad's button there navigates the screen (0.2.0-dev.30.5): no pad binding fires while a Kiln screen has the input
-        if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down) return false;
+        if ((wheel || MouseKeys.IsButton(k.Vk) || pad) && k.Captured != 0 && down)
+            return MouseKeys.IsButton(k.Vk) && HudMouseKey.ToggleOffFromMouse(k.Vk, mods);
         var physical = pad ? k.Vk | ((uint)Math.Max(controller, 0) << 16) : KeyNames.Sided(k.Vk, k.Scan);
         Dictionary<KeyContext, string?>? contexts = null;
         foreach (var b in KeyBindings.All)
@@ -1550,6 +1563,7 @@ internal static unsafe partial class UiEngine
                 continue;
             }
             if (!b.Enabled || !b.Matches(k.Vk, k.Scan, mods, pad)) continue;
+            if (b == HudMouseKey.Binding && (k.Captured != 0 || wheel || !HudMouseKey.CanPress())) continue;
             if (EquipmentOverlayInput.TryPress(b, k.Vk, k.Scan, mods, pad, k.Captured != 0 || consumed,
                 k.Repeat != 0, physical) is bool handled)
             {
@@ -1585,7 +1599,8 @@ internal static unsafe partial class UiEngine
             {
                 if (pad)
                 {
-                    var press = EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
+                    Action press = b == HudMouseKey.Binding ? HudMouseKey.PadPress :
+                        EquipmentLauncher.IsBinding(b) ? EquipmentManager.GuardPad(p) : p;
                     if (!UiKeyDispatch.Post(() => { if (!b.Disposed) UiModCalls.Invoke(b.Owner, static a => a(), press, $"key {b.Id}"); }))
                     {
                         b.LetGo(physical);
@@ -1933,6 +1948,7 @@ internal static unsafe partial class UiEngine
         ui.NextColumn();
         ui.Text(what);
         ui.Tooltip(id);
+        if (id == HudMouseKey.Id && ui.SmallButton(HudMouseKey.ModeLabel + "###hudmouse")) HudMouseKey.SwitchMode();
         // a pressed key waits for the player's answer; another key from elsewhere meanwhile (a mod's code) ends the question
         var asked = _tabAsked is { } q && q.Id == id ? q : null;
         if (asked is not null && KeyOn(keys, asked.New.IsPad) != asked.Old)

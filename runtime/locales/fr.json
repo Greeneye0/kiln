@@ -1139,7 +1139,8 @@
     "hide_raw": "Masquer l'ID brut",
     "toast": {
       "bound": "{action} : {key}",
-      "reset": "{owner} : touches remises par défaut"
+      "reset": "{owner} : touches remises par défaut",
+      "unhidden": "{action} : la recherche ou le filtre qui masquait l'action est désactivé"
     },
     "pad": {
       "up": "Croix haut",
@@ -1433,6 +1434,17 @@
       "keep": "Continuer",
       "act": "Abandonner"
     }
+  },
+  "hudmouse": {
+    "key": "Utiliser les panneaux de l’ATH",
+    "mode": "Mode souris",
+    "hold": "Maintenir {key} · Souris",
+    "press": "Appuyer sur {key} · Souris",
+    "hold_help": "Maintenez la touche pour cliquer.",
+    "toggle_help": "Appuyez pour activer ou désactiver la souris.",
+    "sticks": "Maintenez le stick gauche enfoncé, puis appuyez sur le droit.",
+    "use_hold": "Passer au maintien",
+    "use_toggle": "Passer au basculement"
   },
   "hudarrange": {
     "title": "Organiser le HUD",

@@ -1322,7 +1322,8 @@
     "hide_raw": "Hide raw ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: keys back to their defaults"
+      "reset": "{owner}: keys back to their defaults",
+      "unhidden": "{action}: turned off the search or filter that hid it"
     },
     "pad": {
       "up": "D-pad up",
@@ -1561,6 +1562,17 @@
       "keep": "Keep editing",
       "act": "Discard"
     }
+  },
+  "hudmouse": {
+    "key": "Use HUD panels",
+    "mode": "Mouse mode",
+    "hold": "Hold {key} · Mouse",
+    "press": "Press {key} · Mouse",
+    "hold_help": "Hold to click panels while walking.",
+    "toggle_help": "Press to free the mouse or give it back.",
+    "sticks": "Hold the left stick button, then press the right.",
+    "use_hold": "Switch to hold",
+    "use_toggle": "Switch to toggle"
   },
   "hudarrange": {
     "title": "Arrange the HUD",
