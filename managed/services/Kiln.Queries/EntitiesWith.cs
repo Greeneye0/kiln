@@ -39,8 +39,8 @@ public static unsafe partial class Queries
     /// <paramref name="component"/> (a name as <see cref="World.Find"/> takes it), nearest first. The answer is that
     /// call's with the others left out. Only the entities that have the component have their position read, so in a
     /// crowded place it costs far less than asking for everything and looking at each. The thing itself is looked at, not
-    /// its template. A component the world does not know gives nothing. A late call after mod unload returns
-    /// <c>Ok = false</c>, <c>OwnerRetired</c> without throwing. Tick thread, server world. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    /// its template. A component the world does not know gives nothing. Tick thread, server world. Since mod API 0.2.80
+    /// (0.2.0-dev.33.37).</summary>
     /// <exception cref="ArgumentException"><paramref name="component"/> is null or empty, a number is not finite,
     /// <paramref name="radius"/> is below 0, or <paramref name="max"/> is not 1 to <see cref="MaxEntities"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>queries.overlap_origins</c> is off, or kiln.queries is older than mod API 0.2.80.</exception>
@@ -50,7 +50,6 @@ public static unsafe partial class Queries
     public static EntityQueryResult EntitiesInSphereWith(string component, WorldPosition center, double radius, EntityId exclude = default, int max = MaxEntities)
     {
         const string api = "Queries.EntitiesInSphereWith";
-        if (!ModContext.TryCaller(api, out _)) return new EntityQueryResult(false, "OwnerRetired", [], 0, false);
         ArgumentException.ThrowIfNullOrEmpty(component);
         if (!double.IsFinite(radius) || radius < 0) throw new ArgumentException($"{api}: radius {radius} is not a finite number of 0 or more", nameof(radius));
         return Overlap(new QueriesNative.EntityRequest { Shape = QueriesNative.Sphere, Center = new(center), Radius = radius, Exclude = exclude.Value }, center, max, api, component);

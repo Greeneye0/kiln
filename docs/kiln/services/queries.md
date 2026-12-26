@@ -745,9 +745,8 @@ if (near.Ok)
 - **Cost.** One pass over the game's entity map to find who has the component, then a position read for each of those
   only. The pass was measured at 0.43 ms for 2,800 entities, a one-time check included; the whole call has not been timed
   in a wood in the game yet. Your mod's Gate frame budget is charged one read for each position.
-- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A late call from a mod that already unloaded
-  returns `Ok = false`, `Reason = "OwnerRetired"`. A sphere only. Players need nothing new. A `kiln.queries` older than
-  mod API 0.2.80 throws `KilnUnavailableException`.
+- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A sphere only. Players need nothing new. A
+  `kiln.queries` older than mod API 0.2.80 throws `KilnUnavailableException`.
 
 ## What the hit does not say
 
