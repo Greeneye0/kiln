@@ -444,6 +444,7 @@ internal static class BuildStructures
         public bool On => Build.StructuresAvailable;
 
         public string? WorldId => Saves.WorldId;
+        public long Session => Lifecycle.ServerSession;
 
         public bool ModLoaded(string mod) => ContextOf(mod) is not null;
 
