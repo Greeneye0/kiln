@@ -82,20 +82,30 @@ internal static partial class Ops
             log.Info($"removal staged for the next start: {result["unit"]} {result["staged"]?["from"]} ({by}{(label is null ? "" : ", " + label)})");
             return result;
         });
-        bridge.Register("update_cancel", req =>
+        // off the tick thread: a cancel deletes the staged copy (a Kiln update is thousands of files)
+        bridge.RegisterAsync("update_cancel", async req =>
         {
-            var r = Guard(() => Staging.Cancel(KilnFolder, req["unit"]?.GetValue<string>()));
-            log.Info($"staged change canceled: {r["unit"]} ({string.Join(", ", (r["canceled"] as JsonArray ?? []).Select(x => x?.ToString()))}; {By(req)})");
+            var unit = req["unit"]?.GetValue<string>();
+            var by = By(req);
+            var kiln = KilnFolder;
+            var token = UpdatesCancel.Token;
+            var r = await Task.Run(() => Guard(() => Staging.Cancel(kiln, unit)), token);
+            log.Info($"staged change canceled: {r["unit"]} ({string.Join(", ", (r["canceled"] as JsonArray ?? []).Select(x => x?.ToString()))}; {by})");
             return r;
         });
-        bridge.Register("update_rollback", req =>
+        // off the tick thread: the checks open the installed packages and hash Kiln's receipt
+        bridge.RegisterAsync("update_rollback", async req =>
         {
-            var by = By(req);
-            var r = Guard(() =>
+            Guard(() =>
             {
                 Staging.ServerOnly(DedicatedServer);
-                return Staging.Rollback(KilnFolder, req["unit"]?.GetValue<string>(), by);
+                return 0;
             });
+            var unit = req["unit"]?.GetValue<string>();
+            var by = By(req);
+            var kiln = KilnFolder;
+            var token = UpdatesCancel.Token;
+            var r = await Task.Run(() => Guard(() => Staging.Rollback(kiln, unit, by)), token);
             log.Info($"rollback requested for the next start: {r["unit"]} to {r["to"]} ({by})");
             return r;
         });
