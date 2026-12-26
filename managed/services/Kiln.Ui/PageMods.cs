@@ -104,8 +104,9 @@ internal sealed partial class PageMods : IKilnPage
     // a selector: the room before it, its least width, and its box beside its words (kiln.ui.widgets' dropdown: 13 units
     // before them, the chevron's 26 after, and rounding); the Settings and Keys pages' sort selector too (ModListSort)
     internal const float SelectGap = 12, SelectMinW = 152, SelectChrome = 42;
-    // the least width the search is left with on the selectors' line (times the player's text scale above 1)
-    private const float SearchMinW = 220;
+    // the least width the search is left with on the selectors' line (times the player's text scale above 1, and never
+    // less than its hint takes), and what a search box takes beside its words: the magnifier and the padding
+    private const float SearchMinW = 220, SearchChrome = 50;
 
     /// <summary>Where the search, the two selectors, the state tabs and the list's top are, in units from the panel's corner.</summary>
     internal readonly record struct FilterPlaces(PageRect Search, PageRect Sort, PageRect Engine, PageRect Tabs, float List);
@@ -114,12 +115,13 @@ internal sealed partial class PageMods : IKilnPage
     /// <paramref name="sortText"/> and <paramref name="engineText"/> units wide: on one line (plate 01) while the search keeps
     /// room to type in, else (a small canvas, large text, a language of long words) the selectors on a line of their own
     /// under it, sharing what is left equally, and what follows that much lower.</summary>
-    internal static FilterPlaces PlaceFilters(float width, float sortText, float engineText, float textScale, bool noTitle = false)
+    internal static FilterPlaces PlaceFilters(float width, float sortText, float engineText, float textScale, bool noTitle = false,
+        float hintText = 0)
     {
         float sortW = Math.Max(SelectMinW, sortText + SelectChrome), engineW = Math.Max(SelectMinW, engineText + SelectChrome);
         float up = noTitle ? SearchTop - ShortSearchTop : 0, top = SearchTop - up;
         float line = width - 2 * LineX, searchW = line - sortW - engineW - 2 * SelectGap, drop = 0, selectY = top;
-        if (searchW < SearchMinW * Math.Max(1, textScale))
+        if (searchW < Math.Max(SearchMinW * Math.Max(1, textScale), hintText > 0 ? hintText + SearchChrome : 0))
         {
             searchW = line;
             drop = ControlH + SelectGap;
@@ -549,18 +551,25 @@ internal sealed partial class PageMods : IKilnPage
         }
     }
 
-    // INSTALLED MODS and "46 mods" on its baseline
+    // INSTALLED MODS and "46 mods" on its baseline; where the two don't fit side by side the count goes (the list's foot
+    // says "of 46"), and a title too wide even alone is drawn smaller
     private void Head(UiDraw ui, PageRect r)
     {
         var title = KilnText.T("modspage.title");
-        var (_, th) = Measure(ui, title, GameTextStyle.UiScreenTitle);
+        var room = r.Width - 2 * U(HeadPadX);
+        var wide = Measure(ui, title, GameTextStyle.UiScreenTitle).W;
+        // (a size given is not scaled by the player's text size; the style's own is)
+        var size = wide <= room ? 0
+            : TextFit.SizeFor(wide, room, _t.TypeOf(GameTextStyle.UiScreenTitle).Size * (_t.TextScale > 0 ? _t.TextScale : 1), 26);
+        var (tw, th) = Measure(ui, title, GameTextStyle.UiScreenTitle, size);
         // the title's line box starts above its capitals (the font's ascent): 7 units up puts the capitals where
         // .panelhead's 31-unit padding puts them in the mock; the count shares its baseline
         var ty = r.Y + U(HeadPadTop - 7);
-        Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle);
+        Text(ui, r.X + U(HeadPadX), ty, title, GameTextStyle.UiScreenTitle, size);
         var count = CountText();
         var (cw, ch) = Measure(ui, count, GameTextStyle.UiSecondary, CounterSize);
-        Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
+        if (tw + U(16) + cw <= room)
+            Text(ui, r.Right - U(HeadPadX) - cw, ty + th - ch - U(4), count, GameTextStyle.UiSecondary, CounterSize, UiToken.CaptionGold);
     }
 
     private readonly UiHint[] _legend = new UiHint[1];
@@ -586,12 +595,14 @@ internal sealed partial class PageMods : IKilnPage
         float sortText = 0, engineText = 0;
         foreach (var e in _sorts) sortText = Math.Max(sortText, Measure(ui, e, GameTextStyle.UiControl).W);
         foreach (var e in _engines) engineText = Math.Max(engineText, Measure(ui, e, GameTextStyle.UiControl).W);
-        var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale, _shape.Short);
+        var hint = KilnText.T("modspage.search");
+        var at = PlaceFilters(r.Width / _s, sortText / _s, engineText / _s, _t.TextScale, _shape.Short,
+            Measure(ui, hint, GameTextStyle.UiControl).W / _s);
         void Next(PageRect p) => ui.PlaceNextWidget(r.X + U(p.X), r.Y + U(p.Y), r.X + U(p.Right), r.Y + U(p.Bottom));
 
         var search = _lib.Search;
         Next(at.Search);
-        ui.SearchField("##kiln.mods.search", ref search, KilnText.T("modspage.search"));
+        ui.SearchField("##kiln.mods.search", ref search, hint);
         var st = ui.LastWidget;
         // (typed in, the box has Esc / B and the shell waits by itself: UiWidgets.HeldBack; only focused with a term, Back
         // clears it: Back)

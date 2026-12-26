@@ -95,9 +95,19 @@ internal sealed partial class PageMods
             var body = new PageRect(r.X + U(BodyX), r.Y + U(top), r.Width - U(2 * BodyX), Math.Max(0, r.Height - U(top) - actionsH));
             // (nothing below to take the focus: the back line does)
             if (_shape.Folded) BackLine(ui, ctx, r, _focusPrimary && d.PrimaryDisabled && !d.InstallationAction);
-            Place(ui, body.X, body.Y);
-            if (ui.BeginChild("##kiln.mods.body", body.Width, body.Height, UiChildFlags.NavFlattened, UiWindowFlags.NoBackground))
+            // a gap between what the detail says and the scroll rail beside it (the badge and the right-aligned values stood
+            // at the rail), where the detail has the page or scrolled last frame
+            var gap = _shape.Folded || _bodyScrolls ? U(10) : 0;
+            Place(ui, body.X - gap, body.Y);
+            var pad = gap > 0 ? ui.PushVar(UiStyleVar.WindowPadding, gap, 0) : default;
+            var shown = ui.BeginChild("##kiln.mods.body", body.Width + gap, body.Height,
+                UiChildFlags.NavFlattened | (gap > 0 ? UiChildFlags.Padding : UiChildFlags.None), UiWindowFlags.NoBackground);
+            pad.Dispose();
+            if (shown)
+            {
                 Body(ui, ctx, row, d);
+                _bodyScrolls = ui.Cursor.ScrollMaxY > 0;
+            }
             ui.EndChild();
             Actions(ui, ctx, r, row, d);
         }
@@ -109,6 +119,8 @@ internal sealed partial class PageMods
 
     // The back line's middle and foot, units from the panel's top
     private const float BackLineMid = 36, BackLineFoot = 66;
+
+    private bool _bodyScrolls;
 
     // Where the detail has the page to itself: "‹  Mods" at its top goes back to the list, as Back does
     private void BackLine(UiDraw ui, ShellPageContext ctx, PageRect r, bool focus)

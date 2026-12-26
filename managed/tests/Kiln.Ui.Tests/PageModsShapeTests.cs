@@ -61,6 +61,7 @@ public sealed partial class KeysPageClashTests
         if (pressed is { } key) FakeUiTable.Pressed.Add(key);
         _listRows = true;
         ListRows.Clear();
+        lock (Texts) Texts.Clear();
         try
         {
             ctx.BeginFrame(nav.TakeEntry());
@@ -129,6 +130,51 @@ public sealed partial class KeysPageClashTests
                 Assert.False(a.X0 < b.X1 - 0.5f && b.X0 < a.X1 - 0.5f && a.Y0 < b.Y1 - 0.5f && b.Y0 < a.Y1 - 0.5f,
                     $"filters {i} and {j} overlap");
             }
+    }
+
+    // the search box has room for its hint: where the selectors beside it would leave less, they take a line of their own
+    [Theory]
+    [InlineData(1920, 1080, 1f, 1.2f)]
+    [InlineData(3440, 1440, 1.5f, 1.4f)]
+    public void The_search_box_has_room_for_its_hint(int width, int height, float size, float text)
+    {
+        _letters = true;  // about as wide as the game's font draws them
+        try
+        {
+            var nav = ModsNav();
+            var page = ModsPage();
+            DrawMods(page, nav, width, height, size, text);
+            var frame = DrawMods(page, nav, width, height, size, text);
+            var search = frame.Placed[0];
+            var wide = KilnText.T("modspage.search").Length * 0.6f * UiGameLook.Tokens.TypeOf(GameTextStyle.UiControl).Size *
+                       text * frame.Layout.Scale;
+            Assert.True(search.X1 - search.X0 >= wide, $"the search box is {search.X1 - search.X0} wide, its hint {wide}");
+        }
+        finally { _letters = false; }
+    }
+
+    // the title and the mod count never run into each other (German and large text at 1.25 did, on 1920x1080)
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void The_title_and_the_mod_count_stand_apart(int width, int height, float size, float text)
+    {
+        _letters = true;
+        try
+        {
+            var nav = ModsNav();
+            var page = ModsPage();
+            DrawMods(page, nav, width, height, size, text);
+            var frame = DrawMods(page, nav, width, height, size, text);
+            DrawnText[] drawn;
+            lock (Texts) drawn = [.. Texts];
+            var title = drawn.FirstOrDefault(t => t.Style == (uint)GameTextStyle.UiScreenTitle);
+            if (title.Text is null) return;  // a low page leaves it out
+            var wide = title.Text.Length * 0.6f * (title.Size > 0 ? title.Size : UiGameLook.Tokens.TypeOf(GameTextStyle.UiScreenTitle).Size) *
+                       text * frame.Layout.Scale;
+            foreach (var count in drawn.Where(t => t.Text == KilnText.Plural("modspage.count", 2)))
+                Assert.True(title.X + wide <= count.X + 0.5f, $"the title ends at {title.X + wide}, the count starts at {count.X}");
+        }
+        finally { _letters = false; }
     }
 
     // where two panes would cut the names, one has the page: the list, at its whole width

@@ -539,8 +539,10 @@ public sealed partial class KeysPageClashTests
             var layout = ShellLayout.Compute(width, height, scale, UiGameLook.Tokens);
             var info = SystemSplit.Of(layout.Content, layout.Scale).Info;
             var panel = texts.Where(t => t.X >= info.X && t.Y >= info.Y).ToArray();
-            var owner = Assert.Single(panel, t => t.Text == "Row Mod 1");
-            var action = Assert.Single(panel, t => t.Text == "Open ledger 1");
+            // the first row in view, whichever that is (the list scrolls)
+            var owner = panel.First(t => t.Style == (uint)GameTextStyle.UiSecondary && t.Text.StartsWith("Row Mod ", StringComparison.Ordinal));
+            var action = Assert.Single(panel,
+                t => t.Style == (uint)GameTextStyle.UiControl && t.Text == "Open ledger " + owner.Text["Row Mod ".Length..]);
             Assert.True(action.Y > owner.Y && action.X == owner.X, $"owner at {owner.X},{owner.Y}, action at {action.X},{action.Y}");
             if (othersFirst)
                 Assert.True(calls.IndexOf("cell " + CapTarget(all[1])) < calls.IndexOf("cell " + CapTarget(all[0])),
