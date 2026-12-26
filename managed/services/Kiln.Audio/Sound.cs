@@ -601,6 +601,11 @@ internal static unsafe class AudioCore
     public static float Radius(SoundId cue, float radius) =>
         radius > 0 ? radius : (float)(CookIndex.Cue(cue.Cue)?.MaxDistance ?? 60);
 
+    /// <summary>A length of time as ns for kiln.audio: 0 for none (or a negative one); one too long for ns (over 290 years) is
+    /// the longest there is, not wrapped round to none.</summary>
+    public static long FadeNs(TimeSpan fade) =>
+        fade.Ticks <= 0 ? 0 : fade.Ticks >= long.MaxValue / TimeSpan.NanosecondsPerTick ? long.MaxValue : fade.Ticks * TimeSpan.NanosecondsPerTick;
+
     public static ulong Owner()
     {
         var mod = ModContext.CurrentMod;
