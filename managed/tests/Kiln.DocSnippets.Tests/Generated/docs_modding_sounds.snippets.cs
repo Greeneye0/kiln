@@ -23,12 +23,13 @@ using var quiet = Audio.HoldGameMusic(fadeOut: TimeSpan.FromMilliseconds(250),
 using var band = Audio.PlayGroup([
     new(beat, 1, SoundScene.Music), new(strings, .6f, SoundScene.Music),
     new(metal, 0, SoundScene.Music)], wait: TimeSpan.FromSeconds(2));
-while (Sound.State(band.Layers[0]) == SoundState.Pending && !fight.IsCompleted)
+while (band.State == SoundState.Pending && !fight.IsCompleted)
     await Task.Delay(16);
 if (band.Failure is { } failed)
     throw new InvalidOperationException($"Layer {failed.Handle} failed with {failed.Reason}");
 Sound.SetVolume(band.Layers[2], .75f, TimeSpan.FromSeconds(1));
-await fight; // the group stops and the game's music fades back in
+await fight;
+band.Stop(TimeSpan.FromSeconds(1)); // yours fades out while the game's music fades back in
 #line default
         }
     }

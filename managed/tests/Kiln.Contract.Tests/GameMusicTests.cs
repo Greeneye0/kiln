@@ -59,6 +59,63 @@ public sealed class GameMusicTests : FakeTableTest
     }
 
     [Fact]
+    public void A_group_layer_is_treated_as_the_same_cue_played_alone()
+    {
+        using var audio = new FakeAudio();
+        Guid tune = Guid.NewGuid(), sting = Guid.NewGuid();
+        var dir = Directory.CreateTempSubdirectory("kiln-group-").FullName;
+        Directory.CreateDirectory(Path.Combine(dir, "assets", "cooked"));
+        File.WriteAllText(Path.Combine(dir, "assets", "cooked", "audio.json"), $$"""
+            {"format": 1, "cues": {
+               "tune": {"guid": "{{tune}}", "playScene": "Music", "loop": true, "durationMs": 9000},
+               "sting": {"guid": "{{sting}}", "playScene": "Game", "loop": false, "durationMs": 600000} } }
+            """);
+        try
+        {
+            CookIndex.For("group", dir);
+            using var group = Audio.PlayGroup([new(new(tune)), new(new(sting)), new(new(sting), At: new WorldPosition(1, 2, 3)),
+                new(new(tune), Scene: SoundScene.Ui)]);
+            // the scene the cook wrote, a place for Game, and the caller's word over both
+            Assert.Equal([SoundScene.Music, SoundScene.Ui, SoundScene.Game, SoundScene.Ui],
+                group.Layers.Select(h => Sound.Info(h)!.Scene));
+            // the game can keep a streamed take's instance until the world ends, so Kiln ends a one-shot at its length
+            var watched = (System.Collections.IDictionary)typeof(Lengths).GetField("Live",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+            lock (watched)
+                Assert.Equal([false, true, true, false], group.Layers.Select(h => watched.Contains(h.Value)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void A_group_reads_as_one_sound_and_fades_out_as_one()
+    {
+        using var audio = new FakeAudio();
+        SoundId a = new(Guid.NewGuid()), b = new(Guid.NewGuid());
+        var group = Audio.PlayGroup([new(a), new(b)]);
+        Assert.Equal(SoundState.Playing, group.State);
+        Sound.Stop(group.Layers[0]);
+        Assert.Equal(SoundState.Playing, group.State);  // the other one still plays
+        group.Stop(TimeSpan.FromSeconds(2));
+        Assert.Equal(TimeSpan.FromSeconds(2), audio.LastStopFade);
+        Assert.Equal(SoundState.Stopped, group.State);
+        audio.Refused = b;
+        Assert.Equal(SoundState.Failed, Audio.PlayGroup([new(a), new(b)]).State);
+    }
+
+    [Fact]
+    public void A_mod_that_has_unloaded_gets_a_group_that_plays_nothing()
+    {
+        using var audio = new FakeAudio();
+        Mod.Retire();
+        using var group = Audio.PlayGroup([new(new(Guid.NewGuid())), new(new(Guid.NewGuid()))]);
+        Assert.Equal([SoundHandle.None, SoundHandle.None], group.Layers);
+        Assert.Equal(SoundState.None, group.State);
+        Assert.Null(group.Failure);
+        Assert.Empty(audio.LastGroup);
+    }
+
+    [Fact]
     public void Relay_codec_and_duplicate_delivery_do_not_leave_a_hold()
     {
         using var audio = new FakeAudio();

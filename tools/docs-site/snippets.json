@@ -578,7 +578,7 @@
     "docs/kiln/services/nightlight.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
-    "docs/kiln/services/air-currents.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
+    "docs/kiln/services/air-currents.md": { "cover": "all", "fences": { "1": { "wrap": "members" }, "2": { "wrap": "members" } } },
     "docs/kiln/services/rules.md": { "cover": "listed", "fences": { "4": { "wrap": "method", "stubs": ["EntityId player"] }, "5": { "wrap": "method", "stubs": ["EntityId player"] }, "6": { "wrap": "method", "stubs": ["PlayerRef player"] }, "7": { "wrap": "method", "stubs": ["PlayerRef player"] },
       "8": { "wrap": "method", "stubs": ["PlayerRef player"] }, "9": { "wrap": "method", "stubs": ["PlayerRef player"] }, "10": { "wrap": "method", "stubs": ["PlayerRef player"] } } },
     "docs/kiln/services/world.md": { "cover": "listed", "fences": {

@@ -207,10 +207,13 @@ void on_loads(const fn::updateLoads::AfterEvent& ev) {
         });
         std::lock_guard lock(snapshots);
         const auto now = pass.load();
+        // A stopped sound leaves the list of instances at once and the bus only after its fade.
+        for (auto& t : block.report)
+            if (contains(current->mods, t.voice)) fresh.try_emplace(t.voice, now + 2);
         std::erase_if(block.report, [&](const Track& t) {
             auto seen = fresh.find(t.voice);
             if (seen != fresh.end()) seen->second = now + 2;
-            return seen != fresh.end() || contains(current->mods, t.voice);
+            return seen != fresh.end();
         });
         std::erase_if(fresh, [now](const auto& pair) { return pair.second <= now; });
         for (auto& t : block.report) block.music.push_back(t.voice);
