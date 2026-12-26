@@ -16,14 +16,14 @@
 //! **The pack** (`kiln-runtime-<kiln>.tar.zst`) holds the bundle's files uncompressed in a USTAR archive, compressed as
 //! one with zstd: the manifest first, as its exact bytes, then every file in the manifest's order (its paths sorted
 //! bytewise). [`rebuild_zip`] reads it once, front to back, checks every file against the pinned manifest and writes the
-//! bundle's zip with the one writer of bundles ([`crate::bundle`]). The result must be the published zip, byte for byte:
+//! bundle's zip with the one writer of bundles ([`kiln_manage::bundle`]). The result must be the published zip, byte for byte:
 //! its size and SHA-256 are in the pin. A machine whose result differs takes the zip itself.
 //!
 //! No part of this module reaches the network.
 
-use crate::bundle::{self, RuntimeBundle, MANIFEST};
-use crate::task::Progress;
-use crate::{Error, ErrorCode, Result};
+use kiln_manage::bundle::{self, RuntimeBundle, MANIFEST};
+use kiln_manage::task::Progress;
+use kiln_manage::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -136,7 +136,7 @@ impl RuntimePin {
         }
         let kiln = self.kiln();
         let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-        if !plain(kiln) || crate::semver::SemVersion::parse(kiln).is_err() {
+        if !plain(kiln) || kiln_manage::semver::SemVersion::parse(kiln).is_err() {
             return Err(bad(format!("{:?} is no Kiln version", self.version)));
         }
         // the build metadata is the half of the version that tells two builds of one release apart
@@ -201,12 +201,12 @@ impl<W: Write> Write for Counted<W> {
 
 /// When the bundle was built, as the zip's entries and the tar's carry it.
 fn epoch(m: &bundle::RuntimeManifest) -> Result<i64> {
-    m.created.as_deref().and_then(crate::util::parse_rfc3339).filter(|t| *t >= 0)
+    m.created.as_deref().and_then(kiln_manage::util::parse_rfc3339).filter(|t| *t >= 0)
         .ok_or_else(|| Error::new(ErrorCode::Schema, format!("{MANIFEST}: no usable `created` time")))
 }
 
 fn pin_of(path: &Path, version: &str, release: &str, extension: &str, tar_size: Option<u64>) -> Result<PinnedArtifact> {
-    let (sha256, size) = crate::hash::sha256_file(path)?;
+    let (sha256, size) = kiln_manage::hash::sha256_file(path)?;
     let name = published(version, extension);
     Ok(PinnedArtifact { urls: urls(release, &name), name, size, sha256, tar_size })
 }
@@ -223,10 +223,10 @@ pub fn write_pack(zip: &Path, out: &Path, release: &str, progress: &mut dyn Prog
         return Err(Error::invalid(format!("{release} is not a release of {} ({})", kiln_of(&m.version), zip.display())));
     }
     let mtime = epoch(&m)? as u64;
-    std::fs::create_dir_all(out).map_err(crate::util::io_at(out, "creating"))?;
+    std::fs::create_dir_all(out).map_err(kiln_manage::util::io_at(out, "creating"))?;
     let pack = out.join(published(&m.version, "tar.zst"));
-    let tmp = crate::util::with_suffix(&pack, ".tmp");
-    let at = |e: std::io::Error| crate::util::io_at(&tmp, "writing")(e);
+    let tmp = kiln_manage::util::with_suffix(&pack, ".tmp");
+    let at = |e: std::io::Error| kiln_manage::util::io_at(&tmp, "writing")(e);
     let file = std::fs::File::create(&tmp).map_err(at)?;
     let mut z = zstd::stream::write::Encoder::new(file, LEVEL).map_err(at)?;
     z.window_log(WINDOW_LOG).map_err(at)?;
@@ -272,12 +272,12 @@ pub fn write_pack(zip: &Path, out: &Path, release: &str, progress: &mut dyn Prog
     let counted = tar.into_inner().map_err(at)?;
     let tar_size = counted.n;
     counted.inner.finish().map_err(at)?.sync_all().map_err(at)?;
-    crate::util::rename_replace(&tmp, &pack)?;
+    kiln_manage::util::rename_replace(&tmp, &pack)?;
     let pin = RuntimePin {
         format: PIN_FORMAT,
         release: release.to_string(),
         version: m.version.clone(),
-        manifest: PinnedBytes { size: text.len() as u64, sha256: crate::hash::sha256_hex(&text) },
+        manifest: PinnedBytes { size: text.len() as u64, sha256: kiln_manage::hash::sha256_hex(&text) },
         zip: pin_of(zip, &m.version, release, "zip", None)?,
         pack: pin_of(&pack, &m.version, release, "tar.zst", Some(tar_size))?,
         about: without_files(&m),
@@ -311,7 +311,7 @@ fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progres
     pin.check()?;
     let tar_size = pin.pack.tar_size.unwrap_or_default();
     let unreadable = |e: std::io::Error| wrong(pack, e);
-    let file = std::fs::File::open(pack).map_err(crate::util::io_at(pack, "opening"))?;
+    let file = std::fs::File::open(pack).map_err(kiln_manage::util::io_at(pack, "opening"))?;
     let mut z = zstd::stream::read::Decoder::new(file).map_err(unreadable)?;
     z.window_log_max(WINDOW_LOG).map_err(unreadable)?;
     // never more than the tar the pin says, whatever the compressed data would give
@@ -329,7 +329,7 @@ fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progres
             }
             let mut data = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
             e.read_to_end(&mut data).map_err(unreadable)?;
-            if data.len() as u64 != size || crate::hash::sha256_hex(&data) != sha256 {
+            if data.len() as u64 != size || kiln_manage::hash::sha256_hex(&data) != sha256 {
                 return Err(wrong(pack, format!("{name} does not have the SHA-256 it should")));
             }
             Ok(data)
@@ -392,15 +392,15 @@ fn rebuild(pack: &Path, pin: &RuntimePin, out: &Path, progress: &mut dyn Progres
 /// manifest: an install goes by it ([`bundle::verify_checked`]), not by whatever is at the path a moment later.
 pub fn check_zip(zip: &Path, pin: &RuntimePin) -> Result<bundle::RuntimeManifest> {
     let no = |what: &str| Error::new(ErrorCode::HashMismatch, format!("{} is not Kiln {}: {what}.", zip.display(), pin.version));
-    let meta = std::fs::symlink_metadata(zip).map_err(crate::util::io_at(zip, "reading"))?;
+    let meta = std::fs::symlink_metadata(zip).map_err(kiln_manage::util::io_at(zip, "reading"))?;
     if !meta.is_file() {
         return Err(no("it is not a plain file"));
     }
-    if meta.len() != pin.zip.size || crate::util::sha256(zip)? != pin.zip.sha256 {
+    if meta.len() != pin.zip.size || kiln_manage::util::sha256(zip)? != pin.zip.sha256 {
         return Err(no("its size or SHA-256 differs"));
     }
     let text = bundle::manifest_bytes(zip)?;
-    if text.len() as u64 != pin.manifest.size || crate::hash::sha256_hex(&text) != pin.manifest.sha256 {
+    if text.len() as u64 != pin.manifest.size || kiln_manage::hash::sha256_hex(&text) != pin.manifest.sha256 {
         return Err(no("the manifest inside it differs"));
     }
     let m = bundle::parse_manifest(&text)?;

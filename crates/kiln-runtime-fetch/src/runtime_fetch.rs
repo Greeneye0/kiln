@@ -3,8 +3,8 @@
 //! here asks a server what the newest one is.
 //!
 //! [`fetch`] does all of it, for one launcher at a time per data folder:
-//! 1. the pack, from Kiln's downloads, then from the release on GitHub, through [`crate::net::Client`] with [`policy`]
-//!    and [`crate::fetch`] (the pinned size and SHA-256, resume, cancel);
+//! 1. the pack, from Kiln's downloads, then from the release on GitHub, through [`kiln_manage::net::Client`] with [`policy`]
+//!    and [`kiln_manage::fetch`] (the pinned size and SHA-256, resume, cancel);
 //! 2. the bundle's zip made again from it ([`crate::runtime_pack::rebuild_zip`]), which must be the published zip;
 //! 3. when the pack is not there, not right, or does not give the zip on this machine: the zip itself, the same way;
 //! 4. the zip moved into `<data>/runtime/` under its bundle name, in one rename, and noted as Kiln's own download.
@@ -20,22 +20,22 @@
 //! downloaded (`fetched.json`: the file's name and SHA-256); a zip the player imported or an earlier launcher brought is
 //! not in it and stays.
 
-use crate::bundle::{self, RuntimeBundle, RuntimeManifest};
-use crate::fetch::{self, Meter, PinnedFile, Stop};
-use crate::net::{Client, Policy, Response, Transport, WireRequest};
-use crate::paths::DataDirs;
-use crate::runtime_cleanup::{self, Server};
-use crate::runtime_notes::{ASIDE, Entry, Ledger, Lock, WORK, file_len, lock_file, modified, own_folder, said, unwritable};
+use kiln_manage::bundle::{self, RuntimeBundle, RuntimeManifest};
+use kiln_manage::fetch::{self, Meter, PinnedFile, Stop};
+use kiln_manage::net::{Client, Policy, Response, Transport, WireRequest};
+use kiln_manage::paths::DataDirs;
+use kiln_manage::runtime_cleanup::{self, Server};
+use kiln_manage::runtime_notes::{ASIDE, Entry, Ledger, Lock, WORK, file_len, lock_file, modified, own_folder, said, unwritable};
 use crate::runtime_pack::{self, PinnedArtifact, RuntimePin};
-use crate::task::{Progress, Share};
-use crate::{Error, ErrorCode, Result};
+use kiln_manage::task::{Progress, Share};
+use kiln_manage::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
 
-const HOSTS: [(&str, &[&str]); 2] = [("frostdev.io", &[]), ("github.com", &crate::updates::github::ASSET_HOSTS)];
+const HOSTS: [(&str, &[&str]); 2] = [("frostdev.io", &[]), ("github.com", &kiln_manage::updates::github::ASSET_HOSTS)];
 /// How much of the whole the download is, for the progress bar; making the zip is the rest.
 const DOWNLOADING: f32 = 0.85;
 /// How often a waiting download looks whether the other one ended.
@@ -55,7 +55,7 @@ pub fn policy() -> Policy {
 
 /// `kiln/<version>`: the tool and its version, nothing about the player or the PC.
 pub fn user_agent() -> String {
-    format!("kiln/{}", crate::version())
+    format!("kiln/{}", kiln_manage::version())
 }
 
 /// How the paired runtime is in `<data>/runtime/`.
@@ -117,7 +117,7 @@ fn state(dirs: &DataDirs, pin: &RuntimePin) -> PairState {
     let zip = place(dirs, pin);
     match std::fs::symlink_metadata(&zip) {
         Err(_) => PairState::Missing,
-        Ok(m) if m.is_file() && m.len() == pin.zip.size && crate::filecache::sha256(&zip).is_ok_and(|s| s == pin.zip.sha256) => PairState::Ready,
+        Ok(m) if m.is_file() && m.len() == pin.zip.size && kiln_manage::filecache::sha256(&zip).is_ok_and(|s| s == pin.zip.sha256) => PairState::Ready,
         Ok(_) => PairState::Different,
     }
 }
@@ -164,8 +164,8 @@ fn artifact<'a>(a: &'a PinnedArtifact, label: &'a str) -> PinnedFile<'a> {
 const CANCEL_LOOK: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// A transport whose downloads end when the player cancels, also while the connection gives nothing: reaching the host,
-/// its answer and every read may each take a minute before they are given up ([`crate::net::UreqTransport`]), and the
-/// sink, which is what knows of a cancel ([`crate::fetch`]), is only written to when bytes arrive. The request runs on
+/// its answer and every read may each take a minute before they are given up ([`kiln_manage::net::UreqTransport`]), and the
+/// sink, which is what knows of a cancel ([`kiln_manage::fetch`]), is only written to when bytes arrive. The request runs on
 /// a thread of its own, and while that is silent the sink gets empty writes. The thread writes nothing itself: after a
 /// cancel its connection ends with its next read.
 pub struct Cancelable(Arc<dyn Transport>);
@@ -206,14 +206,14 @@ impl Transport for Cancelable {
         std::thread::Builder::new().name("kiln-download".into()).spawn(move || {
             let end = inner.download(req, &mut Pipe(send.clone()));
             let _ = send.send(Piece::End(end));
-        }).map_err(|_| crate::net::network_error(&url))?;
+        }).map_err(|_| kiln_manage::net::network_error(&url))?;
         let kept = |r: std::io::Result<()>| r.map_err(|_| Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted())));
         loop {
             match pieces.recv_timeout(CANCEL_LOOK) {
                 Ok(Piece::Bytes(b)) => kept(sink.write_all(&b))?,
                 Ok(Piece::End(r)) => return r,
                 Err(mpsc::RecvTimeoutError::Timeout) => kept(sink.write(&[]).map(drop))?,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(crate::net::network_error(&url)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(kiln_manage::net::network_error(&url)),
             }
         }
     }
@@ -256,7 +256,7 @@ enum Got {
 /// the server, says what the file is.
 fn from_any(work: &Path, a: &PinnedArtifact, pin: &RuntimePin, client: &Client, progress: &mut dyn Progress) -> Result<Got> {
     let dest = work.join(&a.name);
-    if file_len(&dest) == Some(a.size) && crate::util::sha256(&dest).map_err(|e| on_disk(work, e))? == a.sha256 {
+    if file_len(&dest) == Some(a.size) && kiln_manage::util::sha256(&dest).map_err(|e| on_disk(work, e))? == a.sha256 {
         return Ok(Got::File(0));
     }
     let label = format!("Kiln {}", pin.kiln());
@@ -269,7 +269,7 @@ fn from_any(work: &Path, a: &PinnedArtifact, pin: &RuntimePin, client: &Client, 
         if progress.canceled() {
             return Err(canceled());
         }
-        let host = crate::net::policy::parse_url(url)?.host;
+        let host = kiln_manage::net::policy::parse_url(url)?.host;
         let redirects = HOSTS.iter().find(|(h, _)| *h == host).map(|(_, r)| *r).unwrap_or(&[]);
         let f = PinnedFile { url, redirects, ..artifact(a, &label) };
         let before = arrived();
@@ -360,7 +360,7 @@ fn fetch_locked(dirs: &DataDirs, pin: &RuntimePin, client: &Client, progress: &m
     let there = file_len(&work.join(&pin.pack.name)).or_else(|| file_len(&f_part(&work, &pin.pack))).unwrap_or(0);
     fetch::room(&work, pin.pack.size.saturating_sub(there) + pin.zip.size, 2).map_err(|(free, need)| said(Error::new(ErrorCode::Refused, format!(
         "The disk with Kiln's data folder has {} free. Downloading Kiln {} needs {} there, with room to spare so the disk does not fill up. Free some space, then try again. Nothing was downloaded.",
-        crate::util::human_size(free), pin.kiln(), crate::util::human_size(need))),
+        kiln_manage::util::human_size(free), pin.kiln(), kiln_manage::util::human_size(need))),
         "full", serde_json::json!({ "kiln": pin.kiln(), "free": free, "need": need })))?;
 
     let zip = work.join(&pin.zip.name);
@@ -371,14 +371,14 @@ fn fetch_locked(dirs: &DataDirs, pin: &RuntimePin, client: &Client, progress: &m
         Got::No(_) => None,
         Got::File(n) => {
             fetched += n;
-            let made = crate::util::with_suffix(&zip, ".made");
+            let made = kiln_manage::util::with_suffix(&zip, ".made");
             // one a closed launcher left, or a link: never written through
             if std::fs::symlink_metadata(&made).is_ok() {
                 fetch::remove_plain(&made).map_err(|e| on_disk(&work, e))?;
             }
             match runtime_pack::rebuild_zip(&work.join(&pin.pack.name), pin, &made, &mut Share::new(progress, DOWNLOADING, 1.0)) {
                 Ok(manifest) => {
-                    crate::util::rename_replace_new(&made, &zip).map_err(|e| on_disk(&work, e))?;
+                    kiln_manage::util::rename_replace_new(&made, &zip).map_err(|e| on_disk(&work, e))?;
                     Some(manifest)
                 }
                 // the verified pack stays, so the next try does not download it again
@@ -424,13 +424,13 @@ fn import(dirs: &DataDirs, pin: &RuntimePin, zip: &Path) -> Result<RuntimeBundle
     if std::fs::symlink_metadata(&dest).is_ok() && !ledger.wrote(&pin.version, &dest) {
         let aside = dirs.runtime().join(ASIDE);
         own_folder(&aside)?;
-        let stem = format!("{}-{}", bundle::file_name(&pin.version).trim_end_matches(".zip"), crate::util::ts_compact(crate::util::now_unix()));
+        let stem = format!("{}-{}", bundle::file_name(&pin.version).trim_end_matches(".zip"), kiln_manage::util::ts_compact(kiln_manage::util::now_unix()));
         let free = (1..).map(|n| aside.join(if n == 1 { format!("{stem}.zip") } else { format!("{stem}-{n}.zip") }))
             .find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name");
-        crate::util::rename_replace_new(&dest, &free).map_err(|e| on_disk(&dirs.runtime(), e))?;
+        kiln_manage::util::rename_replace_new(&dest, &free).map_err(|e| on_disk(&dirs.runtime(), e))?;
         set_aside = Some(free);
     }
-    if let Err(e) = crate::util::rename_replace_new(zip, &dest) {
+    if let Err(e) = kiln_manage::util::rename_replace_new(zip, &dest) {
         if let Some(free) = set_aside {
             let _ = std::fs::rename(free, &dest);
         }
@@ -438,7 +438,7 @@ fn import(dirs: &DataDirs, pin: &RuntimePin, zip: &Path) -> Result<RuntimeBundle
     }
     ledger.files.retain(|e| e.version != pin.version);
     if let Some(modified) = modified(&dest) {
-        ledger.files.push(Entry { version: pin.version.clone(), sha256: pin.zip.sha256.clone(), size: pin.zip.size, fetched: crate::util::now_rfc3339(), modified });
+        ledger.files.push(Entry { version: pin.version.clone(), sha256: pin.zip.sha256.clone(), size: pin.zip.size, fetched: kiln_manage::util::now_rfc3339(), modified });
     }
     // without the note the runtime works all the same and is never cleaned up
     let _ = ledger.write(dirs);
@@ -498,7 +498,7 @@ pub fn in_use(dirs: &DataDirs, servers: &[PathBuf]) -> Option<BTreeSet<String>> 
 }
 
 /// A server whose record or kilnctl file is there and cannot be read. Whoever lists the servers leaves it out
-/// ([`crate::data_folder::known_servers`]), so what it has is missing from [`in_use`] without a word: while there is one,
+/// ([`kiln_manage::data_folder::known_servers`]), so what it has is missing from [`in_use`] without a word: while there is one,
 /// nothing may be cleaned. `Some`: the file (or the folder of records).
 pub fn unread_server(dirs: &DataDirs) -> Option<PathBuf> {
     runtime_cleanup::unread_servers(dirs).into_iter().next().map(|u| u.path)
@@ -532,7 +532,7 @@ pub fn clean(dirs: &DataDirs, pin: &RuntimePin, in_use: &BTreeSet<String>) -> Re
             return false;
         }
         let zip = dirs.runtime().join(name);
-        if !e.is_at(&zip) || !crate::util::sha256(&zip).is_ok_and(|s| s == e.sha256) {
+        if !e.is_at(&zip) || !kiln_manage::util::sha256(&zip).is_ok_and(|s| s == e.sha256) {
             return false;
         }
         // in use on Windows, or a folder that cannot be written: the next time

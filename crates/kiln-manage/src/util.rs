@@ -509,7 +509,8 @@ pub fn rename_replace(from: &Path, to: &Path) -> Result<()> {
 
 /// [`rename_replace`] of a file that was just written: on Windows an antivirus may be reading it, which lets nobody
 /// rename it for a moment, so it is tried again for up to five seconds. Elsewhere nobody's reading is in the way.
-pub(crate) fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
+#[doc(hidden)]
+pub fn rename_replace_new(from: &Path, to: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         replace_durable_with_retry(from, to, Duration::from_secs(5))

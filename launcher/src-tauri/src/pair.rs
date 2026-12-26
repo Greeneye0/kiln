@@ -1,5 +1,5 @@
 //! The Kiln runtime this launcher belongs to, when the launcher does not carry it: a direct build is made with a pin
-//! (`KILN_LAUNCHER_RUNTIME_PIN`, build.rs; kiln_manage::runtime_pack::RuntimePin) that says which runtime it is, where
+//! (`KILN_LAUNCHER_RUNTIME_PIN`, build.rs; kiln_runtime_fetch::runtime_pack::RuntimePin) that says which runtime it is, where
 //! it is and what its bytes are. It is downloaded when the player first installs Kiln, and after a launcher update for
 //! the games that are offered it. The launcher never asks a server which runtime is the newest.
 //!
@@ -177,8 +177,8 @@ mod pinned {
     use crate::commands::app::launcher_log;
     use kiln_manage::install;
     use kiln_manage::net::{Client, Transport, UreqTransport};
-    use kiln_manage::runtime_fetch::{self, Cancelable, PairState, PairStatus, Source};
-    use kiln_manage::runtime_pack::RuntimePin;
+    use kiln_runtime_fetch::runtime_fetch::{self, Cancelable, PairState, PairStatus, Source};
+    use kiln_runtime_fetch::runtime_pack::RuntimePin;
     use serde::Serialize;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, LazyLock};
@@ -503,8 +503,8 @@ mod tests {
     use kiln_manage::ErrorCode;
     use kiln_manage::install::InstallState;
     use kiln_manage::net::{Response, Transport, WireRequest};
-    use kiln_manage::runtime_fetch::{self, PairState};
-    use kiln_manage::runtime_pack::RuntimePin;
+    use kiln_runtime_fetch::runtime_fetch::{self, PairState};
+    use kiln_runtime_fetch::runtime_pack::RuntimePin;
     use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -524,9 +524,9 @@ mod tests {
         (t, d)
     }
 
-    /// The small release every reader of the format is tested with (crates/kiln-manage/tests/runtime_fetch.rs).
+    /// The small release every reader of the format is tested with (crates/kiln-runtime-fetch/tests/runtime_fetch.rs).
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/kiln-manage/tests/fixtures/runtime-pack").join(name)).unwrap()
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/kiln-runtime-fetch/tests/fixtures/runtime-pack").join(name)).unwrap()
     }
 
     fn pin() -> RuntimePin {
