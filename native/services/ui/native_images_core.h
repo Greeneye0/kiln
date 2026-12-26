@@ -81,6 +81,7 @@ inline bool upload_room_fits(bool have, uint64_t game_bytes, size_t room, char (
 struct Engine {
     virtual ~Engine() = default;
     virtual bool graph_room(uintptr_t, uint64_t) { return false; }
+    virtual void pictures_pumped(uintptr_t, uint64_t) {}
     // any thread: the GPU frame clock (kiln.render gpu_frames); false when it cannot be read now
     virtual bool clock(uint64_t* next, uint64_t* completed) = 0;
     // the render thread (pump)

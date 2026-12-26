@@ -22,7 +22,7 @@ struct Picture {
 };
 Fields fields;
 std::once_flag check;
-bool available{};
+std::atomic<bool> available{};
 std::atomic<bool> stopped{}, failed{};
 std::atomic_flag large_count{}, large_model{};
 std::atomic<uint64_t> epoch{};
@@ -209,6 +209,32 @@ void visit(const stages::Frame& f, const stages::Stage& s) {
     });
     if (g.broken) stop_graph();
     renderer.drain_if_done();
+}
+bool room_for_picture(uintptr_t graph, uintptr_t heap, uint64_t bytes) {
+    // The mesh request already resolved these fields. A map or UI picture never needs them.
+    if (!available || stopped || failed || vkwork::gate.stopped()) return false;
+    Recording recording;
+    if (!recording.entered ||
+        !fields.upload.inspect(graph,heap,0,[](Word p,uint64_t* v){ return fetch(p,0,*v); }).room(bytes,1)) return false;
+    // The very first upload can outlive the model without ever reaching a draw.
+    // Keep graphClose installed until the pump commits or abandons that allocation.
+    if (!renderer.drain) {
+        std::lock_guard lock(links_mu);
+        renderer.drain = current_links.lock();
+    }
+    return bool(renderer.drain);
+}
+void pictures_pumped(uintptr_t graph, uint64_t completed) {
+    Recording recording;
+    if (!recording.entered || stopped || failed || !renderer.drain) return;
+    if (!renderer.recorder.pending()) return renderer.drain_if_done();
+    auto lease = vkwork::gate.enter();
+    Graphics g{fields};
+    if (!lease || !g.device(graph)) return;
+    g.target.completed = completed;
+    renderer.recorder.collect(g,g.target,[](auto key,auto rev){ return queue.keep(key,rev); });
+    renderer.drain_if_done();
+    if (g.broken) stop_graph();
 }
 void retire(KilnOwner owner) {
     if (!owner) return;

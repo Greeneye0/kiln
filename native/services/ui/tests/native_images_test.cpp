@@ -41,6 +41,11 @@ using knimg::Call;
 // the bind plus one: a UI frame built ahead), an id is bound only while registered and its image lives, and an image's
 // ids are unregistered before it is released.
 struct Fake final : knimg::Engine {
+    unsigned drains{};
+    void pictures_pumped(uintptr_t graph, uint64_t done) override {
+        ++drains;
+        CHECK(graph == owner && done == completed);
+    }
     unsigned room_checks{};
     bool room = true;
     bool graph_room(uintptr_t, uint64_t bytes) override {
@@ -380,10 +385,12 @@ void test_graph_picture() {
     CHECK(!draw().lo);
     r.pump();
     CHECK(!r.c.free_images() && !r.f.releases);
+    CHECK(r.f.drains == 3);  // deferred, uploaded, replacement
     r.f.next += 2;
     r.f.completed = r.f.next - 1;
     r.pump();
     CHECK(r.c.free_images() + r.f.releases == 2);
+    CHECK(r.f.drains == 4);
     CHECK(!r.c.graph_pending());
     CHECK(r.c.picture_create(12,1,1,red,sizeof red,&pool) == KILN_OK);
     CHECK(!r.c.graph_picture(12,pool,r.f.owner,r.f.next).lo);

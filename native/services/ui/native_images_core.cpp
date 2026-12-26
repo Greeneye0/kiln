@@ -861,6 +861,7 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
 void Core::pump(const Frame& f) {
     std::vector<Job> jobs;
     std::vector<ImageRef> releases;
+    bool touched_graph = false;
     uint64_t next = 0, completed = 0;
     uintptr_t owner = 0;
     {
@@ -881,7 +882,11 @@ void Core::pump(const Frame& f) {
 
         promote_locked(next);
         retire_done_locked(next, completed);
-        for (uint64_t id : release_) releases.push_back(images_.at(id).ref);
+        for (uint64_t id : release_) {
+            const auto& image = images_.at(id);
+            touched_graph |= image.graph_only;
+            releases.push_back(image.ref);
+        }
         for (uint64_t id : release_) images_.erase(id);
         release_.clear();
         // out of images: supplies are taken again once room may be there
@@ -967,6 +972,7 @@ void Core::pump(const Frame& f) {
         bool alloc_failed = false;
         for (Job& j : jobs) {
             if (fault) break;
+            touched_graph |= j.graph_only;
             if (j.graph_only && !e_.graph_room(owner, j.copy.px.size())) {
                 j.deferred = true;
                 continue;
@@ -1014,6 +1020,9 @@ void Core::pump(const Frame& f) {
         update_busy();
         jobs = std::move(again);
     }
+    // The player can return to the menu before another primary view. Release the
+    // graph lease after failed allocations too. Never detach hooks under mu_.
+    if (touched_graph) e_.pictures_pumped(owner, completed);
 }
 
 // ---- the UI thread, after the game's UI frame ----

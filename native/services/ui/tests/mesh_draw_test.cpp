@@ -107,6 +107,7 @@ void run() {
     kui::stages::Stage s{};
     s.scope=scope.data; s.bit=KILN_RENDER_AFTER_SCENE; s.colour={graph.ptr(),2};
     visit(f,s);
+    assert(!room_for_picture(graph.ptr(),heap.ptr(),4));
     assert(!calls && !watches && !checks && !links && !borrows && !pools);
     KilnRenderMeshVertex v[3]{};
     uint32_t indices[]{0,1,2};
@@ -132,6 +133,10 @@ void run() {
     container.put(0,graph.ptr()); container.put(16,Word(42));
     camera.put(16,Matrix::identity()); camera.put(80,Matrix::identity());
     heap.put(8,ring.ptr()); heap.put(16,Word(1)); heap.put(32,spare); ring.put(24,reserve*2);
+    assert(room_for_picture(graph.ptr(),heap.ptr(),4));
+    ring.put(16,reserve);
+    assert(!room_for_picture(graph.ptr(),heap.ptr(),4));
+    ring.put(16,Word(0));
     for (auto* t:{&texture,&picture}) {
         t->put(4,1280); t->put(8,720); t->put(12,uint8_t{1}); t->put(14,uint16_t{1});
         t->put(16,uint8_t{1}); t->put(17,uint8_t{1}); t->put(24,t->ptr());
@@ -162,10 +167,26 @@ void run() {
     // One pipeline, layout and binding layout per graph even with two model owners.
     assert(released==3 && !links && !watches);
     auto prior=calls; visit(f,s); assert(prior==calls);
+    ++f.number; chunk={nullptr,bytes,bytes+sizeof bytes,0};
+    assert(submit(11,0,&d,&a)==KILN_OK);
+    visit(f,s); assert(draws==4 && ended==4);
+    assert(read(11,a,nullptr)==KILN_OK && watches==1 && links==1 && !pools);
+    kui::mesh::pictures_pumped(graph.ptr(),f.number-1);
+    assert(released==3 && links && watches);
+    kui::mesh::pictures_pumped(graph.ptr(),f.number);
+    assert(released==6 && !links && !watches);
+    // Retired during the first allocation, before a single visit. A failed allocation
+    // gives back the demand as soon as the pump has observed the empty graph.
+    assert(submit(11,0,&d,&a)==KILN_OK);
+    assert(room_for_picture(graph.ptr(),heap.ptr(),4));
+    retire(11);
+    assert(links && watches && !pools);
+    pictures_pumped(graph.ptr(),f.number);
+    assert(!links && !watches && !room_for_picture(graph.ptr(),heap.ptr(),4));
     shutdown();
     assert(submit(11,0,&d,&next)==KILN_ERR_REVOKED);
     gf::bind(nullptr);
-    std::puts("mesh draw: zero idle work, GF arguments, aliases, 3 draws, one pipeline and final graph closure passed");
+    std::puts("mesh draw: zero idle work, GF arguments, aliases, 4 draws, shared pipeline, graph close and menu drain passed");
 }
 }
 namespace kui {
