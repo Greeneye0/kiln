@@ -211,4 +211,20 @@ public sealed class UnreleasedTests
         Assert.Contains("_timer?.Dispose();", s);
         Assert.Contains("public override void OnUnload()", s);
     }
+
+    // A RegisteredWaitHandle has no Dispose (CS1061): it is released with Unregister.
+    [Fact]
+    public async Task Fix_unregisters_a_registered_wait_in_OnUnload()
+    {
+        var s = await Fix(A, new UnreleasedCodeFix(), """
+            public sealed class M : Mod
+            {
+                readonly System.Threading.AutoResetEvent _signal = new(false);
+                System.Threading.RegisteredWaitHandle? _wait;
+                public override void OnLoad() => _wait = System.Threading.ThreadPool.RegisterWaitForSingleObject(_signal, (_, _) => { }, null, -1, false);
+            }
+            """);
+        Assert.Contains("_wait?.Unregister(null);", s);
+        Assert.DoesNotContain("_wait?.Dispose();", s);
+    }
 }

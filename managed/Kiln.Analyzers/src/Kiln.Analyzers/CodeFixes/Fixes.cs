@@ -158,7 +158,7 @@ public sealed class BlockingCodeFix : CodeFixProvider
     private static ExpressionSyntax Await(ExpressionSyntax e) => AwaitExpression(e.WithoutTrivia());
 }
 
-/// <summary>KILN106: add `member?.Dispose();` to OnUnload.</summary>
+/// <summary>KILN106: add `member?.Dispose();` to OnUnload (`member?.Unregister(null);` for a RegisteredWaitHandle).</summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UnreleasedCodeFix)), Shared]
 public sealed class UnreleasedCodeFix : CodeFixProvider
 {
@@ -168,15 +168,16 @@ public sealed class UnreleasedCodeFix : CodeFixProvider
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
         var d = context.Diagnostics[0];
-        if (!d.Properties.TryGetValue(UnreleasedAnalyzer.FixKey, out var fix) || fix != "dispose" ||
+        if (!d.Properties.TryGetValue(UnreleasedAnalyzer.FixKey, out var fix) || fix is not ("dispose" or "unregister") ||
             !d.Properties.TryGetValue(UnreleasedAnalyzer.MemberKey, out var member) || member is null)
             return;
+        var (verb, call) = fix == "unregister" ? ("Unregister", "Unregister(null)") : ("Dispose", "Dispose()");
         var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         var type = root?.FindNode(d.Location.SourceSpan).Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
         if (root is null || type is null) return;
-        context.RegisterCodeFix(CodeAction.Create($"Dispose '{member}' in OnUnload", ct =>
+        context.RegisterCodeFix(CodeAction.Create($"{verb} '{member}' in OnUnload", ct =>
         {
-            var stmt = ParseStatement($"{member}?.Dispose();");
+            var stmt = ParseStatement($"{member}?.{call};");
             return Task.FromResult(context.Document.WithSyntaxRoot(root.ReplaceNode(type, OnUnload.Append(type, stmt))));
         }, nameof(UnreleasedCodeFix)), d);
     }

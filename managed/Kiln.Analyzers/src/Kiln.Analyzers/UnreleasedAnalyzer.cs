@@ -15,7 +15,8 @@ namespace Kiln.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UnreleasedAnalyzer : DiagnosticAnalyzer
 {
-    /// <summary>Properties for the code fix: fix = "dispose", member = the field/property holding it.</summary>
+    /// <summary>Properties for the code fix: fix = "dispose" (or "unregister" for a RegisteredWaitHandle, which has no
+    /// Dispose), member = the field/property holding it.</summary>
     public const string FixKey = "fix";
     public const string MemberKey = "member";
 
@@ -90,7 +91,7 @@ public sealed class UnreleasedAnalyzer : DiagnosticAnalyzer
                 IsReleasedInType(holder, here, ctx.Compilation, ctx.CancellationToken))
                 return;
             if (Syntax.IsModType(type) && !holder.IsStatic && what != "a thread")
-                props = props.Add(FixKey, "dispose").Add(MemberKey, holder.Name);
+                props = props.Add(FixKey, what.StartsWith("a RegisteredWaitHandle", StringComparison.Ordinal) ? "unregister" : "dispose").Add(MemberKey, holder.Name);
             what = $"{what} held in '{holder.Name}'";
         }
         else if (verdict == Verdict.Local)
