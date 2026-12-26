@@ -704,3 +704,18 @@ fn two_writers_of_one_pack_source_keep_each_others_fields() {
     assert_eq!(s.test_profile.as_deref(), Some(format!("test-{}", rounds - 1).as_str()), "the test instance's last record was lost");
     assert_eq!(s.published.map(|p| p.pack), Some(format!("pck_{}", rounds - 1)), "the publish's last record was lost");
 }
+
+/// A new pack source that fails part way (here its layer folder cannot be made) leaves no kiln-pack.json behind: the
+/// folder can hold a pack again, and no pack is listed that names the empty profile made for it and then deleted.
+#[test]
+fn a_pack_that_fails_to_start_leaves_no_source_behind() {
+    let t = tmp("init-fails");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let dir = t.0.join("my-pack");
+    put(&dir, "layer", b"a file where the layer folder goes");
+    let before: Vec<String> = profile::list(&dirs).unwrap().into_iter().map(|p| p.id).collect();
+    assert!(studio::init(&dirs, &dir, &NewPack { name: "Half made".into(), from: None, id: None }).is_err());
+    assert!(!dir.join(studio::SOURCE_FILE).exists(), "kiln-pack.json stayed, naming a profile that was deleted");
+    assert_eq!(profile::list(&dirs).unwrap().into_iter().map(|p| p.id).collect::<Vec<_>>(), before, "the empty profile made for it stayed");
+    assert_eq!(std::fs::read(dir.join("layer")).unwrap(), b"a file where the layer folder goes", "the folder's own file stays");
+}
