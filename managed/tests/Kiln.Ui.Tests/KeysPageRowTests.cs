@@ -515,4 +515,36 @@ public sealed partial class KeysPageClashTests
             Assert.Contains("##kiln.keys.clashes", children);
         });
     }
+
+    // At the largest Kiln size and text scale the panel is narrow: a row's owner stands over its action, so neither is cut to a
+    // few letters; where the panel has room for nothing else too, the other actions' rows come before the shown one's
+    [Theory]
+    [InlineData(1920f, 1080f, 1.5f, 1.4f, true)]
+    [InlineData(1280f, 800f, 1.5f, 1.4f, false)]
+    public void In_a_narrow_panel_a_rows_owner_stands_over_its_action(float width, float height, float scale, float textScale,
+        bool othersFirst)
+    {
+        var n = Guid.NewGuid().ToString("N");
+        var all = Enumerable.Range(0, 6).Select(i => Register($"narrow.{i}.{n}", "F6", "Open ledger " + i, "Row Mod " + i)).ToArray();
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("Row Mod");
+            _focusSelectableId = ListCell(all[0]);
+            DrawPageAt(page, width, height, scale, textScale, 0, navVisible: true);
+            _focusSelectableId = null;
+            Calls.Clear();
+            var texts = DrawPageAt(page, width, height, scale, textScale, 0, navVisible: true).Texts;
+            var calls = Calls.ToList();
+            var layout = ShellLayout.Compute(width, height, scale, UiGameLook.Tokens);
+            var info = SystemSplit.Of(layout.Content, layout.Scale).Info;
+            var panel = texts.Where(t => t.X >= info.X && t.Y >= info.Y).ToArray();
+            var owner = Assert.Single(panel, t => t.Text == "Row Mod 1");
+            var action = Assert.Single(panel, t => t.Text == "Open ledger 1");
+            Assert.True(action.Y > owner.Y && action.X == owner.X, $"owner at {owner.X},{owner.Y}, action at {action.X},{action.Y}");
+            if (othersFirst)
+                Assert.True(calls.IndexOf("cell " + CapTarget(all[1])) < calls.IndexOf("cell " + CapTarget(all[0])),
+                    "the shown action's own row is first");
+        });
+    }
 }

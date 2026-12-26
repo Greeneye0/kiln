@@ -219,8 +219,11 @@ internal static unsafe class NavigationCheck
         PlatesSystemPages.KeysClash(r, 5);
         for (var i = 0; i < 3 && !Focused(KeysCell(ids[0], "c")); i++) Move(PadButtons.Right);
         Move(PadButtons.Right);
-        Require(Focused(KeysCap(ids[0])), "Keys rows, largest: Right did not reach the first row");
-        var seen = new HashSet<string> { ids[0] };
+        var first = ids.Skip(1).FirstOrDefault(id => Focused(KeysName(id)) || Focused(KeysCap(id)));
+        Require(first is not null, "Keys rows, largest: Right did not reach another action's row first");
+        if (Focused(KeysName(first!))) Move(PadButtons.Right);
+        Require(Focused(KeysCap(first!)), "Keys rows, largest: Right did not reach the first row's key cap");
+        var seen = new HashSet<string> { first! };
         for (var i = 1; i < ids.Length; i++)
         {
             Move(PadButtons.Down);
@@ -231,7 +234,8 @@ internal static unsafe class NavigationCheck
         Require(KeysButtons.Any(Focused), "Keys rows, largest: Down from the last row reached no button");
         Move(PadButtons.Up);
         Require(ids.Any(id => Focused(KeysCap(id)) || Focused(KeysName(id))), "Keys rows, largest: Up did not reach the rows");
-        if (ids.FirstOrDefault(id => Focused(KeysCap(id))) is { } last && last != ids[0]) Move(PadButtons.Left);
+        if (Focused(KeysCap(ids[0]))) Move(PadButtons.Up);  // the shown action's own row, last: it has no name
+        if (ids.Any(id => Focused(KeysCap(id)))) Move(PadButtons.Left);
         var there = ids.FirstOrDefault(id => Focused(KeysName(id)));
         Require(there is not null, "Keys rows, largest: Left from a cap did not reach its name");
         Move(PadButtons.A);

@@ -1650,7 +1650,7 @@ internal sealed class PageKeys : IKilnPage
             : 0;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;  // the raw ID's line, when it is asked for
         var foot = FootOf(d, r, caption, heading, buttons.Count, ask, keep, reserve);
-        var y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
+        var y = d.InfoBodyTop(r, foot.Caption ? caption : null, heading, foot.Motif);  // drawn below
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
@@ -1666,10 +1666,16 @@ internal sealed class PageKeys : IKilnPage
         var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
         var textLines = FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
         // At the largest Kiln size and text scale the panel's buttons can leave no room for a line of text, the caption and a
-        // row together. The rows are controls, so there the text, the help and the caption give way (a row says whose action
-        // it is, a listening one says so); never why a press was refused
+        // row together. The rows are controls, so there the text, the help and both captions give way (a row says whose action
+        // it is, a listening one says so), and the other actions' rows come first; never why a press was refused
         var tight = textLines < 1 && rowsRoom > 0 && refused is null && y + d.U(ClashRowUnits) <= bottomRoom;
         if (textLines < 1 && rowsRoom > 0 && !tight) textLines = Math.Min(1, d.LinesIn(bottomRoom - reserve - y, GameTextStyle.UiBody, 24, 1.36f));
+        if (tight)
+        {
+            foot = foot with { Caption = false };
+            rows = [.. rows.OrderBy(t => t.Name is null)];
+        }
+        y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
         if (refused is not null && textLines > 1)
         {
             // it says what to press instead, so it takes the instruction's later lines before it goes without its own (with
@@ -1836,21 +1842,30 @@ internal sealed class PageKeys : IKilnPage
     private readonly record struct ClashPress(ClashRow Row, bool OnCap, float Top, float Bottom);
 
     // The clash rows from y: stacked (the owner over its action) where all fit like that, else one line each in the 42 units
-    // HelpLines budgets; more than fit scroll (ImGui's navigation and the wheel bring the others), none is left out.
+    // HelpLines budgets; more than fit scroll (ImGui's navigation and the wheel bring the others), none is left out. A narrow
+    // panel (a large Kiln size or text scale), where one line cuts both names to a few letters, stacks them in smaller text
+    // as long as one row fits, and keeps the listening word's width for the caps only while one listens.
     private ClashPress? ClashList(SystemDraw d, List<ClashRow> rows, float x0, float x1, float y, float bottom, string? listed,
         ref bool left)
     {
         var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
         var stack = y + rows.Count * tall <= bottom;
+        var narrow = x1 - x0 < d.U(320) * PageSettings.Grow(d.T);
+        var small = false;
+        if (!stack && narrow)
+        {
+            var less = d.Measure("A", GameTextStyle.UiSecondary, 12).H + d.Measure("A", GameTextStyle.UiControl, 16).H + d.U(4);
+            if (y + less <= bottom) (tall, stack, small) = (less, true, true);
+        }
         var rowHeight = stack ? tall : d.U(ClashRowUnits);
-        var caps = rows.Count == 0 ? 0 : CapColumn(d, rows, x1 - x0);
+        var caps = rows.Count == 0 ? 0 : CapColumn(d, rows, x1 - x0, !narrow || (_from is not null && Capture.Armed));
         var pulse = EmberPulse(d.Ctx.NowMs, d.T.ReducedMotion);
         ClashPress? press = null;
         string? focused = null;
         if (y + rows.Count * rowHeight <= bottom + 0.5f)
             foreach (var t in rows)
             {
-                ClashLine(d, t, x0, x1, y, rowHeight, stack, caps, true, pulse, ref press, ref left, ref focused);
+                ClashLine(d, t, x0, x1, y, rowHeight, stack, small, caps, true, pulse, ref press, ref left, ref focused);
                 y += rowHeight;
             }
         else
@@ -1869,7 +1884,7 @@ internal sealed class PageKeys : IKilnPage
                     foreach (var t in rows)
                     {
                         var visible = ry + rowHeight > c.WindowY && ry < c.WindowY + c.WindowHeight;
-                        ClashLine(d, t, x0, x1, ry, rowHeight, false, caps, visible, pulse, ref press, ref left, ref focused);
+                        ClashLine(d, t, x0, x1, ry, rowHeight, stack, small, caps, visible, pulse, ref press, ref left, ref focused);
                         ry += rowHeight;
                     }
                     d.At(x0, ry);
@@ -1896,10 +1911,10 @@ internal sealed class PageKeys : IKilnPage
         return press;
     }
 
-    // The rows' key caps stand in one column, as wide as the widest key of them and never narrower than a capture's word.
-    private float CapColumn(SystemDraw d, List<ClashRow> rows, float width)
+    // The rows' key caps stand in one column, as wide as the widest key of them, and of a capture's word where asked.
+    private float CapColumn(SystemDraw d, List<ClashRow> rows, float width, bool word)
     {
-        var widest = d.Measure(KilnText.T("keyspage.listening"), GameTextStyle.UiControl, 15).W;
+        var widest = word ? d.Measure(KilnText.T("keyspage.listening"), GameTextStyle.UiControl, 15).W : 0;
         foreach (var t in rows)
             widest = Math.Max(widest, !t.Key.IsPad ? Math.Max(d.U(27), d.Measure(t.Text.Face, GameTextStyle.UiKeycap).W + d.U(12))
                 : KeysModel.Glyph(t.Key) is not null ? d.U(30) : d.Measure(t.Text.Face, GameTextStyle.UiControl, 19).W);
@@ -1908,7 +1923,7 @@ internal sealed class PageKeys : IKilnPage
 
     // One action of a clash, with its key on the clashing column: two controls. The key cap changes that key here; the name
     // takes the player to the action. A key that can't be changed has a plain cap, the action the panel shows a plain name.
-    private void ClashLine(SystemDraw d, in ClashRow t, float x0, float x1, float y, float h, bool stack, float capWidth,
+    private void ClashLine(SystemDraw d, in ClashRow t, float x0, float x1, float y, float h, bool stack, bool small, float capWidth,
         bool visible, float pulse, ref ClashPress? press, ref bool left, ref string? focused)
     {
         var a = t.Action;
@@ -1966,14 +1981,16 @@ internal sealed class PageKeys : IKilnPage
                 Mix(d.C(UiToken.Keycap), d.C(UiToken.Ember), 0.55f + 0.35f * pulse),
                 Mix(d.C(UiToken.KeycapShade), d.C(UiToken.Ember), 0.70f + 0.25f * pulse));
         var room = Math.Max(0, capLeft - d.U(8) - x0);
-        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
-        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
+        var (ownerSize, nameSize) = small ? (12f, 16f) : (16f, 22f);
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, ownerSize);
+        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, nameSize);
         var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
         var offset = stack ? 0 : ownerWidth + d.U(10);
-        var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
-        d.Text(x0, stack ? y + d.U(4) : cy - oh / 2, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-        var actionWhole = NameAndContext(d, a, x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, Math.Max(0, room - offset),
-            GameTextStyle.UiControl, 22, UiToken.Sub);
+        var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, ownerSize, ownerWidth);
+        var ownerY = stack ? y + d.U(small ? 2 : 4) : cy - oh / 2;
+        d.Text(x0, ownerY, owner, GameTextStyle.UiSecondary, ownerSize, UiToken.Gold);
+        var actionWhole = NameAndContext(d, a, x0 + offset, stack ? ownerY + d.U(1) + oh : cy - nh / 2, Math.Max(0, room - offset),
+            GameTextStyle.UiControl, nameSize, UiToken.Sub);
         // a name cut short shows whole under the pointer or with the focus; a cap that can't be pressed says why
         var cut = owner != a.Group || !actionWhole;
         var onName = name.Item.Focused && d.Ctx.NavVisible;
