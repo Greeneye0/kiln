@@ -613,6 +613,37 @@ def send(api, path, body, sent, key, before, save):
     return r
 
 
+def sums_problems(folder):
+    """What differs between the folder and its SHA256SUMS (release.py sums --check, as github-draft.sh and publish.sh run
+    it before they upload): empty when every file matches."""
+    path = os.path.join(folder, "SHA256SUMS")
+    try:
+        with open(path, encoding="utf-8") as f:
+            want = dict(reversed(line.rstrip("\n").split("  ", 1)) for line in f if line.strip())
+    except (OSError, ValueError) as e:
+        return [f"SHA256SUMS: cannot read it ({e})"]
+    files = []
+    for d, dirs, names in os.walk(folder):
+        dirs.sort()
+        for n in sorted(names):
+            rel = os.path.relpath(os.path.join(d, n), folder).replace(os.sep, "/")
+            if rel != "SHA256SUMS":
+                files.append(rel)
+    problems = []
+    for rel in files:
+        if rel not in want:
+            problems.append(f"SHA256SUMS: {rel}: in the folder, not listed")
+            continue
+        h = hashlib.sha256()
+        with open(os.path.join(folder, rel), "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != want[rel]:
+            problems.append(f"SHA256SUMS: {rel}: differs")
+    problems += [f"SHA256SUMS: {rel}: listed, not in the folder" for rel in sorted(set(want) - set(files))]
+    return problems
+
+
 def read_key(env_path):
     if not os.path.isfile(env_path):
         raise Fail(f"no Nexus API key: {env_path} with NEXUS_API_KEY=... is missing")
@@ -667,6 +698,8 @@ def run(argv=None):
         if a.publish and not built_from_commit(folder):
             raise Fail(f"{folder} was not built from a commit (a test build of a working tree?): never published")
         key = read_key(a.env)
+        if a.publish and (problems := sums_problems(folder)):
+            raise Fail(f"{folder} does not match its SHA256SUMS: never published\n  " + "\n  ".join(problems[:20]))
         version = release_version(folder)
         app_version = open(os.path.join(repo, "VERSION"), encoding="utf-8").read().strip()
         api = Api(a.api, key, app_version, dry=not a.publish)
