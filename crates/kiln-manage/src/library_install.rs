@@ -280,7 +280,18 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
 fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<Prepared> {
     let (before, metadata) = base(dirs, id)?;
     let (mode, chosen) = locked(lock, labels)?;
-    let scratch = TempDir::create_new(std::env::temp_dir().join(format!("kiln-review-{}",
+    // All snapshots coexist with one staged wrapper during review. Publication checks each Library copy again.
+    let (mut bytes, mut largest) = (0u64, 0u64);
+    for (_, file) in &chosen {
+        let size = fs::symlink_metadata(file)?.len();
+        crate::mod_size::file_size(size)?;
+        bytes = bytes.saturating_add(size);
+        largest = largest.max(size);
+    }
+    let limit = || Error::invalid(format!("The selected packages exceed {} GiB.", crate::mod_size::PACK >> 30));
+    if bytes > crate::mod_size::PACK { return Err(limit()); }
+    crate::mod_size::room(&dirs.root, bytes + largest, 0, false, chosen.len() as u64 + 1)?;
+    let scratch = TempDir::create_new(dirs.root.join(format!(".kiln-review-{}",
         hash::hex(&crate::util::random_bytes::<16>()?))))?;
     let mut after = before.clone();
     let mut selection = Vec::new();
@@ -294,7 +305,7 @@ fn prepare(dirs: &DataDirs, id: &str, lock: &Path, labels: &[String]) -> Result<
             crate::community_offers::snapshot(&file, &copy)?
         };
         total += pin.size;
-        if total > 256 * 1024 * 1024 { return Err(Error::invalid("The selected packages exceed 256 MiB.")); }
+        if total > crate::mod_size::PACK { return Err(limit()); }
         if pin.sha256 != source.sha256 || pin.version != source.version || m.id != source.id {
             return Err(Error::new(ErrorCode::HashMismatch, format!(
                 "Locked file {} no longer matches the expected ID, version or SHA-256. Review the new selection.", source.label)));
