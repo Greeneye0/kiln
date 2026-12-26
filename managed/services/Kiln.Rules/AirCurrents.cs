@@ -30,9 +30,10 @@ public sealed record AirColumn(WorldPosition Foot, double Ceiling, double Radius
     internal void Check()
     {
         if (!Valid) throw new ArgumentException("Use finite values, a ceiling above the foot, positive dimensions and duration, and nonnegative edge, ramps and delay.");
-        if (Math.Abs(Speed) > 24 || Ceiling - Foot.Y > 60 || Radius > 5 || HalfDepth > 6 ||
-            Duration > 10 || SoftEdge > 2 || RampIn > 1 || RampOut > 1 || Delay > 1)
-            RulesRuntime.Log(LogLevel.Warn, "Air current exceeds the examples tested offline. See the air currents guide for the tested values.");
+        if ((Math.Abs(Speed) > 24 || Ceiling - Foot.Y > 60 || Radius > 5 || HalfDepth > 6 ||
+            Duration > 10 || SoftEdge > 2 || RampIn > 1 || RampOut > 1 || Delay > 1) &&
+            Interlocked.Exchange(ref AirRuntime.Warned, 1) == 0)
+            RulesRuntime.Log(LogLevel.Warn, "An air current is larger, faster or longer than the ones Kiln was tested with. It still runs. The air currents guide has the numbers. This line comes once per world.");
     }
 }
 

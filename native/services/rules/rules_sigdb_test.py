@@ -1320,8 +1320,8 @@ def check_air_current(side, record, symbols):
     stage = next(p for p in programs if p["name"] == "resolve_actor_collider")
     slots = stage["lists"]
     check(stage["flags"] == 0 and stage["update"] and "Actor" in slots["read"] and
-          "InteractionAttachmentGuest" in slots["read_opt"] and "CurrentTransform" in slots["write"],
-          side + " movement stage runs in prediction with the three required slots")
+          "CurrentTransform" in slots["write"],
+          side + " movement stage runs in prediction with the two required slots")
     info = json.loads((ROOT / "sigdb" / "types" / side / file).read_text())
     types = {t["qualifiedName"]: t for t in info["types"]}
 
@@ -1336,8 +1336,6 @@ def check_air_current(side, record, symbols):
 
     check([offset("keen::ecs::CurrentTransform", "transform.position." + axis, 8) for axis in "xyz"] == [0, 8, 16],
           side + " fixed-point position starts the current transform")
-    check([offset("keen::ecs::InteractionAttachmentGuest", field + ".id", 4) for field in
-           ("lastHostEntityId", "lastHostRootEntityId")] == [0, 4], side + " attachment host and root")
     flags = {v["name"]: v["value"] for v in types["keen::actor::StateFlag"]["values"]}
     check(flags["HangGliding"] == 37 and flags["Dead"] == 7 and 0 <= flags["Sitting"] < 64,
           side + " gliding, dead and sitting states")

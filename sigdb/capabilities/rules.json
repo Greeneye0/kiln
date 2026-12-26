@@ -1736,7 +1736,7 @@
       "inputs": {
         "capabilities": ["kiln.rules", "kiln.players", "players.input.replicated", "systems.wraps", "systems.wraps.prediction"],
         "symbols": ["combat/ActorStateTest", "gameplay/ProgramTime", "rules/StepDelta"],
-        "layouts": ["keen::ecs::InteractionAttachmentGuest.lastHostEntityId", "keen::ecs::InteractionAttachmentGuest.lastHostRootEntityId", "keen::ecs::EntityId.id"],
+        "layouts": ["keen::ecs::EntityId.id"],
         "enums": ["keen::actor::StateFlag.HangGliding", "keen::actor::StateFlag.Dead", "keen::actor::StateFlag.Sitting"]
       },
       "hooks": [

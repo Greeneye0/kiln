@@ -40,8 +40,8 @@ private static AirCurrent? AboveFire(WorldPosition fire)
 - Omit the second argument for everyone, including future arrivals. Pass a list of `EntityId` values
   for just those current connections. A player taking over an old slot gets no previous grant.
 - A nonfinite number, zero or negative dimension or duration, a ceiling at or below the foot,
-  or a negative edge, delay or ramp is an error. Values beyond these offline examples log a warning
-  and still run. The position must fit the game's signed 32.32 coordinate.
+  or a negative edge, delay or ramp is an error. Values beyond these offline examples log one warning
+  per world and still run. The position must fit the game's signed 32.32 coordinate.
 
 | Offline examples | Largest value |
 |---|---|

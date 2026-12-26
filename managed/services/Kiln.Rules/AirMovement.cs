@@ -7,8 +7,6 @@ internal static unsafe partial class AirRuntime
 {
     private static readonly ReflectedShape Transform = new("keen::ecs::CurrentTransform",
         ("transform.position.x", 8), ("transform.position.y", 8), ("transform.position.z", 8));
-    private static readonly ReflectedShape Guest = new("keen::ecs::InteractionAttachmentGuest",
-        ("lastHostEntityId.id", 4), ("lastHostRootEntityId.id", 4));
 
     private record struct Position(long X, long Y, long Z);
 
@@ -20,8 +18,8 @@ internal static unsafe partial class AirRuntime
             ? "The movement clock or glider state is unavailable."
             : !Capabilities.Is("systems.wraps") || !dedicated && !Capabilities.Is(Systems.PredictionCapability)
             ? "This game cannot wrap glider movement."
-            : Transform.Get() is not { Why: null, Offsets: [0, 8, 16] } || Guest.Get() is not { Why: null, Offsets: [0, 4] }
-            ? "The position or attachment layout changed." : null;
+            : Transform.Get() is not { Why: null, Offsets: [0, 8, 16] }
+            ? "The position layout changed." : null;
         RulesNet.AirAvailable = why == null;
         if (why == null) ServiceCaps.Report(AirCurrents.Capability, CapabilityState.Available);
         else ServiceCaps.Report(AirCurrents.Capability, CapabilityState.Unavailable, CapabilityReason.SymbolMissing, why);
@@ -74,6 +72,8 @@ internal static unsafe partial class AirRuntime
         _serverFailed = _predictionFailed = false;
     }
 
+    // AirStep answers only for an open glider that isn't sitting. The Sitting state decides that, as in the game's own
+    // step: InteractionAttachmentGuest names the LAST host, which says nothing about a player who got up.
     // After velocity and locomotion_impulse, before the game's sweep. No Velocity access,
     // temporary save/restore pair, or pointer surviving the stage. See docs/re/rules.md.
     private static void Move(ref EntityView e, bool prediction)
@@ -86,8 +86,7 @@ internal static unsafe partial class AirRuntime
             uint raw = 0, ticks = 0;
             var actor = Unsafe.AsPointer(ref Unsafe.AsRef(in e.Read<byte>("Actor")));
             if (RulesInternalNative.T->AirStep(e.ProgramContext, actor, e.Entity.Value, prediction ? 0 : s.Who.Handle,
-                    e.Step, &raw, &ticks) != 0 || ticks == 0 ||
-                e.Has("InteractionAttachmentGuest") && e.Read<ulong>("InteractionAttachmentGuest") != 0)
+                    e.Step, &raw, &ticks) != 0 || ticks == 0)
             {
                 if (prediction) pilot.Predicted = default;
                 else pilot.Last = default;

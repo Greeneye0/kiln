@@ -1019,7 +1019,7 @@ and roll (§7.1). A switch for turbulence alone cannot provide temporary lift.
 
 Air currents use the end of that same displacement interval, after velocity (96680 / 285f20)
 and the skill, immediately before resolve_actor_collider (90de0 / 280680). Its descriptor includes
-Actor, the optional attachment guest and writable CurrentTransform on both sides. No live impulse
+Actor and writable CurrentTransform on both sides. No live impulse
 is required. The movement job provides ProgramTime (664a10 / 9cbaf0) and StepDelta (6649f0 / 9cbad0).
 InputApply (604c10 / 96c090) copies the accepted record with mapped clock at [rsi+4] (604fef /
 96c46f). The server uses that observation only on its own step and connection. Held inputs and

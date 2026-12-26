@@ -313,7 +313,7 @@ public class AirCurrentTests(ITestOutputHelper output)
             Assert.Throws<ArgumentException>(() => h.Update(Fire with { Delay = double.NegativeInfinity }));
             using var strong = AirCurrents.Create(Fire with { Speed = 200 });
             Assert.True(strong.Active);
-            Assert.True(kit.HasLog("Air current exceeds the examples tested offline"));
+            Assert.True(kit.HasLog("larger, faster or longer than the ones Kiln was tested with"));
         });
         kit.Step(280);
         Assert.False(h.Active);

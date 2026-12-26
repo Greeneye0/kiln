@@ -37,6 +37,7 @@ internal static unsafe partial class AirRuntime
     private static IDisposable? _tick;
     private static Seat? _remote;
     private static bool? _ack;
+    internal static int Warned; // one line per world about a column past the tested numbers
     internal static Func<uint>? FakeClock;
     internal static bool Running => _tick != null;
 
@@ -362,6 +363,7 @@ internal static unsafe partial class AirRuntime
     internal static void Close()
     {
         AirCurrent[] handles;
+        Warned = 0;
         lock (Gate)
         {
             handles = Orders.Values.Select(o => o.Handle).ToArray();
