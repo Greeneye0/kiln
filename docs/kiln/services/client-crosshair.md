@@ -74,8 +74,8 @@ distance out of range). Without `IsHit` every field is null and `Entity` is none
 - **Collider surface vs. drawn relief:** the trace tests terrain and building voxels together with physics colliders
   (props, furniture, placed objects, creatures) and returns the ray's actual hit point on that collider — not an
   entity's centre. By comparison, `Queries.RaycastVoxels` (authority) sees voxels only (no props or models) and
-  `Build.PropBounds` / `Build.PropColliderBounds` (authority) give a prop entity's bounding box; no call in this
-  release queries the displaced visual mesh. Because the ray meets the flat voxel or physics collider surface, visually displaced masonry and stone relief
+  `Build.PropBounds` / `Build.PropColliderBounds` (authority) give a prop entity's bounding box. Since 1.0
+  `Render.ProbeSurface` reads the visible depth over the proposed picture. Because the ray meets the flat voxel or physics collider surface, visually displaced masonry and stone relief
   (typically ~0.1 m from the material height map), simplified prop colliders, or a pillar crossing the area away from
   the centre ray can protrude in front of `Position` and cover a depth-tested surface hung there. When placing a
   `SceneSurface` from `Crosshair.TryGet` on textured walls or pillars, raise `SurfacePass.DepthBias` (for example to

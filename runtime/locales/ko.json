@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "활공 중 기류 확인",
     "steps": "플레이어 {0} · 기류가 달랐던 단계 수는 {1}입니다."
   },
   "equipment_manager": {
@@ -1127,7 +1126,8 @@
     "hide_raw": "원시 ID 숨기기",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: 키를 기본값으로 되돌렸습니다"
+      "reset": "{owner}: 키를 기본값으로 되돌렸습니다",
+      "unhidden": "{action}: 가리고 있던 검색이나 필터를 껐습니다"
     },
     "pad": {
       "up": "방향 패드 위",
@@ -1418,6 +1418,17 @@
       "keep": "계속 편집",
       "act": "버리기"
     }
+  },
+  "hudmouse": {
+    "key": "HUD 패널 사용",
+    "mode": "마우스 모드",
+    "hold": "{key} 길게 누르기 · 마우스",
+    "press": "{key} 누르기 · 마우스",
+    "hold_help": "길게 누르면 패널을 클릭할 수 있습니다.",
+    "toggle_help": "누를 때마다 마우스 조작을 전환합니다.",
+    "sticks": "왼쪽 스틱을 누른 채 오른쪽 스틱을 누르세요.",
+    "use_hold": "길게 누르기로 변경",
+    "use_toggle": "누를 때마다 전환"
   },
   "hudarrange": {
     "title": "HUD 배치",

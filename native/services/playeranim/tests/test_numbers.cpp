@@ -786,6 +786,66 @@ void clip_parts() {
     check(shown(kRider, since(kStart)) == 1.f && number(rider, since(kStart)) == 1.f, "clip part: held at the lower end");
 }
 
+// At exactly a repeating clip's length the game shows the first picture, and a creature's state may repeat where its part
+// holds. A part that ends or begins with the clip stays a hair before that, on every way to it.
+void clip_part_at_the_clips_end() {
+    for (const float length : {3.f, 1.2f, 0.7666667f, 119.9f}) {
+        const auto end = [&](float second) { return second < length && second > length * .99999f; };
+        kpa::ClipPart open{.5f}, past{.5f, length + 1}, back{length, .5f, 1, true}, beyond{length + 1};
+        check(!open.bound(length) && open.to == length, "clip end: a part without a last second ends with the clip and says its length");
+        check(past.bound(length) && past.to == length && !back.bound(length) && back.from == length, "clip end: seconds past it are the end");
+        beyond.bound(length);
+        check(end(open.second(length)) && end(open.second(1e6)) && end(past.second(1e6)), "clip end: held before it, not on it");
+        check(end(back.second(0)) && end(back.second(double(length) - .5f)), "clip end: a repeating part that begins there");
+        check(end(beyond.second(0)) && end(beyond.second(5)), "clip end: a part that is only the end");
+        check(end(n::progress(bits(0), 5'000'000'000, back)), "clip end: and before its start is known");
+        kpa::ClipPart middle{.1f, .5f};
+        middle.bound(length);
+        check(middle.second(1e6) == .5f, "clip end: another end is given as it is");
+    }
+}
+
+// AnimationStart.Ago(4.13 s) on a pose that plays the whole of a long clip, let go after 0.60 s: a piece of the clip without a
+// state of its own.
+void a_piece_without_a_state() {
+    for (const bool own : {true, false}) {  // the player's own screen with its prediction, and somebody else's
+        start();
+        step(3);
+        if (!own) client.erase(kRider);
+        Body& rider = server.at(kRider);
+        const int64_t asked = now;
+        const auto at = [&](float second, double from = 4.13) { return std::abs(second - (from + double(now - asked) / 1e9)) < 0.002; };
+        const auto everywhere = [&] {
+            return at(number(rider, since(kStart))) && (!own || at(number(client.at(kRider), since(kStart)))) && at(shown(kRider, since(kStart)));
+        };
+        rider.pending = pose(10);
+        check(set(kRider, pose(10), {{KILN_PA_NUMBER_START, double(asked) / 1e9 - 4.13}}) == KILN_OK, "piece: a start that is over");
+        bool right = true;
+        for (int i = 0; i < 6; ++i) {
+            step();
+            right &= everywhere();
+            if (!i || i == 5) std::printf("piece %s: %.2f s after the call the clip is at server %.3f, screen %.3f\n", own ? "own" : "other",
+                                          double(now - asked) / 1e9, number(rider, since(kStart)), shown(kRider, since(kStart)));
+        }
+        check(right, "piece: 4.13 s into the clip and on from there, on the server, in the prediction and on the screen");
+        rider.play({});
+        step(4);
+        check(everywhere(), "piece: while the pose fades the clip goes on past the end of the piece");
+        step(3);
+        check(number(rider, since(kStart)) == -1 && rider.requests_of(kStart) == 0, "piece: then nothing of it is left");
+        // One state has one clock: another piece within the fade of the last takes the fading picture along.
+        rider.pending = pose(20);
+        set(kRider, pose(20), {{KILN_PA_NUMBER_START, double(asked) / 1e9 - 4.13}});
+        step(2);
+        rider.play({});
+        step();
+        rider.pending = pose(30);
+        set(kRider, pose(30), {{KILN_PA_NUMBER_START, double(asked) / 1e9 - 9}});
+        step();
+        check(at(number(rider, since(kStart)), 9) && at(shown(kRider, since(kStart)), 9), "piece: the next one of the same state has the clock at once");
+    }
+}
+
 // What goes over the network, and what a client's screen shows, on a server that has been up for 90 days.
 void ninety_days() {
     start();
@@ -1046,6 +1106,8 @@ int main() {
     creatures_only();
     many_creatures();
     clip_parts();
+    clip_part_at_the_clips_end();
+    a_piece_without_a_state();
     ninety_days();
     beside_the_others();
     without_stages();

@@ -83,9 +83,15 @@ public sealed unsafe partial class RidePlayerFlightTests
         Assert.Equal(answer, RiderViews.Picture.Decode(ref r));
         Assert.True(r.End);
         Assert.False((answer with { Arrival = answer.Arrival with { Progress = float.NaN } }).Valid);
-        Assert.False(RiderViews.SupportsArrival(null));
-        Assert.False(RiderViews.SupportsArrival("0.2.0-dev.33.36"));
-        Assert.True(RiderViews.SupportsArrival("1.0.0-dev"));
+        // The game's own word counts, whatever its version is.
+        static NetPeer Game(string version, params (string, string)[] says) => new(5)
+        {
+            KilnVersion = version, Properties = says.ToDictionary(p => p.Item1, p => p.Item2),
+        };
+        Assert.False(RiderViews.SupportsArrival(Game("0.2.0-dev.33.36")));
+        Assert.False(RiderViews.SupportsArrival(Game("1.0.0", (RiderViews.EaseProperty, ""))));
+        Assert.True(RiderViews.SupportsArrival(Game("0.2.0-dev.33.40", (RiderViews.EaseProperty, "1"))));
+        Assert.Equal("", RiderViews.Eases);
         var table = Alloc<RiderViews.ArrivalTable>();
         table->Prefix.Header = new ServiceHeader { Size = (uint)sizeof(RiderViews.Table), Version = 1 };
         table->Ease = &Begin;
@@ -94,6 +100,7 @@ public sealed unsafe partial class RidePlayerFlightTests
         Assert.False(RiderViews.Draw(way));
         Assert.Equal(AttachmentArrivalState.Unavailable, RiderViews.ReadArrival(way.Child, 0).State);
         table->Prefix.Header.Size = (uint)sizeof(RiderViews.ArrivalTable);
+        Assert.Equal("1", RiderViews.Eases);
         Assert.True(RiderViews.Draw(way));
         Assert.Equal(way, _seen);
         Assert.False(RiderViews.Draw(way with { Seconds = float.PositiveInfinity }));

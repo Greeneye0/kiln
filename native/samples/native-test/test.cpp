@@ -52,13 +52,13 @@ const char* phase_name(uint32_t p) {
 }  // namespace
 
 extern "C" __declspec(dllexport) int KILN_CALL kiln_native_init(const KilnNativeContext* ctx) {
+    if (!KILN_NATIVE_CONTEXT_HAS_V1(ctx)) return KILN_NATIVE_INIT_UNSUPPORTED;
     g_api = ctx->api;
     g_owner = ctx->owner;
     const size_t n = ctx->id.len < sizeof g_id - 1 ? ctx->id.len : sizeof g_id - 1;
     std::memcpy(g_id, ctx->id.ptr, n);
     g_id[n] = 0;
-    line(ctx->size >= sizeof(KilnNativeContext) && ctx->abi_version == KILN_NATIVE_ABI_VERSION, "context",
-         "size %u abi %u", ctx->size, ctx->abi_version);
+    line(true, "context", "size %u abi %u", ctx->size, ctx->abi_version);
     // the id's middle part names the phase it was declared for: native-test-<phase>[-...]
     char expected[16] = {};
     std::sscanf(g_id, "native-test-%15[a-z]", expected);

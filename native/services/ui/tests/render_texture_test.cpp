@@ -93,12 +93,17 @@ static void limits_and_refusals() {
     uint32_t over = 0;
     const KilnHandle over17 = make(core, 7, 64, 64, b, 1, &over);
     CHECK(info_of(core, over17).state == KILN_RENDER_TEXTURE_WAITING && (over & krtex::kOverOwnerCount));
-    // 128 MiB a mod: two 4096x2048 textures (64 MiB each at 8 bytes a pixel) fit; a third is made with a warn
-    CHECK(info_of(core, make(core, 8, 4096, 2048, b)).state == KILN_RENDER_TEXTURE_WAITING);
-    CHECK(info_of(core, make(core, 8, 4096, 2048, b)).state == KILN_RENDER_TEXTURE_WAITING);
-    over = 0;
+    // Empty handles hold no picture. Fill exactly to the warning line with SDR captures, then go past it.
+    auto shot = once();
+    for (uint32_t i = 0; i < krtex::kOwnerBytes / (64ull << 20); ++i) {
+        const KilnHandle h = make(core, 8, 4096, 4096, b, 1, &over);
+        CHECK(!over && !core.find(h)->counted_all());
+        CHECK(core.capture(h, &shot, 0, b, &over) == KILN_OK && !over);
+        CHECK(core.find(h)->counted_all() == (64ull << 20));
+    }
     const KilnHandle overmem = make(core, 8, 16, 16, b, 1, &over);
-    CHECK(info_of(core, overmem).state == KILN_RENDER_TEXTURE_WAITING && (over & krtex::kOverOwnerBytes));
+    CHECK(!over && info_of(core, overmem).state == KILN_RENDER_TEXTURE_WAITING);
+    CHECK(core.capture(overmem, &shot, 0, b, &over) == KILN_OK && (over & krtex::kOverOwnerBytes));
     // the image table still refuses for real: kiln.ui's 960 images
     g_images_full = true;
     CHECK(info_of(core, make(core, 9, 16, 16, b)).reason == KILN_RENDER_TEXTURE_IMAGE_LIMIT);
@@ -177,8 +182,10 @@ static void capture_requests() {
     const KilnHandle big = make(core, 8, 4096, 4096, b);
     c = once(KILN_RENDER_CAPTURE_READBACK);
     uint32_t over = 0;
-    CHECK(core.capture(big, &c, 0, b, &over) == KILN_OK && (over & krtex::kOverOwnerBytes));
-    CHECK(core.find(big)->readback);
+    CHECK(core.capture(big, &c, 0, b, &over) == KILN_OK && !over);
+    CHECK(core.find(big)->counted_all() == (128ull << 20));
+    c = once(KILN_RENDER_CAPTURE_STOP);
+    CHECK(core.capture(big, &c, 0, b) == KILN_OK && !core.find(big)->counted_all());
 }
 
 static void budget() {
@@ -681,11 +688,38 @@ static void uploads() {
     CHECK(jobs.size() == krtex::kFrameCaptures && jobs[0].handle == many[0] && jobs[0].upload);
     // the memory of the newest picture counts against the tested numbers, and the caller is told
     krtex::Core core3;
-    const KilnHandle big = make(core3, 7, 4096, 2048, b);  // 64 MiB counted for its image
+    const KilnHandle big = make(core3, 7, 4096, 2048, b);
     uint32_t over = 0;
     CHECK(put(core3, big, 1, 0, 0, b, &over) == KILN_OK && !over);
-    CHECK(put(core3, big, 1, kMips | kKeep, 0, b, &over) == KILN_OK && (over & krtex::kOverOwnerBytes));  // 64 + 43 + 32
+    CHECK(put(core3, big, 1, kMips | kKeep, 0, b, &over) == KILN_OK && !over);
+    CHECK(core3.find(big)->counted_all() == krtex::mip_chain_bytes(4096, 2048) + (32ull << 20));
     CHECK(put(core3, big, 1, 0, 0, b, &over) == KILN_OK && !over);  // the newest takes the others' place
+    CHECK(core3.find(big)->counted_all() == (32ull << 20));
+    krtex::Core photos;
+    uint64_t sum = 0;
+    for (int i = 0; i < 3; ++i) {
+        const auto h = make(photos, 7, 2048, 2048, b, 1, &over);
+        CHECK(!over && put(photos, h, 1, kMips, i, b, &over) == KILN_OK && !over);
+        const uint64_t bytes = photos.find(h)->counted_all();
+        run_frame(photos, i + 1, i);
+        CHECK(photos.find(h)->counted_all() == bytes);
+        sum += bytes;
+    }
+    CHECK(sum == (64ull << 20) - 4);
+    run_frame(core3, 1, 1);
+    CHECK(put(core3, big, 2, kKeep, 2, b) == KILN_OK);
+    run_frame(core3, 2, 2);
+    CHECK(core3.find(big)->counted_all() == (96ull << 20));  // two alternating images, one readable copy
+    b.world = true;
+    auto world = once(KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core3.capture(big, &world, 3, b) == KILN_OK && core3.find(big)->counted_all() == (96ull << 20));
+    core3.world_recorded(big, 3, 3, true);
+    core3.world_publish(4, 4, true);
+    CHECK(core3.find(big)->counted_all() == (96ull << 20));
+    b.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    auto hdr = once(KILN_RENDER_CAPTURE_READBACK);
+    CHECK(core3.capture(big, &hdr, 5, b) == KILN_OK && core3.find(big)->counted_all() == (128ull << 20));
+    CHECK(put(core3, big, 3, 0, 6, b) == KILN_OK && core3.find(big)->counted_all() == (32ull << 20));
     // a texture made while the game's picture cannot be copied says so and takes pictures all the same
     b.readable = false;
     const KilnHandle blind = make(core3, 7, 4, 4, b);

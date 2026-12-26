@@ -10,6 +10,9 @@ namespace Kiln.Host.Tests;
 
 public sealed class ReloadCoverageTests : ModsFixture
 {
+    private static string RepoRoot([CallerFilePath] string self = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(self)!, "..", "..", ".."));
+
     // `reload <id>` of a native mod (native.json: kiln-core's DLLs, never unloaded) said "mod <id> is not loaded"; it now says why.
     [Fact]
     public void AReloadOfANativeModIsRefusedAsRestartRequired()
@@ -95,6 +98,35 @@ public sealed class ReloadCoverageTests : ModsFixture
         var nr = manager.ReloadCore("static-native");
         Assert.False(nr.Ok);
         Assert.StartsWith("RestartRequired: static-native is a native mod (native.json)", nr.Message);
+    }
+
+    [Theory]
+    [InlineData((int)NativeReloadResult.Ok, "reloaded to generation 2 (1.2 ms)", "ok: reloaded to generation 2 (1.2 ms)\n")]
+    [InlineData((int)NativeReloadResult.InitFailed, "reload failed (init returned 1); generation 2 resumed", "refused (init-failed): reload failed (init returned 1); generation 2 resumed\n")]
+    [InlineData((int)NativeReloadResult.Declined, "reload declined by hot-native: busy", "refused (declined): reload declined by hot-native: busy\n")]
+    [InlineData((int)NativeReloadResult.PlayerJoining, "reload refused while a player is joining", "refused (player-joining): reload refused while a player is joining\n")]
+    public void The_status_file_says_the_reason_code(int result, string answer, string line)
+    {
+        var fake = new FakeNativeReload();
+        fake.Entries["hot-native"] = new NativeReloadEntry("hot-native", 1, true, 0, 0, 1, 65536, NativeReloadResult.None, "");
+        fake.Entries["static-native"] = new NativeReloadEntry("static-native", 1, false, 0, 0, 1, 65536, NativeReloadResult.None, "");
+        fake.NextReply = new NativeReloadReply((NativeReloadResult)result, answer);
+        using var manager = NewManager(new FakeHost(), new ModManagerOptions { NativeReload = fake });
+
+        Assert.Equal(line, manager.ReloadNativeModForStatus("hot-native"));
+        Assert.Equal("refused (not-reloadable): native mod static-native has no \"reload\": true in its native.json\n",
+            manager.ReloadNativeModForStatus("static-native"));
+        Assert.Equal("refused (not-found): native mod nothing-here is not loaded\n", manager.ReloadNativeModForStatus("nothing-here"));
+    }
+
+    [Fact]
+    public void The_reason_codes_are_the_native_ones()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "native", "core", "src", "native_mods.cpp"));
+        var native = System.Text.RegularExpressions.Regex.Matches(source, @"case KILN_NATIVE_RELOAD_([A-Z_]+): return ""([a-z-]+)"";")
+            .ToDictionary(m => m.Groups[1].Value.Replace("_", ""), m => m.Groups[2].Value, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(Enum.GetValues<NativeReloadResult>().Length, native.Count);
+        foreach (var result in Enum.GetValues<NativeReloadResult>()) Assert.Equal(native[result.ToString()], result.Code());
     }
 
     [Fact]

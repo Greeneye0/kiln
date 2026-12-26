@@ -164,6 +164,8 @@ internal static class BodyHitShapes
     private const uint PropMaterialHash = 3036166657u;
     private const int MaxNonCapsulePerTemplate = 63;  // dataArray[0] stays disabled; 63 + 1 = 64 (growArrays limit)
     private const int MaxCapsulePerTemplate = 64;
+    /// <summary>The parts of one creature from which Kiln warns about their cost; it builds more as asked.</summary>
+    internal const int WarnAboveParts = 32;
     // -90 deg around Z rotates local +Y (the game's capsule axis) onto joint +X.
     private static readonly Quaternion YToX = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -MathF.PI * 0.5f);
 
@@ -275,7 +277,10 @@ internal static class BodyHitShapes
         }
 
         var groups = new List<HitShapeGroup>(bucketOrder.Count);
-        var groupIndex = 0;
+        // The game's record of a child template is built once while the game runs; a reload writes only its fields again.
+        // So a template is named after what its record holds (the kind and number of its shapes), and a part takes the
+        // next one of its make: reordered, added or removed shapes never meet a record built for others.
+        var taken = new Dictionary<(HitShapeKind Kind, int Count), int>();
         foreach (var gkey in bucketOrder)
         {
             var shapes = buckets[gkey];
@@ -287,17 +292,40 @@ internal static class BodyHitShapes
             for (var start = 0; start < shapes.Count; start += maxPer)
             {
                 var chunk = shapes.GetRange(start, Math.Min(maxPer, shapes.Count - start));
-                var tplGuid = BlockIds.Derive(mod, "hitshape-template", $"{key}:{groupIndex}");
-                var tplName = $"{mod}.{name}.hs.{groupIndex}";
+                var make = (gkey.Kind, chunk.Count);
+                var ordinal = taken[make] = taken.GetValueOrDefault(make) + 1;
+                var part = $"{gkey.Kind.ToString().ToLowerInvariant()}{chunk.Count}.{ordinal}";
+                var tplGuid = BlockIds.Derive(mod, "hitshape-template", $"{key}:{part}");
+                var tplName = $"{mod}.{name}.hs.{part}";
                 groups.Add(new HitShapeGroup(
                     tplGuid, tplName, gkey.JointIndex, joints[gkey.JointIndex],
                     gkey.Name.Length == 0 ? null : gkey.Name,
                     BitConverter.Int32BitsToSingle(gkey.FactorBits),
                     gkey.Enabled, restPos, restRot, gkey.Kind, chunk));
-                groupIndex++;
             }
         }
+        for (var i = 0; i < raw.Count; i++)
+        {
+            if (!raw[i].Enabled && raw[i].Name == null)
+                ctx.Warn($"body.hitShapes[{i}].enabled", "false on a shape without a name: a shape is switched by its name, so nothing can ever switch this one on. Give it a name");
+        }
+        if (groups.Count > WarnAboveParts)
+            ctx.Warn("body.hitShapes", $"{groups.Count} parts are more than {WarnAboveParts}: Kiln builds them as asked, but each part is an entity of its own that moves every step and is sent to every player near the creature. Shapes with the same joint, kind, name, damageFactor and enabled share one part (docs/kiln/modding/limits.md)");
         return (resolved, groups);
+    }
+
+    // The physics shape's hash. The game keeps a built shape by it for as long as it runs, so other numbers need
+    // another hash: under the old one a reload would get the old shape back.
+    private static uint PhysicsHash(HitShapeGroup g)
+    {
+        var text = new StringBuilder(g.TemplateGuid.ToString("N"));
+        foreach (var s in g.Shapes)
+        {
+            foreach (var v in new[] { s.Center.X, s.Center.Y, s.Center.Z, s.HalfSize.X, s.HalfSize.Y, s.HalfSize.Z, s.Radius,
+                         s.HalfLength, s.Orientation.X, s.Orientation.Y, s.Orientation.Z, s.Orientation.W })
+                text.Append(':').Append(BitConverter.SingleToInt32Bits(v).ToString("x8"));
+        }
+        return (BlockIds.Fnv(text.ToString()) & 0x7FFFFFFFu) | 1u;
     }
 
     internal static void LowerTemplates(Lowered low, IReadOnlyList<HitShapeGroup> groups)
@@ -309,7 +337,6 @@ internal static class BodyHitShapes
         foreach (var g in groups)
         {
             var n = g.Shapes.Count;
-            var hash = (BlockIds.Fnv(g.TemplateGuid) & 0x7FFFFFFFu) | 1u;
             var fields = new JsonObject
             {
                 ["CombatFlags.canBeBackstabbed"] = false,
@@ -318,7 +345,7 @@ internal static class BodyHitShapes
                 // kiln_hit_shapes writes the initial joint pose and parent scale, then toggles 0 -> 1 so Jolt
                 // builds once at the exact initial scale and pose with no 1-step flash.
                 ["ServerToggleState.state"] = false,
-                [$"{Root}.joltObjects[0].hash.value"] = hash,
+                [$"{Root}.joltObjects[0].hash.value"] = PhysicsHash(g),
             };
             var grow = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
 

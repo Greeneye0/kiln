@@ -10,6 +10,8 @@ internal static class BodyPlacesClient
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<uint, PlacedDraw> Server = new();
+    private static readonly Dictionary<uint, PlacedRow[]> Attached = new();
+    private static readonly HashSet<uint> Previewing = [];
     // One choice per mod instance in each place. Last is visible, including a choice to show the place empty.
     private readonly record struct Choice(ModContext? Owner, PlacedRow? Row);
     private static readonly Dictionary<uint, Dictionary<uint, List<Choice>>> Tried = new();
@@ -41,6 +43,8 @@ internal static class BodyPlacesClient
         {
             VisualsRuntime.ResetLocalVisuals(turns: false);
             Server.Clear();
+            Attached.Clear();
+            Previewing.Clear();
             Tried.Clear();
             Shown.Clear();
             _redraw = null;
@@ -84,6 +88,7 @@ internal static class BodyPlacesClient
 
     internal static void EndTryOn(uint entity)
     {
+        PlayerModels.ForgetPreview(new(entity));
         lock (Gate)
             if (!Tried.Remove(entity)) return;
         Redraw(entity);
@@ -128,11 +133,36 @@ internal static class BodyPlacesClient
             foreach (var entity in changed) Redraw(entity);
     }
 
+    internal static void Attach(uint entity, PlacedRow[] parts, bool preview)
+    {
+        lock (Gate)
+        {
+            if (parts.Length == 0) Attached.Remove(entity);
+            else Attached[entity] = parts;
+            if (preview) Previewing.Add(entity);
+            else Previewing.Remove(entity);
+        }
+        Redraw(entity);
+    }
+
     private static void Redraw(uint entity)
     {
         var now = Effective(entity);
+        var render = now;
+        lock (Gate)
+        {
+            if (Attached.TryGetValue(entity, out var parts))
+            {
+                var tried = Tried.GetValueOrDefault(entity);
+                var rows = (now?.Parts ?? []).ToDictionary(r => r.Place);
+                foreach (var part in parts)
+                    if (tried?.ContainsKey(part.Place) != true && (rows.Count < 255 || rows.ContainsKey(part.Place)))
+                        rows[part.Place] = part;
+                render = new PlacedDraw([.. rows.Values.OrderBy(r => r.Place)], now?.Regions ?? []);
+            }
+        }
         // A shown-event handler can undo a choice immediately. Its write must be the last one.
-        Write?.Invoke(entity, now);
+        Write?.Invoke(entity, render);
         Announce(entity, now);
     }
 
@@ -206,7 +236,7 @@ internal static class BodyPlacesClient
         {
             Shown.TryGetValue(entity, out var was);
             tryOn = Tried.ContainsKey(entity);
-            VisualsRuntime.WatchLocalVisual(entity, turns: false, active: tryOn);
+            VisualsRuntime.WatchLocalVisual(entity, turns: false, active: tryOn || Previewing.Contains(entity));
             if (PlacedDraws.Same(was, now)) return;
             if (now is null) Shown.Remove(entity);
             else Shown[entity] = now;

@@ -6,11 +6,11 @@ namespace Kiln;
 
 /// <summary>A part of an existing timed creature clip. Since 1.0.</summary>
 /// <param name="Clip">The joint animation GUID used by this state. Kiln reads its length at boot.</param>
-/// <param name="From">First second in the clip. Higher than To plays backwards.</param>
-/// <param name="To">Last second. The end of the clip is used for seconds beyond it.</param>
+/// <param name="From">First second in the clip, by default its beginning. Higher than To plays backwards.</param>
+/// <param name="To">Last second, or null, the default, for the end of the clip. The end is also used for seconds beyond it.</param>
 /// <param name="Speed">Clip seconds per second, finite and positive.</param>
 /// <param name="Loop">Repeat the part until the sequence ends. Otherwise hold To.</param>
-public readonly record struct AnimationClipPart(Guid Clip, float From, float To, float Speed = 1, bool Loop = false);
+public readonly record struct AnimationClipPart(Guid Clip, float From = 0, float? To = null, float Speed = 1, bool Loop = false);
 
 /// <summary>An actor sequence a mod declared with <see cref="ActorAnimations.DefineSequence"/> or
 /// <see cref="ActorAnimations.DefineTimedSequence"/>, as
@@ -95,11 +95,14 @@ public static unsafe partial class ActorAnimations
     [BootThreadOnly]
     public static bool DefineSequencePart(BootContext boot, string name, Guid state, TimeSpan duration, AnimationClipPart part)
     {
-        if (part.Clip == Guid.Empty || !float.IsFinite(part.From) || !float.IsFinite(part.To) || !float.IsFinite(part.Speed) ||
+        if (part.Clip == Guid.Empty || !float.IsFinite(part.From) || !float.IsFinite(part.To ?? 0) || !float.IsFinite(part.Speed) ||
             part.From < 0 || part.To < 0 || part.From == part.To || part.Speed <= 0)
             throw new ArgumentException("Give the state's clip, two different nonnegative seconds and positive speed. All numbers must be finite.", nameof(part));
         return Define(boot, name, state, duration, timed: true, part);
     }
+
+    // A part to the end of the clip names no second, as a pose's does.
+    private static readonly JsonSerializerOptions OpenEnd = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     private static bool Define(BootContext boot, string name, Guid state, TimeSpan duration, bool timed, AnimationClipPart? part = null)
     {
@@ -116,7 +119,7 @@ public static unsafe partial class ActorAnimations
         var ticks = checked((uint)Math.Ceiling(duration.TotalSeconds * 60));
         var json = part is { } section
             ? JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks, timed,
-                part = new { clip = section.Clip, from = section.From, to = section.To, speed = section.Speed, loop = section.Loop } })
+                part = new { clip = section.Clip, from = section.From, to = section.To, speed = section.Speed, loop = section.Loop } }, OpenEnd)
             : timed
             ? JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks, timed })
             : JsonSerializer.SerializeToUtf8Bytes(new { mod = boot.ModId, generation = boot.Generation, name, state, duration = ticks });
@@ -185,7 +188,8 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence: a request waits while one runs or a
+    /// equal priorities keep the earliest live request. Native actions keep precedence: a request waits while one runs, also one that
+    /// begins in the same step before the sequence was ever shown, or while a
     /// ranged weapon is not put away, <see cref="AnimationLease.Reason"/> says so, and a looping action of the game's holds it
     /// for as long as it loops. A creature on the ground stands still while the
     /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
@@ -397,7 +401,7 @@ public static unsafe partial class ActorAnimations
             {
                 if (frame.Pending.Id != 0)
                 {
-                    Yield(active.Request, AnimationPlaybackStatus.Interrupted);
+                    WaitOn(active.Request);  // an action of the game's comes first
                     layers.Sequence = new(droppedPrevReq, active.PreviousTicket, clock) { Seen = true };
                 }
                 else
@@ -410,13 +414,15 @@ public static unsafe partial class ActorAnimations
 
             layers.Sequence = null;
             var elapsed = unchecked(clock - active.Clock);
-            var terminal = !active.Seen
-                ? (frame.Playing != 0 || frame.Pending.Id != 0
-                    ? AnimationPlaybackStatus.Interrupted
-                    : AnimationPlaybackStatus.Unavailable)
-                : elapsed + 1 >= active.Request.Duration ? AnimationPlaybackStatus.Completed
-                : AnimationPlaybackStatus.Interrupted;
-            Yield(active.Request, terminal);
+            var forestalled = !active.Seen && (frame.Playing != 0 || frame.Pending.Id != 0);
+            // The game began an action of its own in the step in which this one was queued: it was never shown, so it goes on
+            // waiting like one asked while that action ran. Past its own length it may have run unseen (steps without a read).
+            if (forestalled && elapsed < active.Request.Duration) WaitOn(active.Request);
+            else
+                Yield(active.Request, forestalled ? AnimationPlaybackStatus.Interrupted
+                    : !active.Seen ? AnimationPlaybackStatus.Unavailable
+                    : elapsed + 1 >= active.Request.Duration ? AnimationPlaybackStatus.Completed
+                    : AnimationPlaybackStatus.Interrupted);
         }
 
         var next = Winner(layers, sequence: true);
@@ -429,6 +435,11 @@ public static unsafe partial class ActorAnimations
             rc = table->SequenceChange(&target, next.Sequence, &idle, &queued);
         if (rc == 0) layers.Sequence = new(next, queued, clock);
         else if (rc != 105 && !Retry(rc)) End(next, AnimationPlaybackStatus.Unavailable);
+    }
+
+    private static void WaitOn(Request request)
+    {
+        if (Requests.ContainsKey(request.Lease)) request.Lease.Status = AnimationPlaybackStatus.Waiting;
     }
 
     private static void Yield(Request request, AnimationPlaybackStatus result)

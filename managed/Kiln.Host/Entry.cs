@@ -1497,7 +1497,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             var status = Path.Combine(folder, "hotload.status");
             if (stepping) _controlIn.Enqueue(($"reload {id}", status, true));
-            else WriteHotloadStatus(status, false, "native reload refused while no world is stepping");
+            else WriteHotloadStatus(status, NativeReloadStatus.NoWorld, "native reload refused while no world is stepping");
         }
     }
 
@@ -1514,7 +1514,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
             }
             catch (Exception e)
             {
-                if (c.HotloadStatus) WriteHotloadStatus(c.Result, false, e.Message);
+                if (c.HotloadStatus) WriteHotloadStatus(c.Result, NativeReloadStatus.Error, e.Message);
                 else WriteResult(c.Result, c.Text, false, e.Message);
             }
         }
@@ -1557,7 +1557,7 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         if (RefusedWhileDebugging(args, DebuggerAttached()) is { } refused)
         {
             Log(LogLevel.Warn, $"control: {refused}");
-            if (hotloadStatus) WriteHotloadStatus(resultFile, false, refused);
+            if (hotloadStatus) WriteHotloadStatus(resultFile, NativeReloadStatus.DebuggerAttached, refused);
             else WriteResult(resultFile, command, false, refused);
             return;
         }
@@ -1584,14 +1584,15 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
                 break;
             case "reload" when args.Length == 2:
             {
-                var r = hotloadStatus
-                    ? _mods.TryReloadNativeMod(args[1]) ?? new ModOperationResult(false, $"native mod {args[1]} is not loaded", [])
-                    : _mods.Execute(ModOperation.Reload, args[1]);
                 if (hotloadStatus)
-                    WriteHotloadStatus(resultFile, r.Ok, r.Message);
+                {
+                    OffTickWriter.Write(resultFile, _mods.ReloadNativeModForStatus(args[1]));
+                    break;
+                }
+                var r = _mods.Execute(ModOperation.Reload, args[1]);
                 // reloaded (not refused, not still waiting for its unload): the reply waits for the reload's registry work and
                 // says what of it waits for a restart (data.registry)
-                else if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
+                if (r.Ok && _mods.Find(args[1]) is not null && _mods.RegistryAvailable)
                     _reloadReplies.Add(resultFile, command, r, r.Affected.Prepend(args[1]), Environment.TickCount64, ContentStatusProbe.Generation(this));
                 else
                     WriteResult(resultFile, command, r.Ok, r.Message, new { affected = r.Affected });
@@ -1678,6 +1679,6 @@ internal sealed unsafe partial class HostRuntime : IHostServices, IKilnBackend
         OffTickWriter.Write(file, json);  // off the tick: a slow disk does not hold the step (a failure is logged)
     }
 
-    private static void WriteHotloadStatus(string file, bool ok, string message) =>
-        OffTickWriter.Write(file, (ok ? "ok: " : "refused: ") + message + "\n");
+    private static void WriteHotloadStatus(string file, string code, string message) =>
+        OffTickWriter.Write(file, NativeReloadStatus.Line(code, message));
 }

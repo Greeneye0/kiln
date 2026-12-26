@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "检查滑翔时的气流",
     "steps": "玩家 {0} · 有 {1} 个模拟步的气流不一致。"
   },
   "equipment_manager": {
@@ -1127,7 +1126,8 @@
     "hide_raw": "隐藏原始 ID",
     "toast": {
       "bound": "{action}：{key}",
-      "reset": "{owner}：按键已恢复默认"
+      "reset": "{owner}：按键已恢复默认",
+      "unhidden": "{action}：已关闭隐藏它的搜索或筛选条件"
     },
     "pad": {
       "up": "十字键上",
@@ -1418,6 +1418,17 @@
       "keep": "继续编辑",
       "act": "放弃更改"
     }
+  },
+  "hudmouse": {
+    "key": "操作 HUD 面板",
+    "mode": "鼠标模式",
+    "hold": "按住 {key} · 鼠标",
+    "press": "按下 {key} · 鼠标",
+    "hold_help": "按住即可点击面板。",
+    "toggle_help": "按下即可切换鼠标操作。",
+    "sticks": "按住左摇杆，再按下右摇杆。",
+    "use_hold": "改为按住",
+    "use_toggle": "改为按键切换"
   },
   "hudarrange": {
     "title": "调整 HUD 布局",

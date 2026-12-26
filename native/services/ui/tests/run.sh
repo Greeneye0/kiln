@@ -140,6 +140,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_images_sigdb_test.py"
 # kiln.ui.native (native_pass_core.h, Kiln 1.0): zero-cost idle, ordering, all widgets, fault/exception unwind,
 # 17-hint SmallDynamicArray guard, self-retiring owner, thread discipline, recorded lists (ASan/UBSan + TSan + bench)
 bash "$here/native_pass_test.sh"
+bash "$here/menu_sessions_test.sh"
+python3 -I "$here/menu_sessions_sigdb_test.py"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_pass_sigdb_test.py"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
@@ -148,6 +150,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/render_math_test.cpp" -o "$out/render_math_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/wheel_math_test.cpp" -o "$out/wheel_math_test"
 "$out/wheel_math_test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/list_row_fit_test.cpp" -o "$out/list_row_fit_test"
+"$out/list_row_fit_test"
 "$out/render_math_test"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/overlay_guard_test.cpp" -o "$out/overlay_guard_test"
 "$out/overlay_guard_test"

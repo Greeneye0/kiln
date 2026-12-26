@@ -1467,6 +1467,14 @@ typedef struct KilnWorldTemplateReadApi {
     KilnResult(KILN_CALL* template_read)(KilnEntity entity, uint32_t hash, void* out, uint32_t capacity, uint32_t* size);
 } KilnWorldTemplateReadApi;
 
+/* Additive tail of kiln.world v4, since 1.0. Check header.size before using it. */
+typedef struct KilnWorldClientLifetimeApi {
+    KilnWorldTemplateReadApi base;
+    /* Any thread. The first call (including entity 0) watches subsequent client births until owner retirement.
+     * A process-local serial, or zero if not observed. Never a server identity or a prediction id. */
+    uint32_t(KILN_CALL* client_incarnation)(KilnOwner owner, KilnEntity entity);
+} KilnWorldClientLifetimeApi;
+
 enum {
     KILN_WORLD_CAP_WRITE_OTHER = 1u << 0,
     KILN_WORLD_CAP_MULTI_EVENTS = 1u << 1,

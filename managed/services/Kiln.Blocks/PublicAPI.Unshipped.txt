@@ -567,7 +567,7 @@ static Kiln.ResourceCopies.All() -> System.Collections.Generic.IReadOnlyList<Kil
 static Kiln.ResourceCopies.Available.get -> bool
 static Kiln.ResourceCopies.DeriveGuid(string! modId, string! name, string! type) -> System.Guid
 static Kiln.ResourceCopies.Find(string! name, string? mod = null) -> Kiln.ResourceCopyInfo?
-static Kiln.ResourceCopies.Find(System.Guid guid) -> Kiln.ResourceCopyInfo?
+static Kiln.ResourceCopies.Find(System.Guid guid, string? type = null) -> Kiln.ResourceCopyInfo?
 static Kiln.ResourceCopies.VfxIdOf(Kiln.ModContext! mod, string! name) -> Kiln.VfxId
 static Kiln.ResourceCopies.VfxIdOf(string! modId, string! name) -> Kiln.VfxId
 Kiln.ResourceCopyBlock

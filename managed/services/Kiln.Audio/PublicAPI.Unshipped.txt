@@ -47,7 +47,8 @@ Kiln.SoundGroup.DisplayName.get -> string!
 Kiln.SoundGroup.Dispose() -> void
 Kiln.SoundGroup.Failure.get -> Kiln.SoundInfo?
 Kiln.SoundGroup.Layers.get -> System.Collections.Generic.IReadOnlyList<Kiln.SoundHandle>!
-Kiln.SoundGroup.Stop() -> void
+Kiln.SoundGroup.State.get -> Kiln.SoundState
+Kiln.SoundGroup.Stop(System.TimeSpan fade = default(System.TimeSpan)) -> void
 Kiln.SoundLayer
 Kiln.SoundLayer.At.get -> Kiln.WorldPosition?
 Kiln.SoundLayer.At.init -> void

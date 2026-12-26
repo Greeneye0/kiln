@@ -540,6 +540,7 @@ KilnOwner g_vfx_room_owner = 0;
 VfxRoomFn g_vfx_room_fn = nullptr;
 void* g_vfx_room_user = nullptr;
 bool g_vfx_room_asked = false;
+uint32_t g_vfx_room_kept = 0;  // effects that are put only once the resources are up (vfx_need_room): a put before that leaves their places
 std::mutex g_vfx_ask_mu;  // held across the call, so that a second caller waits for the answer; taken before g_mu
 thread_local bool t_vfx_asking = false;
 std::mutex g_vfx_req_mu;  // the two maps below; taken alone, under g_mu or under a view's merged_mu
@@ -1899,7 +1900,7 @@ static void vfx_ask_room(const Key& k) {
         drain_retired_locked();
         if (!g_vfx_room_fn || g_vfx_room_asked || g_vfx_ready_started || g_S.load() || !g_vfx_known || g_vfx_stock.count(k)) return;
         const VfxKeys& held = vfx_held_locked({});
-        need = static_cast<uint32_t>(held.size() + (held.count(k) ? 0 : 1));
+        need = static_cast<uint32_t>(std::min<uint64_t>(held.size() + (held.count(k) ? 0 : 1) + uint64_t{g_vfx_room_kept}, UINT32_MAX));
         if (need <= g_vfx_capacity.load()) return;
         g_vfx_room_asked = true;
         fn = g_vfx_room_fn, user = g_vfx_room_user;
@@ -1923,6 +1924,7 @@ uint32_t store_vfx_need_room(uint32_t extra_vfx) {
     {
         StoreLock lock;
         drain_retired_locked();
+        g_vfx_room_kept = extra_vfx;  // the last prepare's number: a generation prepared again counts its copies anew
         if (!g_vfx_room_fn || g_vfx_room_asked || g_vfx_ready_started || g_S.load() || !g_vfx_known) return g_vfx_capacity.load();
         const VfxKeys& held = vfx_held_locked({});
         const uint64_t total = static_cast<uint64_t>(held.size()) + extra_vfx;

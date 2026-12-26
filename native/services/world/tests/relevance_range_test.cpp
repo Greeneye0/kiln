@@ -624,6 +624,10 @@ void test_concurrent_workers_tsan() {
         assert(p.set_template(1, g.data(), r) == KILN_OK);
         world.sync_snapshot(p, obs);
     }
+    // On a busy machine all 300 changes can be over before each kind of worker had its first turn.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while ((p.scalar_hits.load() == 0 || p.avx2_hits.load() == 0) && std::chrono::steady_clock::now() < until)
+        std::this_thread::yield();
     stop.store(true, std::memory_order_release);
     for (auto& w : workers) w.join();
     assert(p.scalar_hits.load() > 0 && p.avx2_hits.load() > 0);

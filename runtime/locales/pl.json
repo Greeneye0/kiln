@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Sprawdź prądy powietrzne podczas szybowania",
     "steps": "Gracz {0} · Liczba kroków z różnicą w prądzie powietrznym wynosi {1}."
   },
   "equipment_manager": {
@@ -1295,7 +1294,8 @@
     "hide_raw": "Ukryj surowe ID",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: przywrócono domyślne klawisze"
+      "reset": "{owner}: przywrócono domyślne klawisze",
+      "unhidden": "{action}: wyłączono wyszukiwanie lub filtr, które ukrywały tę akcję"
     },
     "pad": {
       "up": "Krzyżak w górę",
@@ -1538,6 +1538,17 @@
       "keep": "Edytuj dalej",
       "act": "Odrzuć"
     }
+  },
+  "hudmouse": {
+    "key": "Obsługa paneli HUD",
+    "mode": "Tryb myszy",
+    "hold": "Przytrzymaj {key} · Mysz",
+    "press": "Naciśnij {key} · Mysz",
+    "hold_help": "Przytrzymaj, aby używać myszy.",
+    "toggle_help": "Naciśnij, aby włączyć lub wyłączyć mysz.",
+    "sticks": "Przytrzymaj wciśnięty lewy drążek i wciśnij prawy.",
+    "use_hold": "Zmień na przytrzymanie",
+    "use_toggle": "Zmień na przełączanie"
   },
   "hudarrange": {
     "title": "Ułóż HUD",

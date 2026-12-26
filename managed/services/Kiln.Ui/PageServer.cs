@@ -327,14 +327,17 @@ internal sealed class PageServer : IKilnPage
     private static float Hero(SystemDraw d, ServerView v, float x0, float x1, float y)
     {
         float pw = d.U(154), ph = d.U(116);
+        // Give the world name the picture's column before shortening it beside the state badge.
+        if (d.Measure(v.Title, GameTextStyle.UiWindowTitle, 43).W + pw + d.U(29) + d.BadgeWidth(v.State) > x1 - x0)
+            pw = 0;
         // the game's own picture of a base (its main menu's tile), else the server's icon
-        if (!d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
+        if (pw > 0 && !d.Icon("menu.menuTiles.bases.texture", x0 + (pw - ph) / 2, y, ph, Color.White))
         {
             var icon = d.U(84);
             d.IconOr(v.Kind == ServerKind.Hosting ? "icons.genericIcons.privateGame" : "icons.genericIcons.dedicatedServer",
                 x0 + (pw - icon) / 2, y + (ph - icon) / 2, icon, d.C(UiToken.Trim, 0.9f));
         }
-        var tx = x0 + pw + d.U(13);
+        var tx = pw > 0 ? x0 + pw + d.U(13) : x0;
         var badgeLeft = d.Badge(x1, y + ph / 2, v.State, v.StateTone);
         var room = badgeLeft - d.U(16) - tx;
         var ch = d.Line(GameTextStyle.UiCaption, 16);
@@ -343,7 +346,7 @@ internal sealed class PageServer : IKilnPage
         var block = ch + d.U(5) + th + (v.Sub is null ? 0 : d.U(5) + sh);
         var ty = y + (ph - block) / 2;
         // style.css .cap: the hero's caption in the secondary ink (the gold is the section heads' and the inspector's)
-        d.Text(tx, ty, v.Caption.ToUpper(System.Globalization.CultureInfo.CurrentCulture), GameTextStyle.UiCaption, 16, UiToken.Sub);
+        d.Text(tx, ty, d.Fit(Caps(v.Caption), GameTextStyle.UiCaption, 16, room), GameTextStyle.UiCaption, 16, UiToken.Sub);
         ty += ch + d.U(5);
         d.Text(tx, ty, d.Fit(v.Title, GameTextStyle.UiWindowTitle, 43, room), GameTextStyle.UiWindowTitle, 43);
         ty += th + d.U(5);
@@ -955,7 +958,7 @@ internal static class ServerDialogLook
     internal const float ItemGap = 8;
 
     private const float NoticeSize = 23, NoticeLine = 1.36f, NoticeUnder = 12, LabelSize = 19, LabelUnder = 7, FieldSize = 19;
-    private const float ButtonGap = 12, ButtonPad = 19, ButtonMin = 170, ButtonLabel = 21;
+    private const float ButtonGap = 12, ButtonPad = 19, ButtonMin = 170;
 
     private static float S => UiGameLook.Scale.Scale is > 0 and var s ? s : 1;
 
@@ -1123,7 +1126,7 @@ internal static class ServerDialogLook
 
     /// <summary>A foot button's width in pixels (kiln.ui.widgets' button: its label and 19 units each side, at least 170).</summary>
     public static float ButtonWidth(UiDraw ui, string label) =>
-        Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton, ButtonLabel).Width + 2 * ButtonPad * S);
+        Math.Max(ButtonMin * S, ui.MeasureStyledText(Shown(label), GameTextStyle.UiButton).Width + 2 * ButtonPad * S);
 
     /// <summary>The buttons of <paramref name="widths"/> (pixels) fit on the foot's one line of <paramref name="room"/>
     /// pixels, <paramref name="gap"/> apart. None: no foot.</summary>

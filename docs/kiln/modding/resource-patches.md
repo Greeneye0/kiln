@@ -514,6 +514,9 @@ use `VfxId.Named(Mod, "soft-dragon-fire")`. For an explicit GUID you can use `Vf
 In a block or sequence name the copy by its GUID, by `"soft-dragon-fire"` in this mod, or by
 `"other-mod:soft-dragon-fire"` across mods.
 
+`VfxIdOf` also knows an explicit GUID from `OnLoad` on, before the copy is made, and is cheap enough to call at every
+play. In `OnBoot` it only knows derived GUIDs.
+
 `Vfx.Layout`, `WithVfxParameters`, `VfxCarried.SetParameters`, and a block's `parameters`, `tint` and `size`
 use the base effect's parameters. The same limits apply. An effect with no colour parameter still has none.
 Read the results after startup with `ResourceCopies.All()`, `ResourceCopies.Find("soft-dragon-fire")` or
@@ -535,8 +538,10 @@ Read the results after startup with `ResourceCopies.All()`, `ResourceCopies.Find
   `gpuResourceData` in the [effect data store](vfx.md#effect-data). Keeping the original images uses
   **no extra texture slots**.
 - Unloading a mod leaves its boot copies in place until restart. The game lists effects once during startup.
-- Two copies with the same destination GUID cause a `Conflict` at boot. A resource already present at that key
-  gives `ExistingGuid`. Neither overwrites the existing resource.
+- Two copies with the same destination GUID, type and part cause a `Conflict` at boot: the later mod's boot content is
+  refused. A resource already present at that key gives `ExistingGuid`. Neither overwrites the existing resource. Copies
+  of different types or parts can share a GUID, as the game's own resources do. `ResourceCopies.Find(guid, type)` tells
+  them apart.
 - Players need Kiln 1.0 and the mod for shared copies. Use `"clients": "mod"` for blocks that name a copied
   effect. A 33.x client or a player without the mod has no copy to show. A 33.x server cannot create or
   request these effects. For a local effect that the server never uses, set `"personal": true` in the copy.

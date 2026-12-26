@@ -37,6 +37,12 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     /// <summary>Kept but not drawn (no overlay frame is drawn for it). Since 0.2.0-dev.33.3.</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>An optional full-view <see cref="RenderTexture.CaptureWorldEvery"/> with read-back. Each new picture
+    /// of the world estimates the brightness under this surface and dims its RGB tint, keeping its alpha. Share one
+    /// small capture across surfaces. The caller owns it. Until a reading arrives, or if the capture ends, the original
+    /// tint applies. See <see cref="SurfaceDraw.Brightness"/>. Since 1.0.</summary>
+    public RenderTexture? LightFrom { get; init; }
+
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Surface pass" : name;
 
     internal void Validate(string param)

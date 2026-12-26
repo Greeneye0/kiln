@@ -46,6 +46,15 @@ const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 std::atomic<bool> g_cap_dirty{true};
 std::atomic<uint32_t> g_shown{0};  // live surfaces without HIDDEN: the overlay plans a frame for them
+struct Probe {
+    KilnOwner owner;
+    ksurf::Desc rectangle;
+    KilnRenderProbe result{};
+    uint64_t started = kui::now_ms();
+    bool queued() const { return result.state == KILN_RENDER_PROBE_PENDING && !result.frame; }
+};
+std::map<KilnHandle, Probe> g_probes;
+std::atomic<bool> g_queued{false}, g_copying{false};
 std::atomic<uint32_t> g_last_drawn{0};
 std::atomic<bool> g_last_depth{false};
 std::atomic<uint64_t> g_drew_frames{0};
@@ -62,8 +71,10 @@ void refresh_overlay_locked() {
 bool sync_locked() {
     const uint32_t shown = g_core.shown_count();
     g_shown.store(shown, std::memory_order_relaxed);
-    kui::render_surface_demand(shown);
-    const bool depth = g_core.depth_wanted();
+    const bool queued = std::any_of(g_probes.begin(), g_probes.end(), [](const auto& p) { return p.second.queued(); });
+    g_queued.store(queued, std::memory_order_release);
+    kui::render_surface_demand(shown + queued);
+    const bool depth = queued || g_core.depth_wanted();
     kui::faces_depth::surfaces_wanted(depth);  // the tap copies the depth only while a surface or a batch wants it
     return depth;
 }
@@ -115,6 +126,12 @@ bool rows_stale() {
     return !g_reported_any || !(g_reported == RowKey{overlay, ds.feature, ds.layout_ok, ds.hook_failed, ds.faulted});
 }
 void on_overlay_changed() {
+    if (kui::vk::overlay_vk_state() == 2) {
+        std::lock_guard lk(g_mu);
+        for (auto& [h, p] : g_probes)
+            if (p.result.state == KILN_RENDER_PROBE_PENDING) p.result = ksurf::unknown("the overlay stopped drawing");
+        sync_locked();
+    }
     g_cap_dirty.store(false, std::memory_order_relaxed);
     report_rows();
 }
@@ -124,12 +141,14 @@ void KILN_CALL surface_owner_retiring(KilnOwner owner, void*) {
     std::lock_guard lk(g_mu);
     g_gone.insert(owner);
     g_core.owner_retired(owner);
+    std::erase_if(g_probes, [owner](const auto& p) { return p.second.owner == owner; });
     sync_locked();
 }
 void KILN_CALL world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind != KILN_WORLD_CLIENT) return;
     std::lock_guard lk(g_mu);
     g_core.world(e->session, e->event == KILN_WORLD_STARTED);
+    g_probes.clear();
     sync_locked();
 }
 
@@ -150,6 +169,13 @@ T device_fn(PFN_vkGetDeviceProcAddr gdpa, VkDevice device, const char* name) {
     X(vkCmdSetScissor) X(vkCreateSampler) X(vkDestroySampler)
 
 struct Fns {
+    PFN_vkCreateBuffer vkCreateBuffer{};
+    PFN_vkDestroyBuffer vkDestroyBuffer{};
+    PFN_vkGetBufferMemoryRequirements vkGetBufferMemoryRequirements{};
+    PFN_vkBindBufferMemory vkBindBufferMemory{};
+    PFN_vkMapMemory vkMapMemory{};
+    PFN_vkUnmapMemory vkUnmapMemory{};
+    PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer{};
 #define KS_FIELD(n) PFN_##n n = nullptr;
     KS_FNS(KS_FIELD)
 #undef KS_FIELD
@@ -171,7 +197,18 @@ struct Push {
 };
 static_assert(sizeof(Push) == 128, "scene_surface.vert / .frag push constants are 128 bytes");  // kiln-game-value: not a game value: Kiln's own shader push constants
 
+struct ProbeCopy {
+    KilnHandle handle{};
+    uint64_t serial{};
+    VkBuffer buffer{};
+    VkDeviceMemory memory{};
+    void* mapped{};
+    bool resolved = false, submitted = false;
+    float near_z{}, far_z{};
+    ksurf::Patch patch{};
+};
 struct Gpu {
+    std::vector<ProbeCopy> copies;
     VkDevice device = VK_NULL_HANDLE;
     Fns fn;
     // set 0: as faces.cpp's draw_dsl (R32 float storage image, FRAGMENT): faces' depth copy sets bind to it; set 1: as
@@ -225,10 +262,17 @@ struct FrameState {
 krender::Camera g_last_cam{};
 uint32_t g_cam_misses = 3;
 
+void free_probe(Gpu* g, ProbeCopy& copy) {
+    if (copy.mapped) g->fn.vkUnmapMemory(g->device, copy.memory);
+    if (copy.buffer) g->fn.vkDestroyBuffer(g->device, copy.buffer, nullptr);
+    if (copy.memory) g->fn.vkFreeMemory(g->device, copy.memory, nullptr);
+}
+
 void destroy_gpu(Gpu* g) {
     if (!g) return;
     auto& f = g->fn;
     if (f.vkDestroyImage) {
+        for (auto& copy : g->copies) free_probe(g, copy);
         for (auto& [k, p] : g->pipes) f.vkDestroyPipeline(g->device, p, nullptr);
         for (auto& [p, serial] : g->retired) f.vkDestroyPipeline(g->device, p, nullptr);
         if (g->dummy_view) f.vkDestroyImageView(g->device, g->dummy_view, nullptr);
@@ -398,6 +442,7 @@ Gpu* make_gpu(const kui::faces::Frame& f, const char** why) {
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = g->smp_set;
             w.dstBinding = 0;
+            w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
             w.pImageInfo = &info;
             fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
@@ -433,6 +478,7 @@ VkDescriptorSet mip_sampler_set(Gpu* g, uint32_t levels) {
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = m.set;
             w.dstBinding = 0;
+            w.descriptorCount = 1;
             w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
             w.pImageInfo = &info;
             g->fn.vkUpdateDescriptorSets(g->device, 1, &w, 0, nullptr);
@@ -594,6 +640,7 @@ KilnResult KILN_CALL release(KilnHandle surface) {
 }
 KilnResult KILN_CALL clear(KilnOwner owner) {
     std::lock_guard lk(g_mu);
+    std::erase_if(g_probes, [owner](const auto& p) { return p.second.owner == owner; });
     g_core.clear(owner);
     sync_locked();
     return KILN_OK;
@@ -642,6 +689,186 @@ void ready(const KilnApi* api, KilnOwner owner) {
 
 bool due() { return g_shown.load(std::memory_order_relaxed) > 0; }
 
+KilnResult KILN_CALL probe(KilnOwner owner, const KilnRenderSurface* area, KilnHandle* out) {
+    if (out) *out = 0;
+    if (!out || !area || area->size < sizeof *area) return KILN_ERR_INVALID_ARGUMENT;
+    KilnRenderSurface rectangle{};
+    rectangle.size = sizeof rectangle;
+    std::memcpy(rectangle.center, area->center, sizeof rectangle.center);
+    std::memcpy(rectangle.right, area->right, sizeof rectangle.right);
+    std::memcpy(rectangle.up, area->up, sizeof rectangle.up);
+    rectangle.width = area->width, rectangle.height = area->height;
+    rectangle.texture = 1;  // share read_surface's geometry checks without taking a picture
+    ksurf::Desc d;
+    if (ksurf::read_surface(&rectangle, &d) != KILN_OK) return KILN_ERR_INVALID_ARGUMENT;
+    {
+        std::lock_guard lk(g_mu);
+        if (g_gone.count(owner)) return KILN_ERR_REVOKED;
+        refresh_overlay_locked();
+        if (!g_backend.client || g_backend.overlay == 2) return KILN_ERR_UNAVAILABLE;
+        *out = kui::next_handle();
+        g_probes.emplace(*out, Probe{owner, d});
+        sync_locked();
+    }
+    want_depth(true);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL probe_read(KilnOwner owner, KilnHandle handle, KilnRenderProbe* out) {
+    if (out && out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    auto it = g_probes.find(handle);
+    if (it == g_probes.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
+    if (!out) {
+        g_probes.erase(it);
+        sync_locked();
+        return KILN_OK;
+    }
+    auto& p = it->second;
+    if (p.queued() && kui::now_ms() - p.started >= 2000) {
+        p.result = ksurf::unknown("no frame with scene depth arrived within two seconds");
+        sync_locked();
+    }
+    *out = p.result;
+    out->size = sizeof *out;
+    return KILN_OK;
+}
+
+bool probes_due() { return g_queued.load(std::memory_order_acquire); }
+
+static bool make_probe_buffer(Gpu* g, const kui::faces::Frame& f, ProbeCopy& copy) {
+    auto& fn = g->fn;
+    if (!fn.vkCmdCopyImageToBuffer) {
+#define LOAD_PROBE(n) if (!(fn.n = device_fn<PFN_##n>(f.gdpa, f.device, #n))) return false
+        LOAD_PROBE(vkCreateBuffer);
+        LOAD_PROBE(vkDestroyBuffer);
+        LOAD_PROBE(vkGetBufferMemoryRequirements);
+        LOAD_PROBE(vkBindBufferMemory);
+        LOAD_PROBE(vkMapMemory);
+        LOAD_PROBE(vkUnmapMemory);
+        LOAD_PROBE(vkCmdCopyImageToBuffer);
+#undef LOAD_PROBE
+    }
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = ksurf::kSamples * sizeof(float);
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (fn.vkCreateBuffer(f.device, &bi, nullptr, &copy.buffer) != VK_SUCCESS) {
+        copy.buffer = VK_NULL_HANDLE;
+        return false;
+    }
+    VkMemoryRequirements req{};
+    fn.vkGetBufferMemoryRequirements(f.device, copy.buffer, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = fn.memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX || fn.vkAllocateMemory(f.device, &ai, nullptr, &copy.memory) != VK_SUCCESS) {
+        copy.memory = VK_NULL_HANDLE;
+        return false;
+    }
+    if (fn.vkBindBufferMemory(f.device, copy.buffer, copy.memory, 0) != VK_SUCCESS ||
+        fn.vkMapMemory(f.device, copy.memory, 0, VK_WHOLE_SIZE, 0, &copy.mapped) != VK_SUCCESS) {
+        copy.mapped = nullptr;
+        return false;
+    }
+    return true;
+}
+
+bool record_probes(const kui::faces::Frame& f) {
+    std::lock_guard gl(g_gpu_mu);
+    ksurf::FrameIn in;
+    in.camera = kui::render_camera(&in.cam);
+    in.width = static_cast<float>(f.extent.width), in.height = static_cast<float>(f.extent.height);
+    kui::faces::SurfaceDepth sd{};
+    // The first call lets faces allocate the ring. Never pair yesterday's depth with a new pose.
+    const bool fresh = kui::faces::surface_depth(f, &sd) && sd.image && sd.presents + 1 == f.presents;
+    Gpu* g = fresh && in.camera ? gpu_locked(f) : nullptr;
+    std::lock_guard lk(g_mu);
+    bool copied = false;
+    for (auto& [handle, p] : g_probes) {
+        if (!p.queued()) continue;
+        if (!fresh || !in.camera) {
+            if (kui::now_ms() - p.started >= 2000)
+                p.result = ksurf::unknown(!in.camera ? "no camera for the picture" : "no current scene depth for the picture");
+            continue;
+        }
+        ProbeCopy copy{};
+        if (!ksurf::project_patch(p.rectangle, in, static_cast<uint32_t>(sd.w), static_cast<uint32_t>(sd.h), &copy.patch)) {
+            p.result = ksurf::unknown("the whole picture must be in view");
+            continue;
+        }
+        if (!g || !make_probe_buffer(g, f, copy)) {
+            if (g) free_probe(g, copy);
+            p.result = ksurf::unknown("could not make the depth read-back buffer");
+            continue;
+        }
+        copy.handle = handle, copy.serial = f.serial;
+        copy.near_z = sd.near_plane, copy.far_z = sd.far_plane;
+        g->copies.push_back(copy);
+        p.result.frame = f.presents;
+        VkBufferImageCopy regions[ksurf::kSamples]{};
+        for (uint32_t i = 0; i < ksurf::kSamples; ++i) {
+            auto& r = regions[i];
+            r.bufferOffset = i * sizeof(float);
+            r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            r.imageOffset = {copy.patch.points[i].u, copy.patch.points[i].v, 0};
+            r.imageExtent = {1, 1, 1};
+        }
+        if (!copied)
+            image_barrier(g->fn, f.commands, sd.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT,
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        g->fn.vkCmdCopyImageToBuffer(f.commands, sd.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.buffer, ksurf::kSamples, regions);
+        copied = true;
+    }
+    if (copied) {
+        image_barrier(g->fn, f.commands, sd.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        g->fn.vkCmdPipelineBarrier(f.commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        g_copying.store(true, std::memory_order_release);
+    }
+    sync_locked();
+    return copied;
+}
+
+void probes_submitted(uint64_t serial, bool submitted) {
+    if (!g_copying.load(std::memory_order_acquire)) return;
+    std::lock_guard gl(g_gpu_mu);
+    if (g_gpu)
+        for (auto& copy : g_gpu->copies)
+            if (copy.serial == serial) {
+                copy.submitted = submitted;
+                copy.resolved = true;
+            }
+}
+
+// A release drops the record at once. The allocation stays with its device until the submission completes.
+static void collect_probes() {
+    std::lock_guard gl(g_gpu_mu);
+    if (!g_gpu) return;
+    std::erase_if(g_gpu->copies, [](ProbeCopy& copy) {
+        // A different present may collect between end_frame and probes_submitted.
+        if (!copy.resolved || !kui::vk::use_done(copy.serial)) return false;
+        {
+            std::lock_guard lk(g_mu);
+            auto it = g_probes.find(copy.handle);
+            if (it != g_probes.end() && it->second.result.state == KILN_RENDER_PROBE_PENDING) {
+                auto& r = it->second.result;
+                const uint64_t frame = r.frame;
+                r = copy.submitted ? ksurf::fit_patch(copy.patch, copy.near_z, copy.far_z, static_cast<const float*>(copy.mapped))
+                                   : ksurf::unknown("the frame was not submitted");
+                r.frame = frame;
+            }
+        }
+        free_probe(g_gpu, copy);
+        return true;
+    });
+    g_copying.store(!g_gpu->copies.empty(), std::memory_order_release);
+}
+
 bool plan(const kui::faces::Frame& f) {
     // the camera: the latest one, or the one before for up to two frames the camera's lock was busy (as world faces)
     krender::Camera cam{};
@@ -675,11 +902,15 @@ bool plan(const kui::faces::Frame& f) {
     }
     g_frame.had_depth = depth;
     g_frame.depth = depth ? sd.set : VK_NULL_HANDLE;
-    for (const ksurf::Draw& d : g_frame.plan.draws) {
+    for (ksurf::Draw& d : g_frame.plan.draws) {
         kui::rtex::SurfaceSource src;
         if (!kui::rtex::surface_source(d.texture, &src) || !src.tex_id) {  // marks the texture's use in this frame
             g_frame.failed.push_back({d.handle, KILN_RENDER_SURFACE_SHOWN_NO_TEXTURE});
             continue;
+        }
+        if (d.light) {
+            kui::rtex::surface_light(d.light, f.presents, d.clip, d.meter);
+            d.dim();
         }
         FrameDraw fd;
         fd.tex = reinterpret_cast<VkDescriptorSet>(static_cast<uintptr_t>(src.tex_id));
@@ -782,6 +1013,7 @@ void record(VkCommandBuffer cb, VkRenderPass, VkExtent2D extent) {
 }
 
 void after_present() {
+    if (g_copying.load(std::memory_order_acquire)) collect_probes();
     if (g_has_retired.load(std::memory_order_relaxed)) {
         std::lock_guard gl(g_gpu_mu);
         if (g_gpu) collect_locked(g_gpu);
@@ -793,6 +1025,13 @@ void after_present() {
 void device_gone(VkDevice device) {
     std::lock_guard gl(g_gpu_mu);
     if (g_gpu && g_gpu->device == device) {
+        {
+            std::lock_guard lk(g_mu);
+            for (auto& [h, p] : g_probes)
+                if (p.result.state == KILN_RENDER_PROBE_PENDING) p.result = ksurf::unknown("the graphics device went away");
+            sync_locked();
+        }
+        g_copying.store(false, std::memory_order_release);
         destroy_gpu(g_gpu);  // the device is idle: what was made on it goes now
         g_gpu = nullptr;
         g_frame = FrameState{};

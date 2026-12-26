@@ -20,7 +20,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_api.h `KilnApi.symbol` @112 — absolute address
 - kiln_api.h `KilnApi.constant` @120 — layout constant, e.g. "world.storage"
 - kiln_api.h `KilnApi.service` @128 — Returns the function table of a named service (e.g. "kiln.teleport") whose version >= min_version, or NULL...
-- kiln_api.h `KilnApi.register_service` @136 — Publishes a service table under 'name' (call from kiln_plugin_main).
+- kiln_api.h `KilnApi.register_service` @136 — Publish from kiln_plugin_main or native init.
 - kiln_api.h `KilnApi.server_world` @144 — server_world: the server world pointer, 0 before its first sim step. singleton: the object registered...
 - kiln_api.h `KilnApi.singleton` @152
 - kiln_api.h `KilnApi.side` @160 — side: KILN_SIDE_* of this process (from the exe's identity), also when hooks are off or a world tick has...
@@ -177,7 +177,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attributes.h `KilnAttributesApi.read_many` @24 `0.2.56` — Several attributes of one entity in one call: out[i] for ids[i] (each out[i].size set by the caller).
 
 ## services/kiln_audio.h — service `kiln.audio`
-### KilnAudioApi — 160 bytes
+### KilnAudioApi — 232 bytes
 - kiln_audio.h `KilnAudioApi.status` @8
 - kiln_audio.h `KilnAudioApi.play` @16 — A cue in a scene: 2D (no AT/FOLLOW), at a position, or following an entity.
 - kiln_audio.h `KilnAudioApi.stop` @24 — fade_ns 0 = the game's default (immediate); typical 20..100 ms.
@@ -197,6 +197,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
 - kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
 - kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
+- kiln_audio.h `KilnAudioApi.hold_music` @160 `1.0.0` — 1.0, client only.
+- kiln_audio.h `KilnAudioApi.release_music` @168 `1.0.0`
+- kiln_audio.h `KilnAudioApi.music_held` @176 `1.0.0`
+- kiln_audio.h `KilnAudioApi.music_read` @184 `1.0.0`
+- kiln_audio.h `KilnAudioApi.play_group` @192 `1.0.0` — An ordered array of plays (no music slot).
+- kiln_audio.h `KilnAudioApi.stop_group` @200 `1.0.0`
+- kiln_audio.h `KilnAudioApi.preload` @208 `1.0.0` — Keep every take of a cue resident until release or owner retirement.
+- kiln_audio.h `KilnAudioApi.release_preload` @216 `1.0.0`
+- kiln_audio.h `KilnAudioApi.load_state` @224 `1.0.0`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes

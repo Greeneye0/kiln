@@ -160,3 +160,24 @@ if (Client.TryGetOtherPlayers(out var others))
         }
     }
 }
+
+namespace DocSnippets.docs_modding_client_reads_8
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 172 "docs/kiln/modding/client-reads.md"
+_ = Client.Sessions.Ready; // begin watching the menu and successful destinations
+void PlayAgain()
+{
+    if (Client.Sessions.Ready && Client.Sessions.LastWorld is { } world
+        && Client.Sessions.LastCharacter is { } character)
+        Client.Sessions.StartWorld(world, character, WorldMode.Offline);
+}
+Ui.Menus.AddBeforePlay("Play again", PlayAgain);
+Ui.Menus.AddPlayTile("Play again", "Open my last world offline", PlayAgain, order: 10, slide: 2);
+#line default
+        }
+    }
+}

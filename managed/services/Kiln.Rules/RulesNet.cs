@@ -788,7 +788,6 @@ internal static class RulesStartup
             Creative.RegisterCommand();
             NoClip.RegisterCommand();
             UnlimitedFlight.RegisterCommand();
-            UnlimitedFlight.RegisterAirStatus();
         }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or InvalidOperationException)
         {

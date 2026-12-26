@@ -2,7 +2,7 @@
   "id": "flight-suspended-lab",
   "name": "Flight suspended lab probe",
   "version": "0.1.0",
-  "apiVersion": "0.2",
+  "apiVersion": "0.2.80",
   "entryAssembly": "FlightSuspendedLab.dll",
   "side": "server",
   "description": "Automated bot-runnable lab probe for FlightPhase.Suspended and zero velocity when every player is horizontally far from a flying creature, vs high straight above."

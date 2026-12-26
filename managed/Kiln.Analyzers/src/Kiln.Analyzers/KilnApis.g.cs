@@ -114,6 +114,11 @@ internal static partial class KilnApis
         "M:Kiln.AiAccess.Set(System.String,System.Double)", // AiAccess.Set(string, double): via AiAccess.Set(string, string)
         "M:Kiln.AiAccess.Set(System.String,System.String)", // AiAccess.Set(string, string): via Creatures.Tick(string)
         "M:Kiln.AiStats.SummonsOf(Kiln.EntityId)", // AiStats.SummonsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrent.Update(Kiln.AirColumn)", // AirCurrent.Update(AirColumn): Game.AssertTickThread
+        "M:Kiln.AirCurrents.Create(Kiln.AirColumn,System.Collections.Generic.IEnumerable{Kiln.EntityId})", // AirCurrents.Create(AirColumn, IEnumerable<EntityId>?): Game.AssertTickThread
+        "M:Kiln.AirCurrents.For(Kiln.EntityId)", // AirCurrents.For(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrents.get_All", // AirCurrents.All.get: via AirRuntime.List(string?)
+        "M:Kiln.AirCurrents.get_Own", // AirCurrents.Own.get: via AirRuntime.List(string?)
         "M:Kiln.AltarClasses.Get(Kiln.EntityId)", // AltarClasses.Get(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Remove(Kiln.EntityId)", // AltarClasses.Remove(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Set(Kiln.EntityId,Kiln.AltarClass)", // AltarClasses.Set(EntityId, AltarClass): via AltarClassRuntime.Require(string)
@@ -158,6 +163,7 @@ internal static partial class KilnApis
         "M:Kiln.Arsenals.get_Conditions", // Arsenals.Conditions.get: via Arsenals.NamedReader(string, Assembly, out ModContext?)
         "M:Kiln.AttachmentHandle.End", // AttachmentHandle.End(): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.AttachmentHandle.Update(Kiln.AttachmentOffset)", // AttachmentHandle.Update(AttachmentOffset): via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
+        "M:Kiln.AttachmentHandle.get_Arrival", // AttachmentHandle.Arrival.get: via AttachmentHandle.Current.get
         "M:Kiln.AttachmentHandle.get_Current", // AttachmentHandle.Current.get: via Attachments.HandleOperation(AttachmentHandle, AttachmentOffset?, bool)
         "M:Kiln.Attachments.Attach(Kiln.AttachmentRelation)", // Attachments.Attach(AttachmentRelation): via Attachments.LiveCaller(string, string)
         "M:Kiln.Attachments.Capture(Kiln.EntityRef)", // Attachments.Capture(EntityRef): via Attachments.LiveCaller(string, string)
@@ -180,6 +186,7 @@ internal static partial class KilnApis
         "M:Kiln.Attributes.Set(Kiln.EntityId,System.UInt32,System.Int32)", // Attributes.Set(EntityId, uint, int): via Attributes.Write(string, EntityId, uint, int, bool, Assembly)
         "M:Kiln.Attributes.TryAdd(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TryAdd(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, Assembly, out AttributeReading)
         "M:Kiln.Attributes.TrySet(Kiln.EntityId,Kiln.GameAttribute,System.Int32,Kiln.AttributeReading@)", // Attributes.TrySet(EntityId, GameAttribute, int, out AttributeReading): via Attributes.TryWrite(EntityId, GameAttribute, int, bool, Assembly, out AttributeReading)
+        "M:Kiln.Audio.HoldGameMusicFor(Kiln.EntityId,System.Single,System.TimeSpan,System.TimeSpan,System.Nullable{System.TimeSpan},System.String)", // Audio.HoldGameMusicFor(EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?): via AudioRelay.HoldMusic(ModContext?, EntityId, float, TimeSpan, TimeSpan, TimeSpan?, string?)
         "M:Kiln.Bans.Add(Kiln.PlayerRef,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(PlayerRef, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Add(System.UInt64,System.String,System.Nullable{System.TimeSpan})", // Bans.Add(ulong, string, TimeSpan?): Game.AssertTickThread
         "M:Kiln.Bans.Remove(System.UInt64)", // Bans.Remove(ulong): Game.AssertTickThread
@@ -685,6 +692,14 @@ internal static partial class KilnApis
         "M:Kiln.Gems.WithAttribution(Kiln.GemTriggerContext,System.Action)", // Gems.WithAttribution(GemTriggerContext, Action): via GemDamageTracker.WithAttributionScope(GemTriggerContext, Action)
         "M:Kiln.Gems.WithdrawChestGems(Kiln.EntityId,Kiln.EntityId)", // Gems.WithdrawChestGems(EntityId, EntityId): via GemSources.Withdraw(EntityId, EntityId)
         "M:Kiln.Gems.get_Catalog", // Gems.Catalog.get: Services.RequireTickThread
+        "M:Kiln.GliderWing.Clear(Kiln.EntityId)", // GliderWing.Clear(EntityId): via PlayerModels.Turn(ModContext?, EntityId, Quaternion?)
+        "M:Kiln.GliderWing.Set(Kiln.EntityId,System.Numerics.Quaternion)", // GliderWing.Set(EntityId, Quaternion): via PlayerModels.Turn(ModContext?, EntityId, Quaternion?)
+        "M:Kiln.GrappleAnchor.Dispose", // GrappleAnchor.Dispose(): Services.RequireTickThread
+        "M:Kiln.GrappleAnchor.Move(Kiln.WorldPosition)", // GrappleAnchor.Move(WorldPosition): Services.RequireTickThread
+        "M:Kiln.GrappleAnchors.Add(Kiln.WorldPosition,System.Action{Kiln.GrappleChange},Kiln.GrappleAnchorOptions)", // GrappleAnchors.Add(WorldPosition, Action<GrappleChange>, GrappleAnchorOptions?): via GrappleAnchors.Create(Assembly, EntityRef, WorldPosition, Action<GrappleChange>, GrappleAnchorOptions, bool)
+        "M:Kiln.GrappleAnchors.Attach(Kiln.EntityRef,System.Action{Kiln.GrappleChange},Kiln.GrappleAnchorOptions)", // GrappleAnchors.Attach(EntityRef, Action<GrappleChange>, GrappleAnchorOptions?): via GrappleAnchors.Create(Assembly, EntityRef, WorldPosition, Action<GrappleChange>, GrappleAnchorOptions, bool)
+        "M:Kiln.GrappleAnchors.CanUse(Kiln.EntityId)", // GrappleAnchors.CanUse(EntityId): Services.RequireTickThread
+        "M:Kiln.GrappleAnchors.Own", // GrappleAnchors.Own(): Services.RequireTickThread
         "M:Kiln.GroundMover.Retire", // GroundMover.Retire(): via CreatureControl.RetireGroundMover(ControlBodyKey)
         "M:Kiln.Guides.IsUnlocked(Kiln.Player,System.String,System.String)", // Guides.IsUnlocked(Player, string, string?): via Guides.IsUnlocked(QuestHolder, string, string?)
         "M:Kiln.Guides.IsUnlocked(Kiln.QuestHolder,System.String,System.String)", // Guides.IsUnlocked(QuestHolder, string, string?): Game.AssertTickThread
@@ -970,6 +985,10 @@ internal static partial class KilnApis
         "M:Kiln.PlayerAnimStates.RequestPose(Kiln.EntityId,System.String,System.Int32)", // PlayerAnimStates.RequestPose(EntityId, string, int): via ActorAnimations.RequestPose(EntityId, string, int, AnimationStart?)
         "M:Kiln.PlayerAnimStates.RequestPoseFrom(Kiln.EntityId,System.String,Kiln.AnimationStart,System.Int32)", // PlayerAnimStates.RequestPoseFrom(EntityId, string, AnimationStart, int): via ActorAnimations.RequestPose(EntityId, string, int, AnimationStart?)
         "M:Kiln.PlayerAnimStates.SetPoseInput(Kiln.AnimationLease,System.String,System.Single)", // PlayerAnimStates.SetPoseInput(AnimationLease, string, float): via ActorAnimations.SetPoseInput(AnimationLease, string, float)
+        "M:Kiln.PlayerAttachments.Clear(Kiln.EntityId,System.String)", // PlayerAttachments.Clear(EntityId, string): via PlayerModels.Change(ModContext?, EntityId, string, PlayerAttachment?, bool)
+        "M:Kiln.PlayerAttachments.EndTryOn(Kiln.EntityId,System.String)", // PlayerAttachments.EndTryOn(EntityId, string): via PlayerModels.Change(ModContext?, EntityId, string, PlayerAttachment?, bool)
+        "M:Kiln.PlayerAttachments.Set(Kiln.EntityId,System.String,Kiln.PlayerAttachment)", // PlayerAttachments.Set(EntityId, string, PlayerAttachment): via PlayerModels.Change(ModContext?, EntityId, string, PlayerAttachment?, bool)
+        "M:Kiln.PlayerAttachments.TryOn(Kiln.EntityId,System.String,Kiln.PlayerAttachment)", // PlayerAttachments.TryOn(EntityId, string, PlayerAttachment): via PlayerModels.Change(ModContext?, EntityId, string, PlayerAttachment?, bool)
         "M:Kiln.PlayerData.Contains(System.UInt64,System.String)", // PlayerData.Contains(ulong, string): via PlayerData.Bundle(ulong, string, bool)
         "M:Kiln.PlayerData.Get``1(System.UInt64,System.String)", // PlayerData.Get<T>(ulong, string): via PlayerData.Bundle(ulong, string, bool)
         "M:Kiln.PlayerData.Keys(System.UInt64)", // PlayerData.Keys(ulong): via PlayerData.Bundle(ulong, string, bool)

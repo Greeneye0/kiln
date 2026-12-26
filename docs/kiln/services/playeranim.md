@@ -148,7 +148,7 @@ elsewhere (a client, another thread, before the world runs, inside a world progr
 so. Any mod's sequence can be read, both sides, any thread.
 
 Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
-the first live request. Native actions have priority over playback requests. A sequence can complete or end when its
+the first live request. Native actions have priority over playback requests. A request waits for them, also when the game begins one in the very step in which yours was to start. A sequence can complete or end when its
 actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`
 on the server tick. Unloading the requesting mod releases its requests.
 
@@ -503,10 +503,48 @@ count real time since the pose began. One second in, this pose is at clip second
 - Choose the part in `OnBoot`. Each state has just one clock. For a different part declare a second pose using the
   same clip. `PlayerAnimStates.Find(mod, name)` gives the local `From`, fitted `To`, `Speed`, `Loop` and `Timed`.
 - For a creature's existing timed state use `ActorAnimations.DefineSequencePart(boot, name, state, duration, part)`.
-  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Match its loop setting.
+  Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Without
+  the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
+  the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
   The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
   `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
 - Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
   for another player. On 33.x that clock still plays the whole clip. A 1.0 screen applies its own definition even
   with an older server. The usual graph compatibility checks still apply. Without the clock the same fallback as for
   any timed pose applies. Nobody has seen the loop seam, reverse playback or a held part in a game yet.
+
+### A piece of a clip without a state of its own
+
+The game has room for a limited number of player states. To show many short pieces of one long clip, declare a single pose for
+the whole clip, with `Loop = false` or `Timed = true`, begin it that far in and let it go when the piece is over. This
+plays seconds 4.13 to 4.73:
+
+```csharp
+public sealed class Pieces : Mod
+{
+    public override void OnBoot(BootContext boot)
+    {
+        var all = PlayerAnimStates.DefinePlayerPose(boot, new PlayerAnimPose("all-moves") { Clip = "long-clip", Loop = false, BlendIn = 0.1f });
+        if (all.Status == PlayerAnimStateStatus.Refused) Log.Warn($"No pieces: {all.Reason}");
+    }
+
+    public async Task Wave(EntityId player)   // server tick thread
+    {
+        var request = PlayerAnimStates.RequestPoseFrom(player, "all-moves", AnimationStart.Ago(TimeSpan.FromSeconds(4.13)));
+        if (request.Lease is not { } lease) return;
+        await Task.Delay(TimeSpan.FromSeconds(0.6));
+        ActorAnimations.Release(lease);
+    }
+}
+```
+
+`Ago` fixes a moment on the server's clock. The server, the player's own prediction and every other screen work out the same
+second of the clip from it, with or without a blend. What to know when you cut the clip:
+
+- **The end is not a picture.** After `Release` the pose fades out, and for that time the clip goes on past the end of the
+  piece, up to half a second. The end also reaches each screen as late as the beginning did. Leave quiet pictures after a
+  piece, or use `To` in a pose of its own, which holds the last picture.
+- **The beginning can lose a tenth or two** on other screens, as with any pose, because the clock starts at the call. Take the
+  start a little earlier: `Ago(3.98 s)` for a piece at 4.13 with 0.15 seconds to spare.
+- **One state has one clock.** A new piece of the same pose while the last one plays or fades jumps, because the fading
+  picture gets the new time too. For pieces that blend into each other declare the pose twice and take turns.

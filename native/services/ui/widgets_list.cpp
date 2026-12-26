@@ -22,6 +22,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "game_art.h"
+#include "list_row_fit.h"
 #include "list_scroll.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_widgets.h"
@@ -388,31 +389,49 @@ void draw_library_row(ImDrawList* d, const w::Env& e, const w::Item& it, const K
         chevron(d, e, right - col * 0.5f, cy, focus_fill ? ink : tok(e, KILN_UI_TOKEN_CAPTION_GOLD), a);
         right -= col + w::px(e, geo::kColGap);
     }
-    if (len_of(r.badge)) {
-        const float bw = badge_at(d, e, right, cy, r.badge.ptr, r.badge.len, r.tone, a);
-        right -= std::max(bw, small ? 0.0f : w::px(e, geo::kBadgeCol)) + w::px(e, geo::kColGap);
-    }
-    if (len_of(r.trailing)) {
+    // the name and the second line get what the badge and the version leave; a long name takes their columns' slack, then
+    // the version's place, and is cut with "…" only then (list_row_fit.h). A small row keeps its columns as they are.
+    const uint32_t title_style = small ? KILN_TEXT_STYLE_UI_CONTROL : KILN_TEXT_STYLE_UI_LIST_NAME;
+    const float title_size = small ? small_text(e) : 0;
+    const auto width_of = [&](uint32_t style, float size) {
+        return [&e, style, size](std::string_view v) {
+            float tw = 0, th = 0;
+            w::measure(e, style, v.data(), v.size(), size, &tw, &th);
+            return tw;
+        };
+    };
+    // The badge stays at the right edge even if the version gives way. Draw it first and use its actual width.
+    const float badge_w = len_of(r.badge) ? badge_at(d, e, right, cy, r.badge.ptr, r.badge.len, r.tone, a) : 0;
+    float trailing_w = 0, trailing_h = 0;
+    if (len_of(r.trailing))
+        w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, r.trailing.ptr, r.trailing.len, 0, &trailing_w, &trailing_h);
+    const std::string_view title(tx.title, tx.title_n), line(tx.sub, tx.sub_n);
+    const klist::RowEnd end = klist::row_end(right - x, width_of(title_style, title_size)(title), badge_w,
+                                             small ? badge_w : w::px(e, geo::kBadgeCol), trailing_w,
+                                             small ? trailing_w : w::px(e, geo::kTrailingCol), w::px(e, geo::kColGap));
+    if (end.badge > 0) right -= end.badge + w::px(e, geo::kColGap);
+    if (end.trailing > 0) {
         w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, right, cy, r.trailing.ptr, r.trailing.len, sub, a,
                 KILN_RENDER_TEXT_RIGHT | KILN_RENDER_TEXT_CENTER_Y);
-        float tw = 0, th = 0;
-        w::measure(e, KILN_TEXT_STYLE_UI_SECONDARY, r.trailing.ptr, r.trailing.len, 0, &tw, &th);
-        right -= std::max(tw, small ? 0.0f : w::px(e, geo::kTrailingCol)) + w::px(e, geo::kColGap);
+        right -= end.trailing + w::px(e, geo::kColGap);
     }
-    // the name and the second line, clipped to the space left
-    d->PushClipRect(ImVec2(x, y0), ImVec2(std::max(x, right), y1), true);
+    const float room = std::max(0.0f, right - x);
+    const std::string name = klist::cut_to(title, room, width_of(title_style, title_size));
+    d->PushClipRect(ImVec2(x, y0), ImVec2(x + room, y1), true);
     if (small) {
-        w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, x, cy, tx.title, tx.title_n, ink, a, KILN_RENDER_TEXT_CENTER_Y, small_text(e));
+        w::text(d, e, KILN_TEXT_STYLE_UI_CONTROL, x, cy, name.data(), name.size(), ink, a, KILN_RENDER_TEXT_CENTER_Y, small_text(e));
     } else {
         // two line boxes (.rowname strong, small: the type tokens' line heights) and the gap, centred in the row
         const float t_h = line_px(e, KILN_TEXT_STYLE_UI_LIST_NAME), s_h = tx.sub_n ? line_px(e, KILN_TEXT_STYLE_UI_SECONDARY) : 0;
         const float gap = tx.sub_n ? w::px(e, geo::kSubtitleGap) : 0;
         const float top = cy - (t_h + gap + s_h) * 0.5f;
-        w::text(d, e, KILN_TEXT_STYLE_UI_LIST_NAME, x, std::round(top + t_h * 0.5f), tx.title, tx.title_n, ink, a,
+        w::text(d, e, KILN_TEXT_STYLE_UI_LIST_NAME, x, std::round(top + t_h * 0.5f), name.data(), name.size(), ink, a,
                 KILN_RENDER_TEXT_CENTER_Y);
-        if (tx.sub_n)
-            w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, x, std::round(top + t_h + gap + s_h * 0.5f), tx.sub, tx.sub_n,
+        if (tx.sub_n) {
+            const std::string under = klist::cut_to(line, room, width_of(KILN_TEXT_STYLE_UI_SECONDARY, 0));
+            w::text(d, e, KILN_TEXT_STYLE_UI_SECONDARY, x, std::round(top + t_h + gap + s_h * 0.5f), under.data(), under.size(),
                     tx.sub_is_error ? tok(e, KILN_UI_TOKEN_BAD) : sub, a, KILN_RENDER_TEXT_CENTER_Y);
+        }
     }
     d->PopClipRect();
 }

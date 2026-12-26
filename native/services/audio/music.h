@@ -14,7 +14,9 @@ std::unordered_map<KilnHandle, std::shared_ptr<mix::Pin>> pins;
 std::vector<std::shared_ptr<mix::Batch>> batches;
 std::vector<KilnAudioTrack> current_tracks;
 Entry attenuation;
-uint64_t observe_until = 0;
+uint64_t observe_until = 0, next_look = 0;
+constexpr uint64_t kObserveNs = 5'000'000'000; // a mod that shows the tracks may look only every few seconds
+constexpr uint64_t kLookNs = 100'000'000;      // the names behind the snapshot cost a walk and resource reads
 
 void retarget(int64_t duration) {
     float target = 1;
@@ -65,7 +67,7 @@ size_t KILN_CALL music_read(float* gain, KilnAudioTrack* out, size_t cap) {
     std::lock_guard lk(g_mu);
     if (!mix::enable()) return SIZE_MAX;
     mix::active = true;
-    observe_until = fade_clock() + 250'000'000;
+    observe_until = fade_clock() + kObserveNs;
     if (gain) *gain = mix::gain();
     if (out) std::copy_n(current_tracks.begin(), std::min(cap, current_tracks.size()), out);
     return current_tracks.size();
@@ -314,7 +316,16 @@ bool step_batch(mix::Batch& b, bool client_tick, uintptr_t world) {
         }
     }
     if (stage == mix::Waiting) {
-        if (fade_clock() < b.deadline + kNoMixerNs) return false;
+        if (fade_clock() < b.deadline + kNoMixerNs) {
+            // The mixer may let them go before the next drain, so what was asked for meanwhile is applied now.
+            for (uint32_t i = 0; i < b.layers.size(); ++i) {
+                auto& e = entry(i);
+                if (!e.fade_in) step_volume(e);
+                step_pitch(e);
+                step_position(e, client_tick, world); // an entity gone by now ends its layer after the start
+            }
+            return false;
+        }
         if (b.stage.compare_exchange_strong(stage, mix::Failed)) { // else the mixer decided just now
             stage = mix::Failed;
             b.missing = 0;
@@ -347,15 +358,22 @@ void drain_music(bool client_tick, uintptr_t world) {
         auto& p = *kv.second;
         if (kiln::retire::gone(p.owner)) p.ending = true;
         if (p.ending) return p.samples.empty() || p.released.load();
-        if (p.samples.empty() && p.state == 1 && !resolve_takes(p)) {
+        // A mod's load can ask before the game has made its sound system. That is no missing cue.
+        if (p.samples.empty() && p.state == 1 && g_sys.load() && !resolve_takes(p)) {
             p.samples.clear();
             p.state = 0;
         }
         return false;
     });
-    if (!mix::fake && g_sys.load() && (!holds.empty() || attenuation.fade_ns || fade_clock() < observe_until))
+    // The holds need only the mixer's own snapshot. Its rows get names while somebody reads them.
+    const auto now = fade_clock();
+    if (mix::fake || !g_sys.load() || now >= observe_until) {
+        current_tracks.clear();
+        next_look = 0;
+    } else if (now >= next_look) {
         collect_tracks();
-    else current_tracks.clear();
+        next_look = now + kLookNs;
+    }
     for (auto it = batches.begin(); it != batches.end(); ) {
         if (step_batch(**it, client_tick, world)) it = batches.erase(it);
         else ++it;

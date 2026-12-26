@@ -166,7 +166,7 @@ internal static class BlockJson
                                 if (!entry.Value.TryGetProperty("resource", out var resEl) || resEl.ValueKind != JsonValueKind.String || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
                                 if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String || typeEl.GetString() is not { Length: > 0 } copyType) continue;
                                 Guid copyGuid;
-                                if (entry.Value.TryGetProperty("guid", out var gEl))
+                                if (entry.Value.TryGetProperty("guid", out var gEl) && gEl.ValueKind != JsonValueKind.Null)  // null: derived, as kiln.content reads it
                                 {
                                     if (gEl.ValueKind != JsonValueKind.String || !Guid.TryParse(gEl.GetString(), out copyGuid)) continue;
                                 }

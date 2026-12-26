@@ -1,6 +1,5 @@
 {
   "air_current": {
-    "help": "Aufwinde beim Gleiten prüfen",
     "steps": "Spieler {0} · Abweichende Luftströmung in {1} Schritten."
   },
   "equipment_manager": {
@@ -1139,7 +1138,8 @@
     "hide_raw": "Rohe ID ausblenden",
     "toast": {
       "bound": "{action}: {key}",
-      "reset": "{owner}: Tasten auf Standard zurückgesetzt"
+      "reset": "{owner}: Tasten auf Standard zurückgesetzt",
+      "unhidden": "{action}: Suche oder Filter ausgeschaltet, damit die Aktion zu sehen ist"
     },
     "pad": {
       "up": "Steuerkreuz oben",
@@ -1433,6 +1433,17 @@
       "keep": "Weiter bearbeiten",
       "act": "Verwerfen"
     }
+  },
+  "hudmouse": {
+    "key": "HUD bedienen",
+    "mode": "Mausmodus",
+    "hold": "{key} halten · Maus",
+    "press": "{key} drücken · Maus",
+    "hold_help": "Zum Klicken gedrückt halten.",
+    "toggle_help": "Zum Ein- und Ausschalten drücken.",
+    "sticks": "Linken Stick gedrückt halten, dann den rechten drücken.",
+    "use_hold": "Auf Halten wechseln",
+    "use_toggle": "Auf Umschalten wechseln"
   },
   "hudarrange": {
     "title": "HUD anordnen",

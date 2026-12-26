@@ -40,6 +40,16 @@ internal static unsafe class ShellScenes
         // or without scaling; and the arrange mode over a stand-in HUD: a drag near the middle of the screen (the snap's guide), an
         // inner part selected, the question about unsaved changes, a controller with a hidden part selected, a player's bar dragged
         ["hud"] = new(1920, 1080, r => HudScenes.Page(r, new())),
+        ["hud-mouse-en"] = new(1280, 720, r => HudScenes.Mouse(r, false, false)) { UiScale = 1 },
+        ["hud-mouse-de"] = new(1280, 720, r => HudScenes.Mouse(r, true, false)) { UiScale = 1 },
+        ["keys-hud-mouse-plain-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true, clash: false)),
+        ["keys-hud-mouse-plain-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true, clash: false)),
+        ["keys-hud-mouse-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)),
+        ["keys-hud-mouse-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)),
+        ["keys-hud-mouse-max-en"] = new(1920, 1080, r => HudScenes.Mouse(r, false, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de"] = new(1920, 1080, r => HudScenes.Mouse(r, true, true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de-800"] = new(1280, 800, r => HudScenes.Mouse(r, true, true)) { UiScale = 1, TextScale = 1.4f },
+        ["keys-hud-mouse-max-de-wide"] = new(3440, 1440, r => HudScenes.Mouse(r, true, true)) { UiScale = 2, TextScale = 1.4f },
         ["hud-edited"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true })),
         ["hud-controller"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Downs = 2 })) { Input = "xbox" },
         ["hud-paused"] = new(1920, 1080, r => HudScenes.Page(r, new() { Edited = true, Screen = ScreenKind.PauseMenu })),
@@ -213,7 +223,55 @@ internal static unsafe class ShellScenes
         ["mods-pair-both"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.BothFailed)),
         ["mods-pair-off"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.GameOff)),
         ["mods-pair-max"] = new(1920, 1080, r => PairScenes.Scene(r, PairScenes.Show.Pair)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Keys page's clash rows as controls (PlatesSystemPages.KeysClash): nothing clashing, two and five actions on one
+        // key, and a row waiting for its new key; also at the largest Kiln size and text scale
+        ["keys-noclash"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)),
+        ["keys-noclash-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 1)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-two"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)),
+        ["keys-clash-two-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-five"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)),
+        ["keys-clash-five-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 5)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["keys-clash-listen"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)),
+        ["keys-clash-listen-max"] = new(1920, 1080, r => PlatesSystemPages.KeysClash(r, 2, listen: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        // the Mods page at the sizes a player picks: the Kiln size and text scale at their most, on three displays, and in
+        // the languages with the longest words (German, Russian) and the ones that break anywhere (Japanese)
+        ["mods-page"] = new(1920, 1080, r => ModsSizes(r)),
+        ["mods-page-800"] = new(1280, 800, r => ModsSizes(r)),
+        ["mods-page-wide"] = new(3440, 1440, r => ModsSizes(r)),
+        ["mods-page-large"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.25f, TextScale = 1.2f },
+        // PlateSpec.UiScale is pixels per unit, including the display's min(w/1920, h/1080) factor.
+        ["mods-page-max-800"] = new(1280, 800, r => ModsSizes(r)) { UiScale = 1f, TextScale = 1.4f },
+        ["mods-page-max"] = new(1920, 1080, r => ModsSizes(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-wide"] = new(3440, 1440, r => ModsSizes(r)) { UiScale = 2f, TextScale = 1.4f },
+        ["mods-detail-max"] = new(1920, 1080, r => ModsSizes(r, detail: true)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-detail-max-800"] = new(1280, 800, r => ModsSizes(r, detail: true)) { UiScale = 1f, TextScale = 1.4f },
+        ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
+        // the shell's other pages at those sizes (the plates' fixtures)
+        ["page-server-max"] = new(1920, 1080, PlatesSystemPages.Server) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-server-setup-max"] = new(1920, 1080, PlatesSystemPages.ServerSetup) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-conflicts-max"] = new(1920, 1080, PlatesSystemPages.Conflicts) { UiScale = 1.5f, TextScale = 1.4f },
+        ["page-tools-max"] = new(1920, 1080, PlatesSystemPages.Tools) { UiScale = 1.5f, TextScale = 1.4f },
     };
+
+    // The Mods page as plate 01 has it (the review profile's mods, Flame Altars chosen), Kiln's own words in a language
+    private static void ModsSizes(PlateRun r, string? language = null, bool detail = false)
+    {
+        if (language is not null)
+        {
+            var folder = KilnText.Directory;
+            KilnText.Directory = PlatesSettings.RuntimeLocales();
+            PlayerLook.Use(PlayerLook.Current with { Language = language });
+            r.Owned.Add(new Undo(() =>
+            {
+                KilnText.Directory = folder;
+                PlayerLook.Use(PlayerLook.Current with { Language = LookSettings.Default.Language });
+            }));
+        }
+        Sections(r, 0, null, null);
+        if (detail) PlatesShell.Open(r, ShellSection.Mods, "mod:flame-altars");
+    }
 
     private const int ImGuiKeyRight = 514;
     private const string HammerEpic = "Weapon_T6_2H_HammerEpic_01";  // Hammer Of The Piercing Gaze: gear, levels, a rarity
@@ -240,10 +298,14 @@ internal static unsafe class ShellScenes
             using (var run = new PlateRun(spec, work, w, h, mock))
             {
                 Plates.Reset(spec);
-                if (scene.TextScale is { } ts)
+                // The HUD shortcut shares F2 with Journal. Hold its glow steady too, even with the list filtered out.
+                var still = name == "keys-filtered-empty" || name.StartsWith("keys-clash-", StringComparison.Ordinal)
+                    || name.StartsWith("keys-hud-mouse-", StringComparison.Ordinal);
+                if (scene.TextScale.HasValue || still)
                 {
-                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts });
-                    UiGameLook.SetPlayer(ts, false, false);
+                    var ts = scene.TextScale ?? 1f;
+                    PlayerLook.Use(PlayerLook.Current with { TextScale = ts, ReducedMotion = still });
+                    UiGameLook.SetPlayer(ts, false, still);
                 }
                 Plates.SetInput(Plates.Lib, glyphs ?? scene.Input ?? "keyboard");
                 scene.Draw(run);

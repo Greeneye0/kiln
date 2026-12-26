@@ -43,7 +43,8 @@ public sealed record GameMusicState(float Volume, IReadOnlyList<GameMusicHolder>
 /// <summary>One layer. With no position or entity it plays in 2D. A position with an entity is its fallback.</summary>
 /// <param name="Cue">The sound to play.</param>
 /// <param name="Volume">Its own volume, 0 to 1.</param>
-/// <param name="Scene">The game's sound group whose slider it follows. Null picks Game for a place or entity, Ui otherwise.</param>
+/// <param name="Scene">The game's sound group whose slider it follows. Null picks Game for a place or entity, otherwise the
+/// scene of a mod's cooked cue, else Ui, as <see cref="Sound.Play2D"/> does. In 2D, Game becomes Ui.</param>
 /// <param name="At">Where it plays.</param>
 /// <param name="Entity">What it follows.</param>
 public readonly record struct SoundLayer(SoundId Cue, float Volume = 1, SoundScene? Scene = null,
@@ -53,23 +54,44 @@ public readonly record struct SoundLayer(SoundId Cue, float Volume = 1, SoundSce
     public string DisplayName => Cue.ToString();
 }
 
-/// <summary>A single mixer start. Keep the group while it plays. Disposing it stops all its layers.</summary>
+/// <summary>Several sounds started in the same block of sound. Disposing the group stops all its layers. Letting go of it
+/// without disposing lets them play on.</summary>
 public sealed class SoundGroup : IDisposable
 {
     internal SoundGroup(SoundHandle[] layers) => Layers = Array.AsReadOnly(layers);
-    /// <summary>Handles in request order, available immediately even while loading.</summary>
+    /// <summary>Handles in request order, available immediately even while loading. Each one is
+    /// <see cref="SoundHandle.None"/> when the mod has already unloaded.</summary>
     public IReadOnlyList<SoundHandle> Layers { get; }
+    /// <summary>The group as one sound. Pending until all layers start together, then Playing until the last one ends.
+    /// Failed when a layer could not start (see <see cref="Failure"/>), else Stopped. None once Kiln has forgotten the
+    /// handles, at least a minute after the end.</summary>
+    public SoundState State
+    {
+        get
+        {
+            var states = Layers.Select(Sound.State).ToArray();
+            foreach (var s in (ReadOnlySpan<SoundState>)[SoundState.Pending, SoundState.Playing, SoundState.Failed])
+                if (states.Contains(s)) return s;
+            return states[0];
+        }
+    }
     /// <summary>The first layer that failed and its reason, while Kiln retains the finished handle.</summary>
     public SoundInfo? Failure => Layers.Select(Sound.Info).FirstOrDefault(i => i?.State == SoundState.Failed);
     /// <summary>The name to show.</summary>
     public string DisplayName => $"Sound group {Layers[0]}";
-    /// <summary>Cancel a pending start or stop every remaining layer.</summary>
-    public unsafe void Stop()
+    /// <summary>Cancel a pending start, or stop every layer that still plays.</summary>
+    /// <param name="fade">How long the layers take to fade out. Without it they stop at once, all in the same block of sound.</param>
+    public unsafe void Stop(TimeSpan fade = default)
     {
+        if (fade > TimeSpan.Zero)
+        {
+            foreach (var h in Layers) Sound.Stop(h, fade);
+            return;
+        }
         var t = MusicControl.Table;
         if (t != null) t->StopGroup(Layers[0].Value);
     }
-    /// <summary>Same as <see cref="Stop"/>.</summary>
+    /// <summary>Stops all layers at once. A fade that <see cref="Stop"/> has begun goes on to its end.</summary>
     public void Dispose() => Stop();
 }
 
@@ -93,7 +115,8 @@ public sealed class SoundPreload : IDisposable
     public SoundId Cue { get; }
     /// <summary>The name to show: the cue.</summary>
     public string DisplayName => Cue.ToString();
-    /// <summary>Missing after release or when a take could not be resolved.</summary>
+    /// <summary>Loading until the mixer holds every take. That includes the time before the game has a sound system, and a PC
+    /// without a sound device. Missing after release, or when a take could not be found or loaded.</summary>
     public unsafe SoundLoadState State
     {
         get
@@ -115,7 +138,7 @@ public static partial class Audio
 {
     /// <summary>Hold the local game's music at a fraction of normal until disposal, timeout, a mod fault, unload or
     /// world end. Opt into keeping it through the menu. The quietest request wins. Client only, since 1.0.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusic(float volume = 0, TimeSpan fadeOut = default, TimeSpan fadeIn = default,
         TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) =>
         ModContext.TryCaller("Audio.HoldGameMusic", Assembly.GetCallingAssembly(), out var mod)
@@ -124,7 +147,7 @@ public static partial class Audio
 
     /// <summary>On the server tick, hold one player's game music until disposal, world exit or timeout.
     /// Older clients ignore this request. The server receives no playback acknowledgement.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default,
         TimeSpan fadeIn = default, TimeSpan? timeout = null, string? reason = null) =>
         ModContext.TryCaller("Audio.HoldGameMusicFor", Assembly.GetCallingAssembly(), out var mod)
@@ -134,16 +157,20 @@ public static partial class Audio
     /// <summary>Local game music and its holders. Reading requests an updated track list for the next mixer passes.</summary>
     public static GameMusicState GameMusic => MusicControl.Read();
 
-    /// <summary>Start all layers together on this client. Wait up to two seconds by default. Pass zero to fail on
-    /// the first load check. Inspect <see cref="SoundGroup.Failure"/> for the failed handle and reason.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    /// <summary>Start all layers together on this client, or none. A layer whose sound is still loading holds the others
+    /// back. When one cannot start, <see cref="SoundGroup.Failure"/> names it and why. Stopping one layer before the start
+    /// cancels the group. Leaving the world stops every group. Since 1.0.</summary>
+    /// <param name="layers">The sounds, in the order of <see cref="SoundGroup.Layers"/>.</param>
+    /// <param name="wait">How long the sounds may take to load. Two seconds by default. Zero fails on the first look when
+    /// one isn't loaded yet.</param>
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundGroup PlayGroup(IReadOnlyList<SoundLayer> layers, TimeSpan? wait = null)
     {
         ArgumentNullException.ThrowIfNull(layers);
         if (layers.Count == 0) throw new ArgumentException("Give the group at least one layer.", nameof(layers));
         if (wait < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(wait));
         if (!ModContext.TryCaller("Audio.PlayGroup", Assembly.GetCallingAssembly(), out var mod))
-            throw new ObjectDisposedException("mod");
+            return new SoundGroup(new SoundHandle[layers.Count]);
         var t = MusicControl.Require();
         var plays = new AudioNative.Play[layers.Count];
         var ids = new uint[plays.Length];
@@ -155,7 +182,9 @@ public static partial class Audio
                 var l = layers[i];
                 if (l.Cue.IsNone || !float.IsFinite(l.Volume))
                     throw new ArgumentException($"Layer {i} needs a cue and a finite volume.", nameof(layers));
-                var scene = l.Scene ?? (l.At.HasValue || !l.Entity.IsNone ? SoundScene.Game : SoundScene.Ui);
+                var placed = l.At.HasValue || !l.Entity.IsNone;
+                var scene = l.Scene ?? (placed ? SoundScene.Game : CookIndex.Cue(l.Cue.Cue)?.DefaultScene ?? SoundScene.Ui);
+                if (!placed && scene == SoundScene.Game) scene = SoundScene.Ui;  // it would sit at the world's origin
                 if (!SoundSceneNames.TryTo(scene, out var raw, out var why))
                     throw new KilnUnavailableException("audio.mixer", why);
                 p[i] = new AudioNative.Play
@@ -169,11 +198,14 @@ public static partial class Audio
             if (t->PlayGroup(mod?.Owner ?? 0, p, (uint)ids.Length, AudioCore.FadeNs(wait ?? TimeSpan.FromSeconds(2)), h) != AudioNative.Ok)
                 throw new KilnUnavailableException("audio.mixer", "The audio service could not queue this group.");
         }
+        for (var i = 0; i < ids.Length; i++)  // as a sound played alone: the game may never end a streamed one-shot
+            if (CookIndex.Cue(layers[i].Cue.Cue) is { Loop: false, DurationMs: > 0 } c)
+                Lengths.Track(new SoundHandle(ids[i]), c.DurationMs, null, layers[i].Cue.Cue);
         return new SoundGroup(Array.ConvertAll(ids, id => new SoundHandle(id)));
     }
 
     /// <summary>Ask the local mixer to keep a cue's takes loaded without playing them. Since 1.0.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static unsafe SoundPreload Preload(SoundId cue)
     {
         if (cue.IsNone) throw new ArgumentException("Choose a cue.", nameof(cue));

@@ -80,6 +80,23 @@ internal sealed class PageKeys : IKilnPage
     private bool _onButtons;           // a side-panel button has the focus (the hint bar's Confirm says Choose there)
     private int _stick, _stickWas;     // the left stick's new tilt this frame (1 right, -1 left: KeysModel.StickTilt), and last frame's
     private string? _captureCell;      // the cell that started the capture (focus goes back to it)
+
+    // The side panel's clash rows are two controls each (HadToRegister, 1.0): the key cap changes that key there, through the
+    // list's own capture, and the panel stays on the action it showed; the name takes the player to that action's cell.
+    private sealed record RowCapture(string? Shown, KeyDevice Column, int Index, string Row, KeyDevice RowColumn, int RowSlot,
+        string Cap);
+    private RowCapture? _from;         // a capture a row's cap started: what the panel showed, with its cell, and the row's
+    // the row changed last from the panel, listed on while the panel stays there: its new key may clash with someone else
+    private (string? Shown, string Row, KeyDevice Column, int Slot)? _changed;
+    private string? _held;             // the panel stays on it after a row's change, even where a filter took its row away
+    private string? _pendingRow;       // the clash row's control that takes the focus when the panel draws it
+    private bool _toRows;              // Right on a rightmost cell this frame: the first clash row takes the focus
+    private bool _upToRows;            // Up from the first button: return to the last clash row
+    private bool _subtitleFocused;     // let the player scroll freely once the HUD shortcut has come into view
+    private bool _panelHasRows;        // the panel drew a clash row's control (so Right goes to the rows, not the buttons)
+    private bool _onRowName, _onRowCap;  // a clash row's name or cap has the focus (the hint bar says what Confirm does)
+    private string? _rowFocused;       // the row control that had the focus last frame: another one sounds
+    private string? _rowsOf;           // the action the scrolled clash list was last drawn for: another starts at its top
     private int _builtCount = -1;
     private long _builtStamp;
     private string _builtLanguage = "";
@@ -108,7 +125,9 @@ internal sealed class PageKeys : IKilnPage
         return new Color(L(a.R, b.R), L(a.G, b.G), L(a.B, b.B), L(a.A, b.A));
     }
 
-    private sealed record CellText(string Hit, string Focus, string Face, IReadOnlyList<KeyAction> Shared);
+    // ClashName and ClashCap: the ids of the two controls of this key's row in the side panel's clash list
+    private sealed record CellText(string Hit, string Focus, string Face, IReadOnlyList<KeyAction> Shared, string ClashName,
+        string ClashCap);
 
     private sealed class RowText
     {
@@ -134,8 +153,9 @@ internal sealed class PageKeys : IKilnPage
                     var chord = a.On(device, i);
                     var face = device == KeyDevice.Keyboard && a.Emf is { } row ? row.Face :
                         chord.IsNone ? "" : chord.IsPad ? KeysModel.PadWords(chord) : KeyLayout.Show(chord);
+                    var inPanel = "##kiln.clash." + a.Id + suffix + Suffix(i);
                     result[i] = new CellText("##kiln.keys." + a.Id + suffix + Suffix(i), CellKey(a.Id, device, i),
-                        face, KeysModel.SharedOn(a, device, clashes, i));
+                        face, KeysModel.SharedOn(a, device, clashes, i), inPanel + ".name", inPanel + ".cap");
                 }
                 return result;
             }
@@ -285,8 +305,8 @@ internal sealed class PageKeys : IKilnPage
     {
         if (ReferenceEquals(_sortedFrom, _shown) || !(_conflictsOnly || _changedOnly || !string.IsNullOrWhiteSpace(_search)) ||
             Capture.Armed) return;
-        if (_selected is not { } id || Shows(_shown, id) || !Shows(_sorted, id)) return;
-        var wanted = _onCell || _onButtons || _pendingFocus is not null || _restoreCell;
+        if (_selected is not { } id || id == _held || Shows(_shown, id) || !Shows(_sorted, id)) return;
+        var wanted = _onCell || _onButtons || _onRowName || _onRowCap || _pendingFocus is not null || _restoreCell;
         _pendingFocus = null;
         _restoreCell = false;
         if (!wanted || !(ctx.NavVisible || ctx.Device == ShellDevice.Gamepad)) return;
@@ -317,6 +337,9 @@ internal sealed class PageKeys : IKilnPage
 
     /// <summary>Tests: the captured key the page asks about.</summary>
     internal KeyChange? AskedForTests => _asked;
+
+    /// <summary>Tests: the action the side panel shows, with the column and slot of its cell.</summary>
+    internal (string? Id, KeyDevice Column, int Index) SelectedForTests => (_selected, _column, _index);
 
     /// <summary>The preview: the filters as their check boxes would have them.</summary>
     internal void FilterForTests(bool conflictsOnly, bool changedOnly)
@@ -381,6 +404,10 @@ internal sealed class PageKeys : IKilnPage
         var split = SystemSplit.Of(ctx.Content, d.S);
         _stick = StickPush(ctx.Device == ShellDevice.Gamepad);
         _inspectClick = null;
+        // As on Mods, submit the child we are leaving first. ImGui restores the current item's child when
+        // it encounters that item, cancelling a request made earlier in the other child.
+        var returning = (_onRowName || _onRowCap || _onButtons) && (_pendingFocus is not null || _toFilter || _restoreCell);
+        if (returning) DrawInfo(d, split.Info);
         DrawBook(d, split.Book);
         // Apply after all cells: the previously focused cell might be later in the book.
         if (_inspectClick is { } id)
@@ -392,8 +419,8 @@ internal sealed class PageKeys : IKilnPage
             _index = 0;
             _pendingFocus = CellKey(id, _column);
         }
-        DrawInfo(d, split.Info);
-        _toButtons = false;  // a Right the panel did not take (no buttons drawn) is not kept for a later frame
+        if (!returning) DrawInfo(d, split.Info);
+        _toButtons = _toRows = false;  // a Right the panel did not take (nothing drawn for it) is not kept for a later frame
         if (_searchTyping) ctx.HoldKeys();  // the search has the keyboard (its Esc and B are its own): the shell's keys wait
     }
 
@@ -442,13 +469,14 @@ internal sealed class PageKeys : IKilnPage
         }
         if (_asked is not null)
         {
+            // (while asked, a clash row's cap goes to its action as its name does)
             hints.Add(ShellHintAction.Back, KilnText.T("keyspage.hint.cancel"));
-            hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons ? "shell.hints.choose" : "keyspage.hint.rebind"));
+            hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons || _onRowName || _onRowCap ? "shell.hints.choose" : "keyspage.hint.rebind"));
             return;
         }
         hints.Add(ShellHintAction.Search, KilnText.T("shell.hints.search"));
         hints.Add(ShellHintAction.Scroll, KilnText.T("shell.hints.scroll"));
-        hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons ? "shell.hints.choose" : "keyspage.hint.rebind"));
+        hints.Add(ShellHintAction.Confirm, KilnText.T(_onButtons || _onRowName ? "shell.hints.choose" : "keyspage.hint.rebind"));
     }
 
     public bool Open(string target, ShellPageContext ctx)
@@ -465,6 +493,9 @@ internal sealed class PageKeys : IKilnPage
             _conflictsOnly = _changedOnly = false;
             Reshow();
         }
+        _from = null;
+        _changed = null;
+        _held = null;
         _selected = id;
         _column = KeyDevice.Keyboard;
         _index = 0;
@@ -511,6 +542,7 @@ internal sealed class PageKeys : IKilnPage
         // a question goes with a new capture; dropped after the capture is replaced, so that a press the old capture took on the
         // window thread just now either sees the new one and drops its own question (Ask), or has asked already and is dropped here
         _asked = null;
+        _from = null;  // the row's own press sets it again, after this
         capture.Arm(a.Id, device, single: a.Emf is not null, modifierOnly: a.ClickModifier, index: index,
             others: OtherKeys(a, device, index));
         var from = index;
@@ -563,7 +595,11 @@ internal sealed class PageKeys : IKilnPage
     // capture is seen here, or the render thread's drop of the question comes after.
     private void Ask(KeyAction action, KeyChord chord, KeyCapture capture)
     {
-        if (ChangeOf(action, capture.Device, capture.Index, chord) is not { } q) return;
+        if (ChangeOf(action, capture.Device, capture.Index, chord) is not { } q)
+        {
+            capture.Settle();  // the same key again: nothing is asked, so nothing waits
+            return;
+        }
         StepForTests?.Invoke("asking");
         Interlocked.Exchange(ref _asked, q);
         StepForTests?.Invoke("asked");
@@ -598,7 +634,10 @@ internal sealed class PageKeys : IKilnPage
             _focusAsked = _showAsked = false;
             return;
         }
-        if (Capture.Armed || _selected != q.Action.Id || _column != q.Device || _index != q.Index || !Shows(_shown, q.Action.Id) ||
+        // (a clash row's action, or the one the panel is kept on after a row's change, may have no row in the list: the
+        // question is the panel's)
+        if (Capture.Armed || _selected != q.Action.Id || _column != q.Device || _index != q.Index ||
+            !(q.Action.Id == _held || q.Action.Id == _from?.Row || Shows(_shown, q.Action.Id)) ||
             !Available(q.Action) || Find(q.Action.Id)?.On(q.Device, q.Index) != q.Old)
         {
             Interlocked.CompareExchange(ref _asked, null, q);
@@ -680,7 +719,7 @@ internal sealed class PageKeys : IKilnPage
         if (slot is not null && !action.OneKey
             ? KeyBindings.EditSlot(id, slot.Id, chord, saveNow: false, action.BindingToken)
             : KeyBindings.RebindSoon(id, chord, token: action.BindingToken))
-            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.Name), ("key", shown)), ToastKind.Success, 2.5);
+            Hud.Toast(KilnText.T("keyspage.toast.bound", ("action", action.PromptName), ("key", shown)), ToastKind.Success, 2.5);
         else if (id == KeyBindings.MenuId)
             Hud.Toast(KilnText.T(chord.IsPad ? "keys.toast.pad_menu" : "keys.toast.wheel_menu", ("key", shown)), ToastKind.Warning, 4);
     }
@@ -735,10 +774,12 @@ internal sealed class PageKeys : IKilnPage
         if (!Capture.Armed && _captureAction is not null)
         {
             // a new second key's cell that got a key is still there: the question's buttons take the focus, not the old cell
-            _restoreCell = !_searchTyping && !(Capture.Waiting && Capture.Index >= _captureAction.Count(Capture.Device));
+            // (a clash row's capture puts the focus back itself, Return: never on the row action's cell)
+            if (_from is null) _restoreCell = !_searchTyping && !(Capture.Waiting && Capture.Index >= _captureAction.Count(Capture.Device));
             _captureAction = null;
         }
         TickAsked();
+        Return(ctx);
         // the new cell went (Cancel, the question's Cancel): the panel is the column's cell the player came from; so did a second
         // key's own cell (the owner's reset, the mod's ResetSlot): the column's first. A keyboard's or a controller's focus was
         // on that cell, or on the panel's buttons for it, and goes along; no wish to focus the cell that went stays.
@@ -757,6 +798,31 @@ internal sealed class PageKeys : IKilnPage
         else if (_holdFrames > 0) _holdFrames--;
         else return;
         ctx.HoldKeys();
+    }
+
+    // A capture a clash row's cap started has ended (confirmed, kept, cancelled, its action gone): the panel shows the action
+    // it listed again, with its cell, and a keyboard's or a controller's focus goes back to the row's cap or, where the row is
+    // gone (the clash is solved), to the first row that is left, else to that action's cell.
+    private void Return(ShellPageContext ctx)
+    {
+        if (_from is not { } from || Capture.Waiting || _asked is not null) return;
+        _from = null;
+        var wanted = !_searchTyping && (_restoreCell || _onButtons || _onRowName || _onRowCap);
+        _restoreCell = false;
+        _captureCell = null;
+        _changed = (from.Shown, from.Row, from.RowColumn, from.RowSlot);
+        var shown = Find(from.Shown);
+        if (from.Shown is null || shown is not null)
+        {
+            (_selected, _column) = (from.Shown, from.Column);
+            _index = shown is null ? 0 : Math.Min(from.Index, CellsOf(shown, from.Column) - 1);
+            _held = from.Shown;
+        }
+        if (!wanted || !(ctx.NavVisible || ctx.Device == ShellDevice.Gamepad)) return;
+        var rows = Controls(PanelRows(Find(_selected)), _selected);
+        if (rows.Any(t => t.Cap == from.Cap)) _pendingRow = from.Cap;
+        else if (FirstControl(rows) is { } first) _pendingRow = first;
+        else if (Find(_selected) is { } a) BackToCell(a);
     }
 
     // The controller buttons held now: kiln.ui's input snapshot and the game's poll of every controller. The snapshot alone
@@ -884,6 +950,7 @@ internal sealed class PageKeys : IKilnPage
         if (flipped)
         {
             if (Capture.Armed) StopCapture(restoreCell: false);  // its row may go: no key is taken for a row nobody sees
+            _held = null;  // the panel follows the list again
             Reshow();
             _toTop = true;
         }
@@ -934,15 +1001,22 @@ internal sealed class PageKeys : IKilnPage
         var ctx = d.Ctx;
         var sortLeft = x1 - _sort.Width(ui, d.S, x1 - x0);
         if (ctx.WantsFocus(SearchFocus)) ui.FocusKeyboardHere();
+        // Use the same short word as the search shortcut when the full prompt would run into the selector.
+        var hint = KilnText.T("keyspage.search");
+        var chrome = d.U(SearchHintChrome + ModListSort.Gap);
+        if (d.Measure(hint, GameTextStyle.UiPlaceholder).W + chrome > sortLeft - x0)
+        {
+            hint = KilnText.T("shell.hints.search");
+            var need = x0 + chrome + d.Measure(hint, GameTextStyle.UiPlaceholder).W;
+            sortLeft = Math.Max(sortLeft, Math.Min(need, x1 - d.U(PageMods.SelectMinW)));
+        }
         var fieldRight = sortLeft - d.U(ModListSort.Gap);
         ui.PlaceNextWidget(x0, top, fieldRight, top + d.U(SearchH));
         var term = _search;
-        // kiln.ui draws an empty field's hint whole, past the field's end: it is cut to the field (at the largest Kiln size it
-        // ran into the sort selector)
-        var hint = d.Fit(KilnText.T("keyspage.search"), GameTextStyle.UiPlaceholder, 0, fieldRight - x0 - d.U(SearchHintChrome));
         if (ui.SearchField("##kiln.keys.search", ref term, hint))
         {
             _search = term;
+            _held = null;
             Reshow();
             _toTop = true;  // a new search starts at its first match
         }
@@ -1075,10 +1149,24 @@ internal sealed class PageKeys : IKilnPage
         var rowText = TextOf(a);
         var shared = rowText.Shared;
         var clashing = shared.Count > 0;
+        var twoLines = clashing || a.Subtitle != null;
         int keys = CellsOf(a, KeyDevice.Keyboard), pads = CellsOf(a, KeyDevice.Controller);
         var count = Math.Max(keys, pads);
         var step = d.U(RowHeightUnits(false, PageSettings.Grow(d.T)));
-        var h = d.U(RowHeightUnits(clashing, PageSettings.Grow(d.T))) + (count - 1) * step;
+        var h = d.U(RowHeightUnits(twoLines, PageSettings.Grow(d.T))) + (count - 1) * step;
+        float nx = x0 + d.U(10), nameRoom = Math.Max(0, key0 - d.U(12) - nx);
+        // With very little name space, give the HUD shortcut's subtitle and its conflict their own
+        // lines. Keep the two-line layout wherever the same words fit side by side.
+        var stacked = a.Subtitle is { } noteText && clashing &&
+            d.Measure(noteText, GameTextStyle.UiSecondary, 16).W + d.U(16) +
+            d.Measure(shared.Count == 1 ? TextOf(shared[0]).OwnerAndName : rowText.SharedLine,
+                GameTextStyle.UiSecondary, 16).W > nameRoom;
+        var wrapTitle = clashing && a.Subtitle != null && d.Measure(a.Name, GameTextStyle.UiBody, 23).W > nameRoom;
+        var titleSize = wrapTitle ? 18 : 23;
+        var titleLines = wrapTitle ? Math.Min(2, d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length) : 1;
+        var noteStep = d.U(22 * PageSettings.Grow(d.T));
+        if (stacked) h += noteStep;
+        if (titleLines > 1) h += d.U(titleSize * 1.3f * PageSettings.Grow(d.T));
         var visible = y + h > view0 && y < view1;
         var cellH = d.U(CellUnits);
         var cy0 = MathF.Round(y + (h - cellH - (count - 1) * step) / 2);
@@ -1098,6 +1186,16 @@ internal sealed class PageKeys : IKilnPage
             if (i < pads)
                 focused |= Cell(d, a, KeyDevice.Controller, i, ctrl0, top, ctrl1, top + cellH, visible, false, clashing, pulse);
         }
+        // ImGui scrolls to the cap, which is shorter than this row. Include the title and the conflict on arrival.
+        if (a.Subtitle is not null)
+        {
+            if (focused && !_subtitleFocused && (stacked || wrapTitle) && h <= view1 - view0)
+            {
+                var delta = y < view0 ? y - view0 : Math.Max(0, y + h - view1);
+                if (delta != 0) d.Kit.ScrollTo(d.Ui.Cursor.ScrollY + delta);
+            }
+            _subtitleFocused = focused;
+        }
         _onCell |= focused;
         if (!visible) return y + h;
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
@@ -1107,21 +1205,52 @@ internal sealed class PageKeys : IKilnPage
         if (!d.Ctx.NavVisible && !d.Ctx.ModalUp && !Capture.Armed && !UiEngine.CaptureJustEnded(BoxId) &&
             d.Hit(rowText.InspectHit, x0, y, key0 - d.U(6), y + h).Clicked)
             _inspectClick = a.Id;
-        float nx = x0 + d.U(10), nameRoom = Math.Max(0, key0 - d.U(12) - nx);
         var (_, nh) = d.Measure(a.Name, GameTextStyle.UiBody, 23);
         var cy = y + h / 2;
         var ink = a.Enabled ? UiToken.Ink : UiToken.Muted;
-        var ny = clashing ? cy - nh + d.U(2) : cy - nh / 2;
-        var nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
+        var ny = twoLines ? cy - nh + d.U(2) : cy - nh / 2;
         var sx = x0 + d.U(26);
         var sy = cy + d.U(4);
+        bool nameWhole;
+        if (a.Subtitle is { } subtitle)
+        {
+            var titleStep = d.U(titleSize * 1.3f * PageSettings.Grow(d.T));
+            if (stacked) sy -= noteStep / 2;
+            if (titleLines > 1) sy += titleStep / 2;
+            if (stacked || wrapTitle) ny = sy - titleLines * titleStep;
+            if (wrapTitle)
+            {
+                d.Paragraph(nx, ny, nameRoom, a.Name, GameTextStyle.UiBody, titleSize, ink,
+                    maxLines: 2, lineGap: 1.3f * PageSettings.Grow(d.T));
+                nameWhole = d.Wrap(a.Name, GameTextStyle.UiBody, titleSize, nameRoom).Length <= 2;
+            }
+            else
+            {
+                var title = d.Fit(a.Name, GameTextStyle.UiBody, titleSize, nameRoom);
+                d.Text(nx, ny, title, GameTextStyle.UiBody, titleSize, ink);
+                nameWhole = title == a.Name;
+            }
+            var noteSize = clashing ? TextFit.SizeFor(d.Measure(subtitle, GameTextStyle.UiSecondary, 16).W, nameRoom, 16, 14) : 16;
+            var note = d.Fit(subtitle, GameTextStyle.UiSecondary, noteSize, nameRoom);
+            d.Text(nx, sy, note, GameTextStyle.UiSecondary, noteSize, UiToken.Muted);
+            nameWhole &= note == subtitle;
+            sx = stacked ? nx : nx + d.Measure(note, GameTextStyle.UiSecondary, noteSize).W + d.U(16);
+            if (stacked) sy += noteStep;
+        }
+        else nameWhole = NameAndContext(d, a, nx, ny, nameRoom, GameTextStyle.UiBody, 23, ink);
         var sharedLine = rowText.SharedLine;
         var shownShared = sharedLine;
         if (clashing)
         {
             var (_, sh) = d.Measure("A", GameTextStyle.UiSecondary, 16);
-            DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
             var sharedRoom = Math.Max(0, key0 - d.U(12) - sx);
+            if (a.Subtitle != null)
+            {
+                if (!stacked) d.Text(sx - d.U(11), sy, "·", GameTextStyle.UiSecondary, 16, UiToken.Muted);
+                if (shared.Count == 1 && d.Measure(sharedLine, GameTextStyle.UiSecondary, 16).W > sharedRoom)
+                    sharedLine = TextOf(shared[0]).OwnerAndName;
+            }
+            else DiamondOutline(d, x0 + d.U(17), sy + sh / 2, d.U(9), d.C(UiToken.Ember, 0.80f + 0.20f * pulse));
             shownShared = d.Fit(sharedLine, GameTextStyle.UiSecondary, 16, sharedRoom);
             d.Text(sx, sy, shownShared, GameTextStyle.UiSecondary, 16, UiToken.Ember);
         }
@@ -1187,6 +1316,9 @@ internal sealed class PageKeys : IKilnPage
         if (item.Focused || (clicked && selectable && !d.Ctx.ModalUp))
         {
             d.Ctx.Focused(key);
+            // the player is on a cell of the list: the panel follows it (a row's change no longer brings the old action back)
+            _from = null;
+            _held = null;
             _index = index;
             _column = device;  // the side panel's Unbind is this column's
             if (_selected != a.Id)
@@ -1199,9 +1331,14 @@ internal sealed class PageKeys : IKilnPage
         // a controller's Right (the D-pad, or the left stick) on the row's rightmost cell goes to the side panel's buttons; the
         // D-pad's is claimed every frame the cell has the focus, so ImGui's navigation never moves on it (a press while listening
         // is the capture's: kept from ImGui); the stick cannot be claimed, but ImGui finds nothing level to move to there
-        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device, index) &&
-            (d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | _stick > 0))
-            _toButtons = true;
+        // Where the panel lists clash rows, Right goes to the first of them (the keyboard's arrow too: ImGui's own move would
+        // pick whichever row happens to be level), and Down from the rows reaches the buttons.
+        if (item.Focused && !Capture.Armed && KeysModel.RightGoesToPanel(a, device, index))
+        {
+            var pad = d.Ui.KeyPressed(UiKey.GamepadDpadRight, claim: true) | _stick > 0;
+            if (!_panelHasRows) _toButtons |= pad;
+            else if (pad | d.Ui.KeyPressed(UiKey.Right, claim: true)) _toRows = true;
+        }
         var listening = Capture.Armed && Capture.Id == a.Id && Capture.Device == device && Capture.Index == index;
         // a refused Enter, Space or A reaches ImGui's navigation too, which activates the listening cell: not the player's
         // click that stops listening (the capture keeps waiting for the other device's press, as the inspector says)
@@ -1366,6 +1503,7 @@ internal sealed class PageKeys : IKilnPage
     {
         var ui = d.Ui;
         _onButtons = false;
+        _onRowName = _onRowCap = false;
         ui.PlaceNextWidget(r.X, r.Y, r.Right, r.Bottom);
         if (!ui.BeginGamePanel("##kiln.keys.info", UiPanelStyle.Framed)) return;
         try
@@ -1417,9 +1555,68 @@ internal sealed class PageKeys : IKilnPage
         return rows;
     }
 
+    // The rows the side panel lists for an action (null: every clash) and, while it stays on the one a row was changed from,
+    // what the changed row's new key clashes with.
+    private List<(KeyAction Action, KeyChord Key)> PanelRows(KeyAction? shown)
+    {
+        var rows = ClashRows(shown);
+        if (_changed is not { } c || shown is null || shown.Id != c.Shown || Find(c.Row) is not { } row ||
+            c.Slot >= row.Count(c.Column) || TextOf(row).At(c.Column, c.Slot).Shared is not { Count: > 0 } shared) return rows;
+        var key = row.On(c.Column, c.Slot);
+        var clash = KeysModel.ClashKey(row, key);
+        Add(row, key);
+        foreach (var x in shared) Add(x, KeysModel.KeyOf(x, clash, row.AnyModifiers));
+        return rows;
+
+        void Add(KeyAction x, KeyChord k)
+        {
+            if (!rows.Any(r => r.Action.Id == x.Id && r.Key == k)) rows.Add((x, k));
+        }
+    }
+
+    // One clash row as two controls: the cell of the list its key is in, the name's id (null for the action the panel shows:
+    // the player is there) and the key cap's (null where the key can't be changed: a locked setting of another loader).
+    private readonly record struct ClashRow(KeyAction Action, KeyChord Key, KeyDevice Column, int Slot, CellText Text, string? Name,
+        string? Cap, ClashLayout Layout = default);
+
+    private List<ClashRow> Controls(List<(KeyAction Action, KeyChord Key)> rows, string? shown)
+    {
+        var controls = new List<ClashRow>(rows.Count);
+        foreach (var (a, k) in rows)
+        {
+            var column = k.IsPad ? KeyDevice.Controller : KeyDevice.Keyboard;
+            var slot = 0;
+            for (var i = 0; i < a.Count(column); i++)
+                if (a.On(column, i) == k)
+                {
+                    slot = i;
+                    break;
+                }
+            var text = TextOf(a).At(column, slot);
+            // one row for one cell: two controls of one id would be one to ImGui
+            if (controls.Any(x => x.Action.Id == a.Id && x.Column == column && x.Slot == slot)) continue;
+            controls.Add(new(a, k, column, slot, text, a.Id == shown ? null : text.ClashName, a.Accepts(column) ? text.ClashCap : null));
+        }
+        return controls;
+    }
+
+    private static string? FirstControl(List<ClashRow> rows)
+    {
+        foreach (var t in rows)
+            if ((t.Name ?? t.Cap) is { } first) return first;
+        return null;
+    }
+
     // The conflicts section's caption with its gaps, and one of its rows' height (UI units).
     private static float ConflictsHead(SystemDraw d) => d.U(16 + 10) + d.Line(GameTextStyle.UiCaption, 16);
     private const int ClashRowUnits = 42;
+
+    // A narrow side panel (a large Kiln size or text scale), where one line would cut a clash row's names to a few letters;
+    // a row there with its owner over its action; and the room a panel keeps for its first row
+    private static bool NarrowPanel(SystemDraw d, float width) => width < d.U(320) * PageSettings.Grow(d.T);
+    private static float StackedRow(SystemDraw d) =>
+        d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(4);
+    private static float FirstRow(SystemDraw d, float width) => NarrowPanel(d, width) ? StackedRow(d) : d.U(ClashRowUnits);
 
     // How many wrapped lines of optional help fit without pushing device guidance, raw ID, conflicts or the foot (its buttons
     // and the owner's reset question: bottomRoom is above them) out of the space they already occupy.
@@ -1444,8 +1641,10 @@ internal sealed class PageKeys : IKilnPage
         if (rawId is not null) afterY += rawSection;
 
         var dividerH = ConflictsHead(d);
-        var clashRowH = d.U(ClashRowUnits);
-        var conflictsNeeded = 0f;
+        var clashRowH = clashRows > 0 ? FirstRow(d, width) : d.U(ClashRowUnits);
+        // Optional help must leave the first control even when the pad instructions would consume
+        // that space. The instructions themselves take only the lines left above the clash list.
+        var conflictsNeeded = clashRows > 0 ? dividerH + clashRowH : 0f;
         if (afterY + dividerH + clashRowH <= bottomRoom)
         {
             if (clashRows == 0)
@@ -1491,7 +1690,7 @@ internal sealed class PageKeys : IKilnPage
         if (listening is not null)
         {
             heading = KilnText.T("keyspage.info.rebind");
-            text = KilnText.T(listening.ClickModifier ? "keyspage.info.press_modifier" : Capture.Device == KeyDevice.Keyboard ? "keyspage.info.press_key" : "keyspage.info.press_pad", ("action", listening.Name));
+            text = KilnText.T(listening.ClickModifier ? "keyspage.info.press_modifier" : Capture.Device == KeyDevice.Keyboard ? "keyspage.info.press_key" : "keyspage.info.press_pad", ("action", listening.PromptName));
         }
         else if (a is not null)
         {
@@ -1507,46 +1706,97 @@ internal sealed class PageKeys : IKilnPage
             heading = KilnText.T("keyspage.info.shared");
             text = KilnText.T("keyspage.info.shared_text");
         }
+        // the row changed last is listed on only while the panel stays with the action it was changed from
+        if (_changed is { } changed && _from is null && listening is null && asked is null && a?.Id != changed.Shown) _changed = null;
+        // the clashes: of the action shown (while a row's cap listens, of the one the panel showed; while a new key is asked
+        // about, who uses it already), or all of them; the row of the action the panel shows has no name to press
+        var listed = _from is { } from ? Find(from.Shown) : listening ?? a;
+        var rows = Controls(asked is not null ? UsedByNew(asked) : PanelRows(listed), asked?.Action.Id ?? listed?.Id);
         var caption = KilnText.T("keyspage.info.caption");
         var buttons = InfoButtons(a, listening, asked);
+        // a row's capture keeps the panel on another action: no second key from there
+        if (_from is not null && listening is not null) buttons = buttons.Where(b => b != KeysButton.AddKey).ToArray();
         var rawId = _raw ? (listening ?? a)?.Id : null;
         var rawH = d.Measure("A", GameTextStyle.UiSecondary, 17).H;
-        // "Add a second key" is one button more than before 1.0: where the full buttons would push the raw ID or the
-        // conflicts' first line off the panel for it, they are the compact ones
-        var keep = buttons.Contains(KeysButton.AddKey)
-            ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) + d.U(ClashRowUnits)
+        var ask = Ask(d, r, listening, asked);
+        // "Add a second key" is one button more than before 1.0, and the clash rows are controls: where the full buttons
+        // would push the raw ID or the conflicts' first line off the panel, they are the compact ones
+        var keep = buttons.Contains(KeysButton.AddKey) || (rows.Count > 0 && ask.Lines == 0)
+            ? d.U(12 + SystemDraw.InfoSectionGap) + (rawId is null ? 0 : rawH + d.U(8)) + ConflictsHead(d) +
+              (rows.Count > 0 ? FirstRow(d, width) : d.U(ClashRowUnits))
             : 0;
         var reserve = rawId is null ? 0 : d.U(12 + SystemDraw.InfoSectionGap) + rawH;  // the raw ID's line, when it is asked for
-        var foot = FootOf(d, r, caption, heading, buttons.Count, Ask(d, r, listening, asked), keep, reserve);
-        var y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
+        var subtitle = listening is null ? a?.Subtitle : null;
+        var subtitleHeight = subtitle == null ? 0 : d.Measure(subtitle, GameTextStyle.UiSecondary, 19).H + d.U(5);
+        var foot = FootOf(d, r, caption, heading, buttons.Count, ask, keep + subtitleHeight, reserve);
+        // Only a clash can force a different heading below. Otherwise draw it once in the usual order.
+        var top = rows.Count == 0 ? d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif)
+            : d.InfoBodyTop(r, foot.Caption ? caption : null, heading, foot.Motif);
+        var y = top + subtitleHeight;
         // what the inspector says stays over its foot (the buttons, and the question over them: a new key's or the owner's
         // reset; a large Kiln size or text scale, a long translation): each paragraph takes the lines that fit above it (cut
         // with "…") and the room the raw ID's line needs when it is asked for, the clashes only the room left
         var bottomRoom = d.FootBottom(r) - buttons.Count * foot.Step - foot.AskHeight;
         if (foot.AskLines > 0) bottomRoom -= d.U(12);  // a question stands apart from what is over it, as over its answers
-        int FitLines(int most, GameTextStyle style, float size, float gap) => Math.Min(most, d.LinesIn(bottomRoom - reserve - y, style, size, gap));
+        // room kept under the text for the first clash row (the rows are controls): not while a list cell listens, and never
+        // at the cost of the first line of what the panel says
+        var rowsRoom = rows.Count > 0 && (listening is null || _from is not null)
+            ? d.U(SystemDraw.InfoSectionGap) + ConflictsHead(d) + FirstRow(d, width) : 0;
+        int FitLines(int most, GameTextStyle style, float size, float gap) =>
+            Math.Min(most, d.LinesIn(bottomRoom - rowsRoom - reserve - y, style, size, gap));
         // why the last press was refused, while the page listens (read once: the window thread's presses set it)
         var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
-        var textLines = FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
+        // The paragraph adds 12 units after its last line. Even one line must leave the first control whole.
+        var textLines = rowsRoom > 0
+            ? Math.Min(4, d.LinesIn(bottomRoom - rowsRoom - reserve - y - d.U(12), GameTextStyle.UiBody, 24, 1.36f))
+            : FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
+        // At the largest Kiln size and text scale the panel's buttons can leave no room for a line of text, the caption and a
+        // row together. The rows are controls, so there the text, the help and both captions give way (a row says whose action
+        // it is, a listening one says so), and the other actions' rows come first; never why a press was refused
+        var tight = textLines < 1 && rowsRoom > 0 && refused is null;
+        if (textLines < 1 && rowsRoom > 0 && !tight) textLines = Math.Min(1, d.LinesIn(bottomRoom - reserve - y, GameTextStyle.UiBody, 24, 1.36f));
+        if (tight)
+        {
+            foot = foot with { Caption = false, Motif = false };
+            // Five actions can leave less than a single row under a two-line heading. Keep the heading to one
+            // line there, leaving the full name in the list and its tip.
+            if (subtitle == null && d.InfoBodyTop(r, null, heading, false) + reserve + d.U(8) + FirstRow(d, width) > bottomRoom)
+                heading = d.Fit(heading, GameTextStyle.UiWindowTitle, 43, width);
+            rows = [.. rows.OrderBy(t => t.Name is null)];
+        }
+        if (rows.Count == 0) y = top;
+        else if (tight && subtitle is not null)
+        {
+            // The HUD shortcut also has a second line. Fit its heading to one line above it.
+            var size = TextFit.SizeFor(d.Measure(heading, GameTextStyle.UiWindowTitle, 43).W, width, 43, 18);
+            y = r.Y + d.U(30);
+            d.Text(x0, y, d.Fit(heading, GameTextStyle.UiWindowTitle, size, width), GameTextStyle.UiWindowTitle, size);
+            y += d.Measure(heading, GameTextStyle.UiWindowTitle, size).H + d.U(12);
+        }
+        else y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
+        if (subtitle != null && y + subtitleHeight + reserve <= bottomRoom)
+        {
+            d.Text(x0, y - d.U(5), d.Fit(subtitle, GameTextStyle.UiSecondary, 19, width), GameTextStyle.UiSecondary, 19, UiToken.Muted);
+            y += subtitleHeight;
+        }
         if (refused is not null && textLines > 1)
         {
             // it says what to press instead, so it takes the instruction's later lines before it goes without its own (with
             // the listening state's three buttons at the largest sizes there is no room for both whole)
             var room = d.U(12) + ParagraphHeight(d, Math.Min(2, d.Wrap(refused, GameTextStyle.UiSecondary, 19, width).Length),
                 GameTextStyle.UiSecondary, 19, 1.3f);
-            textLines = Math.Clamp(d.LinesIn(bottomRoom - reserve - room - y, GameTextStyle.UiBody, 24, 1.36f), 1, textLines);
+            textLines = Math.Clamp(d.LinesIn(bottomRoom - rowsRoom - reserve - room - y, GameTextStyle.UiBody, 24, 1.36f), 1, textLines);
         }
-        y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) + d.U(12);
+        if (!tight) y += d.Paragraph(x0, y, width, text, GameTextStyle.UiBody, 24, UiToken.Sub, maxLines: textLines, lineGap: 1.36f) + d.U(12);
         // (while a new key is asked about: how to press that one, and who uses it already)
-        var how = asked is not null ? KeysModel.PadHowTo(asked.New)
+        var how = tight ? null : asked is not null ? KeysModel.PadHowTo(asked.New)
             : listening is null && a is { Emf: null } ? KeysModel.PadHowTo(a.On(KeyDevice.Controller, _column == KeyDevice.Controller ? _index : 0)) : null;
-        var rows = asked is not null ? UsedByNew(asked) : ClashRows(listening ?? a);
         // optional binding help (kiln#297): wraps into remaining room above guidance, raw ID, conflicts and buttons, ellipsizes
         // first, and omits itself when there is no room; capture prompts take precedence
         // (when the shortcut works, kiln#332, stands over it by the same rules)
-        if (listening is null && asked is null && a is not null)
+        if (!tight && listening is null && asked is null && a is not null)
         {
-            if (a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
+            if (a.Subtitle == null && a.ContextLabel is { } context) Optional(context, UiToken.Muted, 2);
             if (a.Help is { } help) Optional(help, UiToken.Ink, int.MaxValue);
         }
         void Optional(string said, UiToken ink, int most)
@@ -1560,12 +1810,17 @@ internal sealed class PageKeys : IKilnPage
         // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
         // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
         if (how is not null)
-            y += d.Paragraph(x0, y, width, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
-                 d.U(8);
+        {
+            var lines = rowsRoom > 0
+                ? Math.Min(2, d.LinesIn(bottomRoom - rowsRoom - reserve - y - d.U(8), GameTextStyle.UiSecondary, 19, 1.3f))
+                : FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f);
+            if (lines > 0 || rowsRoom == 0)
+                y += d.Paragraph(x0, y, width, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: lines) + d.U(8);
+        }
         // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
         // the other column's when this one is bound: said before it happens
         var other = (asked?.Device ?? Capture.Device) == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;
-        if ((listening ?? asked?.Action) is { OneKey: true } single && !single.On(other).IsNone)
+        if (!tight && (listening ?? asked?.Action) is { OneKey: true } single && !single.On(other).IsNone)
             y += d.Paragraph(x0, y, width, KilnText.T("keyspage.info.one_key", ("key", TextOf(single).At(other).Face)), GameTextStyle.UiSecondary, 19,
                 UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         if (refused is not null)
@@ -1574,38 +1829,63 @@ internal sealed class PageKeys : IKilnPage
                 maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
         }
         // an EMF key that cannot be changed now says why (no world of this player's, a guest), or why the last change was refused
-        if ((listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error ??
+        if (!tight && (listening ?? a)?.Emf is { } em && (em.Locked ?? em.Error ??
             (em.Definition?.RequiresRestart == true ? KilnText.T("settingspage.applies_next") : null)) is { } emWhy)
             y += d.Paragraph(x0, y, width, emWhy, GameTextStyle.UiSecondary, 19, UiToken.Warn, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) + d.U(8);
-        y += d.U(SystemDraw.InfoSectionGap);
+        y += d.U(tight ? 8 : SystemDraw.InfoSectionGap);
         if (rawId is not null)
         {
             if (y + rawH <= bottomRoom) d.Text(x0, y, "# " + rawId, GameTextStyle.UiSecondary, 17, UiToken.Muted);
             y += rawH + d.U(8);
         }
-        // the clashes: of the action shown, or all of them (their caption only where a line of them fits under it)
-        if (y + ConflictsHead(d) + d.U(ClashRowUnits) > bottomRoom)
+        // the clashes (their caption only where a line of them fits under it)
+        var fromButton = _upToRows;
+        _upToRows = false;
+        _panelHasRows = false;
+        if (y + (tight ? 0 : ConflictsHead(d)) + d.U(ClashRowUnits) > bottomRoom)
         {
+            _toButtons |= _toRows;
+            _pendingRow = null;
             DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
             return;
         }
-        y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
+        if (!tight) y = d.Divider(x0, x1, y, KilnText.T("keyspage.info.conflict"));
         if (rows.Count == 0)
         {
             var none = KilnText.T("keyspage.no_clash");
             d.Badge(x0 + d.BadgeWidth(none), y + d.U(22), none, UiTone.Ok);
         }
-        // Stack the owner above its action when all rows fit. Otherwise keep the original
-        // 42-unit budget used by HelpLines so adding owners never displaces another clash.
-        var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
-        var stack = y + rows.Count * tall <= bottomRoom;
-        var rowHeight = stack ? tall : d.U(ClashRowUnits);
-        foreach (var (x, k) in rows)
+        var first = FirstControl(rows);
+        _panelHasRows = first is not null;
+        if (_toRows)
         {
-            if (y + rowHeight > bottomRoom) break;
-            y = ClashLine(d, x0, x1, y, x, k, rowHeight, stack);
+            if (first is not null) _pendingRow = first;
+            else _toButtons = true;
         }
-        DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+        // ImGui cannot always move up into a scrolled child from its parent's first button. Submit
+        // the button first so the request for the last available control in the child survives.
+        var last = rows.FindLast(t => t.Cap != null || t.Name != null);
+        var returning = fromButton && first is not null && !Capture.Armed;
+        if (returning)
+        {
+            DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+            _pendingRow = last.Cap ?? last.Name;
+        }
+        var left = false;
+        var press = ClashList(d, rows, x0, x1, y, bottomRoom, listed?.Id, ref left);
+        _pendingRow = null;
+        // Cross the same boundary in the other direction. A d-pad move can otherwise stop at the child edge.
+        if (!returning && buttons.Count > 0 && !Capture.Armed && !d.Ctx.ModalUp &&
+            _rowFocused is { } on && (on == last.Cap || on == last.Name))
+            _toButtons |= d.Ui.KeyPressed(UiKey.Down, claim: true) | d.Ui.KeyPressed(UiKey.GamepadDpadDown, claim: true);
+        if (!returning) DrawButtons(d, r, x0, a, listening, asked, buttons, foot);
+        // while a new key is asked about, Left goes to that action's cell, as from the buttons: the question stays
+        if (left)
+        {
+            if ((asked is not null ? a : listed) is { } home) BackToCell(home);
+            else _toFilter = true;  // Shared bindings, before a cell was selected (even an empty filtered list)
+        }
+        if (press is { } pressed) Press(d.Ctx, pressed);
     }
 
     // The side panel's foot: each button's step (its height and the gap under it), whether the buttons are the compact ones,
@@ -1672,61 +1952,321 @@ internal sealed class PageKeys : IKilnPage
         return compact with { AskLines = lines, AskHeight = lines * askLine };
     }
 
-    // A button's label (its "##id" kept) in the panel's room, and its width in UI units: 0 (the label's own) when it fits,
-    // else the room. One that does not fit is its short label, where it has one ("Add a second key" and "Add a second
-    // button" would both be cut to "Add a second…"), cut with "…" where that does not fit either; Whole is false then, and a
-    // tip says the label whole (DrawButtons).
-    private static (string Label, float Width, bool Whole) FitButton(SystemDraw d, string label, string? brief, float room)
+    // Keep the standard control wherever it fits. On a narrow stone lay out the words ourselves, like the stepper's
+    // signs, so both lines are centred and the whole stone still handles focus, feedback and activation.
+    private static bool PanelButton(SystemDraw d, string label, UiButtonKind kind, bool focus, bool compact, float x, float y,
+        float room, float height, bool owner, out string? tip)
     {
         var at = label.IndexOf("##", StringComparison.Ordinal);
-        var (shown, id) = at < 0 ? (label, "") : (label[..at], label[at..]);
-        var text = room - d.U(2 * UiKit.ButtonPadUnits);
-        if (d.Measure(shown, GameTextStyle.UiButton).W <= text) return (label, 0, true);
-        return (d.Fit(brief ?? shown, GameTextStyle.UiButton, 0, text) + id, room / d.U(1), false);
+        var words = label[..at];
+        const GameTextStyle style = GameTextStyle.UiButton;
+        var options = new UiWidgetOptions { DefaultFocus = focus, Compact = compact };
+        tip = null;
+        if (d.Measure(words, style).W <= room - d.U(2 * UiKit.ButtonPadUnits))
+            return d.Ui.ActionButton(label, kind, options);
+
+        tip = words;
+        var pressed = d.Ui.ActionButton(label[at..], kind, options with { Width = room / d.S });
+        var b = d.Ui.LastWidget;
+        var cx = b.Width > 0 ? (b.MinX + b.MaxX) / 2 : x + room / 2;
+        var cy = b.Height > 0 ? (b.MinY + b.MaxY) / 2 : y + height / 2;
+        var ink = kind == UiButtonKind.Primary ? UiToken.ButtonLabel : UiToken.Ink;
+        var (lines, size, line) = ButtonLines(d, words, room - d.U(16), height - d.U(2), owner);
+        var top = cy - lines.Length * line / 2;
+        foreach (var l in lines)
+        {
+            d.Text(cx, top, l, style, size, ink, TextAlign.Center);
+            top += line;
+        }
+        return pressed;
     }
 
-    // One action of a clash, with its key on the clashing column (key).
-    private float ClashLine(SystemDraw d, float x0, float x1, float y, KeyAction a, KeyChord key, float h, bool stack)
+    private static (string[] Lines, float Size, float Step) ButtonLines(SystemDraw d, string words, float width, float height, bool owner)
     {
-        var cy = y + h / 2;
-        var right = x1;
-        if (key.IsPad)
+        const GameTextStyle style = GameTextStyle.UiButton;
+        for (var size = 21; size >= 12; size--)
         {
-            if (KeysModel.Glyph(key) is { } g && PadGlyph(d, g, right - d.U(30), cy - d.U(15), d.U(30))) right -= d.U(34);
-            else
+            var lines = d.Wrap(words, style, size, width);
+            if (lines.Length > 2 || lines.Any(l => l.EndsWith('…'))) continue;
+            var step = d.Measure("Ag", style, size).H;
+            if (lines.Length * step <= height) return (lines, size, step);
+        }
+        // An arbitrary mod name may not fit even on two lines. The tip and question still name the mod.
+        if (owner) return ButtonLines(d, KilnText.T("keyspage.reset_group"), width, height, false);
+        var small = TextFit.SizeFor(d.Measure(words, style, 12).W, width, 12, 1);
+        return ([words], small, d.Measure(words, style, small).H);
+    }
+
+    // A press on a clash row's control: the row, on its key cap or its name, and the row's place on the screen.
+    private readonly record struct ClashPress(ClashRow Row, bool OnCap, float Top, float Bottom);
+
+    // In a crowded list keep short pairs side by side. Give just the rows that need it a line for the mod,
+    // then as many lines as the action and its context need. The same height drives scrolling and both hit boxes.
+    private readonly record struct ClashLayout(float Height, float Size, string[]? Owner = null, string[]? Name = null,
+        string[]? Context = null, bool StandardStack = false);
+
+    private static ClashLayout MeasureClash(SystemDraw d, KeyAction a, float room, float standard, bool narrow, bool hasSubtitle)
+    {
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
+        var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
+        var cw = a.ContextLabel is { } context ? d.U(10) + d.Measure(context, GameTextStyle.UiSecondary, 17).W : 0;
+        if (!narrow)
+        {
+            if (standard == 0 && ow + d.U(10) + nw + cw <= room) return new(d.U(ClashRowUnits), 22);
+            // Preserve the kit's two-line spacing where the unwrapped names already fit.
+            if (standard > 0 && ow <= room && nw + cw <= room && oh + nh <= standard)
+                return new(standard, 22, StandardStack: true);
+        }
+
+        var size = narrow ? TextFit.SizeFor(nw, room, 22, 18) : 22;
+        if (size != 22) (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, size);
+        var owner = d.Wrap(a.Group, GameTextStyle.UiSecondary, 16, room);
+        var name = d.Wrap(a.Name, GameTextStyle.UiControl, size, room);
+        var height = d.U(narrow && standard == 0 ? 4 : 10) + owner.Length * oh + name.Length * nh;
+        // In the narrow inspector the selected HUD action already has its subtitle just above the rows.
+        if (hasSubtitle) return new(height, size, owner, name, []);
+        if (a.ContextLabel is not { } label || nw + cw <= room) return new(height, size, owner, name);
+        var lines = d.Wrap(label, GameTextStyle.UiSecondary, 17, room);
+        return new(height + lines.Length * d.Measure(label, GameTextStyle.UiSecondary, 17).H, size, owner, name, lines);
+    }
+
+    // If all rows fit stacked, keep the original two-line layout. In a narrow panel the listening word only
+    // takes space away from the names while a cap is listening.
+    private ClashPress? ClashList(SystemDraw d, List<ClashRow> rows, float x0, float x1, float y, float bottom, string? listed,
+        ref bool left)
+    {
+        var tall = d.Line(GameTextStyle.UiSecondary, 16) + d.Line(GameTextStyle.UiControl, 22) + d.U(10);
+        var stack = y + rows.Count * tall <= bottom;
+        var narrow = NarrowPanel(d, x1 - x0);
+        var caps = rows.Count == 0 ? 0 : CapColumn(d, rows, x1 - x0, !narrow || (_from is not null && Capture.Armed));
+        var room = Math.Max(0, x1 - x0 - caps - d.U(8));
+        var height = 0f;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var hasSubtitle = narrow && row.Name == null && row.Action.Subtitle != null && !Capture.Armed;
+            var layout = MeasureClash(d, row.Action, room, stack ? tall : 0, narrow, hasSubtitle);
+            rows[i] = row with { Layout = layout };
+            height += layout.Height;
+        }
+        var pulse = EmberPulse(d.Ctx.NowMs, d.T.ReducedMotion);
+        ClashPress? press = null;
+        string? focused = null;
+        if (y + height <= bottom + 0.5f)
+            foreach (var t in rows)
             {
-                var w = PadFace(d, key, KeysModel.PadWords(key), (x1 - x0) * 0.55f);
-                var (ww, wh) = d.Measure(w, GameTextStyle.UiControl, 19);
-                d.Text(right, cy - wh / 2, w, GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Right);
-                right -= ww + d.U(8);
+                ClashLine(d, t, x0, x1, y, caps, true, pulse, ref press, ref left, ref focused);
+                y += t.Layout.Height;
+            }
+        else
+        {
+            var ui = d.Ui;
+            var side = d.U(12);  // room for the focus outline of a name, and for the rail on the right
+            d.At(x0 - side, y);
+            var open = ui.BeginChild("##kiln.keys.clashes", x1 - x0 + side + d.U(16), bottom - y, UiChildFlags.NavFlattened,
+                UiWindowFlags.NoScrollbar | UiWindowFlags.NoBackground);
+            try
+            {
+                if (open)
+                {
+                    var c = ui.Cursor;
+                    var ry = c.WindowY - c.ScrollY;  // content space -> screen
+                    foreach (var t in rows)
+                    {
+                        var visible = ry + t.Layout.Height > c.WindowY && ry < c.WindowY + c.WindowHeight;
+                        ClashLine(d, t, x0, x1, ry, caps, visible, pulse, ref press, ref left, ref focused);
+                        ry += t.Layout.Height;
+                    }
+                    d.At(x0, ry);
+                    ui.Selectable("##kiln.keys.clashes.end", false, 1, 1, UiSelectableFlags.Disabled);
+                    var after = ui.Cursor;
+                    if (_rowsOf != listed)
+                    {
+                        _rowsOf = listed;
+                        d.Kit.ScrollTo(0);
+                    }
+                    d.ScrollRail(x1 + d.U(6), y, bottom, after.ScrollY, after.ScrollMaxY);
+                }
+            }
+            finally
+            {
+                ui.EndChild();
             }
         }
-        else if (!key.IsNone)
+        if (focused != _rowFocused)
         {
-            var cap = a.Emf?.Face ?? KeyLayout.Show(key);
-            var fit = d.Fit(cap, GameTextStyle.UiKeycap, 0, Math.Max(d.U(20), d.U(140) - d.U(12)));
-            var (tw, _) = d.Measure(fit, GameTextStyle.UiKeycap);
-            var cw = Math.Max(d.U(27), tw + d.U(12));
-            var pulse = EmberPulse(d.Ctx.NowMs, d.T.ReducedMotion);
-            Keycap(d, fit, right - cw / 2, cy, d.U(140),
+            _rowFocused = focused;
+            if (focused is not null) UiGameLook.PlaySound(UiSound.Focus);
+        }
+        return press;
+    }
+
+    // The rows' key caps stand in one column, as wide as the widest key of them, and of a capture's word where asked.
+    private float CapColumn(SystemDraw d, List<ClashRow> rows, float width, bool word)
+    {
+        var widest = word ? d.Measure(KilnText.T("keyspage.listening"), GameTextStyle.UiControl, 15).W : 0;
+        foreach (var t in rows)
+            widest = Math.Max(widest, !t.Key.IsPad ? Math.Max(d.U(27), d.Measure(t.Text.Face, GameTextStyle.UiKeycap).W + d.U(12))
+                : KeysModel.Glyph(t.Key) is not null ? d.U(30) : d.Measure(t.Text.Face, GameTextStyle.UiControl, 19).W);
+        return Math.Clamp(widest + d.U(16), d.U(56), Math.Max(d.U(56), width * 0.45f));
+    }
+
+    // One action of a clash, with its key on the clashing column: two controls. The key cap changes that key here; the name
+    // takes the player to the action. A key that can't be changed has a plain cap, the action the panel shows a plain name.
+    private void ClashLine(SystemDraw d, in ClashRow t, float x0, float x1, float y, float capWidth,
+        bool visible, float pulse, ref ClashPress? press, ref bool left, ref string? focused)
+    {
+        var a = t.Action;
+        var h = t.Layout.Height;
+        var cy = y + h / 2;
+        var capLeft = x1 - capWidth;
+        var boxH = Math.Min(d.U(CellUnits), h - d.U(4));
+        float top = cy - boxH / 2, bottom = top + boxH;
+        float nameLeft = x0 - d.U(8), nameRight = capLeft - d.U(6), nameTop = y + d.U(1), nameBottom = y + h - d.U(2);
+        var listening = _from is not null && Capture.Armed && Capture.Id == a.Id && Capture.Device == t.Column && Capture.Index == t.Slot;
+        (bool Clicked, UiItem Item) name = default, cap = default;
+        if (t.Name is { } nameId)
+        {
+            name = d.Hit(nameId, nameLeft, nameTop, nameRight, nameBottom, _pendingRow == nameId);
+            if (name.Item.Focused) focused = nameId;
+            _onRowName |= name.Item.Focused;
+        }
+        if (t.Cap is { } capId)
+        {
+            // as tall as the name's area beside it (the box drawn is smaller): ImGui's Down and Up then keep the column
+            cap = d.Hit(capId, capLeft, nameTop, x1, nameBottom, _pendingRow == capId);
+            if (cap.Item.Focused) focused = capId;
+            _onRowCap |= cap.Item.Focused;
+        }
+        if ((name.Clicked || cap.Clicked) && !d.Ctx.ModalUp && !UiEngine.CaptureJustEnded(BoxId))
+            press = new(t, cap.Clicked, y, y + h);
+        // Left on a row's leftmost control goes back to the list (on a cap with a name beside it, Left is ImGui's own step to
+        // the name); while a key is captured, Left is the capture's
+        var leftmost = t.Name is not null ? name.Item.Focused : cap.Item.Focused;
+        if (leftmost && !Capture.Armed &&
+            (d.Ui.KeyPressed(UiKey.GamepadDpadLeft, claim: true) | d.Ui.KeyPressed(UiKey.Left, claim: true) | _stick < 0))
+            left = true;
+        if (!visible) return;
+        if (name.Item.Hovered) d.Rect(nameLeft, nameTop, nameRight, nameBottom, d.C(UiToken.Hover));
+        if (name.Item.Focused) d.Focus(nameLeft, nameTop, nameRight, nameBottom);
+        if (t.Cap is not null)
+        {
+            d.Rect(capLeft, top, x1, bottom, d.C(cap.Item.Hovered ? UiToken.HoverControl : UiToken.Field));
+            if (listening) DashedBox(d, capLeft, top, x1, bottom, d.C(UiToken.Gold));
+            else d.Rect(capLeft, top, x1, bottom, d.C(UiToken.FieldEdge), d.U(1));
+            if (cap.Item.Focused) d.Focus(capLeft, top, x1, bottom);
+        }
+        float cx = capLeft + capWidth / 2, faceRoom = capWidth - d.U(8);
+        if (listening) CellWords(d, KilnText.T("keyspage.listening"), cx, cy, faceRoom, UiToken.Gold);
+        else if (t.Key.IsPad)
+        {
+            if (!(KeysModel.Glyph(t.Key) is { } g && PadGlyph(d, g, cx - d.U(15), cy - d.U(15), d.U(30))))
+            {
+                var words = PadFace(d, t.Key, t.Text.Face, faceRoom);
+                var (_, wh) = d.Measure(words, GameTextStyle.UiControl, 19);
+                d.Text(cx, cy - wh / 2, words, GameTextStyle.UiControl, 19, UiToken.Ink, TextAlign.Center);
+            }
+        }
+        else if (!t.Key.IsNone)
+            Keycap(d, t.Text.Face, cx, cy, capWidth,
                 Mix(d.C(UiToken.Keycap), d.C(UiToken.Ember), 0.55f + 0.35f * pulse),
                 Mix(d.C(UiToken.KeycapShade), d.C(UiToken.Ember), 0.70f + 0.25f * pulse));
-            right -= cw + d.U(8);
-        }
-        var room = Math.Max(0, right - x0 - d.U(8));
-        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
-        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
-        var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
-        var offset = stack ? 0 : ownerWidth + d.U(10);
-        var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
-        d.Text(x0, stack ? y + d.U(4) : cy - oh / 2, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-        var actionWhole = NameAndContext(d, a, x0 + offset, stack ? y + d.U(5) + oh : cy - nh / 2, Math.Max(0, room - offset),
-            GameTextStyle.UiControl, 22, UiToken.Sub);
-        if ((owner != a.Group || !actionWhole) && d.Ui.Pointer is { } p &&
-            p.X >= x0 && p.X < right && p.Y >= y && p.Y < y + h)
-            d.Tip(x0, y, TextOf(a).OwnerAndName, x1);
+        var room = Math.Max(0, capLeft - d.U(8) - x0);
+        var cut = !ClashNames(d, a, t.Layout, x0, cy, room);
+        // a name cut short shows whole under the pointer or with the focus; a cap that can't be pressed says why
+        var onName = name.Item.Focused && d.Ctx.NavVisible;
+        var at = d.Ui.Pointer is { } p && p.Y >= y && p.Y < y + h ? p.X : float.NaN;
+        if (t.Cap is null && a.Emf?.Locked is { } why && ((at >= capLeft && at < x1) || (onName && !cut)))
+            d.Tip(capLeft, y, why, x1);
+        else if (cut && (onName || (at >= x0 && at < capLeft))) d.Tip(x0, y, TextOf(a).OwnerAndName, x1);
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.4f);
-        return y + h;
+    }
+
+    private static bool ClashNames(SystemDraw d, KeyAction a, ClashLayout layout, float x, float cy, float room)
+    {
+        var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
+        var nh = d.Measure(a.Name, GameTextStyle.UiControl, layout.Size).H;
+        if (layout.Owner is not { } owner || layout.Name is not { } name)
+        {
+            var ownerY = layout.StandardStack ? cy - layout.Height / 2 + d.U(4) : cy - oh / 2;
+            d.Text(x, ownerY, a.Group, GameTextStyle.UiSecondary, 16, UiToken.Gold);
+            var offset = layout.StandardStack ? 0 : ow + d.U(10);
+            var nameY = layout.StandardStack ? ownerY + d.U(1) + oh : cy - nh / 2;
+            return NameAndContext(d, a, x + offset, nameY, room - offset, GameTextStyle.UiControl, layout.Size, UiToken.Sub);
+        }
+        var ch = layout.Context is null ? 0 : d.Measure(a.ContextLabel, GameTextStyle.UiSecondary, 17).H;
+        var top = cy - (owner.Length * oh + name.Length * nh + (layout.Context?.Length ?? 0) * ch) / 2;
+        var whole = true;
+        Draw(owner, GameTextStyle.UiSecondary, 16, UiToken.Gold, oh);
+        if (layout.Context is null && a.ContextLabel != null)
+            return NameAndContext(d, a, x, top, room, GameTextStyle.UiControl, layout.Size, UiToken.Sub) && whole;
+        Draw(name, GameTextStyle.UiControl, layout.Size, UiToken.Sub, nh);
+        if (layout.Context != null) Draw(layout.Context, GameTextStyle.UiSecondary, 17, UiToken.Muted, ch);
+        return whole;
+
+        void Draw(string[] lines, GameTextStyle style, float size, UiToken ink, float step)
+        {
+            foreach (var line in lines)
+            {
+                d.Text(x, top, line, style, size, ink);
+                whole &= !line.EndsWith('…');
+                top += step;
+            }
+        }
+    }
+
+    // A clash row's control pressed. While a key is captured the rows do nothing (the listening cap pressed again stops, as a
+    // listening cell does); while a new key is asked about, either control answers Cancel and goes to the action.
+    private void Press(ShellPageContext ctx, ClashPress press)
+    {
+        var t = press.Row;
+        var listening = Capture.Armed && _from is not null && Capture.Id == t.Action.Id && Capture.Device == t.Column &&
+                        Capture.Index == t.Slot;
+        if (Capture.Armed && !(listening && press.OnCap && !Capture.RefusedJustNow)) return;
+        var now = ClockForTests?.Invoke() ?? Environment.TickCount64;
+        // the second click of a double-click, on what came up where the pressed one stood (DoubleClickMs; the pointer only)
+        if (!ctx.NavVisible && now - _pressedAt < DoubleClickMs && press.Top < _pressedBottom && press.Bottom > _pressedTop) return;
+        (_pressedAt, _pressedTop, _pressedBottom) = (now, press.Top, press.Bottom);
+        if (listening) StopCapture();
+        else if (_asked is not null)
+        {
+            Answer(false);
+            GoTo(t);
+        }
+        else if (!press.OnCap) GoTo(t);
+        else if (t.Cap is { } cap)
+        {
+            var from = new RowCapture(_selected, _column, _index, t.Action.Id, t.Column, t.Slot, cap);
+            StartCapture(t.Action, t.Column, t.Slot);  // the list's own capture
+            if (Capture.Armed) _from = from;
+        }
+    }
+
+    // A clash row's name: that action, at the cell of its key that clashes, never hidden by the search or a filter.
+    private void GoTo(ClashRow t)
+    {
+        var a = t.Action;
+        _from = null;
+        _changed = null;
+        _held = null;
+        _restoreCell = false;  // not the cell a capture just answered came from
+        _captureCell = null;
+        Unhide(a);
+        if (_selected != a.Id) UiGameLook.PlaySound(UiSound.Focus);
+        (_selected, _column, _index) = (a.Id, t.Column, t.Slot);
+        if (_confirmGroup is not null && GroupOf(a.Id)?.Name != _confirmGroup) _confirmGroup = null;
+        _pendingFocus = CellKey(a.Id, t.Column, t.Slot);
+    }
+
+    // Only what hides the action goes off (the search's term, a filter), and the player is told.
+    private void Unhide(KeyAction a)
+    {
+        if (Shows(_shown, a.Id)) return;
+        if (!string.IsNullOrWhiteSpace(_search) && !Shows(KeysModel.Filter(_groups, _search, false, false, _clashes), a.Id)) _search = "";
+        if (_changedOnly && !Shows(KeysModel.Filter(_groups, "", false, true, _clashes), a.Id)) _changedOnly = false;
+        if (_conflictsOnly && !Shows(KeysModel.Filter(_groups, "", true, false, _clashes), a.Id)) _conflictsOnly = false;
+        Reshow();
+        Hud.Toast(KilnText.T("keyspage.toast.unhidden", ("action", a.Name)), ToastKind.Info, 3);
     }
 
     // Who uses the key that is asked about already: worked out once per question and state of the bindings, not every frame.
@@ -1824,16 +2364,13 @@ internal sealed class PageKeys : IKilnPage
             // the next control: the safe answer, or the first button when a controller's Right came from a row
             if (focus || toButtons) ui.FocusKeyboardHere();
             toButtons = false;
-            var (fitted, width, whole) = FitButton(d, label, BriefLabel(b, a, listening), room);
-            var pressed = ui.ActionButton(fitted, kind, new UiWidgetOptions { DefaultFocus = focus, Compact = foot.Compact, Width = width });
+            var pressed = PanelButton(d, label, kind, focus, foot.Compact, x0, y, room, step - foot.Gap, b == KeysButton.ResetOwner, out var tip);
             _onButtons |= ui.LastWidget.Focused;
+            if (b == buttons[0] && ui.LastWidget.Focused && _panelHasRows && listening is null && !d.Ctx.ModalUp)
+                _upToRows = ui.KeyPressed(UiKey.Up, claim: true) | ui.KeyPressed(UiKey.GamepadDpadUp, claim: true);
             var (top, bottom) = (y, y + step - foot.Gap);  // the button's own height: its step less the gap under it
-            // a label that is short or cut shows whole over its button, as a row's cut name does over the row
-            if (!whole && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
-            {
-                var said = label[..label.IndexOf("##", StringComparison.Ordinal)];
-                d.Tip(x0, (top + bottom - d.Measure(said, GameTextStyle.UiControl, 21).H) / 2, said, r.Right - d.U(12));
-            }
+            if (tip != null && (ui.LastWidget.Hovered || (ui.LastWidget.Focused && d.Ctx.NavVisible)))
+                d.Tip(x0, (top + bottom - d.Measure(tip, GameTextStyle.UiControl, 21).H) / 2, tip, r.Right - d.U(12));
             y += step;
             if (!pressed) continue;
             // the press that was captured reaches ImGui too (Enter, Space, a controller's A): it never answers its own question,
@@ -1866,23 +2403,19 @@ internal sealed class PageKeys : IKilnPage
     }
 
     // The focus back on the side panel's action's cell: the one it was chosen with (_column, the column its Unbind is for).
+    // A panel kept on an action a filter took from the list after a row's change: the nearest row that is left, or the filter.
     private void BackToCell(KeyAction a)
     {
-        _pendingFocus = CellKey(a.Id, _column, _index);
         _restoreCell = false;
+        if (!Shows(_shown, a.Id))
+        {
+            if (Find(KeysModel.NextShown(_sorted, _shown, a.Id)) is { } next)
+                _pendingFocus = CellKey(next.Id, next.Accepts(_column) ? _column : KeyDevice.Keyboard);
+            else _toFilter = true;
+            return;
+        }
+        _pendingFocus = CellKey(a.Id, _column, _index);
     }
-
-    // The short label of the second key's buttons, for a panel their whole one does not fit (a large Kiln size and text
-    // scale); null for the other buttons, which are cut.
-    private string? BriefLabel(KeysButton b, KeyAction? a, KeyAction? listening) => b switch
-    {
-        KeysButton.AddKey => KilnText.T((listening is null ? _column : Capture.Device) == KeyDevice.Controller
-            ? "keyspage.add_button_short" : "keyspage.add_key_short"),
-        KeysButton.Unbind when (listening ?? a) is { OneKey: false } one && (listening is null ? _column : Capture.Device) is var device &&
-                               one.Slot(device, listening is null ? _index : Capture.Index) is { Second: true } =>
-            KilnText.T(device == KeyDevice.Controller ? "keyspage.remove_button_short" : "keyspage.remove_key_short"),
-        _ => null,
-    };
 
     // One side-panel button: its label (with its ImGui id), look, deed and whether it takes the focus. Keep and Confirm answer
     // the question the panel shows (asked), not one asked since.
@@ -1955,6 +2488,8 @@ internal sealed class PageKeys : IKilnPage
                     _confirmGroup = g.Name;
                     _focusConfirm = true;
                 }, false);
+            case KeysButton.HudMouseMode:
+                return (HudMouseKey.ModeLabel + "###kiln.keys.hudmouse", UiButtonKind.Secondary, HudMouseKey.SwitchMode, false);
             case KeysButton.Raw:
                 return ((_raw ? KilnText.T("keyspage.hide_raw") : KilnText.T("keyspage.show_raw")) + "##kiln.keys.raw", UiButtonKind.Secondary,
                     () => _raw = !_raw, false);

@@ -20,6 +20,34 @@ internal enum NativeReloadResult : int
     NotFound = 9,
 }
 
+internal static class NativeReloadStatus
+{
+    /// <summary>The reason code of <c>hotload.status</c>, the same words kiln-core writes (<c>reload_result_name</c> in
+    /// native_mods.cpp).</summary>
+    public static string Code(this NativeReloadResult result) => result switch
+    {
+        NativeReloadResult.None => "none",
+        NativeReloadResult.Ok => "ok",
+        NativeReloadResult.Declined => "declined",
+        NativeReloadResult.Busy => "busy",
+        NativeReloadResult.WorldLoading => "world-loading",
+        NativeReloadResult.PlayerJoining => "player-joining",
+        NativeReloadResult.LoadFailed => "load-failed",
+        NativeReloadResult.InitFailed => "init-failed",
+        NativeReloadResult.NotReloadable => "not-reloadable",
+        NativeReloadResult.NotFound => "not-found",
+        _ => "unknown",
+    };
+
+    // The three refusals only the host has: kiln-core is not asked.
+    public const string NoWorld = "no-world";
+    public const string DebuggerAttached = "debugger-attached";
+    public const string Error = "error";
+
+    /// <summary>The one line of <c>hotload.status</c>: <c>ok: answer</c> or <c>refused (code): answer</c>.</summary>
+    public static string Line(string code, string answer) => (code == "ok" ? "ok: " : $"refused ({code}): ") + answer + "\n";
+}
+
 internal readonly record struct NativeReloadEntry(
     string Id,
     uint Generation,

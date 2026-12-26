@@ -520,7 +520,7 @@ float travel(int64_t start, int64_t at) {
 
 float progress(float travelling, int64_t at, const ClipPart& part) {
     const uint32_t bits = std::bit_cast<uint32_t>(travelling);
-    if (at <= 0 || bits < kSmallest || bits - kSmallest >= kRound) return part.from;
+    if (at <= 0 || bits < kSmallest || bits - kSmallest >= kRound) return part.second(0);
     const int64_t gone = floor_mod(at - static_cast<int64_t>(bits - kSmallest) * kMilli, kRound * kMilli);
     return part.second(gone > (kRound - kDay - kDay / 2) * kMilli ? 0.0 : double(gone) / 1e9);  // up to a day ahead
 }

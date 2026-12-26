@@ -318,3 +318,5 @@ Kiln.SkippedStart.Since.get -> System.DateTimeOffset?
 override Kiln.SkippedStart.ToString() -> string!
 static Kiln.Mods.SkippedStarts.get -> System.Collections.Generic.IReadOnlyList<Kiln.SkippedStart!>!
 static Kiln.Mods.TryAgain(string! kind, string! id) -> bool
+Kiln.EcsProgramContext.ClientIncarnation.get -> uint
+static Kiln.EcsPrograms.ClientIncarnation(Kiln.EntityId entity) -> uint

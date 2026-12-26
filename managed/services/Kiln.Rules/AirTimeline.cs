@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 namespace Kiln;
 
-internal readonly record struct AirChange(ulong Id, long At, AirColumn? Column);
+// Owner and Named are what the player's side may know about the order. A withdrawal carries neither.
+internal readonly record struct AirChange(ulong Id, long At, AirColumn? Column, string Owner = "", bool Named = false);
 internal readonly record struct AirSample(long Clock, uint Ticks, ulong Id, double Speed, long Units)
 {
     internal const double Scale = 4294967296d; // metres to the game's signed 32.32 position
@@ -12,7 +13,7 @@ internal readonly record struct AirSample(long Clock, uint Ticks, ulong Id, doub
 // started yet. Never resolve an old input against the latest order. Only the tick thread edits.
 internal sealed class AirTimeline
 {
-    private readonly record struct Version(AirChange Change, long End);
+    private readonly record struct Version(AirChange Change, long End, bool Withdrawn = false);
     private readonly List<Version> _versions = [];
     internal bool Empty => _versions.Count == 0;
     internal bool ExtendsPast(long clock)
@@ -35,12 +36,23 @@ internal sealed class AirTimeline
             var v = _versions[i];
             if (v.Change.Id != change.Id) continue;
             if (v.Change.At >= change.At) _versions.RemoveAt(i);
-            else if (v.End > change.At) _versions[i] = v with { End = change.At };
+            else _versions[i] = v with { End = Math.Min(v.End, change.At), Withdrawn = change.Column == null };
         }
         if (change.Column is { } c) _versions.Add(new(change, After(change.At, c.Duration)));
     }
 
     internal void Trim(long before) => _versions.RemoveAll(v => v.End <= before);
+
+    /// <summary>What is still to come or running at <paramref name="now"/>, in the order it starts.</summary>
+    internal AirCurrentInfo[] Announced(long now, EntityId player)
+    {
+        var rows = new List<AirCurrentInfo>();
+        foreach (var v in _versions)
+            if (v.End > now)
+                rows.Add(new(v.Change.Id, v.Change.Owner, v.Change.Column!, v.Change.At, v.End, v.Withdrawn,
+                    v.Change.Named ? [player] : null));
+        return [.. rows.OrderBy(r => r.StartClock).ThenBy(r => r.Id)];
+    }
 
     // A dedicated server can group up to three clocks. Sample each clock so a boundary
     // inside that group contributes only its share. Floor/ceiling only limit our own part.
@@ -68,9 +80,11 @@ internal sealed class AirTimeline
                     : c.Radius - double.Hypot(x, z);
                 if (edge <= 0) continue;
                 var factor = c.SoftEdge > 0 ? Math.Min(1, edge / c.SoftEdge) : 1;
+                var rise = c.SoftTop > 0 ? Math.Min(1, (c.Ceiling - y) / c.SoftTop) : 1;
+                if (c.SoftBottom > 0) rise = Math.Min(rise, (y - c.Foot.Y) / c.SoftBottom);
                 var ramp = c.RampIn > 0 ? Math.Min(1, (at - v.Change.At) / 60d / c.RampIn) : 1;
                 if (c.RampOut > 0) ramp = Math.Min(ramp, (After(v.Change.At, c.Duration) - at) / 60d / c.RampOut);
-                var value = c.Speed * factor * ramp;
+                var value = c.Speed * factor * rise * ramp;
                 if (Math.Abs(value) < Math.Abs(best) || (Math.Abs(value) == Math.Abs(best) && v.Change.Id >= winner)) continue;
                 best = value;
                 winner = v.Change.Id;
@@ -103,6 +117,16 @@ internal sealed class AirPilot(ulong session, long from = 0, long mismatches = 0
     private const int Window = 256;
     private readonly AirSample[] _server = new AirSample[Window], _client = new AirSample[Window];
     private readonly Queue<AirSample> _samples = new();
+    internal bool Urgent
+    {
+        get
+        {
+            if (_samples.Count >= AirWire.Batch / 2) return true;
+            foreach (var s in _samples)
+                if (s.Id != 0) return true;
+            return false;
+        }
+    }
 
     internal bool Confirm(ulong token) => token == Session && (Confirmed = true);
 
