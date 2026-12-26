@@ -33,27 +33,20 @@ public sealed class ControlPortTests : AdminTest
     [Fact]
     public void With_the_daemon_on_the_query_port_number_kap_takes_another_port()
     {
-        // the control port's daemon: TCP 0.0.0.0 on the query port number
-        var daemon = new TcpListener(IPAddress.Any, 0);
-        daemon.Start();
-        try
+        // The control port's daemon (KILN_CONTROL_PORT) is on the query port number. It is not started here: held, the
+        // port would refuse KAP's bind and hide a KAP that tried it (and a daemon on 0.0.0.0, as the real one listens,
+        // makes Windows ask to let the test through its firewall). Free, a KAP that tried it would get it.
+        var q = FreePort();
+        using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
+        using var tcp = new TcpAdmin(bridge, Log, Dir, () => ("srv-test", "Test"), "test", "test");
+        Assert.True(tcp.Start(0, AdminMod.PortCandidates(q, q)));
+        Assert.NotEqual(q, tcp.Port);
+        if (q + 1000 < 65536)
         {
-            var q = ((IPEndPoint)daemon.LocalEndpoint).Port;
-            using var bridge = new Bridge(Path.Combine(Dir, "bridge"), Log);
-            using var tcp = new TcpAdmin(bridge, Log, Dir, () => ("srv-test", "Test"), "test", "test");
-            Assert.True(tcp.Start(0, AdminMod.PortCandidates(q, q)));
-            Assert.NotEqual(q, tcp.Port);
-            if (q + 1000 < 65536)
-            {
-                // + 1000 is normally free; when something else holds it, a later candidate or any free port is fine
-                Assert.True(tcp.Port == q + 1000 || !PortFree(q + 1000), $"KAP took {tcp.Port}, query port {q}");
-            }
-            Assert.False(Backend.Logged($"port {q} is not free"), Backend.All());
+            // + 1000 is normally free; when something else holds it, a later candidate or any free port is fine
+            Assert.True(tcp.Port == q + 1000 || !PortFree(q + 1000), $"KAP took {tcp.Port}, query port {q}");
         }
-        finally
-        {
-            daemon.Stop();
-        }
+        Assert.False(Backend.Logged($"port {q} is not free"), Backend.All());
     }
 
     [Fact]
