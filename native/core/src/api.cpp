@@ -668,8 +668,21 @@ bool in_plugins_dir(const std::filesystem::path& file, const std::filesystem::pa
     return std::filesystem::equivalent(parent, canon_dir, ec) && !ec;
 }
 
+// A plugin's id or version from its KilnPluginInfo, copied under the fault guard with early_plugins.cpp's limits (id 256,
+// version 128 bytes): the pointer and length are the plugin's, and a bad one must fault nowhere in the loader. False
+// when the text is longer than `cap` or cannot be read; a null pointer is no text, as before.
+bool plugin_text(KilnStr s, size_t cap, std::string* out) {
+    out->clear();
+    if (!s.ptr || !s.len) return true;
+    if (s.len > cap) return false;
+    out->resize(s.len);
+    if (guard::copy(out->data(), reinterpret_cast<uintptr_t>(s.ptr), s.len)) return true;
+    out->clear();
+    return false;
+}
+
 void record(const char* kind, const std::filesystem::path& file, const char* status, std::string error,
-            const KilnPluginInfo* info = nullptr) {
+            std::string id = {}, std::string version = {}) {
     if (std::string_view(kind) == "service") {  // boot.json "plugins" lists plugins only; kiln.caps keeps these
         caps::service_dll(file, status, error);
         return;
@@ -679,8 +692,8 @@ void record(const char* kind, const std::filesystem::path& file, const char* sta
     r.path = u8(file);
     r.status = status;
     r.error = std::move(error);
-    if (info && info->id.ptr) r.id.assign(info->id.ptr, info->id.len);
-    if (info && info->version.ptr) r.version.assign(info->version.ptr, info->version.len);
+    r.id = std::move(id);
+    r.version = std::move(version);
     g_plugin_records.push_back(std::move(r));
 }
 
@@ -804,6 +817,20 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         caps::owner_gone(owner);
         return;  // keep the module mapped: it may still be on a stack we cannot see
     }
+    std::string id, version;
+    const bool identity = plugin_text(info.id, 256, &id) && plugin_text(info.version, 128, &version);
+    if (rc == KILN_OK && !identity) {  // as early_plugins.cpp: a plugin whose id or version cannot be read is revoked
+        KLOG_E("%s %s: invalid identity (id or version unreadable or too long); revoked", kind, name.c_str());
+        record(kind, file, "failed", "invalid identity");
+        trusted_plugin_owner_remove(owner);
+        reg::owner_revoke(owner);
+        caps::owner_gone(owner);
+        return;  // keep the module mapped: it may still be on a stack we cannot see
+    }
+    if (!identity) {  // a plugin that failed anyway: recorded without the text it gave
+        id.clear();
+        version.clear();
+    }
     if (rc != KILN_OK) {
         // KILN_ERR_UNAVAILABLE: not for this build or side, or switched off by its config, by design (boot.json "skipped", not an
         // error). The plugin's own line before this one says why.
@@ -816,15 +843,15 @@ void load_one(const std::filesystem::path& file, const char* kind) {
                                 caps::service_dll_other_side(file, dll_manifest(h));
         if (!other_side)
             record(kind, file, rc == KILN_ERR_UNAVAILABLE ? "skipped" : "failed",
-                   "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), &info);
+                   "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), id,
+                   version);
         trusted_plugin_owner_remove(owner);
         reg::owner_revoke(owner);
         caps::owner_gone(owner);
         return;
     }
-    KLOG_I("%s %s loaded: %.*s %.*s", kind, name.c_str(), static_cast<int>(info.id.len),
-           info.id.ptr ? info.id.ptr : "", static_cast<int>(info.version.len), info.version.ptr ? info.version.ptr : "");
-    record(kind, file, "loaded", {}, &info);
+    KLOG_I("%s %s loaded: %s %s", kind, name.c_str(), id.c_str(), version.c_str());
+    record(kind, file, "loaded", {}, std::move(id), std::move(version));
     g_modules.push_back({name, info, h, service});
 }
 
