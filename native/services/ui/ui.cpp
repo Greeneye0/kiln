@@ -1046,7 +1046,7 @@ extern "C" KILN_EXPORT const char* KILN_CALL kiln_service_manifest(void) {
     return "{\"format\":1,\"sides\":[\"client\"],\"services\":[\"" KILN_UI_SERVICE "\",\"" KILN_UI_TICK_SERVICE "\",\""
         KILN_RENDER_SERVICE "\",\"" KILN_PREVIEW_SERVICE "\",\"" KILN_UI_BLOCKS_SERVICE "\",\"" KILN_UI_INPUT_SERVICE "\",\""
         KILN_UI_THEME_SERVICE "\",\"" KILN_UI_CHROME_SERVICE "\",\"" KILN_UI_WIDGETS_SERVICE "\",\"" KILN_NATIVE_IMAGE_SERVICE "\",\""
-        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\"]}";
+        KILN_UI_HUDPANELS_SERVICE "\",\"" KILN_UI_ACTIVITY_SERVICE "\",\"" KILN_UI_NATIVE_SERVICE "\",\"" KILN_UI_SESSIONS_SERVICE "\",\"kiln.internal.ui.hudpanels\",\"kiln.internal.ui.overlay\",\"kiln.internal.ui.memory\"]}";
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
