@@ -950,14 +950,24 @@ internal sealed class Lowered(ModBlocks mod)
 
     public void Clone(string section, Guid guid, string name, string baseName, JsonObject fields, string? displayName = null, string? description = null, IReadOnlyList<string>? addComponents = null,
         IReadOnlyList<string>? removeComponents = null, JsonObject? texts = null, IReadOnlyDictionary<string, int>? growArrays = null,
-        IReadOnlyDictionary<string, string>? copyComponents = null, bool startsOnGround = false)
+        IReadOnlyDictionary<string, string>? copyComponents = null, bool startsOnGround = false,
+        IReadOnlyDictionary<string, JsonNode>? growArraysRaw = null, bool stripCombatColliders = false)
     {
         var def = new JsonObject { ["guid"] = guid.ToString(), ["name"] = name, ["base"] = baseName, ["fields"] = fields };
-        if (growArrays is { Count: > 0 }) def["growArrays"] = new JsonObject(growArrays.Select(g => KeyValuePair.Create(g.Key, (JsonNode?)JsonValue.Create(g.Value))));
+        if (growArrays is { Count: > 0 } || growArraysRaw is { Count: > 0 })
+        {
+            var ga = new JsonObject();
+            if (growArrays != null)
+                foreach (var g in growArrays) ga[g.Key] = JsonValue.Create(g.Value);
+            if (growArraysRaw != null)
+                foreach (var g in growArraysRaw) ga[g.Key] = g.Value.DeepClone();
+            def["growArrays"] = ga;
+        }
         if (texts is { Count: > 0 }) def["texts"] = texts.DeepClone();
         if (addComponents != null) def["addComponents"] = new JsonArray(addComponents.Select(c => (JsonNode)JsonValue.Create(c)).ToArray());
         if (removeComponents != null) def["removeComponents"] = new JsonArray(removeComponents.Select(c => (JsonNode)JsonValue.Create(c)).ToArray());
         if (startsOnGround) def["startsOnGround"] = true;
+        if (stripCombatColliders) def["stripCombatColliders"] = true;
         if (copyComponents is { Count: > 0 }) def["copyComponents"] = new JsonObject(copyComponents.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)JsonValue.Create(c.Value))));
         if (displayName != null) def["displayName"] = displayName;
         if (description != null) def["description"] = description;

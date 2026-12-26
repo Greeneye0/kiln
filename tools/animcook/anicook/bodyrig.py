@@ -20,6 +20,13 @@ def _vec3(v):
     return isinstance(v, list) and len(v) == 3 and all(_number(x) for x in v)
 
 
+def _quat(v):
+    if not (isinstance(v, list) and len(v) == 4 and all(_number(x) for x in v)):
+        return False
+    x, y, z, w = struct.unpack("<4f", struct.pack("<4f", *v))
+    return (x * x + y * y + z * z + w * w) > 1e-12
+
+
 def check_visual_bounds(body, where, error):
     bounds = body.get("visualBounds")
     if bounds is None:
@@ -140,3 +147,79 @@ def check_points(body, source, where, error):
     if seats and isinstance(colliders, list) and 1 <= len(colliders) <= 2 and (shape := _capsule(colliders[-1])):
         _seat_warnings(where, sk, seats, shape)
     return wanted
+
+
+_HIT_SHAPE_KEYS = {"joint", "shape", "center", "halfSize", "radius", "halfLength", "orientation", "name", "damageFactor", "enabled"}
+
+
+def check_hit_shapes(body, source, where, error):
+    """Validate joint-attached combat hitShapes against the authored model's skeleton (consumes 0 attachment slots)."""
+    shapes = body.get("hitShapes")
+    if shapes is None:
+        return
+    at = f"{where}.hitShapes"
+    if not isinstance(shapes, list):
+        raise error(f"{at}: an array of joint-attached hit shapes")
+    if not shapes:
+        return
+    if body.get("template") is not None or body.get("like") is not None:
+        raise error(f"{at}: a game body has its own; hitShapes require an authored model")
+    if source is None:
+        raise error(f"{at}: hitShapes require an authored model")
+    try:
+        sk = skeleton.from_gltf(source)
+    except (GltfError, skeleton.SkeletonError, OSError, ValueError) as e:
+        raise error(f"{at}: cannot read the model skeleton: {e}") from e
+    for i, item in enumerate(shapes):
+        entry = f"{at}[{i}]"
+        if not isinstance(item, dict) or (item.keys() - _HIT_SHAPE_KEYS):
+            raise error(f"{entry}: a hit shape object (joint, shape, center, halfSize/radius/halfLength, orientation, name, damageFactor, enabled)")
+        joint = item.get("joint")
+        if not isinstance(joint, str) or not joint.strip():
+            raise error(f"{entry}.joint: a non-empty joint name is required")
+        if joint not in sk.index:
+            raise error(f"{entry}.joint: joint {joint!r} is absent from the model skeleton")
+        kind = item.get("shape", "box")
+        if kind not in ("box", "capsule", "sphere"):
+            raise error(f"{entry}.shape: expected 'box', 'capsule' or 'sphere', got {kind!r}")
+        center = item.get("center", [0, 0, 0])
+        if not _vec3(center):
+            raise error(f"{entry}.center: three finite coordinates [x, y, z] in metres")
+        if "orientation" in item and item["orientation"] is not None:
+            if not _quat(item["orientation"]):
+                raise error(f"{entry}.orientation: four finite non-zero quaternion components [x, y, z, w]")
+        if kind == "box":
+            if "radius" in item and item["radius"] is not None:
+                raise error(f"{entry}.radius: only for capsule and sphere shapes")
+            if "halfLength" in item and item["halfLength"] is not None:
+                raise error(f"{entry}.halfLength: only for capsule shapes")
+            hs = item.get("halfSize")
+            if not _vec3(hs) or any(struct.unpack("<f", struct.pack("<f", x))[0] <= 0 for x in hs):
+                raise error(f"{entry}.halfSize: three finite positive half-extents [hx, hy, hz] in metres")
+        elif kind == "capsule":
+            if "halfSize" in item and item["halfSize"] is not None:
+                raise error(f"{entry}.halfSize: only for box shapes")
+            r = item.get("radius")
+            if not _number(r) or struct.unpack("<f", struct.pack("<f", r))[0] <= 0:
+                raise error(f"{entry}.radius: a finite positive radius in metres")
+            hl = item.get("halfLength", 0)
+            if not _number(hl) or struct.unpack("<f", struct.pack("<f", hl))[0] < 0:
+                raise error(f"{entry}.halfLength: a finite non-negative half-length in metres")
+        else:  # sphere
+            if "halfSize" in item and item["halfSize"] is not None:
+                raise error(f"{entry}.halfSize: only for box shapes")
+            if "halfLength" in item and item["halfLength"] is not None:
+                raise error(f"{entry}.halfLength: only for capsule shapes")
+            r = item.get("radius")
+            if not _number(r) or struct.unpack("<f", struct.pack("<f", r))[0] <= 0:
+                raise error(f"{entry}.radius: a finite positive radius in metres")
+        if "name" in item and item["name"] is not None:
+            nm = item["name"]
+            if not isinstance(nm, str) or not nm.strip() or "\x00" in nm or len(nm.encode("utf-8")) > 63:
+                raise error(f"{entry}.name: non-empty UTF-8 string up to 63 bytes without NUL")
+        if "damageFactor" in item:
+            df = item["damageFactor"]
+            if not _number(df) or struct.unpack("<f", struct.pack("<f", df))[0] < 0:
+                raise error(f"{entry}.damageFactor: a finite non-negative number")
+        if "enabled" in item and not isinstance(item["enabled"], bool):
+            raise error(f"{entry}.enabled: boolean")

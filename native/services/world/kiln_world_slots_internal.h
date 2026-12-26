@@ -11,7 +11,7 @@
  * KILN_INTERNAL_WORLD_CAP_WORLD_SLOTS_33X in kiln.world's capabilities() says this kiln.world knows the bit (an older
  * one refuses it as an unsupported flag).
  *
- * Users: kiln.world (programs.cpp, and its tracked writer in writes.cpp) and kiln-emf (api_events.cpp: its event relays
+ * Users: kiln.world (programs.cpp, and its tracked writer in writes.cpp), kiln.creatures (hit_shapes.cpp) and kiln-emf (api_events.cpp: its event relays
  * and the EMF mods' own programs, only where the capability is reported). 33.x documents no such flag for other plugins.
  *
  * 1.0 makes both public in native/core/abi/services/kiln_world.h with the SAME values: KILN_PROGRAM_WORLD_SLOTS

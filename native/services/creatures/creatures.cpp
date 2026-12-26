@@ -16,6 +16,7 @@
 #include "game_functions/gameplay.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
+#include "hit_shapes.h"
 #include "internal.h"
 #include "kiln_creatures_internal.h"
 #include "rows_1_0.h"
@@ -154,7 +155,10 @@ void check_arsenals() {
 
 void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     g_step = t ? t->step : g_step + 1;
-    if (!world()) return;
+    if (!world()) {
+        hit_shapes_pre();  // clear tracked hit-shape bindings and pose map when a hosted world stops
+        return;
+    }
     if (!g_ready) {
         g_ready = true;
         check_arsenals();
@@ -177,6 +181,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     ai_pre();
     brains_pre();
     anim_state_pre();
+    hit_shapes_pre();
     rules_publish();
     rules_unhook_if_idle();
 }
@@ -188,6 +193,7 @@ void KILN_CALL on_ready(void*) {
     catalog_init(g_spawn);
     const void* world_svc = g_api->service(kstr(KILN_WORLD_SERVICE), 1);
     program_register(world_svc);
+    hit_shapes_init(world_svc);
     top_speed_init(static_cast<const KilnWorldApi*>(world_svc));
     brains_init(g_api);
     anim_state_init(g_api);
@@ -523,8 +529,8 @@ const KilnCreaturesApi kTable = {
     &graph_input_hold_api, &graph_input_set_api, &graph_input_release_api, &graph_input_hold_state_api,
     &graph_input_get_api, &graph_state_get_api, &graph_of_api,
     &graph_input_show_api, &graph_input_hide_api, &graph_screen_get_api,
-    &hit_shapes_bind_later, &hit_shapes_unbind_later, &hit_shapes_set_enabled_later, &hit_shapes_get_later,
-    &hit_shapes_status_later, &make_noise_later, &last_noise_later, &circle_set_later, &circle_stop_later,
+    &hit_shapes_bind_api, &hit_shapes_unbind_api, &hit_shapes_set_enabled_api, &hit_shapes_get_api,
+    &hit_shapes_status_api, &make_noise_later, &last_noise_later, &circle_set_later, &circle_stop_later,
     &circle_get_later,  // 1.0's (rows_1_0.h)
     &graph_time_get_api, &graph_screen_time_get_api,
 };
@@ -580,6 +586,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_ready = &on_ready;
     info->on_unload = [](void* user) {
         kiln::retire::shut_down();  // bugs-1206: no owner-retiring task runs after the exit
+        hit_shapes_unload();
         rules_lifetime_unload(user);
     };
     resolve();
@@ -589,9 +596,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     ai_install();
     rules_resolve();
+    hit_shapes_resolve();
     // Before every service's on_ready: npcai prepares its own observer there and must chain through this one.
     rules_lifetime_init();
     arsenal_init();
+    hit_shapes_publish_internal(api, owner);
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;
     if (!kiln::retire::attach(api, owner, &owner_retiring))

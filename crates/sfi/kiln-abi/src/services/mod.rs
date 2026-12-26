@@ -53,6 +53,7 @@ pub mod kiln_gate_actions;
 pub mod kiln_gate_functions;
 pub mod kiln_gemcraft;
 pub mod kiln_grapple;
+pub mod kiln_hit_shapes_internal;
 pub mod kiln_hooks;
 pub mod kiln_item_costs;
 pub mod kiln_items;

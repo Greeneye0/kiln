@@ -46,6 +46,7 @@
 #include "damaged_capture.h"
 #include "drops_core.h"
 #include "hold_filter.h"
+#include "hit_shape_damage.h"
 #include "reflected_hit.h"
 #include "inline_hit.h"
 #include "fall_taps.h"
@@ -64,6 +65,7 @@
 #include "services/kiln_component_changes.h"
 #include "services/kiln_creature_control.h"
 #include "services/kiln_decisions.h"
+#include "services/kiln_hit_shapes_internal.h"
 #include "services/kiln_pets.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
@@ -110,7 +112,7 @@ void boot(const KilnApi* api, KilnOwner owner);
 namespace kc::res {  // costregen.cpp: kiln.combat.resources (Combat.OnCost, Combat.OnRegen), published by this plugin too
 void boot(const KilnApi* api, KilnOwner owner);
 }  // namespace kc::res
-static_assert(sizeof(KilnCombatEvent) == 152, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
+static_assert(sizeof(KilnCombatEvent) == 224, "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs)");
 static_assert(sizeof(KilnAttributeIds) == 28 && sizeof(KilnAttributeValue) == 40, "attribute layouts (managed mirror: Kiln.Combat/Native.cs)");
 
 namespace {
@@ -156,6 +158,7 @@ DamageLayout DL;
 MaterialLayout ML;  // the hit's two materials (reflected_hit.h; 0.2.0-dev.33.28)
 std::atomic<bool> g_falls_ok{false}, g_regen_ok{false}, g_attr_ok{false};
 std::atomic<const KilnRiderFallApi*> g_rider_fall{nullptr};  // dev.33: kiln.world's scoped rider fall protection
+std::atomic<const KilnHitShapesInternalApi*> g_hit_shapes{nullptr};  // since mod API 0.2.80: kiln.creatures joint-attached hit shapes
 // High 32 bits = world generation, low 32 bits = pending tl_fall_restore count for that generation.
 std::atomic<uint64_t> g_fall_restore_pending{0};
 uint32_t fall_restore_count() {
@@ -273,6 +276,7 @@ struct Held {
     HitBuf rec;
     uint32_t program_id = 0;
     bool has_damage_parts = false;
+    bool was_hurt = false;  // damage hit scaled down to 0 by a hit shape's damage_factor
     float damage_parts[KILN_DAMAGE_TYPES] = {};
     CountedEntities counted;  // the entities the game will count as hit by it (since 0.2.0-dev.33.31)
     bool outdone = false;     // a stronger hit of the same blow is put back with it: the game applies that one only
@@ -308,6 +312,7 @@ std::unordered_map<uint32_t, uint64_t> g_req_by_impact;
 std::vector<uint64_t> g_injected;  // damage() requests put into the list by the running conclusion
 std::vector<KilnCombatEvent> g_damaged;
 kc::damaged::ActiveLandings g_active_landings;
+kc::hitshape::ActiveShapes g_active_hit_shapes;
 std::vector<kc::damaged::DamagedParts> g_damaged_parts;
 std::unordered_map<uint32_t, Kill> g_kills;
 std::vector<uint32_t> g_died;                                           // the game's EntityDiedEvents
@@ -436,6 +441,9 @@ KilnCombatEvent blank(uint32_t kind) {
     ev.kind = kind;
     ev.health_before = ev.health_after = ev.health_max = -1;
     ev.step = g_step.load();
+    ev.hit_shape_damage_factor = 1.0f;
+    ev.hit_shape_present = 0;
+    ev.hit_shape_name[0] = '\0';
     return ev;
 }
 
@@ -460,6 +468,13 @@ void fill_from_hit(KilnCombatEvent& ev, const uint8_t* r) {
     ev.direction = KilnVec3{d[0], d[1], d[2]};
     ev.push_back = get<uint8_t>(r, HitOffsets::push_back);
     read_materials(r, ML, &ev.material_a, &ev.material_b);
+    KilnHitShapeHitInfo hs{};
+    hs.size = sizeof hs;
+    const auto* hs_api = g_hit_shapes.load(std::memory_order_acquire);
+    if (hs_api && hs_api->lookup_part && e.part != 0 && hs_api->lookup_part(e.part, &hs) != 0 && hs.found)
+        kc::hitshape::populate_event(ev, &hs);
+    else
+        kc::hitshape::populate_event(ev, nullptr);
 }
 
 // ============================================================================ the conclusion hook (worker thread) ==
@@ -541,7 +556,61 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
     std::lock_guard lock(g_mu);
     const uint64_t step = g_step.load();
     g_active_landings.clear();
+    g_active_hit_shapes.clear();
     std::unordered_set<uint64_t> held_groups;
+    // Joint-attached hit shapes (kiln.creatures hit_shapes): scale fresh damage hits by the struck part's damageFactor
+    // before holding or deduping so it applies both with and without EntityHurtEvent subscribers, multi-shape hits pick
+    // the larger factored hit, and EntityHurtEvent still fires when factor == 0 (zeroed_hurt).
+    std::vector<bool> zeroed_hurt;
+    struct FreshHitShape {
+        uint64_t group = 0;
+        int32_t hc = 0;
+        KilnHitShapeHitInfo info{};
+    };
+    std::vector<FreshHitShape> fresh_shapes;
+    const auto* hs_api = g_hit_shapes.load(std::memory_order_acquire);
+    const bool hs_active = hs_api && hs_api->lookup_part &&
+                           (hs_api->header.size < offsetof(KilnHitShapesInternalApi, any_active) + sizeof(hs_api->any_active) ||
+                            !hs_api->any_active || hs_api->any_active() != 0);
+    if (hs_active) {
+        uint8_t* hs_data = nullptr;
+        uint64_t hs_count = 0;
+        if (read_list(sys, &hs_data, &hs_count) && hs_count) {
+            for (uint64_t i = 0; i < hs_count; ++i) {
+                uint8_t* rec = hs_data + i * H.size;
+                uint8_t kind = 0xFF;
+                if (!read_u8(rec + H.kind, &kind)) break;
+                if (kind != 0) continue;
+                uint32_t target_id = 0, part_id = 0;
+                if (!read_u32(rec + H.target, &target_id)) continue;
+                if (H.part >= 0) read_u32(rec + H.part, &part_id);
+                if (part_id == 0) part_id = target_id;
+                if (part_id == 0) continue;
+                KilnHitShapeHitInfo hs{};
+                hs.size = sizeof hs;
+                const bool is_hs = hs_api->lookup_part(part_id, &hs) != 0 && hs.found != 0;
+                int32_t orig_hc = 0;
+                if (!read_i32(reinterpret_cast<const int32_t*>(rec + H.health_change), &orig_hc)) continue;
+                int32_t scaled_hc = orig_hc;
+                if (is_hs) {
+                    bool zh = false;
+                    scaled_hc = kc::hitshape::apply_factor(orig_hc, hs.damage_factor, &zh);
+                    if (scaled_hc != orig_hc) copy_bytes(rec + H.health_change, &scaled_hc, sizeof scaled_hc);
+                    if (zh) {
+                        if (zeroed_hurt.empty()) zeroed_hurt.assign(static_cast<size_t>(hs_count), false);
+                        zeroed_hurt[static_cast<size_t>(i)] = true;
+                    }
+                } else {
+                    hs = {};
+                }
+                uint32_t root_id = 0, imp_id = 0;
+                read_u32(rec + H.root_target, &root_id);
+                read_u32(rec + H.impact, &imp_id);
+                const uint64_t grp = (static_cast<uint64_t>(root_id ? root_id : target_id) << 32) | imp_id;
+                fresh_shapes.push_back(FreshHitShape{grp, scaled_hc, hs});
+            }
+        }
+    }
     if (g_holding.load()) {
         const PendingImpacts pending = pending_impacts();
         uint8_t* data = nullptr;
@@ -576,6 +645,7 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
                     continue;
                 } else if (kinds[i] == 0) {  // entity hit: hold it for the listener
                     Held h{g_next_id++, step, 0, {}};
+                    h.was_hurt = (i < zeroed_hurt.size() && zeroed_hurt[static_cast<size_t>(i)]);
                     if (copy_bytes(h.rec.b, rec, static_cast<size_t>(H.size))) {
                         const uint64_t key = hit_group(rec, H);
                         for (const auto& p : parts)
@@ -599,6 +669,9 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
         }
     }
     kc::damaged::stage_unheld(g_active_landings, parts, held_groups);
+    for (const auto& fs : fresh_shapes)
+        if (held_groups.empty() || held_groups.count(fs.group) == 0)
+            kc::hitshape::stage_active(g_active_hit_shapes, fs.group, fs.hc, fs.info);
     // Hits held earlier that no Pre has looked at for two steps (listener gone, Pre not running) go back unchanged.
     for (auto it = g_held_new.begin(); it != g_held_new.end();) {
         if (step > it->step + 2) {
@@ -611,7 +684,15 @@ void before_conclusion(void* sys, const kc::damage::Landings& parts) {
     for (auto& h : g_release) {
         if (inject(sys, h.rec)) {
             c_released.fetch_add(1, std::memory_order_relaxed);
-            if (!h.request) kc::damaged::stage_released(g_active_landings, hit_group(h.rec.b, H), h.program_id, h.has_damage_parts, h.damage_parts);
+            const uint64_t grp = hit_group(h.rec.b, H);
+            if (!h.request) kc::damaged::stage_released(g_active_landings, grp, h.program_id, h.has_damage_parts, h.damage_parts);
+            if (hs_active) {
+                const uint32_t part_id = hit_part_id(h.rec.b, H);
+                KilnHitShapeHitInfo hs{};
+                hs.size = sizeof hs;
+                if (part_id == 0 || hs_api->lookup_part(part_id, &hs) == 0 || !hs.found) hs = {};
+                kc::hitshape::stage_active(g_active_hit_shapes, grp, get<int32_t>(h.rec.b, H.health_change), hs);
+            }
         }
         if (h.request) {
             auto s = g_req_state.find(h.request);
@@ -687,6 +768,7 @@ void after_conclusion() {
     }
     g_injected.clear();
     g_active_landings.clear();
+    g_active_hit_shapes.clear();
 }
 
 // kiln.combat.damage: the step's fresh pending list (nothing held, released or injected yet) gets the damage handlers
@@ -1111,7 +1193,10 @@ void on_apply_hit_after(gf::combat::applyHit::AfterEvent& ev) {
         KilnCombatEvent dev = blank(KILN_COMBAT_DAMAGED);
         HitBuf copy;
         const bool copied = copy_bytes(copy.b, hit, static_cast<size_t>(H.size));
-        if (copied) fill_from_hit(dev, copy.b);
+        if (copied) {
+            fill_from_hit(dev, copy.b);
+            kc::hitshape::attach_active(g_active_hit_shapes, hit_group(copy.b, H), dev);
+        }
         kc::damaged::level_identity(dev, frame.target);  // target: the level whose health changed; part: the hit's root target
         dev.amount = after >= 0 ? frame.before - after : -frame.hc;
         dev.health_before = frame.before;
@@ -1303,6 +1388,7 @@ void reset_world(const char* why) {
         g_injected.clear();
         g_damaged.clear();
         g_active_landings.clear();
+        g_active_hit_shapes.clear();
         g_damaged_parts.clear();
         g_kills.clear();
         g_died.clear();
@@ -1514,6 +1600,7 @@ struct Group {
     int32_t ev = -1;
     int32_t kb = -1;      // KNOCKBACK event index
     bool repeat = false;  // the impact already hit the target: the conclusion would skip it; dropped, not reported
+    bool was_hurt = false;  // damage hit scaled to 0 by a hit shape's damage_factor
 };
 
 
@@ -1657,11 +1744,14 @@ void on_pre_impl(const KilnTickInfo* tick) {
             const uint32_t t = get<uint32_t>(r, H.target), rt = get<uint32_t>(r, H.root_target);
             const uint64_t key = (static_cast<uint64_t>(rt ? rt : t) << 32) | get<uint32_t>(r, H.impact);
             auto [it, fresh] = by_key.try_emplace(key, groups.size());
-            if (fresh) groups.push_back(Group{i, {}, -1, -1, false});
+            if (fresh) groups.push_back(Group{i, {}, -1, -1, false, false});
             Group& g = groups[it->second];
             g.members.push_back(i);
-            const int32_t a = std::abs(get<int32_t>(held[g.leader].rec.b, H.health_change));
-            if (std::abs(get<int32_t>(r, H.health_change)) > a) g.leader = i;
+            g.was_hurt |= held[i].was_hurt;
+            const int32_t cur_hc = get<int32_t>(held[g.leader].rec.b, H.health_change);
+            const int32_t cand_hc = get<int32_t>(r, H.health_change);
+            if (kc::hitshape::beats_group_leader(cur_hc, held[g.leader].was_hurt, cand_hc, held[i].was_hurt))
+                g.leader = i;
         }
         for (auto& g : groups) {
             const uint8_t* r = held[g.leader].rec.b;
@@ -1675,7 +1765,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
                 c_repeats.fetch_add(1, std::memory_order_relaxed);
                 continue;
             }
-            const uint32_t kind = hc < 0 ? KILN_COMBAT_HURT : hc > 0 ? KILN_COMBAT_HEAL : 0;
+            const uint32_t kind = (hc < 0 || (hc == 0 && g.was_hurt)) ? KILN_COMBAT_HURT : hc > 0 ? KILN_COMBAT_HEAL : 0;
             const bool want_kind = kind && (interest & KILN_COMBAT_MASK(kind));
             const bool want_kb = kind != KILN_COMBAT_HEAL && (interest & KILN_COMBAT_MASK(KILN_COMBAT_KNOCKBACK)) &&
                                  (get<uint8_t>(r, HitOffsets::push_back) != 0 || get<uint16_t>(r, HitOffsets::reaction) != 0);
@@ -2023,7 +2113,8 @@ void on_pre_impl(const KilnTickInfo* tick) {
         const int32_t amount = std::max(0, ev.amount);
         if (amount == std::abs(hc)) continue;
         // Every hit of the group gets the decided amount, so whichever one the conclusion keeps applies it.
-        for (size_t m : g.members) at<int32_t>(held[m].rec.b, H.health_change) = hc < 0 ? -amount : amount;
+        const bool is_hurt = hc < 0 || (hc == 0 && g.was_hurt);
+        for (size_t m : g.members) at<int32_t>(held[m].rec.b, H.health_change) = is_hurt ? -amount : amount;
         c_modified.fetch_add(1);
     }
     // Knockback decisions (after the hit's own): strength, reaction and direction on every hit of the group.
@@ -2049,15 +2140,23 @@ void on_pre_impl(const KilnTickInfo* tick) {
         }
         c_kb_modified.fetch_add(1, std::memory_order_relaxed);
     }
-    for (size_t i = 0; i < held.size(); ++i) {
-        if (drop[i]) {
-            if (held[i].request) {
-                auto s = g_req_state.find(held[i].request);
-                if (s != g_req_state.end()) s->second.st.state = KILN_HIT_DROPPED, s->second.step_done = tick->step;
+    // Release each group's leader first so equalized hook overrides keep the leader's hit shape, flags, and reaction
+    // in both impact_hit_conclusion (jge keep) and stage_active (>).
+    for (const auto& g : groups) {
+        auto emit_one = [&](size_t idx) {
+            if (drop[idx]) {
+                if (held[idx].request) {
+                    auto s = g_req_state.find(held[idx].request);
+                    if (s != g_req_state.end()) s->second.st.state = KILN_HIT_DROPPED, s->second.step_done = tick->step;
+                }
+                return;
             }
-            continue;
+            g_release.push_back(held[idx]);
+        };
+        emit_one(g.leader);
+        for (size_t m : g.members) {
+            if (m != g.leader) emit_one(m);
         }
-        g_release.push_back(held[i]);
     }
     settle_release();
     uint32_t old;
@@ -3008,6 +3107,8 @@ KilnResult t_max_health_get(KilnOwner owner, KilnEntity e, KilnMaxHealth* out) {
 // NOT_FOUND: not a drop, or reported already. Tick thread.
 KilnResult t_drop_claim(KilnEntity container, KilnCombatEvent* out) {
     if (!container || !out) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t caller_size = out->size;
+    if (!kc::hitshape::valid_event_out_size(caller_size)) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     const uintptr_t w = world();
     if (!w || !g_world_api) return KILN_ERR_UNAVAILABLE;
@@ -3027,7 +3128,7 @@ KilnResult t_drop_claim(KilnEntity container, KilnCombatEvent* out) {
     ev.attacker = g_corpses[corpse].killer;
     ev.origin = KILN_ORIGIN_GAME;
     ev.position = at;
-    *out = ev;
+    kc::hitshape::copy_event_out(out, caller_size, ev);
     return KILN_OK;
 }
 
@@ -3718,13 +3819,14 @@ void resolve() {
         E.attr_min = (std::max)({int64_t{sizeof(uint32_t)}, storage + int64_t{sizeof(uint16_t)}, aflags + 1, count + 1});
     }
     int64_t size = 0, kind = 0, flags = 0, hc = 0;
-    HitFields ent;  // the entity ids (since 0.2.0-dev.32.16 captured: @combat/HitConclusion.entities, inputs of combat.hits)
+    HitFields ent;  // the entity ids (captured: @combat/HitConclusion.entities + @combat/ApplyDamage.part, inputs of combat.hits)
     g_hits_ok = g_health_ok && feat("combat.hits") && gf::combat::allocPendingHit::is_resolved() &&
                 gf::combat::applyHit::is_resolved() && gf::combat::hitConclusion::is_resolved() &&
                 gf::world::getEntityTransform::is_resolved() &&
                 cst("combat/hits.pool", &E.hits_pool) && cst("combat/hits.count", &E.hits_count) &&
                 cst("combat/hit.size", &size) && cst("combat/hit.kind", &kind) && cst("combat/hit.flags", &flags) &&
                 cst("combat/hit.health_change", &hc) && cst("combat/hit.target", &ent.target) &&
+                cst("combat/hit.part", &ent.part) && ent.part >= 0 &&
                 cst("combat/hit.root_target", &ent.root_target) && cst("combat/hit.source", &ent.source) &&
                 cst("combat/hit.root_source", &ent.root_source) && cst("combat/hit.impact", &ent.impact) &&
                 E.hits_count == E.hits_pool + 8 &&
@@ -4078,6 +4180,12 @@ void KILN_CALL on_ready(void*) {
     if (const auto* pets = static_cast<const KilnPetsApi*>(g_api->service(KilnStr{KILN_PETS_SERVICE, std::strlen(KILN_PETS_SERVICE)}, 1));
         pets && pets->header.size >= offsetof(KilnPetsApi, involved) + sizeof(pets->involved) && pets->hit_policy && pets->involved)
         g_pets.store(pets, std::memory_order_release);
+    if (const auto* hs = static_cast<const KilnHitShapesInternalApi*>(
+            g_api->service(KilnStr{KILN_HIT_SHAPES_INTERNAL_SERVICE, std::strlen(KILN_HIT_SHAPES_INTERNAL_SERVICE)},
+                           KILN_HIT_SHAPES_INTERNAL_VERSION));
+        hs && hs->header.version == KILN_HIT_SHAPES_INTERNAL_VERSION &&
+        hs->header.size >= offsetof(KilnHitShapesInternalApi, lookup_part) + sizeof(hs->lookup_part) && hs->lookup_part)
+        g_hit_shapes.store(hs, std::memory_order_release);
     g_spawn_api = static_cast<const KilnSpawnApi*>(
         g_api->service(KilnStr{KILN_SPAWN_SERVICE, std::strlen(KILN_SPAWN_SERVICE)}, 1));
     if (g_spawn_api && g_spawn_api->header.size < sizeof(KilnSpawnApi)) g_spawn_api = nullptr;

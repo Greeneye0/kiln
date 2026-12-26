@@ -225,6 +225,63 @@ The point's origin is the animated joint. Its local axes are the cooked game-spa
 the offset once for the unit-scale animated frame. A [creature visual](creature-attachments.md#choose-a-point-and-fit-the-model)
 on a named point needs that very graph, not a copy of it under another guid. An entity-root attachment is a separate target, including on a rig whose graph names a `Root` slot.
 
+#### Joint-attached hit shapes (since mod API 0.2.80)
+
+`hitShapes` places combat hit boxes, capsules (aligned along the joint's local X axis by default), and spheres directly
+on any joints of an authored body's skeleton without consuming any of the 36 attachment slots. Multiple shapes may share
+a joint and a creature may declare as many parts as it needs (for example a long body with a tail, eight limbs and claws,
+or a shelled body whose shell counts differently from its head). A body without `hitShapes` stays unchanged.
+
+```json
+{
+  "model": "models/creature.glb",
+  "hitShapes": [
+    { "joint": "shell", "shape": "box", "center": [0, 0.3, 0], "halfSize": [0.9, 0.5, 1.1], "name": "shell", "damageFactor": 0.25 },
+    { "joint": "head", "shape": "capsule", "radius": 0.35, "halfLength": 0.45, "name": "head", "damageFactor": 2.0 },
+    { "joint": "claw_L", "shape": "sphere", "radius": 0.25, "name": "guard", "damageFactor": 0, "enabled": false }
+  ]
+}
+```
+
+Each entry takes `joint`, `shape` (`box`, `capsule`, or `sphere`), optional `center` (metres in unscaled joint-local
+game axes), `halfSize` (box) or `radius` (capsule/sphere) plus optional `halfLength` (capsule), optional `orientation`
+quaternion `[x, y, z, w]`, optional free `name` (multiple shapes may share a name), optional `damageFactor` (default 1,
+any finite value `>= 0`), and optional initial `enabled` (default `true`). Give a shape that starts disabled a name: it is
+switched on by its name, and Kiln warns when it has none. Shapes follow both the body's initial scale
+and runtime scale changes, sync parent faction changes (such as taming), snap cleanly across teleports, and despawn with
+the creature on death, distance despawn, or world close without ever being saved to the world or counted in spawn tracking
+or creature queries. If the mod unloads while creatures live, their child shapes stay active (and any disabled shapes are
+re-enabled) so those creatures remain hittable; reloading the mod replaces them cleanly.
+
+**What they cost.** Shapes with the same joint, kind, `name`, `damageFactor` and `enabled` are one part, and each part is an
+entity of its own: it moves every step, and the server sends it to every player within 100 m. A moving creature is estimated at
+1.5 to 4.8 KB/s for each player near it; a part should stay below that, but nobody has measured it yet. Above 32 parts on
+one creature Kiln warns once and builds them all the same ([limits](limits.md#there-but-limited)). So use as many
+as the body needs, and let shapes of one joint share a name where you don't tell them apart.
+
+**When they are there.** A creature spawned through its `CreatureHandle` has them from its first step. One that comes in
+another way (a scene, a command, another mod) gets them within 40 server steps, and can't be hit until then.
+
+**Damage order and hooks.** `damageFactor` multiplies the hit's damage **after** the creature's resistances
+(`DamageSusceptibility`) and armour, rounded half-away-from-zero, and **before** `EntityHurtEvent` handlers run. When a
+single swing, shot, or blast touches several shapes, the game keeps one hit (the largest factored damage, or the first on
+a tie) — never double damage. `damageFactor: 0` deals 0 damage when no `EntityHurtEvent` handler runs, and still raises
+`EntityHurtEvent` with `Amount = 0` so a handler can override it. Heals pass through unchanged, and bodies without
+`hitShapes` compute identically to before.
+
+**Server authority, hosted worlds, and clients.** All combat hit detection (arrows, melee swings, spells, and area
+blasts) runs on the server world — both on a dedicated server and in a hosted world's in-process server. Because
+`hitShapes` requires an authored `model`, connecting clients already load the mod (`clients: "mod"`) and receive the
+replicated child collider entities (`ClientCollider`) for cursor/reticle alignment. On a game build where the joint-export
+hook is unavailable, Kiln logs one warning, keeps the body's root combat collider intact instead of stripping it, and
+spawns no child hit shapes so creatures remain fightable.
+
+Read the static definitions from `CreatureHandle.HitShapes`, and toggle or inspect live shapes on a spawned creature with
+`CreatureHitShapes.SetEnabled`, `CreatureHitShapes.IsEnabled`, `CreatureHitShapes.Get` (or the `CreatureRef` extensions
+`SetHitShapeEnabled`, `IsHitShapeEnabled`, `GetHitShapes`). Hits report `HitShapeName` and `HitShapeDamageFactor` on
+`EntityHurtEvent`, `EntityKnockbackEvent`, and `EntityDamagedEvent`; `EntityHurtEvent` handlers can still change `Amount`
+or cancel (including when `damageFactor` is `0`).
+
 #### Visual bounds
 
 An authored or stock body can declare `visualBounds` for a camera. `min` and `max` are `[x, y, z]` in unscaled metres relative

@@ -115,3 +115,21 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -ffunction-sections -fdata-sections
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/rows_1_0_test.cpp" -o "$KILN_OUT/creatures-tests/rows-1-0-test"
 "$KILN_OUT/creatures-tests/rows-1-0-test"
+
+# Joint-attached creature hit shapes (since mod API 0.2.80): pose extraction, scale-following transform composition,
+# live scale-change collider toggle pulse, >= 24 shapes / multiple shapes per joint, toggles and TSan concurrency.
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test"
+"$KILN_OUT/creatures-tests/hit-shapes-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
+    -I"$here/../../../core/abi" "$here/hit_shapes_test.cpp" \
+    -o "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+if command -v setarch >/dev/null && setarch "$(uname -m)" -R true 2>/dev/null; then
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" setarch "$(uname -m)" -R "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+else
+    TSAN_OPTIONS="halt_on_error=1 ${TSAN_OPTIONS:-}" "$KILN_OUT/creatures-tests/hit-shapes-test-tsan"
+fi
+if [[ -n ${KILN_CLIENT_EXE:-} && -n ${KILN_SERVER_EXE:-} ]]; then
+    python3 -I "$here/hit_shapes_sigdb_test.py" --server "$KILN_SERVER_EXE" --client "$KILN_CLIENT_EXE"
+fi

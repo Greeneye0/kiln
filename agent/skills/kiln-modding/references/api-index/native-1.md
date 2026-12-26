@@ -171,7 +171,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_attributes.h `KilnAttributesApi.read_many` @24 `0.2.56` — Several attributes of one entity in one call: out[i] for ids[i] (each out[i].size set by the caller).
 
 ## services/kiln_audio.h — service `kiln.audio`
-### KilnAudioApi — 160 bytes
+### KilnAudioApi — 232 bytes
 - kiln_audio.h `KilnAudioApi.status` @8
 - kiln_audio.h `KilnAudioApi.play` @16 — A cue in a scene: 2D (no AT/FOLLOW), at a position, or following an entity.
 - kiln_audio.h `KilnAudioApi.stop` @24 — fade_ns 0 = the game's default (immediate); typical 20..100 ms.
@@ -191,6 +191,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_audio.h `KilnAudioApi.pitch` @136 `0.2.74`
 - kiln_audio.h `KilnAudioApi.subscribe_game_sound` @144 `0.2.74` — since 0.2.0-dev.33.28 (appended; check header.size >= offsetof(KilnAudioApi, unsubscribe_game_sound) +...
 - kiln_audio.h `KilnAudioApi.unsubscribe_game_sound` @152 `0.2.74`
+- kiln_audio.h `KilnAudioApi.hold_music` @160 `upcoming` — since 0.2.0-dev.33.37 (appended, the same places as in 1.0; client only; check header.size through...
+- kiln_audio.h `KilnAudioApi.release_music` @168 `upcoming`
+- kiln_audio.h `KilnAudioApi.music_held` @176 `upcoming`
+- kiln_audio.h `KilnAudioApi.music_read` @184 `upcoming`
+- kiln_audio.h `KilnAudioApi.play_group` @192 `upcoming` — An ordered array of plays (no music slot).
+- kiln_audio.h `KilnAudioApi.stop_group` @200 `upcoming`
+- kiln_audio.h `KilnAudioApi.preload` @208 `upcoming` — Keep every take of a cue resident until release or owner retirement.
+- kiln_audio.h `KilnAudioApi.release_preload` @216 `upcoming`
+- kiln_audio.h `KilnAudioApi.load_state` @224 `upcoming`
 
 ## services/kiln_base_count.h — service `kiln.rules.base_count`
 ### KilnBaseCountApi — 24 bytes

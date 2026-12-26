@@ -21,6 +21,7 @@
 
 #include "../damage_core.h"
 #include "../damaged_capture.h"
+#include "../hit_shape_damage.h"
 #include "../hold_filter.h"
 #include "services/kiln_combat.h"
 
@@ -78,6 +79,8 @@ std::vector<Request> g_requests;
 std::unordered_map<uint64_t, ReqState> g_req_state;
 std::vector<uint64_t> g_injected;
 damaged::ActiveLandings g_active_landings;
+hitshape::ActiveShapes g_active_hit_shapes;
+std::atomic<const KilnHitShapesInternalApi*> g_hit_shapes{nullptr};
 HoldFilter g_hold_filter;
 std::atomic<bool> g_holding{false};
 std::atomic<uint64_t> g_step{0}, c_unheld{0}, c_repeats{0}, c_held{0}, c_released{0}, c_deferred{0}, c_canceled{0}, c_modified{0}, c_kb{0}, c_kb_modified{0};
@@ -138,6 +141,10 @@ bool read_u8(const void* p, uint8_t* out) {
     return true;
 }
 bool read_u32(const void* p, uint32_t* out) {
+    std::memcpy(out, p, 4);
+    return true;
+}
+bool read_i32(const void* p, int32_t* out) {
     std::memcpy(out, p, 4);
     return true;
 }
@@ -266,7 +273,7 @@ static void run(std::vector<Attack> attacks, Handler& h, int steps = 12, const R
     }
 }
 
-constexpr uint32_t kDoll = 17887, kOther = 17888, kWeakSpot = 17889, kLimb = 17890, kArmour = 17891;
+constexpr uint32_t kDoll = 17887, kOther = 17888, kWeakSpot = 17889, kLimb = 17890, kArmour = 17891, kHead = 17892;
 
 int main() {
     const Attack once{0x501, kDoll, kDoll, 10, true, false};
@@ -389,6 +396,46 @@ int main() {
         CHECK_EQ(game.applied[kArmour], 1);
         CHECK_EQ(game.applied[kDoll], 1);
     }
+    g_parts.clear();
+
+    // A mod's hit shape (kiln.creatures): its factor counts once, held or not, and the blow still lands once.
+    static float factor = 2.0f;
+    static KilnHitShapesInternalApi shapes{};
+    shapes.header.size = sizeof shapes;
+    shapes.lookup_part = [](KilnEntity part, KilnHitShapeHitInfo* out) -> uint8_t {
+        out->found = part == kHead;
+        out->damage_factor = factor;
+        return out->found;
+    };
+    shapes.any_active = [] { return uint8_t{1}; };
+    g_hit_shapes = &shapes;
+    g_parts = {{kHead, {kDoll, true}}};
+    {
+        Attack head = once, body = once;
+        head.target = kHead, body.damage = 15;
+        run({head}, none);
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 20);
+        run({head}, watch = Handler{true});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 20);
+        CHECK_EQ(watch.events, 1);
+        for (Handler h : {Handler{false}, Handler{true}}) {  // the stronger of the two is the one after the factor
+            run({body, head}, h);
+            CHECK_EQ(game.applied[kDoll], 1);
+            CHECK_EQ(game.taken[kDoll], 20);
+        }
+        factor = 0;  // a part that takes nothing: still one blow, and a handler can give it an amount
+        run({head}, watch = Handler{true});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 0);
+        CHECK_EQ(watch.events, 1);
+        run({head}, change = Handler{true, false, 25});
+        CHECK_EQ(game.applied[kDoll], 1);
+        CHECK_EQ(game.taken[kDoll], 25);
+        CHECK_EQ(change.events, 1);
+    }
+    g_hit_shapes = nullptr;
     g_parts.clear();
 
     // God mode with the record's flag (the ordinary swing): offered in each step too.

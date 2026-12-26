@@ -65,7 +65,10 @@
 #include "services/kiln_capacity.h"
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_caps.h"
+#include "services/kiln_creatures.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_spawn.h"
+#include "services/kiln_world.h"
 
 // kiln.content's loca texts (newcontent.cpp): `json` = "text" or {"en": "...", "de": "..."}. Linked weakly: without
 // it (an older newcontent.cpp) the stub below answers and clones keep the base's texts.
@@ -127,6 +130,7 @@ struct Def {
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
     bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
+    bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
     std::string mod;          // the owning mod ("pack <mod>" / "mod <mod>" owners; placeholders: the recorded mod)
     uint32_t slot = UINT32_MAX;  // buffs: the record index in Kiln's collection
@@ -1559,6 +1563,207 @@ bool grow_arrays(const Def& d, const TType* type, std::vector<uint8_t>* bytes, s
     return true;
 }
 
+constexpr const char* kHitShapeBaseColliderTemplate = "Enemy_Collider_Fogger_Soldier_Chest_and_Weakspot";
+
+bool hit_shapes_ready_for_strip(std::string* why) {
+    if (g_api && g_api->feature && !g_api->feature(KilnStr{"creatures.hit_shapes", 20})) {
+        if (why) *why = "creatures.hit_shapes feature is unavailable on this build";
+        return false;
+    }
+    if (g_api && g_api->constant) {
+        static constexpr const char* kConsts[] = {
+            "anim/instance.slots", "anim/instance.pose", "anim/pose.joint_count",
+            "anim/sys.generations", "anim/sys.instances", "anim/instance.stride",
+        };
+        for (const char* name : kConsts) {
+            int64_t val = -1;
+            if (g_api->constant(KilnStr{name, std::strlen(name)}, &val) != KILN_OK || val < 0) {
+                if (why) *why = std::string("required hit-shapes constant ") + name + " is unresolved on this build";
+                return false;
+            }
+        }
+    }
+    if (!greg(KILN_GD_TEMPLATES).lookup(kHitShapeBaseColliderTemplate)) {
+        if (why) *why = std::string("base collider template ") + kHitShapeBaseColliderTemplate + " is absent on this build";
+        return false;
+    }
+    const bool server = g_api && g_api->size >= offsetof(KilnApi, side) + sizeof(g_api->side) &&
+                        g_api->side && g_api->side() == KILN_SIDE_SERVER;
+    if (g_api && g_api->service) {
+        const auto* w = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{"kiln.world", 10}, 1));
+        if (w) {
+            if (w->header.size < offsetof(KilnWorldApi, capabilities) + sizeof(w->capabilities) ||
+                !w->capabilities || !(w->capabilities() & KILN_WORLD_CAP_WRITE_OTHER)) {
+                if (why) *why = "kiln.world write_other capability is unavailable";
+                return false;
+            }
+        } else if (server) {
+            if (why) *why = "kiln.world service is not loaded";
+            return false;
+        }
+        const auto* c = static_cast<const KilnCreaturesApi*>(g_api->service(KilnStr{"kiln.creatures", 14}, 1));
+        if (c) {
+            if (c->header.size < offsetof(KilnCreaturesApi, hit_shapes_status) + sizeof(c->hit_shapes_status) ||
+                !c->hit_shapes_bind || !c->hit_shapes_status) {
+                if (why) *why = "kiln.creatures has no hit shapes";
+                return false;
+            }
+        } else if (server) {
+            if (why) *why = "kiln.creatures service is not loaded";
+            return false;
+        }
+        const auto* sp = static_cast<const KilnSpawnApi*>(g_api->service(KilnStr{"kiln.spawn", 10}, 1));
+        if (sp) {
+            if (sp->header.size < offsetof(KilnSpawnApi, capabilities) + sizeof(sp->capabilities) ||
+                !sp->capabilities || !(sp->capabilities() & KILN_SPAWN_CAP_COMPONENTS)) {
+                if (why) *why = "kiln.spawn component spawning capability is unavailable";
+                return false;
+            }
+        } else if (server) {
+            if (why) *why = "kiln.spawn service is not loaded";
+            return false;
+        }
+    }
+    return true;
+}
+
+// "stripCombatColliders": true (templates): clears the "Combat" bit from every entry's combinedFlags.isA, every
+// shape's flags.isA, and every JoltObjectSetup's flags.isA inside ColliderResourceComponent. Shapes whose isA becomes 0
+// are disabled; Jolt objects whose Combat bit was stripped get a unique rehashed shape-cache key and, when their isA
+// becomes 0, an empty shapeIndexList. Preserves Interaction (corpse looting), Steering, Solid, etc. Used by bodies with
+// custom joint-attached HitShapes.
+bool strip_combat_colliders(const Def& d, const TType* type, std::vector<uint8_t>* bytes, std::string* err) {
+    if (!d.strip_combat_colliders || d.placeholder) return true;
+    // When joint-attached hit shapes (or their base collider template / runtime services) are unavailable on this
+    // game build, keep the parent's root Combat colliders so creatures remain hittable instead of losing all colliders.
+    std::string skip_why;
+    if (!hit_shapes_ready_for_strip(&skip_why)) {
+        static std::atomic<bool> warned_off{false};
+        if (!warned_off.exchange(true, std::memory_order_relaxed)) {
+            LOGW("gamedata: %s; keeping root combat colliders on %s so creatures remain hittable",
+                 skip_why.c_str(), d.name.c_str());
+        }
+        return true;
+    }
+    if (bytes->size() <= kCloneRoom) return true;
+    const size_t head = bytes->size() - kCloneRoom;
+    ResourceReadScope scope(bytes->data(), head);
+
+    auto clear_combat_mask = [&](const Resolved& r, uint64_t* out_after, bool* out_changed = nullptr) -> bool {
+        if (out_changed) *out_changed = false;
+        Field f;
+        if (!r.node.t || !leaf_of(r.node.t, &f) || f.enum_kind != KILN_CONTENT_FLAGS || !f.en || !f.bytes || f.bytes > 8) return false;
+        int64_t combat_bit = -1;
+        for (const auto& [name, val] : f.en->values) if (name == "Combat") { combat_bit = val; break; }
+        if (combat_bit < 0 || combat_bit >= 64) return false;
+        const size_t off = static_cast<size_t>(r.node.addr - reinterpret_cast<uintptr_t>(bytes->data()));
+        if (off + f.bytes > head) return false;
+        uint64_t cur = 0;
+        std::memcpy(&cur, bytes->data() + off, f.bytes);
+        const uint64_t bit = uint64_t{1} << static_cast<unsigned>(combat_bit);
+        const bool had = (cur & bit) != 0;
+        if (had) {
+            cur &= ~bit;
+            std::memcpy(bytes->data() + off, &cur, f.bytes);
+        }
+        if (out_after) *out_after = cur;
+        if (out_changed) *out_changed = had;
+        return true;
+    };
+    auto rehash_jolt = [&](const std::string& jolt_prefix) {
+        uint32_t h = 2166136261u;
+        for (uint8_t b : d.guid) h = (h ^ b) * 16777619u;
+        for (unsigned char ch : jolt_prefix) h = (h ^ ch) * 16777619u;
+        if (h == 0) h = 1u;
+        std::vector<Resolved> hr;
+        std::string h_why;
+        const Node root{type, reinterpret_cast<uintptr_t>(bytes->data())};
+        if (!resolve(Root::Template, root, jolt_prefix + ".hash.value", &hr, &h_why) || hr.size() != 1) {
+            hr.clear();
+            h_why.clear();
+            if (!resolve(Root::Template, root, jolt_prefix + ".hash", &hr, &h_why) || hr.size() != 1) return;
+        }
+        Field hf;
+        if (!hr[0].node.t || !leaf_of(hr[0].node.t, &hf) || hf.bytes != 4) return;
+        const size_t hoff = static_cast<size_t>(hr[0].node.addr - reinterpret_cast<uintptr_t>(bytes->data()));
+        if (hoff + 4 <= head) std::memcpy(bytes->data() + hoff, &h, 4);
+    };
+
+    uint32_t n_combined = 0, n_shapes = 0, n_disabled = 0, n_jolt = 0, n_jolt_zeroed = 0;
+    std::vector<Resolved> combined;
+    std::string why;
+    if (resolve(Root::Template, Node{type, reinterpret_cast<uintptr_t>(bytes->data())},
+                "ColliderResourceComponent.colliders[*].combinedFlags.isA", &combined, &why)) {
+        for (const auto& r : combined) {
+            bool changed = false;
+            if (clear_combat_mask(r, nullptr, &changed) && changed) ++n_combined;
+        }
+    }
+    std::vector<Resolved> shape_flags;
+    why.clear();
+    if (resolve(Root::Template, Node{type, reinterpret_cast<uintptr_t>(bytes->data())},
+                "ColliderResourceComponent.colliders[*].dataArray[*].flags.isA", &shape_flags, &why)) {
+        for (const auto& r : shape_flags) {
+            uint64_t after = 1;
+            bool changed = false;
+            if (clear_combat_mask(r, &after, &changed)) {
+                if (changed) ++n_shapes;
+                if (changed && after == 0) {
+                    const size_t suffix = r.path.rfind(".flags.isA");
+                    if (suffix != std::string::npos) {
+                        std::vector<Resolved> en;
+                        std::string en_why;
+                        if (resolve(Root::Template, Node{type, reinterpret_cast<uintptr_t>(bytes->data())},
+                                    r.path.substr(0, suffix) + ".enabled", &en, &en_why) &&
+                            en.size() == 1 && en[0].node.t) {
+                            const size_t eoff = static_cast<size_t>(en[0].node.addr - reinterpret_cast<uintptr_t>(bytes->data()));
+                            if (eoff < head) {
+                                bytes->data()[eoff] = 0;
+                                ++n_disabled;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::vector<Resolved> jolt_flags;
+    why.clear();
+    if (resolve(Root::Template, Node{type, reinterpret_cast<uintptr_t>(bytes->data())},
+                "ColliderResourceComponent.colliders[*].joltObjects[*].flags.isA", &jolt_flags, &why)) {
+        for (const auto& r : jolt_flags) {
+            uint64_t after = 1;
+            bool changed = false;
+            if (clear_combat_mask(r, &after, &changed) && changed) {
+                ++n_jolt;
+                const size_t suffix = r.path.rfind(".flags.isA");
+                if (suffix != std::string::npos) {
+                    const std::string jolt_prefix = r.path.substr(0, suffix);
+                    rehash_jolt(jolt_prefix);
+                    if (after == 0) {
+                        std::vector<Resolved> sl;
+                        std::string sl_why;
+                        if (resolve(Root::Template, Node{type, reinterpret_cast<uintptr_t>(bytes->data())},
+                                    jolt_prefix + ".shapeIndexList", &sl, &sl_why) &&
+                            sl.size() == 1 && sl[0].node.t) {
+                            const TType* st = sl[0].node.t->resolved();
+                            const size_t soff = static_cast<size_t>(sl[0].node.addr - reinterpret_cast<uintptr_t>(bytes->data()));
+                            if (st && st->kind == K_BLOBARRAY && soff + 8 <= head) {
+                                std::memset(bytes->data() + soff, 0, 8);
+                                ++n_jolt_zeroed;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    LOGI("gamedata: stripped Combat colliders on %s (combined=%u shapes=%u disabled=%u jolt=%u jolt_zeroed=%u)",
+         d.name.c_str(), n_combined, n_shapes, n_disabled, n_jolt, n_jolt_zeroed);
+    (void)err;
+    return true;
+}
+
 // Registers one template definition in the active world (store_mutex held, on its thread).
 void register_template(Def& d, uintptr_t world) {
     GRegistry& T = greg(KILN_GD_TEMPLATES);
@@ -1625,7 +1830,8 @@ void register_template(Def& d, uintptr_t world) {
                         remove_components(d, T.type, &bytes, &err) &&
                         add_components(d, T.type, &bytes, &err) &&
                         copy_components(d, T.type, &bytes, &copy_wait, &err) &&
-                        grow_arrays(d, T.type, &bytes, &err);
+                        grow_arrays(d, T.type, &bytes, &err) &&
+                        strip_combat_colliders(d, T.type, &bytes, &err);
             }
             if (!built) {
                 d.state = copy_wait ? "waiting" : "error", d.problem = err;
@@ -4050,6 +4256,14 @@ bool parse_definition(KilnOwner owner, uint32_t section, const gjson& j, const s
             d.starts_on_ground = j["startsOnGround"].get<bool>();
         }
     }
+    if (j.contains("stripCombatColliders")) {
+        if (!j["stripCombatColliders"].is_boolean()) return fail("\"stripCombatColliders\" must be true or false");
+        if (section != KILN_GD_TEMPLATES) {
+            notes.push_back("stripCombatColliders is for templates (ignored)");
+        } else {
+            d.strip_combat_colliders = j["stripCombatColliders"].get<bool>();
+        }
+    }
     if (j.contains("placeholder")) {
         if (!j["placeholder"].is_object()) return fail("\"placeholder\" is Kiln's (missing content)");
         d.placeholder = true;
@@ -4124,7 +4338,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                 same_definition_json(part(it->body, "addComponents"), part(j, "addComponents")) &&
                 same_definition_json(part(it->body, "copyComponents"), part(j, "copyComponents")) &&
                 same_definition_json(part(it->body, "growArrays"), part(j, "growArrays")) &&
-                it->starts_on_ground == d.starts_on_ground;
+                it->starts_on_ground == d.starts_on_ground &&
+                it->strip_combat_colliders == d.strip_combat_colliders;
             state = same_definition_json(it->fields, d.fields) && it->texts == d.texts && same_struct
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
@@ -4136,7 +4351,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             it->name = d.name;
         }
         it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
-        it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground, it->mod = d.mod;
+        it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
+            it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod;
         if (state == "redefined" || state == "restored") it->reg_id = {};  // a receipt for the old content no longer names it
         ++it->version;
         // A mod may define the same clone every step. Keep a warm body hash warm, even though the listing version moved.
@@ -4803,6 +5019,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         const Def& was = *t->was;
         if (it->owner == was.owner && it->source == was.source && it->fields == was.fields && same_definition_json(it->body, was.body) &&
             it->texts == was.texts && it->placeholder == was.placeholder && it->starts_on_ground == was.starts_on_ground &&
+            it->strip_combat_colliders == was.strip_combat_colliders &&
             it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it
@@ -4811,7 +5028,8 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
             it->applied_fields = nullptr;
         }
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
-        it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground, it->mod = was.mod, it->reg_id = was.reg_id;
+        it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground,
+            it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
         note_ground_start(*it);
         ++it->version;

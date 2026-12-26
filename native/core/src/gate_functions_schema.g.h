@@ -1582,6 +1582,11 @@ inline constexpr KilnSigArg kParams_Creatures_ArsenalFind[] = {
     {{"guid", 4}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Creatures_ExportJoints[] = {
+    {{"pose", 4}, KILN_SIG_PTR, 8u},
+    {{"desc", 4}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Content_TypeByHash[] = {
     {{"typeHash", 8}, KILN_SIG_U32, 4u},
 };
@@ -4307,6 +4312,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"creatures.behaviorUpdate", "Enemy01 Behavior Update", "creatures/BehaviorUpdate", "", 0x003600deu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Creatures_BehaviorUpdate, 1u},
     {"creatures.entityMapFind", "Entity Hash Map Find", "creatures/EntityMapFind", "creatures.slots", 0x003600dfu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"creatures.arsenalFind", "Find Enemy Arsenal By GUID", "creatures/ArsenalFind", "", 0x003600e0u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_SERVER_TICK, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"creatures.exportJoints", "Animation Pose Export Joints", "anim/ExportJoints", "creatures.hit_shapes", 0x003602a4u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"content.typeByHash", "Reflection Type By Hash", "content/TypeByHash", "", 0x003600e1u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"creatures.constraintEval", "Evaluate Arsenal Rule Constraint", "creatures/ConstraintEval", "creatures.rules", 0x003600e2u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"creatures.actionExec", "Execute Arsenal Rule Action", "creatures/ActionExec", "creatures.rules", 0x003600e3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
@@ -4990,6 +4996,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_Creatures_BehaviorUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Creatures_EntityMapFind, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Creatures_ArsenalFind, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Creatures_ExportJoints, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Content_TypeByHash, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Creatures_ConstraintEval, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Creatures_ActionExec, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

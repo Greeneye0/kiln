@@ -1,0 +1,7 @@
+# Generated on your machine by build-assets.py and animcook, from the synthetic glTF: never committed.
+models/
+assets/cooked/
+assets/assets.json
+blocks/models_*.materials.json
+bin/
+obj/

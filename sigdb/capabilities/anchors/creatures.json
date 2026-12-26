@@ -93,6 +93,12 @@
       "if (feat(\"creatures.arsenals",
       "if (feat(\"creatures.reflection"
     ],
+    "native/services/creatures/hit_shapes.cpp#ensure_export_hook": [
+      "void ensure_export_hook"
+    ],
+    "native/services/creatures/hit_shapes.cpp#hit_shapes_program_each": [
+      "void KILN_CALL hit_shapes_program_each"
+    ],
     "native/services/creatures/motion.cpp#npc_go_to_api": [
       "KilnResult KILN_CALL npc_go_to_api"
     ],
@@ -122,6 +128,9 @@
     ],
     "sigdb/symbols/server.d/creature-stats.json": [
       "\"symbols\": {"
+    ],
+    "sigdb/symbols/server.d/hit-shapes.json#creatures.hit_shapes": [
+      "\"creatures.hit_shapes"
     ]
   }
 }

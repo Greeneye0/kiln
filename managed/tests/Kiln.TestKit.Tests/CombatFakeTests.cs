@@ -199,7 +199,7 @@ public sealed class CombatFakeTests
     [Fact]
     public void TheTableMirrorsTheHeaderAsTheServiceReadsIt()
     {
-        Assert.Equal((16, 32, 24, 152, 88), (Unsafe.SizeOf<CombatAbi.Health>(), Unsafe.SizeOf<CombatAbi.DamageRequest>(), Unsafe.SizeOf<CombatAbi.HitStatus>(),
+        Assert.Equal((16, 32, 24, 224, 88), (Unsafe.SizeOf<CombatAbi.Health>(), Unsafe.SizeOf<CombatAbi.DamageRequest>(), Unsafe.SizeOf<CombatAbi.HitStatus>(),
             Unsafe.SizeOf<CombatAbi.Event>(), Unsafe.SizeOf<CombatAbi.Table>()));
         var native = typeof(Combat).Assembly.GetType("Kiln.CombatNative", true)!;
         foreach (var (mine, theirs) in new[] { (typeof(CombatAbi.Health), "Health"), (typeof(CombatAbi.DamageRequest), "DamageRequest"),

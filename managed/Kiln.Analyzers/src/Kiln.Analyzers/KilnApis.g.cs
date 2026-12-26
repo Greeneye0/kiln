@@ -459,6 +459,12 @@ internal static partial class KilnApis
         "M:Kiln.CreatureGaitDriver.Stop", // CreatureGaitDriver.Stop(): via CreatureGaitDriver.RequireOwner()
         "M:Kiln.CreatureHandle.StartGaits(Kiln.ControlLeaseId,System.Int32)", // CreatureHandle.StartGaits(ControlLeaseId, int): Game.AssertTickThread
         "M:Kiln.CreatureHandle.StartGaits(Kiln.RideSessionId,System.Int32)", // CreatureHandle.StartGaits(RideSessionId, int): Game.AssertTickThread
+        "M:Kiln.CreatureHitShapes..GetHitShapes", // CreatureHitShapes.extension(CreatureRef).GetHitShapes(): via CreatureHitShapes.Get(EntityId)
+        "M:Kiln.CreatureHitShapes..IsHitShapeEnabled(System.String)", // CreatureHitShapes.extension(CreatureRef).IsHitShapeEnabled(string): via CreatureHitShapes.IsEnabled(EntityId, string)
+        "M:Kiln.CreatureHitShapes..SetHitShapeEnabled(System.String,System.Boolean)", // CreatureHitShapes.extension(CreatureRef).SetHitShapeEnabled(string, bool): via CreatureHitShapes.SetEnabled(EntityId, string, bool)
+        "M:Kiln.CreatureHitShapes.Get(Kiln.EntityId)", // CreatureHitShapes.Get(EntityId): Services.RequireTickThread
+        "M:Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId,System.String)", // CreatureHitShapes.IsEnabled(EntityId, string): via CreatureHitShapes.Get(EntityId)
+        "M:Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId,System.String,System.Boolean)", // CreatureHitShapes.SetEnabled(EntityId, string, bool): Services.RequireTickThread
         "M:Kiln.CreatureModels.TryGet(Kiln.EntityId,Kiln.CreatureModelInfo@)", // CreatureModels.TryGet(EntityId, out CreatureModelInfo): Services.RequireTickThread
         "M:Kiln.CreatureRef.FeatureAccess.Disable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Disable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Enable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)

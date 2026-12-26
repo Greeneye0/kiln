@@ -17,12 +17,31 @@
 - `static Release(AnimationLease lease) -> bool` — Releases an owned request.
 - `static Restart(EntityId actor) -> bool` `0.2.74` — Shows a creature's look from its first picture again: the state its animation graph is in now, whoever chose it (the...
 - `static ScreenGraphOf(EntityId actor, uint input = 0) -> ActorScreenGraph?` `0.2.74` — What this screen's copy of a creature's animation graph is doing: the state it is asked for, for how long, and, for...
+- `static ScreenTimeOf(EntityId actor) -> ActorAnimationTime` `upcoming` — Where in its clip a creature is, from 0 to 1, as this screen's graph played it in the last step of the player's own...
 - `static SetGraphInput(AnimationLease lease, float value) -> bool` `0.2.74` — A new value for a held number, from the next server step on.
 - `static SetLocomotion(AnimationLease lease, Guid? idle, Guid? moving) -> bool` — Updates an owned locomotion request in place.
 - `static SetLocomotionStates(AnimationLease lease, uint? idle, uint? moving) -> bool` — Updates an owned locomotion request using state IDs from a body's animation registry.
 - `static SetStart(AnimationLease lease, AnimationStart start) -> bool` `0.2.74` — Moves a requested animation to another start while it plays: on, back, or once more from its first picture...
 - `static ShowGraphInput(EntityId actor, uint input, float value) -> bool` `0.2.74` — Gives a number to a creature's animation graph on this screen only: nothing is sent, and the other players see what...
 - `static StartOf(AnimationLease lease) -> AnimationStart?` `0.2.74` — When a requested animation begins or began.
+- `static TimeOf(EntityId actor) -> ActorAnimationTime` `upcoming` — Where in its clip a creature is, from 0 to 1, as its graph played it in the last server step: the number the game's...
+
+## ActorAnimationTime `upcoming` — Where in its clip a creature is (`ActorAnimations.TimeOf`, `ActorAnimations.ScreenTimeOf`).
+- `Equals(ActorAnimationTime other) -> bool`
+- `Fading { get; init; } -> bool` — The creature is on the way from one state to another.
+- `Known { get; } -> bool` — `ActorAnimationTime.Status` is `ActorAnimationTimeStatus.Known`.
+- `Length { get; init; } -> float?` — The seconds it takes from start to end at speed 1; for a blend, the lengths of the two clips it mixes, mixed as the...
+- `Loops { get; init; } -> bool` — At its end it begins again.
+- `Node { get; init; } -> uint` — The graph's own id of the clip or blend the number is about.
+- `static operator !=(ActorAnimationTime left, ActorAnimationTime right) -> bool`
+- `static operator ==(ActorAnimationTime left, ActorAnimationTime right) -> bool`
+- `Seconds { get; } -> float?` — `ActorAnimationTime.Share` of `ActorAnimationTime.Length`: the seconds into the clip at speed 1.
+- `Share { get; init; } -> float` — How far into the clip, from 0 to 1; in a blend by a number, how far into the blend as a whole.
+- `State { get; init; } -> uint` — The id of the state the creature's graph is asked for (`PlayerAnimStates.IdOf` of a state's GUID), as...
+- `Status { get; init; } -> ActorAnimationTimeStatus` — Whether there is a number, and if not why.
+
+## ActorAnimationTimeStatus `upcoming` — What an `ActorAnimationTime` has to say: a number, or why there is none.
+enum: Unknown, Known, NoCreature, NoGraph, NotRunYet, NoClip, InsideStep, Unreadable, Unavailable
 
 ## ActorScreenGraph `0.2.74` — A creature's animation graph as this screen plays it (`ActorAnimations.ScreenGraphOf`).
 - `Equals(ActorScreenGraph other) -> bool`

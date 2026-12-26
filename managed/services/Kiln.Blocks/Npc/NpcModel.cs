@@ -396,6 +396,8 @@ public sealed record BodyBlock : INpcBlock, IPremade
     public IDictionary<Slot, string>? Slots { get; init; }
     /// <summary>Named runtime points on this authored body's animation slots.</summary>
     public IReadOnlyList<BodyPointBlock>? AttachmentPoints { get; init; }
+    /// <summary>Joint-attached combat hit shapes (boxes, capsules, spheres) on this authored body's skeleton, without consuming attachment slots. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public IReadOnlyList<HitShapeBlock>? HitShapes { get; init; }
     /// <summary>How much room it needs to walk: radius and height in metres, for paths and steps.</summary>
     public BodySize? Size { get; init; }
     /// <summary>Optional visual extents for framing this body, in unscaled root-local metres.</summary>
