@@ -377,8 +377,26 @@ public sealed unsafe class PadTriggersTests : IDisposable
         // the mod unloads during the native listen call, before the subscriber is in the list
         var going = Mod("trigger.going", 75);
         _whileListening = going.Retire;
-        Assert.Throws<InvalidOperationException>(() => GameTriggerPump.Add(_ => { }, going));
+        AsMod(going, () => Assert.Throws<InvalidOperationException>(() => PadTriggers.OnGameEffect(_ => { })));
         Assert.Equal((0, 0), (Listeners.Count, GameTriggerPump.Subscribers));
+    }
+
+    [Fact]
+    public void An_unload_during_a_worker_subscription_returns_an_inert_handle()
+    {
+        // The mod's worker has its flow but no mod on the thread. An uncaught exception here can end the game.
+        ((FakeUiTable.Backend)Backend.Current).TickThreadId = -1;
+        var worker = Mod("trigger.worker", 77);
+        var flow = ModAttribution.Enter(worker);
+        try
+        {
+            _whileListening = worker.Retire;
+            Assert.Same(UiModCalls.Nothing(), PadTriggers.OnGameEffect(_ => { }));
+            Assert.Empty(Listeners);
+            Assert.Equal(0, GameTriggerPump.Subscribers);
+            Assert.Equal(0, _uiTick);
+        }
+        finally { ModAttribution.Restore(flow); }
     }
 
     [Fact]
