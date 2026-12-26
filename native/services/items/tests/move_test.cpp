@@ -3605,6 +3605,10 @@ void storage_guard_test() {
 }
 
 void chest_move_test() {
+    const auto saved = E;
+    E.sets_ok = false; // receiving an item must still detect a commit that rolls itself back
+    E.commit_guards_ok = true;
+    E.tx_guard_flags = 0x170; E.tx_empty_state = 0xa0; E.tx_touched_count = 0x178;
     set_tx_ctor(&fake_tx_ctor);
     set_tx_init(+[](void*, const void*) { chest_open = true; });
     set_commit(+[](void*) { ++chest_commits; });
@@ -3651,6 +3655,9 @@ void chest_move_test() {
         check(r.status == status && r.message[0] && !r.done && !r.change_count && before == g_comps &&
               commits == chest_commits, reason);
     };
+    prepare(); E.commit_guards_ok = false;
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: without the game's commit checks nothing starts");
+    E.commit_guards_ok = true;
     prepare(); chest_right = false;
     refused(KILN_ITEMS_REFUSED, "chest: right revoked with both slots unchanged");
     prepare(); ++chest_life;
@@ -3682,7 +3689,36 @@ void chest_move_test() {
         return r;
     });
     refused(KILN_ITEMS_REFUSED, "chest: an extra copy elsewhere rolls the entire move back");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        static_cast<uint8_t*>(t)[E.tx_guard_flags] |= 0x40;
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a rollback flagged after transfer cannot report success");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        static_cast<FakeTx*>(t)->words[E.tx_empty_state / 8] = nullptr;
+        static_cast<uint8_t*>(t)[E.tx_touched_count] = 1;
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a touched inventory without empty state cannot commit");
+    prepare();
+    set_slot_transfer(+[](Result12* r, void* t, uint64_t dst, uint64_t src, int mode) {
+        fake_transfer(r, t, dst, src, mode);
+        put(P, 5, 0, 0);
+        return r;
+    });
+    refused(KILN_ITEMS_REFUSED, "chest: a missing gain rolls back the loss");
     set_slot_transfer(&fake_transfer);
+    prepare(); set_commit(nullptr);
+    refused(KILN_ITEMS_UNAVAILABLE, "chest: the game could not start commit, both sides roll back");
+    set_commit(+[](void*) { ++chest_commits; });
+    prepare(); put(P, 5, WOOD, 2); job.destination = {WOOD, 2, 0, 0};
+    auto merged = run();
+    check(merged.status == KILN_ITEMS_DONE && merged.done == 1 && chest_commits == 1 &&
+          count_at(page, 0) == 6 && count_at(P, 5) == 3, "chest: merge takes and adds exactly one");
     prepare();
     auto r = run();
     check(r.status == KILN_ITEMS_DONE && r.done == 1 && r.change_count == 1 && chest_commits == 1 && chest_reads > 0 &&
@@ -3694,6 +3730,9 @@ void chest_move_test() {
     chest_right = false;
     refused(KILN_ITEMS_REFUSED, "chest: deposit also needs the right");
     chest_right = true;
+    ++job.source.stamp;
+    refused(KILN_ITEMS_SLOT_CHANGED, "chest: another piece of gear with the same id");
+    --job.source.stamp;
     r = run();
     check(r.status == KILN_ITEMS_DONE && r.done == 1 && chest_commits == 1 && !item_at(P, 5) &&
           pide_at(page, 0) == 3077 && r.changes[0].reserved == job.source.stamp, "chest: deposit keeps the exact gear");
@@ -3701,6 +3740,7 @@ void chest_move_test() {
     chest_reads = 0;
     (void)run();
     check(!chest_reads, "chest: released moves never consult the new checks");
+    E = saved;
 }
 
 void checked_move_test() {

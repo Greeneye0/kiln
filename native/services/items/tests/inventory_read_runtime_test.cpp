@@ -39,6 +39,8 @@ int main() {
     auto submit = [&] { return move_submit(1, &m, nullptr, nullptr, nullptr, nullptr); };
     const auto valid = req;
     m.size = sizeof req.checked; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
+    CHECK(submit() == KILN_ERR_UNAVAILABLE && g_move_pending.empty());
+    E.commit_guards_ok = true;
     m.flags = KILN_ITEMS_MOVE_CHEST; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
     m.flags |= KILN_ITEMS_MOVE_ACTIONBAR; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
     req.chest.player = 2; CHECK(submit() == KILN_ERR_INVALID_ARGUMENT); req = valid;
@@ -143,6 +145,8 @@ int main() {
     pages[103][0] = 17; pages[103][4] = 8;
     CHECK(t_read(1210, &info, slots, 16, &n) == KILN_OK && n == 16 && info.setup_flags == 0x0c &&
           info.used_slots == 2 && slots[0].count + slots[8].count == 11);
+    CHECK(info.inventories[0] == 101 && info.inventories[1] == 103 &&
+          slots[0].slot == KILN_SLOT_ID(101, 0) && slots[8].slot == KILN_SLOT_ID(103, 0));
     storage_guards.store(nullptr);
     for (auto e : {1u, 2u, 101u, 102u}) {
         shortened = e;

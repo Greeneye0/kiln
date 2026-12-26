@@ -7430,11 +7430,14 @@ void chest_lock_impl(void* ptr) {
     alignas(16) uint8_t lock[512]{};
     uint32_t size = 0;
     if (!copy || copy(j.chest, comp_hash("InteractionLock"), lock, sizeof lock, &size) != KILN_OK || size > sizeof lock) return;
-    int64_t item, used, permission, water, buff, daytime, extinguished;
+    // The two sequence references follow all the lock rules. The copy must include the entire input to
+    // the game helpers, including the fields after the last enable byte.
+    int64_t item, used, permission, water, buff, daytime, extinguished, success;
     if (!cst("ui/entity_check.lock_item", &item) || !cst("ui/entity_check.dyn_used", &used) ||
         !cst("ui/entity_check.lock_permission", &permission) || !cst("ui/entity_check.lock_water", &water) ||
         !cst("ui/entity_check.buff_enable", &buff) || !cst("ui/entity_check.daytime_enable", &daytime) ||
         !cst("ui/entity_check.toggle_extinguished", &extinguished) ||
+        !cst("ui/entity_check.lock_success", &success) || success <= daytime || success > size ||
         item < 0 || item + 4 > size || used < 0 || static_cast<uint64_t>(used) >= dyn.size ||
         permission < 0 || permission >= size || water < 0 || water >= size || buff < 0 || buff >= size ||
         daytime < 0 || daytime >= size) return;
@@ -7478,7 +7481,7 @@ KilnResult KILN_CALL check_chest(KilnEntity player, KilnEntity chest, uint32_t p
     if (!answer || !player || player > kMaxPlayerEntity || !chest || check_locks > 1) return KILN_ERR_INVALID_ARGUMENT;
     *answer = 0;
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
-    if (!G.read || !items_server_world()) return KILN_ERR_UNAVAILABLE;
+    if (!G.read || !E.read_ok || !items_server_world()) return KILN_ERR_UNAVAILABLE;
     if (chest <= kMaxPlayerEntity || storage_contains(chest)) return *answer = KILN_CHEST_NOT_STORAGE, KILN_OK;
     bool known = false;
     if (!source_container(chest, &known)) {

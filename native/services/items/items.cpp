@@ -1658,6 +1658,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
             (request.checked.source.pide && request.checked.source.count != 1))
             return KILN_ERR_INVALID_ARGUMENT;
         q.job.chest = c;
+        if (!E.commit_guards_ok) return KILN_ERR_UNAVAILABLE;
     }
     if (r->flags & KILN_ITEMS_MOVE_CHECKED) {
         if (r->kind != KILN_MOVE_STACK || r->size < sizeof(KilnItemsCheckedMoveRequest))
@@ -1771,7 +1772,7 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     out->reserved |= KILN_ITEMS_HAS_MOVE_WITHIN;  // moves within one owner (0.2.0-dev.32.11); xfer_status ORs its own bits
     xfer_status(out);
     out->reserved |= KILN_ITEMS_HAS_CHECKED_MOVE;  // xfer_status may have set KILN_ITEMS_HAS_SORT_KEEP
-    out->reserved |= KILN_ITEMS_HAS_CHEST_MOVE;
+    if (E.commit_guards_ok) out->reserved |= KILN_ITEMS_HAS_CHEST_MOVE;
     if (E.move_ok && E.pickup_move_ok) out->reserved |= KILN_ITEMS_HAS_PICKUP_MOVE;  // 0.2.0-dev.32.11
     if (instances_on()) out->reserved |= KILN_ITEMS_HAS_REPLACE_LINKED;  // 0.2.0-dev.32.11: give takes the declared replacement
     out->reserved |= KILN_ITEMS_HAS_CHECKED_TAKE;  // 0.2.0-dev.32.11: take takes KILN_ITEMS_TAKE_CHECKED (gear needs the gem accessor)
@@ -2682,11 +2683,12 @@ void resolve() {
     // sigdb already has: the flags byte is tx.flags, the touched count follows the touched array's pointer.
     {
         int64_t flags = 0, touched = 0;
-        E.sets_ok = E.equip_ok && E.instances_ok && feat("items.equip_sets") && cst("items/tx.guard_flags", &E.tx_guard_flags) &&
+        E.commit_guards_ok = (E.move_ok || E.equip_ok) && cst("items/tx.guard_flags", &E.tx_guard_flags) &&
                     cst("items/tx.empty_state", &E.tx_empty_state) && cst("items/tx.touched_count", &E.tx_touched_count) &&
                     cst("items/tx.flags", &flags) && cst("items/tx.touched", &touched) && E.tx_guard_flags == flags &&
                     E.tx_touched_count == touched + 8 && E.tx_empty_state > 0 && E.tx_empty_state < 0x100 &&
                     (E.tx_empty_state & 7) == 0 && E.tx_touched_count + 8 <= E.tx_size;
+        E.sets_ok = E.equip_ok && E.instances_ok && feat("items.equip_sets") && E.commit_guards_ok;
         if (!E.sets_ok && E.equip_ok && feat("items.equip_sets"))
             LOGW("equipment sets off: the commit's guards (0x%llx, 0x%llx, 0x%llx) do not agree with the transaction layout",
                  static_cast<unsigned long long>(E.tx_guard_flags), static_cast<unsigned long long>(E.tx_empty_state),

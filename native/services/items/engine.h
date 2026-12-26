@@ -69,6 +69,7 @@ struct Engine {
     // (sigdb @items/CommitGuards): flags byte (bit 0x40 = roll back), the InventoryEmptyState accessor's slot, the touched
     // inventories' count. A set refuses before the commit when either would make the commit roll back by itself.
     int64_t tx_guard_flags = 0, tx_empty_state = 0, tx_touched_count = 0;
+    bool commit_guards_ok = false; // chest moves and equipment sets both need the commit's two rollback tests
     // 0.2.0-dev.32.11, items received and moves like a pickup (docs/re/items.md section 25): the op record's fields and the
     // kinds the commit's event step (items/CommitEvents) counts, the transaction's flags byte, pickup bit, source word and
     // knowledge-queue word. received_ok: feature items.received (kiln.items.received, received.cpp); pickup_move_ok:

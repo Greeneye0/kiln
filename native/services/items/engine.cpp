@@ -1552,13 +1552,15 @@ void chest_transfer(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsM
     if (moved != 1 || outcome.named != r.to_slot || !read(1) ||
         !chest_delta(v[0], v[1], r.slot, job.source, true) || !chest_delta(v[2], v[3], r.to_slot, job.source, false))
         return move_fail(res, KILN_ITEMS_REFUSED, "rolled back because the two slots did not change exactly as requested");
-    if (E.sets_ok && commit_rolls_back(tx))
+    if (commit_rolls_back(tx))
         return move_fail(res, KILN_ITEMS_REFUSED, "the game's inventory commit would roll back");
     res->status = KILN_ITEMS_DONE;
 }
 
 void run_chest_move(const Access& a, const MoveJob& job, uint8_t* tx, KilnItemsMoveResult* res, bool* open) {
     res->requested = 1;
+    if (!E.commit_guards_ok)
+        return move_fail(res, KILN_ITEMS_UNAVAILABLE, "could not verify the game's inventory commit checks");
     alignas(16) uint8_t setup[kSetupBlock];
     fill_setup_for(a, 0, 0, setup);
     if (!gf_tx_open(tx, setup))
