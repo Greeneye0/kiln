@@ -946,6 +946,7 @@ void test_snapshot_edge_cases_reclamation_and_no_false_miss_tsan() {
 
         std::atomic<bool> stop{false};
         std::atomic<uint64_t> lookups{0};
+        std::atomic<int> had_a_turn{0};
         std::vector<std::thread> readers;
         for (int t = 0; t < 4; ++t) {
             readers.emplace_back([&] {
@@ -954,12 +955,14 @@ void test_snapshot_edge_cases_reclamation_and_no_false_miss_tsan() {
                     float r = 0.0f;
                     const bool hit = snap.lookup(obs, 1001u, &r);
                     assert(hit && r == 350.0f && "persistent entity must never suffer a false Bloom or table miss");
-                    ++n;
+                    if (++n == 1) had_a_turn.fetch_add(1);
                 }
                 lookups.fetch_add(n, std::memory_order_relaxed);
             });
         }
-        for (uint32_t step = 1; step <= 2000; ++step) {
+        // On a busy machine 2,000 snapshots can be over before a reader had its first turn: go on until each had one.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        for (uint32_t step = 1; step <= 2000 || (had_a_turn.load() < 4 && std::chrono::steady_clock::now() < until); ++step) {
             const EntityRange batch[3] = {
                 {1001u, 350.0f},
                 {2000u + step, 275.0f},
@@ -969,7 +972,7 @@ void test_snapshot_edge_cases_reclamation_and_no_false_miss_tsan() {
         }
         stop.store(true, std::memory_order_release);
         for (auto& th : readers) th.join();
-        assert(lookups.load() > 0);
+        assert(had_a_turn.load() == 4 && lookups.load() >= 4);
     }
 }
 
