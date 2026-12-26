@@ -113,6 +113,11 @@ internal static partial class KilnApis
         "M:Kiln.AiAccess.Set(System.String,System.Double)", // AiAccess.Set(string, double): via AiAccess.Set(string, string)
         "M:Kiln.AiAccess.Set(System.String,System.String)", // AiAccess.Set(string, string): via Creatures.Tick(string)
         "M:Kiln.AiStats.SummonsOf(Kiln.EntityId)", // AiStats.SummonsOf(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrent.Update(Kiln.AirColumn)", // AirCurrent.Update(AirColumn): Game.AssertTickThread
+        "M:Kiln.AirCurrents.Create(Kiln.AirColumn,System.Collections.Generic.IEnumerable{Kiln.EntityId})", // AirCurrents.Create(AirColumn, IEnumerable<EntityId>?): Game.AssertTickThread
+        "M:Kiln.AirCurrents.For(Kiln.EntityId)", // AirCurrents.For(EntityId): Game.AssertTickThread
+        "M:Kiln.AirCurrents.get_All", // AirCurrents.All.get: via AirRuntime.List(string?)
+        "M:Kiln.AirCurrents.get_Own", // AirCurrents.Own.get: via AirRuntime.List(string?)
         "M:Kiln.AltarClasses.Get(Kiln.EntityId)", // AltarClasses.Get(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Remove(Kiln.EntityId)", // AltarClasses.Remove(EntityId): via AltarClassRuntime.Require(string)
         "M:Kiln.AltarClasses.Set(Kiln.EntityId,Kiln.AltarClass)", // AltarClasses.Set(EntityId, AltarClass): via AltarClassRuntime.Require(string)
