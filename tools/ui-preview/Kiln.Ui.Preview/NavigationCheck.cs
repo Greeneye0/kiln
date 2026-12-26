@@ -207,9 +207,12 @@ internal static unsafe class NavigationCheck
         string[] ids = ["flame-altars.ledger", "hearth-home.ledger", "busy-hands.board", "flamebound-ledger.quick", "dressed-to-kill.mirror"];
         PlatesSystemPages.KeysClash(r, 5);
         for (var i = 0; i < 3 && !Plates.Focused(KeysCell(ids[0], "c")); i++) Move(PadButtons.Right);
+        Require(Plates.Focused(KeysCell(ids[0], "c")), "Keys rows, largest: the list's Controller cell has no focus");
         Move(PadButtons.Right);
-        var first = ids.Skip(1).FirstOrDefault(id => Plates.Focused(KeysName(id)) || Plates.Focused(KeysCap(id)));
-        Require(first is not null, "Keys rows, largest: Right did not reach another action's row first");
+        // The empty Controller cell has fewer buttons than Keyboard. When the text fits, the selected
+        // action can stay first. In either order all five distinct caps must be reachable in one walk.
+        var first = ids.FirstOrDefault(id => Plates.Focused(KeysName(id)) || Plates.Focused(KeysCap(id)));
+        Require(first is not null, "Keys rows, largest: Right did not reach the rows");
         if (Plates.Focused(KeysName(first!))) Move(PadButtons.Right);
         Require(Plates.Focused(KeysCap(first!)), "Keys rows, largest: Right did not reach the first row's key cap");
         var seen = new HashSet<string> { first! };
