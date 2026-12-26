@@ -195,6 +195,11 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
         _lastButton = null;
         _tick = null;
         _drawing = null;
+        _onPanel = null;
+        _onPlace = null;
+        _listRows = false;
+        _clickRow = null;
+        ListRows.Clear();
         Checks.Clear();
         try { Directory.Delete(_tempRoot, true); }
         catch (IOException) { }
@@ -385,6 +390,7 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
     {
         _lastButton = null;
         _placed = (x0, y0, x1, y1);
+        _onPlace?.Invoke(x0, y0, x1, y1);
     }
 
     private static (float X0, float Y0, float X1, float Y1) _placed;  // the next widget's rectangle (PlaceNextWidget)
@@ -520,19 +526,47 @@ public sealed unsafe partial class KeysPageClashTests : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte PanelBegin(NativeStr id, uint style, float w, float h) => 1;
+    private static byte PanelBegin(NativeStr id, uint style, float w, float h)
+    {
+        _onPanel?.Invoke(Str(id), w, h);
+        return 1;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void PanelEnd() { }
 
+    // a panel as it begins (its id and size in UI units) and each widget's rectangle: the Mods page's layout tests
+    private static Action<string, float, float>? _onPanel;
+    private static Action<float, float, float, float>? _onPlace;
+    // a scroll list's rows are drawn only where a test says so (ids of the rows drawn, the one activated next)
+    private static bool _listRows;
+    private static string? _clickRow;
+    private static readonly List<string> ListRows = [];
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte WidgetListBegin(NativeStr id, uint style, float h, WidgetsNative.ListState* state) => 0;
+    private static byte WidgetListBegin(NativeStr id, uint count, float h, WidgetsNative.ListState* state)
+    {
+        if (!_listRows || count == 0) return 0;
+        state->Request = 0;
+        state->Count = count;
+        state->First = state->FirstFull = 0;
+        state->Last = state->LastFull = (int)count - 1;
+        if (state->Selected < 0 || state->Selected >= (int)count) state->Selected = 0;
+        state->Flags = WidgetsNative.ListAtTop | WidgetsNative.ListAtBottom | WidgetsNative.ListFits;
+        return 1;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void WidgetListEnd(WidgetsNative.ListState* state) { }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint WidgetListRow(NativeStr id, WidgetsNative.Row* row, uint flags) => 0;
+    private static uint WidgetListRow(NativeStr id, WidgetsNative.Row* row, uint flags)
+    {
+        ListRows.Add(Str(id));
+        if (_clickRow != Str(id)) return 0;
+        _clickRow = null;
+        return WidgetsNative.Clicked;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint WidgetCard(NativeStr id, WidgetsNative.Card* card, uint flags) => 0;
