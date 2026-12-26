@@ -8,6 +8,7 @@ repo=$(cd "$here/../../../.." && pwd)
 : "${KILN_OUT:?set KILN_OUT to the build directory}"
 out=$KILN_OUT/content-tests
 mkdir -p "$out"
+. "$here/../../../core/tests/par.sh"  # the two builds side by side
 
 r=$here/../registry
 python3 -I "$repo/native/cmake/base_fingerprint.py" "$repo" "$out/generated/kiln_base_fingerprint.h"
@@ -40,5 +41,6 @@ build_and_run() {
   fi
 }
 
-build_and_run asan "address,undefined"
-build_and_run tsan "thread"
+par asan build_and_run asan "address,undefined"
+par tsan build_and_run tsan "thread"
+par_wait
