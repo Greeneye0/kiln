@@ -181,6 +181,8 @@ Since 0.2.0-dev.33.28 `ActorAnimations` also sets and reads the numbers a creatu
 ([the same look again](../modding/animations.md#the-same-look-again)).
 On a game client, `ShowGraphInput`, `HideGraphInput` and `ScreenGraphOf` give a number to this screen's copy of a
 creature's graph only, and read what it is doing ([what this screen shows](../modding/animations.md#what-this-screen-shows)).
+Since mod API 0.2.80 (0.2.0-dev.33.37) `TimeOf` (server) and `ScreenTimeOf` (client) say how far into its clip a
+creature is, from 0 to 1 ([where in its clip a creature is](../modding/animations.md#where-in-its-clip-a-creature-is)).
 
 ## Looping player poses
 
@@ -491,7 +493,7 @@ public sealed class Middle : Mod
 Request `"middle"` with `PlayerAnimStates.RequestPose` as usual. With `Loop = true` it returns to second 1 at
 the two-second mark. A part always uses the server clock, even for a loop. `AnimationStart.Ago` and `SetStart`
 count real time since the pose began. One second in, this pose is at clip second 1.5. Before a future start it holds
-`From`.
+`From`. `ActorAnimations.TimeOf` and `ScreenTimeOf` read the position and length of the original clip.
 
 - `From` defaults to zero, `To` to the end and `Speed` to one clip second per second. To run backwards give a higher
   `From` than `To`. The game stops at zero or negative speed, so Kiln refuses those values. It also refuses equal or
@@ -503,7 +505,7 @@ count real time since the pose began. One second in, this pose is at clip second
 - For a creature's existing timed state use `ActorAnimations.DefineSequencePart(boot, name, state, duration, part)`.
   Give `new AnimationClipPart(clipGuid, 1, 2, 0.5f)` with the GUID of that state's clip. Without
   the last second (`new AnimationClipPart(clipGuid, 1)`) it goes to the end of the clip and holds the last picture, also when
-  the state's own clip repeats. `Loop` is the part's own.
+  the state's own clip repeats. `Loop` is the part's own; `ActorAnimationTime.Loops` keeps saying what the state's clip does.
   The sequence still ends after `duration`. All timed sequences for this state must agree on the part.
   `ActorAnimations.FindSequence(mod, name)?.Part` reads back the request.
 - Every screen needs the same definition. Only the usual start time travels. Check `Network.PeerOf(player)?.KilnVersion`
