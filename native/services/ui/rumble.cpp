@@ -465,6 +465,14 @@ void rumble_focus(bool foreground) {
         std::lock_guard lk(g_mu);
         if (g_muted == !foreground) return;
         g_muted = !foreground;
+        // A USB rescan can silence the pad before the queued mute pass has updated our record.
+        // Reconcile both parts of the report, even if the requested mix hasn't changed.
+        if (foreground) {
+            for (uint32_t c = 0; c < rumble::kControllers; ++c) {
+                g_sent.forget(c);
+                g_trigger_sent.forget(c);
+            }
+        }
     }
     kick();
 }
