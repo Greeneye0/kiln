@@ -415,16 +415,16 @@ def _cook_pcm(job, native, cross_check):
     seed = P.fnv1a64("sound:" + job["name"])
     if native is not None:
         pcm_b, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
-        pcm = P.from_bytes(pcm_b)
         encoder = "kiln-soundcook"
     else:
         pcm, stats = P.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         qoa = S.encode_qoa(P.split(pcm, stats["channels"]))
+        pcm_b = P.to_bytes(pcm)
         encoder = "tools/kfc (Python)"
     cross = None
     if cross_check and native is not None:
-        cross = S.encode_qoa(P.split(pcm, stats["channels"])) == qoa
-    return pcm, qoa, stats, encoder, cross
+        cross = S.encode_qoa(P.split(P.from_bytes(pcm_b), stats["channels"])) == qoa
+    return pcm_b, qoa, stats, encoder, cross
 
 
 def run(path, game=None, native=None, update_manifest=False, cross_check=False, log=print):
@@ -576,6 +576,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
                 raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
 
     # 3. sound resources
+    V.check_sounds(jobs)
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
@@ -585,7 +586,7 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
         desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
         data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native)
+        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native, j.get("checked"), j["qoa"])
         if j["opts"].get("warnings"):
             warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
@@ -850,10 +851,11 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
         step_reports.append({"step": rec["step"], "op": rec["op"], "name": rec["name"], "ok": all(x["ok"] for x in parts),
                              "outputs": parts})
     ok = all(s["ok"] for s in step_reports) and not missing and not mismatched and not stale
-    srcs = []
+    srcs, seen = [], set()
     for j in jobs:
         rel = c.rel_recipe(j["src"])
-        if rel not in {s["file"] for s in srcs}:
+        if rel not in seen:
+            seen.add(rel)
             srcs.append({"file": rel, "sha256": sha256(j["src"].read_bytes())})
     report = {
         "tool": TOOL, "recipe": CP.named(p), "recipe_sha256": sha256(p.read_bytes()), "ok": ok,
