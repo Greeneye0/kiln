@@ -261,6 +261,7 @@ ImageRef Core::graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, 
         if (it == pools_.end() || it->second.owner != owner || !it->second.picture ||
             !avail_ || off_ || graph != owner_ || retiring_.count(owner)) return {};
         auto& p = it->second;
+        p.graph_only = true;
         key = p.latest;
         auto entry = p.keys.find(key);
         if (entry != p.keys.end()) {
@@ -745,6 +746,11 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
             img.st = St::uploading;
             alloc_ok = true;
         }
+        if (j.deferred) {
+            if (j.image) retire_locked(j.image);
+            requeue_locked(j);
+            continue;
+        }
         if (!j.image) {
             if (j.no_image) failed.push_back(&j);
             else requeue_locked(j);
@@ -813,6 +819,7 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
         Job j;
         j.image = victim, j.ref = v.ref;
         j.pool = first.pool, j.key = first.key, j.gen = first.gen;
+        j.graph_only = first.graph_only;
         queued_bytes_ += first.copy.px.size();
         j.copy = std::move(first.copy);
         again->push_back(std::move(j));
@@ -900,6 +907,7 @@ void Core::pump(const Frame& f) {
                 if (spent && spent + bytes > budget) break;
                 if (k.uploading) continue;  // one copy per key in flight
                 Job j;
+                j.graph_only = p.graph_only;
                 j.image = take_free_locked(k.copy.w, k.copy.h);
                 if (!j.image && hold) continue;
                 if (j.image) j.ref = images_.at(j.image).ref;
@@ -932,6 +940,10 @@ void Core::pump(const Frame& f) {
         bool alloc_failed = false;
         for (Job& j : jobs) {
             if (fault) break;
+            if (j.graph_only && !e_.graph_room(owner, j.copy.px.size())) {
+                j.deferred = true;
+                continue;
+            }
             if (!j.image) {
                 if (alloc_failed) {
                     j.no_image = true;
@@ -947,6 +959,10 @@ void Core::pump(const Frame& f) {
                     continue;
                 }
                 j.allocated = true;
+                if (j.graph_only && !e_.graph_room(owner, j.copy.px.size())) {
+                    j.deferred = true;
+                    continue;
+                }
             }
             Mapped m;
             const Call c = e_.upload(owner, j.ref, &m);
@@ -955,7 +971,8 @@ void Core::pump(const Frame& f) {
                 break;
             }
             const uint64_t row = uint64_t{j.copy.w} * 4;
-            if (c == Call::ok && m.data && m.pitch >= row && m.bytes >= m.pitch * (j.copy.h - 1) + row) {
+            if (c == Call::ok && m.data && m.pitch >= row && m.bytes >= row &&
+                j.copy.h - 1 <= (m.bytes - row) / m.pitch && uintptr_t(m.data) <= UINTPTR_MAX - m.bytes) {
                 for (uint32_t y = 0; y < j.copy.h; ++y) std::memcpy(m.data + y * m.pitch, j.copy.px.data() + y * row, row);
                 j.mapped = true;
             }

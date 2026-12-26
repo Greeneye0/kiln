@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Production mesh recorder over a strict substitute for the game graphics device.
-#include "../mesh_recorder.h"
+#include "../mesh_space.h"
 #include <cassert>
 #include <cstdio>
 using namespace kui::mesh;
@@ -19,7 +19,7 @@ struct Fake {
     uint64_t next_image{70};
     std::string order;
     bool current(const Target&) { ++read; return fail != device; }
-    Space space() { return {{reserve + spare + 128,0,0,16,spare}, 1, fail == pressure ? 130u : 131u}; }
+    Space space() { return {{reserve + spare + 128,0,0,16,spare}, 1, fail == pressure ? 130u : 131u, 130}; }
     bool preflight(uint64_t size) { return fail != preflight_ && chunk.room(size); }
     Word bindings(std::span<const Entry> e) {
         assert(e.size() == 1 && e[0].type == 3 && e[0].stages == 2);
@@ -94,6 +94,20 @@ void idle() {
     std::puts("mesh: no device checks, allocations, calls or copies without a draw");
 }
 void check_inputs() {
+    std::array<uint64_t,12> heap{}, graph{}, ring{};
+    auto get = [](Word at, uint64_t* out) { std::memcpy(out, reinterpret_cast<void*>(at), 8); return true; };
+    UploadFields positions{16,8,24,16,24,32,8,24,16,8,32,40,48};
+    heap[1] = Word(ring.data()); heap[2] = 2; heap[3] = 1; heap[4] = 4; heap[5] = 16;
+    heap[6] = spare; heap[11] = 64;
+    graph[1] = 9; graph[2] = 140; graph[3] = 130;
+    ring[5] = 48; ring[6] = 0; ring[7] = reserve + spare + 128;
+    auto inspect = [&](unsigned bit) { return positions.inspect(Word(graph.data()),Word(heap.data()),bit,get); };
+    assert(inspect(0).ring.alignment == 16 && inspect(6).ring.alignment == 64);
+    assert(inspect(0).room(120,1) && !inspect(6).room(120,1));
+    heap[3] = heap[2];
+    assert(!inspect(0).room(1,1));
+    heap[3] = 1; heap[1] = UINTPTR_MAX - 7;
+    assert(!inspect(6).room(1,1));
     auto model = triangle();
     assert(model->valid());
     Projection camera;
@@ -117,6 +131,9 @@ void check_inputs() {
     r = {1024,512,0,3,1024}; assert(!r.consume(3));
     r = {1024,40,0,16,1024}; assert(!r.consume(UINT64_MAX));
     Space s{{reserve+spare+128,0,0,16,spare}, 1,131};
+    s.free_buffers = 129;
+    assert(!s.room(120,2));
+    s.free_buffers = 130;
     assert(s.room(120,2)); --s.ring.capacity; assert(!s.room(120,2));
     s.ring.capacity = UINT64_MAX; s.used = UINT64_MAX; assert(!s.room(120,2));
 }

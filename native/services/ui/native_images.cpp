@@ -31,6 +31,7 @@
 #include "gpu_frames.h"
 #include "native_images.h"
 #include "native_images_core.h"
+#include "mesh_space.h"
 #include "ui.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_client.h"
@@ -49,6 +50,8 @@ struct UploadHead {
 };
 
 struct Sites {
+    kui::mesh::UploadFields upload{};
+    bool graph_checked{};
     uint32_t app_target_renderer = 0, renderer_graph_owner = 0, owner_device = 0, device_upload_heap = 0, heap_limit = 0;
     uint32_t scope_node = 0, node_ui = 0, ui_ctx = 0, ctx_kind = 0, ctx_kind_draw = 0, ctx_draw_list = 0;
     uint32_t registry_owner = 0, bind_count = 0, bind_base = 0;
@@ -130,6 +133,12 @@ bool call_upload(uintptr_t owner, const knimg::ImageRef* ref, knimg::Mapped* out
 
 // The game, as the core calls it.
 struct GameEngine final : knimg::Engine {
+    bool graph_room(uintptr_t owner, uint64_t bytes) override {
+        uintptr_t device{}, heap{};
+        return g_s.graph_checked && seh_ptr(owner + g_s.owner_device, &device) && device &&
+               seh_ptr(device + g_s.device_upload_heap, &heap) && heap &&
+               g_s.upload.inspect(owner, heap, 0, seh_ptr).room(bytes, 1);
+    }
     bool clock(uint64_t* next, uint64_t* completed) override {
         KilnRenderGpuFrames f{};
         f.size = sizeof f;
@@ -295,6 +304,11 @@ bool cst(const char* name, uint32_t* out, char (&why)[160]) {
 bool resolve(const KilnGateFunctionsApi* gf_api, char (&why)[160]) {
     namespace gf = kiln::gate::functions;
     Sites& s = g_s;
+    char optional[160]{};
+    s.graph_checked = g_images_api->feature && g_images_api->feature({"render.mesh_space", 17}) &&
+        s.upload.load([&](const char* name, uint32_t& out) {
+            return cst(name, &out, optional) && out && out < (1u << 20) && !(out % 8);
+        });
     const auto need_fn = [&](bool ok, const char* name) {
         if (ok) return true;
         std::snprintf(why, sizeof why, "%s did not resolve", name);

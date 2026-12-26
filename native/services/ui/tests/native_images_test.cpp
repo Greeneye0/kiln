@@ -41,6 +41,13 @@ using knimg::Call;
 // the bind plus one: a UI frame built ahead), an id is bound only while registered and its image lives, and an image's
 // ids are unregistered before it is released.
 struct Fake final : knimg::Engine {
+    unsigned room_checks{};
+    bool room = true;
+    bool graph_room(uintptr_t, uint64_t bytes) override {
+        ++room_checks;
+        CHECK(bytes == 4);
+        return room;
+    }
     std::recursive_mutex mu;
     uint64_t next = 10, completed = 8;
     bool clock_ok = true;
@@ -341,7 +348,7 @@ void test_immutable_keys() {
     CHECK(r.f.violations == 0);
 }
 
-// 3. the clock rule, driven by hand, with a UI frame built ahead of the render thread
+// A graph draw requires its own staging check, including the last free upload handle.
 void test_graph_picture() {
     Rig r;
     KilnHandle pool{};
@@ -353,7 +360,11 @@ void test_graph_picture() {
     CHECK(!r.c.graph_picture(22,pool,r.f.owner,r.f.next).lo);
     CHECK(!r.c.graph_picture(11,pool,r.f.owner+1,r.f.next).lo);
     r.pump();
-    CHECK(r.f.allocs == 0 && !draw().lo);
+    CHECK(r.f.allocs == 0 && !r.f.room_checks && !draw().lo);
+    r.f.room = false;
+    r.pump();
+    CHECK(r.f.room_checks == 1 && !r.f.allocs && !draw().lo);
+    r.f.room = true;
     r.pump();
     CHECK(!draw().lo);
     ++r.f.next;

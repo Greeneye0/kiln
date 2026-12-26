@@ -196,10 +196,11 @@ constexpr uint64_t reserve = 8ull * 1024 * 1024;
 constexpr uint64_t spare = 65536, spare_handles = 128;
 struct Space {
     Ring ring;
-    uint64_t used{}, limit{};
+    uint64_t used{}, limit{}, free_buffers{};
     bool room(uint64_t bytes, uint64_t uploads) const {
         auto plan = ring;
-        return used <= limit && uploads <= limit - used && limit - used - uploads >= spare_handles &&
+        return uploads <= free_buffers && free_buffers - uploads >= spare_handles &&
+               used <= limit && uploads <= limit - used && limit - used - uploads >= spare_handles &&
                plan.consume(bytes) && plan.consume(spare) && plan.capacity - plan.live >= reserve;
     }
 };
