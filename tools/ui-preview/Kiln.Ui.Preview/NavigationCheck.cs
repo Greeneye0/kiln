@@ -74,15 +74,16 @@ internal static unsafe class NavigationCheck
         void RoundTrip(int index, string target)
         {
             var row = mods.Library.Rows[index];
-            Require(Plates.Focused(row.Key) && mods.Library.Selected == row, $"expected focused {row.Mod.Engine} row {index} before {target}");
+            // A rebuilt ModsRow has a new Duplicates list even when it still represents the same mod.
+            bool SameSelection() => KilnShell.Shows(ShellSection.Mods) && mods.Library.SelectedIndex == index &&
+                mods.Library.Selected is { } selected && selected.Key == row.Key && selected.Mod == row.Mod;
+            Require(Plates.Focused(row.Key) && SameSelection(), $"expected focused {row.Mod.Engine} row {index} before {target}");
             // A manifest read can rebuild the rows during a press. Exercise that timing on every walk.
             snap = snap with { Version = snap.Version + 1 };
             Press(PadButtons.Right, target);
-            Require(mods.Library.Selected == row && KilnShell.Shows(ShellSection.Mods),
-                $"Right changed the mod or page: {index} {row.Key} -> {mods.Library.SelectedIndex} {mods.Library.Selected?.Key}, " +
-                $"same mod {mods.Library.Selected?.Mod == row.Mod}, Mods visible {KilnShell.Shows(ShellSection.Mods)}");
+            Require(SameSelection(), $"Right changed the mod or page from {row.Key} to {mods.Library.Selected?.Key}");
             Press(PadButtons.Left, row.Key);
-            Require(mods.Library.Selected == row, "Left changed the selection");
+            Require(SameSelection(), $"Left changed the mod or page from {row.Key} to {mods.Library.Selected?.Key}");
         }
         Press(PadButtons.Right);  // the first press can just reveal the navigation cursor
         if (Plates.Focused(primary)) Press(PadButtons.Left, mods.Library.Rows[1].Key);
