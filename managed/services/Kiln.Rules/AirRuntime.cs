@@ -157,7 +157,8 @@ internal static unsafe partial class AirRuntime
                 ? AirSupport.Ready : server is null or { State: NetPeerState.Connecting } ? AirSupport.Pending : AirSupport.Unavailable,
                 default, 0, null);
         }
-        if (Players.Find(id) is not { InGame: true } p) return new(AirSupport.Unavailable, default, 0, null);
+        // a read, also behind Kiln's own rules answer: without kiln.players it says Unavailable instead of throwing
+        if (!Players.Available || Players.Find(id) is not { InGame: true } p) return new(AirSupport.Unavailable, default, 0, null);
         var who = new Join(p);
         var support = Support(id, out var peer);
         lock (Gate)
