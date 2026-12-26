@@ -25,6 +25,38 @@ struct Image {
 struct Vertex {
     float clip[4], uv[2], tint[4];
 };
+struct Matrix {
+    float v[16]{};
+    bool valid() const {
+        for (float f : v) if (!std::isfinite(f)) return false;
+        return true;
+    }
+    static Matrix identity() {
+        Matrix m{};
+        for (unsigned i = 0; i < 16; i += 5) m.v[i] = 1;
+        return m;
+    }
+};
+// The game's view and projection and System.Numerics' row-vector transform have the
+// same memory order for this multiply. Keep the products in double until clip space.
+struct Projection {
+    Matrix view{Matrix::identity()}, projection{Matrix::identity()};
+    bool project(const Matrix& model, const Vertex& v, Vertex& out) const {
+        std::array<double,4> p{v.clip[0],v.clip[1],v.clip[2],v.clip[3]};
+        for (auto* m : {&model, &view, &projection}) {
+            std::array<double,4> product{};
+            for (unsigned r = 0; r < 4; ++r)
+                for (unsigned c = 0; c < 4; ++c) product[r] += m->v[c*4+r] * p[c];
+            p = product;
+        }
+        out = v;
+        for (unsigned c = 0; c < 4; ++c) {
+            if (!std::isfinite(p[c]) || std::abs(p[c]) > std::numeric_limits<float>::max()) return false;
+            out.clip[c] = float(p[c]);
+        }
+        return true;
+    }
+};
 struct Pixels {
     uint32_t width{}, height{};
     std::vector<uint8_t> rgba;
@@ -33,11 +65,12 @@ struct Pixels {
     }
 };
 struct Model {
+    Matrix transform{Matrix::identity()};
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::shared_ptr<const Pixels> pixels;
     bool valid() const {
-        if (vertices.empty() || indices.empty() || indices.size() % 3 ||
+        if (!transform.valid() || vertices.empty() || indices.empty() || indices.size() % 3 ||
             indices.size() > UINT32_MAX || indices.size() > SIZE_MAX / sizeof(Vertex) ||
             (pixels && !pixels->valid())) return false;
         for (const auto& v : vertices) {
@@ -201,6 +234,7 @@ struct Target {
     Image colour;
     uint32_t width{}, height{}, samples{}, format{};
     bool writable{};
+    Projection camera{};
 };
 struct Objects {
     Word bindings{}, layout{}, vertices{}, pipeline{};
@@ -261,7 +295,7 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     if (prog.vertex.empty() || prog.fragment.empty()) return Reason::pipeline;
     o.graphics = t.graphics; o.backend = t.backend; o.graph = t.graph; o.format = t.format;
     o.key = draw.id; o.revision = draw.revision;
-    constexpr Entry entries[]{{0,3,2}, {0,1,2}}; // sampled image, sampler
+    constexpr Entry entries[]{{0,3,2}}; // samplerless sampled image, addressed in integer texels
     o.bindings = g.bindings(std::span{entries});
     if (!o.bindings) return Reason::pipeline;
     Layout layout{};
@@ -293,6 +327,17 @@ class Recorder {
     }
 public:
     bool pending() const { return !resources.empty(); }
+    // The graph's own close entry is the last legal release point. The engine itself
+    // releases its stock references here and then destroys the slot table, so no later
+    // frame can reuse these slots. Reference drops still use its deferred GPU free queue.
+    template<class Graphics> void closing(Graphics& g, Word graph, Word graphics, Word backend) {
+        if (!graph || !graphics || !backend) return;
+        std::erase_if(resources, [&](Objects& o) {
+            if (o.graph != graph || o.graphics != graphics || o.backend != backend) return false;
+            release(g, o);
+            return true;
+        });
+    }
     template<class Graphics, class Keep> void collect(Graphics& g, const Target& t, Keep keep) {
         std::erase_if(resources, [&](Objects& o) {
             if (!same(t, o) || o.last > t.completed || keep(o.key, o.revision)) return false;
@@ -308,6 +353,7 @@ public:
         if (t.graph != t.colour.graph || !t.colour || !t.writable || !t.width || !t.height ||
             t.samples != 1 || t.format != 97) return Reason::target;
         const auto& model = *draw.model;
+        if (!t.camera.view.valid() || !t.camera.projection.valid()) return Reason::target;
         const uint64_t bytes = model.indices.size() * sizeof(Vertex);
         auto it = std::find_if(resources.begin(), resources.end(), [&](const Objects& o) {
             return o.key == draw.id && o.revision == draw.revision && same(t,o) && o.format == t.format;
@@ -316,6 +362,11 @@ public:
         const bool make = it == resources.end();
         if (!g.space().room(bytes, make ? 2 : 1)) return Reason::space;
         if (!g.preflight(room)) return Reason::command;
+        std::vector<Vertex> projected;
+        try { projected.resize(model.vertices.size()); }
+        catch (...) { return Reason::space; }
+        for (size_t i = 0; i < projected.size(); ++i)
+            if (!t.camera.project(model.transform, model.vertices[i], projected[i])) return Reason::input;
         if (make) {
             try { resources.emplace_back(); }
             catch (...) { return Reason::space; }
@@ -342,7 +393,7 @@ public:
         if (!draw.live) return Reason::dead;
         auto* dst = static_cast<uint8_t*>(range.mapped);
         for (auto idx : model.indices) {
-            std::memcpy(dst, &model.vertices[idx], sizeof(Vertex));
+            std::memcpy(dst, &projected[idx], sizeof(Vertex));
             dst += sizeof(Vertex);
         }
         const auto set = g.descriptor(o.bindings, o.image);

@@ -22,7 +22,7 @@ struct Fake {
     Space space() { return {{reserve + spare + 128,0,0,16,spare}, 1, fail == pressure ? 130u : 131u}; }
     bool preflight(uint64_t size) { return fail != preflight_ && chunk.room(size); }
     Word bindings(std::span<const Entry> e) {
-        assert(e.size() == 2 && e[0].type == 3 && e[1].type == 1 && e[0].stages == 2);
+        assert(e.size() == 1 && e[0].type == 3 && e[0].stages == 2);
         if (fail == bindings_) return 0;
         ++binds; return 11;
     }
@@ -96,6 +96,16 @@ void idle() {
 void check_inputs() {
     auto model = triangle();
     assert(model->valid());
+    Projection camera;
+    camera.view.v[12] = -20;
+    camera.projection.v[0] = 2;
+    model->transform.v[12] = 21;
+    Vertex projected{};
+    assert(camera.project(model->transform,model->vertices[1],projected));
+    assert(projected.clip[0] == 4 && projected.clip[3] == 1 && projected.uv[0] == 1);
+    camera.projection.v[0] = std::numeric_limits<float>::max();
+    assert(!camera.project(model->transform,model->vertices[1],projected));
+    model->transform.v[12] = NAN; assert(!model->valid()); model->transform = Matrix::identity();
     model->indices[2] = UINT32_MAX; assert(!model->valid());
     model->indices.clear(); assert(!model->valid());
     model->indices = {0,1,2}; model->vertices[1].clip[2] = NAN; assert(!model->valid());
@@ -135,6 +145,22 @@ void faults() {
     }
     g.chunk.next = &g.chunk; assert(r.record(g,d,target,stock) == Reason::command);
     g.clear(); g.chunk.count = UINT64_MAX; assert(r.record(g,d,target,stock) == Reason::command);
+    g.clean();
+}
+void final_frame() {
+    Fake g;
+    Recorder r;
+    Draw d(11,1,1,0,triangle());
+    assert(r.record(g,d,target,stock) == Reason::ready);
+    d.live = false;
+    r.collect(g,target,drop);
+    r.closing(g,0,1,2);
+    r.closing(g,4,1,2);
+    r.closing(g,3,2,1);
+    assert(g.images == 1 && g.pipelines == 1);
+    r.closing(g,3,1,2);
+    r.closing(g,3,1,2);
+    assert(!r.pending() && g.freed == 1);
     g.clean();
 }
 void replacement() {
@@ -181,6 +207,6 @@ void replacement() {
 }
 }
 int main() {
-    idle(); check_inputs(); faults(); replacement();
+    idle(); check_inputs(); faults(); replacement(); final_frame();
     std::puts("mesh: 128 byte draw, 18 failure sites, concurrent replacement, ordered owners and completion passed");
 }

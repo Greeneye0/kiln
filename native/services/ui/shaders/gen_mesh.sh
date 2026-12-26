@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+cd "$(dirname "$0")"
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+for stage in vert frag; do
+    glslc --target-env=vulkan1.1 -O -o "$t/$stage.spv" "mesh.$stage"
+    spirv-val --target-env vulkan1.1 "$t/$stage.spv"
+done
+emit() {
+    echo "inline constexpr uint32_t $1[] = {"
+    od -An -v -t x4 -w16 "$t/$2.spv" | sed -E 's/ +/ 0x/g; s/^ //; s/ /, /g; s/$/,/; s/^/    /'
+    echo "};"
+}
+{
+    echo "// SPDX-License-Identifier: MIT"
+    echo "// Generated from mesh.vert and mesh.frag by gen_mesh.sh."
+    echo "#pragma once"
+    echo "#include <cstdint>"
+    echo "namespace kui::mesh {"
+    emit kVertex vert
+    emit kFragment frag
+    echo "}"
+} > mesh_spv.h

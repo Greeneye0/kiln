@@ -10,6 +10,7 @@
 
 #define REQUIRE(x) do { if (!(x)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 #define OK(x) REQUIRE((x) == VK_SUCCESS)
+#include "mesh_gpu_test.h"
 
 namespace rt = kui::rtex;
 namespace scene = kui::scene;
@@ -195,6 +196,8 @@ int main() {
         OK(vkAllocateMemory(d, &a, nullptr, &m));
         return m;
     };
+    mesh_test::draw(d, queue, cb, ops.pool, ops.layout, allocate_memory);
+    REQUIRE(!host::validation.load());
     VkImageCreateInfo target{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, nullptr, 0, VK_IMAGE_TYPE_2D, format, {side, side, 1}, 1, 1,
                              VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
     VkImage image{};
