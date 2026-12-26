@@ -513,7 +513,11 @@ def main(argv=None):
     ap.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
     op, x = a.op, a.args
-    if op in ("drive", "motion", "accept"):
+    if a.bypass_pick:
+        if op != "accept":
+            ap.error("--bypass-pick requires accept")
+        x.append("--bypass-pick")
+    if op in ("drive", "motion", "pick", "accept"):
         try:
             ride = _ride_arguments(op, x)
         except ValueError as e:
