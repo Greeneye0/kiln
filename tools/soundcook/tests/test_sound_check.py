@@ -97,3 +97,30 @@ class IndependentCheck(unittest.TestCase):
         data = R.encode(t, R.SOUND, desc)
         expected = V.sound(t, data, blob, P.from_bytes(pcm), frames, 1, {})
         self.assertEqual(V.sound(t, data, blob, pcm, frames, 1, {}, checked=reference(job), original=qoa), expected)
+
+    def test_long_sound_uses_reported_decoder_on_disagreement(self):
+        frames = 201
+        pcm = struct.pack("<201h", *range(frames))
+        qoa = bytes(S.qoa_size(frames, 1))
+        t = R.load_bundled()
+        desc, blob = R.sound_desc(frames, 1, qoa, "long")
+        data = R.encode(t, R.SOUND, desc)
+        native = mock.Mock()
+        native.decode.return_value = pcm
+        checked = reference(example(frames, 1, qoa, pcm))
+        with mock.patch.object(R, "RATE", 1):
+            info = V.sound(t, data, blob, pcm, frames, 1, {}, native, checked, qoa)[2]
+        native.decode.assert_called_once_with(qoa, frames, 1)
+        self.assertEqual(info, {"decoder": "kiln-soundcook", "snr_db": "inf"})
+
+    def test_corrupt_complete_reply_is_ignored(self):
+        real = subprocess.Popen
+
+        def start(args, **kw):
+            program = "import sys; sys.stdin.buffer.read(); sys.stdout.buffer.write(b'KSR1' + bytes(80))"
+            return real([sys.executable, "-I", "-c", program], **kw)
+
+        job = example(1, 1, bytes(8), bytes(2))
+        with mock.patch.dict(os.environ, KILN_COOK_SOUNDS=sys.executable), mock.patch.object(subprocess, "Popen", side_effect=start):
+            V.check_sounds([job])
+        self.assertNotIn("checked", job)
