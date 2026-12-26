@@ -69,9 +69,13 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     let p = std::cell::RefCell::new(p);
     // Play's cook is the start's first step (launch_begin): each mod's time is its own (start_progress)
     let play = mod_id.is_none();
+    // whose cook it is: the task list shows a background cook this one waits for as one entry (ui/TaskProgress.tsx)
+    if play {
+        p.borrow_mut().stage(&format!("{}/", g.id));
+    }
     // Keep Play's task percentage monotonic and free of multi-mod tool line flicker across joined + follow-up cooks.
     let max_pct = std::cell::Cell::new(0.0_f32);
-    let last_report: std::cell::RefCell<Option<(u32, String)>> = std::cell::RefCell::new(None);
+    let last_report: std::cell::RefCell<Option<(Option<u32>, String)>> = std::cell::RefCell::new(None);
     let report = |active: usize, done: usize, total: usize, failed: usize, job: &CookJob, line: Option<&str>, ended: bool| {
         if play {
             let key = kiln_manage::start_progress::cook_key(&job.id, &job.identity);
@@ -98,12 +102,14 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
                 Some(l) => format!("{}: {l}", job.name),
             }
         };
-        let pct_key = (pct * 10_000.0).round() as u32;
+        // one mod: its cook has no parts to count, and "0%" all the way would say nothing happens
+        let pct = (total > 1).then_some(pct);
+        let pct_key = pct.map(|p| (p * 10_000.0).round() as u32);
         let mut prev = last_report.borrow_mut();
         if prev.as_ref().is_none_or(|(k, m)| *k != pct_key || m != &text) {
             *prev = Some((pct_key, text.clone()));
             drop(prev);
-            p.borrow_mut().report(Some(pct), &text);
+            p.borrow_mut().report(pct, &text);
         }
     };
     let canceled = || p.borrow().canceled();
@@ -159,6 +165,9 @@ pub(super) fn run(dirs: &DataDirs, g: &GameInstall, mod_id: Option<&str>, locate
     });
     if let Some(j) = &joined {
         turn.joined(&j.cooked);
+        super::launch::track(&g.id, |t| for (id, identity, took) in &j.took {
+            t.cook_took(&kiln_manage::start_progress::cook_key(id, identity), took.as_millis() as u64);
+        });
     }
     // what another cook did is said by that cook: "Cook again" answers with its own mod only
     let before = if play { turn.before().to_vec() } else { Vec::new() };

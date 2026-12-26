@@ -334,12 +334,14 @@ impl Game {
                     Some(l) => format!("{}: {l}", job.name),
                 }
             };
-            let pct_key = Some((pct * 10_000.0).round() as u32);
+            // one mod: no number (commands/cook.rs)
+            let pct = (total > 1).then_some(pct);
+            let pct_key = pct.map(|p| (p * 10_000.0).round() as u32);
             if o.last_stage != stage || o.last_report.as_ref().is_none_or(|(p, m)| *p != pct_key || m != &said) {
                 o.last_stage = stage.clone();
                 o.last_report = Some((pct_key, said.clone()));
                 o.task.stage(&stage);
-                o.task.report(Some(pct), &said);
+                o.task.report(pct, &said);
             }
         }, &mut |ev| {
             let mut open = open.borrow_mut();
@@ -851,6 +853,9 @@ print('ok: 1 file(s)')
         assert!(heard.contains(&"horse".to_string()), "Play shows the cook it waits for");
         assert_eq!(joined.cooked.iter().map(|(m, _)| (m.id.as_str(), m.ok)).collect::<Vec<_>>(), [("horse", true)]);
         assert_eq!(w.ended(TaskState::Done).result.unwrap()["joined"], true, "Play says what failed, not the background");
+        assert!(matches!(&joined.took[..], [(id, _, took)] if id == "horse" && *took >= Duration::from_millis(400)), "{:?}", joined.took);
+        assert!(w.tasks.lock().unwrap().iter().filter(|t| t.stage.as_deref() == Some("cook-join/horse") && t.state == TaskState::Running && t.message.is_some())
+            .all(|t| t.progress.is_none()), "one mod: no percentage");
         // a mod added while Play is at it waits for Play
         w.profile(&["horse", "cow"]);
         w.wake();
@@ -1022,12 +1027,16 @@ print('ok: 1 file(s)')
     #[derive(Clone, Default)]
     struct Shown {
         said: Arc<Mutex<Vec<String>>>,
+        stage: Arc<Mutex<String>>,
         cancel: Arc<AtomicBool>,
     }
 
     impl Progress for Shown {
         fn report(&mut self, _: Option<f32>, message: &str) {
             self.said.lock().unwrap().push(message.to_owned());
+        }
+        fn stage(&mut self, id: &str) {
+            *self.stage.lock().unwrap() = id.to_owned();
         }
         fn canceled(&self) -> bool {
             self.cancel.load(Ordering::SeqCst)
@@ -1105,6 +1114,7 @@ print('ok: 1 file(s)')
         let play = w.cook(None);
         play.says(WAITS);
         play.says("horse name");
+        assert_eq!((play.shown.stage.lock().unwrap().as_str(), again.shown.stage.lock().unwrap().as_str()), ("cook-turns/", ""), "Play's names its game");
         assert!(!play.thread.is_finished() && w.runs() == ["horse"]);
         w.release("horse");
         assert_eq!(mods_of(&again.answer().unwrap()), [("horse".to_string(), true)]);

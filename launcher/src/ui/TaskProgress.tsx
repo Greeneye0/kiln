@@ -222,10 +222,24 @@ export function TaskProgress({ task, taskId, cancel = true }: { task?: Task; tas
   );
 }
 
+/** The tasks the list shows, in its order. Play waits for the background cook that runs and tells its progress as its own
+ *  (src-tauri/src/commands/cook.rs), so the two are one cook and Play's entry stands for both: while Play waits (its
+ *  task's stage is "<game>/", the background cook's "<game>/<mods>"), and once that cook ended (`joined`). */
+export function shownTasks(tasks: Record<TaskId, Task>, order: TaskId[]): TaskId[] {
+  const plays = order.map((id) => tasks[id]).filter((x) => x.kind === "cook_run" && !finished(x) && x.stage).map((x) => x.stage!);
+  return order.filter((id) => {
+    const x = tasks[id];
+    if (x.kind !== "cook_ahead") return true;
+    if (finished(x)) return !(x.state === "done" && (x.result as { joined?: boolean } | null | undefined)?.joined);
+    return !plays.some((game) => x.stage?.startsWith(game));
+  });
+}
+
 /** The header's tasks: the running task's name and a small step track; opens the list. Nothing shows while idle. */
 export function TaskTray() {
   const t = useT();
-  const { tasks, order, clearFinished } = useTasks();
+  const { tasks, order: all, clearFinished } = useTasks();
+  const order = shownTasks(tasks, all);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const runningIds = order.filter((id) => !finished(tasks[id]));

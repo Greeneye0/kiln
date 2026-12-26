@@ -62,7 +62,8 @@ test("the cook shows its progress as a task: the mod and then each line the tool
   const task = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cooking mods" });
   await expect(task.locator(".k-task-msg")).toHaveText("Cooking New Items (1 of 1)", { timeout: 10_000 });
   await expect(task.locator(".k-task-msg")).toHaveText("New Items: kiln: cooking assets/cook.json (modelcook)", { timeout: 8_000 });
-  await expect(task.locator(".k-task-pct")).toBeVisible();
+  // one mod: nothing to count, so no number (it said "0%" from the first line to the last)
+  await expect(task.locator(".k-task-pct")).toHaveCount(0);
   // and the start follows the cook, not before it ends
   expect((await calls(page)).filter((c) => c === "launch_play")).toEqual([]);
   await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
@@ -162,13 +163,26 @@ test("a mod cooked in the background shows it on its row; Play stays usable, wai
   await cookAhead(page);
   await expect(row(page, "New Items").getByTestId("mod-cooking")).toContainText("Cooking");
   await expect(row(page, "Weather Plus").getByTestId("mod-cooking")).toHaveCount(0);
+  const tray = page.locator(".k-tray-btn");
+  await tray.click();
+  const cooks = page.getByRole("dialog", { name: "Tasks" }).locator(".k-task", { hasText: "Cooking mods" });
+  await expect(cooks).toHaveCount(1);
+  await expect(cooks).toContainText("Cooking mods in the background");
+  await page.keyboard.press("Escape");
   // nothing in front, and Play can be pressed all the time: it joins the cook that runs
   const play = page.locator(".k-door");
   await expect(play).toBeEnabled();
   await play.click();
   await expect.poll(async () => (await calls(page)).filter((c) => c === "cook_run").length, { timeout: 10_000 }).toBe(1);
   expect((await calls(page)).filter((c) => c === "launch_play")).toEqual([]);
+  // one cook, one entry: Play's stands for the background cook it waits for, also when both have ended
+  await expect(tray).toHaveAttribute("title", "Cooking mods");
+  await tray.click();
+  await expect(cooks).toHaveCount(1);
+  await expect(cooks).not.toContainText("in the background");
   await expect.poll(async () => (await calls(page)).filter((c) => c === "launch_play").length, { timeout: 15_000 }).toBe(1);
+  await expect(cooks).toHaveCount(1);
+  await expect(cooks).toContainText("Done");
   // cooked once: the record says done, the row is quiet again, and Play said it, not the background cook as well
   const plan = await api<{ reason?: string }[]>(page, "cookPlan", "client-steam");
   expect(plan.map((j) => j.reason ?? null)).toEqual([null]);
