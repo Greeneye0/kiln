@@ -461,7 +461,8 @@ why     = "every crate of others in the Rust programs, compiled for Windows"
 
 [step.rust-sources]
 run     = "pipeline/run/rust-sources.sh"
-src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
+src     = ["Cargo.toml", "Cargo.lock", "crates/kiln-manage/**", "crates/kiln-mod-updates/**", "crates/kiln-runtime-fetch/**",
+           "crates/kiln-cli/**", "crates/kiln-stamp/**", "!crates/*/tests/**",
            "crates/sfi/Cargo.toml", "crates/sfi/sfi-package/**", "crates/sfi/sfi-policy/**", "!crates/sfi/*/tests/**", "crates/sfi/kiln-abi/abi-manifest.json",
            "crates/sfi/kiln-sfi/src/state/safety.rs",   # kiln-manage takes this one module (#[path])
            "runner/**", "!runner/kilnctl/tests/**", "launcher/src-tauri/**", "!launcher/src-tauri/tests/**", "tools/launcher/shipped-runtime.sh",

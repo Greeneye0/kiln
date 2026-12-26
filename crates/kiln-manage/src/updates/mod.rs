@@ -18,11 +18,6 @@
 //! | [`cache`] | what checks remember (`<data>/updates/cache.json`): the last answer per source, its validators, waits after failures and request limits |
 //! | [`nexus`] | the Nexus Mods provider: the existing signed-in check of the catalog, unchanged, as statuses |
 //! | [`crate::crucible::mod_updates`] | the Crucible provider: for mods with no source of their own, a newer version in a Crucible pack (the player's installed packs, then a bounded public search), shown with the pack and its creator; installed only when the player says so |
-//! | `apply` | an update from the check's answer to the profile: plan, download, switch, the queue for when a game runs, repair after a crash |
-//! | `before` | what a switch replaces, copied first: settings and the mods' own data, and Undo, which puts them back |
-//! | `history` | which mods changed version in a profile, when, and what was undone |
-//! | `choice` | what the player chose for each mod: Automatic, Ask or Stay, and the switches for all of them |
-//! | `auto` | updates that install themselves: every rule they have to pass, one pass over a profile, why a mod waits |
 //!
 //! The rule every part keeps: a check that did not succeed never reads as "up to date". It is `unknown` with a
 //! reason, or an earlier "update available" kept and marked stale.

@@ -4,6 +4,14 @@
 //! `kiln-manage` and `kiln-launcher-lib`. Programs that link this crate call [`register`] once at startup (next to
 //! `kiln_manage::buildinfo::set`) so `kiln_manage::kept` and `kiln_manage::library` delegate to [`before`] and
 //! [`apply::needed`].
+//!
+//! | module | what |
+//! |---|---|
+//! | `apply` | an update from the check's answer to the profile: plan, download, switch, the queue for when a game runs, repair after a crash |
+//! | `before` | what a switch replaces, copied first: settings and the mods' own data, and Undo, which puts them back |
+//! | `history` | which mods changed version in a profile, when, and what was undone |
+//! | `choice` | what the player chose for each mod: Automatic, Ask or Stay, and the switches for all of them |
+//! | `auto` | updates that install themselves: every rule they have to pass, one pass over a profile, why a mod waits |
 
 pub mod apply;
 pub mod auto;

@@ -115,7 +115,7 @@ class Names(Folder):
 
 class Launcher(Folder):
     def test_a_finished_folder_needs_no_pin_and_both_readers_must_accept_it(self):
-        fixture = Path(KILN) / "crates/kiln-manage/tests/fixtures/runtime-pack"
+        fixture = Path(KILN) / "crates/kiln-runtime-fetch/tests/fixtures/runtime-pack"
         root = Path(self.dir)
         version = "0.2.0-dev.99.1"
         pack = f"kiln-runtime-{version}.tar.zst"

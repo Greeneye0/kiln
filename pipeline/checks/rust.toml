@@ -21,7 +21,7 @@ protects = "that no release gets a Rust program with an old version, source, cra
 why      = "the steps and the checks of the Rust programs: {name}"
 
 [check.crates-alone]
-run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kiln-manage --features runtime-pack --example runtime-pack' '-p kilnctl'"
+run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kiln-mod-updates' '-p kiln-runtime-fetch --example runtime-pack' '-p kilnctl'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**", "launcher/src/data/**",
             "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**", "mods/Kiln.Admin/**",
             "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
@@ -38,7 +38,7 @@ tier     = "full"
 class    = "pure"
 owner    = "launcher"
 protects = "that each program of the release compiles on its own features"
-why      = "kiln-manage without features and with runtime-pack, and kilnctl"
+why      = "kiln-manage without features, kiln-mod-updates, the runtime-pack example and kilnctl"
 
 [check.one-library]
 run      = "pipeline/run/cargo.sh pipeline/run/python-test.py tools/launcher/test_one_library.py"
@@ -57,11 +57,12 @@ why      = "the launcher's library is one build for the direct and the Nexus Mod
 [check.rust-tests]
 # Tier nightly: red with every feature on (kiln-manage and kiln-cli), and not yet known which tests. The report names them.
 # the last one: two tests of what kiln-manage says without a feature (the command line ships without sfi-scan)
-run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
+run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kiln-mod-updates --all-features' '-p kiln-runtime-fetch --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
             "docs/**", "launcher/**", "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**",
             "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
-covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-cli/tests/*.rs", "crates/kiln-stamp/tests/*.rs", "runner/kilnctl/tests/*.rs"]
+covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-mod-updates/tests/*.rs", "crates/kiln-runtime-fetch/tests/*.rs",
+            "crates/kiln-cli/tests/*.rs", "crates/kiln-stamp/tests/*.rs", "runner/kilnctl/tests/*.rs"]
 needs    = ["cargo", "python3.14", "bun", "node"]
 cache    = ["cargo", "bun"]
 cores    = 16
@@ -72,10 +73,10 @@ tier     = "nightly"
 class    = "pure"
 owner    = "launcher"
 protects = "kiln-manage, kilnctl and the command line, and that the linter and the JSON schemas agree"
-why      = "the Rust tests of kiln-manage, kilnctl, kiln-cli and kiln-stamp"
+why      = "the Rust tests of kiln-manage, kiln-mod-updates, kiln-runtime-fetch, kilnctl, kiln-cli and kiln-stamp"
 
 [check.rust-launcher]
-run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi,mod-updates,runtime-fetch' '-p kiln-launcher-update'"
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi' '-p kiln-launcher-update' '-p kiln-launcher-runtime'"
 src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
             "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/steps.toml"]
 covers   = ["launcher/src-tauri/tests/*.rs"]

@@ -31,7 +31,7 @@ repo=$src
 . tools/launcher/shipped-runtime.sh   # nexus_features: the launcher's features but the self-update
 
 # The release's calls (tools/release/release.sh, "kilnctl and kiln"; Tauri's own for the launcher, which adds custom-protocol).
-# The direct launcher alone needs runtime-fetch and mod-updates. Precompile both feature sets before signing.
+# Both programs use one launcher library. Only the direct program links the update and runtime download crates.
 programs=(-p kilnctl -p kiln-cli)
 direct=(-p kiln-launcher --features tauri/custom-protocol)
 nexus=(-p kiln-launcher --no-default-features --features "$(nexus_features),tauri/custom-protocol")

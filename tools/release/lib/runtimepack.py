@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Checks what the launcher downloads as its Kiln runtime (docs/kiln/launcher/releasing.md), knowing nothing of the
-program that made it (crates/kiln-manage/src/runtime_pack.rs): a second reader of the same files.
+program that made it (crates/kiln-runtime-fetch/src/runtime_pack.rs): a second reader of the same files.
 
   check --pin kiln-runtime-pin.json --zip kiln-runtime-V.zip --pack kiln-runtime-V.tar.zst [--release NAME] [--version V]
 

@@ -10,7 +10,7 @@ case $1 in
     tar -xf "$PIPE_DEP/rust-sources/sources.tar"
     crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
     python3 pipeline/run/rust-stubs.py only crates/kiln-cli/src/main.rs runner/kilnctl/src/main.rs launcher/src-tauri/src/main.rs launcher/src-tauri/build.rs
-    cargo build --release --locked --offline -p kiln-manage --features runtime-pack-mt --example runtime-pack
+    cargo build --release --locked --offline -p kiln-runtime-fetch --features runtime-pack-mt --example runtime-pack
     install -m 755 "$CARGO_TARGET_DIR/release/examples/runtime-pack" "$PIPE_OUT/runtime-pack"
     ;;
   make)
