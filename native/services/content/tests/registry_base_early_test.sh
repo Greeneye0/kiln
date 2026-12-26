@@ -21,15 +21,17 @@ build_and_run() {
   echo "== registry-base-early-test ($tag)"
   local odir="$out/objs-b3-$tag"
   mkdir -p "$odir"
-  local cflags=(-std=c++20 -pthread -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall=
-                -ffunction-sections -fdata-sections -fsanitize=$san -I"$out/generated" -I"$here/host"
+  local cflags=(-std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall=
+                -ffunction-sections -fdata-sections -fsanitize=$san -I"$here/host"
                 -I"$here/../../../core/abi" -I"$here/../../../third_party")
   local objs=() pids=()
   for src in "${srcs[@]}"; do
     local obj="$odir/$(basename "$src" .cpp).o"
     objs+=("$obj")
     while (( $(jobs -rp | wc -l) >= 4 )); do wait -n; done
-    g++ "${cflags[@]}" -c "$src" -o "$obj" &
+    local gen=()  # base_parts.cpp alone reads the generated header, whose folder differs from run to run: the rest is shared
+    [[ $src != */base_parts.cpp ]] || gen=(-I"$out/generated")
+    g++ "${cflags[@]}" "${gen[@]}" -c "$src" -o "$obj" &
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
