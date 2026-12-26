@@ -223,6 +223,14 @@ typedef struct KilnAudioGameSound {
  * game calls. */
 typedef void(KILN_CALL* KilnAudioGameSoundFn)(KilnAudioGameSound* sound, void* user);
 
+/* Since 0.2.0-dev.33.37 (as in 1.0). A game track in the Music scene. Direct ambient tracks have a clip but no container. */
+typedef struct KilnAudioTrack {
+    uint8_t cue[16];
+    uint8_t clip[16];
+    uint64_t age_ns;
+    char name[64];
+} KilnAudioTrack;
+
 typedef struct KilnAudioApi {
     KilnServiceHeader header; /* { sizeof(KilnAudioApi), KILN_AUDIO_VERSION } */
     KilnResult(KILN_CALL* status)(KilnAudioStatus* out);
@@ -303,6 +311,24 @@ typedef struct KilnAudioApi {
      * unsubscribe_game_sound: ends one (KILN_OK: a call in flight has ended). NOT_FOUND: not a live subscription. */
     KilnResult(KILN_CALL* subscribe_game_sound)(KilnOwner owner, KilnAudioGameSoundFn fn, void* user, KilnHandle* out);
     KilnResult(KILN_CALL* unsubscribe_game_sound)(KilnHandle subscription);
+
+    /* ---- since 0.2.0-dev.33.37 (appended, the same places as in 1.0; client only; check header.size through
+     * load_state) ---- A hold multiplies the game's music only.
+     * Lowest wins. Zero timeout means until released. A read also requests a fresh snapshot on the next drain. */
+    KilnHandle(KILN_CALL* hold_music)(KilnOwner owner, float volume, int64_t down_ns, int64_t up_ns,
+                                     int64_t timeout_ns, uint32_t through_menu);
+    void(KILN_CALL* release_music)(KilnHandle hold);
+    uint32_t(KILN_CALL* music_held)(KilnHandle hold);
+    size_t(KILN_CALL* music_read)(float* gain, KilnAudioTrack* tracks, size_t capacity);
+    /* An ordered array of plays (no music slot). Layer zero doubles as the group id. Read failure on the
+     * layer's get_info. Zero wait means fail on the first mixer check with a take still loading. */
+    KilnResult(KILN_CALL* play_group)(KilnOwner owner, const KilnAudioPlay* plays, uint32_t count, int64_t wait_ns,
+                                     KilnSound* layers);
+    void(KILN_CALL* stop_group)(KilnSound first);
+    /* Keep every take of a cue resident until release or owner retirement. 0 missing, 1 loading, 2 loaded. */
+    KilnHandle(KILN_CALL* preload)(KilnOwner owner, const uint8_t cue[16]);
+    void(KILN_CALL* release_preload)(KilnHandle request);
+    uint32_t(KILN_CALL* load_state)(KilnHandle request);
 } KilnAudioApi;
 
 #ifdef __cplusplus

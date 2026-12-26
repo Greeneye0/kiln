@@ -20,7 +20,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-internal static class AudioRelay
+internal static partial class AudioRelay
 {
     public const string ChannelName = "kiln:audio";
     public const string ChannelVersion = "1";
@@ -167,6 +167,8 @@ internal static class AudioRelay
         .Register<PositionMsg>(MsgPosition, EncodePosition, DecodePosition, static (m, ctx) => { if (!FromOwnServer()) OnPosition(m, ctx); },
             NetDirection.ToClient)
         .Register<PitchMsg>(MsgPitch, EncodePitch, DecodePitch, static (m, ctx) => { if (!FromOwnServer()) OnPitch(m, ctx); },
+            NetDirection.ToClient)
+        .Register<MusicMsg>(7, EncodeMusic, DecodeMusic, static (m, _) => { if (!FromOwnServer()) ReceiveMusic(m); },
             NetDirection.ToClient);
 
     internal static void EncodePlay(PlayMsg m, NetWriter w)
@@ -641,6 +643,7 @@ internal static class AudioRelay
             VolumeMsg v => player.IsNone ? ch.SendToAll(v) : ch.SendTo(player, v) ? 1 : 0,
             PositionMsg p => player.IsNone ? ch.SendToAll(p) : ch.SendTo(player, p) ? 1 : 0,
             PitchMsg p => player.IsNone ? ch.SendToAll(p) : ch.SendTo(player, p) ? 1 : 0,
+            MusicMsg music => ch.SendTo(player, music) ? 1 : 0,
             StopMsg x => ch.SendToAll(x),
             _ => 0,
         };

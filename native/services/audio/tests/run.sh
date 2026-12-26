@@ -24,3 +24,8 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-s
     -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     "$here/fade_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/fade_test"
 "$out/fade_test"
+# Group starts and holds against an independently stepped mixer
+g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$here/stubs" -I"$here/../../../core/abi" -I"$here/../../../third_party" \
+    "$here/music_test.cpp" "$here/vibration_test.cpp" "$here/game_sounds_test.cpp" -o "$out/music_test"
+"$out/music_test"

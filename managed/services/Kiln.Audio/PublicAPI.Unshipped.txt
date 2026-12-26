@@ -1,1 +1,101 @@
 #nullable enable
+Kiln.GameMusicHolder
+Kiln.GameMusicHolder.<Clone>$() -> Kiln.GameMusicHolder!
+Kiln.GameMusicHolder.Deconstruct(out string! ModId, out float Volume, out string? Reason, out System.DateTimeOffset? Until, out bool ThroughMenu) -> void
+Kiln.GameMusicHolder.DisplayName.get -> string!
+Kiln.GameMusicHolder.Equals(Kiln.GameMusicHolder? other) -> bool
+Kiln.GameMusicHolder.GameMusicHolder(string! ModId, float Volume, string? Reason, System.DateTimeOffset? Until, bool ThroughMenu) -> void
+Kiln.GameMusicHolder.ModId.get -> string!
+Kiln.GameMusicHolder.ModId.init -> void
+Kiln.GameMusicHolder.Reason.get -> string?
+Kiln.GameMusicHolder.Reason.init -> void
+Kiln.GameMusicHolder.ThroughMenu.get -> bool
+Kiln.GameMusicHolder.ThroughMenu.init -> void
+Kiln.GameMusicHolder.Until.get -> System.DateTimeOffset?
+Kiln.GameMusicHolder.Until.init -> void
+Kiln.GameMusicHolder.Volume.get -> float
+Kiln.GameMusicHolder.Volume.init -> void
+Kiln.GameMusicState
+Kiln.GameMusicState.<Clone>$() -> Kiln.GameMusicState!
+Kiln.GameMusicState.Deconstruct(out float Volume, out System.Collections.Generic.IReadOnlyList<Kiln.GameMusicHolder!>! Holders, out System.Collections.Generic.IReadOnlyList<Kiln.GameMusicTrack!>! Tracks) -> void
+Kiln.GameMusicState.DisplayName.get -> string!
+Kiln.GameMusicState.Equals(Kiln.GameMusicState? other) -> bool
+Kiln.GameMusicState.GameMusicState(float Volume, System.Collections.Generic.IReadOnlyList<Kiln.GameMusicHolder!>! Holders, System.Collections.Generic.IReadOnlyList<Kiln.GameMusicTrack!>! Tracks) -> void
+Kiln.GameMusicState.Held.get -> bool
+Kiln.GameMusicState.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameMusicHolder!>!
+Kiln.GameMusicState.Holders.init -> void
+Kiln.GameMusicState.Tracks.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameMusicTrack!>!
+Kiln.GameMusicState.Tracks.init -> void
+Kiln.GameMusicState.Volume.get -> float
+Kiln.GameMusicState.Volume.init -> void
+Kiln.GameMusicTrack
+Kiln.GameMusicTrack.<Clone>$() -> Kiln.GameMusicTrack!
+Kiln.GameMusicTrack.Age.get -> System.TimeSpan
+Kiln.GameMusicTrack.Age.init -> void
+Kiln.GameMusicTrack.Clip.get -> System.Guid
+Kiln.GameMusicTrack.Clip.init -> void
+Kiln.GameMusicTrack.Cue.get -> Kiln.SoundId?
+Kiln.GameMusicTrack.Cue.init -> void
+Kiln.GameMusicTrack.Deconstruct(out Kiln.SoundId? Cue, out System.Guid Clip, out string? Name, out System.TimeSpan Age) -> void
+Kiln.GameMusicTrack.DisplayName.get -> string!
+Kiln.GameMusicTrack.Equals(Kiln.GameMusicTrack? other) -> bool
+Kiln.GameMusicTrack.GameMusicTrack(Kiln.SoundId? Cue, System.Guid Clip, string? Name, System.TimeSpan Age) -> void
+Kiln.GameMusicTrack.Name.get -> string?
+Kiln.GameMusicTrack.Name.init -> void
+Kiln.SoundGroup
+Kiln.SoundGroup.DisplayName.get -> string!
+Kiln.SoundGroup.Dispose() -> void
+Kiln.SoundGroup.Failure.get -> Kiln.SoundInfo?
+Kiln.SoundGroup.Layers.get -> System.Collections.Generic.IReadOnlyList<Kiln.SoundHandle>!
+Kiln.SoundGroup.State.get -> Kiln.SoundState
+Kiln.SoundGroup.Stop(System.TimeSpan fade = default(System.TimeSpan)) -> void
+Kiln.SoundLayer
+Kiln.SoundLayer.At.get -> Kiln.WorldPosition?
+Kiln.SoundLayer.At.init -> void
+Kiln.SoundLayer.Cue.get -> Kiln.SoundId
+Kiln.SoundLayer.Cue.init -> void
+Kiln.SoundLayer.Deconstruct(out Kiln.SoundId Cue, out float Volume, out Kiln.SoundScene? Scene, out Kiln.WorldPosition? At, out Kiln.EntityId Entity) -> void
+Kiln.SoundLayer.DisplayName.get -> string!
+Kiln.SoundLayer.Entity.get -> Kiln.EntityId
+Kiln.SoundLayer.Entity.init -> void
+Kiln.SoundLayer.Equals(Kiln.SoundLayer other) -> bool
+Kiln.SoundLayer.Scene.get -> Kiln.SoundScene?
+Kiln.SoundLayer.Scene.init -> void
+Kiln.SoundLayer.SoundLayer() -> void
+Kiln.SoundLayer.SoundLayer(Kiln.SoundId Cue, float Volume = 1, Kiln.SoundScene? Scene = null, Kiln.WorldPosition? At = null, Kiln.EntityId Entity = default(Kiln.EntityId)) -> void
+Kiln.SoundLayer.Volume.get -> float
+Kiln.SoundLayer.Volume.init -> void
+Kiln.SoundLoadState
+Kiln.SoundLoadState.Loaded = 2 -> Kiln.SoundLoadState
+Kiln.SoundLoadState.Loading = 1 -> Kiln.SoundLoadState
+Kiln.SoundLoadState.Missing = 0 -> Kiln.SoundLoadState
+Kiln.SoundPreload
+Kiln.SoundPreload.Cue.get -> Kiln.SoundId
+Kiln.SoundPreload.DisplayName.get -> string!
+Kiln.SoundPreload.Dispose() -> void
+Kiln.SoundPreload.State.get -> Kiln.SoundLoadState
+override Kiln.GameMusicHolder.Equals(object? obj) -> bool
+override Kiln.GameMusicHolder.GetHashCode() -> int
+override Kiln.GameMusicHolder.ToString() -> string!
+override Kiln.GameMusicState.Equals(object? obj) -> bool
+override Kiln.GameMusicState.GetHashCode() -> int
+override Kiln.GameMusicState.ToString() -> string!
+override Kiln.GameMusicTrack.Equals(object? obj) -> bool
+override Kiln.GameMusicTrack.GetHashCode() -> int
+override Kiln.GameMusicTrack.ToString() -> string!
+override Kiln.SoundLayer.GetHashCode() -> int
+static Kiln.Audio.GameMusic.get -> Kiln.GameMusicState!
+static Kiln.Audio.HoldGameMusic(float volume = 0, System.TimeSpan fadeOut = default(System.TimeSpan), System.TimeSpan fadeIn = default(System.TimeSpan), System.TimeSpan? timeout = null, bool throughMenu = false, string? reason = null) -> System.IDisposable!
+static Kiln.Audio.HoldGameMusicFor(Kiln.EntityId player, float volume = 0, System.TimeSpan fadeOut = default(System.TimeSpan), System.TimeSpan fadeIn = default(System.TimeSpan), System.TimeSpan? timeout = null, string? reason = null) -> System.IDisposable!
+static Kiln.Audio.PlayGroup(System.Collections.Generic.IReadOnlyList<Kiln.SoundLayer>! layers, System.TimeSpan? wait = null) -> Kiln.SoundGroup!
+static Kiln.Audio.Preload(Kiln.SoundId cue) -> Kiln.SoundPreload!
+static Kiln.GameMusicHolder.operator !=(Kiln.GameMusicHolder? left, Kiln.GameMusicHolder? right) -> bool
+static Kiln.GameMusicHolder.operator ==(Kiln.GameMusicHolder? left, Kiln.GameMusicHolder? right) -> bool
+static Kiln.GameMusicState.operator !=(Kiln.GameMusicState? left, Kiln.GameMusicState? right) -> bool
+static Kiln.GameMusicState.operator ==(Kiln.GameMusicState? left, Kiln.GameMusicState? right) -> bool
+static Kiln.GameMusicTrack.operator !=(Kiln.GameMusicTrack? left, Kiln.GameMusicTrack? right) -> bool
+static Kiln.GameMusicTrack.operator ==(Kiln.GameMusicTrack? left, Kiln.GameMusicTrack? right) -> bool
+static Kiln.SoundLayer.operator !=(Kiln.SoundLayer left, Kiln.SoundLayer right) -> bool
+static Kiln.SoundLayer.operator ==(Kiln.SoundLayer left, Kiln.SoundLayer right) -> bool
+~override Kiln.SoundLayer.Equals(object obj) -> bool
+~override Kiln.SoundLayer.ToString() -> string
