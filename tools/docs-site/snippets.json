@@ -496,10 +496,11 @@
       "2": { "wrap": "method", "stubs": ["Villager villager", "ItemId dragonSword", "ItemId buckler"] },
       "3": { "wrap": "method", "stubs": ["ItemId chestItem"] },
       "4": { "wrap": "method", "stubs": ["EntityId player", "ItemId hoodItem"] },
-      "5": { "wrap": "file" },
-      "6": { "wrap": "method", "stubs": ["EntityId player"] },
-      "7": { "wrap": "members" },
-      "8": { "wrap": "members" }
+      "5": { "wrap": "members" },
+      "6": { "wrap": "file" },
+      "7": { "wrap": "method", "stubs": ["EntityId player"] },
+      "8": { "wrap": "members" },
+      "9": { "wrap": "members" }
     } },
     "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] },
@@ -524,7 +525,7 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }
     } },
-    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/model-presentation.md": { "cover": "all", "fences": { "1": { "wrap": "file" }, "2": { "wrap": "members" } } },
     "docs/kiln/modding/scene-textures-and-surfaces.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "file" }

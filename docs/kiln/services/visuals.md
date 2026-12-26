@@ -128,6 +128,7 @@ darken or colour the original texture. It cannot brighten it.
 ```csharp
 static void Copper(EntityId player, bool enabled)
 {
+    if (!Capabilities.Is("items.instances") || !Capabilities.Is("saves.instance_data")) return;
     var item = Items.Held(player);
     if (item.IsNone) return;
     if (enabled) Visuals.SetItemTint(item, new Color(245, 135, 80, 180));
