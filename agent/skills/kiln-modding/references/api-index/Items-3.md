@@ -418,10 +418,10 @@ enum: Unknown, Game, Mod
 - `Source { get; init; } -> SlotId` — The inventory slot of the stack.
 
 ## StationUsedEvent `1.0.0` — The local player is about to use a Quick Stack Station.
-- `DisplayName { get; } -> string`
+- `DisplayName { get; } -> string` — The station's name for players.
 - `Involves(EntityId entity) -> bool`
-- `Player { get; } -> EntityId`
-- `Station { get; } -> EntityId`
+- `Player { get; } -> EntityId` — The local player.
+- `Station { get; } -> EntityId` — The station the player is about to use.
 
 ## StorageDeath `0.2.16` — What happens to a storage's items when its player dies.
 enum: Keep, Grave, FollowGame

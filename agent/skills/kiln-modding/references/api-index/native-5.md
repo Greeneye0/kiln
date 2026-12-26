@@ -2,19 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
-### KilnUiChromeApi — 88 bytes
-- kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `0.2.35` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
-- kiln_ui_chrome.h `KilnUiChromeApi.end` @16 `0.2.35` — end: the frame over the window, then ImGui's End.
-- kiln_ui_chrome.h `KilnUiChromeApi.toasts` @24 `0.2.35` — toasts: draws this frame's notices ('list' oldest first) at their places, newest nearest the place's edge...
-- kiln_ui_chrome.h `KilnUiChromeApi.hud` @32 `0.2.35` — hud: one box of 'count' lines at a KILN_UI_ANCHOR_*: each its icon, text and bold value (a line with none...
-- kiln_ui_chrome.h `KilnUiChromeApi.set_options` @40 `0.2.35` — set_options: the player's choices (KilnUiChromeOptions).
-- kiln_ui_chrome.h `KilnUiChromeApi.scale_here` @48 `0.2.35` — scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now...
-- kiln_ui_chrome.h `KilnUiChromeApi.push_classic` @56 `0.2.35` — push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before...
-- kiln_ui_chrome.h `KilnUiChromeApi.toasts_avoiding` @64 `0.2.57` — Optional v1 suffix.
-- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout` @72 `0.2.57` — As hud, measuring this frame's group and optionally placing it.
-- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout_avoiding` @80 `1.0.0` — Since 1.0: as hud_layout, stepping aside from the visible panel rectangles in overlay pixels for just this...
-
 ## services/kiln_ui_confirm.h — service `kiln.ui.confirm`
 ### KilnUiConfirmApi — 32 bytes
 - kiln_ui_confirm.h `KilnUiConfirmApi.status` @8 `0.2.35` — Schedules the hooks once for the next post-frame UI tick, never patches on the calling thread, and fills...
@@ -182,6 +169,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_screenrows.h `KilnUiScreenRowsApi.set_rows` @16 `0.2.43` — The owner's rows on the screen whose keen::HudScreenType value is 'hud', from the next frame on, in order...
 - kiln_ui_screenrows.h `KilnUiScreenRowsApi.take_presses` @24 `0.2.43` — The owner's action rows pressed since its last call, oldest first: up to 'capacity' into out[], *count how...
 
+## services/kiln_ui_sessions.h — service `kiln.ui.sessions`
+### KilnUiSessionsApi — 56 bytes
+- kiln_ui_sessions.h `KilnUiSessionsApi.read` @8 `1.0.0` — Any thread.
+- kiln_ui_sessions.h `KilnUiSessionsApi.join` @16 `1.0.0` — The three actions return KILN_MENU_* directly.
+- kiln_ui_sessions.h `KilnUiSessionsApi.start` @24 `1.0.0`
+- kiln_ui_sessions.h `KilnUiSessionsApi.cancel` @32 `1.0.0`
+- kiln_ui_sessions.h `KilnUiSessionsApi.add` @40 `1.0.0` — Copies texts. run is called on the client main thread while the menu can take commands.
+- kiln_ui_sessions.h `KilnUiSessionsApi.remove` @48 `1.0.0`
+
 ## services/kiln_ui_slots.h — service `kiln.ui.slots`
 ### KilnUiSlotsApi — 16 bytes
 - kiln_ui_slots.h `KilnUiSlotsApi.subscribe` @8 `0.2.14` — record_size must be sizeof(KilnUiVisibleSlotV2) = 120.
@@ -337,6 +333,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.placed_part_defs` @160 `0.2.79` — Appended at 160 (since 0.2.0-dev.33.34, experimental).
 - kiln_visuals.h `KilnVisualsApi.placed_parts` @168 `0.2.79` — The whole list of one character for this owner (entity_id as this game numbers it); 0 parts and 0 regions...
 - kiln_visuals.h `KilnVisualsApi.placed_part_state` @176 `0.2.79` — What the last drawn step found for each part of one character. *count: how many there are; fewer places in...
+### KilnVisualsWingsApi — 192 bytes
+- kiln_visuals.h `KilnVisualsWingsApi.wings` @184 `1.0.0`
 
 ## services/kiln_wind.h — service `kiln.wind`
 ### KilnWindApi — 32 bytes
@@ -437,6 +435,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_world.h `KilnWorldBoundedFindApi.find_bounded` @672 `0.2.58`
 ### KilnWorldTemplateReadApi — 688 bytes
 - kiln_world.h `KilnWorldTemplateReadApi.template_read` @680 `0.2.78` — template_component as a guarded copy: the value's first 'capacity' bytes into 'out' (NULL with capacity 0...
+### KilnWorldClientLifetimeApi — 696 bytes
+- kiln_world.h `KilnWorldClientLifetimeApi.client_incarnation` @688 `1.0.0` — Any thread.
 
 ## services/kiln_world_area.h — service `kiln.world.area`
 ### KilnWorldAreaApi — 72 bytes

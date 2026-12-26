@@ -16747,6 +16747,68 @@
       },
       "sha256": "05496d2f061cf4ea1541f89b3d3df97f8af1623660bc494890218de3297b0ba2"
     },
+    "native/core/abi/services/kiln_ui_sessions.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnMenuItem": {
+          "align": 8,
+          "fields": {
+            "description": 40,
+            "location": 4,
+            "order": 8,
+            "picture": 16,
+            "run": 56,
+            "size": 0,
+            "slide": 12,
+            "title": 24
+          },
+          "size": 64
+        },
+        "KilnMenuSlot": {
+          "align": 2,
+          "fields": {
+            "length": 2,
+            "name": 4,
+            "slot": 0
+          },
+          "size": 260
+        },
+        "KilnMenuState": {
+          "align": 8,
+          "fields": {
+            "busy": 5,
+            "character": 10,
+            "characters": 14,
+            "game_error": 7,
+            "mode": 12,
+            "ready": 4,
+            "reserved": 15,
+            "result": 6,
+            "server": 16,
+            "size": 0,
+            "slots": 80,
+            "world": 8,
+            "worlds": 13
+          },
+          "size": 88
+        },
+        "KilnUiSessionsApi": {
+          "align": 8,
+          "fields": {
+            "add": 40,
+            "cancel": 32,
+            "header": 0,
+            "join": 16,
+            "read": 8,
+            "remove": 48,
+            "start": 24
+          },
+          "size": 56
+        }
+      },
+      "sha256": "11510103c64c6eb1904dd2ab2454349e4feb7beabe49801b2cd232200a637111"
+    },
     "native/core/abi/services/kiln_ui_slots.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -18988,68 +19050,6 @@
         }
       },
       "sha256": "0f51aa262553ce635801744de2b16b84f4b8fa4086a807ea2360e72bd830e4c3"
-    },
-    "native/core/abi/services/kiln_ui_sessions.h": {
-      "function_macros": [],
-      "inline_helpers": [],
-      "layouts": {
-        "KilnMenuItem": {
-          "align": 8,
-          "fields": {
-            "description": 40,
-            "location": 4,
-            "order": 8,
-            "picture": 16,
-            "run": 56,
-            "size": 0,
-            "slide": 12,
-            "title": 24
-          },
-          "size": 64
-        },
-        "KilnMenuSlot": {
-          "align": 2,
-          "fields": {
-            "length": 2,
-            "name": 4,
-            "slot": 0
-          },
-          "size": 260
-        },
-        "KilnMenuState": {
-          "align": 8,
-          "fields": {
-            "busy": 5,
-            "character": 10,
-            "characters": 14,
-            "game_error": 7,
-            "mode": 12,
-            "ready": 4,
-            "reserved": 15,
-            "result": 6,
-            "server": 16,
-            "size": 0,
-            "slots": 80,
-            "world": 8,
-            "worlds": 13
-          },
-          "size": 88
-        },
-        "KilnUiSessionsApi": {
-          "align": 8,
-          "fields": {
-            "add": 40,
-            "cancel": 32,
-            "header": 0,
-            "join": 16,
-            "read": 8,
-            "remove": 48,
-            "start": 24
-          },
-          "size": 56
-        }
-      },
-      "sha256": "11510103c64c6eb1904dd2ab2454349e4feb7beabe49801b2cd232200a637111"
     }
   },
   "name_collisions": {
@@ -19490,6 +19490,7 @@
     "src/services/kiln_ui_native.rs": "5795a2940f74be20183add20f7f95e4786fa8829d7a88ac93a578f58b379fe15",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
+    "src/services/kiln_ui_sessions.rs": "a493cb781bc61e95b6ebeb2b2fd8d1f01b8bab841e0168e9b4c0fe89c4b759d9",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",
     "src/services/kiln_ui_snapshot.rs": "789a0d13f6a7a770b42537e758f3e4f10dd6e05480c445848930fb54bfd6de4e",
     "src/services/kiln_ui_theme.rs": "aab2957dfe988f0bbae384cebcafac3712db9b853be563c53dfd3f4cd5ac9b4d",
@@ -19507,8 +19508,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "09655ce8a26d9936440a7a0be2d3789a86268f07ee9ebb3e5cb0dbfbe672854d",
-    "src/services/kiln_ui_sessions.rs": "a493cb781bc61e95b6ebeb2b2fd8d1f01b8bab841e0168e9b4c0fe89c4b759d9"
+    "src/services/mod.rs": "09655ce8a26d9936440a7a0be2d3789a86268f07ee9ebb3e5cb0dbfbe672854d"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
