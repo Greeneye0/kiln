@@ -55,7 +55,9 @@ inline KilnResult read_surface(const KilnRenderSurface* in, Desc* out) {
     Desc d;
     if (in->flags & KILN_RENDER_SURFACE_LIGHT) {
         if (in->size < sizeof(KilnRenderLitSurface)) return KILN_ERR_INVALID_ARGUMENT;
-        d.light = reinterpret_cast<const KilnRenderLitSurface*>(in)->light;
+        KilnRenderLitSurface lit{};
+        std::memcpy(&lit, in, sizeof lit);
+        d.light = lit.light;
         if (!d.light) return KILN_ERR_INVALID_ARGUMENT;
     }
     for (int k = 0; k < 3; ++k) d.right[k] = in->right[k] / rl, d.up[k] = in->up[k] / ul;
