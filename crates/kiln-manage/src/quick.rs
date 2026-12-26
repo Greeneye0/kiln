@@ -40,6 +40,11 @@ pub fn validate_import_path(path: &Path) -> Result<()> {
     validate_tree(path, crate::mod_package::is_package(path).then_some(path))
 }
 
+/// Check import paths and archive limits before starting a task. The import checks the payload as it reads it.
+pub fn preflight_import_path(path: &Path) -> Result<()> {
+    preflight(path, crate::mod_package::is_package(path).then_some(path), &mut crate::task::NoProgress, false).map(|_| ())
+}
+
 /// Only the package being installed uses archive integrity bounds. Files inside an ordinary mod folder are its
 /// opaque assets, even when they use the same extension. A prepared Library entry identifies its exact payload.
 pub(crate) fn validate_tree(path: &Path, package: Option<&Path>) -> Result<()> {

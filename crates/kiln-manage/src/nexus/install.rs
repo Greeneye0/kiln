@@ -382,7 +382,7 @@ pub(crate) fn fetch_checked(catalog: &Catalog, mod_id: &str, file_id: &str, key:
     };
     check.sha256 = sha;
     check.size = size;
-    let detected = crate::library::detect_progress(&path, None, progress)?;
+    let detected = crate::library::detect_progress(&path, None, dir, progress)?;
     let loadable = |d: &crate::library::Detected| d.kind.importable();
     if !loadable(&detected) && !detected.items.iter().any(loadable) {
         return Err(Error::new(ErrorCode::Unsupported, format!("{name}: {}. Kiln can't load it.", detected.reason)));

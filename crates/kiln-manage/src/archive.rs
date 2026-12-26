@@ -98,10 +98,10 @@ pub(crate) fn validate_sevenz(path: &Path) -> Result<()> {
 }
 
 #[cfg(feature = "sevenz")]
-pub(crate) fn unpack_sevenz(path: &Path, dest: &Path, progress: &mut dyn crate::task::Progress) -> Result<()> {
+pub(crate) fn unpack_sevenz(path: &Path, dest: &Path, copies: u64, progress: &mut dyn crate::task::Progress) -> Result<()> {
     let mut r = open_sevenz(path)?;
     let bytes = check_sevenz_entries(r.archive(), path)?;
-    crate::mod_size::room(dest, bytes, bytes, false, 2 * r.archive().files.len() as u64)?;
+    crate::mod_size::room(dest, 0, copies * bytes, false, copies * r.archive().files.len() as u64)?;
     let mut failure: Option<Error> = None;
     let outcome = r.for_each_entries(|entry, reader| {
         if entry.is_anti_item {
@@ -140,7 +140,7 @@ pub(crate) fn validate_sevenz(_path: &Path) -> Result<()> {
 }
 
 #[cfg(not(feature = "sevenz"))]
-pub(crate) fn unpack_sevenz(_path: &Path, _dest: &Path, _: &mut dyn crate::task::Progress) -> Result<()> {
+pub(crate) fn unpack_sevenz(_path: &Path, _dest: &Path, _copies: u64, _: &mut dyn crate::task::Progress) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, "This build of Kiln can't open .7z files. Extract this .7z first, then drop the folder."))
 }
 
@@ -256,13 +256,16 @@ fn usage(dir: &Path) -> (usize, u64) {
     (entries, bytes)
 }
 
-/// How long a tool may run before it is stopped.
-const RAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+fn rar_timeout(packed: u64) -> std::time::Duration {
+    std::time::Duration::from_secs(10 * 60 + packed / (8 << 20))
+}
 
 /// Unpacks a rar into `dest` (an empty private folder) with `tool`; `scratch` is where its empty working folder goes.
-pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, scratch: &Path, progress: &mut dyn crate::task::Progress) -> Result<()> {
+pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, scratch: &Path, copies: u64, progress: &mut dyn crate::task::Progress) -> Result<()> {
     let tool = tool.ok_or_else(|| Error::new(ErrorCode::Unsupported, NO_RAR_TOOL))?;
-    let limit = crate::mod_size::expanded(std::fs::metadata(archive)?.len());
+    let packed = std::fs::metadata(archive)?.len();
+    let limit = crate::mod_size::expanded(packed);
+    let timeout = rar_timeout(packed);
     let space = crate::fetch::space(dest);
     let cwd = TempDir::new(scratch, "kiln-rar-cwd")?;
     let mut child = tool_command(&tool, archive, dest, cwd.path())
@@ -280,18 +283,18 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
             }
         }
         let (entries, bytes) = usage(dest);
-        let room = crate::mod_size::check(space, bytes.saturating_mul(2), 2 * entries as u64);
+        let room = crate::mod_size::check(space, bytes.saturating_mul(copies), copies * entries as u64);
         if bytes >> 22 > shown {
             shown = bytes >> 22;
             progress.report(None, &format!("Unpacking mod ({} MiB)", bytes >> 20));
         }
-        if progress.canceled() || entries > crate::quick::MAX_IMPORT_ENTRIES || bytes > limit || room.is_err() || started.elapsed() > RAR_TIMEOUT {
+        if progress.canceled() || entries > crate::quick::MAX_IMPORT_ENTRIES || bytes > limit || room.is_err() || started.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
             if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled.")); }
             room?;
             if bytes > limit { return Err(crate::mod_size::too_large(limit)); }
-            return Err(Error::new(ErrorCode::Refused, if started.elapsed() > RAR_TIMEOUT {
+            return Err(Error::new(ErrorCode::Refused, if started.elapsed() > timeout {
                 "This .rar took too long to unpack."
             } else {
                 "The .rar contains more than 10000 entries."
@@ -308,7 +311,7 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
     }
     let (entries, bytes) = usage(dest);
     if bytes > limit { return Err(crate::mod_size::too_large(limit)); }
-    crate::mod_size::check(space, bytes.saturating_mul(2), 2 * entries as u64)?;
+    crate::mod_size::check(space, bytes.saturating_mul(copies), copies * entries as u64)?;
     crate::quick::validate_import_path(dest)?;
     let mut pending = vec![dest.to_path_buf()];
     while let Some(d) = pending.pop() {
@@ -325,8 +328,8 @@ pub(crate) fn unpack_rar_with(tool: Option<Tool>, archive: &Path, dest: &Path, s
     Ok(())
 }
 
-pub(crate) fn unpack_rar(archive: &Path, dest: &Path, scratch: &Path, progress: &mut dyn crate::task::Progress) -> Result<()> {
-    unpack_rar_with(find_rar_tool(), archive, dest, scratch, progress)
+pub(crate) fn unpack_rar(archive: &Path, dest: &Path, scratch: &Path, copies: u64, progress: &mut dyn crate::task::Progress) -> Result<()> {
+    unpack_rar_with(find_rar_tool(), archive, dest, scratch, copies, progress)
 }
 
 #[cfg(test)]
@@ -334,9 +337,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn larger_rar_files_get_more_time() {
+        assert_eq!(rar_timeout(0).as_secs(), 600);
+        assert_eq!(rar_timeout(10 << 30).as_secs(), 1880);
+    }
+
+    #[test]
     fn without_a_tool_the_message_says_what_to_do() {
         let t = TempDir::new(&std::env::temp_dir(), "rar-none").unwrap();
-        let e = unpack_rar_with(None, Path::new("x.rar"), t.path(), t.path(), &mut crate::task::NoProgress).unwrap_err();
+        let e = unpack_rar_with(None, Path::new("x.rar"), t.path(), t.path(), 2, &mut crate::task::NoProgress).unwrap_err();
         assert_eq!(e.code, ErrorCode::Unsupported);
         assert_eq!(e.message, "Kiln can't open .rar files on this PC. Extract this .rar first, then drop the folder.");
     }

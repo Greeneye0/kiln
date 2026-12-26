@@ -2286,21 +2286,22 @@ fn archive_name(path: &Path) -> Option<String> {
 }
 
 pub fn detect(path: &Path) -> Result<Detected> {
-    detect_with_game(path, None)
+    detect_in(path, &std::env::temp_dir())
+}
+
+/// Preview an archive on the drive where it will be imported or was downloaded.
+pub fn detect_in(path: &Path, scratch: &Path) -> Result<Detected> {
+    detect_progress(path, None, scratch, &mut crate::task::NoProgress)
 }
 
 /// Preview detection enriched with installed-owner context from `game_dir` and its Kiln install receipt.
 /// Never writes to `game_dir`.
 pub fn detect_for_game(path: &Path, game_dir: &Path) -> Result<Detected> {
     let receipt = crate::install::read_receipt(game_dir).ok().flatten();
-    detect_with_game(path, Some((game_dir, receipt.as_ref())))
+    detect_progress(path, Some((game_dir, receipt.as_ref())), &std::env::temp_dir(), &mut crate::task::NoProgress)
 }
 
-fn detect_with_game(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>) -> Result<Detected> {
-    detect_progress(path, game, &mut crate::task::NoProgress)
-}
-
-pub(crate) fn detect_progress(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>, progress: &mut dyn Progress) -> Result<Detected> {
+pub(crate) fn detect_progress(path: &Path, game: Option<(&Path, Option<&crate::install::InstallReceipt>)>, scratch: &Path, progress: &mut dyn Progress) -> Result<Detected> {
     let meta = std::fs::symlink_metadata(path).map_err(io(path, "reading"))?;
     if crate::quick::import_is_link(&meta) {
         return Ok(Detected { kind: DetectKind::Unknown, path: path.display().to_string(), id: None, version: None, name: None,
@@ -2317,14 +2318,14 @@ pub(crate) fn detect_progress(path: &Path, game: Option<(&Path, Option<&crate::i
     }
     if crate::mod_package::is_package(path) {
         #[cfg(feature = "zip")]
-        let m = crate::mod_package::manifest_with(path, &|| false, progress)?;
+        let m = crate::mod_package::preview_manifest(path, progress)?;
         #[cfg(not(feature = "zip"))]
         let m = crate::mod_package::manifest(path)?;
         return Ok(Detected { kind: DetectKind::Kiln, path: path.display().to_string(), id: Some(m.id), version: Some(m.version),
             name: Some(m.name), reason: "a packaged Kiln mod".into(), items: vec![], asi_omit: vec![], engine: None, inventory: None });
     }
     if is_archive(path) {
-        let tmp = unpack_with(path, &std::env::temp_dir(), progress)?;
+        let tmp = unpack_for(path, scratch, 1, progress)?;
         let mut d = detect_folder_at(tmp.path(), 0, archive_name(path).as_deref(), game);
         relabel(&mut d, tmp.path(), path);
         return Ok(d);
@@ -2409,14 +2410,19 @@ pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
 }
 
 pub(crate) fn unpack_with(zip: &Path, parent: &Path, progress: &mut dyn Progress) -> Result<TempDir> {
+    // Scratch coexists with the Library's staged copies. A preview only needs the scratch tree.
+    unpack_for(zip, parent, 2, progress)
+}
+
+fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progress) -> Result<TempDir> {
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
     crate::quick::preflight(zip, None, progress, false)?;
     let tmp = TempDir::new(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
-        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), progress)?,
-        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, progress)?,
-        _ => unpack(zip, tmp.path(), progress)?,
+        Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), copies, progress)?,
+        Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, copies, progress)?,
+        _ => unpack(zip, tmp.path(), copies, progress)?,
     }
     // Detection may inspect loose DLLs in memory, including those from a third-party extractor.
     crate::quick::preflight(tmp.path(), None, progress, false)?;
@@ -2424,7 +2430,7 @@ pub(crate) fn unpack_with(zip: &Path, parent: &Path, progress: &mut dyn Progress
 }
 
 #[cfg(feature = "zip")]
-fn unpack(zip: &Path, dest: &Path, progress: &mut dyn Progress) -> Result<()> {
+fn unpack(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress) -> Result<()> {
     let f = std::fs::File::open(zip).map_err(io(zip, "opening"))?;
     let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
     if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
@@ -2442,8 +2448,7 @@ fn unpack(zip: &Path, dest: &Path, progress: &mut dyn Progress) -> Result<()> {
         total = total.saturating_add(e.size());
         if total > limit { return Err(crate::mod_size::too_large(limit)); }
     }
-    // Unpacked files stay in scratch while the Library stages its own copies.
-    crate::mod_size::room(dest, total, total, false, 2 * a.len() as u64)?;
+    crate::mod_size::room(dest, 0, copies * total, false, copies * a.len() as u64)?;
     for i in 0..a.len() {
         let mut e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;
         let name = e.name().map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?.replace('\\', "/");
@@ -2473,7 +2478,7 @@ fn unpack(zip: &Path, dest: &Path, progress: &mut dyn Progress) -> Result<()> {
 }
 
 #[cfg(not(feature = "zip"))]
-fn unpack(zip: &Path, _dest: &Path, _progress: &mut dyn Progress) -> Result<()> {
+fn unpack(zip: &Path, _dest: &Path, _copies: u64, _progress: &mut dyn Progress) -> Result<()> {
     Err(Error::new(ErrorCode::Unsupported, format!("{}: kiln-manage was built without the zip feature", zip.display())))
 }
 
@@ -3833,7 +3838,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress)
         } else {
             // Note: .kiln packages are not unpacked as archives (archive_kind excludes .kiln) and
             // record their package SHA-256 receipt inside mod_package::import.
-            let d = detect_progress(p, None, progress)?;
+            let d = detect_progress(p, None, &dirs.library(), progress)?;
             note_user_data(&d, &mut report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {

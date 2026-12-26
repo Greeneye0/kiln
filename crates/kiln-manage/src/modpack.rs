@@ -935,7 +935,7 @@ pub fn verify(zip_file: &Path, sha256: Option<&str>) -> Result<ModpackManifest> 
 }
 
 #[cfg(feature = "zip")]
-fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<ModpackManifest> {
+pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut dyn Progress) -> Result<ModpackManifest> {
     use std::io::Read;
     if let Some(want) = sha256 {
         let (have, _) = crate::hash::sha256_file_with(zip_file, progress)?;
@@ -1057,7 +1057,7 @@ pub fn extract(zip_file: &Path, manifest: &ModpackManifest, staging: &Path) -> R
 }
 
 #[cfg(feature = "zip")]
-fn extract_with(zip_file: &Path, manifest: &ModpackManifest, staging: &Path, progress: &mut dyn Progress) -> Result<Vec<PathBuf>> {
+pub(crate) fn extract_with(zip_file: &Path, manifest: &ModpackManifest, staging: &Path, progress: &mut dyn Progress) -> Result<Vec<PathBuf>> {
     // Reverify the bytes we will extract, including the manifest: callers may retain a preview while the zip changes.
     let current = verify_with(zip_file, None, progress)?;
     if current != *manifest {
