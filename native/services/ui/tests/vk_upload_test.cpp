@@ -83,6 +83,8 @@ bool due() { return false; }
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }
 bool samples_depth() { return false; }
+bool probes_due() { return false; }
+bool record_probes(const kui::faces::Frame&) { return false; }
 void record(VkCommandBuffer, VkRenderPass, VkExtent2D) {}
 void device_gone(VkDevice) {}
 void after_present() {}
