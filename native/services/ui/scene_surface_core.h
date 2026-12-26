@@ -287,7 +287,7 @@ public:
         i.reason = s.reason;
         i.why_not = s.live() ? s.why_not : static_cast<uint32_t>(KILN_RENDER_SURFACE_SHOWN_ENDED);
         i.tested = s.tested;
-        i.brightness = static_cast<uint32_t>(s.meter.brightness + 1);
+        i.reserved = static_cast<uint32_t>(s.meter.brightness + 1);
         i.frame = s.frame;
         copy_text(i.detail, sizeof i.detail, s.detail);
         *out = i;

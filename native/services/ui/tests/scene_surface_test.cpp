@@ -375,13 +375,13 @@ static void light_pass() {
     d.dim();
     CHECK(near(d.tint[0], 64.f / 255) && near(d.tint[2], 128.f / 255) && near(d.tint[3], 0.4f));
     c.drawn(plan, 5, {});
-    CHECK(info(c, h).brightness == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
+    CHECK(info(c, h).reserved == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
     d.meter.brightness = 0;
     c.drawn(plan, 6, {});
-    CHECK(info(c, h).brightness == 1);
+    CHECK(info(c, h).reserved == 1);
     d.meter = {};
     c.drawn(plan, 7, {});
-    CHECK(info(c, h).brightness == 0);
+    CHECK(info(c, h).reserved == 0);
 }
 
 int main() {

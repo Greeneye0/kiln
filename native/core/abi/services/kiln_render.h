@@ -671,10 +671,7 @@ typedef struct KilnRenderSurfaceInfo {
     uint32_t reason;        /* KILN_RENDER_SURFACE_* reason (0 while live) */
     uint32_t why_not;       /* KILN_RENDER_SURFACE_SHOWN_* */
     uint32_t tested;        /* 1: the last frame tested it against the scene depth */
-    union {
-        uint32_t reserved;
-        uint32_t brightness; /* 1.0: 0 no estimate, 1..256 multiplier (value - 1) / 255 */
-    };
+    uint32_t reserved;      /* brightness since 1.0: 0 no estimate, 1..256 multiplier (value - 1) / 255 */
     uint64_t frame;         /* the overlay frame (kiln.ui present count) that last drew it; 0: none yet */
     char detail[128];       /* why, in words, NUL-terminated; "" when nothing is wrong */
 } KilnRenderSurfaceInfo;    /* 160 bytes */
