@@ -798,7 +798,7 @@ void clip_part_at_the_clips_end() {
         check(end(open.second(length)) && end(open.second(1e6)) && end(past.second(1e6)), "clip end: held before it, not on it");
         check(end(back.second(0)) && end(back.second(double(length) - .5f)), "clip end: a repeating part that begins there");
         check(end(beyond.second(0)) && end(beyond.second(5)), "clip end: a part that is only the end");
-        check(end(n::progress(bits(0), 5 * kSecond, back)), "clip end: and before its start is known");
+        check(end(n::progress(bits(0), 5'000'000'000, back)), "clip end: and before its start is known");
         kpa::ClipPart middle{.1f, .5f};
         middle.bound(length);
         check(middle.second(1e6) == .5f, "clip end: another end is given as it is");
