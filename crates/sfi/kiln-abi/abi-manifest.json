@@ -17877,7 +17877,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "c7e3ae490ce9a18fddba7977ae9d904295caaf105a78dbb670eea72086cc8a35",
+    "src/layout.rs": "2ed0cc00aa1b96b6e7b04a69a898bc2ac7f9aff2a7309a9be44284d4ba8ebbca",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18031,7 +18031,7 @@
     "src/services/kiln_world_budget.rs": "5a61d24fd70f4a4ade2a6b54252cce372275b6efb173b44b2c75b898874d77e9",
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "9508991bd1b27376ff7f68d63204e64d353f9cf49f635573e5036dbe98299d8e"
+    "src/services/mod.rs": "a7b046634f791097e6f9cd8bc817ae0d718f0ca9cb82af4da3d849aa9432352d"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

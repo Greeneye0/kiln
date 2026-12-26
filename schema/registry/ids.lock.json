@@ -26843,6 +26843,28 @@
           "stackArgs": 1,
           "tapMasks": []
         },
+        "creatures.exportJoints": {
+          "id": 676,
+          "since": "0.1.54",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "anim/ExportJoints",
+          "modes": [
+            "call",
+            "after"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "pose:opaquePtr@rcx",
+            "desc:constOpaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
         "world.relevanceScalar": {
           "id": 677,
           "since": "0.1.53",
@@ -26893,28 +26915,6 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 1,
-          "tapMasks": []
-        },
-        "creatures.exportJoints": {
-          "id": 676,
-          "since": "0.1.54",
-          "kind": "function",
-          "side": "both",
-          "stability": "internal",
-          "symbol": "anim/ExportJoints",
-          "modes": [
-            "call",
-            "after"
-          ],
-          "taps": [],
-          "thread": "jobWorker",
-          "params": [
-            "pose:opaquePtr@rcx",
-            "desc:constOpaquePtr@rdx"
-          ],
-          "returns": "void",
-          "returnSize": 0,
-          "stackArgs": 0,
           "tapMasks": []
         },
         "render.createInstance": {
