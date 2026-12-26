@@ -51,18 +51,22 @@ public:
         active_ = 0;
     }
 
-    void tell(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve, double now) {
+    bool tell(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve, double now, bool (*stands)()) {
         const std::lock_guard lock(mutex_);
+        // off() lowers the slot before taking this lock to clear the world.
+        if (!stands()) return false;
         for (auto it = rows_.begin(); it != rows_.end(); ++it) {
             if (it->child != child) continue;
-            if (seconds ? it->id >= id : it->id != id || it->parent != parent) return;
+            if (seconds ? it->id >= id : it->id != id || it->parent != parent) return true;
             finish(*it, Interrupted);
             rows_.erase(it);
             break;
         }
-        if (!seconds) return;
-        rows_.push_back({child, parent, id, seconds, limit, curve, now});
-        ++active_;
+        if (seconds) {
+            rows_.push_back({child, parent, id, seconds, limit, curve, now});
+            ++active_;
+        }
+        return true;
     }
 
     Arrival read(uint32_t child, uint64_t id) {

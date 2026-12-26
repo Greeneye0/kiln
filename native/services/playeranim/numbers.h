@@ -78,7 +78,7 @@ struct Ids {
 // then, and one that loops for three weeks jumps once a day.
 constexpr int64_t kMilli = 1'000'000, kRound = 0x7f000000, kDay = 86'400'000;  // nanoseconds; milliseconds
 float travel(int64_t start, int64_t now);
-// The seconds since then, to the nanosecond; 0 before it and without a clock.
+// Seconds in the clip. Before the start or without a clock, use its first picture (From for a part).
 float progress(float travelling, int64_t now, const ClipPart& part = {});
 
 // Where the game keeps the requests in an Actor and the float places in a graph's input: the server's, the one that is sent, the client's.

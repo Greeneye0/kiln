@@ -88,7 +88,7 @@ internal static unsafe partial class RiderViews
             NetPeer? player = null;
             if (_channel is { } channel)
             {
-                var at = World.Position(m.Parent);
+                var at = World.Available ? World.Position(m.Parent) : null;
                 foreach (var p in Network.Peers)
                 {
                     if (p.IsServer || p.State != NetPeerState.Ready || !p.HasChannel(ChannelName) ||

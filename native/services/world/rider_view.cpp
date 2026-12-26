@@ -98,9 +98,7 @@ KilnResult KILN_CALL seat(uint32_t rider, uint32_t body, uint32_t slot, const Po
 KilnResult KILN_CALL ease(uint32_t child, uint32_t parent, uint64_t id, float seconds, float limit, uint32_t curve) {
     if (!child || !parent || child == parent || !id || !std::isfinite(seconds) || seconds < 0 ||
         !std::isfinite(limit) || limit < 0 || curve > 1) return KILN_ERR_INVALID_ARGUMENT;
-    if (!stands()) return KILN_ERR_UNAVAILABLE;
-    g_arrivals.tell(child, parent, id, seconds, limit, curve, clock());
-    return KILN_OK;
+    return g_arrivals.tell(child, parent, id, seconds, limit, curve, clock(), &stands) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
 KilnResult KILN_CALL arrival(uint32_t child, uint64_t id, Arrival* out) {
@@ -143,8 +141,8 @@ void Swaps::before(KilnGameSlice* slice, const uint64_t* iter, KilnEntity rider,
         const Pose base = at;
         g_book.draw(rider, body, base, now, &at);  // on a way too: that one is with the mount at rest
         Pose joint{};
-        const bool read = slot != Seats::kNone && place_of(world, body, slot, &joint);
-        changed = g_seats.draw(rider, slot, at, sent, read ? &joint : nullptr, now, &drawn);
+        const bool found = slot != Seats::kNone && place_of(world, body, slot, &joint);
+        changed = g_seats.draw(rider, slot, at, sent, found ? &joint : nullptr, now, &drawn);
     } else if (g_book.count()) {
         changed = g_book.draw(rider, body, sent, now, &drawn);
     }
