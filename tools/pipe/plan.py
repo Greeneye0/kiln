@@ -9,7 +9,7 @@ import statistics
 import graph as graphs
 import keys
 import shards
-from execute import OVERSELL, PATIENCE_S, no_private
+from execute import OVERSELL, PATIENCE_S, no_private, share
 from formats import EXIT, PipeError, outputs_digest
 from shared import shareable
 
@@ -22,6 +22,7 @@ class Row:
     because: str
     est_s: float
     measured: bool           # est_s comes from real results
+    seen: tuple | None = None   # (peak MB, cores busy) of its last passes (sizes)
 
 
 @dataclasses.dataclass
@@ -44,6 +45,25 @@ def estimate(store, step, cls, times=None):
     if times and step.name in times:
         return times[step.name], True
     return step.est_s, False
+
+
+def sizes(store, steps, cls, told=None):
+    """{step: (peak MB, cores busy)}: the most of what its last passes took, on this class of machine, else on any, and of what the door
+    knows (told: {step: [peak MB, cores busy]}). A step of which nothing is known is not in it: it gets all that it names (execute.share)."""
+    out = {}
+    for s in steps:
+        found = []
+        for want in (cls, None):
+            found = [(r["peak_mb"], r["cpu_s"] / r["wall_s"]) for r in store.last(s.name, 5, verdict="PASS", cls=want)
+                     if r["reused_from"] is None and r["peak_mb"] > 0 and r["wall_s"] > 0]   # 0 MB: nothing was measured
+            if found:
+                break
+        said = (told or {}).get(s.name)
+        if isinstance(said, list) and len(said) == 2 and all(type(x) in (int, float) and 0 <= x < 1e9 for x in said) and said[0]:
+            found.append(tuple(said))
+        if found:
+            out[s.name] = max(x[0] for x in found), max(x[1] for x in found)
+    return out
 
 
 def choose(graph, target, only=()):
@@ -99,7 +119,7 @@ def hash_inputs(steps, folders, threads):
             for name, paths in wanted.items()}
 
 
-def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None, later=()):
+def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, anew=(), shared=None, times=None, later=(), seen=None):
     """Call hash_inputs first. shared: the store behind the door (shared.Shared), whose door also brings the machine for effects. later: the
     steps that read what this very run makes; nothing is known of their files yet."""
     nothing = {"digest": outputs_digest([]), "outputs": []}
@@ -144,7 +164,7 @@ def make(graph, target, steps, tree, folders, store, machine, fresh=False, *, an
             because = f"always runs; {'passed' if old['verdict'] == 'PASS' else old['verdict']} for these inputs on {old['machine']}, {old['began']}"
         else:
             because = "always runs"
-        rows.append(Row(s, key, "run", because, est, measured))
+        rows.append(Row(s, key, "run", because, est, measured, (seen or {}).get(s.name)))
         if not s.out and s.kind in ("check", "lab"):  # nothing comes out of it, so what waits for it has a key all the same
             made[s.name] = nothing
     seconds, impossible = forecast(rows, machine)
@@ -190,12 +210,12 @@ def forecast(rows, machine, more=0):
         timing = [n for n in ready if by_name[n].step.cls == "timing"]  # each has a machine for itself, once nothing else can start there
         for n in [n for n in ready if n not in timing]:
             s = by_name[n].step
-            want = min(s.cores, machine.cores)
             for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[full:1] if s.inputs else rooms[full:]:
-                grant = min(want, room[0])
-                if grant >= (want + 1) // 2 and s.ram_gb <= room[1]:
-                    room[0], room[1] = room[0] - grant, room[1] - s.ram_gb
-                    heapq.heappush(running, (now + by_name[n].est_s, n, grant, s.ram_gb, id(room), room))
+                got = share(s, s.ram_gb, by_name[n].seen, machine.cores, room[0])
+                if got and s.ram_gb <= (1e9 if room is pc else machine.ram_gb) and got[2] <= room[1]:
+                    _, cores, gb = got
+                    room[0], room[1] = room[0] - cores, room[1] - gb
+                    heapq.heappush(running, (now + by_name[n].est_s, n, cores, gb, id(room), room))
                     del left[n]
                     break
             else:

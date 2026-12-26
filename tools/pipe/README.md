@@ -127,8 +127,8 @@ entry of the same table and file that this one does not name itself: for a step 
 | `net`, `sha256` | `net = true` only for `fetch`, and each fetch names the SHA-256 of what it brings | `false` |
 | `verify` | reads the outside world back; every `effect` has one | |
 | `cache` | names of folders that stay on this machine from run to run, writable; not in the key | `[]` |
-| `cores` | the most it can use: a hint | 1 |
-| `ram_gb` | hard limit: the step is ended when it uses more | 2 |
+| `cores` | the most it can use: a hint. What is held back for it is less where its last passes used less, see "What is held back" | 1 |
+| `ram_gb` | hard limit: the step is ended when it uses more. It is also what is held back for a step of which nothing is known yet | 2 |
 | `limit_s` | hard limit. Time in which the step stood still (a frozen scope, a machine asleep) does not count | 600; build, pack, fetch 3600 |
 | `est_s` | until results are known | 10 |
 | `tier` `class` `owner` `protects` | `edit merge full touched release nightly`; `pure timing network device release`; free text. Every entry of `pipeline/checks` has all four. A `timing` step measures time: it runs with nothing beside it, here or on a helper, once nothing else can start there | |
@@ -179,6 +179,16 @@ where systemd gives one (`PIPE_SCOPES=none` switches that off; `PIPE_SCOPE_NAME`
 get their processor time before everything else on the machine, for a server that must not run slow), else below a watcher
 that orphans fall back to. In a scope that holds for everything; without one, a process that clears its environment is found as long as the
 engine or one of the step's two watcher processes lives.
+
+### What is held back
+
+The engine starts a step when there is room for it. How much room it takes is learned: 1.25 times the most memory that its last five passes used
+(`peak_mb`, at least 0.3 GB, at most `ram_gb`), and the cores they kept busy (`cpu_s / wall_s`, the most of them, up to the next half, at
+least 0.5, at most `cores`). From results of this machine's class in its store, else of any, and from what the door knows (`usage`), which is
+how a machine that was rented this morning knows them. What the step may use stays what it names: `PIPE_CORES` and its memory limit
+`ram_gb`, so a step that takes more than was held back is not ended for it. A step of which nothing is known, one that runs again (after
+too much memory: with 1.5 times the limit), one of `class = "timing"`, a `lab` and an `effect` get all they name. `plan` forecasts with the
+same figures. A `start` line of the journal says both: `cores ram_gb` and `held`.
 
 ### Shards
 
@@ -279,7 +289,7 @@ Journal lines: `{"schema":1,"t":"2026-12-25T01:35:49.123Z","ev":"…", …}`. Th
 | `ev` | More fields |
 |---|---|
 | `begin` | `run target commit tree dirty machine class pid cores ram_gb` (again on every resume) |
-| `start` | `step key try cores ram_gb view` (`declared` or `whole`) |
+| `start` | `step key try cores ram_gb view` (`declared` or `whole`) `held` (`[cores, GB]` held back for it) |
 | `end` | `step key verdict wall_s message` (only the final verdict of a step) |
 | `again` | `step verdict message` (a try that another one follows) |
 | `take` | `step key from` (a stored result) |
@@ -403,6 +413,7 @@ over 20 s ago means away; an engine waits up to 30 s for its first word), `lock`
 | `{"ask": "keep", "id", "blobs": [[sha, size]], "record", "pack"}` | `{"kept": [sha], "refused": {sha: why}}` |
 | `{"ask": "packs", "id", "name", "image"}` | `{"packs": [{"sha256", "size"}]}` |
 | `{"ask": "times", "id", "steps", "class"}` | `{"times": {step: seconds}}` |
+| `{"ask": "usage", "id", "steps", "class"}` | `{"usage": {step: [peak MB, cores busy]}}`: what its last passes took on such a machine, else on any |
 | `{"ask": "made", "id", "steps"}` | `{"made": {step: the result the release used}}` |
 | `{"ask": "before", "id"}` | `{"results": [result], "events": [journal line], "red": [result]}`: what this run found on machines it is no longer on, and red results of earlier runs. A door that has something to tell takes no green end from an engine that never asked |
 | `{"ask": "accepts", "id"}` | `{"accepts": [a line of accept.jsonl]}`: what a person accepted in this run before |

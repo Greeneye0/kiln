@@ -12,7 +12,7 @@ import time
 
 import formats
 import keys
-from execute import OVERSELL, unfit
+from execute import OVERSELL, share, unfit
 from formats import PipeError
 from shared import shareable
 
@@ -28,20 +28,23 @@ class Helper:
         self.cores, self.ram_gb = about["cores"], about["ram_gb"]
         self.offers, self.kinds = set(about["offers"]), set(about["kinds"])
         self.heard = time.monotonic()
-        self.tasks = {}          # number -> (Task, cores, GB, since when)
+        self.tasks = {}          # number -> (Task, cores and GB held back for it, since when)
         self.refused = 0
 
-    def room(self, t, empty=False):
-        """The cores the step would get there, or 0. empty: if nothing else ran there."""
+    def free_cores(self, empty=False):
+        return int(self.cores * OVERSELL) - (0 if empty else sum(x[1] for x in self.tasks.values()))
+
+    def room(self, t, seen, empty=False):
+        """What the step would get there, as execute.share says it, or None. empty: if nothing else ran there."""
         s = t.step
         if s.kind not in self.kinds or not set(s.needs) <= self.offers:
-            return 0
+            return None
         used = [] if empty else list(self.tasks.values())
         if used and "timing" in (s.cls, *(x[0].step.cls for x in used)):
-            return 0   # one that measures time has nothing beside it
-        want = min(s.cores, self.cores)
-        cores = min(want, int(self.cores * OVERSELL) - sum(x[1] for x in used))
-        return cores if cores >= (want + 1) // 2 and s.ram_gb * t.next[1] <= self.ram_gb - sum(x[2] for x in used) else 0
+            return None   # one that measures time has nothing beside it
+        ram = s.ram_gb * t.next[1]
+        got = share(s, ram, seen, self.cores, self.free_cores(empty))
+        return got if got and ram <= self.ram_gb and got[2] <= self.ram_gb - sum(x[2] for x in used) else None
 
 
 class Far:
@@ -100,7 +103,7 @@ class Far:
         if t.lost >= LOST.get(t.step.kind, 1):
             return None
         with self._mx:
-            if self._may_go(t) and any(h.room(t, empty=True) for h in self.helpers.values()):
+            if self._may_go(t) and any(h.room(t, self.engine.seen(t), empty=True) for h in self.helpers.values()):
                 return False
         if "pc" not in lacks:
             return None
@@ -121,9 +124,11 @@ class Far:
         if not self._may_go(t) or not self.line.post.there():
             return False
         with self._mx:
-            h, cores = max(((h, h.room(t)) for h in self.helpers.values()), key=lambda x: x[1], default=(None, 0))
-            if not cores:
+            seen = e.seen(t)
+            fits = [(h, got) for h in self.helpers.values() if (got := h.room(t, seen))]
+            if not fits:
                 return False
+            h, (cores, held_cores, held_gb) = max(fits, key=lambda x: (x[1][0], x[0].free_cores()))
             deps = {d: keys.part(s, d, e.tasks[d].result) for d in s.deps}
             missing = [d for d, r in deps.items() if not self.shared.has(r)]
             for d in missing:
@@ -133,10 +138,10 @@ class Far:
             if t.state == "done" or e.held(t):  # another engine of this machine had just made it, or somebody stops the run
                 return True
             n, ram = os.urandom(8).hex(), s.ram_gb * t.next[1]
-            h.tasks[n] = (t, cores, ram, time.monotonic())
+            h.tasks[n] = (t, held_cores, held_gb, time.monotonic())
             self._away(t, h.name)
             t.waits = None
-        e.started(t, "declared", cores, ram)
+        e.started(t, "declared", cores, ram, (held_cores, held_gb))
         e.run.journal.write("send", step=s.name, to=h.name)
         self.line.post.send(to=h.name, do={"n": n, "step": s.name, "key": t.key, "cores": cores, "ram_gb": ram, "deps": {
             d: {"digest": r["digest"], "outputs": r["outputs"]} for d, r in deps.items()}, **({"times": dict(s.times)} if s.shard else {})})
@@ -246,8 +251,8 @@ class Far:
                 for h in self.helpers.values():
                     if h.tasks:
                         self.line.post.send(to=h.name, stop=1)
-                    for t, _, ram, _ in h.tasks.values():
-                        self.engine.ended.put((t, self.engine._no_try(t, "declared", ram, "stopped", "STOPPED")))
+                    for t, *_ in h.tasks.values():
+                        self.engine.ended.put((t, self.engine._no_try(t, "declared", t.step.ram_gb * t.next[1], "stopped", "STOPPED")))
                     h.tasks.clear()
 
     def _lose(self, h, why):
