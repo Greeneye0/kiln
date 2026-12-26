@@ -345,7 +345,7 @@ public sealed class ServerCookTests : IDisposable
     }
 
     [Fact]
-    public void SpawnForbidden_Host_Logs_One_Action_And_Excludes_The_Due_Mod()
+    public void SpawnForbidden_Host_Logs_One_Action_And_Reports_The_Due_Mod()
     {
         var (game, kiln, mods, data, config, state) = MakeServer("no-spawn");
         MakeFakeTools(Path.Combine(kiln, "cooktools"));
@@ -370,11 +370,11 @@ public sealed class ServerCookTests : IDisposable
 
         Assert.True(summary.SpawnForbidden);
         Assert.False(summary.RanCook);
-        Assert.Equal("need-cook", Assert.Single(summary.FailedCooks).Key);
-        Assert.Contains(host.Logs, l => l.Level == LogLevel.Warn && l.Text.Contains("need-cook") && l.Text.Contains("forbids starting another program"));
+        Assert.Equal("need-cook", Assert.Single(summary.CookWarnings).Key);
+        Assert.Contains(host.Logs, l => l.Level == LogLevel.Error && l.Text.Contains("need-cook") && l.Text.Contains("forbids starting another program"));
     }
 
-    // ---- Point 2: Parallel Pool, Memory Bound, Timeout, Failed Mod Off Without Stopping Server ----
+    // ---- Point 2: Parallel Pool, Memory Bound, Timeout, Cook Errors Preserve Mod Selection ----
 
     [Fact]
     public void Pool_Runs_Smallest_First_Respects_Memory_Budget_And_Parallel_Slots()
@@ -438,7 +438,7 @@ public sealed class ServerCookTests : IDisposable
     }
 
     [Fact]
-    public void Failed_Cook_Turns_Mod_Off_With_Reason_While_Good_And_ClientOnly_Mods_Load()
+    public void Failed_Cook_Keeps_The_Ordinary_Mod_List_And_Reports_The_Error()
     {
         var (game, kiln, mods, data, config, state) = MakeServer("fail-isol");
         MakeFakeTools(Path.Combine(kiln, "cooktools"));
@@ -480,18 +480,18 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal(2, summary.DueCount);
         Assert.Equal(1, summary.CookedCount);
         Assert.Equal(1, summary.ClientOnlyCount);
-        Assert.Single(summary.FailedCooks);
-        Assert.Contains("unknown opcode BADOP", summary.FailedCooks["mod-bad"]);
+        Assert.Single(summary.CookWarnings);
+        Assert.Contains("unknown opcode BADOP", summary.CookWarnings["mod-bad"]);
 
-        // Publish native mod-files-<pid>.json excluding mod-bad (as ServerCookPreflight.PrepareInner does)
-        preflightMgr.SetFailedCooks(summary.FailedCooks);
+        // A native file view must retain the complete resolved list.
         preflightMgr.PreparePackageFiles();
         var indexPath = ModFilesIndex.PathFor(state, Environment.ProcessId);
-        Assert.True(File.Exists(indexPath), "mod-files-<pid>.json must be written when a cook fails so native services skip the mod");
+        if (!File.Exists(indexPath)) { File.WriteAllText(indexPath, "{}"); preflightMgr.PreparePackageFiles(); }
         var indexText = File.ReadAllText(indexPath);
         Assert.Contains("\"mod-ok\"", indexText);
         Assert.Contains("\"mod-mesh\"", indexText);
-        Assert.DoesNotContain("\"mod-bad\"", indexText);
+        Assert.Contains("\"mod-bad\"", indexText);
+        Assert.Contains("\"mod-dep\"", indexText);
 
         // Hand prepared state into real ModManager and LoadAll (data-only mods: no entryAssembly)
         var prepared = preflightMgr.TakePackages();
@@ -504,17 +504,12 @@ public sealed class ServerCookTests : IDisposable
         runtimeMgr.LoadAll();
 
         Assert.NotNull(runtimeMgr.Find("mod-ok"));
-        Assert.NotNull(runtimeMgr.Find("mod-mesh"));  // Point 3: client-only mesh mod NOT refused!
-        Assert.Null(runtimeMgr.Find("mod-bad"));
-        Assert.Null(runtimeMgr.Find("mod-dep"));
-
-        var badRec = runtimeMgr.Records.Single(r => r.Key == "mod-bad");
-        Assert.Equal(ModState.Failed, badRec.State);
-        Assert.Contains("unknown opcode BADOP", badRec.Error);
-
-        var depRec = runtimeMgr.Records.Single(r => r.Key == "mod-dep");
-        Assert.Equal(ModState.Failed, depRec.State);
-        Assert.Contains("server cook failed", depRec.Error);
+        Assert.NotNull(runtimeMgr.Find("mod-mesh"));
+        Assert.NotNull(runtimeMgr.Find("mod-bad"));
+        Assert.NotNull(runtimeMgr.Find("mod-dep"));
+        Assert.All(runtimeMgr.Records, r => Assert.Equal(ModState.Loaded, r.State));
+        var stateText = File.ReadAllText(Path.Combine(state, "mods.json"));
+        Assert.Contains("unknown opcode BADOP", stateText);
     }
 
     [Fact]
@@ -533,8 +528,8 @@ public sealed class ServerCookTests : IDisposable
 
         Assert.Equal(1, summary.DueCount);
         Assert.False(summary.RanCook);
-        Assert.Equal("due-mod", Assert.Single(summary.FailedCooks).Key);
-        Assert.Contains(host.Logs, l => l.Level == LogLevel.Warn && l.Text.Contains("due-mod") && l.Text.Contains("server cooking is off"));
+        Assert.Equal("due-mod", Assert.Single(summary.CookWarnings).Key);
+        Assert.Contains(host.Logs, l => l.Level == LogLevel.Error && l.Text.Contains("due-mod") && l.Text.Contains("server cooking is off"));
     }
 
     [Fact]
@@ -621,7 +616,7 @@ public sealed class ServerCookTests : IDisposable
         var s1 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
         Assert.Equal(1, s1.DueCount);
         Assert.True(s1.CookedCount == 1, string.Join(" | ", host.Logs.Select(x => x.Text)));
-        Assert.Empty(s1.FailedCooks);
+        Assert.Empty(s1.CookWarnings);
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "v.bin")));
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "clip_idle.bin")));
         Assert.False(File.Exists(Path.Combine(modDir, "assets", "cooked", "stale.bin")));
@@ -640,7 +635,7 @@ public sealed class ServerCookTests : IDisposable
         var s3 = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, ct: ct, envOverrides: envOv, budgetOverride: budget);
         Assert.Equal(1, s3.DueCount);
         Assert.Equal(0, s3.CookedCount);
-        Assert.True(s3.FailedCooks.ContainsKey("fake-server-mod"));
+        Assert.True(s3.CookWarnings.ContainsKey("fake-server-mod"));
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "v.bin")), "a failed cook must preserve prior cooked files");
     }
 
@@ -770,17 +765,17 @@ public sealed class ServerCookTests : IDisposable
             ct: TestContext.Current.CancellationToken);
         if (env.EnvPython is null) return;
         var first = Run();
-        Assert.Single(first.FailedCooks);
+        Assert.Single(first.CookWarnings);
         Assert.True(first.RanCook);
         var next = Run();
-        Assert.Single(next.FailedCooks);
+        Assert.Single(next.CookWarnings);
         Assert.False(next.RanCook);
         File.WriteAllText(recipe, "{ changed");
         Assert.True(Run().RanCook);
     }
 
     [Fact]
-    public void Missing_Interpreter_Excludes_Only_The_Due_Mod()
+    public void Missing_Interpreter_Reports_Only_The_Due_Mod()
     {
         var (game, kiln, mods, data, config, _) = MakeServer("missing");
         MakeFakeTools(Path.Combine(kiln, "cooktools"));
@@ -792,7 +787,7 @@ public sealed class ServerCookTests : IDisposable
         using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
         var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, new() { PathEnv = "" },
             ct: TestContext.Current.CancellationToken);
-        Assert.Equal("uncooked", Assert.Single(result.FailedCooks).Key);
+        Assert.Equal("uncooked", Assert.Single(result.CookWarnings).Key);
         Assert.Contains("kiln/cook/python.zip", Assert.Single(host.Logs).Text);
         Assert.DoesNotContain(" or ", host.Logs[0].Text);
     }
@@ -853,7 +848,7 @@ public sealed class ServerCookTests : IDisposable
             new() { EnvRepo = RepoRoot(), EnvPython = FindSystemPython(),
                 Prober = (_, _, _) => throw new InvalidOperationException("must not start") },
             ct: TestContext.Current.CancellationToken);
-        Assert.Single(result.FailedCooks);
+        Assert.Single(result.CookWarnings);
         Assert.False(result.RanCook);
     }
 
@@ -912,7 +907,7 @@ public sealed class ServerCookTests : IDisposable
             new() { EnvRepo = RepoRoot(), EnvPython = FindSystemPython(),
                 Prober = (_, _, _) => throw new InvalidOperationException("must not start") },
             ct: TestContext.Current.CancellationToken);
-        Assert.Single(result.FailedCooks);
+        Assert.Single(result.CookWarnings);
         Assert.False(result.RanCook);
     }
 
@@ -964,7 +959,7 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal("previous manifest", File.ReadAllText(Path.Combine(assets, "assets.json")));
         Assert.Equal("complete", File.ReadAllText(Path.Combine(assets, "cooked", "old.bin")));
         Assert.False(Directory.Exists(pending));
-        Assert.Single(result.FailedCooks);
+        Assert.Single(result.CookWarnings);
     }
 
     [Fact]
@@ -981,20 +976,22 @@ public sealed class ServerCookTests : IDisposable
             new() { EnvRepo = RepoRoot(), EnvPython = FindSystemPython(),
                 Prober = (_, _, _) => new(true, 3, 14, "stdlib", false, null) },
             cookOneOverride: (job, _, _) => new(job.Id, true, true, null, false), ct: TestContext.Current.CancellationToken);
-        Assert.Single(result.FailedCooks);
+        Assert.Single(result.CookWarnings);
         Assert.Equal(0, result.CookedCount);
     }
 
 
-    [Fact]
-    public void A_Server_Never_Cooks_A_Mod_Rejected_By_Dependency_Resolution()
+    [Theory]
+    [InlineData("""{"not-installed": ">=1.0.0"}""")]
+    [InlineData("""{"kiln": ">=99.0.0"}""")]
+    public void A_Server_Never_Cooks_A_Mod_Rejected_By_Dependency_Resolution(string dependencies)
     {
         var (game, _, mods, data, config, _) = MakeServer("rejected");
-        var mod = WriteMod(mods, "rejected", """{"not-installed": ">=1.0.0"}""");
+        var mod = WriteMod(mods, "rejected", dependencies);
         var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
         File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"impact"}""");
         var host = new TestHost();
-        using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+        using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server, KilnVersion = "1.0.0" });
         var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log,
             new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
         Assert.Equal(0, result.DueCount);
@@ -1039,7 +1036,7 @@ public sealed class ServerCookTests : IDisposable
         using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
         var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log,
             new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
-        Assert.Empty(result.FailedCooks);
+        Assert.Empty(result.CookWarnings);
         Assert.Empty(host.Logs);
     }
 
@@ -1111,7 +1108,7 @@ public sealed class ServerCookTests : IDisposable
             var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log,
                 new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
             Assert.Equal("old", File.ReadAllText(Path.Combine(assets, "cooked", "old.bin")));
-            Assert.Equal("rollback", Assert.Single(result.FailedCooks).Key);
+            Assert.Equal("rollback", Assert.Single(result.CookWarnings).Key);
         }
     }
 
@@ -1151,6 +1148,119 @@ public sealed class ServerCookTests : IDisposable
         var receipt = new ServerCookHash.CookReceipt("test.json", "animcook", mod, "assets/cook.json", null, null,
             new Dictionary<string, string> { ["cooked/clip.bin"] = "ok" });
         Assert.True(ServerCookAnalyzer.RecipesCovered(mod, [recipe], [receipt]));
+    }
+
+    [Theory]
+    [InlineData("no-python", "kiln/cook/python.zip")]
+    [InlineData("no-outputs", "kiln/cook/python.zip")]
+    [InlineData("no-tools", "server pack")]
+    [InlineData("download", "kiln/cook/python.zip")]
+    [InlineData("corrupt-zip", "kiln/cook/python.zip")]
+    [InlineData("forbidden", "allow Kiln")]
+    [InlineData("disabled", "enabled")]
+    [InlineData("timeout", "retry")]
+    [InlineData("tool", "retry")]
+    [InlineData("write", "write")]
+    [InlineData("memory", "memory")]
+    [InlineData("locked", "Restart")]
+    [InlineData("last-failure", "retry")]
+    [InlineData("publish", "retry")]
+    public void Unavailable_Cook_Preserves_Mod_Dependents_And_Old_Files(string failure, string action)
+    {
+        var (game, kiln, mods, data, config, state) = MakeServer(failure);
+        var mod = WriteMod(mods, "furniture");
+        WriteMod(mods, "upgrades", """{"furniture":">=1.0.0"}""");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        File.WriteAllText(recipe, """{"tool":"impact"}""");
+        File.WriteAllText(Path.Combine(assets, "assets.json"), """{"format":1,"assets":[]}""");
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        if (failure != "no-outputs")
+        {
+            var cooked = Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName;
+            File.WriteAllBytes(Path.Combine(cooked, "from-pc.bin"), [0, 19, 255]);
+            File.WriteAllText(Path.Combine(receipts, "abcdefabcdefabcdefabcdef.json"), JsonSerializer.Serialize(new {
+                format = 1, mod, tool = "impact", recipe = "assets/cook.json", files = new Dictionary<string,string> {
+                    ["cooked/from-pc.bin"] = "previous" }
+            }));
+        }
+        string[] Snapshot() => new[] { mod, receipts }
+            .SelectMany(root => Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+            .Order(StringComparer.Ordinal).Select(f => f + "=" + ServerCookHash.Sha256File(f).Hex).ToArray();
+        var before = Snapshot();
+        if (failure != "no-tools") MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        if (failure == "disabled") File.WriteAllText(Path.Combine(config, "cook.json"), """{"enabled":false}""");
+        if (failure == "download") File.WriteAllText(Path.Combine(config, "cook.json"), """{"download":true}""");
+        if (failure == "corrupt-zip")
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(kiln, "cook")).FullName, "python.zip"), "damaged");
+        if (failure == "write") File.WriteAllText(Path.Combine(state, "server-cook"), "blocked");
+        if (failure is not ("no-python" or "no-outputs" or "download" or "corrupt-zip"))
+        {
+            var py = Directory.CreateDirectory(Path.Combine(kiln, "python")).FullName;
+            File.WriteAllText(Path.Combine(py, OperatingSystem.IsWindows() ? "python.exe" : "python3"), "fake");
+        }
+        using var holder = failure == "locked" ? ServerCookPool.PlacesLock.TryAcquireFolder(mod) : null;
+        if (failure == "locked") Assert.NotNull(holder);
+        var env = new ServerCookPython.EnvironmentOverrides {
+            PathEnv = "", EnvRepo = "", Prober = (_, _, _) => new(failure != "forbidden", 3, 14, "stdlib", failure == "forbidden", null),
+            Downloader = (_, _, _, _) => throw new IOException("offline") };
+        var budget = new ServerCookPool.Budget { Threads = 2, FreeMemoryOverride = failure == "memory" ? 0 : 8L << 30,
+            PlacesDir = Path.Combine(_root, "slots") };
+        int attempts = 0;
+        ServerCookPool.ModOutcome Tool(ServerCookJob job, string _, CancellationToken token)
+        {
+            attempts++;
+            if (failure == "publish")
+            {
+                using var stage = new ServerCookTransaction(game, mod);
+                stage.Begin(job, token);
+                var cooked = Directory.CreateDirectory(Path.Combine(stage.Work, "assets", "cooked")).FullName;
+                File.WriteAllText(Path.Combine(cooked, "new.bin"), "new");
+                File.WriteAllText(Path.Combine(stage.Work, "assets", "assets.json"), "{}");
+                File.WriteAllText(Path.Combine(stage.Receipts, "111111111111111111111111.json"), JsonSerializer.Serialize(new {
+                    format = 1, mod, tool = "impact", recipe = "assets/cook.json", files = new Dictionary<string,string> {
+                        ["cooked/new.bin"] = ServerCookHash.Sha256Hex("new"u8) }
+                }));
+                stage.Commit(job, () => throw new IOException("disk full after replacement"));
+            }
+            return new(job.Id, false, false, failure == "timeout" ? "stopped after 30 seconds" : "bad opcode\nin recipe", false);
+        }
+        var options = new ModManagerOptions { Side = ManifestSide.Server, ModsJsonFile = Path.Combine(state, "mods.json") };
+        var index = ModFilesIndex.PathFor(state, Environment.ProcessId);
+        // Exercise the native index even with an all-folder fixture.
+        File.WriteAllText(index, "{}");
+        for (var start = 0; start < (failure == "last-failure" ? 2 : 1); start++)
+        {
+            var host = new TestHost();
+            using var pre = new ModManager(host, mods, data, options);
+            pre.PreparePackageFiles();
+            var summary = ServerCookPreflight.Run(game, data, config, "1.0.0", pre, host.Log, env, budget, Tool, TestContext.Current.CancellationToken);
+            Assert.Equal(0, summary.CookedCount);
+            Assert.Equal(before, Snapshot());
+            if (failure == "last-failure") Assert.Equal(1, attempts);
+            pre.PreparePackageFiles();
+            using var runtime = new ModManager(host, mods, data, options);
+            runtime.AdoptPrepared(pre.TakePackages());
+            runtime.LoadAll();
+            Assert.NotNull(runtime.Find("furniture"));
+            Assert.NotNull(runtime.Find("upgrades"));
+            var native = File.ReadAllText(index);
+            Assert.Contains("\"furniture\"", native);
+            Assert.Contains("\"upgrades\"", native);
+            var line = Assert.Single(host.Logs, l => l.Level == LogLevel.Error && l.Text.Contains("furniture")).Text;
+            Assert.Contains("missing", line, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(action, line, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain('\n', line);
+            Assert.DoesNotContain("switched off", line);
+            if (failure == "publish") Assert.Contains("disk full after replacement", line);
+            using var json = JsonDocument.Parse(File.ReadAllText(options.ModsJsonFile!));
+            foreach (var row in json.RootElement.GetProperty("mods").EnumerateArray())
+            {
+                Assert.Equal("loaded", row.GetProperty("state").GetString());
+                Assert.Equal(row.GetProperty("id").GetString() == "furniture" ? line : null, row.GetProperty("reason").GetString());
+            }
+            Assert.Equal(before, Snapshot());
+        }
     }
 
     private static string? FindSystemPython()

@@ -12,7 +12,7 @@ namespace Kiln.Host;
 /// <item>Point 1: detects due server cooks and logs one clear <c>kiln.log</c> line per mod (which mod, why, what to do).</item>
 /// <item>Point 2: cooks due mods in parallel via <see cref="ServerCookPool"/> using Kiln's cook tools and a verified
 /// Python (never downloading without <c>"download": true</c>), bounded memory and timeouts; a failed cook never stops
-/// the server and instead turns that mod off with the reason across native services and <see cref="ModManager"/>.</item>
+/// the server. Report errors in the log and mod state while keeping ordinary mod selection.</item>
 /// <item>Point 3: skips purely client-only recipes/blocks (meshes, worn looks, regions, bone sets/clips) cleanly without
 /// refusing the mod.</item>
 /// </list></summary>
@@ -22,7 +22,7 @@ internal static unsafe class ServerCookPreflight
         int DueCount,
         int CookedCount,
         int ClientOnlyCount,
-        Dictionary<string, string> FailedCooks,
+        Dictionary<string, string> CookWarnings,
         bool RanCook,
         bool SpawnForbidden);
 
@@ -69,19 +69,14 @@ internal static unsafe class ServerCookPreflight
             HasFeature = host.HasFeature,
         };
 
-        var priorPrepared = PackageContentBootstrap.TakePrepared();
         using var manager = new ModManager(host, modsDir, dataDir, options);
-        if (priorPrepared is not null) manager.AdoptPrepared(priorPrepared);
-
-        var summary = Run(gameDir, dataDir, configDir, kilnVersion, manager, host.Log);
-
-        if (summary.FailedCooks.Count > 0)
+        if (PackageContentBootstrap.TakePrepared() is { } prepared) manager.AdoptPrepared(prepared);
+        try { Run(gameDir, dataDir, configDir, kilnVersion, manager, host.Log); }
+        finally
         {
-            manager.SetFailedCooks(summary.FailedCooks);
-            manager.PreparePackageFiles();  // writes mod-files-<pid>.json excluding failed-cook mods for all native services
+            // Even if the preflight itself fails, keep package pins and leases for the ordinary loader.
+            PackageContentBootstrap.PinPrepared(manager.TakePackages());
         }
-
-        PackageContentBootstrap.PinPrepared(manager.TakePackages());
     }
 
     internal static Summary Run(
@@ -96,22 +91,28 @@ internal static unsafe class ServerCookPreflight
         ServerCookPool.CookOneDelegate? cookOneOverride = null,
         CancellationToken ct = default)
     {
-        var candidates = manager.ServerCookCandidates();
-        var failed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var warnings = manager.BeginCookReport();
         var due = new List<ServerCookJob>();
         var clientOnly = 0;
         var spawnForbidden = false;
-        Summary Done(int cooked = 0, bool ran = false) => new(due.Count, cooked, clientOnly, failed, ran, spawnForbidden);
-        if (candidates.Count == 0) return Done();
+        Summary Done(int cooked = 0, bool ran = false) => new(due.Count, cooked, clientOnly, warnings, ran, spawnForbidden);
 
-        void Fail(string id, string reason)
+        void Report(string id, string reason)
         {
-            reason = reason.Replace('\r', ' ').Replace('\n', ' ');
-            if (failed.TryAdd(id, reason)) log(LogLevel.Warn, $"cook: mod {id} switched off for this start. {reason}");
+            var line = $"cook: {id} stays enabled. Features that need missing cooked files may be unavailable. {reason}";
+            line = line.Replace('\r', ' ').Replace('\n', ' ');
+            if (warnings.TryAdd(id, line)) log(LogLevel.Error, line);
         }
 
-        static string Due(ServerCookJob job, string action) =>
-            $"Cook due because {ServerCookAnalyzer.ReasonText(job.Reason)}. {action}";
+        void ReportDue(ServerCookJob job, string reason)
+        {
+            var source = job.Recipes.Count == 1 ? Path.GetRelativePath(job.Folder, job.Recipes[0]).Replace('\\', '/')
+                : job.Recipes.Count == 0 ? "block assets" : "mod recipes";
+            Report(job.Id, $"Cannot cook {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
+        }
+
+        var candidates = manager.ServerCookCandidates(Report);
+        if (candidates.Count == 0) return Done();
 
         var gameBuild = ServerCookHash.GameBuild(gameDir);
         var cookedState = ServerCookHash.ReadCookedState(gameDir);
@@ -120,11 +121,13 @@ internal static unsafe class ServerCookPreflight
         {
             if (c.Manifest is not { } m || m.Side == ManifestSide.Client) continue;
             var folder = c.PhysicalDirectory;
+            var recovering = false;
             try
             {
                 var transaction = new ServerCookTransaction(gameDir, folder);
                 if (transaction.Pending)
                 {
+                    recovering = true;
                     locks.Acquire(folder);
                     // A stop after writing cooked.json but before deleting pending.json leaves a
                     // success record for the new tree. It must never certify the restored old bytes.
@@ -133,6 +136,7 @@ internal static unsafe class ServerCookPreflight
                         GameBuild = gameBuild, Ok = false, Error = "interrupted server cook",
                     }));
                     cookedState.Mods.Remove(m.Id);
+                    recovering = false;
                 }
                 var kilnDep = m.Dependencies.FirstOrDefault(d => d.Id == Manifest.KilnId)?.Range.Text;
                 var shipsCooked = c.Package is not null &&
@@ -140,7 +144,6 @@ internal static unsafe class ServerCookPreflight
                 var inspection = ServerCookAnalyzer.Inspect(gameDir, m.Id, m.Name, folder,
                     c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState);
                 if (inspection.Kind == ServerCookKind.ClientOnly) { clientOnly++; continue; }
-                if (inspection.WaitForKilnReason is { } waitWhy) { Fail(m.Id, waitWhy); continue; }
                 if (inspection.DueJob is not { } job) continue;
                 locks.Acquire(folder);
                 transaction.CheckLocation();
@@ -148,7 +151,8 @@ internal static unsafe class ServerCookPreflight
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
             {
-                Fail(m.Id, $"Cannot prepare its cook. {e.Message}");
+                var problem = recovering ? "Cook recovery failed. Kept the journal for the next start." : "Cannot prepare its cook.";
+                Report(m.Id, $"{problem} {e.Message} Check write access and free space, then restart.");
             }
         }
         if (due.Count == 0) return Done();
@@ -160,8 +164,8 @@ internal static unsafe class ServerCookPreflight
         if (!config.Enabled)
         {
             foreach (var job in due.Where(j => !Optional(j)))
-                Fail(job.Id, Due(job, config.Unreadable
-                    ? "Fix kiln/config/cook.json." : "Automatic server cooking is off. Set \"enabled\": true in kiln/config/cook.json."));
+                ReportDue(job, config.Unreadable
+                    ? "Fix kiln/config/cook.json." : "Automatic server cooking is off. Set \"enabled\": true in kiln/config/cook.json.");
             return Done();
         }
 
@@ -170,7 +174,7 @@ internal static unsafe class ServerCookPreflight
         foreach (var job in due)
         {
             if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false } last && last.RetryKey == retry)
-                Fail(job.Id, $"{last.Error} Change the mod or save kiln/config/cook.json to retry.");
+                ReportDue(job, $"{last.Error} Change the mod or save kiln/config/cook.json to retry.");
             else jobs.Add(job);
         }
         if (jobs.Count == 0) return Done();
@@ -191,7 +195,7 @@ internal static unsafe class ServerCookPreflight
             };
             foreach (var job in jobs.Where(j => !Optional(j)))
             {
-                Fail(job.Id, Due(job, action));
+                ReportDue(job, action);
                 if (resolution.Status == PythonResolutionStatus.DownloadFailed)
                     ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry);
             }
@@ -215,9 +219,12 @@ internal static unsafe class ServerCookPreflight
             spawnForbidden |= outcome.SpawnForbidden;
             if (Optional(jobs[i])) continue;
             var reason = $"Server cook failed. {outcome.Error ?? "Unknown error"}";
-            Fail(outcome.ModId, reason);
-            if (outcome.Error is not ("no cook slot available" or "not enough free memory to cook safely" or "cook did not run") &&
-                !outcome.SpawnForbidden)
+            var transient = outcome.Error is "no cook slot available" or "not enough free memory to cook safely" or "cook did not run";
+            var action = outcome.SpawnForbidden ? "Ask the host to allow Kiln to start Python."
+                : transient ? "Restart when the server has enough free resources to retry."
+                : "Fix the problem and save kiln/config/cook.json to retry.";
+            ReportDue(jobs[i], $"{reason}. {action}");
+            if (!transient && !outcome.SpawnForbidden)
                 ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry);
         }
         return Done(cooked, true);

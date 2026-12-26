@@ -373,9 +373,16 @@ Set `{"enabled": false}` to turn off automatic cooking.
 
 Kiln starts no cook process for an up-to-date mod. For a due cook, leave free space for a working copy of the mod
 and its new outputs. Kiln checks the results before replacing the old files. If it stops during replacement, the next
-start restores the previous files first. A mod missing a required cook stays off with the reason in
-`kiln/logs/kiln.log`. Other mods can still load. After correcting a failed cook, change the mod or save
-`kiln/config/cook.json` again to retry. If Kiln cannot even publish the list of safe mods, the server starts without mods.
+start restores the previous files first. If recovery is blocked, Kiln keeps its recovery record and tries again
+on the next start.
+
+**If the server cannot cook a mod, the mod and its dependents stay enabled.** Kiln uses the files already there,
+including files you copied from a PC, under the same rules as in 33.x. Only things that need a missing or refused
+file may be unavailable. A missing block can affect [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
+Check `kiln/logs/kiln.log` for the mod name, the problem and what to do. The same message appears in the loaded
+mod's `reason` in `kiln/state/mods.json`. After fixing the problem, change the mod or save `kiln/config/cook.json`
+again and restart to retry. The usual mod version and dependency checks still apply.
+
 Earlier servers still need the manual step. Players keep using their own version's normal launcher cook.
 
 You can still cook a mod by hand with the `kiln` CLI whenever you have shell access:
@@ -405,7 +412,8 @@ update.
 `kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
 ([modding/cooking.md](modding/cooking.md)). A cooked file no receipt lists (copied from your PC, from a download, or
 cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
-on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. On 1.0, a due recipe still needs a complete cook, even if you copied files from a PC.
+on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded.
+On 1.0, Kiln tries to cook a due recipe. If it cannot, it still uses the copied files unless you chose `"cooked": "local"`.
 A successful automatic or manual cook writes the receipts. `"cooked": "any"` loads every cooked file without a
 word (development servers).
 

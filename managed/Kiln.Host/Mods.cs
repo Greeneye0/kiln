@@ -432,20 +432,6 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             }
             candidates.Add(d);
         }
-        var cookFailed = new List<(ModCandidate Candidate, string Reason)>();
-        if (_packages.FailedCooks.Count > 0)
-        {
-            for (var i = candidates.Count - 1; i >= 0; i--)
-            {
-                var c = candidates[i];
-                if (_packages.FailedCooks.TryGetValue(c.Id, out var cookErr))
-                {
-                    candidates.RemoveAt(i);
-                    cookFailed.Add((c, cookErr));
-                }
-            }
-            cookFailed.Reverse();
-        }
         // a client that may host a world: the registry stage ordered its server mods too, with their side (RegistryOrder), though
         // they load only while it hosts, so LoadAll's order below does not have them (review-registry-fixes)
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods)
@@ -461,23 +447,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
         finally { _reportStart = false; _packages.Preflight = null; _startComplete = true; }
-        foreach (var (c, cookErr) in cookFailed)
-        {
-            SetRecord(c, ModState.Failed, cookErr);
-        }
         foreach (var d in clashes) SetRecord(d, ModState.Skipped, DropinReasons.ProfileWins(d.Manifest!.Id));
         foreach (var d in packageClashes) SetRecord(d, ModState.Skipped, PackageConflict(d.Id));
-        foreach (var r in _records)  // say why a dependency is "missing" when the profile or server cook switched it off
+        foreach (var r in _records)  // say why a dependency is "missing" when the profile switched it off
             if (r.State == ModState.Failed && r.Error is { } err)
-            {
                 foreach (var id in disabled)
                     if (err.StartsWith($"missing dependency {id} ", StringComparison.Ordinal) || err == $"missing dependency {id}")
                         r.Error = err + " (it is disabled in profile)";
-                foreach (var (fc, _) in cookFailed)
-                    if (err.StartsWith($"missing dependency {fc.Id} ", StringComparison.Ordinal) || err == $"missing dependency {fc.Id}")
-                        r.Error = err + " (server cook failed)";
-            }
-        if (clashes.Count > 0 || packageClashes.Count > 0 || disabled.Count > 0 || cookFailed.Count > 0) PublishSnapshot();
+        if (clashes.Count > 0 || packageClashes.Count > 0 || disabled.Count > 0) PublishSnapshot();
         var failed = _records.Count(r => r.State == ModState.Failed);
         var skipped = _records.Count(r => r.State == ModState.Skipped);
         _host.Log(failed > 0 ? LogLevel.Warn : LogLevel.Info,
@@ -2730,7 +2707,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     ["folder"] = e.Directory,
                     ["source"] = r?.Source ?? SourceOf(e.Directory),
                     ["state"] = e.State.ToString().ToLowerInvariant(),
-                    ["reason"] = e.Error,
+                    ["reason"] = e.Error ?? (e.IsLoaded ? _packages.CookWarnings?.GetValueOrDefault(e.Id) : null),
                     ["loadIndex"] = e.LoadIndex >= 0 ? e.LoadIndex : null,
                     ["side"] = m is null ? null : m.Side.ToString().ToLowerInvariant(),
                     ["clients"] = m is null ? null : Manifest.ClientsName(m.Clients),

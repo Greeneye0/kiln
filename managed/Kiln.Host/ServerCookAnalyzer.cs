@@ -42,7 +42,6 @@ internal sealed record ServerCookJob(
 internal sealed record ServerCookInspection(
     ServerCookKind Kind,
     ServerCookJob? DueJob,
-    string? WaitForKilnReason,
     string? SkippedReason);
 
 /// <summary>Classifies mods on a dedicated server (Point 1 &amp; Point 3): skips plain mods and purely client-only
@@ -88,13 +87,13 @@ internal static class ServerCookAnalyzer
         ServerCookHash.CookedStateDoc cookedState)
     {
         if (packagePath is not null && packageShipsCooked)
-            return new ServerCookInspection(ServerCookKind.None, null, null, "package ships assets/cooked");
+            return new ServerCookInspection(ServerCookKind.None, null, "package ships assets/cooked");
 
         if (ServerCookHash.IsLinkOrReparse(folder)) throw new IOException("the mod folder is a link");
         var recipes = FindRecipes(folder);
         var blocks = ScanBlocks(folder);
         if (recipes.Count == 0 && !blocks.HasAnyCookable)
-            return new ServerCookInspection(ServerCookKind.None, null, null, null);
+            return new ServerCookInspection(ServerCookKind.None, null, null);
 
         var hasServerNeeded = blocks.HasServerBlocks || blocks.HasSoundBlocks;
         var hasNonSoundServer = blocks.HasServerBlocks;
@@ -115,12 +114,8 @@ internal static class ServerCookAnalyzer
             return new ServerCookInspection(
                 hasClientOnly ? ServerCookKind.ClientOnly : ServerCookKind.None,
                 null,
-                null,
                 hasClientOnly ? "only client-only visuals/meshes/looks (not needed on a dedicated server)" : null);
         }
-
-        if (WaitsForKiln(kilnRange, runtimeKilnVersion) is { } waitWhy)
-            return new ServerCookInspection(ServerCookKind.ServerNeeded, null, waitWhy, null);
 
         var identity = ServerCookHash.ModIdentity(folder);
         cookedState.Mods.TryGetValue(modId, out var last);
@@ -137,7 +132,7 @@ internal static class ServerCookAnalyzer
             ?? LeftOutByAnotherKiln(last, folder, runtimeKilnVersion);
 
         if (reason is null)
-            return new ServerCookInspection(ServerCookKind.ServerNeeded, null, null, null);
+            return new ServerCookInspection(ServerCookKind.ServerNeeded, null, null);
 
         var hasServerLooks = blocks.HasServerBodies && !hasTopModelcook;
         var job = new ServerCookJob(
@@ -154,7 +149,7 @@ internal static class ServerCookAnalyzer
             SoundsOnly: !hasNonSoundServer && (blocks.HasSoundBlocks || recipes.Count > 0),
             Recipes: recipes);
 
-        return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null, null);
+        return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null);
     }
 
     internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts) =>
@@ -225,15 +220,6 @@ internal static class ServerCookAnalyzer
         if (!string.IsNullOrEmpty(cookedBy) && SemVersion.TryParse(cookedBy, out var by))
             return !range.SatisfiesKiln(by) && !range.AdmitsKilnBefore(by);
         return SemVersion.TryParse(KilnKeptFrom, out var kept) && !range.AdmitsKilnBefore(kept);
-    }
-
-    internal static string? WaitsForKiln(string? rangeText, string? runtimeKiln)
-    {
-        if (string.IsNullOrEmpty(rangeText) || string.IsNullOrEmpty(runtimeKiln)) return null;
-        if (!VersionRange.TryParse(rangeText, out var range, out _) || !SemVersion.TryParse(runtimeKiln, out var has)) return null;
-        return !range.SatisfiesKiln(has) && !range.AdmitsKilnBefore(has)
-            ? $"it needs Kiln {rangeText} and this server has Kiln {has}: update Kiln first, then it is cooked"
-            : null;
     }
 
     internal static List<string> FindRecipes(string modDir)

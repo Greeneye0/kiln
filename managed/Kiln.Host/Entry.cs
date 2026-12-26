@@ -31,8 +31,8 @@ public static unsafe class Entry
         }
     }
 
-    /// <summary>Dedicated server only: checks due mod cooks and cooks them before native plugins initialize. Never stops
-    /// server startup when a mod's cook fails: that mod stays off with its reason.</summary>
+    /// <summary>Dedicated server only: checks due mod cooks and cooks them before native plugins initialize. Cook errors
+    /// are reported without changing the ordinary mod list.</summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     public static int PrepareServerCook(void* pointer)
     {

@@ -22,16 +22,17 @@ internal sealed partial class ModManager
         internal Dictionary<string, SourcePin>? Preflight;
         internal Dictionary<string, SourcePin>? Hosted;
         internal Dictionary<string, LibraryDataPack>? LibraryPacks;
-        internal Dictionary<string, string> FailedCooks = new(StringComparer.Ordinal);
+        // For the state file only. Cook availability never changes mod selection.
+        internal Dictionary<string, string>? CookWarnings;
     }
     private PreparedPackages _packages = new();
     internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
     internal void AdoptPrepared(PreparedPackages prepared) => _packages = prepared;
-    internal void SetFailedCooks(Dictionary<string, string> failed) => _packages.FailedCooks = new(failed, StringComparer.Ordinal);
+    internal Dictionary<string, string> BeginCookReport() => _packages.CookWarnings = new(StringComparer.Ordinal);
 
     internal sealed record ServerCookCandidate(Manifest? Manifest, ModPackage? Package, string SourcePath, string PhysicalDirectory);
 
-    internal List<ServerCookCandidate> ServerCookCandidates()
+    internal List<ServerCookCandidate> ServerCookCandidates(Action<string, string> report)
     {
         var list = new List<ServerCookCandidate>();
         foreach (var c in ResolveProcess(EnabledCandidates(), selectingLibraryFiles: true).Order)
@@ -41,7 +42,7 @@ internal sealed partial class ModManager
             try { physical = c.Package is not null ? ContentFiles(c).PhysicalDirectory : c.Directory; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                _host.Log(LogLevel.Warn, $"cook: mod {c.Id}: cannot access package content directory: {e.Message}");
+                report(c.Id, $"Cannot read package content. {e.Message} Check folder permissions and restart.");
                 continue;
             }
             list.Add(new ServerCookCandidate(c.Manifest, c.Package, c.Directory, physical));
@@ -200,7 +201,7 @@ internal sealed partial class ModManager
             if (_options.Side == ManifestSide.Client && _options.HostedServerMods) _packages.Hosted = pins;
             if (pins.Count != 0) _packages.LibraryPacks = LibraryDataPack.Capture(resolved.Order);
         }
-        if (_packages.Sources.Count == 0 && _packages.FailedCooks.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
+        if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
             && !candidates.Any(c => c.Manifest?.Libraries is not null || c.Error?.Contains("libraries:", StringComparison.Ordinal) == true)
             && !candidates.GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
         var rows = new List<NativeContentRow>();

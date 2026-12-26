@@ -112,8 +112,13 @@ what it says.
   `kiln/cooktools/` and Python 3.10 or newer with zstd. For FTP hosts, see the
   [Python zip and server settings](../dedicated-servers.md#mods-on-the-server).
   Downloading Python needs the owner's permission. The server cooks a private copy, checks receipts, then
-  replaces the previous outputs. Allow space for both copies. A failed required cook leaves the mod off.
-  Save the mod or `kiln/config/cook.json` again to retry. The server shares cook slots with the launcher.
+  replaces the previous outputs. Allow space for both copies. After an interruption the server restores the
+  previous files on the next start. If cooking fails or is disabled, the mod and its dependents stay enabled.
+  The server uses existing files, including copies from a PC, with the same receipt rules as in 33.x.
+  With `"cooked": "local"` it still requires local receipts. Only things that need missing or refused files may
+  be unavailable. Check `kiln/logs/kiln.log` or the loaded mod's `reason` in `kiln/state/mods.json` for the
+  cause and next step. After fixing it, save the mod or `kiln/config/cook.json` again and restart to retry.
+  The server shares cook slots with the launcher.
   `timeoutSeconds` limits the pool's run and `quietTimeoutSeconds` limits a silent tool.
   A Windows job limits each cook to 2 GiB by default when the host supports it. Use `memoryLimitMb` to change this.
   On hosts that refuse job limits, Kiln still checks available memory and limits concurrent cooks.

@@ -1141,7 +1141,7 @@ void boot() {
         hooks::chain::set_site_check(&site_check);
     }
 
-    bool hooks = resolved && allow_mods;
+    const bool hooks = resolved && allow_mods;
     if (!resolved) {
         KLOG_W("safe idle: no symbol definitions (%s)", to_utf8(definitions.wstring()).c_str());
         if (f.safe_idle.empty()) f.safe_idle = "no symbol definitions for this side (" + u8(definitions.filename()) + ")";
@@ -1183,16 +1183,8 @@ void boot() {
     }
     if (side == KILN_SIDE_SERVER && allow_mods && config().clr && clr::server_cook_candidates_present()) {
         progress_state::step("dotnet", {}, "Checking mod cooks");
-        if (!clr::prepare_server_cook(api())) {
-            // Ordinary cook errors are filtered by the host. If even that list could not be
-            // published (e.g. state is read-only), native services must not scan the raw folders.
-            f.safe_idle = "Kiln could not prepare a complete mod list. Check write access to kiln/state.";
-            KLOG_E("cook: %s Starting without mods.", f.safe_idle.c_str());
-            allow_mods = false;
-            hooks = false;
-            f.hooks = false;
-            set_runtime_state(verified, false);
-        }
+        if (!clr::prepare_server_cook(api()))
+            KLOG_E("cook: Could not check server cooks. Using the ordinary mod list and existing files. Check kiln.log and write access to kiln/state.");
     }
     // A boot profile (an enabled mod with "boot": true) defers the six collectors' definitions to one generation that
     // is published after OnBoot: decided here, so the collectors know it in kiln_plugin_main and on_ready.
