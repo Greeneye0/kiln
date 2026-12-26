@@ -28,6 +28,27 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
     }
 
     [Fact]
+    public void Client_incarnation_is_opt_in_and_agrees_inside_and_outside_a_program()
+    {
+        var mod = NewMod("watch");
+        uint seen = 0;
+        var r = As(mod, () => EcsPrograms.TryBind("pin", c => seen = c.ClientIncarnation, WorldKind.Client));
+        Assert.True(r.Ok);
+        Assert.Equal(0, _native.Reads);
+        _native.Run("pin", 11);
+        Assert.Equal(111u, seen);
+        Assert.Equal(mod.Owner, _native.LastOwner);
+        Assert.Equal(seen, As(mod, () => EcsPrograms.ClientIncarnation(new EntityId(11))));
+        Assert.Equal(2, _native.Reads);
+        _native.Table->V2.Prefix.Header.Size = 688; // no such tail on an older core
+        Assert.Equal(0u, As(mod, () => EcsPrograms.ClientIncarnation(new EntityId(11))));
+        _native.Run("pin", 11);
+        Assert.Equal(0u, seen);
+        Assert.Equal(2, _native.Reads);
+        r.Handle!.Dispose();
+    }
+
+    [Fact]
     public void The_client_table_mirror_puts_the_four_members_at_496_to_520()
     {
         Assert.Equal(528, sizeof(EcsClientTable));  // header.size must reach UnbindProgramWorld: Services.Get checks it
@@ -610,9 +631,10 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
         internal FakeClientWorld(FakeBackend backend)
         {
             Current = this;
-            Table = (EcsClientTable*)NativeMemory.AllocZeroed((nuint)sizeof(EcsClientTable));
+            Table = (EcsClientTable*)NativeMemory.AllocZeroed(696);
+            *(delegate* unmanaged[Cdecl]<ulong, uint, uint>*)((byte*)Table + 688) = &ReadIncarnation;
             Component = (int*)NativeMemory.AllocZeroed(4);
-            Table->V2.Prefix.Header = new ServiceHeader { Size = (uint)sizeof(EcsClientTable), Version = 4 };
+            Table->V2.Prefix.Header = new ServiceHeader { Size = 696, Version = 4 };
             Table->V2.Prefix.ProgramSlot = (void*)(delegate* unmanaged[Cdecl]<ulong, int, NativeStr, int>)&Slot;
             Table->V2.Prefix.MarkWritten = (void*)(delegate* unmanaged[Cdecl]<void*, ulong*, void>)&Mark;
             Table->V2.WriteOther = &WriteOther;
@@ -626,13 +648,24 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
             _service = new(backend.Tables, "kiln.world", (nint)Table);
         }
 
-        internal void Run(string key)
+        internal int Reads;
+        internal ulong LastOwner;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static uint ReadIncarnation(ulong owner, uint entity)
+        {
+            Current!.Reads++;
+            Current.LastOwner = owner;
+            return entity + 100;
+        }
+
+        internal void Run(string key, uint entity = 0)
         {
             if (!Bound.TryGetValue(key, out var b)) return;
             ulong* iterator = stackalloc ulong[4];
             iterator[0] = 11;
             iterator[1] = (ulong)Component;  // slot 1: a declared component's data (TryWrite) or an accessor (WriteOther)
-            ((delegate* unmanaged[Cdecl]<void*, ulong*, uint, void*, void>)b.Callback)((void*)1234, iterator, 0, (void*)b.User);
+            ((delegate* unmanaged[Cdecl]<void*, ulong*, uint, void*, void>)b.Callback)((void*)1234, iterator, entity, (void*)b.User);
         }
 
         public void Dispose()

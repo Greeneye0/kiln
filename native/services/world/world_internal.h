@@ -172,6 +172,8 @@ bool lifetime_suspended();
 // KILN_ECS_ERR_BUSY: no answer now (a ledger writer mid-section on another thread; neither it nor another entity); any
 // other: none.
 KilnResult lifetime_current(KilnEntity entity, uint32_t* incarnation);
+uint32_t KILN_CALL t_client_incarnation(KilnOwner owner, KilnEntity entity);
+void client_lifetime_retire(KilnOwner owner);
 
 // ---- programs.cpp ----
 bool programs_init();                      // install the RegisterAllPrograms hook
