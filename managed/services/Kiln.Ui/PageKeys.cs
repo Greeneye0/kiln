@@ -92,6 +92,7 @@ internal sealed class PageKeys : IKilnPage
     private string? _pendingRow;       // the clash row's control that takes the focus when the panel draws it
     private bool _toRows;              // Right on a rightmost cell this frame: the first clash row takes the focus
     private bool _upToRows;            // Up from the first button: return to the last clash row
+    private bool _subtitleFocused;     // let the player scroll freely once the HUD shortcut has come into view
     private bool _panelHasRows;        // the panel drew a clash row's control (so Right goes to the rows, not the buttons)
     private bool _onRowName, _onRowCap;  // a clash row's name or cap has the focus (the hint bar says what Confirm does)
     private string? _rowFocused;       // the row control that had the focus last frame: another one sounds
@@ -1179,6 +1180,16 @@ internal sealed class PageKeys : IKilnPage
             if (i < pads)
                 focused |= Cell(d, a, KeyDevice.Controller, i, ctrl0, top, ctrl1, top + cellH, visible, false, clashing, pulse);
         }
+        // ImGui scrolls to the cap, which is shorter than this row. Include the title and the conflict on arrival.
+        if (a.Subtitle is not null)
+        {
+            if (focused && !_subtitleFocused && (stacked || wrapTitle) && h <= view1 - view0)
+            {
+                var delta = y < view0 ? y - view0 : Math.Max(0, y + h - view1);
+                if (delta != 0) d.Kit.ScrollTo(d.Ui.Cursor.ScrollY + delta);
+            }
+            _subtitleFocused = focused;
+        }
         _onCell |= focused;
         if (!visible) return y + h;
         d.Rule(x0, x1, y + h - d.U(1), UiToken.Rule, 0.6f);
@@ -1729,11 +1740,19 @@ internal sealed class PageKeys : IKilnPage
             foot = foot with { Caption = false, Motif = false };
             // Five actions can leave less than a single row under a two-line heading. Keep the heading to one
             // line there, leaving the full name in the list and its tip.
-            if (d.InfoBodyTop(r, null, heading, false) + subtitleHeight + reserve + d.U(8) + FirstRow(d, width) > bottomRoom)
+            if (subtitle == null && d.InfoBodyTop(r, null, heading, false) + reserve + d.U(8) + FirstRow(d, width) > bottomRoom)
                 heading = d.Fit(heading, GameTextStyle.UiWindowTitle, 43, width);
             rows = [.. rows.OrderBy(t => t.Name is null)];
         }
-        y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
+        if (tight && subtitle is not null)
+        {
+            // The HUD shortcut also has a second line. Fit its heading to one line above it.
+            var size = TextFit.SizeFor(d.Measure(heading, GameTextStyle.UiWindowTitle, 43).W, width, 43, 18);
+            y = r.Y + d.U(30);
+            d.Text(x0, y, d.Fit(heading, GameTextStyle.UiWindowTitle, size, width), GameTextStyle.UiWindowTitle, size);
+            y += d.Measure(heading, GameTextStyle.UiWindowTitle, size).H + d.U(12);
+        }
+        else y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
         if (subtitle != null && y + subtitleHeight + reserve <= bottomRoom)
         {
             d.Text(x0, y - d.U(5), d.Fit(subtitle, GameTextStyle.UiSecondary, 19, width), GameTextStyle.UiSecondary, 19, UiToken.Muted);
