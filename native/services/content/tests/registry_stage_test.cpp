@@ -333,7 +333,7 @@ void registry_caps(const std::string& dir, const std::string& repo) {
         for (const char* field : {"downhillAcceleration", "downhillFactor", "lateralAcceleration", "maxUphillSpeed", "uphillAcceleration"})
             expect(rows, (std::string("registry.movement.slide.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
         expect(rows, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
-        expect(rows, "registry.perks.damage.healing", KILN_CAP_REASON_NONE, "applies: now");
+        expect(rows, "registry.perks.damage.healing", KILN_CAP_REASON_NONE, "applies: worldLoad");
         for (const char* field : {"wood", "stone", "metal", "explosion"})
             expect(rows, (std::string("registry.perks.damage.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
         refused("difficultyPresets.fishingDifficulty", kMissing, "each player has their own");
