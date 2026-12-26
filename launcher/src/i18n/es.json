@@ -11598,6 +11598,7 @@
       "changed": "Tus mods cambiaron mientras tanto.",
       "gone": "El perfil o la versión nueva ya no existe.",
       "disk": "Kiln no pudo escribir sus archivos. Comprueba que el disco no esté lleno.",
+      "space": "Kiln necesita {needed} de espacio libre en disco, pero solo hay {free} disponibles.",
       "canceled": "Lo cancelaste.",
       "unknown": "No se instaló.",
       "stops": "{other} dejaría de funcionar, así que no ha cambiado nada."

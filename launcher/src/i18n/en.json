@@ -11511,6 +11511,7 @@
       "changed": "Your mods changed in the meantime.",
       "gone": "The profile or the new version is gone.",
       "disk": "Kiln couldn't write its files. Check that the disk isn't full.",
+      "space": "Kiln needs {needed} of free disk space, but only {free} is free.",
       "canceled": "You canceled it.",
       "unknown": "It didn't go in.",
       "stops": "{other} would stop working, so nothing changed."
