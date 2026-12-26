@@ -21,7 +21,7 @@
 // Motors stop: when every effect on a controller ended; while the game window is not the foreground application
 // (WM_ACTIVATEAPP 0, input.cpp; they come back with it); when the game window is destroyed and at Kiln's exit
 // (rumble_exit: both wait for the writes); and when the game crashes while a motor runs or a trigger has an effect (a chained
-// unhandled-exception filter, made with the first of either, stops every controller from a thread of its own, waiting at
+// unhandled-exception filter, made with the first of either, stops affected controllers from a thread of its own, waiting at
 // most kCrashStopWaitMs, then hands the crash on). A process ended from outside (TerminateProcess, a kill, __fastfail) leaves
 // the motors as they were: what the controller's driver or Steam does then is theirs (docs/re/pad-rumble.md).
 //
@@ -77,6 +77,7 @@ std::atomic<float> g_game_strength{1.f};
 
 // the crash stop (crash_filter): set once, read in the filter without a lock
 std::atomic<SetStateFn> g_last_fn{nullptr};  // the XInputSetState the last pass called (no loader lock in a crash)
+std::atomic<uint32_t> g_xinput_running{0};   // slots on which Kiln may have left XInput motors running
 std::atomic<bool> g_any_running{false};      // a motor was last set above 0, or a trigger may play an effect
 std::atomic<bool> g_filter_made{false}, g_crash_stopped{false};
 std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_prev_filter{nullptr};  // the filter that was there before Kiln's
@@ -107,13 +108,15 @@ DWORD call_set(SetStateFn f, uint32_t c, rumble::Motors m) {
 }
 
 DWORD WINAPI crash_stop(void*) {
+    const auto slots = g_xinput_running.load(std::memory_order_acquire);
     if (SetStateFn f = g_last_fn.load(std::memory_order_acquire))
-        for (uint32_t c = 0; c < rumble::kControllers; ++c) call_set(f, c, {});
+        for (uint32_t c = 0; c < rumble::kControllers; ++c)
+            if (slots & (1u << c)) call_set(f, c, {});
     dualsense_crash_zero();  // a wired DualSense's motors and triggers too
     return 0;
 }
 
-// The game crashed (an exception nobody handled): every motor to 0 and every trigger released when one is in use, then the
+// The game crashed (an exception nobody handled): stop our motors and release our triggers, then the
 // filter that was there before (the game's crash handling, Windows' when none) decides. The writes run on a thread of their
 // own: the crashing thread may hold a lock XInput needs, so it waits for them at most kCrashStopWaitMs.
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
@@ -202,15 +205,20 @@ void pass() {
         schedule_locked(now);
     }
     if (!n) return;
-    const SetStateFn f = set_state_fn();
-    if (f) g_last_fn.store(f, std::memory_order_release);
+    SetStateFn f = nullptr;
     for (uint32_t i = 0; i < n; ++i) {
         uint32_t r = 0;
         if (dualsense_output(todo[i].c, todo[i].m.low, todo[i].m.high, todo[i].t, &r)) {  // a wired DualSense has this slot
             todo[i].result = r;
             todo[i].done = todo[i].wired = true;
-        } else if (f && todo[i].motors) {
+        } else if (todo[i].motors && (f || (f = set_state_fn()))) {
+            g_last_fn.store(f, std::memory_order_release);
+            const uint32_t bit = 1u << todo[i].c;
+            const bool start = rumble::speed(todo[i].m.low) || rumble::speed(todo[i].m.high);
+            if (start) g_xinput_running.fetch_or(bit, std::memory_order_release);
             todo[i].result = call_set(f, todo[i].c, todo[i].m);
+            if ((!start && todo[i].result == ERROR_SUCCESS) || todo[i].result == ERROR_DEVICE_NOT_CONNECTED)
+                g_xinput_running.fetch_and(~bit, std::memory_order_release);
             todo[i].done = true;
         }
     }

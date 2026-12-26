@@ -69,6 +69,7 @@ using SetStateFn = void*;
 static constexpr DWORD ERROR_SUCCESS = 0, ERROR_GEN_FAILURE = 31, ERROR_DEVICE_NOT_CONNECTED = 1167;
 static std::mutex g_io;
 static std::atomic<SetStateFn> g_last_fn{};
+static std::atomic<uint32_t> g_xinput_running{0};
 static std::atomic<bool> g_any_running{};
 static bool g_muted = false, g_failed_said = false, g_exited = false;
 static unsigned xinput_writes = 0, xinput_writes_to[4] = {};
@@ -92,6 +93,10 @@ static void kick() { pass(); }
 #define logf(...) ((void)0)
 #include "rumble_pass.inc"
 #undef logf
+static void dualsense_crash_zero() { active_manager->crash_zero(); }
+#define WINAPI
+#include "rumble_crash.inc"
+#undef WINAPI
 
 // Capability changes synchronously invoke native subscribers. A subscriber can start discovery.
 static constexpr unsigned KILN_CAP_PENDING = 0, KILN_CAP_REASON_SESSION = 1;
@@ -1515,6 +1520,9 @@ int main() {
         const auto sets = kui::g_sets[0];
         CHECK(kui::trigger_play(31, &e, &a) == KILN_OK && a && w.size() == 1 && w[0][1] == 0x04 && r2_is(w[0], kClick));
         CHECK(kui::g_sets[0] == sets && kui::g_any_running.load());  // no motor write; a crash releases the trigger
+        const auto before_crash = kui::xinput_writes;
+        kui::crash_stop(nullptr);
+        CHECK(kui::xinput_writes == before_crash && r2_is(w.back(), off()));
         KilnUiTriggerState s{};
         s.size = sizeof s;
         CHECK(kui::trigger_state(0, &s) == KILN_OK && s.effects == 1 && s.playing == 2 && s.backend == KILN_UI_PAD_BACKEND_DUALSENSE_USB);

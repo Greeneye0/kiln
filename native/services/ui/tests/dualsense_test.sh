@@ -19,6 +19,7 @@ sed -n -e '/^uint64_t next_change_locked(/,/^}/p' -e '/^void pass() {/,/^}/p' \
        -e '/^uint32_t trigger_stop_owner(/,/^}/p' -e '/^void trigger_world_changed(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_pass.inc"
 sed -n '/^void dualsense_world_changed(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_world.inc"
 sed -n '/^void kick() {/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_kick.inc"
+sed -n '/^DWORD WINAPI crash_stop(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_crash.inc"
 sed -n '/^KilnResult rumble_state(/,/^}/p' "$here/../rumble.cpp" > "$out/rumble_state.inc"
 sed -n '/^constexpr const char\* kWineWhy = /p' "$here/../dualsense.cpp" > "$out/dualsense_wine_why.inc"
 sed -n -e '/^void report_backend(/,/^}/p' -e '/^void dualsense_attached(/,/^}/p' "$here/../dualsense.cpp" > "$out/dualsense_attached.inc"
