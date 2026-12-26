@@ -1779,6 +1779,8 @@ size_t resume_owner(KilnOwner owner) {
                 }
             }
             if (p.code_token != 0) patches().push_back(std::move(p));
+            else KLOG_E("hooks: a patch of %s at %s could not be put back after a failed reload; the game's own code stays there",
+                        reg::owner_name(owner).c_str(), place_text(p.addr).c_str());
             ++n;
         }
     }
