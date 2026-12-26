@@ -193,6 +193,8 @@ public readonly record struct NativeUiTextStyle
     /// <summary>Game label variant (0 = normal, 3 = bold value text).</summary>
     public int Variant { get; init; }
 
+    internal uint BundleStyle { get; init; }
+
     /// <summary>Creates a default left-aligned white text style.</summary>
     public NativeUiTextStyle() { }
 }
@@ -461,6 +463,7 @@ public sealed unsafe partial class NativeUiDraw
             Alpha = s.Alpha,
             Align = (uint)s.Align,
             Variant = (uint)s.Variant,
+            Flags = s.BundleStyle,
         };
         var bytes = Encoding.UTF8.GetBytes(text);
         fixed (byte* p = bytes)
@@ -889,6 +892,7 @@ public sealed partial class NativeUiListBuilder
             Brightness = s.Alpha,
             Style = (uint)s.Align,
             Flags = (uint)s.Variant,
+            ImageId = s.BundleStyle,
         }, Encoding.UTF8.GetBytes(text)));
         return this;
     }
@@ -1183,6 +1187,14 @@ internal static unsafe class NativeUiNative
         (uint)c.R | ((uint)c.G << 8) | ((uint)c.B << 16) | ((uint)c.A << 24);
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct BundleValue
+    {
+        public uint Style, Rgba;
+        public float X, Y;
+        public ImageRef Image;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct ImageRef
     {
         public byte B0, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, B13, B14, B15;
@@ -1299,6 +1311,7 @@ internal static unsafe class NativeUiNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> PictureRelease;
         public delegate* unmanaged[Cdecl]<ulong, ulong, ulong> PictureOverlay;
         public delegate* unmanaged[Cdecl]<float, float, float, float, ulong, uint, float, int> DrawPicture;
+        public delegate* unmanaged[Cdecl]<uint, NativeStr, BundleValue*, int> ReadBundle;
     }
 
     private static Table* _override;

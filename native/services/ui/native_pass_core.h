@@ -139,6 +139,7 @@ struct Backend {
     virtual KilnResult draw_fancy_box(float x, float y, float w, float h, uint32_t style, float alpha) = 0;
     virtual KilnResult draw_nine_slice(float x, float y, float w, float h, const KilnUiNativeImageRef& ref,
                                        const float borders[4], uint32_t rgba, float brightness) = 0;
+    virtual KilnResult read_bundle(uint32_t kind, std::string_view path, KilnUiNativeBundleValue& out) = 0;
     virtual KilnResult draw_text(float x, float y, float w, float h, std::string_view text,
                                  const KilnUiNativeTextStyle& style) = 0;
     virtual KilnResult draw_image(float x, float y, float w, float h, uint32_t image_id, uint32_t rgba,
@@ -463,6 +464,15 @@ public:
         for (int i = 0; i < 4; ++i)
             if (!std::isfinite(borders[i]) || borders[i] < 0.0f) return KILN_ERR_INVALID_ARGUMENT;
         return backend_.draw_nine_slice(x, y, w, h, *ref, borders, rgba, brightness);
+    }
+
+    KilnResult read_bundle(uint32_t kind, KilnStr path, KilnUiNativeBundleValue* out) {
+        ActivePass* p = nullptr;
+        if (const KilnResult err = require_active_pass(p); err != KILN_OK) return err;
+        if (!out || !path.ptr || !path.len || path.len > 160 || kind < KILN_UI_NATIVE_STYLE ||
+            kind > KILN_UI_NATIVE_IMAGE) return KILN_ERR_INVALID_ARGUMENT;
+        *out = {};
+        return backend_.read_bundle(kind, sv(path), *out);
     }
 
     KilnResult draw_text(float x, float y, float w, float h, KilnStr text, const KilnUiNativeTextStyle* style) {
@@ -1055,6 +1065,7 @@ private:
                     st.alpha = c.brightness;
                     st.align = c.style;
                     st.variant = c.flags;
+                    st.flags = c.image_id;
                     (void)draw_text(c.x, c.y, c.width, c.height, txt, &st);
                     break;
                 }

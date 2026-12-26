@@ -34,6 +34,7 @@ public sealed unsafe class NativePanelTests : IDisposable
         public ulong CallbackRuns, ListReplays, CallbackNs, ListNs, AutoClosed, HintsRestored;
         public ulong Faults = 0;
         public int DrawOps, TextReleases;
+        public uint LastStyle;
         public int ActiveThreadId;
         public bool InPass;
         public string LastEditText = "";
@@ -327,6 +328,7 @@ public sealed unsafe class NativePanelTests : IDisposable
     private static int F_DrawText(float x, float y, float w, float h, NativeStr text, NativeUiNative.TextStyle* st)
     {
         var g = GuardPass(); if (g != 0) return g;
+        S.LastStyle = st->Flags;
         S.DrawOps++; S.Emit($"text:{ReadStr(text)}"); return 0;
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -510,7 +512,8 @@ public sealed unsafe class NativePanelTests : IDisposable
         Assert.Equal(112, sizeof(NativeUiNative.Cmd));
         Assert.Equal(48, sizeof(NativeUiNative.PassRecord));
         Assert.Equal(240, sizeof(NativeUiNative.StatusStruct));
-        Assert.Equal(288, sizeof(NativeUiNative.Table));
+        Assert.Equal(296, sizeof(NativeUiNative.Table));
+        Assert.Equal(32, sizeof(NativeUiNative.BundleValue));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -529,6 +532,55 @@ public sealed unsafe class NativePanelTests : IDisposable
     {
         if (picture == 901) ++S.DrawOps;
         return 0;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int BundleRead(uint kind, NativeStr path, NativeUiNative.BundleValue* value)
+    {
+        if (ReadStr(path) == "missing") return NativeUiNative.ErrUnavailable;
+        value->Style = 17;
+        value->Rgba = 0xffaabbccu;
+        value->X = 19;
+        value->Y = 31;
+        value->Image.B0 = 7;
+        return 0;
+    }
+
+    [Fact]
+    public void LiveStyleColorSizeAndImageHaveScopedReadsAndReplay()
+    {
+        NativeUiDraw? saved = null;
+        NativeUiTextStyle style = default;
+        bool old = true, seen = false;
+        _table.ReadBundle = &BundleRead;
+        using var pass = Ui.NativePanel.AddPass(NativeUiPart.Play, ui =>
+        {
+            saved = ui;
+            if (old)
+            {
+                seen = !ui.TryStyle("namedStyles.defaultStyle", out _);
+                return;
+            }
+            seen = ui.TryStyle("namedStyles.defaultStyle", out style)
+                && ui.TryColor("menu.tileBackgroundColor", out var c) && style.Color == c
+                && NativeUiNative.PackColor(c) == 0xffaabbccu
+                && ui.TryMetric("fontSizes.small", out var units) && units == 19
+                && ui.TrySize("menu.playSelectTopRowTileSize", out var size) && size.X == 19 && size.Y == 31
+                && ui.TryImage("menu.sample.image", out var image) && !image.IsEmpty
+                && !ui.TryImage("missing", out _) && !ui.TryMetric("a..b", out _);
+            ui.Text(0, 0, 100, 40, "sample", style);
+        });
+        _table.Header.Size = 288;
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.True(seen);
+        seen = old = false;
+        _table.Header.Size = (uint)sizeof(NativeUiNative.Table);
+        Dispatch(NativeUiPart.Play, NativeUiPhase.After);
+        Assert.True(seen);
+        Assert.Equal(17u, S.LastStyle);
+        Assert.Throws<InvalidOperationException>(() => saved!.TryMetric("fontSizes.small", out _));
+        using var list = Ui.NativePanel.AddList(NativeUiPart.Play, b => b.Text(0, 0, 100, 40, "sample", style));
+        Assert.Equal(17u, S.Entries.Single(e => e.IsList).Cmds[0].Cmd.ImageId);
     }
 
     [Fact]

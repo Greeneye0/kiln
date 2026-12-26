@@ -147,6 +147,21 @@ typedef struct KilnUiNativeImageRef {
     uint8_t bytes[16];
 } KilnUiNativeImageRef;
 
+/* Typed reads of the current keen::FbUiBundle. The path names embedded fields only. */
+enum {
+    KILN_UI_NATIVE_STYLE = 1,
+    KILN_UI_NATIVE_COLOR = 2,
+    KILN_UI_NATIVE_METRIC = 3,
+    KILN_UI_NATIVE_SIZE = 4,
+    KILN_UI_NATIVE_IMAGE = 5,
+};
+typedef struct KilnUiNativeBundleValue {
+    uint32_t style;             /* opaque style token for text, valid for this client process */
+    uint32_t rgba;              /* style or colour, packed 0xAABBGGRR */
+    float x, y;                 /* metric in x, size in x and y */
+    KilnUiNativeImageRef image; /* image reference, copied */
+} KilnUiNativeBundleValue;
+
 /* Active pass metadata handed to a callback on the client main (UI) thread. */
 typedef struct KilnUiNativePass {
     uint32_t size;          /* sizeof(KilnUiNativePass) = 48 */
@@ -168,7 +183,7 @@ typedef struct KilnUiNativeTextStyle {
     float alpha;         /* 0..1 opacity multiplier; <= 0 with rgba == 0 defaults to 1.0f */
     uint32_t align;      /* KILN_UI_NATIVE_ALIGN_* */
     uint32_t variant;    /* game label mode (0 normal, 3 bold value) */
-    uint32_t flags;      /* reserved, 0 */
+    uint32_t flags;      /* 0 for the usual label or a read_bundle style token */
 } KilnUiNativeTextStyle;
 
 /* Descriptor for draw_text_field. */
@@ -203,7 +218,7 @@ typedef struct KilnUiNativeCmd {
     float brightness;              /* brightness / alpha multiplier */
     uint32_t style;                /* fancyBox style, text align, draw-order mode, or vk (key hint) */
     uint32_t flags;                /* extra flags, text variant, layer order, or mods (key hint) */
-    uint32_t image_id;             /* existing game UI image id (CMD_IMAGE) */
+    uint32_t image_id;             /* image id (CMD_IMAGE) or a style token (CMD_TEXT) */
     uint16_t draw_key;             /* explicit draw key (CMD_PUSH_DRAW_ORDER) */
     uint8_t sub_layer;             /* sub-layer byte / full_screen / divider_before */
     uint8_t reserved0;             /* 0 */
@@ -313,6 +328,8 @@ typedef struct KilnUiNativeApi {
     KilnResult(KILN_CALL* picture_release)(KilnOwner owner, KilnHandle picture);
     KilnHandle(KILN_CALL* picture_overlay)(KilnOwner owner, KilnHandle picture);
     KilnResult(KILN_CALL* draw_picture)(float x, float y, float w, float h, KilnHandle picture, uint32_t rgba, float brightness);
+    /* Appended in 1.0. Only during a draw pass on the client main thread. Missing or wrong type returns unavailable. */
+    KilnResult(KILN_CALL* read_bundle)(uint32_t kind, KilnStr path, KilnUiNativeBundleValue* out);
 } KilnUiNativeApi;
 
 #ifdef __cplusplus
@@ -344,7 +361,9 @@ KILN_UN_ASSERT(sizeof(KilnUiNativePassInfo) == 48 && offsetof(KilnUiNativePassIn
 KILN_UN_ASSERT(sizeof(KilnUiNativeStatus) == 240 && offsetof(KilnUiNativeStatus, callback_runs) == 24 &&
                    offsetof(KilnUiNativeStatus, reason) == 80,
                "KilnUiNativeStatus v1");
-KILN_UN_ASSERT(offsetof(KilnUiNativeApi, picture_create) == 248 && sizeof(KilnUiNativeApi) == 288, "KilnUiNativeApi v1");
+KILN_UN_ASSERT(sizeof(KilnUiNativeBundleValue) == 32, "KilnUiNativeBundleValue v1");
+KILN_UN_ASSERT(offsetof(KilnUiNativeApi, picture_create) == 248 &&
+               offsetof(KilnUiNativeApi, read_bundle) == 288 && sizeof(KilnUiNativeApi) == 296, "KilnUiNativeApi v1");
 
 #undef KILN_UN_ASSERT
 #endif /* KILN_UI_NATIVE_H */

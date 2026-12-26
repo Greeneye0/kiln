@@ -2311,3 +2311,8 @@ Kiln.NativeUiPicture.Update(System.ReadOnlySpan<byte> rgba) -> bool
 static Kiln.Ui.NativePanel.CreatePicture(int width, int height, System.ReadOnlySpan<byte> rgba) -> Kiln.NativeUiPicture?
 Kiln.NativeUiDraw.Image(float x, float y, float width, float height, Kiln.NativeUiPicture! image, Kiln.Color? tint = null, float brightness = 1) -> void
 Kiln.NativeUiListBuilder.Image(float x, float y, float width, float height, Kiln.NativeUiPicture! image, Kiln.Color? tint = null, float brightness = 1) -> Kiln.NativeUiListBuilder!
+Kiln.NativeUiDraw.TryStyle(string! path, out Kiln.NativeUiTextStyle style) -> bool
+Kiln.NativeUiDraw.TryColor(string! path, out Kiln.Color color) -> bool
+Kiln.NativeUiDraw.TryMetric(string! path, out float units) -> bool
+Kiln.NativeUiDraw.TrySize(string! path, out System.Numerics.Vector2 size) -> bool
+Kiln.NativeUiDraw.TryImage(string! path, out Kiln.NativeUiImageRef image) -> bool

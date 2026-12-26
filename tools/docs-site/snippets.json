@@ -553,7 +553,8 @@
     } },
     "docs/kiln/services/ui-native.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
-      "2": { "wrap": "file" }
+      "2": { "wrap": "file" },
+      "3": { "wrap": "file" }
     } }
   }
 }

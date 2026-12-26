@@ -16195,6 +16195,7 @@
             "picture_update": 256,
             "pop_draw_order": 232,
             "push_draw_order": 224,
+            "read_bundle": 288,
             "release_text_input": 200,
             "resolve_image": 152,
             "set_text_field_value": 192,
@@ -16202,7 +16203,18 @@
             "subscribe": 16,
             "unsubscribe": 24
           },
-          "size": 288
+          "size": 296
+        },
+        "KilnUiNativeBundleValue": {
+          "align": 4,
+          "fields": {
+            "image": 16,
+            "rgba": 4,
+            "style": 0,
+            "x": 8,
+            "y": 12
+          },
+          "size": 32
         },
         "KilnUiNativeCmd": {
           "align": 8,
@@ -16331,7 +16343,7 @@
           "size": 24
         }
       },
-      "sha256": "0a5cf2e3c05fb8e1f53177a3fec302a79d7f1515821c066253e13b5ca682d080"
+      "sha256": "a76ff4146ff16d0fca7afd56667786eba5376453ccb76270ec53d351998726dc"
     },
     "native/core/abi/services/kiln_ui_playerbars.h": {
       "function_macros": [],
@@ -18954,7 +18966,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "b0dcb1817e699b4dd3d5c93d7670a57af36afa176bbd39a7b293bd505450773e",
+    "src/layout.rs": "741b853f7f7e6a94612f551608deb5826249011e51d87232d43e964304ee986a",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19095,7 +19107,7 @@
     "src/services/kiln_ui_input.rs": "84c60e9adb8fbf6be144cf62f6f4f5d753f9ca5cd4db20bb2028032b8f7ea237",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
-    "src/services/kiln_ui_native.rs": "5037b0cf34b9c8567ac2b7870e7a7a28a6231fc2647228d01914e509ec43918e",
+    "src/services/kiln_ui_native.rs": "5795a2940f74be20183add20f7f95e4786fa8829d7a88ac93a578f58b379fe15",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
     "src/services/kiln_ui_screenrows.rs": "5f70b7c061715d5a7e2c0e3272e88eaee4011a2885363144baa11bd5d514e233",
     "src/services/kiln_ui_slots.rs": "eadd1321046b93dc37ec1bcfbba00f94020ace6083d1f0ec3b0620bda021997b",
