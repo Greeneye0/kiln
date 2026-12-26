@@ -29,8 +29,11 @@ pub(crate) fn file_size(size: u64) -> Result<()> {
 /// source files are already charged to free space. A rename costs no copy. Until a cook runs, reserve one more
 /// unpacked tree for its output. Include the usual rounding, 5% and 256 MiB margin (data_folder::needed_bytes).
 pub(crate) fn room(dir: &Path, package: u64, unpacked: u64, cook: bool, files: u64) -> Result<()> {
-    let bytes = package.saturating_add(unpacked).saturating_add(if cook { unpacked } else { 0 });
-    check(crate::fetch::space(dir), bytes, files)
+    check(crate::fetch::space(dir), footprint(package, unpacked, cook), files)
+}
+
+pub(crate) fn footprint(package: u64, unpacked: u64, cook: bool) -> u64 {
+    package.saturating_add(unpacked).saturating_add(if cook { unpacked } else { 0 })
 }
 
 /// When the server supplies no size, hold the initial free-space reading and check before each write.

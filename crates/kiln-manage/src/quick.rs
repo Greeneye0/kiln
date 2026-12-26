@@ -964,6 +964,39 @@ pub(crate) fn add_datapack(dirs: &DataDirs, install: &GameInstall, path: PathBuf
     }, progress)
 }
 
+/// Check direct packages together before writing the first Library copy. Later checks still cover archives,
+/// changes in free space and a profile that falls back to copying when a Windows path cannot be rendered.
+#[cfg(feature = "zip")]
+fn add_space(dirs: &DataDirs, install: &GameInstall, dest: &Dest, files: &[PathBuf], progress: &mut dyn Progress) -> Result<()> {
+    let mut packages = files.iter().filter(|p| p.is_file() && crate::mod_package::is_package(p)).peekable();
+    if packages.peek().is_none() { return Ok(()); }
+    let library = dirs.library();
+    let game = install.path.join("kiln");
+    let mode = match dest {
+        Dest::Library(_) => None,
+        Dest::Active(_) => profile::read_game_profile(&install.path)?.and_then(|f| f.path_mode).or(Some(crate::game::path_mode(install, dirs)?)),
+        _ => Some(crate::game::path_mode(install, dirs)?),
+    };
+    let (mut lib_bytes, mut lib_files, mut game_bytes, mut game_files) = (0u64, 0u64, 0u64, 0u64);
+    for path in packages {
+        let size = std::fs::metadata(path)?.len();
+        lib_bytes = lib_bytes.saturating_add(size);
+        lib_files += 1;
+        if let Some(mode) = mode {
+            let copy = if mode == crate::game::PathMode::Copy { size } else { 0 };
+            let (bytes, count) = crate::mod_package::game_space(path, copy, progress)?;
+            game_bytes = game_bytes.saturating_add(bytes);
+            game_files = game_files.saturating_add(count);
+        }
+    }
+    if crate::fetch::same_volume(dirs, &library, &game) {
+        crate::mod_size::room(&library, lib_bytes.saturating_add(game_bytes), 0, false, lib_files.saturating_add(game_files))
+    } else {
+        crate::mod_size::room(&library, lib_bytes, 0, false, lib_files)?;
+        crate::mod_size::room(&game, game_bytes, 0, false, game_files)
+    }
+}
+
 fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_running: &dyn Fn() -> Result<bool>,
     check: impl Fn(&DataDirs, &Dest) -> Result<()>, progress: &mut dyn Progress) -> Result<AddReport> {
     if paths.is_empty() {
@@ -998,6 +1031,8 @@ fn add_impl(dirs: &DataDirs, install: &GameInstall, paths: &[PathBuf], is_runnin
             report.modpacks.push(p.display().to_string());
         }
     }
+    #[cfg(feature = "zip")]
+    add_space(dirs, install, &dest, &files, progress)?;
     report.import = if files.is_empty() { ImportReport::default() } else { library::import(dirs, &files, progress)? };
     report.import.skipped.extend(skipped);
     let current = match &dest { Dest::Active(p) | Dest::Resume(p) => Some(&p.mods), _ => None };

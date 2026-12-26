@@ -12,6 +12,22 @@ pub(crate) fn payload(rec: &crate::library::ImportRecord) -> Option<&str> {
     rec.file.as_deref().filter(|name| rec.kind == crate::manifest::ModKind::Kiln && *name == filename(&rec.id))
 }
 
+/// Unpacking and an optional cook also need space when the game can read a package in place.
+#[cfg(feature = "zip")]
+pub(crate) fn game_space(path: &Path, copy: u64, progress: &mut dyn crate::task::Progress) -> Result<(u64, u64)> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path)?).map_err(zip_error)?;
+    let (mut unpacked, mut recipe, mut baked) = (0u64, false, false);
+    for i in 0..zip.len() {
+        if progress.canceled() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
+        let e = zip.by_index_raw(i).map_err(zip_error)?;
+        let name = e.name().map_err(zip_error)?;
+        unpacked = unpacked.saturating_add(e.size());
+        recipe |= !e.is_dir() && cook_input(&name);
+        baked |= crate::hash::is_cooked_key(name.trim_end_matches('/'));
+    }
+    Ok((crate::mod_size::footprint(copy, unpacked, recipe && !baked), u64::from(copy != 0) + zip.len() as u64))
+}
+
 /// Verify the exact bytes against the immutable Library identity before publishing by same-filesystem rename.
 pub(crate) fn place(src: &Path, rec: &crate::library::ImportRecord, dst: &Path) -> Result<(String, bool)> {
     place_with(src, rec, dst, &mut crate::task::NoProgress)
@@ -29,17 +45,8 @@ pub(crate) fn place_with(src: &Path, rec: &crate::library::ImportRecord, dst: &P
     crate::mod_size::file_size(size)?;
     #[cfg(feature = "zip")]
     {
-        // The game-side copy and the unpacked files coexist. Do not count the installed version again.
-        let mut zip = zip::ZipArchive::new(std::fs::File::open(src.join(name))?).map_err(zip_error)?;
-        let (mut unpacked, mut recipe, mut baked) = (0u64, false, false);
-        for i in 0..zip.len() {
-            let e = zip.by_index_raw(i).map_err(zip_error)?;
-            let name = e.name().map_err(zip_error)?;
-            unpacked = unpacked.saturating_add(e.size());
-            recipe |= !e.is_dir() && cook_input(&name);
-            baked |= crate::hash::is_cooked_key(name.trim_end_matches('/'));
-        }
-        crate::mod_size::room(dst, size, unpacked, recipe && !baked, 1 + zip.len() as u64)?;
+        let (bytes, files) = game_space(&src.join(name), size, progress)?;
+        crate::mod_size::room(dst, bytes, 0, false, files)?;
     }
     #[cfg(not(feature = "zip"))]
     crate::mod_size::room(dst, size, 0, false, 1)?;

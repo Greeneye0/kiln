@@ -280,11 +280,20 @@ pub fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) ->
     out
 }
 
+#[cfg(feature = "zip")]
+pub(crate) fn same_volume(dirs: &crate::paths::DataDirs, a: &Path, b: &Path) -> bool {
+    use crate::data_folder::{RealFacts, SystemFacts};
+    existing_folder(a).zip(existing_folder(b)).is_some_and(|(a, b)| RealFacts { dirs }.same_volume(a, b) == Some(true))
+}
+
+fn existing_folder(folder: &Path) -> Option<&Path> {
+    folder.ancestors().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p }).find(|p| p.is_dir())
+}
+
 pub(crate) fn space(folder: &Path) -> Option<crate::data_folder::Space> {
     match FREE.with(|c| c.get()) {
         Some(free) => free.map(|free| crate::data_folder::Space { free, unit: 4096 }),
-        None => folder.ancestors().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p })
-            .find(|p| p.is_dir()).and_then(crate::data_folder::space_at),
+        None => existing_folder(folder).and_then(crate::data_folder::space_at),
     }
 }
 
