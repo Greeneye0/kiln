@@ -5952,6 +5952,37 @@
       "confidence": "checked",
       "note": "Server world only. Hooks go in on the first filter and stay; with no filter in force a pass costs one atomic load. A marked container's rules apply only while its interaction offer names the marked player."
     },
+    "items.loot.key": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 1,
+      "inputs": {
+        "symbols": [
+          "items/AreaLootInput",
+          "players/ButtonHeld"
+        ],
+        "constants": [
+          "items/loot.ctx_input"
+        ]
+      },
+      "hooks": [],
+      "writes": [],
+      "api": [
+        "kiln.items",
+        "Kiln.Loot"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/items-loot.json",
+        "native/services/items/tests/loot_sigdb_test.py",
+        "native/services/items/tests/loot_runtime_test.cpp"
+      ],
+      "confidence": "checked",
+      "note": "A ground filter asks about the key on the loot worker. Without this input it falls back to the game's collecting answer and the player's option."
+    },
     "items.loot.knowledge": {
       "kind": "sigdb-feature",
       "sides": [

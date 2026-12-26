@@ -27,6 +27,38 @@
       "state": "proven",
       "save": "session",
       "joinedClient": "localOnly"
+    },
+    "lights": {
+      "type": "struct",
+      "fields": {
+        "reach": {
+          "type": "struct",
+          "fields": {
+            "min": {
+              "type": "float",
+              "readOnly": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38,
+              "doc": "Distance where the far lights start fading on this client, in metres.",
+              "state": "proven",
+              "save": "session",
+              "unit": "m",
+              "joinedClient": "localOnly"
+            },
+            "max": {
+              "type": "float",
+              "readOnly": true,
+              "min": 0,
+              "max": 3.4028234663852886e+38,
+              "doc": "Distance where the far lights disappear on this client, in metres.",
+              "state": "proven",
+              "save": "session",
+              "unit": "m",
+              "joinedClient": "localOnly"
+            }
+          }
+        }
+      }
     }
   },
   "actions": {
@@ -78,6 +110,35 @@
       "arguments": {},
       "state": "unproven",
       "reason": "a record of Kiln's own lines (kiln.ui puts them in at start); a request for them is refused, since no mod runs them"
+    },
+    "setLightReach": {
+      "doc": "Holds the far lights' draw distances on this client. The latest request wins until cleared, the mod unloads or the world ends.",
+      "arguments": {
+        "min": {
+          "type": "number",
+          "doc": "Start fading here, in metres.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        },
+        "max": {
+          "type": "number",
+          "doc": "Stop drawing here, in metres. At least min.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        }
+      },
+      "receipt": {
+        "queued": "bool"
+      },
+      "state": "proven"
+    },
+    "clearLightReach": {
+      "doc": "Releases the calling mod's hold on far lights. The previous request or the game's pair returns at the next frame.",
+      "arguments": {},
+      "receipt": {
+        "cleared": "bool"
+      },
+      "state": "proven"
     }
   }
 }

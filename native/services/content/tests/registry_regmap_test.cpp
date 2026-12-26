@@ -38,8 +38,7 @@ static const std::pair<const char*, const char*> kSpellsRows[] = {
     {"items", "placedTemplate"}, {"items", "ability"}, {"items", "debuff"}, {"items", "debuffDuration"}, {"items", "bonus.shroudTime"},
     {"creatures", "visibilityRange"}};
 
-// kiln#331 (world finds and fishing): the fishing registry's rows and the rod and bait fields that go with it, unproven on every
-// build until a lab proves them
+// kiln#331: all fishing fields, including the rod and bait rows in the items registry.
 static bool fishing_row(const std::string& reg, const std::string& field) {
     if (reg == "fishing") return true;
     if (reg != "items") return false;
@@ -119,7 +118,8 @@ static void client_look_map(const std::string& dir, const std::string& registry,
     CHECK(m.registry == registry && m.entries.side == "client" && m.rows.size() == rows);
     for (const auto& [f, row] : m.rows) {
         const bool nr = std::find(never_read.begin(), never_read.end(), f) != never_read.end();
-        CHECK(row.backend == map::Backend::Boot && row.client_needs);
+        const bool rendered = registry == "fog" && (f.starts_with("cameraFade.") || f.starts_with("noise.") || f.ends_with(".noiseBlend"));
+        CHECK(row.backend == (rendered ? map::Backend::Live : map::Backend::Boot) && row.client_needs);
         CHECK(row.state == map::RowState::Mapped && row.reason.empty());
         CHECK(row.read == (nr ? map::Read::Never : map::Read::Now));
     }
@@ -395,6 +395,7 @@ int main(int argc, char** argv) {
         map::json bare = good;
         bare.erase("reasons");
         bare["rows"].erase("items.maxStack");
+        bare["rows"]["items.fuel.burnTime"] = "unproven";  // exercise both missing and blank reasons even when the real row is mapped
         fs::remove_all(dir / "pack");
         fs::create_directories(dir / "server");
         for (const bool blank : {false, true}) {
@@ -828,7 +829,7 @@ int main(int argc, char** argv) {
     // ---- the client-looks registries' shipped mappings (0.2.0-dev.32.2)
     if (argc > 1) {
         client_look_map(argv[1], "difficultyUi", 29, {"durability", "worldRefreshTime"});
-        client_look_map(argv[1], "fog", 17, {"height.density", "height.extinction"});
+        client_look_map(argv[1], "fog", 33, {"height.density", "height.extinction"});
         client_look_map(argv[1], "mapZoom", 2, {});
         client_look_map(argv[1], "intro", 4, {});
         client_look_map(argv[1], "mapMarkerLooks", 1, {});
@@ -1277,16 +1278,20 @@ int main(int argc, char** argv) {
                         CHECK(cur.mapping(reg, field, &why) == Mapping::Mapped && cur.field_never_read(reg, field));
                     }
                 }
-                int cur_unproven = 0;
+                CHECK(cur.mapping("creatures", "visibilityRange", &why) == Mapping::Mapped);
+                int cur_unproven = 0, fishing = 0;
                 for (const gen::Field& f : gen::kFields) {
+                    if (fishing_row(f.registry, f.path)) {
+                        CHECK(cur.mapping(f.registry, f.path, &why) == Mapping::Mapped);
+                        ++fishing;
+                    }
                     if (cur.mapping(f.registry, f.path, &why) == Mapping::Unproven) {
-                        // The public rows are enabled. Only 1.0's fishing fields and visibility are still held.
-                        CHECK(fishing_row(f.registry, f.path) ||
-                              (std::string(f.registry) == "creatures" && std::string(f.path) == "visibilityRange"));
+                        std::printf("  newest %s unexpected unproven: %s.%s: %s\n", side, f.registry, f.path, why.c_str());
                         ++cur_unproven;
                     }
                 }
-                CHECK(cur_unproven == 33);
+                CHECK(fishing == 32);
+                CHECK(cur_unproven == 0);
             }
         }
         std::printf("regmap: %zu registries loaded from %s\n", rm.registries.size(), argv[1]);

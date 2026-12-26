@@ -320,8 +320,9 @@ public static class BodyPlaces
             : AppearanceRuntime.Of(character)?.Places ?? Nothing;
     }
 
-    /// <summary>Draws a part on this PC only, over what the character wears, until <see cref="EndTryOn"/> or a world change.
-    /// Nothing is saved or sent.</summary>
+    /// <summary>Draws a part on this PC only, over what the character wears. The latest try-on in a place shows.
+    /// Since 1.0 a mod can undo its choice with <see cref="EndTryOnAt"/> and loses its choices on unload.
+    /// <see cref="EndTryOn"/> or a world change clears every mod's choices. Nothing is saved or sent.</summary>
     /// <param name="character">A character's entity.</param>
     /// <param name="place">The place.</param>
     /// <param name="part">The part's item; null: the place empty.</param>
@@ -331,13 +332,12 @@ public static class BodyPlaces
     [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static bool TryOn(EntityId character, BodyPlaceRef place, LookItemRef? part, PartColors? colors = null)
     {
-        // a mod that unloaded tries nothing on: nothing would take it off again before the next world
-        if (!ModContext.TryCaller("BodyPlaces.TryOn", Assembly.GetCallingAssembly(), out _)) return false;
+        if (!ModContext.TryCaller("BodyPlaces.TryOn", Assembly.GetCallingAssembly(), out var mod)) return false;
         if (character.IsNone || !AppearanceRuntime.IsClient || BodyPlaceCatalog.FindPlace(place.Key) is not { } p) return false;
         var number = BodyPlaceCatalog.NumberOf(p.Key);
-        if (part is not { IsNone: false } item) return BodyPlacesClient.TryOn(character.Value, number, null);
+        if (part is not { IsNone: false } item) return BodyPlacesClient.TryOn(character.Value, number, null, mod);
         if (BodyPlaceCatalog.PartByItem(item.Value) is null) return false;
-        return BodyPlacesClient.TryOn(character.Value, number, PlaceColors.Row(number, item.Value, PlaceColors.Saved(colors)));
+        return BodyPlacesClient.TryOn(character.Value, number, PlaceColors.Row(number, item.Value, PlaceColors.Saved(colors)), mod);
     }
 
     /// <summary>What <see cref="TryOn"/> has over what a character wears on this PC, by place: the part tried there, or null
@@ -348,7 +348,20 @@ public static class BodyPlaces
     public static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(EntityId character) =>
         BodyPlacesClient.TriedOn(character.Value);
 
-    /// <summary>Takes back every <see cref="TryOn"/> on a character: it shows what it wears again.</summary>
+    /// <summary>Takes back this mod's <see cref="TryOn"/> in one place, even a choice to show it empty.
+    /// The most recent remaining choice shows, or what the character wears now. Since 1.0.</summary>
+    /// <param name="character">A character's entity.</param>
+    /// <param name="place">The place to restore.</param>
+    /// <returns>True if this mod had a choice there and it was removed, even if another mod's choice was showing.</returns>
+    [ClientOnly, TickThreadOnly, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static bool EndTryOnAt(EntityId character, BodyPlaceRef place)
+    {
+        if (!ModContext.TryCaller("BodyPlaces.EndTryOnAt", Assembly.GetCallingAssembly(), out var mod)) return false;
+        if (character.IsNone || !AppearanceRuntime.IsClient || BodyPlaceCatalog.FindPlace(place.Key) is not { } p) return false;
+        return BodyPlacesClient.EndTryOnAt(character.Value, BodyPlaceCatalog.NumberOf(p.Key), mod);
+    }
+
+    /// <summary>Takes back every mod's <see cref="TryOn"/> on a character. It shows what it wears again.</summary>
     /// <param name="character">A character's entity.</param>
     [ClientOnly, TickThreadOnly]
     public static void EndTryOn(EntityId character)

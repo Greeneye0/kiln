@@ -109,6 +109,11 @@ void patching() {
                           "DamageMod", "Strength", "Dexterity", "Intelligence", "HealthBar"})
         check(copy.contains(c) && copy[c] == kCompanion, std::string(c) + " comes from the companion's template");
     check(copy.contains("HitReactionBehavior") && copy["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions");
+    check(copy.contains("RangedWeapon") && copy["RangedWeapon"] == kPlayerGuid &&
+              p.at("set").at("RangedWeapon.shallPlayerTurnTowardsTarget") == true,
+          "combat bodies aim the game's projectile at SelectedTargets");
+    check(!copy.contains("PlayerInput") && !copy.contains("ServerCursor") && !copy.contains("NetworkRangedWeapon"),
+          "no player input, cursor or new network component");
     for (const char* c : {"RandomLoot", "RandomLootContainer", "ExperienceSource", "FallDamage", "Oxygen", "OxygenState", "SpawnTime", "Faction",
                           "ColliderResourceComponent", "CurrentTransform", "LifeTime", "PacifiedState"})
         check(!copy.contains(c), std::string("no ") + c + ": no loot, no XP, no falls or drowning; his own colliders and side stay");

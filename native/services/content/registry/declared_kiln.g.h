@@ -763,6 +763,36 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "x how fast the glider sinks.",
       "joinedClient": "now"
     },
+    "glideTurn": {
+      "type": "struct",
+      "typeName": "KilnGlideTurnRule",
+      "doc": "Turning the glider faster (with or without GlideSteer) and diving on a Forward held through the take-off. Since 1.0.",
+      "fields": {
+        "factor": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "x the game's turn rate of this player's glider (unset or 1: the game's). Any finite number counts, 0 and below too. The largest across rule sets. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "factorWhileBack": {
+          "type": "float",
+          "min": -1.7976931348623157e+308,
+          "max": 1.7976931348623157e+308,
+          "ops": "number",
+          "doc": "Multiplies the turn rate while Back is held (S, or -1.01 <= y < -0.24 in stick mode 0). Replaces factor while held. Leave unset to keep factor. Any finite number counts, including zero and negative values. The largest value wins independently of factor. Since 1.0.",
+          "joinedClient": "now"
+        },
+        "diveOnHeldForwar)KILN"
+R"KILN(d": {
+          "type": "bool",
+          "ops": "set",
+          "doc": "Whether Forward that is already held when the glider opens makes it dive at once, without letting go first. Since 1.0.",
+          "joinedClient": "now"
+        }
+      }
+    },
     "noClip": {
       "type": "bool",
       "ops": "set",
@@ -792,8 +822,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "min": 0,
       "max": 10,
       "ops": "number",
-      "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule set)KILN"
-R"KILN(s. Since 0.2.0-dev.32.12.",
+      "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
     "airJumps": {
@@ -938,7 +967,8 @@ R"KILN(s. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
     "travelWhileFalling": {
-      "type": "bool",
+      "type": "bool)KILN"
+R"KILN(",
       "ops": "set",
       "doc": "The game's fast travel may start while the player is falling; otherwise as travelFromShroud (allowTravelWhileFalling). Since 1.0.",
       "joinedClient": "now"

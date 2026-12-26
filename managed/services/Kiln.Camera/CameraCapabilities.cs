@@ -108,7 +108,7 @@ internal static unsafe class CameraCaps
         var rows = new List<string>(5);
         if ((parts & CameraNative.PartPath) != 0) rows.Add(LocalPose);
         if ((parts & CameraNative.PartProfile) != 0) rows.Add(LocalProfile);
-        if ((parts & CameraNative.PartLens) != 0) rows.Add(LocalFov);
+        if ((parts & (CameraNative.PartLens | CameraNative.PartClip)) != 0) rows.Add(LocalFov);
         if ((parts & CameraNative.PartShake) != 0) rows.Add(LocalShake);
         if (inputPolicy == (uint)CameraInputPolicy.AimToo && (parts & CameraNative.PartMode) == 0) rows.Add(LocalAim);
         return rows;

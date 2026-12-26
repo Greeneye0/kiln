@@ -92,3 +92,21 @@ if (Capabilities.Is("tasks.pool")) Context.Tasks.Run("lunge", async ctx =>
         }
     }
 }
+
+namespace DocSnippets.docs_services_gate_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 741 "docs/kiln/services/gate.md"
+var key = GateKey.World;
+var start = Gate.Read(LocalRender.Lights.Reach.Min, key);
+var end = Gate.Read(LocalRender.Lights.Reach.Max, key);
+var change = await Gate.Act(LocalRender.SetLightReach(key, start, end + 100)).ResultWithReceipt();
+if (!change.Ok) Log.Info($"Could not set light reach. {change.Reason}");
+// When your view ends, release your hold with LocalRender.ClearLightReach(key).
+#line default
+        }
+    }
+}

@@ -68,6 +68,28 @@
       "state": "proven",
       "save": "session",
       "joinedClient": "localOnly"
+    },
+    "near": {
+      "type": "float",
+      "readOnly": true,
+      "min": 0,
+      "max": 3.4028234663852886e+38,
+      "doc": "Near clip distance of the most recent rendered frame, in metres.",
+      "state": "proven",
+      "save": "session",
+      "unit": "m",
+      "joinedClient": "localOnly"
+    },
+    "far": {
+      "type": "float",
+      "readOnly": true,
+      "min": 0,
+      "max": 3.4028234663852886e+38,
+      "doc": "Far clip distance of the most recent rendered frame, in metres.",
+      "state": "proven",
+      "save": "session",
+      "unit": "m",
+      "joinedClient": "localOnly"
     }
   },
   "actions": {
@@ -147,6 +169,47 @@
       },
       "receipt": {
         "ended": "bool"
+      },
+      "state": "proven"
+    },
+    "clip": {
+      "doc": "Sets both clip planes on the local camera for one lease. The local camera's usual priority and end rules apply. The server and the input camera stay unchanged.",
+      "arguments": {
+        "near": {
+          "type": "number",
+          "doc": "Near plane in metres. Must be positive.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        },
+        "far": {
+          "type": "number",
+          "doc": "Far plane in metres. Must exceed the near distance.",
+          "min": 0,
+          "max": 3.4028234663852886e+38
+        },
+        "durationMs": {
+          "type": "int",
+          "doc": "How long the lease lasts, in milliseconds.",
+          "min": 1,
+          "max": 120000
+        },
+        "fov": {
+          "type": "number",
+          "doc": "Optional vertical field of view in degrees.",
+          "min": 1,
+          "max": 179,
+          "required": false
+        },
+        "priority": {
+          "type": "int",
+          "doc": "A competing lease must have a higher priority to take over.",
+          "min": -1000,
+          "max": 1000,
+          "required": false
+        }
+      },
+      "receipt": {
+        "lease": "int"
       },
       "state": "proven"
     }

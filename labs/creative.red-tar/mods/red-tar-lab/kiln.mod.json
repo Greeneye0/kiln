@@ -1,0 +1,11 @@
+{
+  "id": "red-tar-lab",
+  "name": "red-tar-lab (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RedTarLab.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: puts a pit of the game's deadly ground or tar under a player and writes down health, the Dead mark and the Shroud timer."
+}

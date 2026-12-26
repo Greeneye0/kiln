@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the fog registry. Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. GameStart edits take effect after a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
+/// <summary>An entry of the fog registry. Client-authored fog settings control density and extinction on this client. They are never sent to a server or compared when a player joins. The Shroud's location, danger and timer stay unchanged. At GameStart, camera fade and noise go to the renderer when the world opens. Other startup edits require a restart. On qualified clients, WorldLoad and live edits return PendingResource while they wait for the next fog update. Height fields require live fog because the game recalculates them every frame. Not checked in a real game yet. Since 0.2.0-dev.32.2.</summary>
 public sealed partial class FogEntry : IRegistryEntry
 {
     private readonly IRegistryCells _c;
@@ -45,6 +45,12 @@ public sealed partial class FogEntry : IRegistryEntry
 
     /// <summary>Controls height fog. The game recalculates both values from the weather each frame: GameStart edits write the startup resource and log once in kiln.log that weather overwrites them; WorldLoad and live edits use each frame's fresh values on clients qualified for live fog. Since 0.2.0-dev.32.2.</summary>
     public FogHeight Height => new(_c, _i);
+
+    /// <summary>Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power. Scaling both slope and offset by the same share thins the Shroud fog evenly (0 = clear, 1 = game default). Requires live fog on qualified clients; the game's own values stay readable and are restored when the edit ends. Since 1.0.</summary>
+    public FogCameraFade CameraFade => new(_c, _i);
+
+    /// <summary>Volumetric fog noise scale, tiling and animation speed. Requires live fog on qualified clients; values restore when the edit ends. Since 1.0.</summary>
+    public FogNoise Noise => new(_c, _i);
 }
 
 /// <summary>The fog material of decorative fog. Since 0.2.0-dev.32.2.</summary>
@@ -61,6 +67,10 @@ public sealed partial class FogDecorative
     /// <summary>How much light it takes away per metre: how thick it looks (0.1 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.decorative.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.DecorativeExtinction, _i); set => RegistryCells.Set(_c, FogFields.DecorativeExtinction, _i, value); }
+
+    /// <summary>How strongly the detail noise modulates decorative fog (0.5 on this build). Requires live fog on qualified clients. Since 1.0.</summary>
+    [RegistryField("fog.decorative.noiseBlend", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double NoiseBlend { get => RegistryCells.Double(_c, FogFields.DecorativeNoiseBlend, _i); set => RegistryCells.Set(_c, FogFields.DecorativeNoiseBlend, _i, value); }
 }
 
 /// <summary>The fog material of dangerous Shroud fog. Since 0.2.0-dev.32.2.</summary>
@@ -77,6 +87,10 @@ public sealed partial class FogDangerous
     /// <summary>How much light it takes away per metre: how thick it looks (0.35 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.dangerous.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.DangerousExtinction, _i); set => RegistryCells.Set(_c, FogFields.DangerousExtinction, _i, value); }
+
+    /// <summary>How strongly the detail noise modulates dangerous Shroud fog (0 on this build). Requires live fog on qualified clients. Since 1.0.</summary>
+    [RegistryField("fog.dangerous.noiseBlend", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double NoiseBlend { get => RegistryCells.Double(_c, FogFields.DangerousNoiseBlend, _i); set => RegistryCells.Set(_c, FogFields.DangerousNoiseBlend, _i, value); }
 }
 
 /// <summary>The fog material of deadly Shroud fog. Since 0.2.0-dev.32.2.</summary>
@@ -93,6 +107,10 @@ public sealed partial class FogDeadly
     /// <summary>How much light it takes away per metre: how thick it looks (0.5 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.deadly.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.DeadlyExtinction, _i); set => RegistryCells.Set(_c, FogFields.DeadlyExtinction, _i, value); }
+
+    /// <summary>How strongly the detail noise modulates deadly Shroud fog (0 on this build). Requires live fog on qualified clients. Since 1.0.</summary>
+    [RegistryField("fog.deadly.noiseBlend", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double NoiseBlend { get => RegistryCells.Double(_c, FogFields.DeadlyNoiseBlend, _i); set => RegistryCells.Set(_c, FogFields.DeadlyNoiseBlend, _i, value); }
 }
 
 /// <summary>The fog material of clouds. Since 0.2.0-dev.32.2.</summary>
@@ -109,6 +127,10 @@ public sealed partial class FogCloud
     /// <summary>How much light it takes away per metre: how thick it looks (0.5 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.cloud.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.CloudExtinction, _i); set => RegistryCells.Set(_c, FogFields.CloudExtinction, _i, value); }
+
+    /// <summary>How strongly the detail noise modulates cloud fog (1 on this build). Requires live fog on qualified clients. Since 1.0.</summary>
+    [RegistryField("fog.cloud.noiseBlend", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double NoiseBlend { get => RegistryCells.Double(_c, FogFields.CloudNoiseBlend, _i); set => RegistryCells.Set(_c, FogFields.CloudNoiseBlend, _i, value); }
 }
 
 /// <summary>The fog material of the fog around trees. Since 0.2.0-dev.32.2.</summary>
@@ -125,6 +147,10 @@ public sealed partial class FogTrees
     /// <summary>How much light it takes away per metre: how thick it looks (0.015 on this build). Since 0.2.0-dev.32.2.</summary>
     [RegistryField("fog.trees.extinction", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public double Extinction { get => RegistryCells.Double(_c, FogFields.TreesExtinction, _i); set => RegistryCells.Set(_c, FogFields.TreesExtinction, _i, value); }
+
+    /// <summary>How strongly the detail noise modulates fog around trees (0 on this build). Requires live fog on qualified clients. Since 1.0.</summary>
+    [RegistryField("fog.trees.noiseBlend", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double NoiseBlend { get => RegistryCells.Double(_c, FogFields.TreesNoiseBlend, _i); set => RegistryCells.Set(_c, FogFields.TreesNoiseBlend, _i, value); }
 }
 
 /// <summary>How much the weather thickens the fog: the extinction each kind of weather adds. Since 0.2.0-dev.32.2.</summary>
@@ -179,18 +205,116 @@ public sealed partial class FogHeight
     public double Extinction { get => RegistryCells.Double(_c, FogFields.HeightExtinction, _i); set => RegistryCells.Set(_c, FogFields.HeightExtinction, _i, value); }
 }
 
+/// <summary>Camera fade-out of the volumetric fog ray march: density factor = saturate(distance * slope + offset) ^ power. Scaling both slope and offset by the same share thins the Shroud fog evenly (0 = clear, 1 = game default). Requires live fog on qualified clients; the game's own values stay readable and are restored when the edit ends. Since 1.0.</summary>
+public sealed partial class FogCameraFade
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal FogCameraFade(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Distance slope of camera fade-out in the fog shader (about 0.002655 on this build), derived from the fog resource's fade-out scale, end distance and exponent. Scale together with offset by the same factor to thin fog evenly. Since 1.0.</summary>
+    [RegistryField("fog.cameraFade.slope", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double Slope { get => RegistryCells.Double(_c, FogFields.CameraFadeSlope, _i); set => RegistryCells.Set(_c, FogFields.CameraFadeSlope, _i, value); }
+
+    /// <summary>Near-camera offset of camera fade-out in the fog shader (about 0.05 on this build), derived from the fog resource's fade-out scale. Scale together with slope by the same factor to thin fog evenly. Since 1.0.</summary>
+    [RegistryField("fog.cameraFade.offset", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double Offset { get => RegistryCells.Double(_c, FogFields.CameraFadeOffset, _i); set => RegistryCells.Set(_c, FogFields.CameraFadeOffset, _i, value); }
+
+    /// <summary>Exponent of camera fade-out applied to the clamped fade factor. Since 1.0.</summary>
+    [RegistryField("fog.cameraFade.power", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double Power { get => RegistryCells.Double(_c, FogFields.CameraFadePower, _i); set => RegistryCells.Set(_c, FogFields.CameraFadePower, _i, value); }
+}
+
+/// <summary>World-space detail noise scale and morph speed. Since 1.0.</summary>
+public sealed partial class FogNoiseDetail
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal FogNoiseDetail(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>X axis scale of volumetric fog detail noise. Since 1.0.</summary>
+    [RegistryField("fog.noise.detail.scaleX", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double ScaleX { get => RegistryCells.Double(_c, FogFields.NoiseDetailScaleX, _i); set => RegistryCells.Set(_c, FogFields.NoiseDetailScaleX, _i, value); }
+
+    /// <summary>Y axis scale of volumetric fog detail noise. Since 1.0.</summary>
+    [RegistryField("fog.noise.detail.scaleY", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double ScaleY { get => RegistryCells.Double(_c, FogFields.NoiseDetailScaleY, _i); set => RegistryCells.Set(_c, FogFields.NoiseDetailScaleY, _i, value); }
+
+    /// <summary>Z axis scale of volumetric fog detail noise. Since 1.0.</summary>
+    [RegistryField("fog.noise.detail.scaleZ", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double ScaleZ { get => RegistryCells.Double(_c, FogFields.NoiseDetailScaleZ, _i); set => RegistryCells.Set(_c, FogFields.NoiseDetailScaleZ, _i, value); }
+
+    /// <summary>Animation speed of volumetric fog detail noise. Since 1.0.</summary>
+    [RegistryField("fog.noise.detail.morphSpeed", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double MorphSpeed { get => RegistryCells.Double(_c, FogFields.NoiseDetailMorphSpeed, _i); set => RegistryCells.Set(_c, FogFields.NoiseDetailMorphSpeed, _i, value); }
+}
+
+/// <summary>Cloud detail noise tiling and wind scale. Since 1.0.</summary>
+public sealed partial class FogNoiseCloud
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal FogNoiseCloud(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Cloud detail noise tiling scale (must be non-zero). Since 1.0.</summary>
+    [RegistryField("fog.noise.cloud.tiling", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double Tiling { get => RegistryCells.Double(_c, FogFields.NoiseCloudTiling, _i); set => RegistryCells.Set(_c, FogFields.NoiseCloudTiling, _i, value); }
+
+    /// <summary>Cloud detail noise wind speed scale. Since 1.0.</summary>
+    [RegistryField("fog.noise.cloud.windScale", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double WindScale { get => RegistryCells.Double(_c, FogFields.NoiseCloudWindScale, _i); set => RegistryCells.Set(_c, FogFields.NoiseCloudWindScale, _i, value); }
+}
+
+/// <summary>Shroud barrier detail noise scale and morph speed. Since 1.0.</summary>
+public sealed partial class FogNoiseBarrier
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal FogNoiseBarrier(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>Shroud barrier detail noise scale. Since 1.0.</summary>
+    [RegistryField("fog.noise.barrier.scale", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double Scale { get => RegistryCells.Double(_c, FogFields.NoiseBarrierScale, _i); set => RegistryCells.Set(_c, FogFields.NoiseBarrierScale, _i, value); }
+
+    /// <summary>Shroud barrier detail noise animation speed. Since 1.0.</summary>
+    [RegistryField("fog.noise.barrier.morphSpeed", RegistryApplies.Now, JoinedClient = "localOnly", Side = "client")]
+    public double MorphSpeed { get => RegistryCells.Double(_c, FogFields.NoiseBarrierMorphSpeed, _i); set => RegistryCells.Set(_c, FogFields.NoiseBarrierMorphSpeed, _i, value); }
+}
+
+/// <summary>Volumetric fog noise scale, tiling and animation speed. Requires live fog on qualified clients; values restore when the edit ends. Since 1.0.</summary>
+public sealed partial class FogNoise
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal FogNoise(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>World-space detail noise scale and morph speed. Since 1.0.</summary>
+    public FogNoiseDetail Detail => new(_c, _i);
+
+    /// <summary>Cloud detail noise tiling and wind scale. Since 1.0.</summary>
+    public FogNoiseCloud Cloud => new(_c, _i);
+
+    /// <summary>Shroud barrier detail noise scale and morph speed. Since 1.0.</summary>
+    public FogNoiseBarrier Barrier => new(_c, _i);
+}
+
 internal static class FogFields
 {
     internal const int DecorativeDensity = 0x00300001;
     internal const int DecorativeExtinction = 0x00300002;
+    internal const int DecorativeNoiseBlend = 0x00300012;
     internal const int DangerousDensity = 0x00300003;
     internal const int DangerousExtinction = 0x00300004;
+    internal const int DangerousNoiseBlend = 0x00300013;
     internal const int DeadlyDensity = 0x00300005;
     internal const int DeadlyExtinction = 0x00300006;
+    internal const int DeadlyNoiseBlend = 0x00300014;
     internal const int CloudDensity = 0x00300007;
     internal const int CloudExtinction = 0x00300008;
+    internal const int CloudNoiseBlend = 0x00300015;
     internal const int TreesDensity = 0x00300009;
     internal const int TreesExtinction = 0x0030000a;
+    internal const int TreesNoiseBlend = 0x00300016;
     internal const int WeatherRain = 0x0030000b;
     internal const int WeatherSnow = 0x0030000c;
     internal const int WeatherBlizzard = 0x0030000d;
@@ -198,4 +322,15 @@ internal static class FogFields
     internal const int BarrierDeadly = 0x0030000f;
     internal const int HeightDensity = 0x00300010;
     internal const int HeightExtinction = 0x00300011;
+    internal const int CameraFadeSlope = 0x00300017;
+    internal const int CameraFadeOffset = 0x00300018;
+    internal const int CameraFadePower = 0x00300019;
+    internal const int NoiseDetailScaleX = 0x0030001a;
+    internal const int NoiseDetailScaleY = 0x0030001b;
+    internal const int NoiseDetailScaleZ = 0x0030001c;
+    internal const int NoiseDetailMorphSpeed = 0x0030001d;
+    internal const int NoiseCloudTiling = 0x0030001e;
+    internal const int NoiseCloudWindScale = 0x0030001f;
+    internal const int NoiseBarrierScale = 0x00300020;
+    internal const int NoiseBarrierMorphSpeed = 0x00300021;
 }

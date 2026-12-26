@@ -160,7 +160,9 @@
         "program": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "An ImpactProgram GUID." },
         "configs": { "$ref": "#/$defs/configMap" },
         "scales": { "$ref": "#/$defs/configMap" },
+        "iconInactive": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconInactiveFile\" takes a PNG)." },
         "icon": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconFile\" takes a PNG)." },
+        "iconInactiveFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "iconFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "texts": { "$ref": "#/$defs/nodeTexts" },
         "tooltipValues": {
@@ -205,7 +207,9 @@
         "displayName": { "type": "string" },
         "description": { "type": "string" },
         "perLevel": { "type": "string" },
+        "iconInactive": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconInactiveFile\" takes a PNG)." },
         "icon": { "$ref": "#/$defs/guid", "x-kiln-ref": "resources", "x-kiln-ref-forms": ["guid"], "description": "A UiTexture GUID (\"iconFile\" takes a PNG)." },
+        "iconInactiveFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "iconFile": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png" },
         "unlocksAbility": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/guid", "x-kiln-ref": "items", "x-kiln-ref-forms": ["guid"] }], "description": "The ability item's GUID; null: none." },
         "links": { "type": "array", "items": { "$ref": "#/$defs/nodeRef" }, "description": "Its links in the game's tree become exactly these ([]: none)." },
@@ -216,7 +220,7 @@
         "color": { "$ref": "#/$defs/nodeColor", "description": "Its colour on the SKILLS page (kiln#283), as a node definition's \"color\"." }
       },
       "additionalProperties": false,
-      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, unlocksAbility, links, addLinks, removeLinks, hidden, color, linkColor"
+      "x-kiln-message": "an edit takes node, position, move, cost, maxLevel, type, class, like, program, configs, scales, refs, attribute, amount, texts, displayName, description, perLevel, icon, iconFile, iconInactive, iconInactiveFile, unlocksAbility, links, addLinks, removeLinks, hidden, color, linkColor"
     },
     "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "x-kiln-message": "a colour \"#rrggbb\" or \"#rrggbbaa\"" },
     "nodeColor": {

@@ -47,11 +47,13 @@
 #include "program_ref.h"
 #include "services/kiln_abilities.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_creatures.h"
 #include "services/kiln_items.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "sequence_assist.h"
 #include "verify.h"
 #include "../owner_retire.h"
 
@@ -88,7 +90,13 @@ static_assert(offsetof(KilnAbilitiesApi, impact_pool) == 328 && offsetof(KilnAbi
               offsetof(KilnImpactTrack, guid) == 8 && offsetof(KilnImpactTrack, release_after_ms) == 24 &&
               sizeof(KilnImpactNote) == 120 && offsetof(KilnImpactNote, step) == 24 && offsetof(KilnImpactNote, instance) == 32);
 // since 0.2.0-dev.33.3 (ask S): sequence_play_used appended after impact_self
-static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 && sizeof(KilnAbilitiesApi) == 400 &&
+// since 1.0: sequence_play_ex, sequence_outcomes, sequence_last_play appended after sequence_play_used
+static_assert(offsetof(KilnAbilitiesApi, sequence_play_used) == 392 &&
+              offsetof(KilnAbilitiesApi, sequence_play_ex) == 400 &&
+              offsetof(KilnAbilitiesApi, sequence_outcomes) == 408 &&
+              offsetof(KilnAbilitiesApi, sequence_last_play) == 416 &&
+              sizeof(KilnAbilitiesApi) == 424 &&
+              sizeof(KilnSequencePlay) == 48 && sizeof(KilnSequenceOutcome) == 56 &&
               sizeof(KilnSequenceUse) == 64 && offsetof(KilnSequenceUse, used_slot) == 8 &&
               offsetof(KilnSequenceUse, used_item) == 16 && offsetof(KilnSequenceUse, sequence) == 20 &&
               offsetof(KilnSequenceUse, trigger) == 24 && offsetof(KilnSequenceUse, flags) == 28 &&
@@ -2282,6 +2290,9 @@ void check_layout() {
 
 void holds_pre(uintptr_t world);  // held sequences (below, with sequence_play)
 void holds_clear();
+void sequence_session();
+void sequences_pre(uintptr_t world, uint64_t step);
+void assist_clear();
 void tags_world_stopped();  // a used item's entity tags (below, with item_use): the caches go at the next call
 void buff_item_caps();
 
@@ -2303,7 +2314,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         check_programs_ready();
     }
     buff_item_caps();
-    holds_pre(world);
+    sequences_pre(world, tick->step);
 
     // overrides for instances created last step: apply now (the game copied its configs already)
     std::vector<std::pair<uint32_t, Overrides>> ovr;
@@ -2407,6 +2418,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         // #108: a server world starts (tick thread, before its first Pre) while the last one's state is still here, so
         // its stop was not seen (a build without the world.lifecycle hook). The new world's ImpactSystem and registries
         // may sit at the old addresses: nothing of the old world may stay, or it would pass for the new one's.
+        holds_clear();
         if (!g_setup_world && !g_prog_registry.load()) return;
         logi("kiln.abilities: server world session %u starts before the last one's stop was seen: that world's state goes now",
              ev->session);
@@ -3420,6 +3432,7 @@ uint64_t hold_need(const HoldSub& s, int64_t cur, bool* future) {
 }
 
 const KilnAssetKey* sequence_key(uint32_t sequence) {
+    sequence_session();
     if (g_sequence_keys.empty() && g_assets && g_assets->resource_list) {
         size_t n = 0;
         g_assets->resource_list(kTypeActorSequence, nullptr, 0, &n);
@@ -3496,9 +3509,16 @@ void holds_pre(uintptr_t world) {
     }
 }
 
-void holds_clear() {
+// A world can stop on the destroying thread. Only the tick thread owns sequence state.
+std::atomic<bool> g_sequences_stale{false};
+void holds_clear() { g_sequences_stale.store(true, std::memory_order_release); }
+
+void sequence_session() {
+    if (!g_sequences_stale.load(std::memory_order_acquire) || !g_sequences_stale.exchange(false)) return;
+    g_sequence_keys.clear();
     g_seq_holds.clear();
     g_hold_cache.clear();
+    assist_clear();
 }
 
 KilnResult KILN_CALL t_sequence_play(KilnEntity e, uint32_t sequence, uint32_t trigger_and_flags) {
@@ -3519,7 +3539,7 @@ KilnResult KILN_CALL t_sequence_play(KilnEntity e, uint32_t sequence, uint32_t t
     g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(),
                                      [&](const SeqHold& h) { return h.entity == e; }),
                       g_seq_holds.end());
-    if (spec && spec->gates && g_seq_holds.size() < 512) {
+    if (spec && spec->gates) {
         SeqHold h;
         h.entity = e;
         h.sequence = sequence;
@@ -3646,6 +3666,189 @@ kab::use::EntityTags used_item_tags(uint32_t used, uint32_t ammo, uint32_t seque
          r.tags.count, r.tags.count == 1 ? "" : "s", kab::tags::how_name(r.how), r.entry, trig,
          changed ? "; derived again, the item's data changed" : "");
     return r.tags;
+}
+
+// ---- sequence_play_ex / harvest-swing assist / sequence drop detection (since 1.0; sequence_assist.h) ----
+constexpr uint32_t kVillagerState = fnv1a("keen::ecs::DynamicActiveNpcState");
+kab::assist::Layout g_assist_layout;
+int g_assist_state = 0;  // 0 not resolved yet, 1 resolved, -1 unavailable
+kab::assist::Tracker g_assist_tracker;
+std::unordered_map<uint32_t, std::vector<kab::assist::SubReq>> g_seq_req_cache;
+
+bool assist_ready() {
+    if (g_assist_state != 0) return g_assist_state > 0;
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(KilnStr{KILN_TYPES_SERVICE, sizeof(KILN_TYPES_SERVICE) - 1}, 1));
+    if (types && types->header.size < sizeof(KilnTypesApi)) types = nullptr;
+    g_assist_state = kab::assist::resolve(types, &g_assist_layout) ? 1 : -1;
+    return g_assist_state > 0;
+}
+
+kab::assist::WorldOps assist_ops(uintptr_t world) {
+    kab::assist::WorldOps ops;
+    ops.actor_comp = [world](uint32_t entity, uint64_t* sz) -> uint8_t* {
+        return static_cast<uint8_t*>(component(world, kActor, entity, sz));
+    };
+    ops.input_comp = [world](uint32_t entity, uint64_t* sz) -> uint8_t* {
+        return static_cast<uint8_t*>(component(world, kActorInput, entity, sz));
+    };
+    ops.read = [](const void* src, void* dst, size_t n) { return read_bytes(src, dst, n); };
+    ops.write = [](void* dst, const void* src, size_t n) { return write_bytes(dst, src, n); };
+    ops.anim_state_set = [](uint32_t entity, uint32_t state_id, uint32_t flags) -> bool {
+        const auto* cr = static_cast<const KilnCreaturesApi*>(
+            g_api->service(KilnStr{KILN_CREATURES_SERVICE, sizeof(KILN_CREATURES_SERVICE) - 1}, 1));
+        if (!cr || cr->header.size < offsetof(KilnCreaturesApi, anim_state_set) + sizeof(void*) || !cr->anim_state_set)
+            return false;
+        return cr->anim_state_set(g_owner, entity, state_id, flags) == KILN_OK;
+    };
+    return ops;
+}
+
+const std::vector<kab::assist::SubReq>* sequence_reqs(uint32_t sequence) {
+    if (!assist_ready() || !g_assist_layout.ok_reqs()) return nullptr;
+    auto it = g_seq_req_cache.find(sequence);
+    if (it != g_seq_req_cache.end()) return &it->second;
+    std::vector<kab::assist::SubReq> parsed;
+    const KilnAssetKey* key = sequence_key(sequence);
+    if (key && g_assets && g_assets->resource_read) {
+        size_t len = 0;
+        g_assets->resource_read(key, nullptr, 0, &len);
+        if (len && len <= (8u << 20)) {
+            std::vector<uint8_t> bytes(len);
+            if (g_assets->resource_read(key, bytes.data(), bytes.size(), &len) == KILN_OK && len <= bytes.size())
+                kab::assist::parse_requirements(bytes.data(), len, g_assist_layout, &parsed);
+        }
+    }
+    return &g_seq_req_cache.emplace(sequence, std::move(parsed)).first->second;
+}
+
+// Only the villagers' harvest swings need assistance. An absent player component is not
+// evidence of a villager (ordinary enemies, or a failed read). Never touch a player slot.
+bool skip_harvest(uintptr_t world, KilnEntity e, uint32_t sequence) {
+    return kab::assist::harvest_kind(sequence) == kab::assist::HarvestKind::None ||
+           e <= 1023 || !component(world, kVillagerState, e);
+}
+
+uint64_t effective_actor_state(const uint8_t* actor, uint64_t actor_size, bool abort_current, uint64_t raw_state) {
+    if (abort_current || !g_assist_layout.ok_effective_playback() || actor_size < g_assist_layout.min_actor) return raw_state;
+    uint8_t play = 0;
+    uint64_t set_m = 0, unset_m = 0;
+    if (!read_bytes(actor + g_assist_layout.actor_play, &play, 1) || !(play & 1)) return raw_state;
+    if (!read_bytes(actor + g_assist_layout.actor_set_mask, &set_m, 8) ||
+        !read_bytes(actor + g_assist_layout.actor_unset_mask, &unset_m, 8))
+        return raw_state;
+    return (raw_state | set_m) & ~unset_m;
+}
+
+bool assist_check_reqs(uintptr_t world, KilnEntity e, const uint8_t* actor, uint64_t actor_size, uint32_t sequence,
+                       uint32_t trigger, uint64_t raw_state, uint64_t* out_missing, uint64_t* out_forbidden) {
+    const auto* subs = sequence_reqs(sequence);
+    if (!subs || subs->empty()) return true;
+    const bool abort_cur = (trigger & 0xffffu) == KILN_SEQUENCE_TRIGGER_ABORT_OVERRIDE;
+    const uint64_t eff = effective_actor_state(actor, actor_size, abort_cur, raw_state);
+    return kab::assist::can_start_with_assist(sequence, skip_harvest(world, e, sequence), *subs, eff, g_assist_layout,
+                                              out_missing, out_forbidden);
+}
+
+void assist_record_triggered(uintptr_t world, KilnEntity e, uint32_t sequence, int64_t trigger_time) {
+    if (!assist_ready()) return;
+    g_assist_tracker.on_triggered(assist_ops(world), g_assist_layout, e, sequence, trigger_time, skip_harvest(world, e, sequence),
+                                  g_step.load(std::memory_order_relaxed));
+}
+
+void sequences_pre(uintptr_t world, uint64_t step) {
+    if (g_seq_holds.empty() && !g_assist_tracker.active()) return;
+    sequence_session();
+    holds_pre(world);
+    if (!g_assist_tracker.active() || !assist_ready()) return;
+    g_assist_tracker.pre(assist_ops(world), g_assist_layout, step);
+}
+
+void assist_clear() {
+    g_assist_state = 0;
+    g_assist_tracker.clear();
+    g_seq_req_cache.clear();
+}
+
+KilnResult KILN_CALL t_sequence_play_ex(KilnSequencePlay* r) {
+    if (const KilnResult rc = kab::assist::check_play_request(r); rc != KILN_OK) return rc;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (t_slot >= 0 || t_ctx) return KILN_ERR_WRONG_THREAD;
+    const uintptr_t world = g_api->server_world();
+    if (!world) return KILN_ERR_WRONG_THREAD;
+    if (!g_have_sequences) return KILN_ERR_UNAVAILABLE;
+    const uint32_t trigger = r->trigger & 0xffffu;
+    const bool hold = (r->trigger & kSeqFlagHold) != 0;
+    if (hold && !g_actor_hold.ok()) return KILN_ERR_UNAVAILABLE;
+    if (!sequence_key(r->sequence) && !g_sequence_keys.empty()) return KILN_ERR_NOT_FOUND;
+
+    uint64_t ai_size = 0, a_size = 0;
+    void* ai = component(world, kActorInput, r->entity, &ai_size);
+    const auto* a = static_cast<const uint8_t*>(component(world, kActor, r->entity, &a_size));
+    if (!ai || ai_size < static_cast<uint64_t>(E.trigger_counter) + 1 || !a) {
+        r->status = KILN_ITEM_USE_NOT_A_PLAYER;
+        return KILN_OK;
+    }
+
+    if (assist_ready() && g_assist_layout.fits(g_assist_layout.actor_state, 8) && a_size >= g_assist_layout.min_actor) {
+        uint64_t raw_state = 0;
+        if (read_bytes(a + g_assist_layout.actor_state, &raw_state, 8)) {
+            if (kab::assist::harvest_kind(r->sequence) != kab::assist::HarvestKind::None &&
+                g_assist_layout.dead_bit >= 0 && (raw_state & (1ull << g_assist_layout.dead_bit))) {
+                r->status = KILN_ITEM_USE_DEAD;
+                return KILN_OK;
+            }
+            if (!assist_check_reqs(world, r->entity, a, a_size, r->sequence, r->trigger, raw_state,
+                                   &r->missing_states, &r->forbidden_states)) {
+                r->status = KILN_ITEM_USE_REQUIREMENTS_NOT_MET;
+                return KILN_OK;
+            }
+        }
+    }
+
+    const int64_t now = ecs_now(world);
+    std::shared_ptr<const HoldSeq> spec = hold ? hold_spec(r->sequence) : nullptr;
+    if (!trigger_sequence(ai, r->entity, r->sequence, now, static_cast<uint16_t>(trigger))) return KILN_ERR_INTERNAL;
+    g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(),
+                                     [&](const SeqHold& h) { return h.entity == r->entity; }),
+                      g_seq_holds.end());
+    if (spec && spec->gates) {
+        SeqHold h;
+        h.entity = r->entity;
+        h.sequence = r->sequence;
+        h.time = now;
+        h.spec = spec;
+        g_seq_holds.push_back(std::move(h));
+        c_holds.fetch_add(1);
+    }
+    assist_record_triggered(world, r->entity, r->sequence, now);
+    r->status = KILN_ITEM_USE_STARTED;
+    r->trigger_time = now;
+    return KILN_OK;
+}
+
+void outcome_guid(KilnSequenceOutcome& rec) {
+    if (auto it = g_sequence_keys.find(rec.sequence); it != g_sequence_keys.end())
+        std::memcpy(rec.guid, it->second.guid, sizeof rec.guid);
+}
+
+KilnResult KILN_CALL t_sequence_outcomes(KilnSequenceOutcome* out, uint32_t cap, uint32_t* count, uint32_t* pending) {
+    if (!on_tick() || t_slot >= 0 || t_ctx) return KILN_ERR_WRONG_THREAD;
+    if (!pending) return KILN_ERR_INVALID_ARGUMENT;
+    sequence_session();
+    const auto rc = g_assist_tracker.drain_drops(out, cap, count);
+    if (rc != KILN_OK) return rc;
+    for (uint32_t i = 0; i < *count; ++i) outcome_guid(out[i]);
+    *pending = g_assist_tracker.pending();
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_sequence_last_play(KilnEntity entity, KilnSequenceOutcome* out) {
+    if (!on_tick() || t_slot >= 0 || t_ctx) return KILN_ERR_WRONG_THREAD;
+    if (!entity || !out || out->size < sizeof(KilnSequenceOutcome)) return KILN_ERR_INVALID_ARGUMENT;
+    sequence_session();
+    if (!g_assist_tracker.last_play(entity, out)) return KILN_ERR_NOT_FOUND;
+    outcome_guid(*out);
+    return KILN_OK;
 }
 
 // ---- item_use (since 0.2.0-dev.30.3; item_use.h, docs/kiln/services/abilities.md "Using an item") ----
@@ -3862,6 +4065,10 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
     u->ammo_count = ammo ? f.ammo.count : 0;
     u->status = kab::use::actor_verdict(f, g_use);
     if (u->status != KILN_ITEM_USE_STARTED) return KILN_OK;
+    if (!assist_check_reqs(world, e, a, a_size, u->sequence, u->trigger, f.state, nullptr, nullptr)) {
+        u->status = KILN_ITEM_USE_REQUIREMENTS_NOT_MET;
+        return KILN_OK;
+    }
 
     // the item's entity tags for the sequence (since 0.2.0-dev.33.17, kiln#339), read before the trigger
     const kab::use::EntityTags tags = used_item_tags(u->used_item, ammo ? u->ammo_item : 0, u->sequence, -1);
@@ -3873,7 +4080,7 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
         return use_failed(ai, e, u->sequence, "sequence_play_used: writing the used item or ammunition faulted after the trigger");
     g_seq_holds.erase(std::remove_if(g_seq_holds.begin(), g_seq_holds.end(), [&](const SeqHold& h) { return h.entity == e; }),
                       g_seq_holds.end());
-    if (spec && spec->gates && g_seq_holds.size() < 512) {
+    if (spec && spec->gates) {
         SeqHold h;
         h.entity = e;
         h.sequence = u->sequence;
@@ -3882,6 +4089,7 @@ KilnResult KILN_CALL t_sequence_play_used(KilnSequenceUse* u) {
         g_seq_holds.push_back(std::move(h));
         c_holds.fetch_add(1);
     }
+    assist_record_triggered(world, e, u->sequence, now);
     u->trigger_time = now;
     logi("kiln.abilities: sequence 0x%08x triggered on %u with item 0x%08x from slot %u:%u%s (item entity %u, %u entity tag%s, "
          "trigger %u, time %lld%s)", u->sequence, e, u->used_item, KILN_SLOT_INVENTORY(u->used_slot), KILN_SLOT_INDEX(u->used_slot),
@@ -4086,6 +4294,9 @@ const KilnAbilitiesApi kTable = {
     &iw::t_impact_notes,
     &t_impact_self,  // since 0.2.0-dev.32.37 (attr-custom), after kiln#116's impact members
     &t_sequence_play_used,  // since 0.2.0-dev.33.3 (ask S)
+    &t_sequence_play_ex,    // since 1.0: checked sequence play, harvest-swing assist, drop watch
+    &t_sequence_outcomes,
+    &t_sequence_last_play,
 };
 
 // ------------------------------------------------------------------------------------------- boot --------------

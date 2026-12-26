@@ -92,7 +92,8 @@
       "21": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
-      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
+      "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] },
+      "5": { "wrap": "method" }
     } },
     "docs/kiln/modding/creature-attack-speed.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/services/creature-model.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
@@ -291,10 +292,12 @@
       "7": { "wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"] }
     } },
     "docs/kiln/services/gamedata.md": {"cover": "listed", "fences": {"1": {"wrap": "method"}}},
+    "docs/kiln/services/camera.md": { "cover": "listed", "fences": { "6": { "wrap": "method" } } },
     "docs/kiln/services/gate.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId wolf"] },
       "2": { "wrap": "method", "stubs": ["PlayerRef player"] },
-      "3": { "wrap": "method", "stubs": ["PlayerRef player", "System.Numerics.Vector3 forward"] }
+      "3": { "wrap": "method", "stubs": ["PlayerRef player", "System.Numerics.Vector3 forward"] },
+      "4": { "wrap": "method" }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
@@ -315,7 +318,8 @@
     "docs/kiln/services/time.md": { "cover": "listed", "fences": {
       "5": { "wrap": "method", "stubs": ["WorldPosition place"] },
       "6": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] },
-      "8": { "wrap": "members" }
+      "8": { "wrap": "members" },
+      "9": { "wrap": "method" }
     } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
@@ -546,7 +550,7 @@
       "1": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/rules.md": { "cover": "listed", "fences": { "4": { "wrap": "method", "stubs": ["EntityId player"] }, "5": { "wrap": "method", "stubs": ["EntityId player"] }, "6": { "wrap": "method", "stubs": ["PlayerRef player"] }, "7": { "wrap": "method", "stubs": ["PlayerRef player"] },
-      "8": { "wrap": "method", "stubs": ["PlayerRef player"] }, "9": { "wrap": "method", "stubs": ["PlayerRef player"] } } },
+      "8": { "wrap": "method", "stubs": ["PlayerRef player"] }, "9": { "wrap": "method", "stubs": ["PlayerRef player"] }, "10": { "wrap": "method", "stubs": ["PlayerRef player"] } } },
     "docs/kiln/services/world.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition far"] },
       "3": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition home", "bool Forbidden(WorldPosition to) => false"] }

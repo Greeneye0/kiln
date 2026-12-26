@@ -333,7 +333,7 @@ void registry_caps(const std::string& dir, const std::string& repo) {
         for (const char* field : {"downhillAcceleration", "downhillFactor", "lateralAcceleration", "maxUphillSpeed", "uphillAcceleration"})
             expect(rows, (std::string("registry.movement.slide.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
         expect(rows, "registry.movement.slope.steepFloor", KILN_CAP_REASON_NONE, "applies: restart");
-        expect(rows, "registry.perks.damage.healing", KILN_CAP_REASON_NONE, "applies: now");
+        expect(rows, "registry.perks.damage.healing", KILN_CAP_REASON_NONE, "applies: worldLoad");
         for (const char* field : {"wood", "stone", "metal", "explosion"})
             expect(rows, (std::string("registry.perks.damage.") + field).c_str(), KILN_CAP_REASON_NONE, unread_detail);
         refused("difficultyPresets.fishingDifficulty", kMissing, "each player has their own");
@@ -6475,7 +6475,7 @@ int main(int argc, char** argv) {
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
         {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
-        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }}};
+        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }},
         {"unread_field_logged_once", [&] { unread_field_logged_once(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");

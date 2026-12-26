@@ -42,6 +42,18 @@
         }
       ]
     },
+    "items/AreaLootInput": {
+      "comment": "Where the loot pass tests the option, then asks about AreaLoot with the input from this context. Auto Loot 1.4.2 (MIT, Copyright (c) 2026 Greeneye0).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/AreaLootSystem",
+            "size": 3709
+          },
+          "pattern": "48 8B ?? ?? ?? 00 00 B9 ?? ?? 00 00 66 85 88 ?? ?? 00 00 74 ?? 48 8B ?? {items/loot.ctx_input:d32} B2 ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 41 0F 28"
+        }
+      ]
+    },
     "items/AreaLootKnowledge": {
       "comment": "Where the loot system asks what taking a drop teaches (world/KnowledgeOps): the player's knowledge handle is loaded from the system's context.",
       "find": [
@@ -82,6 +94,15 @@
         "items/JobStorage"
       ]
     },
+    "items.loot.key": {
+      "symbols": [
+        "items/AreaLootInput",
+        "players/ButtonHeld"
+      ],
+      "constants": [
+        "items/loot.ctx_input"
+      ]
+    },
     "items.loot.knowledge": {
       "symbols": [
         "items/AreaLootSystem",
@@ -111,6 +132,10 @@
     }
   },
   "constants": {
+    "items/loot.ctx_input": {
+      "min_votes": 1,
+      "comment": "Byte offset of the input pointer used to test AreaLoot during this player's loot pass."
+    },
     "items/loot.ctx_knowledge": {
       "min_votes": 1,
       "comment": "Byte offset of the player's knowledge handle in items/AreaLootSystem's context."

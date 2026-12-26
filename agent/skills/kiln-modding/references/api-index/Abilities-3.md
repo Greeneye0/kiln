@@ -1,17 +1,5 @@
 # Abilities (Kiln.Abilities): part 3 of 3
 
-## ImpactSpawnEvent — spawnEntity ran (args: 0 the spawned entity (when connected), 5 template, 6 transform).
-- `Position { get; } -> WorldPosition` — Position of the transform argument (32.32 fixed point in the engine).
-- `Spawned { get; } -> EntityId` — The spawned entity (argument 0); none when it is not connected.
-- `Template { get; } -> Guid` — The template's GUID (argument 5); empty when it is not connected.
-- `TemplateName { get; } -> string?` — The template's name; null when there is no template or Kiln does not know it.
-
-## ImpactStartedEvent — An Impact instance was created and the game copied its config values in (observe only; one step later).
-- `Impact { get; } -> ImpactRef` — The instance that was created.
-- `Instance { get; } -> ImpactInstance` — The live instance, to read or write its variables while it exists.
-- `Step { get; } -> ulong` — The step the instance was created in.
-- `TemplateName { get; } -> string?` — The entity's template name (looked up now; null when the entity is gone).
-
 ## ImpactStartingEvent — Before an instance's first run (Forge-style "per cast" tweak): the instance exists with the game's config values and has not run yet; handlers change its variables...
 - `Cancel() -> void` `0.2.33` — Cancels the instance before its first run (the entity is destroyed), told to the Gate as this mod's write of...
 - `GetFloat(string key) -> float?` — A 4-byte variable read as a float (`key` as for `ImpactInstance.Find`); null when the program has no such variable.
@@ -251,6 +239,17 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `Sequence { get; } -> Guid` — The sequence (its ActorSequenceResource GUID).
 - `WhenStarted(Action paid) -> void` — Runs `paid` once the sequence has started (`SequencePlayResult.Started`), and never when it does not play: a later...
 
+## SequenceDroppedEvent `1.0.0` — A sequence triggered through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` was dropped by the game one or a few simulation steps later...
+- `Actor { get; } -> EntityId` — The actor whose sequence was dropped.
+- `DisplayName { get; } -> string` — The sequence's readable name, or its GUID/id; never null or empty.
+- `Involves(EntityId entity) -> bool` — Whether this event is about `entity`.
+- `Reason { get; } -> string` — Why the game dropped the sequence.
+- `Sequence { get; } -> Guid` — The sequence GUID passed to the play call (empty if unknown).
+- `SequenceId { get; } -> uint` — FNV-1a of the ActorSequenceResource GUID.
+- `Step { get; } -> ulong` — Server step in which the drop was observed.
+- `StepsWaited { get; } -> int` — Simulation steps waited before the drop was observed.
+- `TriggerTime { get; } -> long` — The trigger's ECS time in nanoseconds.
+
 ## SequenceEndedEvent — An actor's sequence ended (replaced by none or by another sequence).
 - `Actor { get; } -> EntityId` — The actor whose sequence ended.
 - `Duration { get; } -> TimeSpan` — Wall time it was seen running.
@@ -272,8 +271,23 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `UsedItem { get; init; } -> SequenceItem?` `0.2.61` — The item the sequence plays with, from the actor's own inventory (a bow, a staff): the trigger context's used item...
 - `UsedItemPaysCost { get; init; } -> bool` `0.2.61` — The used item is the trigger context's cost item too, as the game's hand use makes it: the sequence's PayUsageCost...
 
+## SequencePlayRecord `1.0.0` — What happened to the latest sequence played on an actor through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` (`Abilities.LastSequencePlay`).
+- `SequencePlayRecord(EntityId Actor, Guid Sequence, uint SequenceId, long TriggerTime, SequencePlayStatus Status, string Reason, int StepsWaited, ulong Step)`
+- `Actor { get; init; } -> EntityId` — The actor the sequence was played on.
+- `DisplayName { get; } -> string` — The sequence's readable name, or its GUID/id; never null or empty.
+- `Reason { get; init; } -> string` — Why the game dropped the sequence (empty unless `SequencePlayStatus.Dropped`).
+- `Sequence { get; init; } -> Guid` — The sequence GUID passed to the call (empty when unknown).
+- `SequenceId { get; init; } -> uint` — FNV-1a of the ActorSequenceResource GUID.
+- `Status { get; init; } -> SequencePlayStatus` — Whether the sequence is still pending, started, or was dropped by the game.
+- `Step { get; init; } -> ulong` — Server step when the outcome was recorded.
+- `StepsWaited { get; init; } -> int` — Simulation steps waited until the outcome was decided.
+- `TriggerTime { get; init; } -> long` — The trigger's ECS time in nanoseconds.
+
 ## SequencePlayResult `0.2.61` — What `Abilities.TryPlaySequence` did.
-enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionNotOwnSlot, AmmunitionEmptySlot, AmmunitionOtherItem, Dead, Busy, ServerOnly, CostRefused
+enum: Started, NotPlayed, Refused, NotOwnSlot, EmptySlot, OtherItem, AmmunitionNotOwnSlot, AmmunitionEmptySlot, AmmunitionOtherItem, Dead, Busy, ServerOnly, CostRefused, RequirementsNotMet `1.0.0`
+
+## SequencePlayStatus `1.0.0` — Where a sequence started through `Abilities.PlaySequence` or `Abilities.TryPlaySequence` stands.
+enum: Pending, Started, Dropped
 
 ## SequenceStartedEvent — An actor started an action sequence (attack, spell cast, ability, hit reaction ...): its `Actor.sequenceRuntimeId` changed.
 - `Actor { get; } -> EntityId` — The actor that started the sequence.

@@ -25,6 +25,7 @@
 #include "game_functions_dynamic_host.h"
 #include "game_functions_host.h"
 #include "game_functions_link.h"
+#include "game_functions_use_log.h"
 #include "library_observations.h"
 #include "hooks_chain.h"
 #include "hooks_code.h"
@@ -455,9 +456,13 @@ void map_extension(void* json_ptr, const char* phase) {
                 if (!label.empty()) row["gameFunction"] = label;
             }
         }
-        const std::string text = g_core->report_json_string();
+        std::vector<NonAdvancedUseSummary> summaries;
+        const std::string text = g_core->report_json_string(phase_writes_hooks_map(phase) ? &summaries : nullptr);
         auto parsed = nlohmann::ordered_json::parse(text, nullptr, false);
         if (parsed.is_object()) doc["gameFunctions"] = std::move(parsed);
+        for (const auto& s : summaries) {
+            KLOG_I("%s", format_non_advanced_summary(s.owner_name, s.count).c_str());
+        }
     } catch (const std::exception& e) {
         static std::atomic<bool> once{false};
         if (!once.exchange(true)) KLOG_W("game_functions: hooks.json section skipped: %s", e.what());

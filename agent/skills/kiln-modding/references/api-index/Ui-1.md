@@ -550,3 +550,16 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
 - `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
 - `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.

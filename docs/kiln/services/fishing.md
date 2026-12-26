@@ -75,9 +75,8 @@ Set `catchCountFactor` on the `fish` entries from a data pack or from C#; see th
 
 ## Known limits
 
-- **The registry's fields are off for now**, `catchCountFactor` too: Kiln has not proven them on any game build yet. A data pack
-  or mod that sets one changes nothing and gets one line in kiln.log for each edit ("Unproven: fishing.catchCountFactor is not
-  proven for ...; this edit was not applied"). The catch rules and `FishCaughtEvent` do not depend on that.
+- The fishing, rod and bait fields are enabled on client 27410447 and server 27410843. Their effects still need a
+  check in a game. Catch rules and `FishCaughtEvent` work independently of these fields.
 - Not yet tried in a running game: the handout with a changed number, telling fish from boots and treasure, the one-step hold
   for an event handler, and a canceled catch.
 - A catch that does not fit the player's inventory: the game's code takes the whole catch back, as it does with one fish and a

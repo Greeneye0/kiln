@@ -29131,9 +29131,10 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
+        "call",
         "observe"
       ],
-      "doc": "Tells whether a button of the player's input changed in this step: input holds two u64 bit masks, and it returns true when the button's bit is set in the one at 8 and not in the one at 0. button is the bit's number (32 jump, 37 glide). Watch out: despite its name it isn't true for as long as the button is held, and it runs many times in every step. Kiln's own way: PlayerStates.InputOf.",
+      "doc": "Tests a button in the input passed by the caller. Its bit must be set in the u64 mask at 8 and clear in the mask at 0. The loot system uses this test for AreaLoot when choosing the player's pickup radius. For a player's input use PlayerStates.InputOf.",
       "params": [
         {
           "name": "input",
@@ -29147,7 +29148,7 @@
         }
       ],
       "returns": "bool",
-      "notes": "any: the movement systems ask it on job threads, the client's input code on the main thread. The mask at 8 is most likely this step's and the one at 0 the step before (then it means the button goes down); that order isn't measured."
+      "notes": "Movement and loot systems ask on job threads, the client's input code on the main thread. Observers also see the loot filter's call."
     },
     {
       "id": "abilities.abilityTest",

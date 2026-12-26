@@ -18,6 +18,8 @@ Game* sim_game();
 void sim_resource_table(uint64_t capacity, bool shrink_between_reads = false);
 
 void sim_update();  // one simulated FxController update
+unsigned sim_culling_reads();
+unsigned sim_culling_writes();
 uint64_t sim_params_applied();
 void sim_last_param(uint32_t* hash, uint32_t* type, float* first_float);
 uint64_t sim_preloads();

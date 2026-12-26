@@ -900,7 +900,7 @@ internal static partial class NetEngine
         }
         // A different villager graph (villager combat's moves merged or not, or merged differently) plays other animations for a fighting
         // villager's state ids: the same rule, when this server has the moves (a server without them lets a client with them in).
-        if (VillagerGraphGate.Difference(hello.Properties) is { } villagers)
+        if (VillagerGraphGate.Difference(hello.Properties, hello.KilnVersion) is { } villagers)
         {
             if (_config.ModSync != ModSyncPolicy.Off)
             {

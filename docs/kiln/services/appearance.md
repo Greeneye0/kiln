@@ -361,6 +361,13 @@ BodyRegions.Show(player.Entity, "my-mod:ears");
 var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who asks for it
 ```
 
+- **Undo one try-on.** Since 1.0, `BodyPlaces.EndTryOnAt(player.Entity, "my-mod:back")` removes just your mod's
+  choice for that place. It returns true if there was one. `TryOn` with a null part shows the place empty.
+  Each mod keeps its latest choice per place. The last mod to choose wins, and `TriedOn` shows those visible
+  choices. Undoing a choice or unloading that mod reveals the next one, or what the character wears now.
+  `EndTryOn(player.Entity)` still clears all mods' choices on that character. Changing worlds clears them too.
+  Try-ons stay on this PC. A 1.0 client can undo one place with a 33.x server. A 33.x client keeps its old
+  controls with a 1.0 server. The new behaviour has been tested with a simulated client and still needs a game check.
 - **Saved and sent.** What a character wears is in Kiln's look layer: saved with the character, restored on join and
   respawn, sent to players who have Kiln. The game's own bytes don't change, so players without Kiln, and an older Kiln,
   see the plain character. A layer without places is saved byte for byte as before. The parts of a mod that isn't loaded

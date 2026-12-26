@@ -102,7 +102,7 @@ public sealed class ToolTuningTests
     [Fact]
     public void TheNativePartAppendsTheRadiiAndTheFlag()
     {
-        Assert.Equal(136, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps and updrafts
+        Assert.Equal(140, Marshal.SizeOf<RulesNative.Player>());  // 0.2.0-dev.33.23 appended the flight's vertical speeds, 1.0 the air jumps, updrafts and glide turn back
         Assert.Equal(76, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.DigRadius)));
         Assert.Equal(88, (int)Marshal.OffsetOf<RulesNative.Player>(nameof(RulesNative.Player.DecayRadius)));
         Assert.Equal(288, Marshal.SizeOf<RulesNative.Status>());
@@ -114,7 +114,7 @@ public sealed class ToolTuningTests
         Assert.Equal(RulesNative.MineAny, part.Flags);
         Assert.Equal((2f, 3f, 0.5f, 4f), (part.DigRadius, part.RakeRadius, part.OvergrowthRadius, part.DecayRadius));
         var n = RulesNative.Of(part);
-        Assert.Equal((136u, 2f, 3f, 0.5f, 4f), (n.Size, n.DigRadius, n.RakeRadius, n.OvergrowthRadius, n.DecayRadius));
+        Assert.Equal((140u, 2f, 3f, 0.5f, 4f), (n.Size, n.DigRadius, n.RakeRadius, n.OvergrowthRadius, n.DecayRadius));
         var d = RulesNative.Of(RulesNativePart.Default);  // the default struct keeps the game's radii
         Assert.Equal((1f, 1f, 1f, 1f), (d.DigRadius, d.RakeRadius, d.OvergrowthRadius, d.DecayRadius));
         Assert.Contains("dig radius x2", part.ToString());

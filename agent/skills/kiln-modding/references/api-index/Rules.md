@@ -129,6 +129,7 @@ enum: Jump, FlightKey
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider boost in force (`PlayerRules.GlideBoost`); null when no rule set asks for one.
 - `GlideSink { get; init; } -> double` — The multiplier on how fast the glider sinks (`PlayerRules.GlideSink`).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider steering in force (`PlayerRules.GlideSteer`); null when no rule set asks for it.
+- `GlideTurn { get; init; } -> GlideTurnRule?` `1.0.0` — The glider turning and held-dive rule in force (`PlayerRules.GlideTurn`); null when no rule set asks for any of its...
 - `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool` `0.2.42` — The scoped removal waiver requested through `PlayerRules.IgnoreActiveAltarRemovalInhibitors`.
 - `IgnoreAreaOccupied { get; init; } -> bool` `0.2.35` — The player may place where something already is (`PlayerRules.IgnoreAreaOccupied`).
 - `IgnoreBasePermissions { get; init; } -> bool` — The player may build in other players' bases without their permission (`PlayerRules.IgnoreBasePermissions`).
@@ -189,10 +190,13 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 ## GlideSteerRule — Steering the glider's own nose (`PlayerRules.GlideSteer`): S raises it, a centred stick holds the pitch, W dives as in the game.
 - `const AngleLimit = 85 -> double` — The highest `GlideSteerRule.MaxClimbAngle`, degrees: never straight up, where the game's pitch measure folds over.
 - `static Default { get; } -> GlideSteerRule` — The default steering: every value at its default.
-- `DiveOnHeldForward { get; init; } -> bool` `1.0.0` — Whether Forward that is already held when the glider opens makes it dive.
 - `MaxClimbAngle { get; init; } -> double` — How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight).
 - `PullUpFactor { get; init; } -> double?` `1.0.0` — x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
-- `TurnFactor { get; init; } -> double?` `1.0.0` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
+
+## GlideTurnRule `1.0.0` — Turning the glider and diving on a held Forward (`PlayerRules.GlideTurn`), with or without `PlayerRules.GlideSteer`.
+- `DiveOnHeldForward { get; init; } -> bool` — Whether Forward that is already held when the glider opens makes it dive.
+- `Factor { get; init; } -> double?` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
+- `FactorWhileBack { get; init; } -> double?` — x the game's turn rate while Back (S, or back on the movement stick in normal stick mode) is held; while held it...
 
 ## LootReachRule `1.0.0` — How far a player collects (`PlayerRules.LootReach`), in metres above 0; a null number is the game's.
 - `LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)`
@@ -262,6 +266,7 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `GlideBoost { get; init; } -> GlideBoostRule?` — The glider flies like a plane: it climbs and dives where the player looks (climbing costs speed, diving gives it)...
 - `GlideSink { get; init; } -> double?` — x how fast the glider sinks (1 = the game's; 0 = holds its altitude).
 - `GlideSteer { get; init; } -> GlideSteerRule?` — The glider's own nose follows the movement keys: holding S raises it (up to `GlideSteerRule.MaxClimbAngle` above...
+- `GlideTurn { get; init; } -> GlideTurnRule?` `1.0.0` — How fast this player's glider turns, and whether a Forward held through take-off dives at once, with or without...
 - `IgnoreActiveAltarRemovalInhibitors { get; init; } -> bool?` `0.2.42` — Permit the game's pickup or dismantle check to ignore a build inhibitor for an ordinary target inside an active...
 - `IgnoreAreaOccupied { get; init; } -> bool?` `0.2.35` — Place where something already is: blocks and props go into terrain, other blocks and props (the cursor's "not enough...
 - `IgnoreBasePermissions { get; init; } -> bool?` — Build in other players' bases without their permission.
@@ -475,7 +480,7 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `CraftButtons { get; init; } -> bool` — Game client: the crafting menus' dry run through kiln.items (Craft enabled without the materials with FreeCrafting).
 - `CraftsFree { get; init; } -> ulong` — Recipe payments answered "paid" so far.
 - `CursorCleared { get; init; } -> ulong` — Cursor evaluations where a refusal flag was cleared.
-- `Detail { get; init; } -> string` — Native hook notes and the state of each player-view-distance hook.
+- `Detail { get; init; } -> string` — Native hook notes and the availability of player view distances, glider turning and held dive.
 - `DigsScaled { get; init; } -> ulong` — Damage values scaled.
 - `FallSpeed { get; init; } -> bool` `0.2.40` — The fall's gravity and top speed (`PlayerRules.FallSpeed`; gravity_apply_velocity_actor, with...
 - `Faults { get; init; } -> ulong` — Hook bodies that faulted; the game's own path ran instead.
@@ -485,10 +490,10 @@ enum: Unknown, Host, Kiln, KilnWithoutRules, Vanilla, Pending, Simulated
 - `FlyAllowed { get; init; } -> ulong` — Fly-gate decisions turned to allowed.
 - `FreeCrafting { get; init; } -> bool` — The recipe-payment hooks (FreeCrafting): crafts pay nothing inside the game's own transaction.
 - `GlideChanged { get; init; } -> ulong` — Glider steps changed (sink, stamina, boost).
-- `GlideDive { get; init; } -> bool` `1.0.0` — The hook behind a dive on a held forward (`GlideSteerRule.DiveOnHeldForward`) is available on this build.
+- `GlideDive { get; init; } -> bool` `1.0.0` — The hook behind a dive on a held forward (`GlideTurnRule.DiveOnHeldForward`) is available on this build.
 - `GlideSteer { get; init; } -> bool` — The glider's pitch step (GlideSteer; actor_rotation).
 - `GlideSteered { get; init; } -> ulong` — Glider pitch steps steered so far.
-- `GlideTurn { get; init; } -> bool` `1.0.0` — The hook behind a steered glider's turn factor (`GlideSteerRule.TurnFactor`) is available on this build.
+- `GlideTurn { get; init; } -> bool` `1.0.0` — The hook behind a glider's turn factors (`GlideTurnRule.Factor`, `GlideTurnRule.FactorWhileBack`) is available on...
 - `Gliding { get; init; } -> bool` — The glider's hooks (UnlimitedGliding, GlideSink, GlideBoost).
 - `KeptConsumables { get; init; } -> bool` — The two consume removals (KeepConsumables: fired arrows, thrown items, staff ammunition).
 - `KeptFoodAndPotions { get; init; } -> bool` — The buff item's consume removal (KeepConsumables: food, drinks, potions, bandages).

@@ -325,7 +325,8 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
   offset (8); u8 flags (bit 0 valid); u8 count (6); s32 values[6]}`): current `0x6951df16` (whole seconds), max
   `0xb34ad82f`, base max `0x31a34ef4` (flame level x the server's `shroudTimeFactor`, `fog_power_max_scaling`
   `0x56aa0`), maxSubtract `0xb3a1581c`. `FogResistanceState {float accumulatedValue}` (`0xa926ed49`) holds the fraction.
-- **Drain:** `fog_resistance_update` (#349, `0xc1c70`, client `0x2d5cd0`, server world) clears `InFog` (actor state
+- **Drain:** `fog_resistance_update` (#349, `0xc1c70`, client `0x2d5cd0`; the server world and a client's prediction
+  world, program flags 0 on both) clears `InFog` (actor state
   13), skips the dead and the underwater, makes the fog type 1 in a safe zone (state 14), then dispatches on
   `EnvironmentSensor.fogType` (`bl`): 0/1 recover +25/s toward max; 2 (dangerous) -1/s, 3 (deadly) -100/s, then sets
   `InFog`; 2 and above run the death check.
@@ -346,6 +347,25 @@ thread. Kiln notes the impact's player argument (arg 0, read as kiln.gameplay do
   `StepDelta` duration times the drain rate, plus one second for the fractional accumulator, so a slow step cannot
   drain through the floor. The dispatch register changes only after the actor write succeeds. The
   accumulator is never touched, so when the rule ends the game counts down from where the timer stands.
+- **A joined player's own game decides the death too.** The prediction list leaves out only the 16 components with the
+  attribute `no_prediction` (docs/re/network.md); `FogResistance`, `FogResistanceState`, `EnvironmentSensor` and `Health`
+  are not among them **[dis]**, so the client runs the drain and the death check ahead of the server on its predicted
+  copy. There the hook takes the local player's rules (`glide_rules`). Up to 0.2.0-dev.33.36 it took only the server's
+  per-entity rules, which a joined client does not have: with the timer below 1 on the server, deadly fog (3) sets the
+  predicted health to 0 in the first step ahead, while dangerous fog (2) takes only `dt x HealthMax` a step and the next
+  snapshot puts it back. A player's reports from 0.2.0-dev.33.36 fit both (KR-NHQT: joined game, creative on, red ground)
+  **[rt]**: once the timer flickered between 0 and 1 without a death, as fog 2 gives; in deadly Shroud the death text
+  flickered, E did not respawn them, and after creative was switched off the respawn prompt did not come back until they
+  had left and joined again. On the server the death after creative off is an ordinary one (`Player_Death`, the same
+  states as a player who never had the rule; lab `creative.red-tar`), so what was stuck was their own game, after deaths
+  that never happened on the server.
+  The corrected hook was not yet seen in a joined game. Hook test: `shroud_hook_test.cpp`.
+- **Red ground empties the timer by itself.** Terrain material 16 (`DeadlyFog`) puts the buff
+  `60d5ff8d-676d-48a1-b937-78302a7a8dc8` on whoever stands in it; its impact `462c2dad-4633-4527-834c-402298af37a9` takes
+  3 % of the most straight off `0x6951df16` every 144 ms **[cap]**. That does not go through `fog_resistance_update`, so
+  the freeze does not stop it: with `SHROUD_FREEZE` the timer runs to 0 and then stays between 0 and 1, the server keeps
+  the player at full health (lab `creative.red-tar`, 45 s); without the rule they are dead within about 2 s in deadly
+  Shroud **[rt]**.
 - Other levers that do not freeze it: `shroudTimeFactor` (server-wide max), max adders (skills, flame level), the
   debug program `debug_god_mode_fogresistance` (`0x54fd0`, zeroes `0x11c09660`, which the drain never reads).
 
@@ -580,22 +600,27 @@ continues 12 bytes on, past the call. ProgramContext is in r13.
 The two calls are Air Time's (Greeneye0, MIT), which replaces them; Kiln steps over them so that other chains on the
 same call keep their place. Not seen at runtime.
 
-### 7.7 The steered glider's turn and the held dive: `rules/GlideTurnStep` and `rules/GlideDiveArm` **[dis]**
-Since 1.0 (sigdb/symbols/server.d/rules-glide-input.json; `native/services/rules/glide_input.cpp`).
+### 7.7 The glider's turn and the held dive: `rules/GlideTurnStep` and `rules/GlideDiveArm` **[dis]**
+Since 1.0 (sigdb/symbols/server.d/rules-glide-input.json; `native/services/rules/glide_input.cpp`). Both work with or
+without `GlideSteer`.
 
 **Turn.** `actor_rotation`'s glider branch builds the yaw target from the stick (`glider.yaw_speed` x deg2rad x x x dt),
 and holds the step toward it to `yaw_speed` x deg2rad x dt. At `rules/GlideTurnStep`, the instruction after that clamp,
-xmm7 is the step in radians and xmm15 the old yaw. Kiln's mid hook multiplies xmm7 for a player with
-`GlideSteer.TurnFactor`. It is the same frame as `rules/GlideSteer` (context at `rbp + rot.ctx`, PlayerInput at
-`rbp + (int8)rot.player_input`). The yaw speed is read twice (the target and the clamp): one place behind both scales
-them together.
+xmm7 is the step in radians and xmm15 the old yaw. Kiln's mid hook multiplies xmm7 for a player with `GlideTurn.Factor`
+or `GlideTurn.FactorWhileBack`. It is the same frame as `rules/GlideSteer` (context at `rbp + rot.ctx`, PlayerInput at
+`rbp + (int8)rot.player_input`). For `FactorWhileBack`, it reads the same replicated `PlayerInput`'s movement stick
+forward axis (`PlayerInput + rules/input.stick + 4`, W = +1, S = -1) and stick input mode (`PlayerInput +
+rules/input.stick_mode`, `0` = `YawSpeedPitchSpeed`, `1` = `YawSpeedPitchTargetAngle`). Both the server and client
+prediction use Air Time's Back range `-1.01 <= stick.y < -0.24` in mode 0 (`glide_steer_math.h` `glide_back_held`).
+Mode 1 carries a target pitch angle. Kiln skips both input reads when Back cannot change this player's rate.
+The game reads yaw speed twice, for the target and for the clamp. Scaling the final step covers both.
 
 **Dive.** `player_control_locomotion` asks `combat.actorStateTest` whether the actor is gliding
 (`players.controlLocomotion#glidingCheck`). While it is, and until `DynamicLocomotion`'s byte at
 `motion.glide_dive_ready` is 1, it caps the stick's forward axis at 0; the byte turns 1 once the axis is at most 0.5
 (or in stick input mode 1), and 0 when not gliding. `rules/GlideDiveArm` is the instruction after the call (al = the
 answer, r13 = the ProgramContext, DynamicLocomotion at `rbp + (int8)glide_dive.motion`): Kiln's mid hook writes the 1
-for a gliding player with `GlideSteer.DiveOnHeldForward`.
+for a gliding player with `GlideTurn.DiveOnHeldForward`.
 
 A wrapper of that named call gets only the callee's two arguments (the actor and the state), so it has neither the
 context nor the motion component: hence a hook of Kiln's own behind the call. The two work together, the hook seeing

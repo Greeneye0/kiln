@@ -849,9 +849,43 @@ class Game(unittest.TestCase):
         for x in (0x4FC657A1, 0xBBE845A5, 0x97792874, 0x9F7A0B07, 0xCA3C2E97, 0x42756D9D, 0x5D8FED2B, 0x5E840C07, 0x1490BED7, 0x1A8DBBBB, 0x28689701, VG.SPRINT_INPUT,
                   0xE62F5023, 0x2003695A, 0x6390DE69):  # the harvest swing: Mine_Wood_Loop, Mine_Wood_End (the axe's chop), MineOre (the pickaxe)
             self.assertIn(x, ids, hex(x))
-        self.assertEqual(rep["states"][-1], "SM_Use_Tools_Items_FullBody/Mine")
+        self.assertEqual(rep["states"][-1], "SM_GroundedLocomotion/Ranged_FullBody")
         val = Decoder(types, max_array=1 << 26).decode(types.get(GRAPH), out)
         by = {n["value"]["id"]["value"]: n["value"] for n in val["nodeDefinitions"]}
+        from anicook import posestack
+        self.assertLessEqual(posestack.most(val), posestack.room(102))
+        self.assertIn("SM_GroundedLocomotion/Ranged_FullBody", rep["states"])
+        upper = by[by[val["rootNode"]["value"]]["input"]["value"]]
+        ranged = by[upper["base"]["value"]]
+        self.assertEqual((upper["blendOptions"]["blendMode"], upper["blendOptions"]["boneMask"]),
+                         ("Override", "7e153eab-d5b4-4246-a7f4-810e8205b5ca"))
+        self.assertEqual(ranged["blendOptions"]["blendMode"], "Additive")
+        for layer, name in [(ranged, "SM_Ranged_Attack_Additive"), (upper, "SM_UpperBodyOverride")]:
+            self.assertEqual(by[layer["layer"]["value"]]["debugName"], name)
+        player = PG.Graph(Decoder(types, max_array=1 << 26).decode(types.get(GRAPH), Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes()))
+        for name in ("SM_Ground_Bow_Overlay", "SM_Staff_Overlay", "SM_Wand_Overlay"):
+            machine = next(m for m in player.machines if m["debugName"] == name)
+            checks = [player.by_id[x] for x in VG._closure(player, [machine["id"]["value"]])
+                      if player.by_id[x]["type"] in ("IsOverlayActive", "IsOverlayActiveList")]
+            self.assertTrue(checks, name)
+            for condition in checks:
+                self.assertEqual(condition, by[condition["id"]["value"]])
+        again, second = VG.merge(out, Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes(), types)
+        self.assertEqual(again, out, second)
+        # The 33.x graph, including a pose supplied by a mod, keeps every state at its old index.
+        with mock.patch.object(VG, "_ranged"):
+            legacy, _ = VG.merge(Path(os.environ["KILN_VILLAGER_GRAPH"]).read_bytes(), Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes(), types)
+        pose = mod_states({"salute": villager_state("Parry_FullBody", kind="pose")})[1]
+        def with_pose(graph):
+            raw, status = PG.merge(graph, types, [pose], clip_facts, villagers=True)
+            self.assertEqual(status["states"][0]["status"], "live", status)
+            return PG.Graph(Decoder(types, max_array=1 << 26).decode(types.get(GRAPH), raw))
+        old, new = with_pose(legacy), with_pose(out)
+        for m in old.machines:
+            nxt = new.by_id[m["id"]["value"]]
+            self.assertEqual(nxt["states"][:len(m["states"])], m["states"], m["debugName"])
+            for s in m["states"]:
+                self.assertEqual(old.by_id[s["value"]]["debugName"], new.by_id[s["value"]]["debugName"])
         self.assertIn(VG.SPEED_INPUT, [x["value"] for x in val["floatParameters"]["parameterIds"]])
         wa, wb = by[VG.node_id("walkrun.a")], by[VG.node_id("walkrun.b")]
         ra, rb = by[VG.node_id("run.a")], by[VG.node_id("run.b")]

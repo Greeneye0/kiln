@@ -164,6 +164,8 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 
 ## Vfx — Play any VFX from code, at a position or attached to an entity's slot.
 - `static Available { get; } -> bool` — Client: kiln.vfx can reach the game on this build (capabilities `kiln.vfx`, `vfx.play`).
+- `static ClearDrawDistance(VfxId vfx) -> bool` `1.0.0` — Releases this mod's hold.
+- `static DrawDistance(VfxId vfx) -> VfxDrawDistance?` `1.0.0` — Reads a loaded effect's draw distances, or null when unavailable.
 - `const EntityParametersComponent = "VfxParametersOverwriteComponent" -> string` `0.2.56` — The per-entity component that overrides it: `useVfxDefaultParameters` (a bool at 0), then the block at 4.
 - `static GameLayouts { get; } -> IReadOnlyList<VfxLayout>` `0.2.56` — Every game VFX that takes parameters, in GUID order (about 1,400): for a picker, or to find a VFX by its...
 - `static GameLayoutsSource { get; } -> string` `0.2.56` — The game data the catalog of `Vfx.GameLayouts` was read from (its header line, with `svn=` its data build), and in a...
@@ -185,6 +187,7 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 - `static Set(VfxHandle h, string parameter, Vector3 value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, float value) -> void` — Sets a named parameter of a running VFX.
 - `static Set(VfxHandle h, string parameter, int value) -> void` — Sets a named parameter of a running VFX.
+- `static SetDrawDistance(VfxId vfx, float min, float max) -> bool` `1.0.0` — Requests a draw range in metres for every instance of this effect on this client.
 - `static State(VfxHandle h) -> VfxState` — The handle's state.
 - `static Status() -> VfxStatus` — kiln.vfx's and the relay's state.
 - `static StatusJson() -> string` — Diagnostics as JSON (status and recent handles, client).
@@ -221,6 +224,20 @@ enum: Root, Head, Chest, Pelvis, FootL, FootR, FootRL, FootRR, HandR, HandL, Kne
 
 ## VfxCloneExtensions `0.2.56` — A VFX's parameters on a template clone (K12, since 0.2.0-dev.32.37).
 - `static WithVfxParameters(this GameDataClone clone, VfxId vfx, VfxParams? values = null) -> GameDataClone` — Makes the clone carry `vfx` with these parameters: its `VfxComponentResource.vfx`, and the block (the VFX's defaults...
+
+## VfxDistance `1.0.0` — Distances in metres where an effect starts fading and disappears.
+- `VfxDistance()`
+- `VfxDistance(float Min, float Max)`
+- `Max { get; init; } -> float` — From this distance in metres on, the effect isn't drawn.
+- `Min { get; init; } -> float` — From this distance in metres on, the effect fades.
+
+## VfxDrawDistance `1.0.0` — A loaded effect's distances on this client.
+- `VfxDrawDistance()`
+- `VfxDrawDistance(VfxDistance Game, VfxDistance Shown, VfxDistance? Wanted, VfxDistance? OwnHold)`
+- `Game { get; init; } -> VfxDistance` — The game's own distances for this effect.
+- `OwnHold { get; init; } -> VfxDistance?` — The distances your mod holds, or null without a hold of its own.
+- `Shown { get; init; } -> VfxDistance` — The distances the effect is drawn with now.
+- `Wanted { get; init; } -> VfxDistance?` — The distances of the newest hold of any mod, or null without one.
 
 ## VfxEndReason — Why a VFX is `VfxState.Stopped` or `VfxState.Failed`.
 enum: None, Finished, Stopped, EntityGone, UnknownVfx, StartFailed, TimedOut, WorldEnded, Fault, Refused, NoInstance

@@ -21,7 +21,7 @@ internal static unsafe class RulesCaps
         "rules.active_altar_placement", "rules.active_altar_removal",
         "rules.tool_radius", "rules.mine_any",  // since 0.2.0-dev.32.16
         "rules.landing",  // since 0.2.0-dev.32.17
-        "rules.air_jumps", "rules.updrafts", "rules.landing_roll",  // since 1.0
+        "rules.air_jumps", "rules.updrafts", "rules.landing_roll", "rules.glide_turn", "rules.glide_dive",  // since 1.0
     ];
 
     internal static readonly ServiceCapRows Rows = new(Service, Report);

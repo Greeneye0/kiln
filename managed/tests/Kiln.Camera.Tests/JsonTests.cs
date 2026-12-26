@@ -21,6 +21,17 @@ public sealed class JsonTests
     private static string Write(CameraOverride request) => (string)Invoke(typeof(CameraOverride).GetMethod("ToJson", Type.EmptyTypes), request)!;
 
     [Fact]
+    public void ClipPlanesRoundTripOnlyOnTheClient()
+    {
+        var lens = new CameraOverride { NearPlane = 2, FarPlane = 100 };
+        var request = lens;
+        Assert.Equal(lens, Read(Write(request)));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(request, CameraEndpoint.Remote, new EntityId(1), "test"));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(lens with { NearPlane = 110 }, CameraEndpoint.Local, default, "test"));
+        Assert.Throws<ArgumentException>(() => CameraRequests.Build(lens with { FarPlane = null }, CameraEndpoint.Local, default, "test"));
+    }
+
+    [Fact]
     public void Lens_json_is_the_typed_record_in_camelCase_and_integer_milliseconds()
     {
         var request = new CameraOverride(Lens: new CameraLens(40), Duration: TimeSpan.FromMilliseconds(1500), Blend: new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)));

@@ -499,11 +499,9 @@ void exit_call(uint32_t code) {
 // Wherever the link is placed, Kiln's own exit steps run first: the task pool refuses new tasks, kiln.engine closes its
 // write gate and the pool parks, before the process ends the pool's threads (ntdll!RtlExitUserProcess runs the link
 // before the loader lock and before it ends the other threads, on Windows as under Wine); then the plugins' handlers.
-// Those are proven under Wine only (Linux servers, Proton clients, the Steam Deck); on native Windows they are off by
-// default in this release (dev.24 called no handler there either), and the link runs Kiln's own steps only.
-// kiln.json "unloadAtExit": "auto" (the default: every handler under Wine, Kiln's own steps on native Windows), "on"
-// (every handler) or "off" (no link at all, also no step of Kiln's own); case does not matter, and any other value
-// counts as "auto" and is warned about. The block between the markers is pure (no Windows, no Kiln calls):
+// On Windows, Wine and Proton, "unloadAtExit" defaults to "auto". Both "auto" and "on" call the plugins after the park.
+// "off" skips the entire link, including Kiln's own steps. Case does not matter. Any other value gives a warning
+// and counts as "auto". The block between the markers is pure (no Windows, no Kiln calls):
 // native/core/tests/test-unload.sh cuts it out of this file and runs its decision table.
 // unload-policy:begin
 struct UnloadPolicy {
@@ -526,17 +524,10 @@ inline UnloadPolicy unload_policy(std::string_view wine, const std::string* sett
                                      : "kiln.json \"unloadAtExit\": " + (v == "auto" ? v : "\"" + v + "\"");
     if (v == "off") {
         p.says = "off (" + key + ")";
-    } else if (v == "on") {
-        p.armed = p.plugins = true;
-        p.says = wine.empty() ? "on on native Windows (" + key + "; proven under Wine only)"
-                              : "on (Wine " + std::string(wine) + "; " + key + ")";
-    } else if (!wine.empty()) {
-        p.armed = p.plugins = true;
-        p.says = "on (Wine " + std::string(wine) + "; " + key + ")";
     } else {
-        p.armed = true;
-        p.says = "Kiln's own exit steps only on native Windows (plugin on_unload handlers are off there by default, not "
-                 "yet proven; " + key + "); kiln.json \"unloadAtExit\": \"on\" calls them too, \"off\" places no link";
+        p.armed = p.plugins = true;
+        const std::string platform = wine.empty() ? "native Windows" : "Wine " + std::string(wine);
+        p.says = "on (" + platform + "; " + key + ")";
     }
     return p;
 }

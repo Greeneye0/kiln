@@ -235,6 +235,9 @@ typedef struct KilnPlayerAnimApi {
      * sequence's SetAnimationEvent names), 0 when it does not. An overlay's id is not such an id. KILN_ERR_NOT_FOUND: no
      * such graph; KILN_ERR_UNAVAILABLE: this build's graph cannot be read. */
     KilnResult(KILN_CALL* graph_enters)(const uint8_t guid[16], uint32_t state_id, uint32_t* out);
+    /* Since 1.0. Any thread. Hash of the exact 33.x merge from these inputs for the join check.
+     * Empty if there is no compatible older graph. villager_graph_hash still reports the full merge. */
+    KilnStr(KILN_CALL* villager_legacy_hash)(void);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

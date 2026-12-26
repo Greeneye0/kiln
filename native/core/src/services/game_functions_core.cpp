@@ -1108,6 +1108,7 @@ struct GameFunctionsCore::Impl {
 
     std::mutex install_mu;  // lock order: install_mu < mu
     std::mutex mu;
+    game_functions::NonAdvancedUseLog use_log;
     uint64_t next_handle = 1;
     uint64_t next_seq = 1;
     std::unordered_map<KilnHandle, HandleEntry> handles;
@@ -1571,16 +1572,16 @@ struct GameFunctionsCore::Impl {
             if (cf.desc.stability == KILN_GF_STABILITY_ADVANCED) return;
             const std::string owner_label =
                 known_name.empty() ? name_of_owner(owner) : std::string(known_name);
-            bool first = false;
+            using Notice = game_functions::NonAdvancedUseLog::Notice;
+            Notice notice = Notice::Repeat;
             {
                 std::lock_guard l(mu);
+                if (!owner_is_alive(owner)) return;  // a call begun before retirement must not reopen the count
                 const bool seen =
                     std::find(cf.non_adv_users.begin(), cf.non_adv_users.end(), owner_label) != cf.non_adv_users.end();
-                if (!seen) {
-                    if (cf.non_adv_users.size() < kMaxNonAdvUsersPerFunc) {
-                        cf.non_adv_users.push_back(owner_label);
-                        first = true;
-                    }
+                if (seen || cf.non_adv_users.size() < kMaxNonAdvUsersPerFunc) {
+                    if (!seen) cf.non_adv_users.push_back(owner_label);
+                    notice = use_log.note(owner, owner_label, func_idx);
                 }
                 if (owner != 0 && !mod_use_noted(cf, owner)) {
                     if (!cf.noted_store) {
@@ -1591,8 +1592,8 @@ struct GameFunctionsCore::Impl {
                         cf.noted_store[cf.noted_next++ % kMaxNonAdvUsersPerFunc].store(owner, std::memory_order_relaxed);
                 }
             }
-            if (first) {
-                if (env.report_non_advanced_use) {
+            if (notice != Notice::Repeat) {
+                if (notice == Notice::Individual && env.report_non_advanced_use) {
                     env.report_non_advanced_use(env.ctx, owner, owner_label, cf.id, cf.desc.stability);
                 }
                 if (notify_hooks && env.notify_changed) {
@@ -4564,6 +4565,7 @@ uint32_t GameFunctionsCore::revoke_owner(KilnOwner owner) {
 
     {
         std::lock_guard l(impl_->mu);
+        impl_->use_log.retire(owner);
         for (Impl::ColdCall& cc : impl_->calls) {  // what was refused to a mod that is gone is no conflict any more
             const auto gone = std::remove_if(cc.refused.begin(), cc.refused.end(),
                                              [owner](const auto& r) { return r.owner == owner; });
@@ -5535,7 +5537,7 @@ KilnResult GameFunctionsCore::resolve_address(uintptr_t addr, char* buf, size_t 
     return copy_out(label, buf, cap, out_len);
 }
 
-std::string GameFunctionsCore::report_json_string() {
+std::string GameFunctionsCore::report_json_string(std::vector<game_functions::NonAdvancedUseSummary>* summaries) {
     using ojson = nlohmann::ordered_json;
 
     // Evaluate capability flags and dynamic provider liveness outside mu_ so env callbacks never run under lock.
@@ -5655,6 +5657,7 @@ std::string GameFunctionsCore::report_json_string() {
 
     {
         std::lock_guard l(impl_->mu);
+        if (summaries) impl_->use_log.drain_summaries(*summaries);
         for (uint32_t i = 0; i < impl_->num_funcs; ++i) {
             const auto& cf = impl_->cold_funcs[i];
             if (!cf.non_adv_users.empty()) {
