@@ -113,6 +113,7 @@ internal static class ServiceNames
         "kiln.repl",
         "kiln.repl.lab",
         "kiln.repl.net",
+        "kiln.resource_copies",
         "kiln.routines",
         "kiln.rules",
         "kiln.rules.base_count",

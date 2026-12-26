@@ -7,12 +7,15 @@
 // The lines it understands, in the order a join writes them (real lines in docs/re/players.md):
 //   [online] Added peer 0(1) (steamid:76561198000000001)
 //   [online] Client '76561198000000001' authenticated by steam
+//   [session] Unable to find machine for peer 0(1).       (names the connection the next player belongs to)
 //   [session] Remote player added. Player handle: 0(0)
 //   [server] Machine '1': Player '0(0)' logged in
 //   [server] Player 'Name' logged in with Permissions:\n\t - CanKickBan\n ...      (one message, or one line each)
 // and a leave:
 //   [server] Remove Entity for Player 'Name'   /   [server] Remove Player 'Name'
 //   [online] Removed peer 0(1)                 /   [session] Player removed. Player handle: 0(0)
+// A connection can also end between "authenticated" and "Remote player added" (the server refuses it, or it drops):
+//   [online] Removed peer 2(1)
 // Player handle "N(g)": N is the slot; the player entity is N + 1 ("Player EntityId 1" is slot 0's).
 #pragma once
 #include <array>
@@ -60,10 +63,16 @@ private:
     void line(std::string_view l, std::vector<LogEvent>& out);
     void leave(uint32_t slot, std::vector<LogEvent>& out);
     int slot_by_name(std::string_view name, bool in_game_only) const;
+    uint64_t take_steam();                // the steam id of the player the current line adds
+    void forget_peer(uint32_t peer);      // the connection is gone: its steam id can belong to no later player
 
     std::array<LogSlot, kSlots> slots_{};
     std::map<uint32_t, uint64_t> peers_;  // peer index -> steam id ("Added peer")
-    std::deque<uint64_t> authed_;         // authenticated steam ids not yet given to a player
+    // The game adds a player while it handles that connection's join request, and looks the connection's machine up
+    // first ("Unable to find machine for peer P"). So the peer named last before "Remote player added" is the player's.
+    bool joining_ = false;                // such a line came and no player was added since
+    uint32_t joining_peer_ = 0;
+    std::deque<uint64_t> authed_;         // authenticated steam ids not yet given to a player (used without that line)
     uint64_t last_peer_steam_ = 0;
     int pending_login_ = -1;              // slot of the last "Machine 'm': Player 'N(g)' logged in"
     int perms_for_ = -1;                  // slot whose "\t - CanX" lines follow

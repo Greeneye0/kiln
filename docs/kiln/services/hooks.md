@@ -143,6 +143,10 @@ another mod, another loader or a Kiln patch stands on it. `kiln.log` says it onc
 `GameFunctions.NamedCalls(id)`, `FindNamedCall(name)` and `NamedCallWrappers(name)`; wrapping is native, like `wrap`.
 `state/hooks.json` lists the wrapped calls under `calls`.
 
+Since 1.0 both also carry `symbol` (C#: `Symbol`): the call's name in the signature database. A native mod that knows
+a place finds its named call by walking `call_at` and comparing, without a list of Kiln's names of its own. It is
+never an address. A mod built before passes the older `size` and gets everything up to `reason`.
+
 What a wrapper on a call cannot do:
 
 - It gets the callee's arguments, not the locals of the function around the call. The jump from the call to the first

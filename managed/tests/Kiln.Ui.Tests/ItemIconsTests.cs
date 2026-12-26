@@ -356,7 +356,7 @@ public sealed class ItemIconsTests : IDisposable
     {
         var text = File.ReadAllText(Path.Combine(RepoRoot(), "native", "services", "ui", "image_budget.h"));
         int Num(string name) => int.Parse(Regex.Match(text, $@"constexpr uint32_t {name} = (\d+);").Groups[1].Value);
-        return Num("kDescriptorPoolSize") - Num("kReserved");
+        return Num("kMaxImages");
     }
 
     [Fact]

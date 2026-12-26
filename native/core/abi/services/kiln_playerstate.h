@@ -153,6 +153,9 @@ enum {
     KILN_PLAYER_INPUT_JUMP = 0x04u,
     KILN_PLAYER_INPUT_SPRINT = 0x08u,
     KILN_PLAYER_INPUT_SNEAK = 0x10u,
+    /* since 1.0: the right mouse button (the input of the game's Block binding) with keyboard and mouse, or the pad's aim
+     * trigger (RangedCombatArm), by the device of the player's sample, whatever is in hand */
+    KILN_PLAYER_INPUT_SECONDARY_BUTTON = 0x20u,
 };
 enum {
     KILN_PLAYER_INPUT_UNAVAILABLE = 0u,
@@ -171,7 +174,7 @@ typedef struct KilnPlayerInputSample {
     uint64_t sample_step, read_step;
     float move[2];         /* local right and forward, in the unit disk */
     float look[3];         /* camera forward in world space, unit length */
-    uint32_t held, pressed, released; /* jump/sprint/sneak bits use the same values as fields */
+    uint32_t held, pressed, released; /* jump/sprint/sneak/second-button bits use the same values as fields */
 } KilnPlayerInputSample;
 
 /* Since dev.33: per-slot gear visibility (Helmet, UpperBody, LowerBody, Feet, Gloves).

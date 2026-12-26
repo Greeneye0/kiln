@@ -11,7 +11,7 @@ const SCHEMA: &str = include_str!("../../../../schema/kiln-blocks.schema.json");
 /// `villagerCombat` (0.2.0-dev.31.33) are read by kiln.boot's patches collector, not by Kiln.Blocks, and their names do not share the blocks' name space, so the
 /// duplicate-name rule must not see them. `statImports` (0.2.0-dev.31) is a list of other mods' stats the UI blocks show, no block kind; `buffTags`
 /// (0.2.0-dev.32.37) is a table of buff ids to tags, no block kind.
-const NOT_SECTIONS: &[&str] = &["$schema", "format", "comment", "resourcePatches", "baseRules", "villagerCombat", "statImports", "buffTags"];
+const NOT_SECTIONS: &[&str] = &["$schema", "format", "comment", "resourcePatches", "resourceCopies", "baseRules", "villagerCombat", "statImports", "buffTags"];
 
 fn schema_sections() -> BTreeSet<String> {
     let v: serde_json::Value = serde_json::from_str(SCHEMA).expect("kiln-blocks.schema.json parses");

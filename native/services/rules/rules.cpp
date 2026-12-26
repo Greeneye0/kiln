@@ -2658,6 +2658,7 @@ void KILN_CALL on_ready(void*) {
         std::lock_guard lock(g_detail_mu);
         g_detail = g_detail == "every hook installed" ? "off on this build: " + tune_off : g_detail + ", " + tune_off;
     }
+    kiln_rules_base_count::ready();
 }
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {

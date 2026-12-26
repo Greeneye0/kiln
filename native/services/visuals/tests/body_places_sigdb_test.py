@@ -145,6 +145,19 @@ def make_case(steam, path):
         def test_features_resolve(self):
             self.on()
 
+        def test_qualification_matches_measured_constants(self):
+            self.on()
+            sha = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+            for f in FEATURES:
+                qual = self.doc["features"][f].get("qualification")
+                self.assertIsInstance(qual, dict, f"client-{steam}: {f} missing qualification")
+                self.assertEqual(qual.get("side"), "client")
+                entry = next((b for b in qual.get("builds", []) if b.get("exe_sha256") == sha), None)
+                self.assertIsNotNone(entry, f"client-{steam}: {f} qualification missing {sha[:12]}")
+                self.assertEqual(entry.get("steam_build"), steam)
+                for cname, want in entry.get("constants", {}).items():
+                    self.assertEqual(self.constants[cname]["value"], want, f"client-{steam}: {f} {cname}")
+
         def test_the_worker_calls_these(self):
             calls = worker_calls(self.image, self.rva("body/EquipmentWorker"), self.on())
             for name in CALLS:
@@ -215,13 +228,24 @@ class BodyPlacesCatalog(unittest.TestCase):
                 have = {f["name"]: f for f in types[name]["fields"]}
                 for field, size in fields.items():
                     self.assertIn(field, have, f"client-{steam}: {name}.{field}")
-                    end = min([f["offset"] for f in have.values() if f["offset"] > have[field]["offset"]]
-                              + [types[name]["size"]])
-                    self.assertGreaterEqual(end - have[field]["offset"], size, f"client-{steam}: {name}.{field}")
+                    # exactly: resolve_layout turns the parts off for any other size
+                    self.assertEqual(types[have[field]["type"]]["size"], size, f"client-{steam}: {name}.{field}")
             flags = {v["name"]: v["value"] for v in types["keen::ecs::ClientPlayerFlags"]["values"]}
             self.assertIn("IsInFirstPerson", flags, f"client-{steam}")
             seen += 1
         self.assertGreater(seen, 0)
+
+    def test_rendermodel_renderdata_reflection(self):
+        # body_regions.cpp resolves RenderModel.renderData (32-byte ResourceContentReference) + .hash (16-byte ContentHash)
+        path = ROOT / "tools/modelcook/tests/fixtures/types-rendermodel.json"
+        types = {t["name"]: t for t in json.loads(path.read_text())["types"]}
+        rm_fields = {f["name"]: f for f in types["keen::RenderModel"]["fields"]}
+        self.assertEqual(rm_fields["renderData"]["type"], "keen::ResourceContentReference")
+        self.assertEqual(types["keen::ResourceContentReference"]["size"], 32)
+        rcr_fields = {f["name"]: f for f in types["keen::ResourceContentReference"]["fields"]}
+        self.assertEqual(rcr_fields["hash"]["offset"], 0)
+        self.assertEqual(rcr_fields["hash"]["type"], "keen::ContentHash")
+        self.assertEqual(types["keen::ContentHash"]["size"], 16)
 
 
 def load_tests(loader, tests, pattern):

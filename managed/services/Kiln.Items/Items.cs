@@ -309,6 +309,11 @@ public static unsafe partial class Items
     {
         var r = NewRequest(target, item, count);
         if (GearFlags(ref r, gear, item) is { } bad) return Invalid(target, item, count, bad);
+        if (SkillPointItems.IsSkillPoint(item))
+        {
+            Require("Items.Give");
+            return SkillPointItems.Give(mod, target, count, options);
+        }
         if (options.HasFlag(GiveOptions.Notify)) r.Flags |= ItemsNative.Notify;
         if (options.HasFlag(GiveOptions.AllOrNothing)) r.Flags |= ItemsNative.AllOrNothing;
         if (options.HasFlag(GiveOptions.NoMerge)) r.Flags |= ItemsNative.NoMerge;

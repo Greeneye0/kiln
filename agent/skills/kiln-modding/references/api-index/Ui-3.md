@@ -91,6 +91,7 @@
 - `Captures { get; } -> long` — Captures completed into it.
 - `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
 - `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
+- `Content { get; } -> RenderTextureContent` `1.0.0` — What the texture shows now: Empty, a capture's Picture or World, or the mod's own Pixels (`RenderTexture.SetPixels`...
 - `Covered { get; } -> bool` — Kiln's screen pass (its effects, the blurred backdrop behind Kiln's menus) drew over the last captured frame.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The name given at creation, or "Render texture WxH".
@@ -98,19 +99,26 @@
 - `Frame { get; } -> ulong` — The overlay frame (present count) of the last completed capture; 0 before the first.
 - `Height { get; } -> int` — Height in pixels (1..4096), fixed at creation.
 - `Image { get; } -> UiImage` — The image to draw: Kiln's (its Dispose does nothing), the same object for the texture's life.
-- `LastRefusal { get; } -> RenderTextureReason` — The last capture request's refusal (None: accepted).
-- `Pending { get; } -> bool` — A capture waits for one of Kiln's overlay frames.
-- `PixelsReady { get; } -> bool` — The last capture's pixels can be read (`RenderTexture.ReadPixels`; asked with readBack).
-- `ReadPixels() -> byte[]?` — The last capture's pixels (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes of 8-bit...
+- `LastRefusal { get; } -> RenderTextureReason` — Why the last capture asked for, or the last picture set, was refused (None: it was not).
+- `MemoryBytes { get; } -> long` `1.0.0` — The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way.
+- `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
+- `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
+- `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
+- `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
 - `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
+- `SetPixels(ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts your mod's own picture on the texture: 8-bit sRGB RGBA, straight alpha, rows top down, exactly...
+- `SetPng(ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts a PNG on the texture, as `RenderTexture.SetPixels` puts pixels on it.
 - `State { get; } -> RenderTextureState` — The current state, also after disposal.
 - `StopCapturing() -> void` — Cancels the waiting or repeating capture; the picture already in it stays.
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 - `WorldCapture { get; } -> bool` `0.2.61` — The picture the texture holds now comes from a world capture (`RenderTexture.CaptureWorld`): the world before the...
 
-## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture was refused (`RenderTexture.Capture`).
+## RenderTextureContent `1.0.0` — What a `RenderTexture` shows now (`RenderTexture.Content`).
+enum: Empty, Picture, World, Pixels
+
+## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture (`RenderTexture.Capture`) or a picture (`RenderTexture.SetPixels`, `RenderTexture.SetPng`) was refused.
 enum: None, NoBackend, OverlayOff, Unreadable, Format, Released, OwnerUnloaded, WorldChanged, DeviceChanged, GpuMemory, OwnerLimit, TotalLimit, MemoryLimit, PictureChanged, ImageLimit, NoWorldSource `0.2.61`
 
 ## RenderTextureReasons `0.2.61` — Readable names of `RenderTextureReason` values.
@@ -123,12 +131,12 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `RenderTextureStats()`
 - `RenderTextureStats(bool Available, int Live, int Pending, long Bytes, long Captures, long Deferred, string Detail)`
 - `Available { get; init; } -> bool` — Textures and captures work now (`Render.TextureCapability`'s native side).
-- `Bytes { get; init; } -> long` — GPU and read-back memory the textures hold.
-- `Captures { get; init; } -> long` — Captures recorded since the game started.
-- `Deferred { get; init; } -> long` — Overlay frames in which a due capture had to wait for the budget.
+- `Bytes { get; init; } -> long` — Graphics memory the textures hold, with their read-back buffers and the buffers pictures go through.
+- `Captures { get; init; } -> long` — Captures recorded since the game started (pictures mods set are not counted).
+- `Deferred { get; init; } -> long` — Overlay frames in which a due capture or picture had to wait for the budget.
 - `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
 - `Live { get; init; } -> int` — Live textures, all mods.
-- `Pending { get; init; } -> int` — Captures waiting for one of Kiln's overlay frames.
+- `Pending { get; init; } -> int` — Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.
 
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
@@ -460,13 +468,3 @@ enum: End, AfterStats
 - `static Set(string id, GameCompassMark mark) -> GameHudResult` — Adds or replaces your mod's mark `id`.
 - `static TryPlace(RenderFrameEvent frame, WorldPosition position, out GameCompassPlace place) -> bool` — Where `position` sits on the game's compass in `frame`, to draw a mark of your own there: false while marks cannot...
 - `static UnavailableReason { get; } -> string` — Why `GameCompass.Available` is false, in plain words; empty when it is true.
-
-## Ui.GameHints `0.2.41` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
-- `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
-- `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
-- `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
-- `static Get(string id) -> GameHint?` `0.2.71` — Your mod's entry `id` as `GameHints.Set` kept it, or null when there is none (never set, refused, removed, or your...
-- `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
-- `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
-- `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
-- `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.

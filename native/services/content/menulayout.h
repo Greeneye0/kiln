@@ -135,6 +135,9 @@ struct Geometry {
     int64_t g_id = -1, g_label = -1, s_id = -1, s_label = -1;
     bool labels() const { return g_id >= 0 && g_label >= 0 && s_id >= 0 && s_label >= 0; }
 };
+// The id (MenuIo::guid of this key) of a first list a placements' tree keeps in front although no recipe is placed in it: the game shows
+// nothing for it, and newcontent's cm_orig and cm_tabs leave it out of what a mod reads.
+inline constexpr const char* kKeptFirst = "kiln.own:first";
 struct OwnPlace {
     uint32_t tab = 0, sub = 0, id = 0;  // a recipe at the place the automatic placement found in the menu it takes tabs from
 };

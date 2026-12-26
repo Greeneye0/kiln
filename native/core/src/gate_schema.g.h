@@ -1273,8 +1273,8 @@ inline constexpr KilnGateFieldDesc kLocalPlayerFields[] = {
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"input", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client", 176}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalPlayerFieldCount = sizeof(kLocalPlayerFields) / sizeof(kLocalPlayerFields[0]);
 // localPlayer's actions (kiln::gate::actions::Table; field kLocalPlayerField<Name>, table index kLocalPlayerAct<Name>)
@@ -1294,7 +1294,7 @@ inline constexpr uint32_t kLocalPlayerFieldInput = 9;
 inline constexpr uint32_t kLocalPlayerActInput = 1;
 inline constexpr KilnGateActionArg kLocalPlayerInputArgs[] = {
     {{"step", 4}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"press,hold,release,select,selectAmmo", 36}, {"What to play: press (the action down for samples samples, then up), hold (down until a release of it), release (ends the calling mod's hold of the action), select (the action bar's selection input for one sample), selectAmmo (the ammunition's selection input for one sample: the spell of the staff in hand, the arrow of a bow, the bait of a fishing rod, the material of a building item). Needed: a request without it is refused (gate:range).", 441}},
-    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,glide", 82}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input.", 259}},
+    {{"action", 6}, KILN_GATE_ARG_ENUM, 0u, 1.0, 0.0, {"primaryAttack,secondaryAttack,block,dodge,jump,interact,sneak,sprint,special,glide,secondaryButton", 98}, {"The action (GameAction) of a press, hold or release; needed for those, left out for select and selectAmmo. secondaryAttack is the aim: with keyboard and mouse and a bow, a staff or a wand in hand it is the input block has too, else the game's other aim input. secondaryButton is the right mouse button (or the controller's aim trigger) as itself, whatever is in hand (since 1.0).", 379}},
     {{"samples", 7}, KILN_GATE_ARG_INT, 0u, 1.0, 36000.0, {nullptr, 0}, {"Press: the samples the action stays down (absent: 1; 36000 is about 10 minutes at 60 a second). Only for press.", 111}},
     {{"directionX", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick while the action is down, x (-1 left .. 1 right, from the camera). With directionY: both or neither (row client.game_input_stick).", 164}},
     {{"directionY", 10}, KILN_GATE_ARG_NUMBER, 0u, -1.0, 1.0, {nullptr, 0}, {"Press or hold: the movement stick's y (-1 back .. 1 forward). With directionX.", 78}},

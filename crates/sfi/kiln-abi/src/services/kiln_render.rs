@@ -80,6 +80,10 @@ pub const KILN_RENDER_SURFACE_SHOWN_OUT_OF_VIEW: i32 = 4;
 pub const KILN_RENDER_SURFACE_SHOWN_WAITING: i32 = 1;
 pub const KILN_RENDER_SURFACE_UNAVAILABLE: i32 = 3;
 pub const KILN_RENDER_SURFACE_WORLD: i32 = 5;
+pub const KILN_RENDER_TEXTURE_CONTENT_EMPTY: i32 = 0;
+pub const KILN_RENDER_TEXTURE_CONTENT_PICTURE: i32 = 1;
+pub const KILN_RENDER_TEXTURE_CONTENT_PIXELS: i32 = 3;
+pub const KILN_RENDER_TEXTURE_CONTENT_WORLD: i32 = 2;
 pub const KILN_RENDER_TEXTURE_COVERED: i32 = 4;
 pub const KILN_RENDER_TEXTURE_DEVICE: i32 = 8;
 pub const KILN_RENDER_TEXTURE_ENDED: i32 = 2;
@@ -100,6 +104,8 @@ pub const KILN_RENDER_TEXTURE_PIXELS: i32 = 8;
 pub const KILN_RENDER_TEXTURE_READY: i32 = 1;
 pub const KILN_RENDER_TEXTURE_RELEASED: i32 = 5;
 pub const KILN_RENDER_TEXTURE_REPEATING: i32 = 2;
+pub const KILN_RENDER_TEXTURE_SET_MIPMAPS: i32 = 1;
+pub const KILN_RENDER_TEXTURE_SET_READBACK: i32 = 2;
 pub const KILN_RENDER_TEXTURE_TOTAL_LIMIT: i32 = 11;
 pub const KILN_RENDER_TEXTURE_UNAVAILABLE: i32 = 4;
 pub const KILN_RENDER_TEXTURE_UNREADABLE: i32 = 3;
@@ -278,6 +284,16 @@ pub struct KilnRenderTextureStatus {
     pub captures: u64,
     pub deferred: u64,
     pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderTextureReads {
+    pub size: u32,
+    pub content: u32,
+    pub mip_levels: u32,
+    pub reserved: u32,
+    pub memory_bytes: u64,
 }
 
 #[repr(C)]
@@ -565,4 +581,7 @@ pub struct KilnRenderApi {
     pub model_colors_clear: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
     pub model_colors_clear_owner: Option<unsafe extern "C" fn(KilnOwner) -> KilnResult>,
     pub model_colors_status: Option<unsafe extern "C" fn(*mut KilnRenderModelColorsStatus) -> KilnResult>,
+    pub texture_set_pixels: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
+    pub texture_set_png: Option<unsafe extern "C" fn(KilnHandle, *const core::ffi::c_void, usize, u32) -> KilnResult>,
+    pub texture_reads: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderTextureReads) -> KilnResult>,
 }

@@ -1764,6 +1764,7 @@
       "empty_hint": "Essayez un autre mot ou une autre catégorie, ou effacez la recherche.",
       "clear": "Afficher tous les objets",
       "looks_note": "L'apparence du personnage se porte via le barbier et l'écran du personnage. Prise ici, elle reste simplement dans votre sac à dos.",
+      "skill_point_note": "Accorde directement des points de compétence non dépensés (rien ne va dans votre sac). Seulement autant que les récompenses de points de compétence du jeu peuvent encore en donner ; un niveau plus élevé en apporte davantage.",
       "pick": "Choisissez un objet.",
       "take_replaced": "Le jeu est en pause : seule votre dernière prise s'applique quand vous reprenez.",
       "previous": "Précédent",

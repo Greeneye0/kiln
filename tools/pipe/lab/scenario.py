@@ -305,7 +305,7 @@ class Known:
         """What git grep finds in these folders. A step's folder is no checkout; there it reads all files."""
         loose = [] if (self.repo / ".git").exists() else ["--no-index"]
         r = subprocess.run(["git", "-C", str(self.repo), "grep", *loose, "-h", "-o", *args, "--", *(p for p in places if (self.repo / p).exists())],
-                           capture_output=True, text=True)
+                           capture_output=True, encoding="utf-8")
         if r.returncode not in (0, 1):
             raise Broken(f"git grep in {self.repo}: {r.stderr.strip()[-300:]}")
         return r.stdout.splitlines()
@@ -315,7 +315,7 @@ class Known:
         def read():
             if not (self.repo / ".git").exists():
                 return [os.path.relpath(os.path.join(home, f), self.repo) for home, _, names in os.walk(self.repo) for f in names]
-            return subprocess.run(["git", "-C", str(self.repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True,
+            return subprocess.run(["git", "-C", str(self.repo), "ls-files", "-z", "--cached", "--others", "--exclude-standard"], capture_output=True, encoding="utf-8",
                                   check=True).stdout.split("\0")[:-1]
         return self._once("files", read)
 

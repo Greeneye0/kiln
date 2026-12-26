@@ -286,23 +286,46 @@ T read(const uint8_t* at) {
     return v;
 }
 
+// What top_frame() saw when it refused a pose, for one diagnostic warning.
+struct PoseReject {
+    uint64_t depth = 0, stride = 0, frame = 0;
+    uint32_t hierarchy_joints = 0;
+    bool has_stack = false, has_hierarchy = false, has_buffer = false, has_parents = false;
+};
+
+// What on_pose() observed for a character in the published table (stack-local on the worker).
+struct PoseNote {
+    bool has_lengths = false;
+    bool drew_lengths = false;
+    bool two_pass = false;
+    PoseReject reject{};
+};
+
 // The top frame of a pose stack, when it is one of the player's skeleton with something on it (at depth 0 the game reads
-// its static tables). `parents` takes the hierarchy's kJoints parents.
-inline bool top_frame(const uint8_t* stack, const Layout& at, Pose* out, uint16_t* parents) {
+// its static tables). The stack stores ModelPose.alignedJointCount (104 for the 102-joint player skeleton, rounded up for
+// SIMD) at stack_joints and strides turns, places and sizes by that count (initPoseStack 0x920670, anim/PoseStackTop
+// 0x93e370). `parents` takes the hierarchy's kJoints parents.
+inline bool top_frame(const uint8_t* stack, const Layout& at, Pose* out, uint16_t* parents, PoseReject* reject = nullptr) {
     const uint64_t depth = read<uint64_t>(stack + at.stack_depth);
-    if (!depth || read<uint64_t>(stack + at.stack_joints) != kJoints) return false;
+    const uint64_t stride = read<uint64_t>(stack + at.stack_joints);
     const uint8_t* hierarchy = read<const uint8_t*>(stack);
     auto* buffer = read<uint8_t*>(stack + at.stack_buffer);
     const uint64_t frame = read<uint64_t>(stack + at.stack_frame);
-    if (!hierarchy || !buffer || read<uint32_t>(hierarchy + at.hierarchy_count) != kJoints) return false;
-    if (frame < uint64_t{kJoints} * 3 * kFloats * sizeof(float)) return false;
-    const int32_t rel = read<int32_t>(hierarchy + at.hierarchy_parents);
-    if (!rel) return false;
+    const uint32_t h_joints = hierarchy ? read<uint32_t>(hierarchy + at.hierarchy_count) : 0;
+    const int32_t rel = hierarchy ? read<int32_t>(hierarchy + at.hierarchy_parents) : 0;
+    const auto fail = [&] {
+        if (reject) *reject = {depth, stride, frame, h_joints, true, hierarchy != nullptr, buffer != nullptr, rel != 0};
+        return false;
+    };
+    if (!depth || stride < kJoints || stride > kMaxJoints) return fail();
+    if (!hierarchy || !buffer || h_joints != kJoints) return fail();
+    if (frame < stride * 3 * kFloats * sizeof(float)) return fail();
+    if (!rel) return fail();
     std::memcpy(parents, hierarchy + at.hierarchy_parents + rel, sizeof(uint16_t) * kJoints);
     uint8_t* top = buffer + (depth - 1) * frame;
     out->turns = reinterpret_cast<float*>(top);
-    out->places = reinterpret_cast<float*>(top + size_t{kJoints} * kFloats * sizeof(float));
-    out->sizes = reinterpret_cast<float*>(top + size_t{kJoints} * 2 * kFloats * sizeof(float));
+    out->places = reinterpret_cast<float*>(top + size_t{stride} * kFloats * sizeof(float));
+    out->sizes = reinterpret_cast<float*>(top + size_t{stride} * 2 * kFloats * sizeof(float));
     out->parents = parents;
     return true;
 }
@@ -319,21 +342,26 @@ enum class Posed { NotOurs, NotThisPass, NotThisPose, Applied, Faulted };
 
 // One finished pose of the graph evaluator: acts once a frame, in the last evaluation of the instance.
 inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, const Published<Layer>& table, const Layout& at,
-                     Run run = run_plain) {
+                     Run run = run_plain, PoseNote* note = nullptr) {
     const auto layer = table.find(reinterpret_cast<uintptr_t>(instance));
     if (!layer) return Posed::NotOurs;
+    const bool has_lengths = layer->sized && layer->sizes.any_length();
+    if (note) *note = PoseNote{has_lengths, false, false, {}};
     struct Call {
         uint8_t* instance;
         const uint8_t* stack;
         uint8_t pass;
         const Layer& layer;
         const Layout& at;
+        bool has_lengths;
+        PoseNote* note;
         Posed result;
-    } call{instance, stack, pass, *layer, at, Posed::Faulted};
+    } call{instance, stack, pass, *layer, at, has_lengths, note, Posed::Faulted};
     const bool ran = run(
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
             const bool two = c.instance[c.at.two_pass] != 0;
+            if (c.note) c.note->two_pass = two;
             if (c.pass != (two ? 1 : 0)) {
                 // the evaluator cleared this as the first run started: the second has to run too, or the pose stays without
                 if (two && c.pass == 0) c.instance[c.at.force] = 1;
@@ -342,11 +370,12 @@ inline Posed on_pose(uint8_t* instance, const uint8_t* stack, uint8_t pass, cons
             }
             Pose pose;
             uint16_t parents[kJoints];
-            if (!c.stack || !top_frame(c.stack, c.at, &pose, parents)) {
+            if (!c.stack || !top_frame(c.stack, c.at, &pose, parents, c.note ? &c.note->reject : nullptr)) {
                 c.result = Posed::NotThisPose;
                 return;
             }
             apply(pose, c.layer);
+            if (c.note) c.note->drew_lengths = c.has_lengths;
             c.result = Posed::Applied;
         },
         &call);

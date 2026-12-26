@@ -23,7 +23,7 @@ Groups of fields:
 - `stepHeight`: The character's step heights, in metres: one over the terrain and built blocks, one over placed objects. Read at every step of the character's movement, also by characters already in the world.
 - `fallDamage`: How long a fall must be to hurt, in metres. A fall between start and lethal costs that share of the character's maximum health ((distance - start) / (lethal - start)); a start at or above lethal turns fall damage off. Read at every landing.
 - `slope`: Which ground is too steep to stand on, in degrees. A character takes these when it is made (each time a player joins a world), so they apply from the next start, and every player needs the same ones.
-- `slide`: Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own), so edits of them stay refused.
+- `slide`: Values the template carries for sliding. No game code reads them on this game build (the game's slide uses fixed numbers of its own); Kiln accepts edits of them and logs a notice once per field in kiln.log.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -32,15 +32,15 @@ Groups of fields:
 | `fallDamage.start` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that hurts. The game's own is 8 m. |
 | `fallDamage.lethal` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | The shortest fall that kills. The game's own is 16 m. |
 | `discoveryRange` | float m -3.4028234663852886e+38..3.4028234663852886e+38 | now | number | 0.1.0 | mapped | now | How much of the map a player's game reveals around the character as it moves: the diameter of the revealed circle, in metres (the game's own 300 reveals 150 m around the character). Read by the player's own game every frame; the map it revealed stays revealed. A dedicated server never reads it: the content sync brings a server's value to Kiln players. |
-| `slope.steepFloor` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | unproven: no game code reads this angle on this build, so an edit of it would change nothing | unknown | With slope.sliding, sets how much the ground slows a moving character. No edit of it has been shown to take effect yet, so edits of it stay refused. |
+| `slope.steepFloor` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | Steep-floor angle in degrees; the grounded movement step averages this angle with sliding. The game's own is 45 degrees. |
 | `slope.sliding` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | Ground at least this steep (and below fallDamage) makes the character slide. The game's own is 55 degrees; a character out of stamina slides from 45 degrees whatever this is. |
 | `slope.fallDamage` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | Ground at least this steep is no floor at all: the character falls, and the fall counts toward fall damage (ground of a sliding material excepted). The game's own is 65 degrees. |
 | `slope.slidingMaterial` | float degrees -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | On ground of a material the game makes slippery, the character slides from this angle. The game's own is 10 degrees; anything below 2 counts as 2. |
-| `slide.downhillFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | A downhill acceleration factor (the game's data: 0.0625). |
-| `slide.downhillAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | A downhill acceleration (the game's data: 0.25). |
-| `slide.lateralAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | A sideways acceleration (the game's data: 0.6). |
-| `slide.uphillAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | An uphill acceleration (the game's data: 4). |
-| `slide.maxUphillSpeed` | float m/s -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | unproven: no game code reads the slide values on this build, so an edit of them would change nothing | unknown | A highest uphill speed (the game's data: 10). |
+| `slide.downhillFactor` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | A downhill acceleration factor (the game's data: 0.0625). |
+| `slide.downhillAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | A downhill acceleration (the game's data: 0.25). |
+| `slide.lateralAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | A sideways acceleration (the game's data: 0.6). |
+| `slide.uphillAcceleration` | float -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | An uphill acceleration (the game's data: 4). |
+| `slide.maxUphillSpeed` | float m/s -3.4028234663852886e+38..3.4028234663852886e+38 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | A highest uphill speed (the game's data: 10). |
 
 ## Components
 
@@ -69,14 +69,12 @@ Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data
 - `"field": "slope.sliding", "op": 60`: characters slide only on ground of 60 degrees or more (the game's own 55), up to
   `slope.fallDamage` (65), where the ground is no floor at all: steeper ground makes the character fall, and the fall hurts. A
   sliding angle at or above `slope.fallDamage` leaves no ordinary ground to slide on (slippery ground and a character out of
-  stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next
-  start** (`restart`): a character takes its angles when it is made, at each join.
+  stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10), and `slope.steepFloor` (45) is
+  averaged with `slope.sliding` during grounded movement. The slope applies at the **next start** (`restart`): a character takes
+  its angles when it is made, at each join.
 
-The five `slide.*` values are in the game's data but no game code reads them on this game build: an edit of them is refused
-with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it (with
-`slope.sliding` it sets how much the ground slows a moving character), but no edit of it has been shown to take effect yet. (The
-Mapping column above still has the older note for it; the running game's refusal and `registry.movement.slope.steepFloor`
-give the current one.)
+The five `slide.*` values are in the game's data but no game code reads them on this game build: Kiln accepts edits of them and
+logs once per field in `kiln.log` that this game version does not read it.
 
 ## Edit it from C#
 
@@ -146,8 +144,8 @@ players need the same ones:
 
 ## Known limits
 
-- The `slide.*` values are read by no game code on this game build, and no edit of `slope.steepFloor` has been shown to take
-  effect yet: edits of them are refused.
+- The five `slide.*` values are read by no game code on this game build: Kiln accepts edits of them and logs once per field in
+  `kiln.log`.
 - A character takes its slope angles when it is made, so they apply from the next start, never in a running world.
 - A character out of stamina slides from a fixed 45 degrees, whatever `slope.sliding` says; values below 2 degrees of
   `slope.slidingMaterial` count as 2.

@@ -122,7 +122,7 @@ public sealed class CreativeMenuItemsTests
         string[] keys =
         [
             .. CreativeMenu.ChipKeys, "creative.items.found_only", "creative.items.empty_hint", "creative.items.clear",
-            "creative.items.looks_note", "creative.items.journey_tip", "creative.items.search", "creative.items.of", "creative.items.pick",
+            "creative.items.looks_note", "creative.items.skill_point_note", "creative.items.journey_tip", "creative.items.search", "creative.items.of", "creative.items.pick",
             "creative.items.previous", "creative.items.next", "creative.item.take", "creative.item.place", "creative.backpack.put_back",
             "shell.hints.sections", "shell.hints.move", "shell.hints.choose", "shell.hints.back", "shell.hints.search",
         ];

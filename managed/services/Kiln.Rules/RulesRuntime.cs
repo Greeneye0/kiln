@@ -402,6 +402,7 @@ internal static unsafe class RulesRuntime
         }
         foreach (var r in theirs) r.Dispose();
         Creative.Forget();
+        LootCollector.Forget();
         UnlimitedFlight.Forget();
         Kiln.NoClip.Forget();
         ReturnStore.WorldClosing();  // the book of a memory-kept world goes with it (the world's data keeps its own)
@@ -908,6 +909,17 @@ internal static unsafe class RulesRuntime
         RulesFalls.Changed(eff);
         // skill unlock cost (kiln.skills' PointsSpent hook)
         if (before.SkillCost != eff.SkillCost) RulesSkillCost.Set(s.Entity, eff.SkillCost);
+        // loot reach and instant pickup (kiln.items' loot pass, and LootCollector)
+        if (!Equals(before.LootReach, eff.LootReach) || before.InstantPickup != eff.InstantPickup)
+            SetLoot(s.Entity, eff.LootReach, eff.InstantPickup);
+    }
+
+    // Only for a player some rule set asked this of: nobody else costs anything in the game's loot pass or in Kiln.
+    private static void SetLoot(EntityId player, LootReachRule? reach, bool instant)
+    {
+        var loose = (float)(reach?.Loose ?? 0);
+        Loot.SetPlayer(player, loose, 0, 0, 0, instant);
+        LootCollector.Set(player, reach);
     }
 
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
@@ -1074,6 +1086,7 @@ internal static unsafe class RulesRuntime
         s.Water.Clear();
         SetInvulnerable(s, false);
         RulesSkillCost.Set(s.Entity, 1);
+        if (s.Effective.LootReach is not null || s.Effective.InstantPickup) SetLoot(s.Entity, null, false);
         Log(LogLevel.Info, $"player {s.Entity} left: their rules ended");
     }
 

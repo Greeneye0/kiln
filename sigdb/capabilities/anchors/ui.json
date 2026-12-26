@@ -32,6 +32,9 @@
       "private static void ReportRenderTextures",
       "Capabilities.Report(Kiln.Render.TextureCapability"
     ],
+    "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportTextureUploads": [
+      "private static void ReportTextureUploads"
+    ],
     "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ReportToolInput": [
       "private static void ReportToolInput"
     ],

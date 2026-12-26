@@ -116,7 +116,7 @@ internal static unsafe class GameFunctionsNative
         public fixed byte Capability[64];
     }
 
-    /// <summary>One named call of the game; mirrors KilnGameCallPointInfo (592 bytes).</summary>
+    /// <summary>One named call of the game; mirrors KilnGameCallPointInfo (688 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct CallPointInfoRaw
     {
@@ -130,6 +130,7 @@ internal static unsafe class GameFunctionsNative
         public fixed byte DisplayName[96];
         public fixed byte Callee[96];
         public fixed byte Reason[248];
+        public fixed byte Symbol[96];  // since 1.0; empty from an older core
     }
 
     /// <summary>One wrapper on a named call; mirrors KilnGameCallPointLink (184 bytes).</summary>

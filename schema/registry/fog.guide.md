@@ -22,7 +22,9 @@ The table's `restart` timing and mapping status describe startup. Live fog has a
 0.2.0-dev.33.22 or later.
 
 - **Data packs and GameStart** write the 15 ordinary fields before the game copies them. Changing those startup
-  edits requires a restart, including after a data pack reload. Kiln refuses the two height fields at startup.
+  edits requires a restart, including after a data pack reload. GameStart edits of the two height fields are also
+  accepted and written to the resource, with a one-time notice in `kiln.log` that weather overwrites the startup
+  resource value every frame (use WorldLoad or live edits for visible height fog changes).
 - **WorldLoad, HotReload and `Registries.Change`** can edit all 17 fields on qualified clients. A change made before
   a world is available can return `PendingWorld`. A live commit that returns `PendingResource` has queued the
   composition for the next primary fog update. Neither result confirms a visible change. The Gate also reports

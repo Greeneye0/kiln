@@ -1,5 +1,15 @@
 # Ui (Kiln.Ui): part 4 of 6
 
+## Ui.GameHints `0.2.41` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
+- `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
+- `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
+- `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
+- `static Get(string id) -> GameHint?` `0.2.71` — Your mod's entry `id` as `GameHints.Set` kept it, or null when there is none (never set, refused, removed, or your...
+- `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
+- `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
+- `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
+- `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
+
 ## Ui.GameHud `0.2.59` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
 - `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
 - `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
@@ -401,16 +411,3 @@ enum: Stretch, Fixed
 - `PopScope()`
 - `PopScope(int kind)`
 - `Dispose() -> void` — Takes the colour or spacing off again.
-
-## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
-enum: Standard, Close, Linear, Press
-
-## UiFace `1.0.0` — A face of the game's UI font (Harmonique Display).
-enum: Regular, Bold, Italic, BoldItalic
-
-## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
-enum: Default, Game, GameBold, GameItalic `1.0.0`, GameBoldItalic `1.0.0`
-
-## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
-- `Bytes { get; } -> int` — The size of its file in bytes.
-- `Dispose() -> void` — Frees the font.

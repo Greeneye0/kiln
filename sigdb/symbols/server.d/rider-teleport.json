@@ -4,6 +4,7 @@
   "comment": "Stock Teleport update and its remove-only branch for the private rider move permit. See docs/re/rider-recovery.md.",
   "symbols": {
     "world/GuardedTeleportUpdate": {
+      "comment": "The teleport apply system's first instruction: it moves every entity with a pending keen::ecs::Teleport. world-teleport-wait.json finds its places inside it too.",
       "find": [
         {"pattern": "40 55 56 48 8D AC 24 A8 FD FF FF 48 81 EC 58 03 00 00 41 B8 B0 01 00 00 48 8D 55 90 48 8B F1 E8 ?? ?? ?? ?? 41 B8 B0 01 00 00 48 8D 55 90 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84"}
       ]

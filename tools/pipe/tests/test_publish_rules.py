@@ -98,6 +98,28 @@ class Rules(Prepared):
         self.nothing_public(w)
         self.assertFalse(os.path.exists(f"{w.base}/log/push"), "something was pushed")
 
+    def test_words_are_looked_for_before_anything_is_built(self):
+        """After the build no message can change any more without another one."""
+        w = self.world(self.fresh)
+        w.private(build__start=f"touch {w.base}/started; exit 1")
+        put(f"{w.kiln}/docs/more.md", "x\n")
+        w.commit("Something small\n\nmade-with: a tool")
+        at = f"commit {w.git('rev-parse', 'HEAD').strip()[:12]} of kiln"
+        for command in ("run", "plan"):
+            r = w.pipe(command, f"release:{V}")
+            self.assertEqual(1, r.code, r.out)
+            self.assertIn(f"{at}: line 3 matches entry 1 of words.attribution", r.out)
+            self.assertNotIn("made-with", r.out)
+        self.assertFalse(os.path.exists(f"{w.base}/started"), "it was built all the same")
+        w.data(accept=f'\n[[accept]]\ncheck = "check-commit-words"\nfile = "{at}"\nfinding = "line 3 matches entry 1 of words.attribution"\nreason = "a tool of the game"\n')
+        w.commit("an exception")
+        r = w.pipe("plan", f"release:{V}")
+        self.assertEqual(0, r.code, r.out)
+        self.assertNotIn("FAULT", r.out)
+        r = w.pipe("run", f"release:{V}")
+        self.assertIn("the build ended with 1", r.out)
+        self.assertTrue(os.path.exists(f"{w.base}/started"), r.out)
+
     def test_words_in_the_receipt(self):
         """The whole data file is in it, and it goes into the download folder and to GitHub."""
         w = self.world(self.fresh)

@@ -93,6 +93,7 @@ internal static unsafe class FakeGameFunctions
         public string Name = "";
         public string DisplayName = "";
         public string Callee = "";
+        public string Symbol = "";
         public string Reason = "";
         public readonly List<(string Owner, string Label, int Priority, bool NewestFirst)> Wrappers = [];
     }
@@ -685,6 +686,7 @@ internal static unsafe class FakeGameFunctions
         CopyStr(info->DisplayName, 96, call.DisplayName);
         CopyStr(info->Callee, 96, call.Callee);
         CopyStr(info->Reason, 248, call.Reason);
+        CopyStr(info->Symbol, 96, call.Symbol);
         return GameFunctionsNative.Ok;
     }
 
@@ -840,7 +842,7 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<GameFunctionsNative.TapDescRaw>(nameof(GameFunctionsNative.TapDescRaw.Label)));
         Assert.Equal(40, (int)Marshal.OffsetOf<GameFunctionsNative.TapDescRaw>(nameof(GameFunctionsNative.TapDescRaw.DestroyUser)));
 
-        Assert.Equal(592, sizeof(GameFunctionsNative.CallPointInfoRaw));
+        Assert.Equal(688, sizeof(GameFunctionsNative.CallPointInfoRaw));
         Assert.Equal(4, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.FuncId)));
         Assert.Equal(8, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.CallIndex)));
         Assert.Equal(12, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.CalleeId)));
@@ -850,6 +852,7 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(152, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.DisplayName)));
         Assert.Equal(248, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Callee)));
         Assert.Equal(344, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Reason)));
+        Assert.Equal(592, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointInfoRaw>(nameof(GameFunctionsNative.CallPointInfoRaw.Symbol)));
 
         Assert.Equal(184, sizeof(GameFunctionsNative.CallPointLinkRaw));
         Assert.Equal(4, (int)Marshal.OffsetOf<GameFunctionsNative.CallPointLinkRaw>(nameof(GameFunctionsNative.CallPointLinkRaw.Priority)));
@@ -1889,7 +1892,7 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         var speed = FakeGameFunctions.Add(new FakeGameFunctions.NamedCallEntry
         {
             FuncId = 0x001A0101, Name = "players.gravity#terminalSpeed", DisplayName = "Gravity System: Terminal Fall Speed",
-            Callee = "players.terminalFallSpeed",
+            Callee = "players.terminalFallSpeed", Symbol = "players/Gravity.TerminalSpeedCall",
         });
         speed.Wrappers.Add(("mod:first", "slow fall", 10, false));
         speed.Wrappers.Add(("mod:second", "", -5, true));
@@ -1906,6 +1909,8 @@ public sealed unsafe class GameFunctionsTests : IDisposable
         Assert.Equal(2, calls[0].WrapperCount);
         Assert.Equal("Gravity System: Terminal Fall Speed", calls[0].DisplayName);
         Assert.Equal("players.terminalFallSpeed", calls[0].CalleeId);
+        Assert.Equal("players/Gravity.TerminalSpeedCall", calls[0].Symbol);
+        Assert.Equal("", calls[1].Symbol);  // an older core fills nothing there
         Assert.False(calls[1].Available);
         Assert.Equal("not found in this game build", calls[1].Reason);
         Assert.NotEmpty(calls[1].DisplayName);  // the core sent none

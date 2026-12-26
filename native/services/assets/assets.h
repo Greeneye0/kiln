@@ -665,6 +665,9 @@ struct VfxListing {
 VfxListing vfx_listing();
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user);
+uint32_t store_vfx_need_room(uint32_t extra_vfx);
+void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
+void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 // The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
 // effects are listed first. Takes its own lock only.
 void vfx_required_mods(std::set<std::string> mods);

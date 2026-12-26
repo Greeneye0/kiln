@@ -26,13 +26,56 @@ internal sealed partial class ModManager
     private PreparedPackages _packages = new();
     internal PreparedPackages TakePackages() => Interlocked.Exchange(ref _packages, new());
 
+    // A step of the start (the boot section, the look before the load) lists the mods many times over, and each look hashed
+    // every package's whole file. Within a step each file is looked at once. A mod's code ends that (ModCodeRan): the next
+    // look opens the files again, as every look outside a step does. Null: no step runs.
+    private Dictionary<string, (ModPackage Package, bool Looked)>? _step;
+    private bool _once;
+
+    internal IDisposable ReadPackagesOnce() => new Step(this, once: true);
+
+    // A reload in a running game lists the mods several times too, with mods' code in between: every look opens the file. But
+    // the new version is read and checked once, and in memory once: the later looks only compare the whole file with it.
+    private IDisposable KeepPackagesRead() => new Step(this, once: false);
+
+    private sealed class Step : IDisposable
+    {
+        private readonly ModManager _mods;
+        private readonly Dictionary<string, (ModPackage, bool)>? _outer;
+        private readonly bool _outerOnce;
+        private bool _ended;
+        internal Step(ModManager mods, bool once)
+        {
+            _mods = mods;
+            (_outer, _outerOnce) = (mods._step, mods._once);
+            mods._step ??= new(SourceComparer);
+            mods._once = once;
+        }
+        public void Dispose()
+        {
+            if (_ended) return;  // ended by hand before its scope: a later step is not this one's to end
+            _ended = true;
+            (_mods._step, _mods._once) = (_outer, _outerOnce);
+        }
+    }
+
+    internal void ModCodeRan()
+    {
+        if (_step is null) return;
+        foreach (var (path, seen) in _step.ToArray()) _step[path] = (seen.Package, false);
+    }
+
     // Hash a previously accepted snapshot rather than repeatedly allocating and inflating the entire
     // archive in each boot/registry scan. Never use size/mtime as identity for a replacement.
     private ModCandidate ReadCandidate(string path)
     {
-        var c = ModCandidate.Read(path, ModPackage.IsPackage(path)
-            ? _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package : null,
-            allowTestProvider: _options.Libraries?.AllowTestProviders == true);
+        var package = ModPackage.IsPackage(path);
+        var seen = package && _step is not null ? _step.GetValueOrDefault(path) : default;
+        if (seen.Package is { Retired: true }) seen = default;  // given up in this step (a load that failed): its folder is gone
+        var c = ModCandidate.Read(path, !package ? null : seen.Package ??
+            _packages.Sources.Values.FirstOrDefault(s => SourceComparer.Equals(s.Directory, path))?.Package,
+            allowTestProvider: _options.Libraries?.AllowTestProviders == true, taken: seen.Looked ? seen.Package : null);
+        if (_step is not null && c.Package is not null) _step[path] = (c.Package, _once);
         // A server pack can first load long after the menu preflight. Keep the cold
         // reservation until restart, including when the replacement is a legacy DLL
         // with no library declaration and therefore no LibraryDigest.

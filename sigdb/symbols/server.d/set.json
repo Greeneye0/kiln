@@ -46,9 +46,9 @@
       ]
     },
     "set/Hit.health_copy": {
-      "comment": "SET's hit anchor 3 (+0x94f): mov [rbx+0xbc],esi, healthChange copied into the HitEvent. Clients 27054636, 27063612, 27093864, 27234833 and servers 27054986, 27094742, 27235125 do not have it there: their hit entry is off, as before. On 27234833/27235125 the instruction is gone from the function (the HitEvent fill at +0x940 is a movups block copy), so no pattern can find it: only SET's own RE of the new code could bring the hit entry back.",
+      "comment": "SET's hit anchor 3: mov [rbx+0xbc],esi, healthChange copied into the HitEvent. Lies at +0x94f on client 26430625 / server 26430253 and shifted +0x30 to +0x97f on builds 27054636+ / 27054986+ (through 27410447 / 27410843) when the 0xf8-byte HitEvent copy unrolled with movups (the previous scope of 2389 bytes stopped 42 bytes short of +0x97f). Scope 2448 covers both verified offsets uniquely.",
       "find": [
-        { "scope": { "symbol": "set/Hit", "size": 2389 }, "pattern": "89 B3 BC 00 00 00" }
+        { "scope": { "symbol": "set/Hit", "size": 2448 }, "pattern": "89 B3 BC 00 00 00" }
       ]
     }
   },

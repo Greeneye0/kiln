@@ -154,8 +154,29 @@ internal static class BlockJson
                 foreach (var p in doc.RootElement.EnumerateObject())
                 {
                     if (p.Name is "format" or "comment" or "$schema") continue;
-                    // resource patches are not blocks: kiln.content reads this section itself, in a boot generation (docs/kiln/modding/resource-patches.md)
+                    // resource patches and copies are not blocks: kiln.content reads these sections itself, in a boot generation (docs/kiln/modding/resource-patches.md)
                     if (p.Name is "resourcePatches" or "baseRules" or "villagerCombat") continue;  // baseRules (0.2.0-dev.31), villagerCombat (0.2.0-dev.31.33): kiln.content's too
+                    if (p.Name == "resourceCopies")
+                    {
+                        if (p.Value.ValueKind == JsonValueKind.Object)
+                        {
+                            foreach (var entry in p.Value.EnumerateObject())
+                            {
+                                if (entry.Value.ValueKind != JsonValueKind.Object) continue;
+                                if (!entry.Value.TryGetProperty("resource", out var resEl) || resEl.ValueKind != JsonValueKind.String || !Guid.TryParse(resEl.GetString(), out var baseGuid)) continue;
+                                if (!entry.Value.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String || typeEl.GetString() is not { Length: > 0 } copyType) continue;
+                                Guid copyGuid;
+                                if (entry.Value.TryGetProperty("guid", out var gEl))
+                                {
+                                    if (gEl.ValueKind != JsonValueKind.String || !Guid.TryParse(gEl.GetString(), out copyGuid)) continue;
+                                }
+                                else
+                                    copyGuid = ResourceCopies.DeriveGuid(mod.Id, entry.Name, copyType);
+                                mod.ResourceCopies[entry.Name] = (copyGuid, baseGuid, copyType);
+                            }
+                        }
+                        continue;
+                    }
                     // other mods' stats this mod's UI blocks show (dossier 09 §4.3): a declared type, not a permission
                     if (p.Name == "statImports")
                     {

@@ -204,8 +204,12 @@ class Maker:
             tree.mkdir()
             self.say(f"fetches the game (app {APP}) from Steam, some 8 GB")
             env = {**os.environ, "HOME": os.environ.get("HOME") or system.home()}
-            _, said = servers.held([cmd, "+@NoPromptForPassword", "1", "+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", tree, "+login", "anonymous",
-                              "+app_info_update", "1", "+app_update", APP, "validate", "+quit"], tmp, env, tmp / "said", STEAM_S, self._heed, "steamcmd")
+            words = [cmd, "+@NoPromptForPassword", "1", "+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", tree, "+login", "anonymous",
+                     "+app_info_update", "1", "+app_update", APP, "validate", "+quit"]
+            _, said = servers.held(words, tmp, env, tmp / "said", STEAM_S, self._heed, "steamcmd")
+            if "Missing configuration" in said:  # often its answer when it runs for the first time on a machine; the second run knows the app
+                self.say("steamcmd did not know the game yet, as often in its first run on a machine: asks once more")
+                _, said = servers.held(words, tmp, env, tmp / "said", STEAM_S, self._heed, "steamcmd")
             got = installed(tree)
             if not (tree / "enshrouded_server.exe").is_file() or not whole(got):  # after a cut download the manifest is there, and some of the files
                 raise Machine(f"steamcmd brought no whole game: {' / '.join(said.splitlines()[-4:])[-600:]}")

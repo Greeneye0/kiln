@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace kvis::seh {
 
@@ -46,6 +47,20 @@ static_assert(offsetof(CreateEntitySpec, flag_2c) == 0x2c, "flag_2c at +0x2c");
 
 bool copy_in(uintptr_t addr, void* dst, size_t n);
 bool copy_out(uintptr_t addr, const void* src, size_t n);
+
+// What a guarded call died of: the exception, and the instruction it came from.
+struct Fault {
+    uint32_t  code = 0;
+    uintptr_t at = 0;
+};
+// Runs fn(ctx); false when it faulted, with what in `fault`. Everything that calls the game while a lock or a published
+// table is held goes through here: kiln.world's own guard unwinds past both.
+bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault = nullptr);
+
+template <class F>
+inline bool guarded(F&& f, Fault* fault = nullptr) {
+    return run_guarded([](void* ctx) { (*static_cast<std::remove_reference_t<F>*>(ctx))(); }, &f, fault);
+}
 
 } // namespace kvis::seh
 

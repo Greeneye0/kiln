@@ -55,6 +55,7 @@ OnLoad, of work that takes about 20 ms with the files in memory. So at boot a ba
 once (each admitted mod's stamp, assemblies and symbols, this build's Kiln.Game, the shared assemblies the early
 services, the mods and the first service tick load) and throws the bytes away; the load then finds them in the
 system's file cache. Nothing else moves: no assembly loads early, the load order, checks and log lines are as before.
+When `kiln/chain.ini` `[late]` names DLLs, the reading starts after they are loaded (since 0.2.0-dev.33.36).
 kiln.log: `prefetch: N file(s), X MB of the mods' and Kiln's assemblies read in T ms on a background thread`;
 `KILN_NO_PREFETCH=1` turns it off. Each mod's line says where its load time went:
 `mod <id> <version> loaded in T ms (layout check A ms, assemblies B ms, OnLoad C ms)` (OnLoad includes the

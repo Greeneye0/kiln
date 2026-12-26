@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The server stopping while the game's data is still being read on a background thread (33.35): the world progress index and
-// the knowledge categories end between two reads, the stop waits for the one read in flight, nothing is reported as failed,
+// The server stopping while the game's data is still being read on a background thread (33.35): the world progress index,
+// the world finds (since 1.0) and the knowledge categories end between two reads, the stop waits for the one read in flight, nothing is reported as failed,
 // whoever waits is answered at once, and the next world reads it all. A slow source: one read stands until the test lets it go.
 using System.Collections.Concurrent;
 using System.Reflection;
@@ -316,5 +316,70 @@ public sealed class WorldIndexStopTests : IDisposable
         Assert.Equal("chunk 2", first.Reads.Last());
         _world.Go.Release();
         Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
+    }
+
+    // The world finds read on a thread of their own, through the same route (since 1.0). In the second case the read in flight
+    // fails, as when the game closed its data under it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_server_stopping_ends_the_world_finds_and_the_next_ask_reads_the_rest(bool fails)
+    {
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)));
+        _world.HeldFails = fails;
+        _world.Hold = "chunk 2";
+        var ready = WorldFinds.WhenReady(TimeSpan.FromMinutes(1));
+
+        StopDuring("chunk 2");
+
+        Assert.False(await ready.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        NoReadFollows("chunk 2");
+        // an ask on the stopping server starts nothing
+        Assert.Equal(WorldIndexState.NotStarted, WorldFinds.State);
+        Assert.False(await WorldFinds.WhenReady(TimeSpan.FromMinutes(1)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        NoReadFollows("chunk 2");
+        Assert.Equal([0, 1], PlacedIndex.Current.Chunks.Keys.Order());
+
+        var read = _world.Reads.Count;
+        Phase(ServerPhase.Idle);
+        Assert.True(await WorldFinds.WhenReady(TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
+        Assert.Equal(17, PlacedIndex.Current.Chunks.Count);
+        Assert.DoesNotContain(PlacedIndex.Current.Chunks, c => c.Value.Error is not null);
+        Assert.Equal("chunk 2", _world.Reads.ElementAt(read));   // what was read stays
+    }
+
+    // The stop sets the places back, which the world finds wait for: no failure, or they would stay off for every later world.
+    [Fact]
+    public async Task World_finds_that_wait_for_the_places_at_the_stop_do_not_fail()
+    {
+        _world.Hold = "queries";
+        var ready = WorldFinds.WhenReady(TimeSpan.FromMinutes(1));
+
+        StopDuring("queries");
+
+        Assert.False(await ready.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(WorldIndexState.NotStarted, WorldFinds.State);
+        Phase(ServerPhase.Idle);
+        Assert.True(await WorldFinds.WhenReady(TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
+    }
+
+    [Fact]
+    public async Task World_finds_left_behind_by_the_stop_change_nothing_of_the_next_ones()
+    {
+        Assert.True(WorldIndex.Wait(bosses: true, TimeSpan.FromSeconds(60)));
+        _world.Hold = "chunk 2";
+        _ = WorldFinds.State;
+        Assert.True(_world.Reading.Wait(TimeSpan.FromSeconds(60)));
+        var left = PlacedIndex.Current;
+
+        ServerStops();   // the read does not come back within the stop's wait
+        Phase(ServerPhase.Running);
+        Assert.True(await WorldFinds.WhenReady(TimeSpan.FromSeconds(60)), string.Join("; ", WorldIndex.Problems));
+        _world.Go.Release();
+        Thread.Sleep(200);
+        Assert.NotSame(left, PlacedIndex.Current);
+        Assert.Equal([0, 1], left.Chunks.Keys.Order());
+        Assert.Equal(WorldIndexState.Ready, WorldFinds.State);
+        Assert.Empty(WorldIndex.Problems);
     }
 }

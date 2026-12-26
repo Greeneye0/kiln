@@ -12,6 +12,9 @@
     "native/services/creature_control/control.cpp": [
       "return g_broker->body_retired"
     ],
+    "native/services/creature_control/control.cpp#LiveGame::give_movement": [
+      "uint32_t give_movement"
+    ],
     "native/services/creature_control/control.cpp#on_ready": [
       "char why[192] = \"\";"
     ],

@@ -594,13 +594,6 @@
         }
       ]
     },
-    "render/SceneInstanceTransform": {
-      "find": [
-        {
-          "pattern": "48 8B 89 A0 00 00 00 E9 ?? ?? ?? ?? CC CC CC CC E9 ?? ?? ?? ?? CC CC CC CC CC CC CC"
-        }
-      ]
-    },
     "render/MatrixClear": {
       "find": [
         {
@@ -1532,6 +1525,128 @@
           },
           "pattern": "48 B8 8A 7D 5C 07 CA D9 BD 37 48 8D 4D ?? 48 89 44 24 ?? E8 ?? ?? ?? ?? 48 8B 4D ??",
           "offset": 19
+        }
+      ]
+    },
+    "client/CursorSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 41 54 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 41 B8 20 02 00 00"
+        }
+      ]
+    },
+    "client/CursorSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "client/CursorSystem",
+            "size": 7793
+          },
+          "pattern": "4C 8B E1 E8 ?? ?? ?? ?? 41 B8 20 02 00 00 48 8D 95",
+          "offset": 3
+        }
+      ]
+    },
+    "items/ActionbarSetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 48 81 EC ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30 48 8B E9 E8"
+        }
+      ]
+    },
+    "items/ActionbarSetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/ActionbarSetupSystem",
+            "size": 416
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "visuals/CollectionModelsSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "visuals/CollectionModelsSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "visuals/CollectionModelsSystem",
+            "size": 1388
+          },
+          "pattern": "48 8B F1 E8 ?? ?? ?? ?? 41 B8 78 00 00 00 48 8D 54 24 30",
+          "offset": 3
+        }
+      ]
+    },
+    "items/InventorySetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D 6C 24 88 48 81 EC ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupSystem",
+            "size": 1537
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 18 55 48 8B EC 48 83 EC 70 41 B8 40 00 00 00 48 8D 55 C0"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupInitSystem",
+            "size": 288
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 55 C0 48 8B CF"
+        }
+      ]
+    },
+    "ui/UnlockedRecipesSystem": {
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 41 55 48 8D AC 24 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 41 B8 40 00 00 00"
+        }
+      ]
+    },
+    "ui/UnlockedRecipesSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/UnlockedRecipesSystem",
+            "size": 2224
+          },
+          "pattern": "48 8D 55 90 48 8B F1 E8 ?? ?? ?? ?? 48 8B 4D 98",
+          "offset": 7
+        }
+      ]
+    },
+    "preview/LocalProducer.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/LocalProducer",
+            "size": 911
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 68 00 00 00 48 8D 54 24 30"
         }
       ]
     }

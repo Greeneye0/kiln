@@ -1144,6 +1144,22 @@ public sealed class PresetPartsTests : IDisposable
         Assert.Equal(saved.WithPart(BodyPartSlot.Feet, LookItemRef.None), _host.Store[Key].Over(game));
     }
 
+    [Fact]
+    public void A_profiles_body_shape_is_not_saved_over_a_look_that_cannot_be_read_right_now()
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        var saved = game.WithPreset(new(Tiefling));
+        _host.Store[Key] = AppearanceRuntime.Split(saved, game).Overlay;
+        _host.ImportUnavailable = true;
+        Assert.Throws<InvalidDataException>(() => AppearanceRuntime.SaveCarriedShape(Key, new BodyShape { Height = 1.2f }));
+        Assert.Equal(saved, _host.Store[Key].Over(game));
+        _host.ImportUnavailable = false;
+        AppearanceRuntime.SaveCarriedShape(Key, new BodyShape { Height = 1.2f });
+        Assert.Equal(1.2f, _host.Store[Key].Shape!.Height);
+        Assert.Equal(saved with { Shape = new BodyShape { Height = 1.2f } }, _host.Store[Key].Over(game));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -3848,6 +3864,42 @@ public sealed class PresetPartsTests : IDisposable
             CharacterEditorRuntime.OnServiceTick(default);
             Assert.Equal(game, Appearance.Of(P));
             Assert.False(_host.Store.ContainsKey(next));
+        }
+        finally { CharacterEditorRuntime.ResetForTests(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_barber_preset_stays_with_the_player_whose_character_becomes_known_meanwhile(bool finished)
+    {
+        RegisterRaces();
+        var game = Game(0).Look;
+        _host.Visit = 1;
+        _host.Setups[P.Value] = Component(game);
+        _host.PlayerList.Add(P);
+        AppearanceRuntime.Pump(1);   // in game, and the world's data isn't read yet
+        var editor = new CharacterEditorTests.FakeEditorHost
+        {
+            IsHosting = true, ClientWorldSession = 1, LocalPlayer = P, Visit = 1, ApplyOnHost = true,
+        };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            editor.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+            CharacterEditorRuntime.Pump();
+            CharacterEditor.SetDraft(game.WithPreset(new(Tiefling)));
+            if (finished)
+            {
+                editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+                CharacterEditorRuntime.Pump();
+            }
+            _host.Keys[P.Value] = editor.LocalCharacter = Key;
+            if (!finished) editor.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+            AppearanceRuntime.Pump(1);
+            CharacterEditorRuntime.OnServiceTick(default);
+            Assert.Equal(game.WithPreset(new(Tiefling)), Appearance.Of(P));
+            SameParts(TieflingParts, _host.Store[Key]);
         }
         finally { CharacterEditorRuntime.ResetForTests(); }
     }

@@ -333,7 +333,7 @@ typedef struct KilnGameFuncTapInfo {
 
 /* One named call of the game (find_call, call_at). Addresses are not part of it. */
 typedef struct KilnGameCallPointInfo {
-    uint32_t size;          /* in: sizeof(KilnGameCallPointInfo) (592); out: bytes filled */
+    uint32_t size;          /* in: sizeof(KilnGameCallPointInfo) (688; 592 before 1.0); out: bytes filled */
     uint32_t func_id;       /* stable_id of the function the call is in */
     uint32_t call_index;    /* its index there (call_at) */
     uint32_t callee_id;     /* stable_id of the function the call goes to: its signature is the wrapper's */
@@ -343,6 +343,8 @@ typedef struct KilnGameCallPointInfo {
     char display_name[96];  /* never empty */
     char callee[96];        /* the callee's id */
     char reason[248];       /* why it is not available; "" when it is */
+    char symbol[96];        /* since 1.0: the call's sigdb symbol ("players/X.YCall"), the name of the place; never an
+                               address. A caller built before passes size 592 and gets everything up to reason. */
 } KilnGameCallPointInfo;
 
 /* One wrapper on a named call (call_link). */
@@ -502,12 +504,13 @@ KILN_GF_ASSERT(sizeof(KilnGameFuncTapInfo) == 288 && offsetof(KilnGameFuncTapInf
                offsetof(KilnGameFuncTapInfo, capability) == 224,
                "KilnGameFuncTapInfo v1");
 
-KILN_GF_ASSERT(sizeof(KilnGameCallPointInfo) == 592 && offsetof(KilnGameCallPointInfo, func_id) == 4 &&
+KILN_GF_ASSERT(sizeof(KilnGameCallPointInfo) == 688 && offsetof(KilnGameCallPointInfo, func_id) == 4 &&
                offsetof(KilnGameCallPointInfo, call_index) == 8 && offsetof(KilnGameCallPointInfo, callee_id) == 12 &&
                offsetof(KilnGameCallPointInfo, available) == 16 && offsetof(KilnGameCallPointInfo, wrappers) == 20 &&
                offsetof(KilnGameCallPointInfo, name) == 24 && offsetof(KilnGameCallPointInfo, display_name) == 152 &&
-               offsetof(KilnGameCallPointInfo, callee) == 248 && offsetof(KilnGameCallPointInfo, reason) == 344,
-               "KilnGameCallPointInfo v1");
+               offsetof(KilnGameCallPointInfo, callee) == 248 && offsetof(KilnGameCallPointInfo, reason) == 344 &&
+               offsetof(KilnGameCallPointInfo, symbol) == 592,
+               "KilnGameCallPointInfo v1, symbol since 1.0");
 
 KILN_GF_ASSERT(sizeof(KilnGameCallPointLink) == 184 && offsetof(KilnGameCallPointLink, priority) == 4 &&
                offsetof(KilnGameCallPointLink, newest_first) == 8 && offsetof(KilnGameCallPointLink, pad) == 12 &&

@@ -80,7 +80,7 @@ why      = "the scripts beside lab mods: {name}"
 discover = ["tools/animcook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["tools/animcook/**", "tools/kfc/**", "tools/modelcook/**", "docs/kiln/modding/**", "mods/samples/Paperwing/**",
-            "mods/tests/npc-motion-contract/**", "schema/*", "templates/kiln-body/**"]
+            "mods/tests/npc-motion-contract/**", "schema/*", "templates/kiln-body/**", "managed/tests/Kiln.Blocks.Tests/Fixtures/furniture/**"]
 needs    = ["python3.14", "git"]
 tier     = "full"
 class    = "pure"
@@ -339,7 +339,7 @@ discover = ["tools/registrygen/tests/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
 src      = ["tools/registrygen/**", "tools/bootsnap/**", "tools/impact/**", "tools/kfc/**", "docs/kiln/modding/**", "docs/re/*",
             "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py",
-            "native/third_party/nlohmann/**"]
+            "native/third_party/nlohmann/**", "tools/release/lib/*.py"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900

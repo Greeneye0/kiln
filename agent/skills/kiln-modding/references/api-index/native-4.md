@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 456 bytes
+### KilnRenderApi — 480 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -60,6 +60,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
+- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `1.0.0` — pixel upload (1.0, issue #440, appended at 456 without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.texture_set_png` @464 `1.0.0`
+- kiln_render.h `KilnRenderApi.texture_reads` @472 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -97,6 +100,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.schema_encode` @128 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
 - kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
+
+## services/kiln_resource_copies.h — service `kiln.resource_copies`
+### KilnResourceCopiesApi — 16 bytes
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes
@@ -582,8 +589,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
 - kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
 - kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `0.2.67` — appended in 0.2.0-dev.33.17 (header.size >= 56)
-
-## services/kiln_ui_chest.h — service `kiln.ui.chest`
-### KilnUiChestApi — 24 bytes
-- kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
-- kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`

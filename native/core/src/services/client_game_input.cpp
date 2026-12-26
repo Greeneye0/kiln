@@ -42,6 +42,10 @@ const char* const kActionbarUnbound =
     "no verified action-bar selection on this game build: sigdb has no client.actionbar_input (the selection input the "
     "game's input sample fills and its action-bar update reads) for it";
 const char* const kActionbarUnchecked = "the action-bar selection was not checked against this build's reflection";
+const char* const kSwapUnbound =
+    "no verified action-bar page swap on this game build: sigdb has no client.actionbar_page (the action-bar update's "
+    "question about ActionbarSwapPage) for it";
+const char* const kSwapFailed = "hooking the action-bar update's page swap failed at the first hold (kiln.log says why)";
 const char* const kStickUnbound =
     "no verified movement stick on this game build: sigdb has no client.movement_input (the input sample's stores of "
     "keen::ecs::ClientPlayerInputData.movementStick) for it";
@@ -266,6 +270,15 @@ std::atomic<bool> g_install_failed{false};
 int64_t g_last_attempt_ns = 0;
 std::atomic<const char*> g_why{kUnbound};
 std::atomic<const char*> g_actionbar_why{kActionbarUnbound};  // nullptr: the action-bar hold's sigdb part is ready
+// the page swap (swap_query): what the newest sample's holds ask, and a press from a hold that is not over yet
+SwapLayout g_swap_layout{};  // written before the hook goes in
+std::atomic<bool> g_bar_asked{false}, g_swap_latched{false}, g_swap_was_down{false};
+std::atomic<const char*> g_swap_why{kSwapUnbound};
+std::atomic<SwapInstaller> g_swap_installer{nullptr};
+std::atomic<bool> g_swap_hooked{false};
+std::mutex g_swap_mu;  // the installer: once at a time
+uint32_t g_swap_attempts = 0;
+int64_t g_swap_last_ns = 0;
 std::atomic<uint64_t> g_generation{1};
 
 std::atomic<const char*> g_stick_why{kStickUnbound};  // nullptr: the stick's sigdb part is ready
@@ -273,6 +286,32 @@ std::atomic<uint64_t> g_samples{0}, g_writes{0}, g_cleared{0}, g_skipped{0}, g_f
     g_actionbar{0}, g_plays{0}, g_refused{0};
 
 void changed() { g_generation.fetch_add(1, std::memory_order_acq_rel); }
+
+// The page swap's hook, at the first action-bar hold (never before: who holds nothing gets no hook). A failure leaves
+// the hold itself as it was.
+void install_swap() {
+    if (g_swap_hooked.load(std::memory_order_acquire)) return;
+    std::lock_guard install(g_swap_mu);
+    const SwapInstaller fn = g_swap_installer.load(std::memory_order_acquire);
+    if (!fn || g_swap_hooked.load(std::memory_order_relaxed) || g_swap_why.load(std::memory_order_acquire)) return;
+    if (g_swap_attempts && now_ns() - g_swap_last_ns < kInstallRetryNs) return;
+    const char* why = nullptr;
+    Install result = Install::Failed;
+    try {  // a mod's thread: nothing the install throws leaves the call
+        result = fn(&why);
+    } catch (...) {
+        why = kInstallThrew;
+    }
+    g_swap_last_ns = now_ns();
+    ++g_swap_attempts;
+    if (result == Install::Bound)
+        g_swap_hooked.store(true, std::memory_order_release);
+    else if (result == Install::Failed || g_swap_attempts >= kInstallAttempts)
+        g_swap_why.store(why ? why : kSwapFailed, std::memory_order_release);
+    else
+        return;  // Again: a later hold tries again
+    changed();
+}
 
 enum class Ready { Bound, Pending, Off };
 Ready install_once() {
@@ -936,6 +975,10 @@ bool make_layout(const Bits& b, Layout* out) {
     l.down[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) : 0;
     l.family[KILN_GAME_ACTION_SPECIAL] = has_special ? bit(b.special) | bit(b.special_tap) | bit(b.special_hold) : 0;
     l.down[KILN_GAME_ACTION_GLIDE] = l.family[KILN_GAME_ACTION_GLIDE] = bit(b.glider);  // 0 without it (kNoBit)
+    // the pad's trigger here, the right mouse button's Block at a keyboard sample (sample_layout): without the record's
+    // inputMode the two cannot be told apart, and the action has no bits
+    l.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = l.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+        b.input_mode && b.keyboard_mouse != kNoBit ? bit(b.ranged_arm) : 0;
     // v3 plays: the game mapper's Hold, Tap and Release triggers of the same keys (docs/re/game-input.md "Holds, taps and
     // releases"); the other actions are Pressed triggers only. Every time not named is the mapper's default (0.6 s).
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a) {
@@ -967,6 +1010,18 @@ Layout aim_layout(const Layout& l, bool block_aims) {
         out.family[KILN_GAME_ACTION_SECONDARY_ATTACK] |= l.down[KILN_GAME_ACTION_BLOCK];
     }
     return out;
+}
+
+Layout sample_layout(const Layout& l, bool keyboard, bool item_aims) {
+    Layout out = aim_layout(l, keyboard && item_aims);
+    if (keyboard && l.down[KILN_GAME_ACTION_SECONDARY_BUTTON])
+        out.down[KILN_GAME_ACTION_SECONDARY_BUTTON] = out.family[KILN_GAME_ACTION_SECONDARY_BUTTON] =
+            l.down[KILN_GAME_ACTION_BLOCK];
+    return out;
+}
+
+uint32_t held_actions(const Layout& base, const Layout& l, uint64_t word) {
+    return (decode(base, word) & ~(1u << KILN_GAME_ACTION_SECONDARY_BUTTON)) | decode(l, word);
 }
 
 bool resolve_bits(const KilnTypesApi* types, Bits* out, std::string* missing) {
@@ -1177,9 +1232,9 @@ Step repeat_step(RepeatState& s, bool active, uint64_t now_ms, uint32_t interval
 }
 
 namespace {
-// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
-bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
-    if (!l.input_mode || !g_item.found || (g_item.equip_slot != kSlotMidRange && g_item.equip_slot != kSlotRanged)) return false;
+// The sample's device is keyboard and mouse (the record's inputMode; false where the build has none).
+bool keyboard_sample(const Layout& l, uintptr_t record, const Game& g) {
+    if (!l.input_mode) return false;
     uint8_t mode = 0;
     if (!g.read(&mode, record + l.input_mode, sizeof mode)) {
         g_faults.fetch_add(1, std::memory_order_relaxed);
@@ -1187,6 +1242,9 @@ bool block_aims(const Layout& l, uintptr_t record, const Game& g) {
     }
     return mode == l.keyboard_mouse;
 }
+
+// With keyboard and mouse the game aims the bow, staff or wand in hand by Block (aim_layout).
+bool item_aims() { return g_item.found && (g_item.equip_slot == kSlotMidRange || g_item.equip_slot == kSlotRanged); }
 
 // Every sample's last word on the aim: `asked` the bits Kiln pressed at it, `word` the digitalInput it leaves. The player
 // can set RangedCombatArm and Block to toggle; the game then turns each press into on or off, and no release ends it. So
@@ -1241,8 +1299,8 @@ void observe(const Observation& o, const Game& g) {
         if (item_id && !g.item(item_id, &g_item)) g_item = ItemFacts{};
     }
     // the actions, with the aim of the item in hand: held by any of the game's aim keys, pressed as the one that aims it
-    const Layout l = aim_layout(base, block_aims(base, o.record, g));
-    const uint32_t held = decode(base, digital) | decode(l, digital);
+    const Layout l = sample_layout(base, keyboard_sample(base, o.record, g), item_aims());
+    const uint32_t held = held_actions(base, l, digital);
     const uint32_t pressed = same ? held & ~g_prev_held : held;
     g_prev_session = o.session;
     g_prev_entity = o.entity;
@@ -1280,6 +1338,7 @@ void observe(const Observation& o, const Game& g) {
 
     const bool shared_move = moving && s.gate == KILN_GAME_INPUT_GATE_OPEN && g_share_move_on.load(std::memory_order_acquire);
     if (!g_live_count.load(std::memory_order_acquire) && !shared_move) {
+        g_bar_asked.store(false, std::memory_order_release);
         publish_game_held(o.session, held);
         settle_aim(base, o.record, 0, digital, g);
         return;
@@ -1322,6 +1381,7 @@ void observe(const Observation& o, const Game& g) {
             if (g_slots[i].kind == Kind::Play && !g_slots[i].dead)
                 end_each_step_locked(g_slots[i], why, s.gate, s.sequence);
         if (!open) {
+            g_bar_asked.store(false, std::memory_order_release);
             publish_game_held(o.session, held);
             settle_aim(base, o.record, 0, digital, g);
             retire_locked();
@@ -1336,6 +1396,7 @@ void observe(const Observation& o, const Game& g) {
     uint32_t releases = 0;
     const uint32_t holds = dispatch_locked(s, now_ms, g, unfocused, &releases);
     if ((holds & KILN_GAME_HOLD_ACTIONBAR) && l.actionbar) hold_actionbar(o.record + l.actionbar, g);
+    g_bar_asked.store((holds & KILN_GAME_HOLD_ACTIONBAR) != 0, std::memory_order_release);  // swap_query
     // a tap or hold changes the player's own input; the subscribers' presses and every release go over that
     uint64_t written = apply(l, apply(l, digital, tap_press & ~releases, tap_block), s.press, s.release);
 
@@ -1446,7 +1507,7 @@ void observe(const Observation& o, const Game& g) {
         g_pending_n = pending_from;
         if (f.down) g_play_gap = KILN_GAME_REFUSED_FAULT;
     }
-    const uint32_t sent_actions = decode(base, sent) | decode(l, sent);
+    const uint32_t sent_actions = held_actions(base, l, sent);
     for (uint32_t a = 0; a < KILN_GAME_ACTION_COUNT; ++a)
         if (sent_actions & (1u << a)) g_down_at[a] = now_ms;
     if (guard.stick) publish_movement(own_move, guard.stick_kiln, shared_move);
@@ -1564,6 +1625,9 @@ void session_ended(uint32_t session) {
     std::memset(g_down_at, 0, sizeof g_down_at);
     g_item_id = 0;
     g_item = ItemFacts{};
+    g_bar_asked.store(false, std::memory_order_release);
+    g_swap_latched.store(false, std::memory_order_release);
+    g_swap_was_down.store(false, std::memory_order_release);
     g_gate.store(KILN_GAME_INPUT_GATE_NOT_PLAYING, std::memory_order_release);
     {
         std::lock_guard lock(g_list_mu);
@@ -1850,6 +1914,7 @@ KilnResult hold(const Env& env, KilnOwner owner, const KilnGameInputHold* hold, 
     if (actionbar && g_actionbar_why.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
     if (const KilnResult rc = admit(env, owner); rc != KILN_OK) return rc;
     if (actionbar && !actionbar_usable(nullptr)) return KILN_ERR_UNAVAILABLE;
+    if (actionbar) install_swap();  // the page swap too; without it the hold still holds the selection
     Slot s;
     s.owner = owner;
     s.kind = Kind::Hold;
@@ -1956,6 +2021,78 @@ void actionbar_refused(const char* why) {
     changed();
 }
 
+bool swap_layout(int64_t mapper, int64_t first, int64_t stride, int64_t pad, int64_t down, int64_t action, int64_t count,
+                 SwapLayout* out, const char** why) {
+    const char* bad = nullptr;
+    if (mapper < 0 || mapper > 0xffff || first < 0 || first > 0xffff)
+        bad = "sigdb client.actionbar_page's input mapper offsets are outside their objects";
+    else if (stride <= 0 || stride > 0x1000 || pad <= 0 || pad >= stride)
+        bad = "sigdb client.actionbar_page's action record is not two blocks in one stride";
+    else if (down < 0 || down >= pad || pad + down >= stride)
+        bad = "sigdb client.actionbar_page's down byte lies outside its block";
+    else if (count <= 0 || count > 0x100 || action < 0 || action >= count)
+        bad = "sigdb client.actionbar_page's swap action is not one of the mapper's actions";
+    if (bad) {
+        if (why) *why = bad;
+        return false;
+    }
+    *out = {static_cast<uint32_t>(mapper), static_cast<uint32_t>(first), static_cast<uint32_t>(stride),
+            static_cast<uint32_t>(pad),    static_cast<uint32_t>(down),  static_cast<uint32_t>(action)};
+    return true;
+}
+
+void set_swap_layout(const SwapLayout& l) { g_swap_layout = l; }
+
+bool swap_query(uintptr_t context, bool fired, const Game& g) {
+    const bool held = g_bar_asked.load(std::memory_order_acquire);
+    if (!held && !g_swap_latched.load(std::memory_order_acquire)) return fired;  // nothing of Kiln's: not even a read
+    bool down = false;
+    const SwapLayout& l = g_swap_layout;
+    uintptr_t mapper = 0;
+    if (context && g.read(&mapper, context + l.mapper, sizeof mapper) && mapper) {
+        const uintptr_t record = mapper + l.first + static_cast<uintptr_t>(l.stride) * l.action;
+        uint8_t keys = 0, pad = 0;
+        if (g.read(&keys, record + l.down, 1) && g.read(&pad, record + l.pad + l.down, 1)) down = keys || pad;
+        else g_faults.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+    }
+    const bool fresh = !g_swap_was_down.exchange(down) && down;  // a new press since the last question
+    if (held) {
+        if (down || fired) g_swap_latched.store(true, std::memory_order_release);
+        return false;
+    }
+    // the hold is over: a press that began after it is the player's own; the hold's own press is over once it is up and
+    // its action has stopped firing (a release rule fires for 250 ms after the release)
+    if (fresh || (!down && !fired)) {
+        g_swap_latched.store(false, std::memory_order_release);
+        return fired;
+    }
+    return false;
+}
+
+void set_swap_installer(SwapInstaller install) {
+    std::lock_guard lock(g_swap_mu);
+    g_swap_installer.store(install, std::memory_order_release);
+}
+
+void swap_unbound(const char* why) {
+    g_swap_why.store(why, std::memory_order_release);
+    changed();
+}
+
+bool swap_usable(const char** why, bool* hooked) {
+    const bool in = g_swap_hooked.load(std::memory_order_acquire);
+    if (hooked) *hooked = in;
+    const char* r = g_swap_why.load(std::memory_order_acquire);
+    if (!r && !actionbar_usable(&r)) {  // without the hold there is nothing to answer for
+        if (why) *why = r;
+        return false;
+    }
+    if (r && why) *why = r;
+    return !r;
+}
+
 uint32_t stick_layout(int64_t x, int64_t y, uint64_t reflected, uint32_t size, uint32_t record, const char** why) {
     const char* bad = nullptr;
     if (x <= 0 || x > 0xffff)
@@ -2042,6 +2179,15 @@ void reset_for_tests() {
     g_last_attempt_ns = 0;
     g_why.store(kUnbound, std::memory_order_release);
     g_actionbar_why.store(kActionbarUnbound, std::memory_order_release);
+    g_bar_asked.store(false, std::memory_order_release);
+    g_swap_latched.store(false, std::memory_order_release);
+    g_swap_was_down.store(false, std::memory_order_release);
+    g_swap_why.store(kSwapUnbound, std::memory_order_release);
+    g_swap_installer.store(nullptr, std::memory_order_release);
+    g_swap_hooked.store(false, std::memory_order_release);
+    g_swap_layout = SwapLayout{};
+    g_swap_attempts = 0;
+    g_swap_last_ns = 0;
     g_stick_why.store(kStickUnbound, std::memory_order_release);
     g_move_wanted.store(false, std::memory_order_release);
     g_samples = g_writes = g_cleared = g_skipped = g_faults = g_sub_faults = g_installs = g_actionbar = g_plays = g_refused = 0;

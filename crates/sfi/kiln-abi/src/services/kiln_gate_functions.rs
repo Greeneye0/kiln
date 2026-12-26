@@ -164,6 +164,7 @@ pub struct KilnGameCallPointInfo {
     pub display_name: [core::ffi::c_char; 96],
     pub callee: [core::ffi::c_char; 96],
     pub reason: [core::ffi::c_char; 248],
+    pub symbol: [core::ffi::c_char; 96],
 }
 
 #[repr(C)]

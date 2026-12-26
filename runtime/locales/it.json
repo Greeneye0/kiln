@@ -1993,6 +1993,7 @@
       "empty_hint": "Prova un'altra parola o categoria, oppure cancella la ricerca.",
       "clear": "Mostra tutti gli oggetti",
       "looks_note": "L'aspetto del personaggio si indossa dal barbiere e dalla schermata del personaggio. Se lo prendi qui, resta solo nello zaino.",
+      "skill_point_note": "Concede direttamente punti abilità non spesi (non finisce nulla nello zaino). Solo quanti le ricompense di punti abilità del gioco possono ancora dare; un livello più alto ne porta altri.",
       "pick": "Scegli un oggetto.",
       "take_replaced": "Il gioco è in pausa: solo l'ultimo prelievo si applica quando riprendi.",
       "previous": "Precedente",

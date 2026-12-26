@@ -205,6 +205,9 @@
       "// kiln.client.game_input's action",
       "const bool hold = game_input"
     ],
+    "native/core/src/services/caps.cpp#set_actionbar_page_hold_locked": [
+      "// That hold's page swap"
+    ],
     "native/core/src/services/caps.cpp#set_building_input_locked": [
       "// kiln.client's building input (docs"
     ],
@@ -382,6 +385,9 @@
     "native/core/src/services/client_game_input.cpp#stick_layout": [
       "uint32_t stick_layout"
     ],
+    "native/core/src/services/client_game_input.cpp#swap_query": [
+      "bool swap_query(uintptr_t"
+    ],
     "native/core/src/services/client_game_input.h#kHudInGame": [
       "constexpr uint8_t kHudInGame"
     ],
@@ -401,6 +407,10 @@
       "Link ensure_message(",
       "? gf::client::inputMessage"
     ],
+    "native/core/src/services/client_game_input_service.cpp#install_swap_hook": [
+      "// The first action-",
+      "hooks::chain::install_mid"
+    ],
     "native/core/src/services/client_game_input_service.cpp#kTable": [
       "const KilnClientGameInputApi"
     ],
@@ -409,6 +419,9 @@
     ],
     "native/core/src/services/client_game_input_service.cpp#ready_stick": [
       "// The play stick's sigdb"
+    ],
+    "native/core/src/services/client_game_input_service.cpp#ready_swap": [
+      "void ready_swap() {"
     ],
     "native/core/src/services/client_game_input_service.cpp#resolve_names": [
       "// kiln.types) and digitalInput",
@@ -1452,6 +1465,9 @@
     ],
     "tools/sigport/tests/test_client_actionbar_input.py#ActionbarSignatures.test_every_pattern_matches_once_and_captures_the_offset": [
       "def test_every_pattern_matches_once_and_captures_the_offset"
+    ],
+    "tools/sigport/tests/test_client_actionbar_input.py#ActionbarSignatures.test_the_page_swap_question_is_in_the_update_before_the_read": [
+      "def test_the_page_swap_question_is_in_the_update_before_the_read"
     ],
     "tools/sigport/tests/test_client_play_input.py#PlaySignatures.test_the_stick_pattern_captures_the_reflected_offset": [
       "def test_the_stick_pattern_captures_the_reflected_offset"

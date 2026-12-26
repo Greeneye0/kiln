@@ -1,5 +1,18 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
+enum: Standard, Close, Linear, Press
+
+## UiFace `1.0.0` — A face of the game's UI font (Harmonique Display).
+enum: Regular, Bold, Italic, BoldItalic
+
+## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
+enum: Default, Game, GameBold, GameItalic `1.0.0`, GameBoldItalic `1.0.0`
+
+## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
+- `Bytes { get; } -> int` — The size of its file in bytes.
+- `Dispose() -> void` — Frees the font.
+
 ## UiGameArt `1.0.0` — One of the game's UI textures, read from the player's own game files at run time (`UiGameLook.Art`, `UiGameLook.ArtAt`).
 - `Border { get; } -> (float Left, float Top, float Right, float Bottom)` — The configuration's nine-slice border, left, top, right and bottom, as fractions of the texture; all 0 for a plain...
 - `Height { get; } -> int` — Its height in pixels (when ready).

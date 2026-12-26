@@ -240,7 +240,10 @@ text is about Kiln's own kind it says "Kiln mods".
   (`library_remove` past exactly the users `library_users` named; another profile that lists it is named in the
   confirmation and shows it as missing). One click with a plain confirmation; Settings "Type a mod's name to remove it"
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
-  typed confirmations. Refused while the game runs. **"Remove its settings too"** (0.2.0-dev.30): a
+  typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
+  `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at
+  once and names them, where the dialog asks first; `--settings` is the checkbox below; [../kilnctl.md](../kilnctl.md)).
+  **"Remove its settings too"** (0.2.0-dev.30): a
   checkbox in the dialog, unchecked each time it opens, with a warning that some mods store progress in their settings
   files. Kiln backs up the files before removing them. Unchecked, the settings stay where Kiln keeps them, and adding the
   mod again brings them back (a removed mod's kept config files show in the Configs window as "Not installed", read-only, where they can be cleared: below). Checked, `library_remove` gets `settings: true`, and with the mod's last Library version

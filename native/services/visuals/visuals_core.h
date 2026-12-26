@@ -254,6 +254,19 @@ struct EquipmentPending {
     uint32_t        placed_hides = 0;
     uint32_t        placed_fits = 0;
     uint32_t        placed_entity = 0;
+
+    // Takes the parts' masks out, for a second finish_equipment_visuals after this one. False: there are none.
+    bool take_placed(EquipmentPending* out) {
+        out->active = false;
+        if (!active || !(placed_hides | placed_fits)) return false;
+        *out = {};
+        out->active = out->placed_only = true;
+        out->placed_hides = placed_hides;
+        out->placed_fits = placed_fits;
+        out->placed_entity = placed_entity;
+        placed_hides = placed_fits = 0;
+        return true;
+    }
 };
 
 // Kiln-owned copies of a real keen::ItemInfo with itemColorCombinationSetup replaced, one per (colour set, item registry),

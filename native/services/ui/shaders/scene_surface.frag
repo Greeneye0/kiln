@@ -11,7 +11,7 @@ layout(constant_id = 0) const uint output_mode = 1;
 #endif
 layout(set = 0, binding = 0, r32f) uniform readonly image2D scene;
 // the overlay's external texture set (ImGui_ImplVulkan_AddTexture: ImGui's texture layout, a SAMPLED_IMAGE) and Kiln's
-// own sampler (an immutable linear sampler clamped to the edge)
+// own sampler (linear, clamped to the edge; a mod's picture with mipmaps: with its levels, 1.0)
 layout(set = 1, binding = 0) uniform texture2D tex;
 layout(set = 2, binding = 0) uniform sampler smp;
 layout(push_constant) uniform P {
@@ -27,6 +27,8 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_dist;
 layout(location = 0) out vec4 o;
 void main() {
+    // before any discard: the level it reads comes from the fragments beside it, which are not there after one
+    vec4 c = texture(sampler2D(tex, smp), v_uv) * p.tint;
     if ((p.flags & 1u) != 0u) {
         ivec2 size = imageSize(scene);
         ivec2 t = clamp(ivec2(floor(gl_FragCoord.xy * p.scale)), ivec2(0), size - 1);
@@ -37,7 +39,6 @@ void main() {
             if (v_dist > z + p.depth.z + p.depth.w * v_dist) discard;
         }
     }
-    vec4 c = texture(sampler2D(tex, smp), v_uv) * p.tint;
     if (c.a <= 0.0) discard;
 #ifdef KILN_HDR_OUTPUT
     if ((p.flags & 2u) == 0u) c.rgb = overlay_output(c.rgb, output_mode);

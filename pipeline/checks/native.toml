@@ -46,7 +46,8 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/content/tests/missing_item_texts_test.sh", "!native/services/content/tests/registry_model_test.sh",
             "!native/services/engine/tests/run.sh",
             "!native/services/items/tests/storage_logic_test.sh", "!native/services/markers/tests/run.sh",
-            "!native/services/playeranim/tests/run.sh", "!native/services/ui/tests/chat_privacy_test.sh",
+            "!native/services/playeranim/tests/run.sh", "!native/services/players/tests/run.sh",
+            "!native/services/ui/tests/chat_privacy_test.sh",
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
             "!native/services/visuals/tests/run.sh",
@@ -91,6 +92,7 @@ discover = [
     "native/services/items/tests/storage_logic_test.sh",                       # tests/fixtures
     "native/services/markers/tests/run.sh",                                    # tools/sigport
     "native/services/playeranim/tests/run.sh",                                 # tools/animcook
+    "native/services/players/tests/run.sh",                                    # mods/tests/players-test
     "native/services/ui/tests/chat_privacy_test.sh",                           # tools/sigport
     "native/services/ui/tests/render_harness/run.sh",                          # tools/kfc
     "native/services/vfx/tests/bindings_test.sh",                              # tools/vfxcook

@@ -190,7 +190,7 @@ public sealed class HarnessOutlines
             ThroughWalls = (r.Flags & RenderNative.OutlineThroughWalls) != 0,
         };
 
-    private static string OwnerName(ulong owner)
+    internal static string OwnerName(ulong owner)
     {
         var name = KitBackend.Instance.OwnerName(owner);
         return name.StartsWith("mod:", StringComparison.Ordinal) ? name[4..] : name;

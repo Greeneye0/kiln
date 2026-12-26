@@ -51,6 +51,33 @@ ram_gb = 0.25
         with open(f"{self.home}/games", encoding="ascii") as f:
             self.assertEqual(["/a/game"] * 2 + ["/another"] * 2, f.read().split())
 
+    def test_a_lab_that_gave_no_answer_is_played_once_more_while_the_others_run(self):
+        self.write("run/lab.sh", f'''#!/bin/sh
+echo x >>{self.home}/played-$1
+[ $1 = 1 ] && [ "$(wc -l <{self.home}/played-1)" = 2 ] && exit 0
+echo '{{"verdict": "UNSURE", "message": "the server ended with code 1"}}' >"$PIPE_REPORT"; exit 1
+''')
+        labs = "".join(f'''
+[step.lab{n}]
+run = "run/lab.sh {n}"
+why = "lab {n}"
+kind = "lab"
+deps = ["slow1"]
+cores = 1
+ram_gb = 0.25
+''' for n in (1, 2))
+        self.slow("$(($1 * $1 * 2 + 1))", SLOW.replace("cores = 2", "cores = 1\nram_gb = 0.25") + labs, target='"slow1", "slow2", "lab1", "lab2"')   # 3 and 9 seconds
+        h = self.helper("two")
+        self.home_run(want=2)
+        self.ended(h, "two")
+        self.assertEqual({"lab1": "two", "lab2": "two"}, {s: m for s, m in self.where().items() if s.startswith("lab")}, "the second time too")
+        r = self.made()["lab1"]
+        self.assertEqual(("PASS", ["UNSURE"], "no answer the first time: the server ended with code 1"),
+                         (r["verdict"], [t["verdict"] for t in r["tries"]], r["findings"][0]["message"]))
+        self.assertEqual(("UNSURE", 1), (self.made()["lab2"]["verdict"], len(self.made()["lab2"]["tries"])))
+        self.assertIn("no answer the first time: the server ended with code 1", self.said("one"))
+        self.assertEqual("slow2", [e["step"] for e in self.lines() if e["ev"] == "end"][-1], "they did not wait until it had ended")
+
     def test_a_helper_that_vanishes(self):
         self.slow(4)
         h = self.helper("two")
@@ -185,11 +212,44 @@ ram_gb = 0.25
         self.assertEqual([["Long"], ["Mid", "Small", "Tiny"]], [sorted(self.made()[f"t/P@{i}of2"]["tests"]["units"]) for i in (1, 2)])
         self.assertEqual(120, self.made()["t/P"]["tests"]["run"])
 
-    def test_a_step_that_measures_time_stays_here(self):
-        self.slow(1, SLOW.replace('why = "slow 1"', 'why = "slow 1"\nclass = "timing"').replace('why = "slow 2"', 'why = "slow 2"\nclass = "timing"'))
-        self.helper("two")
+    def test_steps_that_measure_time_have_a_machine_for_themselves(self):
+        """Here and on a helper."""
+        small = SLOW.replace("cores = 2", "cores = 1\nram_gb = 0.25")
+        timed = "".join(small.split("\n\n")[0].replace("slow1", f"timed{n}").replace("slow.sh 1", f"slow.sh {n}") + '\nclass = "timing"\n' for n in (3, 4, 5, 6))
+        self.slow(2, small + timed, target='"slow1", "slow2", "timed3", "timed4", "timed5", "timed6"')
+        self.write("run/slow.sh", f'#!/bin/sh -e\ndate +%s.%N >>"{self.home}/span-$1"\nsleep 2\ndate +%s.%N >>"{self.home}/span-$1"\n')
+        self.commit()
+        h = self.helper("two")
         self.home_run()
-        self.assertEqual({"one"}, set(self.where().values()))
+        self.ended(h, "two")
+        where, spans = {int(s[-1]): m for s, m in self.where().items() if s[:-1] in ("slow", "timed")}, {}
+        for n in where:
+            with open(f"{self.home}/span-{n}", encoding="ascii") as f:
+                spans[n] = [float(x) for x in f.read().split()]
+        self.assertEqual({"one", "two"}, {where[n] for n in (3, 4, 5, 6)})
+        for n in (3, 4, 5, 6):
+            beside = [x for x in where if x != n and where[x] == where[n] and spans[x][0] < spans[n][1] and spans[n][0] < spans[x][1]]
+            self.assertEqual([], beside, f"beside step {n} on {where[n]}: {spans}")
+
+    def test_the_helpers_go_on_while_a_red_step_runs_alone_at_home(self):
+        self.write("run/red.sh", "#!/bin/sh\nsleep 3\nexit 1\n")
+        red = '''
+[step.red]
+run = "run/red.sh"
+why = "red"
+kind = "check"
+deps = ["prog"]
+'''
+        one = SLOW.split("\n\n")[0].replace("cores = 2", 'cores = 1\nram_gb = 0.25\nclass = "timing"')
+        names = [f"slow{n}" for n in range(1, 7)]
+        self.slow(1, red + "\n".join(one.replace("slow1", n).replace("slow.sh 1", f"slow.sh {n[-1]}") for n in names) + "\n", target=", ".join(f'"{n}"' for n in ["red", *names]))
+        h = self.helper("two")
+        self.home_run(want=1)
+        self.ended(h, "two")
+        events = [(e["ev"], e["step"], e.get("try")) for e in self.lines() if e["ev"] in ("start", "end")]
+        meanwhile = [step for ev, step, _ in events[events.index(("start", "red", 2)) + 1:events.index(("end", "red", None))] if ev == "start"]
+        self.assertTrue(meanwhile, events)
+        self.assertEqual({"two"}, {self.where()[s] for s in meanwhile})
 
     def test_a_target_that_only_the_run_knows(self):
         self.assertEqual(4, self.helper("two", "check:changed", connect=False).wait(30))

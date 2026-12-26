@@ -230,6 +230,14 @@ public sealed class NativeUiTextFieldOptions
 
 /// <summary>One registered native UI pass or recorded list returned by <see cref="Ui.NativePanel.Passes"/>.
 /// Since Kiln 1.0.</summary>
+/// <param name="Part">The panel or screen of the game it draws in.</param>
+/// <param name="Phase">Before or after the game draws that part.</param>
+/// <param name="Order">Its place among the passes of the same part and phase, lower first.</param>
+/// <param name="Handle">The registration's number while the game runs.</param>
+/// <param name="Owner">The number of the mod that registered it.</param>
+/// <param name="IsRecordedList">True for a recorded list, false for a callback.</param>
+/// <param name="CommandCount">Commands in the recorded list, 0 for a callback.</param>
+/// <param name="Disabled">True once Kiln stopped it because its callback failed.</param>
 public sealed record NativeUiPassInfo(
     NativeUiPart Part,
     NativeUiPhase Phase,
@@ -248,6 +256,22 @@ public sealed record NativeUiPassInfo(
 
 /// <summary>Live status and timing counters for <see cref="Ui.NativePanel"/> (<c>kiln.ui.native</c>).
 /// Since Kiln 1.0.</summary>
+/// <param name="Available">Native passes work on this game build.</param>
+/// <param name="Hooked">At least one part of the game's UI is hooked now, which happens with the first pass in it.</param>
+/// <param name="HintGuard">Key hints a pass adds are taken out again after it.</param>
+/// <param name="DrawOrder">A pass can choose what it is drawn over or under.</param>
+/// <param name="TextField">A pass can show the game's text field.</param>
+/// <param name="ToggleOption">A pass can show the game's on/off option.</param>
+/// <param name="ActivePasses">Callbacks registered now, by all mods.</param>
+/// <param name="ActiveLists">Recorded lists registered now, by all mods.</param>
+/// <param name="CallbackRuns">How often callbacks have run since the game started.</param>
+/// <param name="ListReplays">How often recorded lists have been drawn since the game started.</param>
+/// <param name="CallbackNanoseconds">Time spent in callbacks since the game started.</param>
+/// <param name="ListNanoseconds">Time spent drawing recorded lists since the game started.</param>
+/// <param name="Faults">Callbacks that failed and were stopped.</param>
+/// <param name="AutoClosed">Boxes, layers, scroll areas and draw orders a callback left open and Kiln closed.</param>
+/// <param name="HintsRestored">Passes after which Kiln took added key hints out again.</param>
+/// <param name="Reason">Why it is unavailable or limited, in plain words. Empty when everything works.</param>
 public readonly record struct NativeUiStatus(
     bool Available,
     bool Hooked,

@@ -564,8 +564,8 @@
     "sigdb/symbols/server.d/world-relevance.json": [
       "\"format\": 1,"
     ],
-    "sigdb/symbols/server.d/world-teleport-wait.json#symbols": [
-      "\"world/TeleportApply\":"
+    "sigdb/symbols/server.d/world-teleport-wait.json#world/TeleportApplyHold": [
+      "\"world/TeleportApplyHold\":"
     ],
     "sigdb/symbols/server.d/world-travel.json#constants": [
       "\"constants\": {"

@@ -137,10 +137,12 @@ enum: Jump, FlightKey
 - `IgnoreSurfaceAngle { get; init; } -> bool` `0.2.35` — The player may place on surfaces of any angle (`PlayerRules.IgnoreSurfaceAngle`).
 - `IgnoreTerrainMaterial { get; init; } -> bool` `0.2.35` — The player may place on any terrain material (`PlayerRules.IgnoreTerrainMaterial`).
 - `IgnoreTooFarAway { get; init; } -> bool` `0.2.35` — The player may build farther away than the game's reach (`PlayerRules.IgnoreTooFarAway`).
+- `InstantPickup { get; init; } -> bool` `1.0.0` — Loose items are picked up at once (`PlayerRules.InstantPickup`).
 - `Invulnerable { get; init; } -> bool` — The player takes no damage from hits (`PlayerRules.Invulnerable`).
 - `IsDefault { get; } -> bool` — True when nothing differs from the game's own rules.
 - `KeepBuildsOutsideBases { get; init; } -> bool` — What the player builds outside bases is kept in the save (`PlayerRules.KeepBuildsOutsideBases`).
 - `KeepConsumables { get; init; } -> bool` — Used consumables are not removed (`PlayerRules.KeepConsumables`).
+- `LootReach { get; init; } -> LootReachRule?` `1.0.0` — The loot reach in force (`PlayerRules.LootReach`); null when no rule set asks for one.
 - `MineAnyMaterial { get; init; } -> bool` `0.2.44` — The player's tools break any material (`PlayerRules.MineAnyMaterial`).
 - `MinHealth { get; init; } -> double` — The fraction of maximum health the player is kept at least at, 0 to 1 (`PlayerRules.MinHealth`).
 - `MinMana { get; init; } -> double` — The fraction of maximum mana the player is kept at least at, 0 to 1 (`PlayerRules.MinMana`).
@@ -191,6 +193,13 @@ enum: Superman, Hover, None, Levitate `0.2.57`
 - `MaxClimbAngle { get; init; } -> double` — How far above level the nose may rise, degrees (0..85; default 85; 0 = up to level flight).
 - `PullUpFactor { get; init; } -> double?` `1.0.0` — x the game's pitch rate while S raises the nose (null or 1: the game's, 85 to 70 degrees a second for T1 to T4; 2...
 - `TurnFactor { get; init; } -> double?` `1.0.0` — x the game's turn rate of this player's glider (null or 1: the game's, the glider item's own; 2 turns twice as fast...
+
+## LootReachRule `1.0.0` — How far a player collects (`PlayerRules.LootReach`), in metres above 0; a null number is the game's.
+- `LootReachRule(double? Loose = null, double? Corpses = null, double? Chests = null, double? Plants = null)`
+- `Chests { get; init; } -> double?` — Chests with the world's loot: Kiln opens and collects them by itself within this distance.
+- `Corpses { get; init; } -> double?` — Corpses of creatures: Kiln collects them by itself within this distance.
+- `Loose { get; init; } -> double?` — Items lying loose: the pickup radius of the game's own loot pass.
+- `Plants { get; init; } -> double?` — Ripe wild plants: Kiln gathers them by itself within this distance.
 
 ## NoClip `0.2.2` — NoClip: a player's character flies through terrain, blocks and props (`PlayerRules.NoClip`).
 - `static Available { get; } -> bool` — True when this build can do it (the capability `NoClip.Capability`).
@@ -261,9 +270,11 @@ enum: RuleEnded, Death, Teleport, Left `0.2.3`
 - `IgnoreSurfaceAngle { get; init; } -> bool?` `0.2.35` — Place on surfaces of any angle (the cursor's "surface angle not suitable").
 - `IgnoreTerrainMaterial { get; init; } -> bool?` `0.2.35` — Place on any terrain material (the cursor's "terrain material unsuited").
 - `IgnoreTooFarAway { get; init; } -> bool?` `0.2.35` — Build farther away than the game's reach (the cursor's "too far").
+- `InstantPickup { get; init; } -> bool?` `1.0.0` — Loose items are picked up at once within the pickup distance instead of flying to the player.
 - `Invulnerable { get; init; } -> bool?` — No damage from hits (Kiln.Combat's invulnerability).
 - `KeepBuildsOutsideBases { get; init; } -> bool?` — Keep what the player builds outside bases in the save (the game saves terrain only inside bases): Kiln adds those...
 - `KeepConsumables { get; init; } -> bool?` — Used consumables are not removed: fired arrows, thrown items and staff ammunition, food, drinks, potions and...
+- `LootReach { get; init; } -> LootReachRule?` `1.0.0` — How far this player collects, in metres, with a number each for loose items, corpses, chests and plants; null...
 - `MineAnyMaterial { get; init; } -> bool?` `0.2.44` — The player's tools break any material: where the game refuses a material for its hardness (an unbreakable one, or...
 - `MinHealth { get; init; } -> double?` — Health is kept at least at this fraction of its max (1 = always full).
 - `MinMana { get; init; } -> double?` — Mana is kept at least at this fraction of its max.

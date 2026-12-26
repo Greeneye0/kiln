@@ -458,10 +458,12 @@ public sealed unsafe class FakeWorldParityTests
         var mod = kiln.Mod("tk-world");
         using var stop = new CancellationTokenSource();
         var errors = new List<Exception>();
-        var answers = 0;
+        var (answers, running) = (0, 0);
         var probes = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
         {
-            while (!stop.IsCancellationRequested)
+            for (var round = 0; !stop.IsCancellationRequested; round++)
+            {
+                if (round == 1) Interlocked.Increment(ref running);
                 try
                 {
                     var info = World.WriteInfo("Fuel");
@@ -473,7 +475,10 @@ public sealed unsafe class FakeWorldParityTests
                 {
                     lock (errors) errors.Add(e);
                 }
+            }
         })).ToArray();
+        // The 60 steps take milliseconds: on a busy machine they were over before a probe had started (matenm, kiln#387).
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref running) == 4, TimeSpan.FromSeconds(60)), "the probes never got going");
         for (var i = 0; i < 60; i++)
         {
             var writer = kiln.Entities.GameWrites<Ecs.Fuel>($"fuel_{i}");

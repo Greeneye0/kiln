@@ -187,6 +187,25 @@ class Drivers(Running):
             """)
         self.assertEqual(r[0]["verdict"], "PASS", r[1])
 
+    def test_a_server_that_died_while_the_last_of_it_is_cleared_away(self):
+        """The exit code is there at once, Wine's own end takes longer. A driver that waited for the code finds no server any more, and `start` brings the next one."""
+        for word in ("start", "restart", "stop"):
+            with self.subTest(word), mock.patch.dict(os.environ, FAKE_CLEARS_S="1.5"):
+                r, said = self.old(f"""
+                    code = f"{{lab}}/kiln/state/exit-code.txt"
+                    was = ctl("pid")[1]
+                    os.kill(int(was), 9)
+                    end = time.monotonic() + 5
+                    while not os.path.exists(code) and time.monotonic() < end: time.sleep(0.01)
+                    check("nothing runs", ctl("status")[1].endswith("stopped") and ctl("pid")[1] == "")
+                    check("{word}", ctl("{word}")[0] == 0)
+                    if "{word}" == "stop":
+                        check("and a start", ctl("start")[0] == 0)
+                    check("another server", ctl("pid")[1] not in ("", was) and not os.path.exists(code))
+                    """)
+                self.assertEqual(r["verdict"], "PASS", said)
+                parts._remove(self.runs)
+
     def test_a_file_of_the_game_is_no_evidence(self):
         """A driver may take along what it likes; what comes from the game stays on this machine all the same."""
         r = self.old("""

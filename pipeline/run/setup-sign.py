@@ -12,7 +12,9 @@ place of the same file without a signature.
 
 A file is known by its bytes: it is the same program as one that the steps sign-setup-* (sign.py) have signed, but for the signature. (Their
 signed.jsonl says so too, but it holds the time, and a setup's step would never be the same again.) Whatever has no signed one ends the build: an
-unsigned program in a signed setup is what Windows warns about, and nobody would hear of it before."""
+unsigned program in a signed setup is what Windows warns about, and nobody would hear of it before.
+Two files with the same bytes are signed one by one, and a real signature holds the time: what both setups have comes back as two files, and
+$KILN_SETUP_KIND (direct|nexus) says whose one a setup takes."""
 import glob
 import hashlib
 import os
@@ -48,14 +50,17 @@ def bare(data):
     return sha(sign_relay.content(data)) if sign_relay.is_pe(data) else ""
 
 
-def signed():
-    """[(SHA-256 without signature, the signed file, its SHA-256)] of all signing steps before this one"""
+OTHER = {"direct": "nexus", "nexus": "direct"}
+
+
+def signed(kind=""):
+    """[(SHA-256 without signature, the signed file, its SHA-256)] of all signing steps before this one, without the files of the other setup"""
     out, dep = [], os.environ["KILN_SETUP_SIGNED"]
     for step in glob.glob(f"{glob.escape(dep)}/sign-setup-*"):
         for path in sorted(f"{d}/{n}" for d, _, names in os.walk(f"{step}/signed") for n in names):
             data = read(path)
             out.append((bare(data) or stop(f"{path} is not a program"), path, sha(data)))
-    return out or stop(f"no signing step before this one: there is no sign-setup-*/signed in {dep}")
+    return [x for x in out if not kind or f"/signed/{OTHER[kind]}/" not in x[1]] or stop(f"no signing step before this one: there is no sign-setup-*/signed in {dep}")
 
 
 def mark(program, to):
@@ -66,7 +71,7 @@ def mark(program, to):
 
 
 def sign(word, path):
-    data, known = read(path), {b: (p, out) for b, p, out in signed()}
+    data, known = read(path), {b: (p, out) for b, p, out in signed(os.environ.get("KILN_SETUP_KIND", ""))}
     name = os.path.basename(path)
     if sha(data) in {out for _, out in known.values()}:   # a file of Python, when setup.sh packs a second time
         said = sha(data)
@@ -92,9 +97,8 @@ def sign(word, path):
 def all_of(kind):
     """Nothing that was signed for this setup is missing in it."""
     done = set(re.findall(r"(?m)^[0-9a-f]{64}(?= )", read(os.environ["KILN_SETUP_LOG"]).decode()))
-    other = {"direct": "nexus", "nexus": "direct"}[kind]
     # every file by its name: the two setups may have an uninstaller in common, and then the other setup's must not stand for this one's
-    missing = sorted(path for _, path, out in signed() if out not in done and f"/signed/{other}/" not in path)
+    missing = sorted(path for _, path, out in signed(kind) if out not in done)
     if missing:
         stop("Tauri did not ask for these signed files, so they are in the setup without a signature or not at all: " + ", ".join(missing))
     print(f"{len(done)} signed files are in the {kind} setup")

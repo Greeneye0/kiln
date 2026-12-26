@@ -1764,6 +1764,7 @@
       "empty_hint": "Versuche ein anderes Wort oder eine andere Kategorie, oder leere die Suche.",
       "clear": "Alle Gegenstände zeigen",
       "looks_note": "Das Aussehen des Charakters trägt man über den Barbier und den Charakterbildschirm. Hier genommen liegt es nur in deinem Rucksack.",
+      "skill_point_note": "Gewährt direkt unverteilte Fertigkeitspunkte (nichts landet in deinem Rucksack). Nur so viele, wie die Fertigkeitspunkt-Belohnungen des Spiels noch vergeben können; ein höheres Level bringt mehr.",
       "pick": "Wähle einen Gegenstand.",
       "take_replaced": "Das Spiel ist pausiert: Nur deine letzte Entnahme gilt, sobald du weiterspielst.",
       "previous": "Zurück",

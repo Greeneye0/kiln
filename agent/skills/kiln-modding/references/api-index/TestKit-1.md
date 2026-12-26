@@ -475,6 +475,17 @@ enum: GameFirst, ModsFirst, Off
 - `Program { get; init; } -> string` — The program.
 - `Step { get; init; } -> ulong` — The world's step.
 
+## TestKit.FakeRenderTexture `1.0.0` — A render texture as the kit's kiln.render holds it (`HarnessRenderTextures`).
+- `FakeRenderTexture(int Width, int Height, RenderTextureState State, RenderTextureReason Reason, RenderTextureContent Content, int MipLevels, bool Pending, string Owner)`
+- `Content { get; init; } -> RenderTextureContent` — What it shows now.
+- `Height { get; init; } -> int` — Height in pixels.
+- `MipLevels { get; init; } -> int` — The mipmap levels of the picture it shows: 0 without one, 1 without mipmaps.
+- `Owner { get; init; } -> string` — Who made it: the mod's id, or `kiln`.
+- `Pending { get; init; } -> bool` — A picture waits for the next step.
+- `Reason { get; init; } -> RenderTextureReason` — Why, when it is not Ready.
+- `State { get; init; } -> RenderTextureState` — Its state now.
+- `Width { get; init; } -> int` — Width in pixels.
+
 ## TestKit.FakeReplComponent `0.2.17` — A component of the fake world's registry (`HarnessRepl.AddComponent`): what `Replication.Component` reads, and how a message's component is named and flagged.
 - `FakeReplComponent(string Name, ushort Index, ushort Size, bool Replicated = true, bool Versioned = false, bool CustomCodec = false, bool ClientChannel = true, bool PredictionChannel = false)`
 - `ClientChannel { get; init; } -> bool` — It may travel on the client channel.
@@ -644,10 +655,3 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
-
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.

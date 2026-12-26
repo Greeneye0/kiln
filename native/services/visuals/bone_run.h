@@ -6,7 +6,8 @@
 
 #include <chrono>
 #include <cstdint>
-#include <type_traits>
+
+#include "seh.h"
 
 namespace kbr {
 
@@ -24,19 +25,8 @@ inline int64_t clock_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 }
 
-// Runs fn(context); false when it faulted. Everything that touches the game's memory or calls its code while a lock or a
-// published table is held goes through here: kiln.world's own guard unwinds past both.
-__declspec(noinline) inline bool run_guarded(void (*fn)(void*), void* context) {
-    __try {
-        fn(context);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-template <class F>
-bool guarded(F&& f) {
-    return run_guarded([](void* context) { (*static_cast<std::remove_reference_t<F>*>(context))(); }, &f);
-}
+// kiln.visuals' one guard (seh.h), in the shape bone_layer_core.h's Run takes.
+inline bool run_guarded(void (*fn)(void*), void* context) { return kvis::seh::run_guarded(fn, context); }
+using kvis::seh::guarded;
 
 }  // namespace kbr

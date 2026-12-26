@@ -1764,6 +1764,7 @@
       "empty_hint": "Prueba otra palabra u otra categoría, o borra la búsqueda.",
       "clear": "Mostrar todos los objetos",
       "looks_note": "La apariencia del personaje se lleva desde el barbero y la pantalla del personaje. Si la tomas aquí, solo queda en tu mochila.",
+      "skill_point_note": "Otorga puntos de habilidad sin gastar directamente (nada va a tu mochila). Solo tantos como las recompensas de puntos de habilidad del juego aún puedan dar; un nivel más alto trae más.",
       "pick": "Elige un objeto.",
       "take_replaced": "El juego está en pausa: solo tu última toma se aplica al reanudar.",
       "previous": "Anterior",

@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_lifecycle_3
     {
         public async Task Run()
         {
-#line 175 "docs/kiln/modding/lifecycle.md"
+#line 176 "docs/kiln/modding/lifecycle.md"
 // every loader's skipped mods on this side, not only .NET mods
 foreach (var skipped in Mods.SkippedStarts)
     Log.Warn($"{skipped.Name} ({skipped.Loader}) skipped since {skipped.Since:u}");

@@ -1764,6 +1764,7 @@
       "empty_hint": "Tente outra palavra ou categoria, ou limpe a busca.",
       "clear": "Mostrar todos os itens",
       "looks_note": "A aparência do personagem é usada pelo barbeiro e pela tela do personagem. Pegando aqui, ela só fica na sua mochila.",
+      "skill_point_note": "Concede pontos de habilidade não gastos diretamente (nada vai para a sua mochila). Apenas quantos as recompensas de pontos de habilidade do jogo ainda puderem dar; um nível mais alto traz mais.",
       "pick": "Escolha um item.",
       "take_replaced": "O jogo está pausado: só a sua última retirada vale quando você continuar.",
       "previous": "Anterior",

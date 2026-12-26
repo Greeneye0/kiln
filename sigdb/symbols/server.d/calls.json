@@ -415,6 +415,60 @@
           "pattern": "E8 {items/LootSourceInventory:rel32} 4C 8B 85 ?? ?? ?? ?? 4C 8B F8 0F 10 00 49 8D 50 01 48 89 95"
         }
       ]
+    },
+    "items/ActionbarSetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 48 81 EC ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30 48 8B E9 E8"
+        }
+      ]
+    },
+    "items/ActionbarSetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/ActionbarSetupSystem",
+            "size": 416
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupSystem": {
+      "find": [
+        {
+          "pattern": "40 55 41 57 48 8D 6C 24 88 48 81 EC ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupSystem",
+            "size": 1537
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 A0 00 00 00 48 8D 54 24 30"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem": {
+      "find": [
+        {
+          "pattern": "48 89 7C 24 18 55 48 8B EC 48 83 EC 70 41 B8 40 00 00 00 48 8D 55 C0"
+        }
+      ]
+    },
+    "items/InventorySetupInitSystem.RowsBeginCall": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "items/InventorySetupInitSystem",
+            "size": 288
+          },
+          "pattern": "E8 ?? ?? ?? ?? 41 B8 40 00 00 00 48 8D 55 C0 48 8B CF"
+        }
+      ]
     }
   }
 }

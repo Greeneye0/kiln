@@ -44,6 +44,8 @@ public sealed partial class PlayerStorageStoreTests
             InGame.Clear();
             PlayersTable[1] = (nint)(delegate* unmanaged[Cdecl]<byte*, int>)&Status;
             PlayersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, uint, uint*, int>)&List;
+            PlayersTable[3] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&Get;
+            CharactersTable[1] = (nint)(delegate* unmanaged[Cdecl]<uint*, int>)&CharacterStatus;
             CharactersTable[2] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, int>)&ByHandle;
             Table(typeof(Players), (nint)PlayersTable);
             Table(typeof(PlayerCharacters), (nint)CharactersTable);
@@ -158,14 +160,34 @@ public sealed partial class PlayerStorageStoreTests
         {
             *count = (uint)InGame.Count;
             var i = 0;
-            foreach (var id in InGame.Keys)
-            {
-                var row = (uint*)(rows + 224 * i++);
-                (row[1], row[2], row[3], row[7]) = (id, id - 1, 2, 64 + id);  // Entity, Slot, State: in game, Handle
-                ((ulong*)row)[5] = 1;                                         // AccountId
-            }
+            foreach (var id in InGame.Keys) Fill(rows + 224 * i++, id);
             return 0;
         }
+
+        private static void Fill(byte* player, uint id)
+        {
+            var row = (uint*)player;
+            (row[1], row[2], row[3], row[7]) = (id, id - 1, 2, 64 + id);  // Entity, Slot, State: in game, Handle
+            ((ulong*)row)[5] = 1;                                         // AccountId
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int Get(uint entity, byte* player)
+        {
+            if (!InGame.ContainsKey(entity)) return 2;  // not found
+            Fill(player, entity);
+            return 0;
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int CharacterStatus(uint* status)
+        {
+            (status[1], status[2]) = (Ids ? 1u : 0u, 1);  // Resolved, Records
+            return 0;
+        }
+
+        /// <summary>The build has character ids (a player's own can still be on its way: <see cref="Guid.Empty"/>).</summary>
+        internal static bool Ids = true;
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         private static int ByHandle(uint handle, byte* info)

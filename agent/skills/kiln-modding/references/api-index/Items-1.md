@@ -487,3 +487,36 @@ enum: Code, Upgrade, Game
 - `Slots { get; init; } -> IReadOnlyList<EquipmentSlotChange>` — The equipment slots a commit changed (a copy).
 - `Status { get; init; } -> GearLayoutStatus` — The outcome.
 - `Ticket { get; init; } -> ulong` — kiln.items' ticket (0 when refused before it was queued).
+
+## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
+- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
+- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
+- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
+- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
+- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
+- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
+- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
+- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
+- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
+- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
+
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.
+
+## GearResult `0.2.12` — The result of a gear write.
+- `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
+- `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
+- `Before { get; init; } -> GearState?` — The item before the write; null when it never ran or the item was not found.
+- `Changed { get; init; } -> GearChanges` — What changed (a dry run: would change).
+- `DryRun { get; init; } -> bool` — Run with `GearWriteOptions.DryRun`: nothing changed.
+- `Item { get; init; } -> ItemInstanceRef` — The item.
+- `Kept { get; init; } -> bool` — Kiln keeps a value with this item and reapplies it after a load.
+- `Message { get; init; } -> string` — Why, for anything but `GearStatus.Done`.
+- `Ok { get; } -> bool` — True when the write was made (a dry run: would be).
+- `Reason { get; } -> string?` — Why it did not happen; null when `GearResult.Ok`.
+- `Status { get; init; } -> GearStatus` — The outcome.
+- `Steps { get; init; } -> int` — Sim steps between the call and the write.

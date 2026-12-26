@@ -95,6 +95,8 @@ Every member is optional (null: no opinion).
 | `AirJumps` | whole number | how many jumps the character may take in one time in the air, also out of a fall; no skill needed; 0 = none; 250 or more never runs out. Only for a player whose game confirmed the hook (see "Jumps in the air"). Since 1.0 | server + client |
 | `UpdraftsPerFlight` | whole number | how many updrafts the glider gives in one flight; 1 = the game's own, 0 = none. Only for a player whose game confirmed the hook (see "Updrafts per flight"). Since 1.0 | server + client |
 | `NoLandingRoll` | switch | the character does not roll on its own when a glide ends on the ground; the landing is the game's. Only for a player whose game confirmed the hook (see "No landing roll"). Since 1.0 | server + client |
+| `LootReach` | `LootReachRule` | how far this player collects, in metres (any distance above 0; above 50 a line in the log), each left out = the game's: `Loose` (the game's own pickup), `Corpses`, `Chests`, `Plants` (Kiln collects those by itself; see "Loot reach and instant pickup"). Works for a player without Kiln. Since 1.0 | server |
+| `InstantPickup` | switch | a drop within pickup distance is in the bags at once instead of flying to the player. Works for a player without Kiln. Since 1.0 | server |
 | `AirJumpSpeed` | m/s | the least upward speed a jump in the air leaves a falling character with (null or 0: the game's). Since 1.0 | server + client |
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
@@ -118,6 +120,7 @@ Every member is optional (null: no opinion).
   largest `TurnFactor` any set names (a set that names none says nothing), and `DiveOnHeldForward` if any set asks;
 - `AirJumps`, `AirJumpSpeed` and `UpdraftsPerFlight` take the largest of each (a set that says 0 jumps or 0 updrafts loses to one
   that says 2; a speed of 0 says nothing);
+- `LootReach` takes the largest of each of its four numbers; `InstantPickup` is a switch (an explicit false wins);
 - `CharacterFlight`: an explicit `Off` wins, then the widest mode;
 - `FlightPose`: the rule set set last that names one wins (a look, not a permission);
 - `FlightVerticalSpeed` and `FlightVerticalSprintFactor`: the same, each value on its own (the rule set set last that
@@ -462,12 +465,15 @@ hints of the device you use at the foot. It lays itself out in the room it has (
 any Kiln size and text size; lists and the inspector scroll on their own. On a controller LB / RB change the page, LT / RT
 the category, the d-pad reaches everything and the inspector follows the focus.
 - **Items**: the server's item catalogue (every item of the world, mods' items included, without the game's debug, test
-  and retired entries, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
+  and retired entries, internal non-items such as colour swatch icons, ability descriptors, quest reward icons and empty
+  stubs, nor since 0.2.0-dev.33.4 its unfinished *Fake Stair Passage*,
   [below](#a-placed-object-that-will-not-go-the-red-x-fake-stair-passage-report-of-2026-12-08)) as tiles with the item's icon, name and stack size (gear: its levels), in pages of 100 with
   **Previous** / **Next**. A search, **Found only** (journey, below) and the categories as chips: **All**, **Without
   equipment** (weapons, armour, rings and gems left out), each category, and **Character looks** last. Character looks
   (hair, beards, body parts: the game's customization items) are never in All: a character wears them through the barber
-  and the character screen, and one taken here only sits in the backpack. Pick an item and the inspector names it (its
+  and the character screen, and one taken here only sits in the backpack. Taking *Skill Point* (`Token_SkillPoint`)
+  grants unspent skill points directly via `Progression.GiveSkillPoints` instead of putting an item in the backpack (no
+  backpack space needed, no **Place...** button; not yet seen in a real game). Pick an item and the inspector names it (its
   internal name and id only on hover), and offers gear's **Level**, **Rarity**, **Upgrades** and **Gem slot**, the
   **Count** (1, 10, 100 or a stack, or the slider; 9,999 at most), **Take** and **Place...**. Items go where the game puts
   picked-up items, with its "+N" popup; a double click takes once. Needs creative mode; the inspector says so where the
@@ -1009,7 +1015,7 @@ nose down. `GlideSteer` changes that one step for the player (`native/services/r
   says `GlideSteer` (steering is available), and a game reports the steering hook to the server as before. kiln.log:
   `glider steering: actor_rotation's pitch step at rva 0x... hooked (a rule set asked for GlideSteer)`; a hook that
   fails then turns `GlideSteer` off in `Hooks` and `Detail`. In a game that joined a server it goes in on that game's own
-  world's step, once the server's rules carry the steering (since 1.0; before, such a game confirmed the hook and never
+  world's step, once the server's rules carry the steering (since 0.2.0-dev.33.36, unseen in a real game so far. Before, such a game confirmed the hook and never
   placed it, so its prediction kept the game's pitch while the server steered).
 - A hook that fails when a server places it (this one, `TurnFactor`'s, `DiveOnHeldForward`'s and every other rule's) takes
   its value out of every player's rules at once: they are combined again in that step or the next, and the player's game
@@ -1222,6 +1228,25 @@ The roll is started in the player's own game too, so the rule applies to a playe
 hooks; until then, and for a player without Kiln, the game rolls as usual, on the server too. A server without the places
 denies the rule (`EffectiveRules.Denied`: `noLandingRollUnavailable`), and `Rules.Status().NoLandingRoll` is false. The
 two hooks are in only while some rule set carries the rule. Not yet seen in a running game.
+
+## Loot reach and instant pickup
+Since 1.0 (`managed/services/Kiln.Rules/LootCollector.cs`, `native/services/items/loot.cpp`). `PlayerRules` members
+`LootReach` and `InstantPickup`, in a preset `"lootReach": { "loose": 10, "corpses": 20 }` and `"instantPickup": true`.
+The registry `kiln:playerRules` has the switch (`instantPickup`); the reach, four numbers in one, is set by a mod or a
+preset. Server side; a player's game needs no Kiln.
+
+`LootReach.Loose` and `InstantPickup` change the game's own loot pass for that one player: each player's pass runs on
+its own, so two players in one step each get their own numbers. `Corpses`, `Chests` and `Plants` make Kiln collect by
+itself, which the game never does: the nearest ones in reach, with the game's own offer and loot request and its
+interaction and lock checks. It leaves what a quest, a collection or the map counts, player storage, lost backpacks,
+locked chests, planted crops and a chest another player has just opened by hand. What `Loot.SetFilter` leaves stays
+behind ([items.md](items.md), "Loot"). Collecting goes on only for a living player who may edit the world.
+
+Any distance is taken as asked. Auto Loot, where the method comes from, goes up to 50 m; a farther one gets a line in the
+log, because every step searches that much of the world.
+
+A server build without the places denies the rule (`EffectiveRules.Denied`: `lootReachUnavailable`,
+`lootCollectUnavailable`, `instantPickupUnavailable`). Not yet seen in a running game.
 
 ## Tool tuning
 Since 0.2.0-dev.32.16 (`native/services/rules/tuning.cpp`, the math in `tool_tuning.h`; docs/re/rules.md 4.1). Five more

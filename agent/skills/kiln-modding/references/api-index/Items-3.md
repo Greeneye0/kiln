@@ -1,32 +1,5 @@
 # Items (Kiln.Items): part 3 of 3
 
-## Items.Fuel — Water in containers: watering cans, water pouches, the water pump, barrels and wells.
-- `static Add(EntityId container, int units, bool dryRun = false) -> Task<FuelResult>` — Adds `units` (negative: takes) to `container`'s water.
-- `static Available { get; } -> bool` — True when the native service has the water functions and they resolved on this game build (capability `items.fuel`)...
-- `static Fill(EntityId container, bool dryRun = false) -> Task<FuelResult>` — Fills `container` to its max.
-- `static FillAll(EntityId holder, ItemId item = default(ItemId), bool dryRun = false) -> Task<FuelResult>` — Fills every water container in `holder`'s inventories (a player's backpack, action bars and equipment, a chest)...
-- `static FillAll(EntityId holder, IEnumerable<ItemId> items, bool dryRun = false) -> Task<FuelResult>` — Fills every water container of the given items in `holder`'s inventories, one request per item (an empty list: every...
-- `static KeepFull(EntityId entity, ItemId item = default(ItemId), bool inventories = true) -> FuelKeep` — Keeps water containers full (`Fuel.Refill` with `FuelRefill.Full`).
-- `static Read(EntityId container) -> FuelLevel?` — The water `container` holds (an item entity, a barrel, a well), or null when it holds none.
-- `static ReadUnitsPerCharge() -> uint?` `0.2.63` — Read the current balancing table's water units per charge after boot.
-- `static Refill(EntityId entity, FuelRefill policy, ItemId item = default(ItemId), bool inventories = true) -> FuelKeep` — A refill policy: every sim step, after the game's own fill and pour, the containers get water back as `policy` says...
-- `static Set(EntityId container, int units, bool dryRun = false) -> Task<FuelResult>` — Sets `container`'s water to `units` (clamped to 0..max).
-- `static SetAll(EntityId holder, int units, ItemId item = default(ItemId), bool dryRun = false) -> Task<FuelResult>` — Sets every water container in `holder`'s inventories to `units` (each clamped to its max), only those of `item` when...
-- `const UnitsPerCharge = 64 -> int` — Stock units per charge.
-
-## Items.PlayerStorages `0.2.16` — Every mod's player storages: what a player has (registered and parked) and the return of parked items.
-- `static Of(EntityId player) -> IReadOnlyList<PlayerStorageInfo>` — Every storage key of `player`: the registered ones (any state) and those whose items wait parked, sorted by key...
-- `static ReturnOrphans(EntityId player, string fullKey, OrphanTarget target) -> Task<MoveResult>` — Puts every parked item of storage `fullKey` back into the game: into `player`'s backpack (as far as there is room)...
-
-## Items.Transfers — Rules and events for the game's quick stack and move all: what a player does with the R key or a Quick Stack Station, what `Items.QuickStack` and `Items.MoveAll` do...
-- `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
-- `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
-- `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
-- `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
-- `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
-- `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
-- `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
-
 ## ItemSelection `0.2.33` — One slot of one inventory owner, as it was read, chosen to pay a cost: the slot must still hold exactly this when the cost runs (the same item, the same count, and...
 - `ItemSelection(EntityRef InventoryOwner, SlotId Slot, ItemId ExpectedItem, int ExpectedCount, ItemInstanceRef Instance)`
 - `ExpectedCount { get; init; } -> int` — How many it holds (1 for gear).
@@ -125,6 +98,64 @@ enum: Done, Partial, NoRoom, NotEnough, NoInventory, UnknownItem, SlotChanged, R
 - `Description { get; init; } -> uint` — The description (`ItemInfo.description`).
 - `Lore { get; init; } -> uint` — The lore text (`ItemInfo.lore`).
 - `Name { get; init; } -> uint` — The name (`ItemInfo.name`).
+
+## Loot `1.0.0` — What players collect: a filter for what automatic collecting leaves (the game's pickup of loose items and, with `PlayerRules.LootReach`, Kiln's collecting of corpses...
+- `static Filters() -> IReadOnlyList<LootFilterInfo>` — Every filter in force, of every mod.
+- `static FiltersAvailable { get; } -> bool` — True when filters work here: capability `items.loot.filter` (`Capabilities.Why` says why not).
+- `static KnowledgeOf(EntityId entity, EntityId player) -> Task<IReadOnlyList<LootKnowledge>?>` — What the game would note for `player` for taking `entity` (a loose item, a corpse, a chest, a plant): quest steps...
+- `static LeftOf(EntityId player) -> IReadOnlyList<LootLeft>` — What filters left of a player's loot lately, newest last, one entry per item, source and reason, at most 32.
+- `const MaxFilters = 64 -> int` — The most filters Kiln holds at once, of all mods together.
+- `static SetFilter(IReadOnlyList<LootRule> rules, EntityId player = default(EntityId)) -> LootFilter` — Sets a filter for what a player's (or every player's) automatic collecting leaves.
+
+## LootCounted `1.0.0` — Which things a rule looks at by whether a quest, a collection or the map notes their taking.
+enum: Any, Only, Never
+
+## LootFilter `1.0.0` — A loot filter that is set.
+- `Dispose() -> void` — Takes the filter away.
+- `Player { get; } -> EntityId` — Whose loot it filters; `EntityId.None` for every player's.
+- `Rules { get; } -> IReadOnlyList<LootRule>` — The rules, as they were when the filter was set.
+
+## LootFilterInfo `1.0.0` — One filter in force, of any mod.
+- `LootFilterInfo(EntityId Player, string ModId, IReadOnlyList<LootRule> Rules)`
+- `ModId { get; init; } -> string` — Whose it is; "kiln" when no loaded mod's.
+- `Player { get; init; } -> EntityId` — Whose loot it filters; `EntityId.None` for every player's.
+- `Rules { get; init; } -> IReadOnlyList<LootRule>` — Its rules.
+
+## LootKnowledge `1.0.0` — One thing the game notes for whoever takes something: a quest step, a piece of a collection, a map piece.
+- `LootKnowledge(uint Id, byte Type, uint Value)`
+- `Id { get; init; } -> uint` — The knowledge id.
+- `Type { get; init; } -> byte` — The knowledge's type, as Kiln.Quests' `KnowledgeType` numbers it.
+- `Value { get; init; } -> uint` — The value the game would set.
+
+## LootLeft `1.0.0` — Something a filter left for a player.
+- `LootLeft(ItemId Item, LootSources Source, LootLeftReason Reason, string? ModId, LootRule? Rule, long Millis)`
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item left.
+- `Millis { get; init; } -> long` — When it was last left, in milliseconds since the computer started (`Environment.TickCount64`).
+- `ModId { get; init; } -> string?` — The mod whose filter left it; null when that filter is gone by now.
+- `Reason { get; init; } -> LootLeftReason` — Why.
+- `Rule { get; init; } -> LootRule?` — The rule that left it; null when its filter is gone by now.
+- `Source { get; init; } -> LootSources` — Where it was.
+
+## LootLeftReason `1.0.0` — Why a thing was left.
+enum: Filter, Limit, Counted
+
+## LootRule `1.0.0` — One rule of a loot filter: which things it matches, and what happens to them.
+- `BelowLevel { get; init; } -> int` — Above 0: gear of a lower level than this only, by the level of the piece offered.
+- `Categories { get; init; } -> IReadOnlyList<ItemCategory>` — These categories only.
+- `Counted { get; init; } -> LootCounted` — Whether the rule looks at what quests and collections count.
+- `ExceptItems { get; init; } -> IReadOnlyList<ItemId>` — Never these items, whatever else the rule says.
+- `Items { get; init; } -> IReadOnlyList<ItemId>` — These items only.
+- `static Leave(params ItemId[] items) -> LootRule` — A rule that leaves these items; with no item, one that leaves everything its other fields match.
+- `static LeaveAllBut(params ItemId[] items) -> LootRule` — A rule that leaves everything except these items.
+- `LootNodes { get; init; } -> IReadOnlyList<uint>` — Things of these loot nodes only (the ids of the game's scene loot nodes).
+- `Rarities { get; init; } -> IReadOnlyList<ItemRarity>` — These rarities only: the rarity of the piece offered, which may differ from the item's usual one.
+- `Sources { get; init; } -> LootSources` — Where the rule applies: `LootSources.All` unless said.
+- `TakeUpTo { get; init; } -> int` — 0: leave matching things.
+- `static UpTo(int count, params ItemId[] items) -> LootRule` — A rule that takes these items only while the player carries fewer than `count`.
+
+## LootSources `1.0.0` — Where loot is taken from.
+enum: Ground, Corpses, Chests, Plants, All
 
 ## MoveChange — One piece of a move's ledger: `MoveChange.Amount` of `MoveChange.Item` left `MoveChange.From` and arrived in `MoveChange.To`.
 - `MoveChange()`
@@ -324,6 +355,22 @@ enum: Unknown, Inventory, World, Created
 
 ## Replaced `0.2.15` — Where GiveEquip puts the equipment slot's previous stack.
 enum: Backpack, Take
+
+## SalvageGot `1.0.0` — One thing a salvage gave.
+- `SalvageGot(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many of it.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item.
+
+## SalvageOutcome `1.0.0` — How a salvage ended.
+enum: Salvaged, Refused, Gone, NotRun, Worn
+
+## SalvageResult `1.0.0` — The answer to `Items.Salvage`.
+- `SalvageResult(SalvageOutcome Outcome, ItemId Item, IReadOnlyList<SalvageGot> Got)`
+- `DisplayName { get; } -> string` — The name of the piece for players.
+- `Got { get; init; } -> IReadOnlyList<SalvageGot>` — What came into the player's bags; empty unless `SalvageOutcome.Salvaged`.
+- `Item { get; init; } -> ItemId` — The piece that was asked for.
+- `Outcome { get; init; } -> SalvageOutcome` — How it ended.
 
 ## SetEquipmentChange `0.2.4` — A Kiln set request (chapter 10): one decision for the whole set, never one per slot.
 - `SetEquipmentChange(ulong ItemsTicket, InventorySnapshotToken Snapshot, EquipmentSet Set, bool DryRun)`
