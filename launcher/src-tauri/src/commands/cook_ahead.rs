@@ -386,8 +386,9 @@ impl Game {
             self.asked = 0;
         }
         if let Some(o) = self.open.as_mut() {
+            // Play can only speak for this round. Keep any earlier unjoined work visible too.
+            o.joined = round.joined && o.cooked.is_empty();
             o.cooked.extend(round.run.mods.iter().cloned());
-            o.joined |= round.joined;
         }
         match round.stop {
             Stop::Done => {
@@ -401,6 +402,8 @@ impl Game {
                 None
             }
             Stop::Asked => {
+                // A later wake may cook more mods after Play has gone. Give those their own task.
+                if round.joined { self.close(Ok(())); }
                 if let Some(o) = self.open.as_mut() {
                     // no mod is being cooked now: its row says so
                     let stage = format!("{}/", self.id);
@@ -1236,6 +1239,26 @@ print('ok: 1 file(s)')
             last_report: None,
         });
         g
+    }
+
+    #[test]
+    fn a_joined_round_does_not_hide_a_later_background_cook() {
+        let _serial = crate::folder::test_serial();
+        let (sink, tasks) = listener();
+        let mut g = with_open_task(&sink);
+        let mut joined = round(Stop::Asked, 1);
+        joined.joined = true;
+        assert!(g.after(&sink, joined, false).is_some());
+        assert!(g.open.is_none());
+        assert_eq!(tasks.lock().unwrap().last().unwrap().result.as_ref().unwrap()["joined"], true);
+        g = with_open_task(&sink);
+        let mut next = round(Stop::Done, 1);
+        next.run.mods[0].id = "second".into();
+        g.after(&sink, next, false);
+        let tasks = tasks.lock().unwrap();
+        let result = tasks.last().unwrap().result.as_ref().unwrap();
+        assert_eq!(result["joined"], false, "{result}");
+        assert_eq!(result["mods"].as_array().unwrap().last().unwrap()["id"], "second");
     }
 
     /// Somebody who comes back again and again (a program that writes the profile, an update that takes long) does not
