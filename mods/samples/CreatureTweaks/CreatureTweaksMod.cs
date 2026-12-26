@@ -39,7 +39,9 @@ public sealed class CreatureTweaksMod : Mod
 
     public override void OnUnload() => _command?.Dispose();
 
-    private readonly List<EntityId> _spawned = [];
+    // refs, not ids: ids are handed out again when a world is set up, so an id kept across a world change (or past an area
+    // that loads back) can name another entity by then; DestroyIfAlive leaves that one alone
+    private readonly List<EntityRef> _spawned = [];
 
     // /elitevukah [ally|clear]: one Elite Vukah 8 m away (ally: faction PlayerAlly, it fights for you); clear: removes
     // the ones this command spawned.
@@ -48,7 +50,7 @@ public sealed class CreatureTweaksMod : Mod
         var arg = c.Count > 0 ? c.Args[0].ToLowerInvariant() : "";
         if (arg == "clear")
         {
-            var n = _spawned.Count(Spawn.Destroy);
+            var n = _spawned.Count(Spawn.DestroyIfAlive);
             _spawned.Clear();
             c.Reply($"{n} Elite Vukah(s) removed.");
             return;
@@ -77,7 +79,7 @@ public sealed class CreatureTweaksMod : Mod
                 Components = ally ? [SpawnComponent.Of("Faction", [11])] : null,  // keen::FactionType PlayerAlly = 11
             };
             var e = await Spawn.Entity(template, pos, 0, options);
-            _spawned.Add(e);
+            _spawned.Add(EntityRef.Of(e));
             Log.Info($"Elite Vukah {e} ({template}) at {pos}{(ally ? " (ally)" : "")}; exists {World.Exists(e)}");
         }
         catch (Exception ex)
