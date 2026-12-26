@@ -174,9 +174,6 @@
     "native/core/src/services/ui_gamehud_parts_core.h#Engine::scale_open": [
       "ScalePush scale_open"
     ],
-    "native/core/src/services/ui_gamehud_parts_core.h#PlayHideEngine::apply": [
-      "bool apply(float* opacity"
-    ],
     "native/core/src/services/ui_gamehud_parts_core.h#apply_position": [
       "inline Pos apply_position"
     ],
@@ -250,9 +247,6 @@
       "g_gf_subs->copied = gf",
       "env().hook_mid(g_l.hint",
       "if (env().hook_mid(g_l.bar"
-    ],
-    "native/core/src/services/ui_native_gamehud.cpp#prepare_play_hide": [
-      "uint32_t prepare_play_hide"
     ],
     "native/core/src/services/ui_native_playerbars.cpp#bar_before": [
       "if (env().write(tick_at"
