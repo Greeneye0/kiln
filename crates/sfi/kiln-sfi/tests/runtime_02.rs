@@ -665,7 +665,7 @@ fn expected(
         Op::EcsWrite => decided(write),
         _ => decided(assets),
     };
-    // The ECS write context is off while the live session has an uncertain write (KfcRuntimeEcsCanWrite's native
+    // The ECS write context is off while the live session has an uncertain write (the native ECS can-write check's
     // session fault); the resource write context is the provider's own.
     let (ready, can_write, resource) = (
         read == Row::Available,
@@ -1135,7 +1135,7 @@ fn a_latched_session_denies_only_the_writes_and_only_while_it_is_live() {
     }
 }
 
-/// ShroudForge's ECS write context is off while its session has an uncertain write (KfcRuntimeEcsCanWrite,
+/// ShroudForge's ECS write context is off while its session has an uncertain write (the native ECS can-write check,
 /// write_entity_components.cpp:166-168, bind_world_entities.cpp:57-69; a resource write with a session marks it too,
 /// compare_exchange_resource_scalar.cpp:130-133): runtime.has("runtime.ecs.write") is false for the rest of that
 /// session and true again in the next. Resource writes stay on after an ECS fault (their latch is the provider's).
