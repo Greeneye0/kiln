@@ -2,6 +2,7 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/services/chat.md": {"cover": "listed", "fences": {"3": {"wrap": "method"}}},
+    "docs/kiln/services/game-hud.md": {"cover": "listed", "fences": {"2": {"wrap": "members"}}},
     "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },

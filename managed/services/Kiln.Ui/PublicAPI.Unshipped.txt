@@ -2282,3 +2282,55 @@ static Kiln.Ui.NativePanel.Available.get -> bool
 static Kiln.Ui.NativePanel.Passes(bool ownOnly = false) -> System.Collections.Generic.IReadOnlyList<Kiln.NativeUiPassInfo!>!
 static Kiln.Ui.NativePanel.Status.get -> Kiln.NativeUiStatus
 static Kiln.Ui.NativePanel.UnavailableReason.get -> string!
+Kiln.GameHudPart.StaminaRing = 13 -> Kiln.GameHudPart
+Kiln.PlayDisplayHoldOptions
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHoldOptions.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHoldOptions.PlayDisplayHoldOptions() -> void
+Kiln.PlayDisplayHoldOptions.Reason.get -> string?
+Kiln.PlayDisplayHoldOptions.Reason.init -> void
+Kiln.PlayDisplayHoldOptions.Timeout.get -> System.TimeSpan?
+Kiln.PlayDisplayHoldOptions.Timeout.init -> void
+Kiln.PlayDisplayHolder
+Kiln.PlayDisplayHolder.<Clone>$() -> Kiln.PlayDisplayHolder!
+Kiln.PlayDisplayHolder.Deconstruct(out string! Owner, out System.DateTimeOffset? Until, out bool HideKilnOverlay, out string? Reason) -> void
+Kiln.PlayDisplayHolder.DisplayName.get -> string!
+Kiln.PlayDisplayHolder.Equals(Kiln.PlayDisplayHolder? other) -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.get -> bool
+Kiln.PlayDisplayHolder.HideKilnOverlay.init -> void
+Kiln.PlayDisplayHolder.Owner.get -> string!
+Kiln.PlayDisplayHolder.Owner.init -> void
+Kiln.PlayDisplayHolder.PlayDisplayHolder(string! Owner, System.DateTimeOffset? Until, bool HideKilnOverlay, string? Reason) -> void
+Kiln.PlayDisplayHolder.Reason.get -> string?
+Kiln.PlayDisplayHolder.Reason.init -> void
+Kiln.PlayDisplayHolder.Until.get -> System.DateTimeOffset?
+Kiln.PlayDisplayHolder.Until.init -> void
+override Kiln.PlayDisplayHolder.Equals(object? obj) -> bool
+override Kiln.PlayDisplayHolder.GetHashCode() -> int
+override Kiln.PlayDisplayHolder.ToString() -> string!
+static Kiln.PlayDisplayHolder.operator !=(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+static Kiln.PlayDisplayHolder.operator ==(Kiln.PlayDisplayHolder? left, Kiln.PlayDisplayHolder? right) -> bool
+Kiln.PlayDisplayState
+Kiln.PlayDisplayState.<Clone>$() -> Kiln.PlayDisplayState!
+Kiln.PlayDisplayState.Deconstruct(out bool IsHidden, out bool KilnOverlayHidden, out System.DateTimeOffset? HiddenUntil, out System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
+Kiln.PlayDisplayState.Equals(Kiln.PlayDisplayState? other) -> bool
+Kiln.PlayDisplayState.HiddenUntil.get -> System.DateTimeOffset?
+Kiln.PlayDisplayState.HiddenUntil.init -> void
+Kiln.PlayDisplayState.Holders.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>!
+Kiln.PlayDisplayState.Holders.init -> void
+Kiln.PlayDisplayState.IsHidden.get -> bool
+Kiln.PlayDisplayState.IsHidden.init -> void
+Kiln.PlayDisplayState.KilnOverlayHidden.get -> bool
+Kiln.PlayDisplayState.KilnOverlayHidden.init -> void
+Kiln.PlayDisplayState.PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, System.DateTimeOffset? HiddenUntil, System.Collections.Generic.IReadOnlyList<Kiln.PlayDisplayHolder!>! Holders) -> void
+override Kiln.PlayDisplayState.Equals(object? obj) -> bool
+override Kiln.PlayDisplayState.GetHashCode() -> int
+override Kiln.PlayDisplayState.ToString() -> string!
+static readonly Kiln.PlayDisplayState.Visible -> Kiln.PlayDisplayState!
+static Kiln.PlayDisplayState.operator !=(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
+static Kiln.PlayDisplayState.operator ==(Kiln.PlayDisplayState? left, Kiln.PlayDisplayState? right) -> bool
+const Kiln.Ui.GameHud.PlayDisplayCapability = "ui.game_hud_play_hide" -> string!
+static Kiln.Ui.GameHud.HidePlayDisplay(Kiln.PlayDisplayHoldOptions? options = null) -> System.IDisposable!
+static Kiln.Ui.GameHud.PlayDisplay.get -> Kiln.PlayDisplayState!
+static Kiln.Ui.GameHud.PlayDisplayAvailable.get -> bool
+static Kiln.Ui.GameHud.PlayDisplayUnavailableReason.get -> string!
