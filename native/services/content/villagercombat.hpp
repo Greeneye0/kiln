@@ -8,7 +8,7 @@
 //   {"villagers": ["game:townsfolk_male_villager_01_gunthergaleforth", ...]   creatures registry ids, at least one
 //    "styles": ["swordAndShield", ...]   the moves his graph gets (kiln.playeranim's villager merge); default swordAndShield
 //    "brain": "companion"}               the tuning premade (Kiln.Blocks AIs.*): companion (default), vukah, scavenger, heavy
-// The 39 villager templates on the player's skeleton (graph 402df515), and NPC blocks based on one of them.
+// Includes crafters on their own skeletons (since 1.0) and NPC blocks based on these villagers.
 //
 // The body of one villager template (patch()): the enemy brain and the components a hit needs, copied whole from the
 // brain's own template (the companion premade: the necromancy gem's skeleton, a player ally that fights), the player's
@@ -27,6 +27,7 @@
 // Several blocks may name one villager (one mod or several): his template gets one patch, owned by the first mod that
 // names him, with every block's styles; a second brain for him refuses the later mod (expand()).
 #pragma once
+#include "../villager_templates.h"
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -43,63 +44,6 @@ constexpr char kBodyRow[] = "villagers.combat.body";   // this start's bodies (r
 constexpr char kTemplateType[] = "keen::ecs::TemplateResource";
 constexpr char kSettings[] = "EnemySettings";  // the optional component enemy01 reads a chase leash from
 constexpr char kPlayerTemplate[] = "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812";  // 1_Player: collider shapes, hit reactions
-
-struct Villager {
-    const char* id;    // creatures registry id: "game:" + the template's name in lower case
-    const char* guid;  // the template
-    const char* name;  // the template's name
-};
-// The 39 villager templates on graph 402df515 and the player's skeleton 87b29df6 (kiln.creatures' catalog, kind 4).
-inline constexpr Villager kVillagers[] = {
-    {"game:base_npc", "3ab20e24-b9a5-4f64-96bf-f748bf66d6cb", "Base_NPC"},
-    {"game:base_npc_crafting_assistants", "f8be3063-09c9-442e-ae3c-a007cba73d83", "Base_NPC_Crafting_Assistants"},
-    {"game:base_npc_player_equipment_slots", "1f0db5f7-7a4d-4849-8b0c-7949911c1168", "Base_NPC_Player_Equipment_Slots"},
-    {"game:base_npc_townfolk", "8f86c68d-363a-4c6f-91c9-91c35056bbeb", "Base_NPC_Townfolk"},
-    {"game:base_npc_workshop", "86add079-eaa8-471c-8000-c38e33dacbbd", "Base_NPC_Workshop"},
-    {"game:base_npc_workshop_wth_inventory", "bb1a4e10-c913-487b-9ebe-47b6fd32a8c0", "Base_NPC_Workshop_wth_Inventory"},
-    {"game:_deprecated_npc_workshop_alchemist01_backup", "1eb7fdbc-4f44-41be-833c-7f299befb0c2", "_DEPRECATED_NPC_Workshop_Alchemist01_Backup"},
-    {"game:_deprecated_npc_workshop_alchemist_8k", "4d7be21b-7817-42d5-b957-8e5b455469aa", "_DEPRECATED_NPC_Workshop_Alchemist_8k"},
-    {"game:npc_workshop_alchemist_8k_version2", "ddd39ee9-6d9f-4568-a806-4f9696713dfc", "NPC_Workshop_Alchemist_8k_Version2"},
-    {"game:npc_workshop_alchemist_8k_version3", "e857d114-0adb-4c7e-a5bc-e1c1eb1bd358", "NPC_Workshop_Alchemist_8k_Version3"},
-    {"game:npc_workshop_alchemist_8k_version4", "8e83e16f-1e02-4b91-8f8a-02aab715f8bb", "NPC_Workshop_Alchemist_8k_Version4"},
-    {"game:npc_workshop_alchemist_8k_version5", "1e547c26-c1f8-49e6-8dd3-da5338c19dab", "NPC_Workshop_Alchemist_8k_Version5"},
-    {"game:npc_workshop_alchemist_assistant_01", "27e2fb44-4975-4b61-988d-c7b4e16ed325", "NPC_Workshop_Alchemist_Assistant_01"},
-    {"game:npc_workshop_ancientresearcher_lorainecrim", "35afe333-75a0-45ec-90d4-5abddb08fdc5", "NPC_Workshop_ancientResearcher_LoraineCrim"},
-    {"game:npc_workshop_bard_assistant_01", "ff6cd2cf-b566-482c-ba14-075d1a918b3d", "NPC_Workshop_Bard_Assistant_01"},
-    {"game:npc_workshop_blacksmith_assistant_01", "04d42ed2-beb4-4013-8f10-5d63efae2015", "NPC_Workshop_Blacksmith_Assistant_01"},
-    {"game:npc_workshop_carpenter_assistant_01", "31ff0824-2c28-4934-a236-d3aa5c0306b9", "NPC_Workshop_Carpenter_Assistant_01"},
-    {"game:npc_workshop_chinesenewyear_trader", "877ab652-90f8-45da-8865-70e4e0fedc57", "NPC_Workshop_ChineseNewYear_Trader"},
-    {"game:npc_workshop_cryptkeeper_assistant_01", "aa51d579-d35f-433e-be91-d4f7133d62c5", "NPC_Workshop_cryptKeeper_Assistant_01"},
-    {"game:npc_workshop_farmer_assistant_01", "a6bab01b-a848-4645-84fb-6ae22b532eb0", "NPC_Workshop_Farmer_Assistant_01"},
-    {"game:npc_workshop_fisher_trader", "e7666cd3-e530-4f9d-9586-519e4ab969dc", "NPC_Workshop_Fisher_Trader"},
-    {"game:npc_workshop_hunter_assistant_01", "e3736dff-0ad2-47fc-903c-66c1775836e8", "NPC_Workshop_Hunter_Assistant_01"},
-    {"game:npc_workshop_townsfolk_test_01", "dbf61cb6-68af-4f00-9de8-9be65edbfc8b", "NPC_Workshop_townsfolk_test_01"},
-    {"game:test_townsfolk_female_01", "e413c5e8-5555-45fe-a776-3075d7081cbd", "test_Townsfolk_Female_01"},
-    {"game:test_townsfolk_female_02", "cffcaf28-142b-47bb-b385-647fece4f984", "test_Townsfolk_Female_02"},
-    {"game:test_townsfolk_female_03", "2a1de535-c633-439c-abbb-78b31f4ca6c1", "test_Townsfolk_Female_03"},
-    {"game:test_townsfolk_male_01", "8bd1dac4-91a5-4287-93c1-7481a4211fce", "test_Townsfolk_Male_01"},
-    {"game:test_townsfolk_male_02", "5a6266dc-0339-445a-8f96-53b446a96533", "test_Townsfolk_Male_02"},
-    {"game:test_townsfolk_male_03", "2a8818f4-2a65-41de-9538-808a426110db", "test_Townsfolk_Male_03"},
-    {"game:townsfolk_female_villager_01_hannahreed", "ac5e08e0-0bdb-4300-b7db-dad887c7f4c5", "Townsfolk_Female_villager_01_HannahReed"},
-    {"game:townsfolk_female_villager_02_mariannereed", "cbd5d62a-6d98-4dd2-9191-9cf40d0439b7", "Townsfolk_Female_villager_02_MarianneReed"},
-    {"game:townsfolk_female_villager_03_gabriellefairburn", "6051343d-b1c5-4808-b7f2-d289b372b253", "Townsfolk_Female_villager_03_GabrielleFairburn"},
-    {"game:townsfolk_female_villager_04_kaoriconway", "c07a9bae-55cb-40f7-9122-110af9ad5830", "Townsfolk_Female_villager_04_KaoriConway"},
-    {"game:townsfolk_male_villager_01_gunthergaleforth", "f3cc3b73-23b6-46a9-85bc-cabdfe509174", "Townsfolk_Male_villager_01_GuntherGaleforth"},
-    {"game:townsfolk_male_villager_02_ramonejones", "fe2ce3af-e771-4179-9450-f2dee8d21209", "Townsfolk_Male_villager_02_RamoneJones"},
-    {"game:townsfolk_male_villager_03_oscargodwin", "fd891f44-670d-468d-b900-e89183bd707e", "Townsfolk_Male_villager_03_OscarGodwin"},
-    {"game:townsfolk_male_villager_04_antongodwin", "fd4f51df-9a4a-4822-b762-c0344f03926f", "Townsfolk_Male_villager_04_AntonGodwin"},
-    {"game:townsfolk_male_villager_05_robertgibson", "13472018-9ec8-479c-a4b2-317c1c56c4c2", "Townsfolk_Male_villager_05_RobertGibson"},
-    {"game:townsfolk_male_villager_06_hugovanderhall", "bfac95dd-ed74-4dc0-a252-c1c837f53fbb", "Townsfolk_Male_villager_06_HugoVanderhall"},
-};
-// The villagers with skeletons of their own (the crafters and their 8k copies): phase 2, refused with that reason.
-inline constexpr const char* kOwnSkeleton[] = {
-    "game:_deprecated_npc_workshop_alchemist_knowledgetest", "game:_deprecated_npc_workshop_blacksmith_8k", "game:_deprecated_npc_workshop_carpenter_8k",
-    "game:npc_workshop_alchemist01", "game:npc_workshop_barber01", "game:npc_workshop_bard01", "game:npc_workshop_blacksmith01",
-    "game:npc_workshop_blacksmith_8k_version2", "game:npc_workshop_blacksmith_8k_version3", "game:npc_workshop_blacksmith_8k_version4",
-    "game:npc_workshop_blacksmith_8k_version5", "game:npc_workshop_carpenter01", "game:npc_workshop_carpenter_8k_version2",
-    "game:npc_workshop_carpenter_8k_version3", "game:npc_workshop_carpenter_8k_version4", "game:npc_workshop_carpenter_8k_version5",
-    "game:npc_workshop_cryptkeeper01", "game:npc_workshop_farmer01", "game:npc_workshop_hunter01",
-};
 
 // VillagerFightStyle's members, as Kiln.Blocks writes them (camelCase).
 inline constexpr const char* kStyles[] = {"unarmed", "swordAndShield", "greatsword", "hammer", "dualDaggers"};
@@ -224,16 +168,11 @@ inline bool parse(const nlohmann::json& doc, Body* b, std::string* err, const Cl
                 }
                 if (!found) {
                     const std::string l = lower(id);
-                    for (const char* own : kOwnSkeleton)
-                        if (l == own)
-                            return *err = "\"villagers\": " + id + " is a crafter with a skeleton of their own: crafters get combat bodies in a later "
-                                                                   "phase (this build has the 39 villagers on the player's skeleton)",
-                                   false;
                     if (l.rfind("game:", 0) != 0 && l.find(':') != std::string::npos && l.find(':') > 0)
-                        return *err = "\"villagers\": " + id + " needs an enabled Kiln NPC block cloned from a game villager on the player's skeleton "
+                        return *err = "\"villagers\": " + id + " needs an enabled Kiln NPC block cloned from a supported game villager "
                                                                "(mod:originalBlockName, using was after a rename)",
                                false;
-                    return *err = "\"villagers\": " + id + " is not one of the 39 game villagers that can fight in this build (ids are \"game:\" and the "
+                    return *err = "\"villagers\": " + id + " is not one of the 58 game villagers that can fight in this build (ids are \"game:\" and the "
                                                            "template's name, as game:townsfolk_male_villager_01_gunthergaleforth)",
                            false;
                 }

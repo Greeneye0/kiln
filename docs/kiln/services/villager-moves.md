@@ -91,8 +91,8 @@ playeranim: villager graph: off: mod <id> replaces the villagers' graph (402df51
 
 **Mods' states for villagers** (since 0.2.0-dev.33.33). A state with `"villagers": true` in `player-states.json` (or
 `Villagers = true` in `PlayerAnimStates.Define` and `DefinePlayerPose`) is merged into the graph above, after the combat merge and
-with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: a neighbour is a state of the five
-attack machines or `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the
+with the player merge's own rules (`playergraph.py`, `merge.cpp`), judged on this graph: neighbours include the five
+melee machines, the supported ranged machines present in the graph since 1.0, and `Block_FullBody` (`SM_Main/...` names the combat machine), and a pose like `Parry_FullBody` goes beside the
 villagers' `Hit_FullBody`. With such a state the merge runs also without a combat body; when every one is refused and no body
 was made, nothing is put. Each state's status in this graph is its own (`VillagerStatus`, `VillagerReason`), the refusals are
 in kiln.log as `playeranim: villager graph: ...` lines, and the graph's room is given out in mod and name order. If this part
@@ -115,6 +115,38 @@ state's id there (a mod that plays a player sequence on a villager itself, a cho
 the merge shows the move: a look, nothing else), and the villager's own states are the same bytes in both graphs, so a player
 with a villager combat mod for his own worlds can still join other servers. Any change to the merge changes the hash: with
 the harvest swing, a 0.2.0-dev.33.2 side and a 0.2.0-dev.33.3 side that both have combat bodies refuse each other.
+
+### The eight crafters
+
+Since 1.0, name one of these villagers in a combat block or use the template for an NPC clone.
+The same fight orders and style limits as for the townsfolk apply. Use unarmed,
+sword and shield, or dual daggers. The game's greatsword and hammer hits still require weapon tags.
+
+| Villager | Registry id | What changes |
+|---|---|---|
+| Oswald | `game:npc_workshop_blacksmith01` | Uses his own 168 joints |
+| Balthazar | `game:npc_workshop_alchemist01` | Uses his own hands for the two empty weapon slots |
+| Cade | `game:npc_workshop_carpenter01` | Uses a separate mapping for his arms, legs, spine, head and hips. His fingers keep their resting pose. |
+| Emily | `game:npc_workshop_farmer01` | Keeps her own model and walk |
+| Athalan | `game:npc_workshop_hunter01` | Keeps her own model and walk |
+| Valory | `game:npc_workshop_bard01` | Keeps her own model and walk |
+| Elio | `game:npc_workshop_barber01` | Keeps his own model and walk |
+| The Collector | `game:npc_workshop_cryptkeeper01` | Keeps the original model and walk |
+
+At startup Kiln converts the built-in combat clips and masks once per requested skeleton. A crafter keeps
+the original graph's civilian states, walk, bindings and model. Run and Sprint share a speed blend. Templates
+that share this graph, including older high-resolution variants, can use the extra states too. Only the requested
+templates get combat bodies. No new ragdoll, equipment renderer or inventory is supplied. A style alone
+does not put a weapon in the crafter's hand. Shots that consume items still need an inventory.
+Clothing and joints without a matching player bone follow their parents in their resting pose.
+Grip, clothing, foot contact and weapon alignment still need checking on a client.
+
+Use `Villager.AnimationGraph` and its `Enters(id)` for that villager. `PlayerAnimStates.VillagerGraph`
+describes the shared graph on the player skeleton. In `data/playeranim/status.json`, look under
+`villager.merge.crafters` for the converted graph hash or a reason the original graph was kept.
+Both sides need 1.0 to request a combat body on one of these skeletons. A 33.x installation rejects that
+body at startup. The normal checks for matching bodies still apply. A 1.0 server also compares the
+converted resources for the requested crafters.
 
 ### Playing across versions
 

@@ -205,13 +205,12 @@ public sealed class NpcBodyTests
             Body(),
             Bodies.Vukah,
             Bodies.Scavenger,
-            new BodyBlock { Template = "NPC_Workshop_Blacksmith01" },
             new BodyBlock { Template = "Enemy_Wolf" },
             new BodyBlock { Template = "unknown_villager" },
         })
             Assert.Equal("combat", Assert.Throws<BlockError>(() => Compiler.Lower(mod, "other",
                 new NpcBlock { Name = "Other", Body = body, Combat = new NpcCombat() })).Field);
-        foreach (var template in new[] { "Townsfolk_Male_Villager_01_GuntherGaleforth", "e7666cd3-e530-4f9d-9586-519e4ab969dc" })
+        foreach (var template in new[] { "NPC_Workshop_Blacksmith01", "Townsfolk_Male_Villager_01_GuntherGaleforth", "e7666cd3-e530-4f9d-9586-519e4ab969dc" })
         {
             var (_, ok, _) = Compiler.Lower(mod, "guard", new NpcBlock { Name = "Guard", Body = new BodyBlock { Template = template }, Combat = new NpcCombat() });
             Assert.Equal(template, (string?)ok.Json["npc"]!["template"]);

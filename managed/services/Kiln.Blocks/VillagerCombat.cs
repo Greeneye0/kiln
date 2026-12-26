@@ -32,10 +32,10 @@ public sealed record VillagerCombatBlock : IBlock
     internal static readonly string[] Brains = ["companion", "vukah", "scavenger", "heavy"];
 
     /// <summary>The villagers, by creatures registry id: <c>"game:"</c> and the template's name in lower case
-    /// (<c>"game:townsfolk_male_villager_01_gunthergaleforth"</c>). At least one. This build takes the 39 villagers on the
-    /// player's skeleton (the townsfolk, the crafters' assistants, the fisher, Mei-Yin, Loraine and the Alchemist's 8k copies);
+    /// (<c>"game:townsfolk_male_villager_01_gunthergaleforth"</c>). At least one. Since 1.0 the eight crafters with their own
+    /// skeletons can fight alongside the 39 templates on the player's skeleton. Name a game villager
     /// or name an <see cref="NpcBlock"/> based on one of them by <c>mod:originalBlockName</c> (its <see cref="NpcBlock.Was"/>
-    /// if renamed). Crafters with their own skeleton and authored models cannot use the player's moves.</summary>
+    /// if renamed). Authored models are excluded.</summary>
     public IReadOnlyList<string> Villagers { get; init; } = [];
 
     /// <summary>The move sets his graph gets (kiln.playeranim's villager merge); a fight order picks one of them. Default: sword and
@@ -48,8 +48,7 @@ public sealed record VillagerCombatBlock : IBlock
     /// two blocks with two brains for him refuse the later mod.</summary>
     public string Brain { get; init; } = "companion";
 
-    // The 39 villager templates on the player's skeleton (graph 402df515, skeleton 87b29df6), by name and GUID.
-    // Kept in lockstep with native/services/content/villagercombat.hpp kVillagers.
+    // Kept in lockstep with native/services/villager_templates.h kVillagers.
     private static readonly HashSet<string> SupportedTemplates = new(StringComparer.OrdinalIgnoreCase)
     {
         "Base_NPC", "3ab20e24-b9a5-4f64-96bf-f748bf66d6cb",
@@ -91,9 +90,28 @@ public sealed record VillagerCombatBlock : IBlock
         "Townsfolk_Male_villager_04_AntonGodwin", "fd4f51df-9a4a-4822-b762-c0344f03926f",
         "Townsfolk_Male_villager_05_RobertGibson", "13472018-9ec8-479c-a4b2-317c1c56c4c2",
         "Townsfolk_Male_villager_06_HugoVanderhall", "bfac95dd-ed74-4dc0-a252-c1c837f53fbb",
+        "NPC_Workshop_Alchemist01", "7456862b-53fe-4b94-8a75-d3079afc9323",
+        "NPC_Workshop_Barber01", "f63dc05f-88ed-4f5a-9640-1d19d980bb37",
+        "NPC_Workshop_Bard01", "23a61977-ae52-443d-ab6f-23826a2cda5a",
+        "NPC_Workshop_Blacksmith01", "c313f0a8-ed2e-444e-8384-a540f6bbd98e",
+        "NPC_Workshop_Blacksmith_8k_Version2", "09782bbc-9f4c-4df0-b7b4-d3381ad53e44",
+        "NPC_Workshop_Blacksmith_8k_Version3", "cc15eebc-372f-4c02-8179-2b79f425b83f",
+        "NPC_Workshop_Blacksmith_8k_Version4", "03707fe1-845f-4a91-90d5-16e5016fc2a9",
+        "NPC_Workshop_Blacksmith_8k_Version5", "f6785012-13e7-4915-ab4b-a95a636fe9a8",
+        "NPC_Workshop_Carpenter01", "8045836c-0647-4a0a-9a00-7d299b4599f8",
+        "NPC_Workshop_Carpenter_8k_Version2", "4e0c8632-d21c-4a11-a4d2-e84c7f31528d",
+        "NPC_Workshop_Carpenter_8k_Version3", "739ce872-4542-4ef6-8972-cfcd2bcc39f8",
+        "NPC_Workshop_Carpenter_8k_Version4", "944fc463-c3ef-4631-b49c-2703aa7671c3",
+        "NPC_Workshop_Carpenter_8k_Version5", "7c3ce31a-41dc-47fa-97a4-16426cae45d3",
+        "NPC_Workshop_Farmer01", "1b533365-f465-42e0-a51f-7d66e9cf3659",
+        "NPC_Workshop_Hunter01", "a6db3870-a426-494e-a203-64789389e7d7",
+        "NPC_Workshop_cryptKeeper01", "b61da3e5-b8f2-4933-84f8-48e7ecfcba39",
+        "_DEPRECATED_NPC_Workshop_Alchemist_knowledgeTest", "65b59a27-1c1f-42f1-998b-b27c79ac281d",
+        "_DEPRECATED_NPC_Workshop_Blacksmith_8k", "b991d804-31c0-4ca8-afc8-e155265ed596",
+        "_DEPRECATED_NPC_Workshop_Carpenter_8k", "5c23593b-6d51-4b53-9d5b-40dc8fa33e64",
     };
 
-    /// <summary>True when <paramref name="template"/> is one of the 39 game villagers on the player's skeleton (by template name or GUID).</summary>
+    /// <summary>True when <paramref name="template"/> is one of the 58 game villager templates (by template name or GUID).</summary>
     internal static bool SupportsTemplate(string? template) => !string.IsNullOrWhiteSpace(template) && SupportedTemplates.Contains(template);
 
     /// <summary>What kiln.content would refuse in the block's shape, as Kiln.Blocks can see it first; null when nothing. Which
