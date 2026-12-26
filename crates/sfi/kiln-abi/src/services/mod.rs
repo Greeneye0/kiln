@@ -144,6 +144,7 @@ pub mod kiln_ui_item_detail;
 pub mod kiln_ui_native;
 pub mod kiln_ui_playerbars;
 pub mod kiln_ui_screenrows;
+pub mod kiln_ui_sessions;
 pub mod kiln_ui_slots;
 pub mod kiln_ui_snapshot;
 pub mod kiln_ui_theme;

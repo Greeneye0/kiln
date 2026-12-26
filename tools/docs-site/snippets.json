@@ -122,7 +122,8 @@
       "4": { "wrap": "method", "stubs": ["void PointAt(string label, WorldPosition at) { }"], "before": ["EntityId chest = default;", "WorldPosition at = default;"] },
       "5": { "wrap": "method", "stubs": ["void ShowHint(string text) { }", "void SetMyVolume(float volume) { }", "void RedrawHints() { }"] },
       "6": { "wrap": "method", "stubs": ["void PickLines(string voice) { }"] },
-      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] }
+      "7": { "wrap": "method", "stubs": ["void ShowShroud(System.TimeSpan left, int? fullSeconds) { }", "void ShowGlider(string name) { }"] },
+      "8": { "wrap": "method" }
     } },
     "docs/kiln/modding/game-input.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
