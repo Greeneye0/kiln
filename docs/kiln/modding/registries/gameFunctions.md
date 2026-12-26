@@ -411,6 +411,7 @@ One place where a function calls another. A native mod wraps just that call by i
 | `players.glider#firstRow` | Glider System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `players.glider#nextRow` | Glider System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |
 | `ui.mapMarkerMenu#travelCheck` | Map Marker Menu: Travel Check | `players.travelRefusal` | client | clientMain | Whether the marker menu's fast travel may be used now. |
+| `ui.playSelectTile#picture` | Play Tile Picture | `ui.image` | client | clientMain | Resolves the background image inside a Play tile. |
 | `players.jumpStep#jumpLearned` | Jump Step: Jump Skill Check | `skills.isUnlocked` | both | jobWorker | Whether the player has learned the skill this jump needs. |
 | `world.guardedTeleportUpdate#firstRow` | Teleport System: First Row | `world.iterNext` | both | jobWorker | Asks for the first row before the loop. |
 | `world.guardedTeleportUpdate#nextRow` | Teleport System: Next Row | `world.iterNext` | both | jobWorker | Asks for the next row at the end of the loop. |

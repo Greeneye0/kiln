@@ -6,7 +6,7 @@
     "ui/PostListWorlds": {
       "find": [
         {
-          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B 81 D0 00 00 00 41 8B F0 8B EA 48 8B 98 ?? ?? 03 00 8B 43 10 48 3B 43 18 74 ?? 44 8B 43 40"
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B 81 D0 00 00 00 41 8B F0 8B EA 48 8B 98 ?? ?? 03 00 8B 43 10 48 3B 43 18 74 ?? 44 8B 43 40 41 8B C0 83 E0 0F 74 ?? 44 2B C0 41 83 C0 10 48 8B 7B 30 33 C0 41 8B C8 48 03 F9 48 89 07 89 47 08 41 8D 40 0C C6 07 8E"
         }
       ]
     },
@@ -72,7 +72,7 @@
       "find": [
         {
           "scope": { "symbol": "ui/JoinServer", "size": 12288 },
-          "pattern": "48 89 43 1A 88 43 22 41 8D 40 23 66 C7 03 {menu/cmd.join:d8} 00 89 47 40 48 8B 57 10 48 FF C2"
+          "pattern": "88 43 22 41 8D 40 23 66 C7 03 2A 00 89 47 40 48 8B 57 10 48 FF C2"
         }
       ]
     },
@@ -104,7 +104,7 @@
     "menu/queue.entries": { "min_votes": 1 },
     "menu/queue.used": { "min_votes": 1 },
     "menu/cmd.close_browser": { "min_votes": 1 },
-    "menu/cmd.join": { "min_votes": 1, "comment": "The 35-byte server command identified by @menu/ServerCommand. The menu dispatcher stores its 34-byte target in the game app." },
+    "menu/cmd.join": { "value": 42, "comment": "The 35-byte server command identified by @menu/ServerCommand. The menu dispatcher stores its 34-byte target in the game app." },
     "menu/cmd.list": { "min_votes": 1 },
     "menu/world.page": { "min_votes": 1 },
     "menu/cmd.text": { "min_votes": 1 },
