@@ -170,7 +170,7 @@ class Decoder:
             el_res = self.t.resolve(el) if el is not None else None
             prim_ch = _PRIM_CH.get(el_res["kind"]) if el_res else None
             if prim_ch is not None and es == _PRIM_S[el_res["kind"]].size and n > 0:
-                full_s = struct.Struct("<" + prim_ch * n)
+                full_s = struct.Struct(f"<{n}{prim_ch}")
 
                 def read_static_prim(dec, b, o, depth):
                     if depth >= 64:
@@ -197,8 +197,8 @@ class Decoder:
         if k == R.K_BLOB_ARRAY:
             tname = t["name"]
             el = self.t.get(t["inner"])
-            es = el["size"]
-            el_raw_kind = el["kind"]
+            es = el["size"] if el else None
+            el_raw_kind = el["kind"] if el else None
             el_res = self.t.resolve(el)
             prim_k = el_res["kind"] if el_res else None
             prim_ch = _PRIM_CH.get(prim_k)

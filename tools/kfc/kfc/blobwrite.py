@@ -7,9 +7,7 @@ met (depth first), each block aligned to its element type's alignment. A blob_ar
 first, then the elements' own out-of-line data follows. Offsets are self-relative (target - position of the offset
 field). The total is not padded: a resource ends with its last byte of data.
 """
-import array
 import struct
-import sys
 
 from . import refl as R
 from .util import guid_bytes
@@ -20,15 +18,6 @@ _PRIM_CH = {
 }
 _PRIM = {k: "<" + ch for k, ch in _PRIM_CH.items()}
 _PRIM_S = {k: struct.Struct("<" + ch) for k, ch in _PRIM_CH.items()}
-_ARR_TC = {}
-if sys.byteorder == "little":
-    for _k, _ch in _PRIM_CH.items():
-        if _ch != "?":
-            try:
-                if array.array(_ch).itemsize == _PRIM_S[_k].size:
-                    _ARR_TC[_k] = _ch
-            except ValueError:
-                pass
 _INT_BY_SIZE = {1: "<B", 2: "<H", 4: "<I", 8: "<Q"}
 _INT_S = {sz: struct.Struct(fmt) for sz, fmt in _INT_BY_SIZE.items()}
 _REL_COUNT = struct.Struct("<iI")
@@ -110,9 +99,7 @@ class Encoder:
             size = t["size"]
             mask = (1 << (8 * size)) - 1
             pack_into = _INT_S[size].pack_into
-            names = {}
-            for e in t.get("values", []):
-                names.setdefault(e["name"], e["value"])
+            names = {e["name"]: e["value"] for e in t.get("values", [])}
 
             def write_enum(enc, v, o):
                 if isinstance(v, str):
@@ -137,13 +124,16 @@ class Encoder:
             return write_bm
         if k == R.K_STRUCT:
             tname = t["name"]
-            fields = tuple((name, self._writer(ft), offset) for name, ft, offset in self.t.field_types(t))
+            fields = tuple((name, self._writer(ft) if ft is not None else None, offset)
+                           for name, ft, offset in self.t.field_types(t))
 
             def write_struct(enc, v, o):
                 if not isinstance(v, dict):
                     raise EncodeError(f"{tname}: expected a dict")
                 for name, fw, off in fields:
                     if name in v:
+                        if fw is None:
+                            raise EncodeError(f"{tname}: unknown type for {name}")
                         fw(enc, v[name], o + off)
             return write_struct
         if k == R.K_STATIC_ARRAY:
@@ -153,7 +143,7 @@ class Encoder:
             el_res = self.t.resolve(el)
             prim_ch = _PRIM_CH.get(el_res["kind"]) if el_res else None
             if prim_ch is not None and es == _PRIM_S[el_res["kind"]].size and n > 0:
-                full_s = struct.Struct("<" + prim_ch * n)
+                full_s = struct.Struct(f"<{n}{prim_ch}")
                 el_pack = _PRIM_S[el_res["kind"]].pack_into
 
                 def write_static_prim(enc, v, o):
@@ -179,14 +169,13 @@ class Encoder:
             return write_guid
         if k == R.K_BLOB_ARRAY:
             el = self.t.get(t["inner"])
-            es = el["size"]
-            align = max(1, el["align"])
+            es = el["size"] if el else None
+            align = max(1, el["align"]) if el else None
             el_res = self.t.resolve(el)
             prim_k = el_res["kind"] if el_res else None
             prim_ch = _PRIM_CH.get(prim_k)
             if prim_ch is not None and es != _PRIM_S[prim_k].size:
                 prim_ch = None
-            arr_tc = _ARR_TC.get(prim_k) if prim_ch is not None else None
             cell = [None]
 
             def write_blob_array(enc, v, o):
@@ -209,9 +198,9 @@ class Encoder:
                 if prim_ch is not None:
                     if prim_ch == "B" and isinstance(v, (bytes, bytearray)):
                         enc.buf[at:at + n] = v
-                    elif arr_tc is not None:
-                        enc.buf[at:at + n * es] = memoryview(array.array(arr_tc, v)).cast("B")
                     else:
+                        # Each item is a value, even in a bytes object. Keep scalar range checks
+                        # (array('f') silently converts a finite overflow to infinity).
                         struct.pack_into(f"<{n}{prim_ch}", enc.buf, at, *v)
                     return
                 ew = cell[0]
@@ -233,15 +222,13 @@ class Encoder:
             return write_blob_string
         if k == R.K_BLOB_OPTIONAL:
             el = self.t.get(t["inner"])
-            es = el["size"]
-            align = max(1, el["align"])
             cell = [None]
 
             def write_blob_opt(enc, v, o):
                 if v is None:
                     _REL_OPT.pack_into(enc.buf, o, 0)
                     return
-                at = enc._reserve(es, align)
+                at = enc._reserve(el["size"], el["align"])
                 _REL_OPT.pack_into(enc.buf, o, at - o)
                 ew = cell[0]
                 if ew is None:

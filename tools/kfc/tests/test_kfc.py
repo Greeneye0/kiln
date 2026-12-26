@@ -320,6 +320,30 @@ TYPES = [
 
 
 class ReflectionTests(unittest.TestCase):
+    def test_array_values_are_elements_even_when_supplied_as_bytes(self):
+        kind = "keen::BlobArray<keen::uint16>"
+        enc = Encoder(self.t)
+        self.assertEqual(enc.encode(kind, b"\x01\x02"), struct.pack("<iIHH", 8, 2, 1, 2))
+        with self.assertRaises(struct.error):
+            enc.encode(kind, [65536])
+
+    def test_array_float_overflow_is_refused_like_a_scalar(self):
+        floats = dict(self.t.get("keen::BlobArray<keen::uint16>"), inner="keen::float")
+        with self.assertRaises(OverflowError):
+            Encoder(self.t).encode(floats, [1e100])
+
+    def test_unused_fields_can_be_absent_from_a_partial_layout(self):
+        partial = dict(self.t.get("keen::Derived"), fields=[dict(name="later", type="unknown", offset=4)])
+        self.assertEqual(Encoder(self.t).encode(partial, {"id": 7}), struct.pack("<I8x", 7))
+        empty = dict(self.t.get("keen::BlobArray<keen::Pair>"), inner="unknown")
+        self.assertEqual(Decoder(self.t).decode(empty, bytes(8)), [])
+        self.assertEqual(Encoder(self.t).encode(empty, []), bytes(8))
+
+    def test_last_enum_entry_for_a_name_is_written(self):
+        colour = self.t.get("keen::Colour")
+        alias = dict(colour, values=colour["values"] + [dict(name="Red", value=8)])
+        self.assertEqual(Encoder(self.t).encode(alias, "Red"), b"\x08")
+
     def test_reuse_resolved_fields_only_within_one_type_database(self):
         a = refl.TypeDb(self.dump)
         b = refl.TypeDb(self.dump)
