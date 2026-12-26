@@ -99,6 +99,46 @@ internal static unsafe class QueriesAbi
         public nint DoorBind, DoorState, DoorSet, DoorLock, DoorReleaseOwner;
         public nint PlayableBounds, ShroudSample;
         public delegate* unmanaged[Cdecl]<ulong, EntityRequest*, uint*, uint, EntityResult*, int> PlacementOriginsBy;
+        public nint PlacementVolumeBy, Coverage, WaterLakes, WaterLakeSet;
+        public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since mod API 0.2.80, offset 216
+        public nint CollidersBy;  // 1.0's, offset 224: not in this release
+        public delegate* unmanaged[Cdecl]<ulong, NativeStr, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesWithBy;  // since mod API 0.2.80, offset 232
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RayUse
+    {
+        public uint Size, Rays, Refused, Reserved;
+        public ulong Owner, Nanoseconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RayUsageResult
+    {
+        public uint Size, Ok;
+        public NativeStr Reason;
+        public ulong Step;
+        public uint Rays, Refused;
+        public ulong Nanoseconds;
+        public uint MaxRays, MaxMicroseconds, Owners, Written;
+    }
+}
+
+/// <summary>One step's ray bucket in the fake, per owner in the order each first asked (the service's budget.h Usage).</summary>
+internal sealed class FakeRayBucket
+{
+    public ulong Step;
+    public int Rays, Refused;
+    public readonly List<(ulong Owner, int Rays, int Refused)> Owners = [];
+
+    public void Count(ulong owner, bool given)
+    {
+        var i = Owners.FindIndex(o => o.Owner == owner);
+        if (i < 0) { Owners.Add((owner, 0, 0)); i = Owners.Count - 1; }
+        var o = Owners[i];
+        Owners[i] = given ? (owner, o.Rays + 1, o.Refused) : (owner, o.Rays, o.Refused + 1);
+        if (given) Rays++;
+        else Refused++;
     }
 }
 
@@ -111,6 +151,8 @@ internal sealed class QueriesFakeState
     public readonly List<FakeVoxelRay> Rays = [];
     public ulong BucketStep;
     public int Calls;
+    public FakeRayBucket Bucket = new(), Last = new();  // the open step's and the one before it, for ray_usage
+    public ulong FirstStep;  // the world's first step: nothing has finished before it
     public ulong PlacementStep;
     public int PlacementScans;
 
@@ -160,6 +202,9 @@ internal sealed unsafe class QueriesFake : IKitFake
             t->PathPoll = &PathPoll;
             t->PathRetire = &PathRetire;
             t->PlacementOriginsBy = &PlacementOriginsBy;
+            t->RayVoxelsBy = (nint)(delegate* unmanaged[Cdecl]<ulong, QueriesAbi.RayRequest*, QueriesAbi.RayResult*, int>)&RayVoxelsBy;
+            t->RayUsage = &RayUsage;
+            t->EntitiesWithBy = &EntitiesWithBy;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(QueriesAbi.Service, (nint)_table);
@@ -179,7 +224,13 @@ internal sealed unsafe class QueriesFake : IKitFake
         var state = KitFakes.State<QueriesFakeState>(harness);
         lock (state.Lock) ReportRay(state.Voxels != null);
     }
-    public void BeforeStep(KilnHarness harness, ulong step) => PathFake.Step(harness);
+    public void BeforeStep(KilnHarness harness, ulong step)
+    {
+        var state = KitFakes.State<QueriesFakeState>(harness);
+        lock (state.Lock)
+            if (state.FirstStep == 0 && harness.EntitiesFake is { Started: true }) state.FirstStep = step;
+        PathFake.Step(harness);
+    }
     public void End(KilnHarness harness) => ReportRay(false);
 
     public void AddCoverage(List<CoverageRow> rows) =>
@@ -226,7 +277,13 @@ internal sealed unsafe class QueriesFake : IKitFake
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int RayVoxels(QueriesAbi.RayRequest* req, QueriesAbi.RayResult* out_)
+    private static int RayVoxels(QueriesAbi.RayRequest* req, QueriesAbi.RayResult* out_) => Ray(0, req, out_);
+
+    // ray_voxels_by: the same ray, counted for the asking mod's owner (the fake has no frame budget to charge)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int RayVoxelsBy(ulong owner, QueriesAbi.RayRequest* req, QueriesAbi.RayResult* out_) => Ray(owner, req, out_);
+
+    private static int Ray(ulong owner, QueriesAbi.RayRequest* req, QueriesAbi.RayResult* out_)
     {
         try
         {
@@ -247,11 +304,18 @@ internal sealed unsafe class QueriesFake : IKitFake
                 var step = harness.CurrentStep;
                 if (state.BucketStep != step)
                 {
+                    state.Last = state.Bucket;
+                    state.Bucket = new FakeRayBucket { Step = step };
                     state.BucketStep = step;
                     state.Calls = 0;
                 }
-                if (state.Calls >= state.MaxRaysPerStep) return Refuse(out_, "BudgetExceeded");
+                if (state.Calls >= state.MaxRaysPerStep)
+                {
+                    state.Bucket.Count(owner, given: false);
+                    return Refuse(out_, "BudgetExceeded");
+                }
                 state.Calls++;
+                state.Bucket.Count(owner, given: true);
                 state.Rays.Add(ray);
             }
             var answer = script(ray);
@@ -271,8 +335,65 @@ internal sealed unsafe class QueriesFake : IKitFake
         }
     }
 
+    // ray_usage: the step before the harness's current one, from the open bucket or the one kept when it rolled; the time part
+    // is not modelled (0), the time limit is the service's default
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Entities(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    private static int RayUsage(QueriesAbi.RayUsageResult* out_, QueriesAbi.RayUse* uses, uint capacity)
+    {
+        try
+        {
+            if (out_ == null || out_->Size < (uint)sizeof(QueriesAbi.RayUsageResult) || (capacity != 0 && uses == null)) return FakeTables.InvalidArgument;
+            *out_ = new QueriesAbi.RayUsageResult { Size = out_->Size, Reason = Str("") };
+            if (!FakeTables.OnTickThread) return FakeTables.WrongThread;
+            if (FakeTables.Active(QueriesAbi.Service) is not { } harness || harness.EntitiesFake is not { Started: true })
+            {
+                out_->Reason = Str("WorldNotReady");
+                return FakeTables.Ok;
+            }
+            var state = KitFakes.State<QueriesFakeState>(harness);
+            lock (state.Lock)
+            {
+                var now = harness.CurrentStep;
+                if (state.FirstStep == 0) state.FirstStep = now;
+                out_->Ok = 1;
+                out_->MaxRays = (uint)state.MaxRaysPerStep;
+                out_->MaxMicroseconds = 500;
+                if (now <= state.FirstStep) return FakeTables.Ok;  // the world's first step: none finished yet (step 0)
+                out_->Step = now - 1;
+                var b = state.Bucket.Step == now - 1 ? state.Bucket : state.Bucket.Step == now && state.Last.Step == now - 1 ? state.Last : null;
+                if (b is null) return FakeTables.Ok;
+                out_->Rays = (uint)b.Rays;
+                out_->Refused = (uint)b.Refused;
+                out_->Owners = (uint)b.Owners.Count;
+                out_->Written = Math.Min(out_->Owners, capacity);
+                for (var i = 0; i < out_->Written; i++)
+                    uses[i] = new QueriesAbi.RayUse { Size = (uint)sizeof(QueriesAbi.RayUse), Owner = b.Owners[i].Owner, Rays = (uint)b.Owners[i].Rays, Refused = (uint)b.Owners[i].Refused };
+                return FakeTables.Ok;
+            }
+        }
+        catch
+        {
+            return FakeTables.Internal;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Entities(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_) =>
+        EntitiesCore(req, ids, capacity, out_);
+
+    // As the service: the entities that have the component, then entities' own shape and order.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int EntitiesWithBy(ulong owner, NativeStr component, QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_)
+    {
+        if (component.Ptr == null || component.Len == 0)
+        {
+            if (out_ != null) out_->Ok = 0;
+            return FakeTables.InvalidArgument;
+        }
+        return EntitiesCore(req, ids, capacity, out_, WorldTable.Hash(new ReadOnlySpan<byte>(component.Ptr, checked((int)component.Len))));
+    }
+
+    private static int EntitiesCore(QueriesAbi.EntityRequest* req, uint* ids, uint capacity, QueriesAbi.EntityResult* out_, uint? component = null)
     {
         try
         {
@@ -291,7 +412,8 @@ internal sealed unsafe class QueriesFake : IKitFake
                 return FakeTables.Ok;
             }
             var found = new List<(double D2, uint Id)>();
-            foreach (var id in world.Entities)
+            IEnumerable<uint> listed = component is { } hash ? world.With(hash) ?? [] : world.Entities;
+            foreach (var id in listed)
             {
                 if (id == req->Exclude || world.PositionOf(id) is not { } p) continue;
                 double dx = p.X - req->Center.X, dy = p.Y - req->Center.Y, dz = p.Z - req->Center.Z;
