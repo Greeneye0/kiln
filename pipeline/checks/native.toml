@@ -51,8 +51,23 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/ui/tests/render_harness/run.sh", "!native/services/vfx/tests/bindings_test.sh",
             "!native/services/vfx/tests/run.sh", "!native/services/visuals/tests/bone_service_test.sh",
             "!native/services/visuals/tests/run.sh",
+            # they compile or run much and use four cores: native-heavy
+            "!native/plugins/emf/tests/host_model_test.sh", "!native/plugins/emf/tests/host_services_test.sh",
+            "!native/plugins/emf/tests/conformance_test.sh", "!native/plugins/emf/tests/conformance_more_test.sh",
+            "!native/services/quests/tests/run.sh", "!native/services/quests/tests/packs_test.sh", "!native/services/quests/tests/host_test.sh",
+            "!native/services/content/tests/boot_writers_test.sh", "!native/services/content/tests/bootpatch_test.sh",
+            "!native/services/content/tests/client_offline_harness_test.sh", "!native/services/content/tests/gear_frontend_test.sh",
+            "!native/services/content/tests/lateref_test.sh", "!native/services/content/tests/registry_base_early_test.sh",
+            "!native/services/content/tests/registry_entries_g6_test.sh", "!native/services/content/tests/registry_entry_review_test.sh",
+            "!native/services/content/tests/registry_live_gamedata_test.sh", "!native/services/content/tests/registry_live_spells_test.sh",
+            "!native/services/content/tests/registry_live_test.sh", "!native/services/content/tests/registry_proof_test.sh",
+            "!native/services/content/tests/registry_stage_review_test.sh", "!native/services/content/tests/registry_stage_test.sh",
+            "!native/services/assets/tests/run.sh",
+            "!native/services/world/tests/run.sh", "!native/services/world/tests/world_host_test.sh",
+            "!native/services/world/tests/world_ecs_test.sh", "!native/services/world/tests/lifetime_test.sh",
             # they measure time: native-timing
-            "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/run.sh",
+            "!native/core/tests/test-gate-net.sh", "!native/core/tests/test-gate-perf.sh", "!native/plugins/emf/tests/timing_test.sh",
+            "!native/plugins/emf/tests/run.sh",                        # for a person: it starts the parts (native-heavy covers it)
             "!native/services/content/tests/gdundo_test.sh", "!native/services/content/tests/packundo_test.sh",
             "!native/services/content/tests/registry_live_transactions_test.sh", "!native/services/content/tests/registry_review_test.sh",
             "!native/services/content/tests/registry_review2_test.sh", "!native/services/engine/tests/native_test.sh",
@@ -68,6 +83,53 @@ cores    = 2
 ram_gb   = 6
 limit_s  = 2700
 est_s    = 40
+tier     = "full"
+class    = "pure"
+owner    = "framework"
+protects = "the native services, run on the host without a game"
+why      = "native suite {name}"
+
+# The suites that compile much or have parts that run side by side (native/core/tests/par.sh): four cores each, so no single one
+# holds up the end of a run. Their files are named here and taken out of native-suites above.
+[check.native-heavy]
+discover = [
+    "native/plugins/emf/tests/host_model_test.sh",                             # kiln-emf: a part each of what was one suite of
+    "native/plugins/emf/tests/host_services_test.sh",                          # 12 minutes; run.sh there starts them all
+    "native/plugins/emf/tests/conformance_test.sh",
+    "native/plugins/emf/tests/conformance_more_test.sh",
+    "native/services/quests/tests/packs_test.sh",                              # the quest service: two parts of one suite of 13
+    "native/services/quests/tests/host_test.sh",                               # minutes; its run.sh starts them all
+    "native/services/world/tests/world_host_test.sh",                         # kiln.world's own programs, which were 16 minutes of run.sh; the rider and other
+    "native/services/world/tests/world_ecs_test.sh",                          # tests that run.sh also started are steps of native-suites
+    "native/services/world/tests/lifetime_test.sh",
+    "native/services/assets/tests/run.sh",                                     # the store, the registry and the hooks: 11 minutes, on four cores
+    "native/services/content/tests/boot_writers_test.sh",                     # the content registry's long ones: mostly one compile of many sources
+    "native/services/content/tests/bootpatch_test.sh",
+    "native/services/content/tests/client_offline_harness_test.sh",
+    "native/services/content/tests/gear_frontend_test.sh",
+    "native/services/content/tests/lateref_test.sh",
+    "native/services/content/tests/registry_base_early_test.sh",
+    "native/services/content/tests/registry_entries_g6_test.sh",
+    "native/services/content/tests/registry_entry_review_test.sh",
+    "native/services/content/tests/registry_live_gamedata_test.sh",
+    "native/services/content/tests/registry_live_spells_test.sh",
+    "native/services/content/tests/registry_live_test.sh",
+    "native/services/content/tests/registry_proof_test.sh",
+    "native/services/content/tests/registry_stage_review_test.sh",
+    "native/services/content/tests/registry_stage_test.sh",
+]
+name     = "path"
+run      = "pipeline/run/native-suite.sh {path}"
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp",
+            "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+covers   = ["native/plugins/emf/tests/run.sh", "native/services/quests/tests/run.sh", "native/services/world/tests/run.sh"]
+needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+cores    = 4
+ram_gb   = 6
+limit_s  = 2700
+est_s    = 120
 tier     = "full"
 class    = "pure"
 owner    = "framework"
@@ -125,7 +187,7 @@ why      = "native suite {name}"
 discover = [
     "native/core/tests/test-gate-net.sh",                                      # 50 ms of CPU for staging a big change
     "native/core/tests/test-gate-perf.sh",                                     # 1.5 ms of CPU for 2,000 writes
-    "native/plugins/emf/tests/run.sh",                                         # a write returns within 150 ms while the disk takes 300; one scan against the other
+    "native/plugins/emf/tests/timing_test.sh",                                 # a write returns within 150 ms while the disk takes 300; one scan against the other
     "native/services/content/tests/gdundo_test.sh",                            # one look over every clone in 5 ms
     "native/services/content/tests/packundo_test.sh",                          # one look over every definition in 5 ms
     "native/services/content/tests/registry_live_transactions_test.sh",        # a commit over 20,000 entries in 1 s
@@ -138,8 +200,8 @@ discover = [
 ]
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
-src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/typegen/**", "mods/tests/emf-client-test/probe.cpp",
-            "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "tools/typegen/**", "tools/pipe/cc.py",
+            "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]

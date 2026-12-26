@@ -143,9 +143,9 @@ echo "== registry-base-cache-test (host, ASan/UBSan)"
 r=$here/../registry
 python3 -I "$repo/native/cmake/base_fingerprint.py" "$repo" "$out/generated/kiln_base_fingerprint.h"
 mkdir -p "$out/objs-b2"
-cflags=(-std=c++20 -pthread -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall=
+cflags=(-std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -D__fastcall=
         -ffunction-sections -fdata-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined
-        -I"$out/generated" -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party")
+        -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../third_party")
 srcs=("$here/registry_base_cache_test.cpp" "$here/registry_model_fakes.cpp" "$r/stage.cpp" "$r/base_parts.cpp" "$r/base_early.cpp"
       "$r/declared.cpp" "$r/plan_cache.cpp" "$r/archive_journal.cpp" "$r/replay.cpp" "$r/boot_bridge.cpp"
       "$r/model.cpp" "$r/regmap.cpp" "$r/ir.cpp" "$r/compose.cpp" "$r/saves.cpp" "$r/report.cpp"
@@ -156,7 +156,9 @@ for src in "${srcs[@]}"; do
   obj="$out/objs-b2/$(basename "$src" .cpp).o"
   objs+=("$obj")
   while (( $(jobs -rp | wc -l) >= 4 )); do wait -n; done
-  g++ "${cflags[@]}" -c "$src" -o "$obj" &
+  gen=()  # base_parts.cpp alone reads the generated header, whose folder differs from run to run: the rest is shared
+  [[ $src != */base_parts.cpp ]] || gen=(-I"$out/generated")
+  g++ "${cflags[@]}" "${gen[@]}" -c "$src" -o "$obj" &
   pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p"; done
