@@ -416,6 +416,7 @@ public sealed class ServerCookTests : IDisposable
         var widePlaces = Path.Combine(_root, "places-wide");
         var maxConcurrentWide = 0;
         var activeWide = 0;
+        var signaled = 0;
         using var gate = new CountdownEvent(2);
         var wideOutcomes = ServerCookPool.Run(
             jobs,
@@ -424,7 +425,7 @@ public sealed class ServerCookTests : IDisposable
             {
                 var cur = Interlocked.Increment(ref activeWide);
                 lock (orderTight) maxConcurrentWide = Math.Max(maxConcurrentWide, cur);
-                if (!gate.IsSet) gate.Signal();
+                if (Interlocked.Increment(ref signaled) <= 2) gate.Signal();
                 gate.Wait(TimeSpan.FromSeconds(2));
                 Thread.Sleep(30);
                 Interlocked.Decrement(ref activeWide);

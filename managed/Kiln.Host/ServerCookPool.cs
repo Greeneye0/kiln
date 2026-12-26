@@ -500,9 +500,17 @@ internal sealed class ServerCookPool
     {
         try
         {
+            // Recompute post-cook identity (mirrors kiln-manage cook.rs): --update-manifest may write assets/assets.json
+            // or blocks/*.materials.json inside a folder mod, so recording the post-cook kdh1 prevents a second start
+            // from re-cooking an already-fresh mod.
+            var identity = job.Identity;
+            if (ok && job.PackagePath is null)
+            {
+                try { identity = ServerCookHash.ModIdentity(job.Folder); } catch { }
+            }
             ServerCookHash.RecordCookedMod(gameDir, job.Id, new ServerCookHash.CookedModRecord
             {
-                Identity = job.Identity,
+                Identity = identity,
                 GameBuild = gameBuild,
                 At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 Ok = ok,
