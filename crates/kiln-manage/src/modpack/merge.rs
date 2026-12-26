@@ -147,6 +147,8 @@ pub fn apply(mode: OverrideMode, file: &str, text: Option<&str>, edits: &[(Key, 
             for (k, v) in edits {
                 let segs: Vec<PathSeg> = k.iter().map(|k| PathSeg::Key(k.clone())).collect();
                 match v {
+                    // RFC 7386: `{}` keeps an object that is there, with its members
+                    Some(Value::Object(m)) if m.is_empty() && doc.get(&segs).is_some_and(|n| n.is_object()) => {}
                     Some(v) => doc.set(&segs, v)?,
                     None => {
                         doc.remove(&segs)?;
@@ -351,6 +353,16 @@ mod tests {
         assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {"Range": 12}}));
         let out = apply(OverrideMode::MergePatch, "f.json", Some(live), &[(vec!["loot".into(), "range".into()], None)]).unwrap();
         assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {}}));
+    }
+
+    /// RFC 7386, as the pack format says: `{}` in a merge patch keeps an object that is there (the player's own members
+    /// stay) and makes one where there is none or another value.
+    #[test]
+    fn an_empty_object_in_a_patch_keeps_the_players_members() {
+        let p = l(OverrideMode::MergePatch, r#"{ "loot": {}, "x": {}, "new": {} }"#);
+        let live = r#"{ "Loot": { "b": 1 }, "x": 5 }"#;
+        let out = apply(OverrideMode::MergePatch, "f.json", Some(live), &p.into_iter().collect::<Vec<_>>()).unwrap();
+        assert_eq!(jsonc::parse_tree(&out).unwrap().to_value(), json!({"Loot": {"b": 1}, "x": {}, "new": {}}));
     }
 
     #[test]
