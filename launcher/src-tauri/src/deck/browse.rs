@@ -266,9 +266,19 @@ fn zip_preview(path: &Path) -> Option<Detected> {
         let m = kiln_manage::mod_package::preview_zip_manifest(&mut zip).ok()?;
         return Some(Detected { id: Some(m.id), name: Some(m.name), version: Some(m.version), ..candidate(path, DetectKind::Kiln) });
     }
+    // A release ZIP often has a generic name and one named package. Leave its bytes sealed until Add.
+    let mut packages = zip.file_names().flatten().filter(|n| kiln_manage::mod_package::is_package(Path::new(n.as_ref())));
+    if let Some(package) = packages.next() {
+        let mut d = candidate(path, DetectKind::Unknown);
+        if packages.next().is_none() {
+            let file = package.rsplit(['/', '\\']).next()?;
+            d.name = Path::new(file).file_stem().map(|s| s.to_string_lossy().into_owned());
+        }
+        return Some(d);
+    }
     let likely = zip.file_names().filter_map(|n| n.ok()).any(|n| {
         let base = n.rsplit(['/', '\\']).next().unwrap_or(&n).to_lowercase();
-        MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll") || kiln_manage::mod_package::is_package(Path::new(&base))
+        MANIFESTS.contains(&base.as_str()) || base.ends_with(".dll")
             || kiln_manage::engines::detect_file(Path::new(&base)).is_some()
     });
     likely.then(|| candidate(path, DetectKind::Unknown))
