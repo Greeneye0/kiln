@@ -106,30 +106,30 @@ R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept
 // ---- memory ----
 bool poke(uintptr_t addr, const void* bytes, size_t n) {
     if (!addr || n == 0 || n > UINTPTR_MAX - addr) return false;
-    // Each region gets its own protection back: VirtualProtect answers the first page's alone, and setting that back over
-    // the whole range gave every later page the first one's (a data page after code turned read-only and executable).
-    struct Region {
-        uintptr_t base;
-        size_t size;
-        DWORD protect;
-    };
-    std::vector<Region> regions;
-    for (uintptr_t at = addr; at < addr + n;) {
+    // Region by region, each with its own protection back: VirtualProtect answers the first page's alone, and setting that
+    // back over the whole range gave every later page the first one's (a data page after code turned read-only and
+    // executable). Nothing allocates: a patch's restore (restore_patch_locked) must not fail for want of memory.
+    const uintptr_t end = addr + n;
+    for (uintptr_t at = addr; at < end;) {  // all of it committed before a byte changes, as one VirtualProtect required
         MEMORY_BASIC_INFORMATION mbi{};
         if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) return false;
-        const uintptr_t end = std::min(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, addr + n);
-        regions.push_back({at, static_cast<size_t>(end - at), mbi.Protect});
-        at = end;
+        at = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
     }
-    DWORD old = 0;
-    if (!VirtualProtect(reinterpret_cast<void*>(addr), n, PAGE_EXECUTE_READWRITE, &old)) return false;
-    const bool ok = seh::copy(reinterpret_cast<void*>(addr), bytes, n);
-    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(addr), n);
-    for (const Region& r : regions) {
+    for (uintptr_t at = addr; at < end;) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<void*>(at), &mbi, sizeof mbi)) return false;
+        const uintptr_t stop = std::min(reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize, end);
+        const size_t part = static_cast<size_t>(stop - at);
+        DWORD old = 0;
+        if (!VirtualProtect(reinterpret_cast<void*>(at), part, PAGE_EXECUTE_READWRITE, &old)) return false;
+        const bool ok = seh::copy(reinterpret_cast<void*>(at), static_cast<const uint8_t*>(bytes) + (at - addr), part);
+        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(at), part);
         DWORD tmp = 0;
-        VirtualProtect(reinterpret_cast<void*>(r.base), r.size, r.protect, &tmp);
+        VirtualProtect(reinterpret_cast<void*>(at), part, old, &tmp);
+        if (!ok) return false;
+        at = stop;
     }
-    return ok;
+    return true;
 }
 
 // write() has no owner: its refusals count as this requester's.
@@ -363,13 +363,13 @@ KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_
         // Everything that can fail to allocate is done before the bytes change.
         if (patches().size() == patches().capacity())
             patches().reserve(std::max<size_t>(1, patches().capacity() * 2));
+        if (original_out) *original_out = original;  // a copy: it allocates, so before the bytes change too
         const auto token = code::registry().add_locked(addr, original, installed, true);
         if (!poke(addr, installed.data(), n)) {
             code::registry().remove_locked(token);
             return KILN_ERR_INTERNAL;
         }
         const KilnHandle handle = g_next_handle.fetch_add(1);
-        if (original_out) *original_out = original;
         patches().push_back(Patch{handle, owner, addr, std::move(original), token, via_gate});
         if (out) *out = handle;
         KLOG_I("hooks: patch %zu bytes at rva 0x%llx (handle %llu, owner %llu)", n,
