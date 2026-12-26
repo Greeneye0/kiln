@@ -79,6 +79,9 @@ public sealed partial class KeysPageClashTests
         return Frame(page, device: device);
     }
 
+    // (the theories say pad or not: ShellDevice is internal, a public test method can't take it)
+    private static ShellDevice Device(bool pad) => pad ? ShellDevice.Gamepad : ShellDevice.Keyboard;
+
     private static bool Drawn(List<string> calls, string target) => calls.Contains("cell " + target);
 
     private static void Focused(List<string> calls, string target) =>
@@ -87,10 +90,11 @@ public sealed partial class KeysPageClashTests
     private static bool ClashTarget(string call) => call.StartsWith("cell ##kiln.clash.", StringComparison.Ordinal);
 
     [Theory]
-    [InlineData(ShellDevice.Keyboard)]
-    [InlineData(ShellDevice.Gamepad)]
-    public void A_clash_rows_name_selects_the_action_at_its_clashing_cell(ShellDevice device)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_clash_rows_name_selects_the_action_at_its_clashing_cell(bool pad)
     {
+        var device = Device(pad);
         var n = Guid.NewGuid().ToString("N");
         var a = Register("row.a." + n, "F6", "Open altar ledger", "Row Flame Altars");
         // the clashing key is its second one: the right slot of the right column
@@ -347,7 +351,7 @@ public sealed partial class KeysPageClashTests
         Activate(page, CapTarget(b, "c"), ShellDevice.Gamepad);
         Assert.Equal(b.Id, page.Capture.Id);
         Assert.Equal(KeyDevice.Controller, page.Capture.Device);
-        Box().Take(0x20E, 0, KeyMods.None, true, 0, false);  // X
+        PressKey(0x20E);  // X on a controller, pressed and let go
         Frame(page, device: ShellDevice.Gamepad);
         Assert.Equal(b.Id, page.AskedForTests!.Action.Id);
         _clickButton = "kiln.keys.confirm";
@@ -412,10 +416,11 @@ public sealed partial class KeysPageClashTests
     // ---- the keyboard's and the controller's way ----
 
     [Theory]
-    [InlineData(ShellDevice.Gamepad, UiKey.GamepadDpadRight, UiKey.GamepadDpadLeft)]
-    [InlineData(ShellDevice.Keyboard, UiKey.Right, UiKey.Left)]
-    public void Right_from_a_rows_last_cell_reaches_the_clash_rows_and_Left_goes_back(ShellDevice device, UiKey right, UiKey left)
+    [InlineData(true, UiKey.GamepadDpadRight, UiKey.GamepadDpadLeft)]
+    [InlineData(false, UiKey.Right, UiKey.Left)]
+    public void Right_from_a_rows_last_cell_reaches_the_clash_rows_and_Left_goes_back(bool pad, UiKey right, UiKey left)
     {
+        var device = Device(pad);
         var n = Guid.NewGuid().ToString("N");
         var a = Register("row.a." + n, "F6", "Open altar ledger", "Row Flame Altars");
         var b = Register("row.b." + n, "F6", "Open settlement ledger", "Row Hearth Home");
@@ -450,10 +455,11 @@ public sealed partial class KeysPageClashTests
     }
 
     [Theory]
-    [InlineData(ShellDevice.Gamepad, UiKey.GamepadDpadRight)]
-    [InlineData(ShellDevice.Keyboard, UiKey.Right)]
-    public void A_page_without_clashes_moves_as_before(ShellDevice device, UiKey right)
+    [InlineData(true, UiKey.GamepadDpadRight)]
+    [InlineData(false, UiKey.Right)]
+    public void A_page_without_clashes_moves_as_before(bool pad, UiKey right)
     {
+        var device = Device(pad);
         var a = Register("row.a." + Guid.NewGuid().ToString("N"), "F6", "Open altar ledger", "Row Alone");
         var page = new PageKeys();
         WithRows(page, () =>
