@@ -588,6 +588,16 @@ void test_incompatible_shape_and_native_dispatch_and_faults() {
     check(core.call(21, onat.stable_id, &frame) == KILN_OK, "call dynamic entry succeeds");
     check(frame.rax == 19, "override wrapped original: (5+1)*2 + 7 = 19");
     check(nat.orig_calls.load() == 1, "original ran exactly once despite double call_original");
+    check(core.suspend_owner(20) == 1, "reload also pauses subscriptions to a dynamic provider");
+    frame = {};
+    frame.gpr[0] = 5;
+    check(core.call(21, onat.stable_id, &frame) == KILN_OK && frame.rax == 10 && ov_ctx.runs == 1,
+          "a paused dynamic override is never entered during candidate startup");
+    check(core.resume_owner(20) == 1 && ov_ctx.destroyed == 0, "rollback restores the original dynamic handle");
+    frame = {};
+    frame.gpr[0] = 5;
+    check(core.call(21, onat.stable_id, &frame) == KILN_OK && frame.rax == 19 && ov_ctx.runs == 2,
+          "the restored dynamic override runs once");
 
     // Faulting Before subscriber + sibling After subscriber of same owner (21):
     // both get disabled, on_disabled fires BEFORE destroy_user, owner 20 stays active!
