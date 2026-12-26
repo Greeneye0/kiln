@@ -3,6 +3,60 @@
   "side": "client",
   "comment": "kiln.audio on the game client (enshrouded.exe 26430625 / svn 1287369). Evidence: docs/re/audio.md section 3, docs/kiln/services/audio.md. Keen's sound system (SoundSystem at app+0x21f80) plays a SoundContainerResource GUID in a scene: SoundStart(sys, 0, scene, &guid, &PlayParams{u64 0, i64 x/y/z 32.32 m, f32 volume, u8, u8 flags}) -> u32 instance id (index 20 bits, generation 12 bits; 0 = failed); SoundStop(sys, inst, fadeNs), SoundSetVolume(sys, inst, f32 0..1, fadeNs), SoundSetPosition(sys, inst, const i64[3]*), SoundIsPlaying(sys, inst) = the instance still exists (all four go through the instance lookup InstanceLookup(sys, inst)). SoundScenesInit(table, sys, reverb) runs once at start-up from the client state machine and fills table u32 scene[7] (keen::SoundSceneType Music, Ui, Game, Ambience, CharacterCreation, GlobalVoicechat, LoreVoiceover) and listener[7] at +0x1c. The voice-over manager (one per client game): VoiceoverRequest(mgr, &voGuid, speakerEntity, languageHint) sets the pending line (+vo.pending GUID, +vo.speaker, +vo.start); VoiceoverUpdate(mgr) (every frame, main thread) stops the old line and starts the new one in scene +vo.scene at +vo.position with volume +vo.volume, picking languages[slot of +vo.language]; VoiceoverSetPosition(mgr, const i64[3]*); VoiceoverLorePush(mgr, &voGuid, nameLoca, descriptionLoca, u16 version) is the lore (narration) queue push of the LoreVoiceover program (queue of +vo.lore_max entries of +vo.lore_stride bytes (0x10 of 0x48 on 26430625 and 27054636) that ends at the count byte +vo.lore_count, both captured per build: the stride from the queue's erase (lea rdx, [entry + stride]), the maximum from the push's two full-queue compares; mode byte +vo.lore_mode: 0 play now, 1 queue, else drop; the head entry plays in scene +vo.lore_scene). SoundIsPlaying has no unique body (four 0x14-byte twins), so it is captured from its callers. Pitch (since 0.2.0-dev.33.28): VoiceSetPitch(sys, voiceId, f32 pitch) writes the voice's pitch (+0x34, clamped to 0.01 and up; the game's own code never calls it); the voice ids of an instance are at +inst.voice (main), +inst.voice2 and +inst.voice3 (the pad's), as SoundSetPosition reads them. Vibration (kiln#251, client 27234833, docs/re/pad-rumble.md): SoundPlay(sys, request, ...) (the sound system's per-request start, under SoundStart's queue) sends a container with gamepadVibration on, for a request flagged for the local pad, to the gamepad vibration output; SoundPlayVibration is the site right after that decision (rsi container, r13 the chosen entry, rdi the request, al its flags; vib.skip: the flag bit that skips the pad outputs), before the test of the output's id at sys+vib.channel (0 on PC: never created); vib.entry_sound: the entry's SoundResource GUID, vib.extra: the container's extraRumble (BlobOptional), vib.intensity: gamepadVibrationIntensity, vib.position / vib.position_z: the request's 32.32 position. Game sounds (since 0.2.0-dev.33.28, client 27410447, docs/re/audio.md): the two functions every sound of the world goes through before FxStart. FxSoundAt(fxc, &guid, now, &pos, &params, &timing): params+0 is the source entity, which the FX entry does not keep; FxSoundAttached(fxc, source, &guid, now, &attach, &params, &timing): attach+0 the entity it sits on (entry+0x88). Both write the entry's start time (fx.start_time) and GUID (fx.guid). NotifierEvents is the update handle_notifier_events, which plays what animation notifier events ask for.",
   "constants": {
+    "audio/mix.clip": {
+      "min_votes": 1
+    },
+    "audio/mix.cache": {
+      "min_votes": 3
+    },
+    "audio/mix.capacity": {
+      "min_votes": 2
+    },
+    "audio/mix.values": {
+      "min_votes": 2
+    },
+    "audio/mix.command_bus": {
+      "min_votes": 1
+    },
+    "audio/mix.bus": {
+      "min_votes": 1
+    },
+    "audio/mix.command_voice": {
+      "min_votes": 1
+    },
+    "audio/mix.flags": {
+      "min_votes": 1
+    },
+    "audio/mix.started": {
+      "min_votes": 1
+    },
+    "audio/mix.list": {
+      "min_votes": 1
+    },
+    "audio/mix.count": {
+      "min_votes": 1
+    },
+    "audio/mix.status": {
+      "min_votes": 1
+    },
+    "audio/mix.container": {
+      "min_votes": 1
+    },
+    "audio/mix.store": {
+      "min_votes": 1
+    },
+    "audio/mix.head": {
+      "min_votes": 1
+    },
+    "audio/mix.next": {
+      "min_votes": 1
+    },
+    "audio/mix.instances": {
+      "min_votes": 1
+    },
+    "audio/mix.entries": {
+      "min_votes": 1
+    },
     "audio/fx.guid": {
       "min_votes": 2
     },
@@ -92,6 +146,139 @@
     }
   },
   "symbols": {
+    "audio/MixVoice": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 54 24 10 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 41 83 78 {audio/mix.clip:d8} 00 49 8B F1 4D 8B E8"
+        }
+      ]
+    },
+    "audio/UpdateLoads": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 56 41 57 48 8D AC 24 ?? ?? FF FF 48 81 EC ?? ?? 00 00 48 8B 91 30 01 00 00 48 8B F1 48 8D 4D C0"
+        }
+      ]
+    },
+    "audio/RetainSample": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 89 54 24 10 55 56 41 56 48 83 EC 40 48 8D A9 {audio/mix.cache:d32} 8B DA 48 8B F1"
+        }
+      ]
+    },
+    "audio/ReleaseSample": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 57 48 83 EC 20 48 8B F9 89 54 24 38 48 8D 54 24 38 48 81 C1 {audio/mix.cache:d32} E8 {audio/CacheIndex:rel32} 48 3B 87 {audio/mix.capacity:d32} 73 ?? 48 8B 97 {audio/mix.values:d32}"
+        }
+      ]
+    },
+    "@audio/mix.scene": {
+      "find": [
+        {
+          "pattern": "41 8B D0 49 8B F9 48 8B E9 E8 {audio/SceneLookup:rel32} 48 85 C0 75 ?? 0F 10 05 ?? ?? ?? ?? 8B 44 24 2C"
+        }
+      ]
+    },
+    "@audio/mix.dispatch": {
+      "find": [
+        {
+          "pattern": "41 8B 56 {audio/mix.command_bus:d8} 4D 8D 5E 14 48 8B CE 4C 89 A4 24 B8 00 00 00 E8 {audio/BusLookup:rel32} 48 8B D0 48 85 C0"
+        }
+      ]
+    },
+    "@audio/mix.queue": {
+      "find": [
+        {
+          "pattern": "0F 11 44 24 68 89 45 88 0F 10 44 24 20 8B 44 24 40 89 45 B8 0F 11 45 98 0F 11 4D A8 E8 {audio/QueueAudio:rel32}"
+        }
+      ]
+    },
+    "@audio/mix.command": {
+      "find": [
+        {
+          "pattern": "48 8D 54 24 50 41 8B 45 {audio/mix.bus:d8} 45 33 C0 89 44 24 64 48 8B 85 48 02 00 00 C7 44 24 50 02 00 00 00 89 7C 24 60"
+        }
+      ]
+    },
+    "@audio/mix.voices": {
+      "find": [
+        {
+          "pattern": "41 8B 46 {audio/mix.command_voice:d8} 25 FF FF 0F 00 48 69 F8 D8 01 00 00 48 03 BE 70 2C 00 00"
+        }
+      ]
+    },
+    "@audio/mix.time": {
+      "find": [
+        {
+          "pattern": "41 8B 46 10 89 07 41 0F B7 46 3C 66 89 47 {audio/mix.flags:d8} E8 {audio/SoundClock:rel32} 48 89 87 {audio/mix.started:d32}"
+        }
+      ]
+    },
+    "@audio/mix.voice_list": {
+      "find": [
+        {
+          "pattern": "4C 8B 43 {audio/mix.list:d8} 48 8D 4C 24 60 48 89 44 24 50 4C 8B CE 48 8B 44 24 78 48 89 44 24 58 48 8B 45 D8 4F 8B 04 F0"
+        }
+      ]
+    },
+    "@audio/mix.count": {
+      "find": [
+        {
+          "pattern": "48 8B 40 28 48 3B 42 {audio/mix.count:d8} 75 ?? 8B 45 B4 89 45 B4"
+        }
+      ]
+    },
+    "@audio/mix.cache": {
+      "find": [
+        {
+          "pattern": "48 8D 8E {audio/mix.cache:d32} 89 85 E8 00 00 00 89 85 E0 00 00 00 E8 {audio/CacheIndex:rel32} 48 3B 86 {audio/mix.capacity:d32} 0F 83 ?? ?? ?? ?? 48 8B 8E {audio/mix.values:d32}"
+        }
+      ]
+    },
+    "@audio/mix.status": {
+      "find": [
+        {
+          "pattern": "48 8B 09 48 85 C9 74 ?? 83 79 {audio/mix.status:d8} 04 75 ?? 41 8B 44 24 18 39 41 10"
+        }
+      ]
+    },
+    "@audio/mix.store": {
+      "find": [
+        {
+          "pattern": "89 46 {audio/mix.container:d8} 48 8B 07 48 89 46 40 8B 47 20 89 46 4C 0F 10 47 08"
+        }
+      ]
+    },
+    "@audio/mix.resources": {
+      "find": [
+        {
+          "pattern": "0F 10 07 48 8B 95 {audio/mix.store:d32} C7 44 24 38 0C 64 57 F2"
+        }
+      ]
+    },
+    "@audio/mix.instances": {
+      "find": [
+        {
+          "pattern": "49 8B 9E {audio/mix.head:d32} 48 85 DB 0F 84 ?? ?? ?? ?? 90 48 8B 7B {audio/mix.next:d8} 48 8B D3 49 8B CE E8 {audio/SoundPlay:rel32}"
+        }
+      ]
+    },
+    "@audio/mix.num": {
+      "find": [
+        {
+          "pattern": "48 89 06 48 89 B5 08 A3 02 00 48 8B D6 48 FF 85 {audio/mix.instances:d32} 48 8B CD E8 {audio/SoundPlay:rel32}"
+        }
+      ]
+    },
+    "@audio/mix.takes": {
+      "find": [
+        {
+          "pattern": "48 63 4E {audio/mix.entries:d8} 48 8D 56 60 85 C9 75 05 49 8B CE EB 03 48 03 CA 48 8D 04 40 81 3C 81 CD F2 C2 0D"
+        }
+      ]
+    },
     "audio/FxSoundAt": {
       "find": [
         {
@@ -375,6 +562,60 @@
     }
   },
   "features": {
+    "audio.mixer": {
+      "symbols": [
+        "audio/MixVoice",
+        "audio/UpdateLoads",
+        "audio/RetainSample",
+        "audio/ReleaseSample",
+        "@audio/mix.scene",
+        "@audio/mix.dispatch",
+        "@audio/mix.queue",
+        "@audio/mix.command",
+        "@audio/mix.voices",
+        "@audio/mix.time",
+        "@audio/mix.voice_list",
+        "@audio/mix.count",
+        "@audio/mix.cache",
+        "@audio/mix.status",
+        "@audio/mix.store",
+        "@audio/mix.resources",
+        "@audio/mix.instances",
+        "@audio/mix.num",
+        "@audio/mix.takes",
+        "audio/QueueAudio",
+        "audio/SceneLookup",
+        "audio/BusLookup",
+        "audio/CacheIndex",
+        "audio/SoundClock",
+        "audio/InstanceLookup",
+        "@audio/SoundSetPosition.voices",
+        "@audio/SoundPlay.position",
+        "audio/SoundPlayVibration"
+      ],
+      "constants": [
+        "audio/mix.clip",
+        "audio/mix.cache",
+        "audio/mix.capacity",
+        "audio/mix.values",
+        "audio/mix.command_bus",
+        "audio/mix.bus",
+        "audio/mix.command_voice",
+        "audio/mix.flags",
+        "audio/mix.started",
+        "audio/mix.list",
+        "audio/mix.count",
+        "audio/mix.status",
+        "audio/mix.container",
+        "audio/mix.store",
+        "audio/mix.head",
+        "audio/mix.next",
+        "audio/mix.instances",
+        "audio/mix.entries",
+        "audio/inst.voice",
+        "audio/vib.entry_sound"
+      ]
+    },
     "audio.game_sounds": {
       "symbols": [
         "audio/SoundStart",

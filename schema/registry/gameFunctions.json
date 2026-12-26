@@ -13586,6 +13586,265 @@
       "doc": "Sets the playback speed of one playing voice (1 = as recorded)."
     },
     {
+      "id": "audio.mixVoice",
+      "displayName": "Audio Mix Voice",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/MixVoice",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "cancel"
+      ],
+      "params": [
+        {
+          "name": "output",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "source",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "voice",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "send",
+          "type": "opaquePtr",
+          "reg": "stack0"
+        },
+        {
+          "name": "listener",
+          "type": "opaquePtr",
+          "reg": "stack1"
+        },
+        {
+          "name": "gain",
+          "type": "f32",
+          "reg": "stack2"
+        }
+      ],
+      "returns": "bool",
+      "capability": "audio.mixer",
+      "doc": "Mix one voice into an output block. False skips the voice without advancing it.",
+      "stackArgs": 3
+    },
+    {
+      "id": "audio.updateLoads",
+      "displayName": "Audio Update Loads",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/UpdateLoads",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "after"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Finish pending sample reads between command processing and rendering."
+    },
+    {
+      "id": "audio.queueAudio",
+      "displayName": "Audio Queue Audio",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/QueueAudio",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "params": [
+        {
+          "name": "queue",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "command",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "timeout",
+          "type": "i64",
+          "reg": "r8"
+        }
+      ],
+      "returns": "bool",
+      "capability": "audio.mixer",
+      "doc": "Submit a mixer command."
+    },
+    {
+      "id": "audio.sceneLookup",
+      "displayName": "Audio Scene Lookup",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "audio/SceneLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "system",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "scene",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.mixer",
+      "doc": "Look up a sound scene on the client thread."
+    },
+    {
+      "id": "audio.busLookup",
+      "displayName": "Audio Bus Lookup",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/BusLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "bus",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "capability": "audio.mixer",
+      "doc": "Look up a mixer bus on the sound thread."
+    },
+    {
+      "id": "audio.cacheIndex",
+      "displayName": "Audio Cache Index",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/CacheIndex",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "cache",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u64",
+      "capability": "audio.mixer",
+      "doc": "Find a sample in the mixer cache."
+    },
+    {
+      "id": "audio.retainSample",
+      "displayName": "Audio Retain Sample",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/RetainSample",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Acquire a sample on the mixer thread."
+    },
+    {
+      "id": "audio.releaseSample",
+      "displayName": "Audio Release Sample",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/ReleaseSample",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [
+        {
+          "name": "mixer",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handle",
+          "type": "u32",
+          "reg": "edx"
+        }
+      ],
+      "returns": "void",
+      "capability": "audio.mixer",
+      "doc": "Release a sample on the mixer thread."
+    },
+    {
+      "id": "audio.soundClock",
+      "displayName": "Audio Sound Clock",
+      "side": "client",
+      "thread": "any",
+      "symbol": "audio/SoundClock",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "params": [],
+      "returns": "i64",
+      "capability": "audio.mixer",
+      "doc": "Read the clock used for voice start times."
+    },
+    {
       "id": "audio.instanceLookup",
       "displayName": "Audio: Instance Lookup",
       "side": "client",
