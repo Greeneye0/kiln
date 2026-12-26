@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Compile-only: kiln_world.h and kiln_abilities.h together in both orders (C11 and C++20), and each alone (C++):
+# Header checks and a runtime check of the native sample against the old context.
+# kiln_world.h and kiln_abilities.h together in both orders (C11 and C++20), and each alone (C++):
 # each header's program-info struct has its own name (KilnWorldProgramInfo, KilnImpactProgramInfo), KilnProgramInfo stays
 # an alias of the first one's. Also the layouts of kiln_tasks.h, tasks_host.h, kiln_items_storage.h, kiln_launch.h, launch_internal.h,
 # kiln_hooks.h, kiln_client.h, kiln_eml_startup.h, kiln_net.h and kiln_build.h, and the Kiln-internal hooks_protect_internal.h. Output: $KILN_OUT/core-tests (KILN_OUT
@@ -13,6 +14,19 @@ cc=${CC:-$(command -v clang || command -v gcc)}
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 inc=(-I"$here/../abi")
 n=0
+"$cxx" -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined "${inc[@]}" \
+    "$here/abi_headers/native_context.cpp" -o "$out/native-context"
+"$out/native-context"; n=$((n + 1))
+(
+  cd "$here/../../.."
+  if grep -nE 'sizeof[[:space:]]*\([[:space:]]*KilnNativeContext[[:space:]]*\)' \
+      docs/kiln/{native-mods,modding/native-asi}.md templates/kiln-native/mod.cpp \
+      native/samples/native-{mod,raw,wrap-call}/mod.cpp native/samples/native-test/test.cpp \
+      mods/samples/NativeGlidePush/mod.cpp mods/tests/{gate-priority-test/kit,station-native-test/mod}.cpp; then
+    echo "Use the native context v1 prefix in mods and examples" >&2
+    exit 1
+  fi
+)
 for f in world_first.c abilities_first.c; do
     "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" "$here/abi_headers/$f"; n=$((n + 1))
 done
