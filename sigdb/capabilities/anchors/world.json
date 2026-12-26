@@ -79,7 +79,7 @@
       "Reason resolve_owners",
       "if (!view.image || !add(view.image, layout.write"
     ],
-    "native/services/queries/queries.cpp#t_entities": [
+    "native/services/queries/queries.cpp#entities_listed": [
       "const KilnResult rc = g_world->find"
     ],
     "native/services/world/ai_target_codec.h#slot_of": [

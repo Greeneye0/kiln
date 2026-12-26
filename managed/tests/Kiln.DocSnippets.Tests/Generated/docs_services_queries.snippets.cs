@@ -2,9 +2,23 @@
 // tools/docs-site/snippets.json and run python3 -I tools/docs-site/snippets.py
 #pragma warning disable CS1591
 
-namespace DocSnippets.docs_services_queries_4
+namespace DocSnippets.docs_services_queries_3
 {
-    using static DocSnippets.docs_services_queries_4.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 231 "docs/kiln/services/queries.md"
+if (Queries.RayUsage() is { Refused: > 0 } u)
+    Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_queries_5
+{
+    using static DocSnippets.docs_services_queries_5.Stubs;
     internal static class Stubs
     {
         public static System.Collections.Generic.List<WorldPosition> hooves => default!;
@@ -18,7 +32,7 @@ namespace DocSnippets.docs_services_queries_4
     {
         public async Task Run()
         {
-#line 486 "docs/kiln/services/queries.md"
+#line 508 "docs/kiln/services/queries.md"
 // Where each hoof stands, on the player's own game.
 if (!Capabilities.Is("queries.cells")) return;
 foreach (var hoof in hooves)
@@ -36,9 +50,9 @@ if (way.Ok && way.Hit) FoldWings(way.Distance);
     }
 }
 
-namespace DocSnippets.docs_services_queries_5
+namespace DocSnippets.docs_services_queries_6
 {
-    using static DocSnippets.docs_services_queries_5.Stubs;
+    using static DocSnippets.docs_services_queries_6.Stubs;
     internal static class Stubs
     {
         public static WorldPosition place => default!;
@@ -48,13 +62,35 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 527 "docs/kiln/services/queries.md"
+#line 549 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);
 if (!shroud.Ok) return;           // "NotLoaded": ask again later
 if (shroud.InShroud) return;      // shroud.Deadly: a player cannot live there at all
 SpawnHerd(place);
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_queries_8
+{
+    using static DocSnippets.docs_services_queries_8.Stubs;
+    internal static class Stubs
+    {
+        public static WorldPosition center => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 733 "docs/kiln/services/queries.md"
+if (!Capabilities.Is("queries.overlap_origins")) return;
+var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
+if (near.Ok)
+    foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
+        Log.Info($"near: {mover}");
 #line default
         }
     }

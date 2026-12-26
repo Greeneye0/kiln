@@ -765,7 +765,7 @@ public static class RideSeats
         public AttachmentOffset Offset => _seat.Offset;
         public RideSlot? Slot => _seat.Slot;
         public bool OnRoot => _seat.Target.Kind == AttachmentTarget.Root.Kind;
-        public FlightPhase Phase => _phase;
+        public FlightPhase Phase => _phase == FlightPhase.Suspended ? CreatureControl.AsKnownTo(_owner, _phase, CurrentAuthority()) : _phase;
         public RideDrive DriveMode
         {
             get => _drive;
@@ -1086,7 +1086,7 @@ public static class RideSeats
         {
             if (CurrentAuthority() is not { CanDrive: true } authority)
                 return Authority == RideAuthority.Waiting ? CreatureControl.WaitingReading() : CreatureControl.NoAuthorityReading();
-            var reading = _api.ReadFlight(authority);
+            var reading = CreatureControl.AsKnownTo(_owner, _api.ReadFlight(authority), authority);
             if (Capabilities.Is(FlightRiddenCapability)) return reading;
             // No rider flies here. The service refuses a rider's lease then, but the ride is the mod's own: say why, not "not yours".
             if (reading is { Step: 0, Result: FlightResult.NoAuthority }) return CreatureControl.UnavailableReading();

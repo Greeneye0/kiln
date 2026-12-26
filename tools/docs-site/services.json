@@ -840,7 +840,7 @@
         },
         {
           "name": "kiln.creatures",
-          "members": 72
+          "members": 73
         },
         {
           "name": "kiln.gamedata",
@@ -1502,7 +1502,7 @@
         },
         {
           "name": "queries.overlap_origins",
-          "members": 2
+          "members": 3
         },
         {
           "name": "queries.path",

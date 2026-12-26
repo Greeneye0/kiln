@@ -71,6 +71,11 @@ constexpr double kNoWay = 0.0005;  // kiln-game-value: kept: a float in the move
 constexpr double kHeldWay = 0.001, kHeldSpeed = 0.2;  // kiln-game-value: not a game value: Kiln's own bounds for standing at a place
 constexpr float kFarthestPoint = 16;  // kiln-game-value: not a game value: Kiln's bound for a point of a body, as for a flight's own body
 constexpr uint32_t kStopSequence = 20;  // Flying.stopFlyingSequence, 16 bytes (types_guard.h)
+// A ground order (KILN_FLIGHT_VELOCITY_ON_GROUND): the feet ride this far above the surface. It looks ahead at the
+// body's front and at least a metre on, about a metre apart, at three places at most, and stops at water deeper than
+// half a metre or a third of the body's height.
+constexpr double kWalkGap = 0.1, kWalkAhead = 1, kWalkWater = 0.5, kWalkStand = 0.3;  // kiln-game-value: not a game value: Kiln's own bounds for a flyer that walks
+constexpr int kWalkLooks = 3;
 constexpr uint32_t kRidingSwitches = KILN_WORLD_RIDING_CARRY | KILN_WORLD_RIDING_FLIGHT;
 constexpr char kRiddenRow[] = "creature_control.flight.ridden";
 constexpr char kRiddenAvailable[] = R"(players can fly on creatures; off with "riding": {"playerFlight": false})";
@@ -126,6 +131,10 @@ struct Flight {
     KilnVec3 place{};
     float place_mps = 0;
     bool held = false;       // at its place: the engine sees it stand
+    bool keep_down = false;  // `order` stays on the ground: its height comes from the ground (walk_velocity)
+    uint32_t walk = 0;       // KILN_FLIGHT_WALK_*: what became of such an order in this step
+    bool walked = false;     // `stand`: where the last step of such an order took it, at the height it needed there
+    KilnVec3 stand{};
     bool to_place = false;   // the step before this Pre went to a place, and `before` is the velocity from before it
     FlightVector before{};
     FlightTurn ran{};      // what the step before this Pre was given, all zero when Kiln gave it nothing
@@ -287,6 +296,16 @@ bool collider_ready(KilnEntity entity) {
     return collider_distance(entity, &distance);
 }
 
+// ResolveActorCollider snaps CurrentTransform back to LastTransform every step when isWorldColliderReady is 0. A body
+// whose collider is off (isEnabled 0) it leaves alone before it looks at that.
+bool collider_world_ready(KilnEntity entity) {
+    if (!collider_hash) return true;
+    uint32_t n = 0;
+    const auto* collider = static_cast<const uint8_t*>(world->component(entity, collider_hash, &n));
+    if (!collider || n <= std::max(g_layout.collider_world_ready, g_layout.collider_enabled)) return true;
+    return collider[g_layout.collider_world_ready] != 0 || collider[g_layout.collider_enabled] == 0;
+}
+
 // The state flags alone, whether or not the body is ready or alive.
 bool actor_flags(KilnEntity entity, uint64_t* flags) {
     uint32_t n = 0;
@@ -315,8 +334,9 @@ bool standing(KilnEntity entity) {
 
 enum class Body : uint8_t { Gone, Dead, NotReady, Ready };
 
-// NotReady: the game says so while the terrain or the scene at the body isn't loaded. It holds the body in its place then,
-// goes on flying it, and takes the word back by itself.
+// NotReady: the game says so while the terrain or the scene at the body isn't loaded (Actor.IsReadyForGameplay == 0
+// or MovementCollider.isWorldColliderReady == 0). ResolveActorCollider holds CurrentTransform in place then, while the
+// body keeps its flying flag and takes the word back by itself once a player is near again.
 Body read_body(KilnEntity entity, uint64_t* flags, bool* action) {
     uint32_t n = 0;
     const auto* a = static_cast<const uint8_t*>(world->component(entity, actor_hash, &n));
@@ -324,7 +344,14 @@ Body read_body(KilnEntity entity, uint64_t* flags, bool* action) {
     std::memcpy(flags, a + g_layout.actor_state, sizeof *flags);
     *action = (a[g_layout.actor_play_state] & (1u << g_layout.bit_active)) != 0;
     if (*flags & (uint64_t{1} << g_layout.bit_dead)) return Body::Dead;
-    return *flags & (uint64_t{1} << g_layout.bit_ready) ? Body::Ready : Body::NotReady;
+    if (!(*flags & (uint64_t{1} << g_layout.bit_ready)) || !collider_world_ready(entity)) return Body::NotReady;
+    return Body::Ready;
+}
+
+bool body_not_ready(KilnEntity entity) {
+    uint64_t flags = 0;
+    bool action = false;
+    return read_body(entity, &flags, &action) == Body::NotReady;
 }
 
 bool read_actor(KilnEntity entity, uint64_t* flags, bool* action) {
@@ -558,6 +585,121 @@ uint32_t check_ahead(KilnOwner owner, const KilnVec3& p, const FlightVector& v, 
     look->surface = surface;
     look->has_surface = true;
     return water_at(owner, surface, &look->water_unchecked);
+}
+
+// The velocity of a ground order in this step, from where the body is: the order's way over the ground, and up or down
+// to the ground under and ahead of it. It stops at a drop, a wall or a slope too steep and deep water, and stands
+// where the ground can't be read. High over deep water it goes on at its height, and comes down past it. Terrain and
+// player buildings; what else is in the way, the body's collision meets.
+FlightVector walk_velocity(Flight& f, double seconds) {
+    const KilnEntity entity = f.authority.body.entity;
+    f.walk = KILN_FLIGHT_WALK_UNKNOWN;
+    KilnVec3 p{};
+    if (!(seconds > 0) || !position_of(entity, p)) return {};
+    // A body without a readable shape counts as a player's.
+    LandingEnvelope shape{0.5f, 1.8f, 0.63f, 0.5f, 0.35f, steepest_ground(entity)};
+    landing_envelope(entity, &shape);
+    const double step_up = std::max<double>(shape.step_voxels, kVoxelCell);
+    // The first surface from `top` down to `bottom` in the column of (x, z). A `top` inside something reads as `top`.
+    const auto surface = [&](double x, double z, double top, double bottom, double* y) {
+        KilnVec3 found{};
+        const uint32_t answer = ray_down(f.owner, {x, top, z}, top, bottom, &found);
+        if (answer == KILN_LANDING_OK) *y = found.y;
+        return answer;
+    };
+    double below = 0;
+    if (f.ground == KILN_FLIGHT_GROUND_FOUND) below = p.y - f.height;
+    else if (surface(p.x, p.z, p.y + step_up, p.y - kGroundRayNear, &below) != KILN_LANDING_OK) return {};
+    const double speed = std::hypot(f.order.x, f.order.z);
+    const double front = shape.radius + speed * seconds + kWalkGap;  // where the step takes the body's front
+    // It rides as high as its front needs: on a slope or on stairs well above the ground under its middle. Only above
+    // the most that can be is it in the air.
+    const double most = below + step_up + shape.slope * front + kWalkGap;
+    const bool high = p.y > most;
+    uint32_t state = high ? KILN_FLIGHT_WALK_COMING_DOWN : KILN_FLIGHT_WALK_ON_GROUND;
+    double rest = below + kWalkGap;
+    // Water is deep from here up over its ground (water_at adds 0.1).
+    const double deep = std::max(kWalkWater, shape.height / 3.0) - 0.1;
+    bool over_deep = false;  // it keeps its height: under it is water it can't walk in
+    if (high) {
+        bool unchecked = false;
+        const uint32_t under = water_at(f.owner, {p.x, below + deep, p.z}, &unchecked);
+        if (under == KILN_LANDING_WATER) {
+            over_deep = water_at(f.owner, p, &unchecked) != KILN_LANDING_WATER;  // in it already: down to its ground
+        } else if (under != KILN_LANDING_OK) {
+            return {};
+        }
+    }
+    if (speed > kNoWay) {
+        const double dx = f.order.x / speed, dz = f.order.z / speed;
+        const double far = std::max(front, kWalkAhead + speed * seconds + kWalkGap);
+        if (high) {
+            // In the air only what reaches up past the feet by more than it steps stops it.
+            double y = 0;
+            const uint32_t answer =
+                surface(p.x + dx * front, p.z + dz * front, p.y + step_up, p.y - step_up, &y);
+            if (answer == KILN_LANDING_OK) {
+                if (y >= p.y + step_up - 1e-3) state = KILN_FLIGHT_WALK_STEEP;
+            } else if (answer != KILN_LANDING_NO_GROUND) {
+                state = KILN_FLIGHT_WALK_UNKNOWN;
+            }
+        } else {
+            double at[kWalkLooks]{};
+            int looks = 0;
+            const int parts = std::clamp(static_cast<int>(std::ceil(std::min<double>(front / kWalkAhead, kWalkLooks))), 1,
+                                         far > front ? kWalkLooks - 1 : kWalkLooks);
+            for (int i = 1; i <= parts; ++i) at[looks++] = front * i / parts;
+            if (far > front) at[looks++] = far;
+            // Each look against the one before (a wall, an edge) and against the ground under the body (a slope steeper
+            // than it stands on).
+            double last = below, last_at = 0;
+            for (int i = 0; i < looks && state == KILN_FLIGHT_WALK_ON_GROUND; ++i) {
+                const double d = at[i], allowed = step_up + shape.slope * (d - last_at),
+                             all = step_up + shape.slope * d;
+                double y = 0;
+                const uint32_t answer = surface(p.x + dx * d, p.z + dz * d, last + allowed + kCornerRayMargin,
+                                                last - allowed - kCornerRayMargin, &y);
+                if (answer == KILN_LANDING_NO_GROUND) state = KILN_FLIGHT_WALK_LEDGE;
+                else if (answer != KILN_LANDING_OK) state = KILN_FLIGHT_WALK_UNKNOWN;
+                else if (y - last > allowed || y - below > all) state = KILN_FLIGHT_WALK_STEEP;
+                else if (below - y > all) state = KILN_FLIGHT_WALK_LEDGE;
+                else {
+                    if (d <= front) rest = std::max(rest, y + kWalkGap);  // it rides as high as its front needs
+                    last = y, last_at = d;
+                }
+            }
+            if (state == KILN_FLIGHT_WALK_ON_GROUND) {
+                // Deep water ahead stops it, unless it already stands as deep: then it may walk out.
+                bool unchecked = false;
+                const uint32_t ahead =
+                    water_at(f.owner, {p.x + dx * last_at, last + deep, p.z + dz * last_at}, &unchecked);
+                if (ahead == KILN_LANDING_WATER) {
+                    if (water_at(f.owner, {p.x, below + deep, p.z}, &unchecked) != KILN_LANDING_WATER)
+                        state = KILN_FLIGHT_WALK_WATER;
+                } else if (ahead != KILN_LANDING_OK) {
+                    state = KILN_FLIGHT_WALK_UNKNOWN;
+                }
+            }
+        }
+    }
+    if (state == KILN_FLIGHT_WALK_UNKNOWN) return {};
+    const bool stopped = state == KILN_FLIGHT_WALK_LEDGE || state == KILN_FLIGHT_WALK_STEEP ||
+                         state == KILN_FLIGHT_WALK_WATER;
+    FlightVector v{stopped ? 0 : f.order.x, 0, stopped ? 0 : f.order.z};
+    if (stopped || speed <= kNoWay) {
+        // Standing, it keeps the height it came there with: lower, its front would be pressed into the slope.
+        const bool there = f.walked && std::hypot(f.stand.x - p.x, f.stand.z - p.z) < kWalkStand;
+        rest = there ? std::clamp(f.stand.y, below + kWalkGap, most) : below + kWalkGap;
+    } else if (!high) {
+        f.walked = true;
+        f.stand = {p.x + v.x * seconds, rest, p.z + v.z * seconds};
+    }
+    if (state == KILN_FLIGHT_WALK_ON_GROUND && p.y - rest > step_up + kWalkGap) state = KILN_FLIGHT_WALK_COMING_DOWN;
+    // Up or down to where it rides, no faster than it climbs or goes.
+    const double limit = std::max<double>(f.tuning.climb_mps, speed), away = over_deep ? 0 : rest - p.y;
+    if (std::abs(away) >= 0.02) v.y = static_cast<float>(std::clamp(away / seconds, -limit, limit));
+    f.walk = state;
+    return v;
 }
 
 bool KILN_CALL attachment_seen(uint32_t phase, const KilnAttachmentState* state, void*) {
@@ -859,7 +1001,7 @@ void aim_at_place(Flight& f, double seconds) {
         const FlightVector at = rotated(is, f.pivot);
         p = {p.x + at.x, p.y + at.y, p.z + at.z};
     }
-    const double x = f.place.x - p.x, y = f.place.y - p.y, z = f.place.z - p.z;
+    const double x = f.place.x - p.x, y = f.keep_down ? 0 : f.place.y - p.y, z = f.place.z - p.z;
     const double away = std::hypot(x, y, z);
     double per = 1 / seconds;
     if (f.place_mps > 0 && away * per > f.place_mps) per = f.place_mps / away;
@@ -932,7 +1074,8 @@ LandingTick update_running(Flight& f, uint64_t sim_ns, bool flying, bool grounde
     land.was_y = p.y;
     land.was_dt = placed ? dt : 0;
     land.fall = 0;
-    const bool ordered = f.velocity_order && current_ground_command(f.command_step, step);
+    // A ground order says nothing about height: the landing sinks it as one without an order.
+    const bool ordered = f.velocity_order && !f.keep_down && current_ground_command(f.command_step, step);
     if (f.ground == KILN_FLIGHT_GROUND_FOUND && placed) {
         if (f.height <= kRunCheckHeight) {
             Look ahead{};
@@ -1768,6 +1911,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 continue;
             }
             ++it;
+            f.walk = KILN_FLIGHT_WALK_NONE;
             if (f.read) contact_take(f.authority.body.entity, &f.contact);
             if (f.passive) {
                 look_down(f);
@@ -1815,6 +1959,7 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
                 FlightVector keep{};
                 if (!f.velocity_order && !velocity_of(f.authority.body.entity, keep)) continue;
                 f.velocity = f.velocity_order ? f.order : keep;
+                if (f.velocity_order && f.keep_down) f.velocity.y = 0;
                 hold_inside(f.authority.body.entity, f.velocity);
                 Frame entry{f.owner, f.authority, {}, {}, f.velocity, !f.start_sent, false, true, true};
                 entry.enter = entry.quiet = true;
@@ -1898,6 +2043,9 @@ void flight_pre(uint64_t next_epoch, uint32_t broker_id, const KilnTickInfo* tic
             f.velocity = {};
             if (as_is) {
                 f.velocity = ordered ? f.order : FlightVector{actual.x, -(kRunSink + f.landing.fall), actual.z};
+                if (ordered && f.keep_down)
+                    f.velocity = touching_down ? FlightVector{f.order.x, -(kRunSink + f.landing.fall), f.order.z}
+                                               : walk_velocity(f, moved_for);
                 f.coasting = true;
                 const double length = std::hypot(static_cast<double>(f.velocity.x), f.velocity.y, f.velocity.z);
                 f.to_place = ordered && f.placed;
@@ -2123,7 +2271,8 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     no_answer(result);
     // The first builds of 0.2.0-dev.33.28 ended the struct before `pivot`.
     if (!q || !result || q->size < offsetof(KilnFlightVelocity, pivot) ||
-        (q->flags & ~uint32_t{KILN_FLIGHT_VELOCITY_ATTITUDE | KILN_FLIGHT_VELOCITY_PIVOT | KILN_FLIGHT_VELOCITY_PLACE}) ||
+        (q->flags & ~uint32_t{KILN_FLIGHT_VELOCITY_ATTITUDE | KILN_FLIGHT_VELOCITY_PIVOT | KILN_FLIGHT_VELOCITY_PLACE |
+                               KILN_FLIGHT_VELOCITY_ON_GROUND}) ||
         q->authority.body.reserved) return KILN_ERR_INVALID_ARGUMENT;
     KilnVec3 place{};
     float place_mps = 0;
@@ -2185,11 +2334,15 @@ KilnResult flight_submit_velocity(KilnOwner owner, const KilnFlightVelocity* q, 
     std::memcpy(f->attitude, attitude, sizeof f->attitude);
     f->pivoted = pivoted;
     std::memcpy(f->pivot, pivot, sizeof f->pivot);
+    f->keep_down = q->flags & KILN_FLIGHT_VELOCITY_ON_GROUND;
     f->placed = placed;
     f->place = place;
     f->place_mps = place_mps;
     if (pivoted) attitude_want();
     f->command_step = step;
+    // Keep returning Accepted even while the server holds the body still (isWorldColliderReady == 0 / not ready for
+    // gameplay): the newest order is stored for seamless resume, and callers made before mod API 0.2.80 comparing with
+    // Accepted keep their flight/ride alive. ReadFlight and FlightPhaseChangedEvent report FlightPhase.Suspended.
     *result = KILN_FLIGHT_ACCEPTED;
     return KILN_OK;
 }
@@ -2275,7 +2428,10 @@ KilnResult read_whole(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightR
     if (!f || (flying && over(*f))) {
         // No flight of Kiln's, or one that is over: what the engine says. A body it flies is watched from here on, for its
         // height, its landing answer and kiln.world.
-        out->phase = flying ? KILN_FLIGHT_AIRBORNE : KILN_FLIGHT_GROUNDED;
+        const bool suspended = flying && body_not_ready(entity);
+        out->phase = suspended ? uint32_t{KILN_FLIGHT_SUSPENDED}
+                               : flying ? uint32_t{KILN_FLIGHT_AIRBORNE} : uint32_t{KILN_FLIGHT_GROUNDED};
+        if (suspended) out->velocity[0] = out->velocity[1] = out->velocity[2] = 0;
         out->result = KILN_FLIGHT_NOT_STARTED;
         out->take_off = could_take_off();
         if (landing_ready) out->landing = KilnLandingCheck{sizeof out->landing, KILN_LANDING_NOT_FLYING, 0, 0, {}, step};
@@ -2293,6 +2449,7 @@ KilnResult read_whole(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightR
     if (f->phase == FlightPhase::Airborne) out->landing_broken = f->broken;
     out->take_off = KILN_FLIGHT_NOT_READY;
     out->command_step = f->command_step;
+    out->walk = f->walk;
     out->commanded[0] = f->velocity.x, out->commanded[1] = f->velocity.y, out->commanded[2] = f->velocity.z;
     if (f->velocity_order) out->flags |= KILN_FLIGHT_READING_VELOCITY_ORDER;
     bool in_force = false;
@@ -2326,7 +2483,18 @@ KilnResult read_whole(KilnOwner owner, const KilnFlightAuthority* a, KilnFlightR
             break;
     }
     if (in_force) {
-        if (f->waits) out->result = KILN_FLIGHT_NOT_READY;  // the flight and its orders stay, the body waits
+        const bool not_ready = body_not_ready(entity);
+        const bool suspended = f->reached_air && not_ready;
+        if (suspended) {
+            // The server snaps CurrentTransform back to LastTransform every step here: actual movement is zero.
+            out->velocity[0] = out->velocity[1] = out->velocity[2] = 0;
+            out->commanded[0] = out->commanded[1] = out->commanded[2] = 0;
+            if (f->phase == FlightPhase::Airborne || f->phase == FlightPhase::Landing)
+                out->phase = KILN_FLIGHT_SUSPENDED;
+            out->result = KILN_FLIGHT_NOT_READY;
+        } else if (not_ready) {
+            out->result = KILN_FLIGHT_NOT_READY;
+        }
         out->flags |= KILN_FLIGHT_READING_PROFILE;
         out->mode = f->mode;
         out->profile = {sizeof out->profile, f->mode, f->tuning.horizontal_mps, f->tuning.climb_mps,

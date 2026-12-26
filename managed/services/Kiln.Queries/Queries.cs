@@ -172,7 +172,8 @@ public static unsafe partial class Queries
             : new VoxelRayResult(true, null, new VoxelRayHit(result.Position.Position, result.Distance, result.Material, result.Voxel));
     }
 
-    private static EntityQueryResult Overlap(QueriesNative.EntityRequest request, WorldPosition center, int max, string api)
+    // `component`: only the entities that have it (EntitiesInSphereWith), else every entity
+    private static EntityQueryResult Overlap(QueriesNative.EntityRequest request, WorldPosition center, int max, string api, string? component = null)
     {
         Services.RequireTickThread(api);
         if (!RayRules.Finite(center)) throw new ArgumentException($"{api}: centre {center} is not finite", nameof(center));
@@ -183,9 +184,11 @@ public static unsafe partial class Queries
         var ids = new uint[max];
         int rc;
         var owned = QueriesNative.Owned;  // the asking mod's frame-read budget counts the origins read (entities_by)
-        fixed (uint* p = ids)
-            rc = owned != null && owned->EntitiesBy != null ? owned->EntitiesBy(Services.CallerOwner, &request, p, (uint)max, &result)
-                                                            : QueriesNative.T->Entities(&request, p, (uint)max, &result);
+        if (component != null) rc = EntitiesWithCall(component, &request, ids, &result);
+        else
+            fixed (uint* p = ids)
+                rc = owned != null && owned->EntitiesBy != null ? owned->EntitiesBy(Services.CallerOwner, &request, p, (uint)max, &result)
+                                                                : QueriesNative.T->Entities(&request, p, (uint)max, &result);
         switch (rc)
         {
             case QueriesNative.Ok: break;

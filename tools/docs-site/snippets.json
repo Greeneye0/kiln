@@ -1,15 +1,18 @@
 {
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
+    "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}, "6": {"wrap": "method", "stubs": ["Task fight"]}}},
+    "docs/kiln/modding/sounds.md": {"cover": "listed", "fences": {"3": {"wrap": "method", "stubs": ["Task fight"]}}},
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
     "docs/kiln/modding/offers.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "EntityId player"]}}},
-    "docs/kiln/services/audio.md": {"cover": "listed", "fences": {"2": {"wrap": "method", "stubs": ["EntityId creature", "float speed"]}, "4": {"wrap": "method", "stubs": ["EntityId horse", "System.Collections.Generic.HashSet<SoundId> hooves"]}, "5": {"wrap": "method", "stubs": ["System.Collections.Concurrent.ConcurrentDictionary<EntityId, float> horses", "System.Collections.Generic.HashSet<SoundId> hooves", "VfxId dust", "Color ground"]}}},
     "docs/kiln/services/game-hud.md": {"cover": "listed", "fences": {"2": {"wrap": "members"}}},
     "docs/kiln/services/queries.md": {
       "cover": "listed",
       "fences": {
-        "4": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
-        "5": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]}
+        "3": {"wrap": "method"},
+        "5": {"wrap": "method", "stubs": ["System.Collections.Generic.List<WorldPosition> hooves", "void Plant(WorldPosition hoof, double height) { }", "double heading", "WorldPosition chest", "WorldPosition ahead", "void FoldWings(double free) { }"]},
+        "6": {"wrap": "method", "stubs": ["WorldPosition place", "void SpawnHerd(WorldPosition at) { }"]},
+        "8": {"wrap": "method", "stubs": ["WorldPosition center"]}
       }
     },
     "docs/kiln/modding/player-body.md": { "cover": "all", "fences": {
@@ -26,7 +29,7 @@
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },
     "docs/kiln/services/server-characters.md": { "cover": "all", "fences": { "1": { "wrap": "members" } } },
-    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" } } },
+    "docs/kiln/services/creature-control.md": { "cover": "listed", "fences": { "3": { "wrap": "members" }, "5": { "wrap": "members" }, "6": { "wrap": "members" } } },
     "docs/kiln/services/ride-seats.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["AttachmentEntity horse", "AttachmentOffset saddle"] },
       "2": { "wrap": "members" },

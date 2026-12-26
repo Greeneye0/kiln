@@ -410,4 +410,12 @@ void vibration_status(bool* available, bool* hooked, uint32_t* subscribers, uint
     *off_main = g_off_main.load(std::memory_order_relaxed);
 }
 
+void read_track_name(const uint8_t* clip, char* name) {
+    std::lock_guard lk(g_mu);
+    resolve_types_locked();
+    KilnAudioVibration v{};
+    std::memcpy(v.sound, clip, 16);
+    read_clip(&v);
+    std::memcpy(name, v.name, sizeof v.name);
+}
 }  // namespace kau

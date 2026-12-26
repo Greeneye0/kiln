@@ -109,6 +109,16 @@ public readonly record struct FlightVelocity(Vector3 MetresPerSecond, Vector3 Lo
     /// place after the one step however far it is, at thousands of m/s when the place was an old one. A farther place is
     /// flown towards in a straight line at this speed. Counts only with a place. Since 0.2.0-dev.33.31.</summary>
     public float? MaxMetresPerSecond { get; init; }
+
+    /// <summary>The order stays on the ground: the creature goes over the ground as ordered and Kiln takes its height from
+    /// the terrain and player buildings under and ahead of it, so <see cref="MetresPerSecond"/>'s Y and
+    /// <see cref="Place"/>'s Y count for nothing. It stays in flight as far as the game knows (flight clips, unless the mod
+    /// plays its own) and faces, leans and turns about <see cref="Pivot"/> as ordered. It stops where the ground falls away
+    /// ahead, at a wall or a slope too steep for the body and at water deeper than a third of its height (at least half a
+    /// metre), and stands where the ground can't be read: <see cref="FlightReading.Walk"/> says which. From high up it
+    /// comes down first; over water that deep it goes on at its height and comes down past it. Props, doors and creatures are not looked for: the body's collision meets them. A server from
+    /// before mod API 0.2.80 answers <see cref="FlightResult.Unavailable"/> and carries nothing out. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public bool StayOnGround { get; init; }
 }
 
 /// <summary>How a creature comes down. Since 0.2.0-dev.33.28.</summary>
@@ -224,6 +234,27 @@ public enum FlightGround
     None = 2,
 }
 
+/// <summary>What became of a flight order that stays on the ground (<see cref="FlightVelocity.StayOnGround"/>). Since
+/// mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+[System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
+public enum FlightWalk
+{
+    /// <summary>No such order was carried out in this step.</summary>
+    None = 0,
+    /// <summary>It follows the ground, going or standing.</summary>
+    OnGround = 1,
+    /// <summary>It is still above the ground, on its way down. Over water too deep to walk in it keeps its height.</summary>
+    ComingDown = 2,
+    /// <summary>Stopped: the ground ahead falls away by more than the body steps down or a slope it stands on.</summary>
+    Ledge = 3,
+    /// <summary>Stopped: a wall, or a slope too steep for the body, ahead.</summary>
+    TooSteep = 4,
+    /// <summary>Stopped: the water ahead is too deep.</summary>
+    Water = 5,
+    /// <summary>Stopped: the ground can't be read now (not loaded, or the server's ray budget is used up).</summary>
+    Unknown = 6,
+}
+
 /// <summary>What a flying creature hit. Since 0.2.0-dev.33.28.</summary>
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public enum FlightContactKind
@@ -293,21 +324,23 @@ public readonly record struct FlightContact
 [System.Diagnostics.CodeAnalysis.Experimental("KILNX038")]
 public readonly record struct FlightReading
 {
-    /// <summary>Ground, take-off, air, landing or falling. Also <see cref="FlightPhase.Airborne"/> for a body the engine flies
-    /// by itself; <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
+    /// <summary>Ground, take-off, air, landing, falling or suspended. Also <see cref="FlightPhase.Airborne"/> (or
+    /// <see cref="FlightPhase.Suspended"/> when the server is not moving it) for a body the engine flies by itself;
+    /// <see cref="Result"/> is <see cref="FlightResult.NotStarted"/> then, and the next take-off takes it over.</summary>
     public FlightPhase Phase { get; init; }
 
     /// <summary>Accepted while a flight of Kiln's can be steered; else why not: <see cref="FlightResult.NotStarted"/> where
-    /// there is none, <see cref="FlightResult.NotReady"/> also while the lease still waits, and while an
-    /// <see cref="FlightPhase.Airborne"/> flight waits for a body that isn't ready for gameplay. Null only in an empty
-    /// value.</summary>
+    /// there is none, and <see cref="FlightResult.NotReady"/> while the lease still waits or when the server is not moving
+    /// this body now (with <see cref="FlightPhase.Suspended"/>). Null only in an empty value.</summary>
     public FlightResult? Result { get; init; }
 
     /// <summary>The server step of this reading, zero when nothing was read.</summary>
     public ulong Step { get; init; }
 
-    /// <summary>The velocity the creature really has, in m/s in the world. Lower than asked for when it hits something. With a
-    /// <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in here.</summary>
+    /// <summary>The velocity the creature really has, in m/s in the world. Zero when <see cref="Phase"/> is
+    /// <see cref="FlightPhase.Suspended"/> (the server is holding the body still), and lower than asked for when it hits
+    /// something. With a <see cref="FlightVelocity.Pivot"/> it is that point's: the swing of the feet round it isn't in
+    /// here.</summary>
     public Vector3 Velocity { get; init; }
 
     /// <summary>The velocity Kiln gave the engine in this step: a <see cref="FlightVelocity"/> as it came, but for the part cut
@@ -385,6 +418,10 @@ public readonly record struct FlightReading
     /// <summary><see cref="FlightVelocity.MaxMetresPerSecond"/> of the newest order: null without a place, or without a
     /// greatest speed. It is no limit of the flight's own. Since 0.2.0-dev.33.31.</summary>
     public float? MaxMetresPerSecond { get; init; }
+
+    /// <summary>What became of an order with <see cref="FlightVelocity.StayOnGround"/> in this step:
+    /// <see cref="FlightWalk.None"/> without one. Since mod API 0.2.80 (0.2.0-dev.33.37).</summary>
+    public FlightWalk Walk { get; init; }
 }
 
 /// <summary>The flight of a creature went into another phase. Posted on the tick thread at the start of the step in which

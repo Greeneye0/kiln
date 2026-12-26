@@ -152,6 +152,51 @@ What goes with it and what does not (read in the game's code; most of it nobody 
 Within a few percent these differences are small: at 106 % a hit at the very edge of the body can miss by a few
 centimetres. For a creature that has to be much larger, expect them to show.
 
+## A creature's top speed, and its feet (since mod API 0.2.80)
+
+A mod with mounts, chases or heavy beasts can set how fast one creature goes over the ground, in metres a second, and ask
+what carries it.
+
+```csharp
+[ServerOnly]
+public static void Urge(CreatureRef horse, float wanted)
+{
+    if (!Capabilities.Is("kiln.creatures")) return;
+    horse.TopSpeed = wanted;   // its sprint is now this; null takes it back
+}
+
+[ServerOnly]
+public static bool MayRear(CreatureRef horse) => horse.Footing == BodyFooting.Standing;
+```
+
+**`CreatureRef.TopSpeed`.** The creature's sprint is this speed, and no other speed of it is above it: walk, run and the
+rest stay its own where they are below. It can be above the creature's own sprint, and 0 holds the creature in place.
+
+- **A jump keeps it.** The game's jump takes a fast body down to a few metres a second. A creature with a top speed keeps
+  the speed it left the ground with, up to the top speed. It still steers, and up and down stay the game's. A walk off a
+  ledge, an attack that moves the body by its clip, flight, swimming and riding something are left as they are.
+- **It is yours.** null takes it back. It ends when your mod unloads, when the creature dies or goes, and on
+  `CreatureRef.Reset()`. With two mods the newest counts, then the one before. The read is the one that counts.
+- **It is not saved.** After a restart, and for a creature that comes back with its place, set it again.
+- **With `SpeedFactor`:** the factor multiplies the result, yours or another mod's, so a slow still slows.
+- **With `CreatureAttackSpeed`:** nothing. That changes how fast attacks play, not these speeds.
+- **With `RideSeats` and ground orders:** a walk, run or sprint there is the creature's own, so it follows. Order
+  `GroundGait.Sprint` for the top speed itself: a run stays the creature's own run where that is slower.
+- **With the server's flight:** nothing. A velocity order has its own speed, and a take-off without limits of its own
+  flies at the creature's own run speed (its template's), not at your top speed.
+- **The game can write over it.** Some enemies' attack lists set their speeds, and a hit can too. Then the game's speed
+  counts on the ground until you set yours again. This was read from the game's code, not tried.
+- Above 30 m/s is used, with one warning. Server only; players need nothing new.
+
+`CreatureRef.Footing` (and `Creatures.FootingOf` for any body, a player's too, on the server and on a player's game) says
+`Standing`, `InAir`, `Swimming` or `Unknown`, from the game's own state of the body. `Unknown` also means dead, climbing,
+hanging on a hook or riding something, so it is never a guess. The mount of a rider reads as any other body.
+A villager who stands is `Unknown` too: the game raises no flag for that on one. A flying creature that Kiln
+[walks along the ground](creature-control.md#walking-an-order-that-stays-on-the-ground) is `InAir`, because to the game it
+flies: ask `FlightReading.Walk` there. On a player's game it is a step behind the server.
+
+Not yet seen in the game: how a jump at speed looks, and the footing on a player's game.
+
 ## Private template settings (`CreatureRef.Ai`)
 
 The engine reads template components (`Enemy01BehaviorState` 2,520 B, `EnemyArsenalReference`, `Aggro`,

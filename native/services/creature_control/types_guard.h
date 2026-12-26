@@ -95,6 +95,7 @@ inline constexpr GuardPath kGuardPaths[] = {
     {"keen::ecs::MovementColliderConfig", "maxStepHeightVoxels", 8, 4, GuardUse::Landing},
     {"keen::ecs::MovementColliderConfig", "maxStepHeightProps", 12, 4, GuardUse::Landing},
     {"keen::ecs::SlopeConfig", "slopeDefinition.slidingAngle", 4, 4, GuardUse::Landing},
+    {"keen::ecs::MovementCollider", "isWorldColliderReady", 4, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "isEnabled", 5, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_isSet", 80, 1, GuardUse::Flight},
     {"keen::ecs::MovementCollider", "results.m_value.groundDistance", 52, 4, GuardUse::Flight},
@@ -136,7 +137,7 @@ struct Layout {
     uint32_t input_local_move = 0x18c, input_world_move = 0x198, input_look = 0x1b8, input_speed = 0x1c4;
     uint32_t actor_play_state = 0x1b1, actor_state = 0xbf8, actor_abilities = 0xc00;
     uint32_t bit_active = 0, bit_ready = 50, bit_dead = 7;
-    uint32_t collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
+    uint32_t collider_world_ready = 4, collider_enabled = 5, collider_ground_distance = 52, collider_result_set = 80;
     uint32_t transform_scale = 40, orientation = 24;
     uint32_t transform_size = 56, position = 0;
     uint32_t vector_size = 24, moved_velocity = 0, moved_by = 12;           // MovementVector

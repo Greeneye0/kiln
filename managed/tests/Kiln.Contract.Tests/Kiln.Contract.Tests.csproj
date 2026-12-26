@@ -14,6 +14,7 @@
     <Compile Include="../../../mods/Kiln.Admin/GameplayHookRows.cs" Link="GameplayHookRows.cs" />
     <!-- the kit's task pool, for tests that need a server session (the gait driver) -->
     <Compile Include="../../Kiln.TestKit/Shared/KitTaskPool.cs" Link="Shared/KitTaskPool.cs" />
+    <Compile Include="../../Kiln.TestKit/FakeAudio.cs" Link="FakeAudio.cs" />
     <Compile Include="../../../mods/samples/CritMultiplies/CritMultipliesMod.cs" Link="CritMultipliesMod.cs" />
     <Compile Include="../../../mods/tests/client-pass/VfxBudgetProof.cs" Link="VfxBudgetProof.cs" />
     <Compile Include="../../../mods/tests/client-pass/SlotIdentityProof.cs" Link="SlotIdentityProof.cs" />

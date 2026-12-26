@@ -12,12 +12,6 @@
     "native/services/creature_control/control.cpp#refresh_lab_gates": [
       "void refresh_lab_gates() {"
     ],
-    "native/services/creature_control/flight.cpp": [
-      "uint32_t surface_below"
-    ],
-    "native/services/creature_control/flight.cpp#actor_flags": [
-      "// The state flags alone"
-    ],
     "native/services/creature_control/flight.cpp#apply_input": [
       "bool apply_input(void"
     ],
@@ -26,6 +20,9 @@
     ],
     "native/services/creature_control/flight.cpp#body_defaults": [
       "bool body_defaults(KilnEntity"
+    ],
+    "native/services/creature_control/flight.cpp#collider_world_ready": [
+      "bool collider_world_ready"
     ],
     "native/services/creature_control/flight.cpp#enqueue_flight_event": [
       "bool enqueue_flight_event"
@@ -46,6 +43,9 @@
     ],
     "native/services/creature_control/flight.cpp#store_disabled": [
       "void store_disabled("
+    ],
+    "native/services/creature_control/flight.cpp#walk_velocity": [
+      "FlightVector walk_velocity"
     ],
     "native/services/creature_control/flight_attitude.cpp#turn_one": [
       "uint32_t KILN_CALL turn_one"

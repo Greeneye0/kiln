@@ -319,7 +319,7 @@
       "class": 1,
       "evidence": [
         "native/services/world/world.cpp#resolve",
-        "native/services/queries/queries.cpp#t_entities"
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

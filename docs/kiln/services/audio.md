@@ -7,7 +7,7 @@ subtitles, through Keen's own sound system in the game client. Forge: `SoundEven
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/client.d/audio.json` (standalone client file): features `audio.play`, `audio.voiceover`, `audio.narration` |
+| Symbols | `sigdb/symbols/client.d/audio.json` (standalone client file): features `audio.mixer`, `audio.play`, `audio.voiceover`, `audio.narration` |
 | C table | `native/core/abi/services/kiln_audio.h` (`kiln.audio` v1) |
 | Native | `native/services/audio/` → `kiln/services/kiln-audio.dll` (client only; on a dedicated server it returns "unavailable" at boot and hooks nothing) |
 | Managed | `managed/services/Kiln.Audio/` → `kiln/host/Kiln.Audio.dll` (namespace `Kiln`: `Sound`, `Voiceover`, `SoundId`, `VoiceoverId`, `SoundHandle`, `Audio`, `GamepadVibrationEvent`) |
@@ -162,7 +162,9 @@ Messages (`AudioRelay.cs`, little-endian): 1 `Play` {u8 kind (0 2D-for-player, 1
 Guid cue, f64 x y z, u32 entity, f32 volume, i64 fadeNs, u32 token}; 2 `Stop` {u32 token, i64 fadeNs}; 3 `Voice` {u8
 kind (1 line, 2 narrate, 3 stop all), Guid line, u32 speaker, bool hasPosition, f64 x y z, u32 token, i64 fadeNs};
 since 0.2.0-dev.33.28, 4 `Volume` {u32 token, f32 volume, i64 fadeNs}, 5 `Position` {u32 token, f64 x y z} and 6 `Pitch`
-{u32 token, f32 pitch, i64 fadeNs}. Tokens have bit 31
+{u32 token, f32 pitch, i64 fadeNs}. Since 0.2.0-dev.33.37, message 7 `Music` carries a u32 token, f32 volume, i64
+fade-out, fade-in and timeout in nanoseconds, then the mod ID and reason as strings. A negative timeout releases the
+hold. Tokens have bit 31
 set. 4, 5 and 6 were added without a channel version change: a client from before 0.2.0-dev.33.28 drops a message id it does not
 know and plays on as before (its sound keeps its volume and place), and a server from before 0.2.0-dev.33.28 never sends them. A
 client applies them only to a sound it got from that server, while it is live.
@@ -354,6 +356,65 @@ var hoofDust = Events.On<RenderFrameEvent>(_ =>
   the steps and see the dust needs the mod.
 - **The ground's colour** is the mod's own. `Queries.GroundBelow`, which names what is under a point, is server code: the
   server part reads it on its tick and sends the client what it found.
+
+## Give the game's music room to fade
+
+Since mod API 0.2.80 (0.2.0-dev.33.37). On a client, keep a hold for as long as your music plays. Here `fight` is the task that ends with the fight.
+
+```csharp
+using var quiet = Audio.HoldGameMusic(0, TimeSpan.FromMilliseconds(300),
+    TimeSpan.FromSeconds(1), timeout: TimeSpan.FromMinutes(5), reason: "boss fight");
+var music = Audio.GameMusic;
+foreach (var track in music.Tracks)
+    Context.Log.Info($"{track.DisplayName} has played for {track.Age}");
+await fight; // disposal also runs if this task fails
+```
+
+- Volume is a multiplier from 0 to 1. At zero the track keeps advancing. The quietest hold wins, including
+  when the game changes tracks. The player's slider and the game's own fades still apply. Kiln never writes the slider.
+- Dispose to give it back. A timeout, a fault in the mod's callback, unload or reload also gives it back.
+  Leaving a world ends the hold unless you pass `throughMenu: true`. Fades use elapsed time and step on client frames.
+- `Audio.GameMusic.Held`, `Holders` and `Volume` tell you who asked, why, until when and the current multiplier.
+  `Tracks` comes from the last mixer snapshot, at most a tenth of a second old while somebody reads it. The first
+  read can be empty, also one after five seconds without any. Read again a few frames later.
+  A track can be a direct clip with no cue. Its display name falls back to its clip ID.
+- Kiln looks for resource voices on the game's Music bus, including boss and menu tracks routed there.
+  It excludes Kiln starts and their voice IDs, including `Sound.PlayMusic`, relayed sounds and a mod playing a
+  game cue on Music. It skips mod-created resources and streams without a resource. The instrument sampler,
+  ambience, speech and effects have separate paths. Music routed elsewhere is out of reach. An override of a
+  game resource under its original ID still counts as that game track.
+- On a server tick, `Audio.HoldGameMusicFor(player, ...)` sends a request to that player only. Dispose the
+  returned handle to release it. The host handles its own player locally. A disconnect ends the request.
+  The optional `kiln:audio` message 7 carries no acknowledgement. A client from before 0.2.0-dev.33.37 ignores it and
+  an older server sends none. A dedicated server has no local mixer. Local calls on a missing or older service throw
+  `KilnUnavailableException`.
+
+### Start layers together
+
+Since mod API 0.2.80 (0.2.0-dev.33.37). See the [three-layer fight](../modding/sounds.md#give-a-fight-three-layers). `Audio.PlayGroup` submits
+the list in order. Each `SoundLayer` takes a cue and volume, an optional scene, position (`At`) or entity
+(`Entity`). With both, the position is the fallback. A layer in 2D takes the scene your cook wrote for the cue, else
+Ui, like `Sound.Play2D`. One with a place or entity takes Game. Say Music to follow the music slider. The group uses
+no exclusive music slot.
+
+Kiln keeps the voices at their first sample until the mixer admits every layer and each take is ready.
+The default wait is two seconds. A zero wait fails on a still-loading take at the first mixer check.
+A missing cue, a refused voice or an expired wait cancels the other layers. Check `group.Failure` after
+`group.State` leaves Pending for the handle and reason. Use `Sound.Info`, `Sound.SetVolume` and `Sound.SetPosition` on
+individual handles in `group.Layers`, also while the group still waits. Stopping one layer before the start cancels
+the group, afterwards it ends that layer only. `group.Stop()` or disposal stops them all at once,
+`group.Stop(TimeSpan.FromSeconds(2))` fades them out. Leaving the world stops every group, also one in 2D. The
+ordinary finished-handle history lasts at least a minute. Keep each cue to a single simultaneous voice. The observed scene budgets are eight
+voices for Music, 128 each for Ui, Game and Ambience, and two for LoreVoiceover. The game shares these
+with its own sounds. Kiln warns when a list exceeds those counts and lets the game decide.
+
+`Audio.Preload(cue)` retains a cue's direct takes. You can call it as your mod loads. Its `State` is Loading (also
+before the game has a sound system, and on a PC without a sound device), Loaded or Missing. Keep it alive until you
+start playback. When you dispose it or the mod unloads, the game can evict the data on the first
+cache update after the last reference goes away. Nested containers can report Missing.
+
+The offline tests check the shared start decision. Nobody has listened to this feature on a running client yet.
+A common first sample does not correct delays in the files or later differences in playback speed.
 
 ## C (native plugins)
 `kiln_audio.h`: `status`, `play(owner, KilnAudioPlay*)` (flags `AT`, `FOLLOW`, `VERIFY`, `MUSIC_SLOT`), `stop`,

@@ -32,7 +32,9 @@ Two things to know before anything else:
 | `Queries.PlayableBounds()` | `queries.playable_bounds` | since 0.2.0-dev.33.28: the box the game keeps players inside |
 | `Queries.EntitiesInSphere(center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the sphere, nearest first |
 | `Queries.EntitiesInBox(center, halfExtents, exclude = default, max = 4096)` | `queries.overlap_origins` | entities whose origin is within the axis-aligned box, nearest to its centre first |
+| `Queries.EntitiesInSphereWith(component, center, radius, exclude = default, max = 4096)` | `queries.overlap_origins` | since mod API 0.2.80: as `EntitiesInSphere`, of the entities that have the component ([Entities with a component](#entities-with-a-component-since-mod-api-0280)) |
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
+| `Queries.RayUsage()` | none | since mod API 0.2.80: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-mod-api-0280)) |
 
 All are `[ServerOnly]`, `[TickThreadOnly]`. They change nothing in the world, so there is no change event.
 
@@ -214,6 +216,26 @@ A server operator changes the limits in `<config>/kiln.queries.json`, read once 
 
 `maxRaysPerStep` is 1 to 4096, `maxRayMicrosecondsPerStep` 1 to 10000. A file that is wrong in any of these gives
 both defaults and one warning in `kiln.log`; the chosen limits are logged at start.
+
+### Who used it (since mod API 0.2.80)
+
+`Queries.RayUsage()` reads the budget of the last finished server step: how many rays it gave and refused, its ray time,
+the limits, and the same for each user in the order each first asked. A user's `DisplayName` is never null: the mod's
+name (also of a mod unloaded since), `Kiln` (Kiln's own: its native users such as the rider landing, and its services
+when no mod asked), or `Owner` and its number for any other owner, such as a native plugin; `Mod` is the mod's id,
+null for the other two. A ray a mod asks for goes to that mod; so does a ray Kiln casts for it later, such as a
+`NativeTaming.PlaceBait` that waits for its ground. `Refused` counts `BudgetExceeded` only: a `FrameBudget` refusal is
+the mod's own frame-read limit, which the server's operator sets, not this budget, and it is counted in neither.
+
+```csharp
+if (Queries.RayUsage() is { Refused: > 0 } u)
+    Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
+```
+
+It reads Kiln's own counts: it asks the game nothing, uses no ray, and needs no capability. On the tick thread of a
+server world; null before the world's first step, or with a `kiln.queries` older than mod API 0.2.80. While the world runs its
+first step, `Step` is 0 and nothing is counted yet. A step in which nobody asked gives its number and zeros. Only the
+last finished step is kept: to see more, read it each step.
 
 ## Body placement
 
@@ -701,6 +723,31 @@ and also when `queries.crops` is off and Kiln cannot tell.
 Make a `CropResult` (`new CropResult(entity, CropPart.Stage, null) { Crop = root, Stage = stage, StageLevel = 3 }`) and a
 `CropStageEvent` (`new CropStageEvent(result, CropStageCause.Grew)`) to call your handler.
 
+## Entities with a component (since mod API 0.2.80)
+
+A mod that asks which creatures are near a point, again and again, wants only a few of the entities there.
+`Queries.EntitiesInSphere` reads the position of every entity in the world, which takes milliseconds in a wood.
+`Queries.EntitiesInSphereWith` starts from the entities that have one component and reads only theirs.
+
+```csharp
+if (!Capabilities.Is("queries.overlap_origins")) return;
+var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
+if (near.Ok)
+    foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
+        Log.Info($"near: {mover}");
+```
+
+- **The same answer** as `EntitiesInSphere` with the others left out: the same order, `exclude`, `max`, `Total` and
+  `Truncated`.
+- **The component** is one the entity itself has, named as for `World.Find` (`"Movement"` is `keen::ecs::Movement`).
+  What only its template lists doesn't count, as with `World.Has`. A name the world doesn't know gives an empty list,
+  so check the spelling.
+- **Cost.** One pass over the game's entity map to find who has the component, then a position read for each of those
+  only. The pass was measured at 0.43 ms for 2,800 entities, a one-time check included; the whole call has not been timed
+  in a wood in the game yet. Your mod's Gate frame budget is charged one read for each position.
+- **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A sphere only. Players need nothing new. A
+  `kiln.queries` older than mod API 0.2.80 throws `KilnUnavailableException`.
+
 ## What the hit does not say
 
 No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
@@ -735,6 +782,8 @@ The test kit fakes `kiln.queries` (`KilnHarness.Queries`): a test scripts what a
 budget (`MaxRaysPerStep`) and reads the rays that were asked (`Rays`). Overlaps read the harness's fake world. There
 are no voxels offline: a test says what the game would answer, it does not find it out. Without a `Voxels` script the
 ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test needs a loaded, clear segment.
+`Queries.RayUsage()` reads the fake's counts per user (since mod API 0.2.80): its rays and refusals are real, its time is 0 (the
+fake has no ray time) and its time limit the service's default.
 
 ## Native table
 
@@ -749,6 +798,16 @@ Since 0.2.0-dev.32.17 also `water_add`, `water_remove` (`KilnQueryWaterWriteRequ
 For kiln#142 G2 also `playable_bounds` (`KilnQueryPlayableBounds`) and `shroud_sample` (`KilnQueryShroudRequest`,
 `KilnQueryShroudResult`), appended after `door_release_owner`: use them only when `header.size` covers them (176 bytes)
 ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)).
+Since mod API 0.2.80 also `ray_usage(out, uses, capacity)` at offset 216 (`KilnQueryRayUsage`, 64 bytes; `KilnQueryRayUse`, 32
+bytes; table size 224): the last finished step's ray budget, its totals and limits, and one row per owner (`size`,
+written by the service, `rays`, `refused`, `owner`, `nanoseconds`; owner 0 is a ray asked without one, `ray_voxels`;
+`refused` is `BudgetExceeded` only). Tick thread; `ok = 0` with `WorldNotReady` before the
+world's first step. `owners` is the count, `written` what fit in `capacity` (0 asks the count, with `uses` NULL)
+([Who used it](#who-used-it-since-mod-api-0280)).
+`colliders_by` at offset 224 is 1.0's: here it holds the place and answers `KILN_ERR_UNAVAILABLE`.
+Since mod API 0.2.80 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
+`entities_by` over the entities that have the per-entity component `component`
+([Entities with a component](#entities-with-a-component-since-mod-api-0280)).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)
