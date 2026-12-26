@@ -282,12 +282,14 @@ any path (`"Faction.faction": "Vukah"`, `"LifeTime.lifeTime": ">2"`, a list = an
   byte(s) into each live world's `TemplateInfo` (server immediately, and a hosted client world on its next Pre tick).
   Templates whose flags were not changed keep the game's exact bytes untouched. If the capability cannot be verified on
   a game build, Kiln logs once and leaves `TemplateInfo` untouched. Not yet seen in a real game.
+  For a distance of your own, also past 200 m, use [`creatures.visibilityRange`](../modding/registries/creatures.md)
+  ([world.md](world.md#per-template-visibility-range-since-020-dev3337)).
 
 ## When a change takes effect, and for whom
 | Data | Read by the game | Takes effect | Vanilla client | Kiln client |
 |---|---|---|---|---|
 | template-only components (`Enemy01BehaviorState`, `EnemyArsenalReference`, `Aggro`, `EnemyScaling`, `ColliderResourceComponent`, `ImpactConfiguration`, ...) | shared: every entity of the template reads the template data through its template slot | **at once**, existing and new entities (lab: a spawned Vukah's GetTemplateComponent is the data Kiln changed) | server-only data: plays along | same values (sync) |
-| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and creatures that change their archetype; existing entities do not change at once; not yet seen in a real game) | server-decided relevance: plays along | same (hosted client world mirrors too) |
+| template replication flags (`farCulling`, `omitTransformReplication`) | mirrored by Kiln (`gamedata.template_flags`) into live world `TemplateInfo` when changed; copied into each entity track at creation and archetype migration | **next spawn** (and creatures that change their archetype; existing entities do not change at once, use `creatures.visibilityRange` for that; not yet seen in a real game) | server-decided relevance: plays along | same (hosted client world mirrors too) |
 | dynamic components' template values (`Level`, `ScaleComponent`, `LifeTime`, `Faction`, `Movement`, ...) | copied into each entity at spawn | **next spawn** (lab: a Fireball projectile spawned after the change had LifeTime 8 s) | replicated state (level, scale, faction) | same |
 | config values on items, templates, sequence events, buffs, perks, skills | copied into each Impact instance when it starts | next cast / projectile / buff | server decides; tooltips vanilla | tooltips follow (sync) |
 | costs (`ManaCost`, `StaminaCost`, ... on the item or the ability's cost item) | at every payment | next payment | pays the server's cost; tooltip / prediction vanilla [client checklist] | right |

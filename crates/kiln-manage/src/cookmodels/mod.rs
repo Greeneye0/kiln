@@ -44,7 +44,7 @@ fn batch(mut r: impl Read, mut w: impl Write) -> io::Result<()> {
     let mut magic = [0; 4];
     r.read_exact(&mut magic)?;
     let count = word(&mut r)?;
-    if &magic != b"KMM1" || !(1..=MAX_BATCH).contains(&count) {
+    if &magic != b"KMM2" || !(1..=MAX_BATCH).contains(&count) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     thread::scope(|scope| {
@@ -70,7 +70,7 @@ fn batch(mut r: impl Read, mut w: impl Write) -> io::Result<()> {
                 pack::encode(model)
             })?);
         }
-        w.write_all(b"KMR1")?;
+        w.write_all(b"KMR2")?;
         for worker in workers {
             if let Ok(Some(body)) = worker.join() {
                 w.write_all(&(body.len() as u32).to_le_bytes())?;
@@ -92,14 +92,14 @@ mod tests {
     fn framing() {
         assert!(is_cli_arg_os(&["kiln".into(), "--cook-models".into()]));
         assert!(!is_cli_arg_os(&["kiln".into(), "--cook-models".into(), "".into()]));
-        for bad in [b"junk".as_slice(), b"KMM1\x11\0\0\0", b"KMM1\x01\0\0\0\xff\xff\xff\xff", b"KMM1\x01\0\0\0\x08\0\0\0abc"] {
+        for bad in [b"junk".as_slice(), b"KMM2\x11\0\0\0", b"KMM2\x01\0\0\0\xff\xff\xff\xff", b"KMM2\x01\0\0\0\x08\0\0\0abc"] {
             assert!(batch(bad, Vec::new()).is_err());
         }
         let mut out = Vec::new();
-        let mut input = b"KMM1\x02\0\0\0".to_vec();
+        let mut input = b"KMM2\x02\0\0\0".to_vec();
         input.extend([0; 24]);
         batch(&input[..], &mut out).unwrap();
-        assert_eq!(out, b"KMR1\0\0\0\0\0\0\0\0");
+        assert_eq!(out, b"KMR2\0\0\0\0\0\0\0\0");
         for (offset, cap) in [(8, MAX_INPUT), (12, MAX_VERTICES), (16, MAX_INDICES)] {
             let mut bad = input.clone();
             bad[offset..offset + 4].copy_from_slice(&(cap as u32).to_le_bytes());

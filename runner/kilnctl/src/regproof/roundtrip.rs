@@ -298,7 +298,7 @@ pub(crate) fn raw_kind(conv: &str) -> Raw {
         "int" | "knowledgeRewards" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" | "hasComponent"
         | "tooltipRow" => Raw::Compared,
         "formula" => Raw::Formula,
-        "toolWear" | "actionSpeed" => Raw::Kiln,
+        "toolWear" | "actionSpeed" | "visibilityRange" => Raw::Kiln,
         _ => Raw::SchemaOnly,
     }
 }
@@ -363,6 +363,8 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
         "toolWear" => num(first).map(|v| if v < 0.0 { 1.0 } else { v }).is_some_and(|v| Some(v) == num(kiln)),
         // attr-gear: kiln.combat's registry factor for the item in effect (1: none, the game's speed)
         "actionSpeed" => num(first).map(|v| if v <= 0.0 { 1.0 } else { v }).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
+        // dev.33.37: kiln.world.relevance's custom visibility range in metres (0: the game's own rule)
+        "visibilityRange" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         // attr-gear: a tooltip row's number (ms for Duration, percent for Percentage and Float) against the Kiln value it shows
         "tooltipRow" => num(first).zip(num(kiln)).is_some_and(|(n, v)| {
             let k = match row.format.as_deref() { Some("Percentage") | Some("Float") => 100.0, Some("Duration") => 1000.0, _ => 1.0 };
@@ -1671,6 +1673,25 @@ pub(crate) mod tests {
         assert!(r.fields["items.attackSpeedShown"].ok, "{:?}", r.fields["items.attackSpeedShown"]);
         let r2 = check(&map, "server", SHA, DIGEST, &[mk(1.0, 600)]);  // kiln.combat and the row did not take the values: disproofs
         assert!(!r2.fields["items.attackSpeed"].ok && !r2.fields["items.attackSpeedShown"].ok, "{:?}", r2.fields);
+    }
+
+    // dev.33.37: creatures.visibilityRange is Kiln-valued (kiln.world.relevance's effective custom range in metres, 0 = game rule)
+    #[test]
+    fn visibility_range_compares_kiln_world_relevance_reading() {
+        let rows = r#"{"regmap": 1, "registry": "creatures", "entries": {"kind": "resource", "resourceType": "demo::Template"},
+            "rows": {"visibilityRange": {"conv": "visibilityRange", "read": "now", "backend": "live"}}}"#;
+        let mut map = RegMap::new();
+        map.insert("creatures".into(), crate::regproof::regmap::parse(rows, "creatures").unwrap());
+        assert!(map["creatures"].rows["visibilityRange"].has_mapping() && map["creatures"].rows["visibilityRange"].kiln_valued());
+        assert_eq!(raw_kind("visibilityRange"), Raw::Kiln);
+        let b = "ef".repeat(32);
+        let mk = |after: f64| parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live", "regmapDigest": DIGEST,
+            "samples": [{"field": "creatures.visibilityRange", "entry": "game:enemy_vukah_melee", "read": 0.0, "probe": 250.0, "readBack": 250.0,
+                         "rawBefore": [0.0], "rawAfter": [after], "reverted": true, "bytesBefore": b, "bytesAfter": b}]}).to_string()).unwrap();
+        let r = check(&map, "server", SHA, DIGEST, &[mk(250.0)]);
+        assert!(r.fields["creatures.visibilityRange"].ok, "{:?}", r.fields["creatures.visibilityRange"]);
+        let r2 = check(&map, "server", SHA, DIGEST, &[mk(0.0)]);
+        assert!(!r2.fields["creatures.visibilityRange"].ok, "{:?}", r2.fields["creatures.visibilityRange"]);
     }
 
     // attr-gear R4: a reference leaf of an event list read as none (null: most releases name no skill, none a forbidden one) is

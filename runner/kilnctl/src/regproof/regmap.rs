@@ -170,10 +170,11 @@ impl Row {
         self.state.as_deref() != Some("unmapped") && (!self.paths.is_empty() || self.kiln_valued())
     }
 
-    /// A Kiln-valued row (G11b, items.toolWear): no game member holds the value, a Kiln service does; it has no paths, no
-    /// reflection to diff, and its one raw value is the service's own reading (regmap/README.md, regmap.h is_kiln_valued).
+    /// A Kiln-valued row (G11b, items.toolWear; attr-gear, items.attackSpeed; dev.33.37, creatures.visibilityRange): no game
+    /// member holds the value, a Kiln service does; it has no paths, no reflection to diff, and its one raw value is the
+    /// service's own reading (regmap/README.md, regmap.h is_kiln_valued).
     pub fn kiln_valued(&self) -> bool {
-        self.conv == "toolWear" || self.conv == "actionSpeed"  // attr-gear: items.attackSpeed (kiln.combat's per-item factor)
+        self.conv == "toolWear" || self.conv == "actionSpeed" || self.conv == "visibilityRange"
     }
 
     /// A write goes through a back-end (live: kiln.content's store at world load; boot: the boot generation; hook: a hooks

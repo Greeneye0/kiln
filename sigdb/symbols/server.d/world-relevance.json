@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "kiln.world.relevance (creatures.visibilityRange / CreatureBlock.VisibilityRange, since 0.2.0-dev.33.37): per-template horizontal replication visibility range in metres on the server world, lazily hooked only when a mod sets a custom range. RelevanceScalar (server 0x6c4610) and RelevanceAvx2 (server 0x6c4840) share the Win64 ABI (EntityTrack* rcx, RelMasks* rdx, const int32_t pos[3] r8, const Thresholds* r9, const Observers* stack0) -> void. ObserverList (world-area.json) fills the Observers struct once per step (count at +0x204, entries at +0x04 stride 0x20: posX +0x00, posY +0x04, posZ +0x08, hotX +0x0c, hotZ +0x10, playerSlot +0x14, sendStateIdx +0x15, normalRadius = 100*factor at +0x18, farRadius = 200*factor at +0x1c). Both relevance paths read EntityTrack.flags (+0x0d: bit 0 alwaysRelevant, bit 1 predictEntity, bit 2 farCulling) and write RelMasks.cur_main_inv (+0x00: bit slot = 0 relevant, 1 not relevant) without touching RelMasks.pred_inv (+0x04). Every pattern matches once on all recorded dedicated-server and client builds; client inherits this file from server.d. docs/re/world.md 'Per-template visibility range'.",
+  "symbols": {
+    "world/RelevanceScalar": {
+      "comment": "Scalar entity relevance evaluation: void (EntityTrack* rcx, RelMasks* rdx, const int32_t pos[3] r8, const Thresholds* r9, const Observers* stack0). Captures EntityTrack.flags and RelMasks.pred_inv.",
+      "find": [
+        { "pattern": "4C 89 44 24 18 53 41 54 41 55 48 83 EC 30 44 0F B6 61 {world/track.flags:d8} 4C 8B D2 44 0F B7 1A 41 0F B6 C4 0F B7 5A {world/relmasks.pred_inv:d8} 24 01" }
+      ]
+    },
+    "@world/RelevanceScalar.body": {
+      "comment": "Observer loop header in RelevanceScalar: checks observer count and points rbp at the first observer entry.",
+      "find": [
+        { "scope": { "symbol": "world/RelevanceScalar", "size": 640 }, "pattern": "45 38 BD {world/observers.count:d32} 0F 86 ?? ?? ?? ?? 48 89 6C 24 68 49 8D 6D {world/observers.entries:d8}" }
+      ]
+    },
+    "@world/RelevanceScalar.entry": {
+      "comment": "Per-observer horizontal distance computation in RelevanceScalar: reads posX (+0), playerSlot, hotX, posZ, hotZ from the observer entry.",
+      "find": [
+        { "scope": { "symbol": "world/RelevanceScalar", "size": 640 }, "pattern": "2B 55 00 0F B6 75 {world/observer.slot:d8} 44 2B 4D {world/observer.hot_x:d8} 40 0F B6 CE 66 D3 E0 41 8B C8 2B 4D {world/observer.pos_z:d8} 44 2B 45 {world/observer.hot_z:d8}" }
+      ]
+    },
+    "@world/RelevanceScalar.stride": {
+      "comment": "Observer loop increment in RelevanceScalar: second vote on observers.count and captures observer entry stride.",
+      "find": [
+        { "scope": { "symbol": "world/RelevanceScalar", "size": 640 }, "pattern": "41 0F B6 85 {world/observers.count:d32} 49 FF C7 4C 8B 44 24 60 48 83 C5 {world/observer.stride:d8}" }
+      ]
+    },
+    "world/RelevanceAvx2": {
+      "comment": "AVX2 entity relevance evaluation with the same 5-argument Win64 ABI as RelevanceScalar. Second vote on EntityTrack.flags.",
+      "find": [
+        { "pattern": "48 89 5C 24 08 57 48 83 EC 40 48 8B 5C 24 70 4C 8B DA 0F B6 79 {world/track.flags:d8} B8 ?? ?? ?? ?? 66 41 0F 6E 00" }
+      ]
+    },
+    "@world/ObserverList.radii": {
+      "comment": "Threshold-preparation loop over ObserverList entries: captures normal_radius (100.0f * send_state.factor) offset inside each observer entry and gives a second vote on observer.stride.",
+      "find": [
+        { "pattern": "48 8D 53 {world/observer.normal_radius:d8} 0F 1F 84 00 00 00 00 00 0F B6 4A FC F3 48 0F 2C 02 48 8D 52 {world/observer.stride:d8} 83 C0 FE 0F AF C0" }
+      ]
+    }
+  },
+  "constants": {
+    "world/track.flags": { "min_votes": 2 },
+    "world/relmasks.pred_inv": { "min_votes": 1 },
+    "world/observers.count": { "min_votes": 2 },
+    "world/observers.entries": { "min_votes": 1 },
+    "world/observer.slot": { "min_votes": 1 },
+    "world/observer.pos_z": { "min_votes": 1 },
+    "world/observer.hot_x": { "min_votes": 1 },
+    "world/observer.hot_z": { "min_votes": 1 },
+    "world/observer.stride": { "min_votes": 2 },
+    "world/observer.normal_radius": { "min_votes": 1 }
+  },
+  "features": {
+    "world.relevance_range": {
+      "symbols": [
+        "world/ObserverList",
+        "world/RelevanceScalar",
+        "world/RelevanceAvx2"
+      ],
+      "constants": [
+        "world/track.flags",
+        "world/relmasks.pred_inv",
+        "world/observers.count",
+        "world/observers.entries",
+        "world/observer.slot",
+        "world/observer.pos_z",
+        "world/observer.hot_x",
+        "world/observer.hot_z",
+        "world/observer.stride",
+        "world/observer.normal_radius"
+      ]
+    }
+  }
+}

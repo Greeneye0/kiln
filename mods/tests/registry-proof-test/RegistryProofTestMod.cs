@@ -520,6 +520,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 return v is JsonValue ic && ic.TryGetValue<double>(out var c) ? JsonValue.Create(Math.Floor(c) + (c == Math.Floor(c) + 0.5 ? 1.5 : 0.5)) : null;
             case "float": case "actionSpeed":  // attr-gear: an item's attack speed factor, 1 -> 1.25
                 return v is JsonValue f && f.TryGetValue<double>(out var x) ? JsonValue.Create(x == 0 ? 1.0 : Math.Round(x * 1.25, 4)) : null;
+            case "visibilityRange":  // dev.33.37: a creature's visibility range in metres (0 = game rule -> 250 m; non-zero -> +50 m)
+                return v is JsonValue vr && vr.TryGetValue<double>(out var vd) ? JsonValue.Create(vd == 0 ? 250.0 : vd + 50.0) : null;
             case "tooltipRow":  // attr-gear: a row's value in whole ms (a Duration row), so the row's number reads back exactly
                 return v is JsonValue tr && tr.TryGetValue<double>(out var rs) ? JsonValue.Create(rs == 0 ? 1.0 : Math.Round(rs * 1.25, 3)) : null;
             case "time":
@@ -791,8 +793,17 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return null; }
     }
 
-    /// <summary>A Kiln-valued row (items.toolWear; attr-gear: items.attackSpeed): no game member, its Kiln service's reading.</summary>
-    internal static bool IsKilnValued(string? conv) => conv is "toolWear" or "actionSpeed";
+    /// <summary>A Kiln-valued row (items.toolWear; attr-gear: items.attackSpeed; dev.33.37: creatures.visibilityRange): no game
+    /// member, its Kiln service's reading.</summary>
+    internal static bool IsKilnValued(string? conv) => conv is "toolWear" or "actionSpeed" or "visibilityRange";
+
+    /// <summary>dev.33.37: creatures.visibilityRange's raw value, kiln.world.relevance's effective custom visibility range for the
+    /// template in metres (0: the game's own rule). Null when kiln.world.relevance is not available.</summary>
+    private static JsonNode? VisibilityRangeRaw(Guid template)
+    {
+        try { return World.RelevanceRangeAvailable ? JsonValue.Create((double)World.GetTemplateVisibilityRange(template)) : null; }
+        catch (Exception) { return null; }
+    }
 
     /// <summary>attr-gear: items.attackSpeed's raw value, kiln.combat's registry factor for the item in effect (1: none), read
     /// after kiln.combat's own check of its registry table (it follows the table at its next service tick otherwise). Null when
@@ -907,6 +918,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         // a scalar of a recipe's list element (outputs[].count), which Content.Get does not address, from the game's stacks
         JsonArray RawOf(Probed e, AssetKey? key) => conv == "toolWear" ? KilnRaw(ToolWearRaw(e.Id)) :
             conv == "actionSpeed" ? KilnRaw(ActionSpeedRaw(e.Id)) :                         // attr-gear: kiln.combat's factor in effect
+            conv == "visibilityRange" ? KilnRaw(VisibilityRangeRaw(e.Guid)) :               // dev.33.37: kiln.world.relevance's range in metres
             conv == "tooltipRow" ? new JsonArray(TooltipRowRaw(e, RowLoca(row))) :         // attr-gear: the item's row by its loca id
             new(rawPaths.Select((p, i) => FlagsRaw(conv, conv == "impactConfig" ? ConfigOf(e, row, paths[0])?.Raw : Raw(e, p)) ?? (registry == "recipes" && element && Compared.Contains(conv) ? StackRaw(e, listPath, paths[i]) : null)
                 ?? (Compared.Contains(conv) ? null : JsonValue.Create("resource:" + BytesSha(key)))).ToArray());

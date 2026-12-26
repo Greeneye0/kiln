@@ -20,6 +20,7 @@ and steps using game assets need the game archive. With game reflection, the too
 Common options: --game DIR (default Steam's Enshrouded), --exe EXE (read only), --no-game.
 """
 import argparse
+import gc
 import json
 import os
 import subprocess
@@ -71,6 +72,19 @@ def _types(a):
         print(f"animcook: the game changed {', '.join(changed)}: its layout differs from the one this tool was checked on", file=sys.stderr)
     k = Kfc(game) if (game / "enshrouded.kfc").exists() or (game / "enshrouded_server.kfc").exists() else None
     return t, k, {"source": "game", "exe_sha256": t.dump.get("exe_sha256"), "changed": changed}
+
+
+def _release_memory():
+    """Return freed Python memory and glibc arenas before spawning another cook tool."""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None)
+            libc.malloc_trim.argtypes = [ctypes.c_size_t]
+            libc.malloc_trim(0)
+        except Exception:
+            pass
 
 
 def _dispatch(a, doc, extra):
@@ -183,16 +197,21 @@ def cmd_recipe(a):
                                                                   game_info={"version": k.version} if k else None, types_info=tinfo))
     B.whole(mod)
     _say_run(r)
+    ok = bool(r["ok"])
+    del r
+    if others:
+        _release_memory()
     rc = _dispatch(a, doc, ["--update-manifest"] if a.update_manifest else []) if others else 0
     # An NPC body's sources include its model's material blocks, which modelcook (dispatched above) makes from the glTF on a mod's first
     # cook: this tool's rows of the body cache then belong to an older source set and the body has no motion bindings. Once more, now that
     # every source is there (the outputs are the same bytes; only the cache's rows follow the sources).
-    if r["ok"] and not rc and a.update_manifest and others and B.body_rows_stale(a.recipe, recipe.TOOL):
+    if ok and not rc and a.update_manifest and others and B.body_rows_stale(a.recipe, recipe.TOOL):
         print("animcook: the NPC body cache's sources changed during this cook (material blocks made from the glTF): its rows again")
         r = recipe.Run(a.recipe, t, k).run(update_manifest=True, game_info={"version": k.version} if k else None, types_info=tinfo)
         _say_run(r)
+        ok = bool(r["ok"])
     rc = _recipe_player_states(a, doc) or rc
-    return 0 if r["ok"] and not rc else 1
+    return 0 if ok and not rc else 1
 
 
 def _say_run(r):

@@ -634,6 +634,42 @@ class ModelCacheTests(Base):
         self.assertEqual(snapshot(mod1), snapshot(mod2))
         self.assertFalse(list(self.cache_dir.rglob("*.tmp")))
 
+    def test_shared_blob_read_and_written_once_across_looks(self):
+        r, mod = self.mod(STEPS)
+        rep_ref, snap_ref = self.cook_at(r, mod, cache_dir=False)
+
+        # Cold cook: shared mesh blobs are written and verified once across looks that share them.
+        shutil.rmtree(mod / "assets/cooked")
+        (mod / "assets/assets.json").unlink(missing_ok=True)
+        blob_reads_cold = []
+        real_read = cache._read_file_strict
+
+        def spy_read(path):
+            if Path(path).parent.parent.name == "blobs":
+                blob_reads_cold.append(Path(path).name)
+            return real_read(path)
+
+        with mock.patch.object(cache, "_read_file_strict", side_effect=spy_read):
+            rep_cold, snap_cold = self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual((rep_cold, snap_cold), (rep_ref, snap_ref))
+        # Every unique blob was checked at most once on cold put (never re-read for subsequent looks of the same mesh).
+        self.assertEqual(len(blob_reads_cold), len(set(blob_reads_cold)))
+
+        # Warm cook (all hits): each unique cached blob is read from disk once and shared across looks.
+        shutil.rmtree(mod / "assets/cooked")
+        blob_reads_warm = []
+
+        def spy_read_warm(path):
+            if Path(path).parent.parent.name == "blobs":
+                blob_reads_warm.append(Path(path).name)
+            return real_read(path)
+
+        with mock.patch.object(cache, "_read_file_strict", side_effect=spy_read_warm):
+            rep_warm, snap_warm = self.cook_at(r, mod, cache_dir=self.cache_dir)
+        self.assertEqual((rep_warm, snap_warm), (rep_ref, snap_ref))
+        self.assertTrue(blob_reads_warm)
+        self.assertEqual(len(blob_reads_warm), len(set(blob_reads_warm)))
+
 
 if __name__ == "__main__":
     unittest.main()

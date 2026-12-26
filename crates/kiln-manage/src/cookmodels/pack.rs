@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 //! Pack planar PNTCT and skin streams. Read them back against the source, using
 //! the f32 scale and offset that the reflected RenderModel stores.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::geometry::{V, bounds, complete, cross, dot, points, sphere, sub};
 use super::input::{Model, Part};
 use crate::cookclips::num::py_sum;
 
 const Q: f64 = 2_097_151.;
+const AWAY_THRESHOLD: f64 = 0.05;
 
 fn doubles(out: &mut Vec<u8>, values: &[f64]) {
     for x in values {
@@ -108,20 +110,92 @@ fn decoded(raw: &[u8], i: usize, n: usize, off: V, scale: V) -> (V, V, [f64; 2])
     (pos, normal, [unpack_half(uv), unpack_half(&uv[2..])])
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct KeyV([u64; 3]);
+
+fn norm_z(v: V) -> V {
+    v.map(|x| if x == 0.0 { 0.0 } else { x })
+}
+
+fn key_v(v: V) -> KeyV {
+    KeyV(v.map(|x| if x == 0.0 { 0 } else { x.to_bits() }))
+}
+
+fn cmp_v(a: V, b: V) -> std::cmp::Ordering {
+    a[0].total_cmp(&b[0])
+        .then_with(|| a[1].total_cmp(&b[1]))
+        .then_with(|| a[2].total_cmp(&b[2]))
+}
+
+fn turned(a: V, b: V, c: V) -> [KeyV; 3] {
+    let (a, b, c) = (norm_z(a), norm_z(b), norm_z(c));
+    let best = [[a, b, c], [b, c, a], [c, a, b]]
+        .into_iter()
+        .min_by(|x, y| cmp_v(x[0], y[0]).then_with(|| cmp_v(x[1], y[1])).then_with(|| cmp_v(x[2], y[2])))
+        .unwrap();
+    [key_v(best[0]), key_v(best[1]), key_v(best[2])]
+}
+
+fn hypot3([x, y, z]: V) -> f64 {
+    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
+    let m = ax.max(ay).max(az);
+    if m == 0.0 {
+        return 0.0;
+    }
+    let (sx, sy, sz) = (ax / m, ay / m, az / m);
+    m * py_sum(&[sx * sx, sy * sy, sz * sz]).sqrt()
+}
+
+fn abs_key(v: V) -> [u64; 3] {
+    v.map(|x| x.abs().to_bits())
+}
+
+fn write_quantile_band(out: &mut Vec<u8>, deltas: &mut [(f64, V)], rank: usize) {
+    let (_, &mut (piv, _), _) = deltas.select_nth_unstable_by(rank, |a, b| a.0.total_cmp(&b.0));
+    let tol = piv * (8.0 * f64::EPSILON) + f64::MIN_POSITIVE;
+    let lo = piv - tol;
+    let hi = piv + tol;
+    let mut below = 0usize;
+    let mut counts: HashMap<[u64; 3], (u32, V)> = HashMap::new();
+    for &(d, v) in deltas.iter() {
+        if d < lo {
+            below += 1;
+        } else if d <= hi {
+            counts.entry(abs_key(v)).and_modify(|e| e.0 += 1).or_insert((1, v));
+        }
+    }
+    out.extend(((rank - below) as u32).to_le_bytes());
+    out.extend((counts.len() as u32).to_le_bytes());
+    for (_, (cnt, v)) in counts {
+        out.extend(cnt.to_le_bytes());
+        doubles(out, &v);
+    }
+}
+
 struct Checks {
     pos: f64,
     normal: f64,
     uv: f64,
     total: u32,
     agree: u32,
+    lod0: Vec<(Vec<V>, Vec<V>, Vec<u16>)>,
 }
 
 impl Checks {
-    fn check(&mut self, p: &Part, raw: &[u8], off: V, scale: V, palette: &[u16], joints: &[V]) -> Option<Vec<u8>> {
+    fn check(
+        &mut self,
+        p: &Part,
+        raw: &[u8],
+        off: V,
+        scale: V,
+        palette: &[u16],
+        joints: &[V],
+        deltas_out: Option<&mut Vec<(f64, V)>>,
+    ) -> Option<()> {
         let n = p.pos.len();
-        let mut positions = Vec::new();
-        let mut normals = Vec::new();
-        let mut deltas = Vec::new();
+        let mut positions = if p.lod == 0 { Vec::with_capacity(n) } else { Vec::new() };
+        let mut normals = if p.lod == 0 { Vec::with_capacity(n) } else { Vec::new() };
+        let mut deltas_out = deltas_out;
         for i in 0..n {
             let (q, normal, uv) = decoded(raw, i, n, off, scale);
             for x in sub(p.pos[i], mirror(q)) {
@@ -150,7 +224,14 @@ impl Checks {
                         return None;
                     }
                 }
-                doubles(&mut deltas, &sub(q, joints[palette[row[0] as usize] as usize]));
+                if let Some(ds) = deltas_out.as_deref_mut() {
+                    let delta = sub(q, joints[palette[row[0] as usize] as usize]);
+                    let d = hypot3(delta);
+                    if !d.is_finite() {
+                        return None;
+                    }
+                    ds.push((d, delta));
+                }
             }
         }
         let indices = &raw[raw.len() - 2 * p.indices.len()..];
@@ -171,8 +252,34 @@ impl Checks {
                     self.agree += 1;
                 }
             }
+            self.lod0.push((positions, normals, p.indices.clone()));
         }
-        Some(deltas)
+        Some(())
+    }
+
+    fn away_count(&self) -> u32 {
+        if self.total == 0 || (f64::from(self.agree) / f64::from(self.total)) < AWAY_THRESHOLD {
+            return self.agree;
+        }
+        let mut away = Vec::with_capacity(self.agree as usize);
+        let mut front: HashSet<[KeyV; 3]> = HashSet::with_capacity((self.total - self.agree) as usize);
+        for (positions, normals, indices) in &self.lod0 {
+            for tri in indices.chunks_exact(3) {
+                let [a, b, c] = points(positions, tri);
+                let face = cross(sub(b, a), sub(c, a));
+                if face == [0.; 3] {
+                    continue;
+                }
+                let [u, v, w] = points(normals, tri);
+                let ns = std::array::from_fn(|k| py_sum(&[u[k], v[k], w[k]]));
+                if dot(face, ns) > 0. {
+                    away.push(turned(a, c, b));
+                } else {
+                    front.insert(turned(a, b, c));
+                }
+            }
+        }
+        away.into_iter().filter(|f| !front.contains(f)).count() as u32
     }
 }
 
@@ -203,7 +310,11 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
     for &j in &palette {
         out.extend(j.to_le_bytes());
     }
-    let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0 };
+    let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0, lod0: Vec::new() };
+    let mut seen_groups: HashMap<u64, Vec<(usize, usize)>> = HashMap::new();
+    let mut all_deltas: Vec<(f64, V)> = Vec::new();
+    let mut max_sq = -1.0f64;
+    let mut radius_cands: Vec<(f64, V)> = Vec::new();
     for mut p in model.parts.drain(..) {
         complete(&mut p);
         let (lo, hi) = bounds(vertices(&p))?;
@@ -216,17 +327,67 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
         }
         let start = out.len();
         streams(&p, off, scale, &palette, &mut out)?;
-        let deltas = checks.check(&p, &out[start..], off, scale, &palette, &model.joints)?;
-        out.extend(deltas);
-        // Python's ** and math.dist use host-specific rounding. Leave the two
-        // scalar reductions there, even for meshes made by this program.
+        let mut new_group = false;
+        if !model.joints.is_empty() {
+            let group_len = 32 * p.pos.len();
+            let group = &out[start..start + group_len];
+            let mut hasher = DefaultHasher::new();
+            group.hash(&mut hasher);
+            let h = hasher.finish();
+            let bucket = seen_groups.entry(h).or_default();
+            if !bucket.iter().any(|&(s, l)| l == group_len && &out[s..s + l] == group) {
+                bucket.push((start, group_len));
+                new_group = true;
+            }
+        }
+        checks.check(
+            &p,
+            &out[start..],
+            off,
+            scale,
+            &palette,
+            &model.joints,
+            new_group.then_some(&mut all_deltas),
+        )?;
         for pos in vertices(&p) {
-            doubles(&mut out, &pos);
+            let sq = (pos[0] * pos[0] + pos[1] * pos[1]) + pos[2] * pos[2];
+            if !sq.is_finite() {
+                return None;
+            }
+            if sq > max_sq {
+                max_sq = sq;
+                let keep = max_sq * (1.0 - 8.0 * f64::EPSILON);
+                radius_cands.retain(|c| c.0 >= keep);
+                radius_cands.push((sq, pos));
+            } else if sq >= max_sq * (1.0 - 8.0 * f64::EPSILON) {
+                radius_cands.push((sq, pos));
+            }
         }
     }
+    let away = checks.away_count();
     doubles(&mut out, &[checks.pos, checks.normal, checks.uv]);
-    for v in [checks.total, checks.agree] {
+    for v in [checks.total, checks.agree, away] {
         out.extend(v.to_le_bytes());
+    }
+    let mut uniq_radius: HashMap<[u64; 3], V> = HashMap::new();
+    for (_, pos) in radius_cands {
+        uniq_radius.entry(abs_key(pos)).or_insert(pos);
+    }
+    if uniq_radius.is_empty() {
+        return None;
+    }
+    out.extend((uniq_radius.len() as u32).to_le_bytes());
+    for (_, pos) in uniq_radius {
+        doubles(&mut out, &pos);
+    }
+    if !model.joints.is_empty() {
+        let m = all_deltas.len();
+        if m == 0 {
+            return None;
+        }
+        for rank in [m / 2, (m as f64 * 0.95) as usize, m - 1] {
+            write_quantile_band(&mut out, &mut all_deltas, rank);
+        }
     }
     Some(out)
 }

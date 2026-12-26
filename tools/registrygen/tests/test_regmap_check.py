@@ -503,6 +503,18 @@ class Checks(unittest.TestCase):
             change(bad)
             errs = self.run_check(bad, s, types).errors
             self.assertTrue(any(word in e for e in errs), (word, errs))
+
+        # dev.33.37: creatures.visibilityRange (conv visibilityRange) is Kiln-valued on creatures only (no paths, float, live)
+        cs = copy.deepcopy(SCHEMA)
+        cs["registry"] = "creatures"
+        cs["fields"]["other"]["registry"] = "creatures"
+        cs["fields"]["visibilityRange"] = {"type": "float", "min": 0, "max": 3.4028234663852886e+38, "applies": "now", "ops": "number"}
+        crows = copy.deepcopy(ROWS)
+        crows["visibilityRange"] = {"conv": "visibilityRange", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(crows, cs, types).errors, [])
+        bad_vr = copy.deepcopy(crows)
+        bad_vr["visibilityRange"]["paths"] = ["size"]
+        self.assertTrue(any("Kiln's value of creatures" in e for e in self.run_check(bad_vr, cs, types).errors))
         s2 = copy.deepcopy(s)
         s2["registry"] = "things"  # a tooltip row is an item field's only
         s2["fields"]["other"]["registry"] = "things"

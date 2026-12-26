@@ -141,10 +141,18 @@ bool map_find_u16(uintptr_t map, uint32_t key, uint16_t* value);
 void map_each_u16(uintptr_t map, const std::function<void(uint32_t key, uint16_t value)>& fn);
 
 // ---- guarded calls (seh.cpp; no C++ objects with destructors in those frames) ----
+struct SehFault {
+    unsigned long code = 0;
+    uintptr_t rip = 0;
+    uintptr_t access_addr = 0;
+    uint32_t access_kind = 0;  // 0 = read, 1 = write, 8 = exec (valid when has_access)
+    bool has_access = false;
+};
 bool seh_each(KilnProgramEachFn fn, KilnProgramCtx* ctx, uint64_t* iter, KilnEntity e, void* user, unsigned long* code);
 bool seh_update(KilnProgramUpdateFn fn, KilnProgramCtx* ctx, void* user, unsigned long* code);
 bool seh_teleport_cb(KilnTeleportFn fn, const KilnTeleportResult* r, void* user, unsigned long* code);
 bool seh_call(void (*fn)(void*), void* ctx, unsigned long* code);  // fn(ctx) under the structured-exception guard
+bool seh_call_detail(void (*fn)(void*), void* ctx, SehFault* fault);  // fn(ctx) capturing code, RIP and fault address
 bool seh_read_u64(uintptr_t address, uint64_t* out);
 extern std::atomic<bool> g_queue_broken;  // QueuePush faulted once: no more pushes (a half-written record may exist)
 
@@ -357,6 +365,14 @@ void area_ready();                                  // on_ready: kiln.types' Wor
 void area_pre();                                    // server Pre (tick thread): expiry, publish
 void area_world_event(const KilnWorldEvent* event);  // a server world stops: every lease ends
 KilnResult area_register(const KilnApi* api, KilnOwner owner);  // after kiln.world's own table
+
+// ---- relevance_range.cpp: kiln.world.relevance, per-template horizontal visibility range (since 0.2.0-dev.33.37) ----
+void relevance_range_resolve();
+void relevance_range_ready();
+void relevance_range_pre();
+void relevance_range_world_event(const KilnWorldEvent* event);
+void relevance_range_shutdown();
+KilnResult relevance_range_register(const KilnApi* api, KilnOwner owner);
 
 // ---- entities.cpp ----
 bool may_touch_world();  // tick thread or inside a program

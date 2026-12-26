@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Offline validation of a cooked RenderModel: decode with tools/kfc and compare with the input and a vanilla model."""
 import math
+import struct
+import sys
 
 from kfc import mesh as kmesh
 from kfc.archive import ResourceKey
@@ -54,16 +56,31 @@ def _check_skin(d, blob, target, checks, problems, report, palette=None, groups_
     used = set()
     empty_clean = True
     n_map = len(smap)
-    for row in set(stream[v:v + 8] for v in range(0, len(stream), 8)):  # equal vertices say the same about these rules
-        idx, w = row[:4], row[4:8]
-        sums = sums and sum(w) == S.WEIGHT_SUM
-        descending = descending and w[0] >= w[1] >= w[2] >= w[3]
-        for i, x in zip(idx, w):
-            if x:
-                indexed = indexed and i < n_map
-                used.add(i)
-            else:
-                empty_clean = empty_clean and i == 0
+    if len(stream) % 8 == 0:
+        for word in set(struct.unpack(f"<{len(stream) // 8}Q", stream)):  # equal vertices say the same about these rules
+            w0, w1, w2, w3 = (word >> 32) & 0xFF, (word >> 40) & 0xFF, (word >> 48) & 0xFF, word >> 56
+            if w0 + w1 + w2 + w3 != S.WEIGHT_SUM:
+                sums = False
+            if not (w0 >= w1 >= w2 >= w3):
+                descending = False
+            for i, x in ((word & 0xFF, w0), ((word >> 8) & 0xFF, w1), ((word >> 16) & 0xFF, w2), ((word >> 24) & 0xFF, w3)):
+                if x:
+                    if i >= n_map:
+                        indexed = False
+                    used.add(i)
+                elif i != 0:
+                    empty_clean = False
+    else:
+        for row in set(stream[v:v + 8] for v in range(0, len(stream), 8)):  # equal vertices say the same about these rules
+            idx, w = row[:4], row[4:8]
+            sums = sums and sum(w) == S.WEIGHT_SUM
+            descending = descending and w[0] >= w[1] >= w[2] >= w[3]
+            for i, x in zip(idx, w):
+                if x:
+                    indexed = indexed and i < n_map
+                    used.add(i)
+                else:
+                    empty_clean = empty_clean and i == 0
     checks["weights_sum_255"] = sums
     checks["weights_descending"] = descending
     checks["joint_indices_in_map"] = indexed
@@ -230,12 +247,26 @@ def _section(fn, *args):
 def _indices(d, m):
     problems = []
     ok_idx = True
+    data = memoryview(m.data)
+    id_start = d["indexData"]["start"]
+    n_mats = len(d["materials"])
+    little = sys.byteorder == "little"
     for i, ms in enumerate(d["meshes"]):
-        idx = kmesh.indices_of(m, ms)
-        if ms["indexCount"] % 3 or (idx and max(idx) >= ms["vertexCount"]):
+        cnt = ms["indexCount"]
+        if cnt:
+            st = id_start + 2 * ms["indexOffset"]
+            end = st + 2 * cnt
+            if little and st % 2 == 0 and end <= len(data):
+                bad = max(data[st:end].cast("H")) >= ms["vertexCount"]
+            else:
+                idx = kmesh.indices_of(m, ms)
+                bad = bool(idx) and max(idx) >= ms["vertexCount"]
+        else:
+            bad = False
+        if cnt % 3 or bad:
             ok_idx = False
             problems.append(f"mesh {i}: bad indices")
-        if ms["materialIndex"] >= len(d["materials"]):
+        if ms["materialIndex"] >= n_mats:
             ok_idx = False
             problems.append(f"mesh {i}: material index out of range")
     return ok_idx, problems
@@ -334,14 +365,14 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
     d = dec.decode(th, data)
     checks["decodes"] = True
     checks["reencodes_byte_exact"] = Encoder(types).encode(th, d) == data
+    memo = memo or Memo()
+    memo.fit(d, blob, gltf_docs, target, palette, against)
     h = d["renderData"]["hash"]
-    checks["content_hash_matches_blob"] = (h["size"], h["hash0"], h["hash1"], h["hash2"]) == RM.content_hash(blob)
+    checks["content_hash_matches_blob"] = (h["size"], h["hash0"], h["hash1"], h["hash2"]) == memo.once("content_hash", lambda: RM.content_hash(blob))
     in_blob = all(not d[x]["count"] or d[x]["start"] + d[x]["count"] <= len(blob) for x in
                   ("vertexData", "indexData", "meshletData", "skinningData", "blendShapeData"))
     checks["ranges_inside_blob"] = in_blob
     checks["has_lods_and_meshes"] = bool(d["lods"]) and bool(d["meshes"])
-    memo = memo or Memo()
-    memo.fit(d, blob, gltf_docs, target, palette, against)
     m = kmesh.RenderModel(guid="cooked", desc=d, data=blob, groups=memo.once("groups", dict))
     ok_idx, found = memo.once("indices", lambda: _indices(d, m))
     problems += found

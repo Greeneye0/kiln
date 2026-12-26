@@ -159,3 +159,5 @@ Kiln.LiveHitShape.Joint.get -> string?
 Kiln.LiveHitShape.JointIndex.get -> int
 Kiln.LiveHitShape.Name.get -> string?
 Kiln.LiveHitShape.PartEntity.get -> Kiln.EntityId
+Kiln.CreatureBlock.VisibilityRange.get -> double?
+Kiln.CreatureBlock.VisibilityRange.init -> void

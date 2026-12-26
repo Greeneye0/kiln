@@ -18,6 +18,11 @@ in the world (kiln.creatures keeps its per-creature setters for that). Select by
   [storage](storage.md) registry's `loot.*`.
 - `kind`, `arsenal`, `tameable` and `favoriteBait` are read-only. The wild animals' taming: `tamingSteps`
   ([taming guide](../taming.md)).
+- `visibilityRange` (since mod API 0.2.80 (0.2.0-dev.33.37), metres, server only): from how far away the server sends creatures of this template to
+  players, with or without Kiln. It counts before `CreatureBlock.VisibilityRange`; `0` is the game's own rule (100 m,
+  200 m with `farCulling`, everywhere with `alwaysRelevant`). It reaches living and new creatures at once. Kiln has no
+  upper limit, warns above 400 m and when there are many such creatures, and does as asked. It keeps no creature alive:
+  the game still unloads far areas ([limits](../limits.md#hard-caps), [world](../../services/world.md#per-template-visibility-range-since-020-dev3337)).
 
 ## Edit it from C#
 
@@ -69,7 +74,7 @@ the white wild dog takes 3 pettings to tame:
 
 This is [`mods/samples/RegistryEdits`](../../../../mods/samples/RegistryEdits/content/creatures.json)'s pack. `level`,
 `levelMax`, `faction`, `scale`, `xp`, `damage.multiplier`, `resist.*`, `speed.*` and `loot.*` reach creatures that **spawn after**
-the edit; `health.*`, `damage.perPlayer`, `sight.*` and `tamingSteps` are read at once by every creature of the entry.
+the edit; `health.*`, `damage.perPlayer`, `sight.*`, `tamingSteps` and `visibilityRange` are read at once by every creature of the entry.
 `sight.*` (since round 3 also `coneAngle`, `nightFactor`, `waterFactor`, `knownTargetFactor` and `engageRangeMoving`) are the
 AI's sight check: how far and how wide an enemy sees, by night and in water, and when it engages at once.
 
@@ -90,5 +95,5 @@ creatures unchanged. A pack with only creature edits is `clients: none`
 - `levelMax` lower than before may load a saved creature at a lower level (a warning in `registry.json`).
 - Seen on a joined client (a mod author's report, 2026-12-26: client 27410447, 0.2.0-dev.33.36): template clones made with
   kiln.gamedata spawn and behave as edited (stats, health bar, model scale).
-- Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, and the taming steps a real
-  animal takes after `tamingSteps`.
+- Not yet seen in a real game: creature, faction and speed edits of this registry in play on a joined server, the taming steps a real
+  animal takes after `tamingSteps`, and how a creature past 200 m (`visibilityRange`) looks on a player's screen.

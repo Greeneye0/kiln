@@ -26,6 +26,8 @@ class ModJson(unittest.TestCase):
             ('{"a": 1 , /* a comment between */ // and another\n }', {"a": 1}),
             ('{"a": 1, "b": 2, "a": 3}', {"a": 3, "b": 2}),
             ('[1/**/,2]// the end', [1, 2]),
+            ('[[1,],]', [[1]]),
+            ('{"u": "http://example.com/*x*/", "a": [1, ], }', {"u": "http://example.com/*x*/", "a": [1]}),
         ):
             with self.subTest(text=text):
                 self.assertEqual(J.loads(text), value)

@@ -45,11 +45,14 @@ inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time"
                                          "ref",     "refList", "formula", "impactConfig", "list",          "stackCount",
                                          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag",
                                          "configMap", "hasComponent", "nodeLinks", "toolWear", "knowledgeKind", "knowledgeRewards",
-                                         "tooltipRow", "actionSpeed"};
+                                         "tooltipRow", "actionSpeed", "visibilityRange"};
 // A Kiln-valued row (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items'
 // per-use debit through kiln.internal.toolwear); such a row has no paths. The conv names its one registry and back-end.
 // attr-gear: items.attackSpeed (conv actionSpeed) is one too: kiln.combat's per-item action speed (kiln.internal.actionspeed).
-inline bool is_kiln_valued(const std::string& conv) { return conv == "toolWear" || conv == "actionSpeed"; }
+// dev.33.37: creatures.visibilityRange (conv visibilityRange) is held by kiln.world.relevance.
+inline bool is_kiln_valued(const std::string& conv) {
+    return conv == "toolWear" || conv == "actionSpeed" || conv == "visibilityRange";
+}
 // attr-gear: a tooltip row's number format, as the game names it (keen::ImpactValueNumberFormat): Normal 0, Percentage 1, Duration 2,
 // DurationMilliseconds 3, Float 4. false: not one of them.
 inline bool row_format_of(const std::string& name, uint8_t* out) {
