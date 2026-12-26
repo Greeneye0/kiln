@@ -49,6 +49,15 @@ internal static unsafe class ModValueDeclared
     /// <summary>The definitions changed: the registry's entries again (when they differ from the last ones given).</summary>
     internal static void Publish(ModValueDefinitions defs)
     {
+        // one publish at a time, the list read inside: two at once (an activate and a retire on two threads) could each build
+        // a text and send it, the older one last
+        lock (Sending) PublishNow(defs);
+    }
+
+    private static readonly object Sending = new();
+
+    private static void PublishNow(ModValueDefinitions defs)
+    {
         try
         {
             var text = EntriesOf(defs.AllActive()).ToJsonString();
