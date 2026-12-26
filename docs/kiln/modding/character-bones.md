@@ -222,9 +222,9 @@ CharacterBones.ClearAll(me);                                            // all o
 ```
 
 A swinging bone is the game's: a turn on it does nothing (`Set` returns false), and a clip that names one is refused when it
-loads. Turns go when your mod unloads or the world is left. They belong to the character's entity id, which the game gives to
-the next player when one leaves. A host can clear them on `PlayerLeftEvent`; a joined client has no such event, so turn only
-the characters you have a reason to turn right now, and clear the others.
+loads. Turns go when your mod unloads, you leave the world, or the character leaves this client's world. Turning the camera
+away keeps the turns. If the game unloads a distant character and later creates it again, apply the turns again, even if you
+see the same entity id. A respawn with a new id also ends the old character's turns.
 
 **Events** (server and clients, tick thread): `BoneClipStartedEvent` and `BoneClipEndedEvent`, with `Character`, `Clip` and
 `DisplayName`. A joined client also gets a start for clips that already played when it learned of them. **Ended is raised when a

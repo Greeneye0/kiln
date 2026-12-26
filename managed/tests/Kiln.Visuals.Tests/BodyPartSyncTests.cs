@@ -207,6 +207,45 @@ public sealed unsafe class BodyPartSyncTests : IDisposable
     }
 
     [Fact]
+    public void Taking_parts_off_keeps_a_try_on_but_losing_the_entity_ends_it()
+    {
+        var h = Joined();
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.True(BodyPlacesClient.TryOn(A.Value, 101, new PlacedRow(101, 9, 0, 0, 0, 0)));
+        Assert.True(Frame(BodyPartWire.MsgClear, Assert.Single(BodyPartWire.EncodeClear([A.Value], 4096))));
+        foreach (var status in new[] { ReadStatus.Ok, ReadStatus.Unreadable, ReadStatus.Busy, ReadStatus.Unavailable })
+        {
+            VisualsRuntime.PumpLocalVisuals(_ => (status, 0));
+            Assert.Equal(9u, Assert.Single(h.Table[A.Value].Parts).Item);
+        }
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Absent, 0));
+        Assert.Empty(h.Table);
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+    }
+
+    [Theory]
+    [InlineData(1)] // received a new create for the same id, no observed absence
+    [InlineData(2)] // destroyed
+    [InlineData(3)] // left the client's replicated area
+    public void A_receive_boundary_ends_even_an_empty_try_on_for_that_id_only(byte kind)
+    {
+        var h = Joined();
+        Assert.True(BodyPlacesClient.TryOn(A.Value, 101, null));
+        Assert.True(BodyPlacesClient.TryOn(B.Value, 102, new PlacedRow(102, 2, 0, 0, 0, 0)));
+        Assert.True(Frame(BodyPartWire.MsgSet, One(A.Value, Draw(1))));
+        Assert.False(h.Table.ContainsKey(A.Value));
+        VisualsRuntime.MarkVisualBoundary(kind, A.Value);
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 0));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+        Assert.True(Same(Draw(2), h.Table[B.Value]));
+        VisualsRuntime.MarkVisualBoundary(5, 0); // the receive ring lost events
+        VisualsRuntime.PumpLocalVisuals();
+        Assert.False(h.Table.ContainsKey(B.Value));
+        Assert.True(Same(Draw(1), h.Table[A.Value]));
+    }
+
+    [Fact]
     public void A_host_writes_its_own_lists_at_its_client_tick_under_a_try_on()
     {
         var h = new Host { IsServer = true, IsClient = true, ClientWorldSession = 4 };
