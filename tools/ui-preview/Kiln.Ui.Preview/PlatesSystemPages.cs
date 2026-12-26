@@ -198,6 +198,7 @@ internal static unsafe class PlatesSystemPages
     public static void KeysClash(PlateRun r, int ways, bool listen = false)
     {
         KeysFiltered(r, changed: false, conflictsOnly: false, changedOnly: false);
+        KeyBindings.Find("frost-edge.wheel")?.Dispose();  // the preview's own sample is on F6 too: it would be one more
         if (ways == 1) KeyBindings.Rebind("hearth-home.ledger", "F7");
         if (ways == 5)
         {
