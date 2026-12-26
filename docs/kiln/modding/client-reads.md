@@ -150,6 +150,10 @@ if (Client.TryGetOtherPlayers(out var others))
             ShowGlider(other.DisplayName);
 ```
 
+For a bow, staff or wand, use [the ranged hand](../services/players.md#the-ranged-hand).
+`Client.GetRangedWeapon` and `Client.RangedWeaponChanged` include quick aim and an idle
+weapon held from the bar. They work for your own player and loaded friends.
+
 What an effect takes off the time is on the attribute sheet, `new Player { Entity = Client.LocalPlayer }.Attributes()`
 (`ShroudTimeReduction`). Of another player a joined client has what the server sends to draw them: what they are doing,
 not their numbers. The animation graph a character plays is `ActorAnimations.ScreenGraphOf`. The raw terrain round a
