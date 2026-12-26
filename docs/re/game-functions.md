@@ -14,7 +14,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 
 | Id | Display name | Side | Thread | Stability | Modes | Capability | Symbol | Taps |
 |---|---|---|---|---|---|---|---|---|
-| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert |
+| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | `ui/GameUiFrame` | slotLoaded, confirmInsert, screenBegin |
 | `ui.recordFrame` | Render Frame Recording | client | render | internal | taps only | `-` | `preview/RecordFrame` | entry, recordHook |
 | `ui.dispatchCommand` | UI Command Dispatch | client | clientMain | service | call, observe, before, after | `-` | `clientitems/UiDispatch` | - |
 | `ui.commandLoop` | UI Command Loop | client | clientMain | internal | observe, before, after | `-` | `clientitems/UiCommandLoop` | - |
@@ -57,7 +57,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.systemMenuEntry` | System Menu Entry | client | clientMain | service | call, before, after | `-` | `ui/SystemMenuEntry` | - |
 | `ui.craftingMenu` | Crafting Menu Draw | client | clientMain | service | before, after | `ui.crafting` | `ui/CraftingMenu` | - |
 | `chat.chatLogAdd` | Chat Log Add | both | any | service | call, observe, before, after, cancel, override | `-` | `chat/ChatLogAdd` | - |
-| `chat.textInputProcess` | Chat Text Input Process | client | clientMain | internal | before, after | `-` | `chatui/TextInputProcess` | - |
+| `chat.textInputProcess` | Chat Text Input Process | client | clientMain | internal | call, before, after | `-` | `chatui/TextInputProcess` | - |
 | `chat.textInputState` | Chat Text Input State | client | clientMain | internal | call | `-` | `chatui/TextInputState` | - |
 | `chat.editSetText` | Chat Edit Set Text | client | clientMain | internal | call | `-` | `chatui/EditSetText` | - |
 | `chat.textInputFocus` | Chat Text Input Focus | client | clientMain | internal | call | `chat.ui.padkeyboard` | `chatui/TextInputFocus` | - |
@@ -760,7 +760,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `players.writeMotion` | Write Motion | both | jobWorker | internal | call | `-` | `players/WriteMotion` | - |
 | `ui.hintDivider` | Hint Divider | client | clientMain | internal | call | `-` | `ui/HintDivider` | - |
 | `ui.mapInput` | World Map Input | client | clientMain | internal | observe, before, override | `-` | `ui/MapInput` | - |
-| `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, override | `-` | `ui/MapFilterMenu` | - |
+| `ui.mapFilterMenu` | Map Filter Menu | client | clientMain | internal | observe, before, after, override | `-` | `ui/MapFilterMenu` | - |
 | `ui.mapMarkerMenu` | Map Marker Menu | client | clientMain | internal | observe, before, after | `-` | `ui/MapMarkerMenu` | - |
 | `markers.mapPlayers` | Map Player Markers | client | clientMain | internal | observe, before, after | `-` | `markers/MapPlayers` | - |
 | `markers.mapPinDraw` | Map Pin Draw | client | clientMain | internal | observe, before, after, override | `-` | `markers/MapPinDraw` | - |
@@ -901,7 +901,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.materialCatalog` | Material Catalog | client | clientMain | internal | taps only | `-` | `ui/MaterialCatalog` | - |
 | `ui.playSelectMenu` | Play Menu | client | clientMain | internal | taps only | `-` | `ui/PlaySelectMenu` | - |
 | `ui.savedWorldInspector` | Saved World Inspector | client | clientMain | internal | taps only | `-` | `ui/SavedWorldInspector` | - |
-| `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | taps only | `-` | `ui/TextInputDialog` | - |
+| `ui.textInputDialog` | Text Input Dialog | client | clientMain | internal | call, before, after | `-` | `ui/TextInputDialog` | - |
 | `players.localTravelRefusal` | Local Travel Refusal | client | clientMain | internal | taps only | `-` | `players/LocalTravelRefusal` | - |
 | `world.travelChecks` | World: Travel Checks | both | jobWorker | internal | taps only | `world.travel_rules` | `world/TravelGateRet` | gate, stateTest |
 | `world.travelCasts` | World: Travel Casts | both | jobWorker | internal | taps only | `world.travel_casts` | `world/TravelAsk` | ask, started, passEnd |
@@ -911,6 +911,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `items.inventorySetup` | Inventory Setup System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupSystem` | - |
 | `items.inventorySetupInit` | Inventory Setup Init System | both | jobWorker | internal | taps only | `-` | `items/InventorySetupInitSystem` | - |
 | `ui.unlockedRecipes` | Unlocked Recipes UI System | client | jobWorker | internal | taps only | `-` | `ui/UnlockedRecipesSystem` | - |
+| `ui.settingOptionBool` | Setting Option Widget (Bool) | client | clientMain | internal | call | `ui.native_pass.option` | `ui/SettingOptionBool` | - |
 
 ## Signatures and taps
 
@@ -928,6 +929,7 @@ Client per-frame game UI update pass (native/services/ui/game.cpp). Runs on the 
 |---|---|---|---|---|---|---|
 | `slotLoaded` | `preview/UiSlotHook` | observe | no | `ui.character_preview_backend` | uiSlot:opaquePtr (rcx) | - |
 | `confirmInsert` | `ui/ConfirmFrameInsert` | observe | no | `-` | - | - |
+| `screenBegin` | `ui/NativeScreenBegin` | observe | no | `-` | - | - |
 
 ### `ui.recordFrame`
 
@@ -10745,13 +10747,13 @@ Draws the window with a saved world's details. Listed for the named calls inside
 
 ### `ui.textInputDialog`
 
-Draws the dialog that asks for a text. Listed for the named calls inside it.
+Draws the dialog that asks for a text (0 open, 1 cancel, 2 confirm). Also lists the named calls inside it.
 
 - Stable id: `0x0036043f`
 - Symbol: `ui/TextInputDialog` (client, clientMain, win64)
 - Stability: internal; capability: `-`
-- Parameters: none
-- Returns: `void`
+- Parameters: desc: opaquePtr (rcx)
+- Returns: `s32`
 
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
@@ -10890,4 +10892,14 @@ The game's program unlocked_recipes_ui. Listed for the named calls inside it.
 | Named call | Display name | Goes to | Side | Symbol | Notes |
 |---|---|---|---|---|---|
 | `ui.unlockedRecipes#rowsBegin` | Unlocked Recipes UI System: Rows Begin | `world.iterBegin` | client | `ui/UnlockedRecipesSystem.RowsBeginCall` | Starts the walk over the program's rows. |
+
+### `ui.settingOptionBool`
+
+Draws a Settings-style two-choice option row (doSettingOptionWidget<bool>) into the current widget; reads and writes the u8 choice value and returns true when changed.
+
+- Stable id: `0x003603b1`
+- Symbol: `ui/SettingOptionBool` (client, clientMain, win64)
+- Stability: internal; capability: `ui.native_pass.option`
+- Parameters: desc: opaquePtr (rcx), value: opaquePtr (rdx)
+- Returns: `bool`
 

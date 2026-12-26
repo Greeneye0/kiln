@@ -38,11 +38,6 @@
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 
-namespace kvis::seh {
-bool copy_in(uintptr_t at, void* to, size_t n) { return std::memcpy(to, reinterpret_cast<const void*>(at), n), true; }
-bool copy_out(uintptr_t at, const void* from, size_t n) { return std::memcpy(reinterpret_cast<void*>(at), from, n), true; }
-}  // namespace kvis::seh
-
 namespace {
 
 using PoseTap = kiln::gate::functions::combat::graphEval::tap_poseReady;
@@ -201,6 +196,7 @@ struct Game {
         actors.push_back(std::make_unique<Actor>());
         Actor& a = *actors.back();
         a.id = id, a.graph = static_cast<uint32_t>(actors.size()), a.pose = make({});
+        a.instance[at_of("anim/instance.two_pass")] = 1;  // the player's graph has a post-process pass (21319e83)
         auto& graph = a.component("AnimationGraphComponent2");
         put(graph.data() + member("keen::ecs::AnimationGraphComponent2", "animationGraphHandle"), a.graph);
         put(graph.data() + member("keen::ecs::AnimationGraphComponent2", "renderPoseHandle"), a.pose);
@@ -525,28 +521,52 @@ void run_program(int32_t program, int threads) {
     for (auto& t : workers) t.join();
 }
 
-// The animation job of one character: a pose nothing changed for is not evaluated again.
-void evaluate(Actor& a, bool changed) {
+// Fault hooks for evaluate() scenarios testing cannot-draw warnings.
+uint32_t g_eval_stride = (kJ + 3u) & ~3u;  // real game: ModelPose.alignedJointCount == 104 for the 102-joint player skeleton
+uint64_t g_eval_depth = 1;
+bool g_eval_skip_pass1 = false, g_eval_skip_tap = false;
+
+// One pass of the animation job (0x94e3a0 -> 0x935870 -> 0x92b2c0): a pose nothing changed for is not evaluated again.
+// The pose stack strides turns, places and sizes by alignedJointCount (104), while export copies kJ (102) joints.
+void evaluate_pass(Actor& a, uint8_t pass, bool changed, bool from_finished) {
     const uint32_t force = at_of("anim/instance.force");
     if (!changed && !a.instance[force] && a.evaluated) return;
     a.instance[force] = 0;
     ++a.evaluated;
-    skel::Body b = a.game;
-    const size_t each = sizeof b.turns;
-    std::vector<float> top(3 * each / sizeof(float));
+    const uint32_t stride = g_eval_stride;
+    const size_t each = size_t{stride} * 16, frame = 3 * each + 16;
+    constexpr float kPad = -77.25f;
+    std::vector<float> top(frame / sizeof(float), kPad);
     auto* bytes = reinterpret_cast<uint8_t*>(top.data());
-    std::memcpy(bytes, b.turns, each), std::memcpy(bytes + each, b.places, each), std::memcpy(bytes + 2 * each, b.sizes, each);
+    if (from_finished) {
+        for (uint32_t j = 0; j < kJ; ++j)
+            for (int part = 0; part < 3; ++part) std::memcpy(bytes + part * each + j * 16, &a.finished[j * 12 + part * 4], 16);
+    } else {
+        skel::Body b = a.game;
+        std::memcpy(bytes, b.turns, sizeof b.turns);
+        std::memcpy(bytes + each, b.places, sizeof b.places);
+        std::memcpy(bytes + 2 * each, b.sizes, sizeof b.sizes);
+    }
     alignas(8) uint8_t stack[128] = {};
     put<const uint8_t*>(stack, g_game->player_hierarchy.data());
     put(stack + at_of("anim/stack.buffer"), bytes);
-    put<uint64_t>(stack + at_of("anim/stack.frame"), 3 * each);
-    put<uint64_t>(stack + at_of("anim/stack.depth"), 1);
-    put<uint64_t>(stack + at_of("anim/stack.joints"), kJ);
+    put<uint64_t>(stack + at_of("anim/stack.frame"), frame);
+    put<uint64_t>(stack + at_of("anim/stack.depth"), g_eval_depth);
+    put<uint64_t>(stack + at_of("anim/stack.joints"), stride);
     KilnRegisters regs{};
-    regs.rdi = reinterpret_cast<uintptr_t>(a.instance.data()), regs.rcx = reinterpret_cast<uintptr_t>(stack);
-    for (const Tap& t : g_taps) t.fn(&regs, 0, t.user);
+    regs.rdi = reinterpret_cast<uintptr_t>(a.instance.data()), regs.rcx = reinterpret_cast<uintptr_t>(stack), regs.r15 = pass;
+    if (!g_eval_skip_tap)
+        for (const Tap& t : g_taps) t.fn(&regs, 0, t.user);
+    for (uint32_t part = 0; part < 3; ++part)
+        for (uint32_t j = kJ; j < stride; ++j)
+            for (uint32_t k = 0; k < 4; ++k) assert(top[(part * stride + j) * 4 + k] == kPad);
     for (uint32_t j = 0; j < kJ; ++j)
         for (int part = 0; part < 3; ++part) std::memcpy(&a.finished[j * 12 + part * 4], bytes + part * each + j * 16, 16);
+}
+
+void evaluate(Actor& a, bool changed) {
+    evaluate_pass(a, 0, changed, false);
+    if (a.instance[at_of("anim/instance.two_pass")] && !g_eval_skip_pass1) evaluate_pass(a, 1, changed, true);
 }
 
 std::vector<std::pair<uint32_t, uint32_t>> g_parts;  // what the parts' stage asks a pose for: character, set
@@ -865,6 +885,103 @@ void hips() {
     stop();
 }
 
+// Proportions lengths end-to-end on the real two-pass 104-aligned player pose stack: the reported body shape
+// (length-only, no thickness) visibly changes finished joints and model matrices, logs once, and restores cleanly.
+void lengths() {
+    start(2);
+    Actor& a = *g_game->find(1000);
+    Actor& plain = *g_game->find(1001);
+    steps(2);
+    const auto rest_m = std::vector<float>(g_game->matrices_of(a.pose), g_game->matrices_of(a.pose) + kJ * 16);
+    std::vector<KilnBoneSizeRow> rows;
+    for (uint16_t j : {2, 3, 4, 6, 7, 8}) rows.push_back({j, 0, 1.4f, 1.f});
+    for (uint16_t j : {39, 69}) rows.push_back({j, 0, 2.f, 1.f});
+    for (uint16_t j : {40, 41, 42, 43, 67, 68, 70}) rows.push_back({j, 0, 1.5f, 1.f});
+    g_moving = false;  // standing still: force byte must carry through pass 0 into pass 1
+    size(1000, rows);
+    steps(3);
+    assert(said("body proportions draw lengths here") == 1);
+    assert(said("body proportions draw thickness here") == 0);
+    assert(said("lengths were asked for") == 0);
+    // local places changed in finished joints, and model matrices moved accordingly
+    assert(std::fabs(a.finished[40 * 12 + 4] - a.game.places[40 * 4] * 2.f) < 1e-4f);
+    assert(std::fabs(a.finished[70 * 12 + 4] - a.game.places[70 * 4] * 2.f) < 1e-4f);
+    assert(std::fabs(a.finished[41 * 12 + 4] - a.game.places[41 * 4] * 1.5f) < 1e-4f);
+    assert(std::fabs(a.finished[71 * 12 + 4] - a.game.places[71 * 4] * 1.5f) < 1e-4f);
+    assert(std::fabs(a.finished[3 * 12 + 4] - a.game.places[3 * 4] * 1.4f) < 1e-4f);
+    const float* m = g_game->matrices_of(a.pose);
+    // toes stayed at the floor height while hips lifted
+    assert(std::fabs(m[5 * 16 + 13] - rest_m[5 * 16 + 13]) < 1e-3f);
+    assert(m[1 * 16 + 13] > rest_m[1 * 16 + 13] + 0.2f);
+    // another character stays plain
+    assert(as_the_game_has_it(plain));
+    // removing proportions brings the game's pose back
+    size(1000, {});
+    steps(4);
+    assert(as_the_game_has_it(a));
+    assert(said("body proportions draw lengths here") == 1);
+    stop();
+}
+
+// Lengths asked for while the pose stack does not match what Kiln expects: one clear warning, no fake drawn line.
+void lengths_rejected() {
+    start(1);
+    g_eval_depth = 0;  // rejected by top_frame()
+    size(1000, {{39, 0, 2.f, 1.f}});
+    steps(70);
+    assert(said("body proportions draw lengths here") == 0);
+    assert(said("lengths were asked for, but can't be drawn: the game's pose stack did not match") == 1);
+    steps(70);
+    assert(said("lengths were asked for") == 1);
+    stop();
+}
+
+// Lengths asked for when pass 1 never runs for a two-pass instance: one clear warning naming the pass mismatch.
+void lengths_wrong_pass() {
+    start(1);
+    g_eval_skip_pass1 = true;
+    size(1000, {{39, 0, 2.f, 1.f}});
+    steps(70);
+    assert(said("body proportions draw lengths here") == 0);
+    assert(said("lengths were asked for, but can't be drawn: the pose tap saw pass 0 while the instance expected pass 1") == 1);
+    stop();
+}
+
+// Lengths asked for when the tap is never reached: one clear warning.
+void lengths_unreached() {
+    start(1);
+    g_eval_skip_tap = true;
+    size(1000, {{39, 0, 2.f, 1.f}});
+    steps(70);
+    assert(said("body proportions draw lengths here") == 0);
+    assert(said("lengths were asked for, but can't be drawn: the pose tap was not reached") == 1);
+    stop();
+}
+
+// Lengths asked for when visuals.body_proportions is off (held by the client gate): refused with one clear warning.
+void lengths_unavailable() {
+    g_game = new Game();
+    g_game->room(64);
+    g_game->add(1000);
+    fake_core();
+    g_caps.find = [](KilnStr name, KilnCapRow* out) -> KilnResult {
+        if (text(name) != "visuals.body_proportions") return KILN_ERR_NOT_FOUND;
+        out->state = KILN_CAP_UNAVAILABLE, out->reason = KILN_CAP_REASON_POLICY;
+        out->text = str(KILN_CAP_GATE_TEXT "check");
+        return KILN_OK;
+    };
+    kop::init(&g_api, kSelf);
+    kbl::layer_init(&g_api, kSelf);
+    assert(kop::pose_register(&g_api, kSelf) == KILN_OK && kbl::layer_register(&g_api, kSelf) == KILN_OK);
+    kop::ready(&g_caps, &g_world);
+    kbl::layer_ready(&g_caps, &g_world);
+    const KilnBoneSizeRow row{39, 0, 2.f, 1.f};
+    assert(g_layer->proportions(kMod, 1000, &row, 1, sizeof row) == KILN_ERR_UNAVAILABLE);
+    assert(g_layer->proportions(kMod, 1000, &row, 1, sizeof row) == KILN_ERR_UNAVAILABLE);
+    assert(said("lengths were asked for, but can't be drawn here (visuals.body_proportions is off)") == 1);
+    stop();
+}
+
 // A game call that faults (kiln.world's own guard would catch it past the lock): the lock is free, the stages are out, the
 // row says so, and the characters are the game's again.
 void fault(const char* call, bool layer) {
@@ -1112,9 +1229,21 @@ int main(int argc, char** argv) {
     if (what.starts_with("fault_layer_")) fault(argv[1] + 12, true);
     else if (what.starts_with("fault_")) fault(argv[1] + 6, false);
     else {
-        const std::map<std::string_view, void (*)()> all = {{"unused", &unused}, {"drawn", &drawn}, {"hips", &hips}, {"stopped", &stopped},
-                                                            {"crowd", &crowd}, {"late", &late}, {"many", &many}, {"refused", &refused},
-                                                            {"threads", &threads}, {"bench", &bench}};
+        const std::map<std::string_view, void (*)()> all = {{"unused", &unused},
+                                                            {"drawn", &drawn},
+                                                            {"hips", &hips},
+                                                            {"lengths", &lengths},
+                                                            {"lengths_rejected", &lengths_rejected},
+                                                            {"lengths_wrong_pass", &lengths_wrong_pass},
+                                                            {"lengths_unreached", &lengths_unreached},
+                                                            {"lengths_unavailable", &lengths_unavailable},
+                                                            {"stopped", &stopped},
+                                                            {"crowd", &crowd},
+                                                            {"late", &late},
+                                                            {"many", &many},
+                                                            {"refused", &refused},
+                                                            {"threads", &threads},
+                                                            {"bench", &bench}};
         all.at(what)();
     }
     std::printf("bone_service_test %s: PASS\n", argv[1]);

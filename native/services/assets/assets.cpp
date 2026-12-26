@@ -1259,9 +1259,30 @@ void KILN_CALL t_blob_for(KilnOwner owner, KilnStr mod, const KilnContentHash* h
     } catch (...) {  // the blob is served either way: only the account does not know whose it is
     }
 }
+uint32_t KILN_CALL t_vfx_need_room(uint32_t extra_vfx) {
+    try {
+        return store_vfx_need_room(extra_vfx);
+    } catch (...) {
+        return vfx_capacity();
+    }
+}
+void KILN_CALL t_vfx_data_notify(KilnStr mod, KilnStr id, uint32_t bytes) {
+    try {
+        store_vfx_data_notify(mod.ptr && mod.len ? std::string_view(mod.ptr, mod.len) : std::string_view{},
+                              id.ptr && id.len ? std::string_view(id.ptr, id.len) : std::string_view{}, bytes);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user) {
+    try {
+        store_vfx_set_data_sink(fn, user);
+    } catch (...) {
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
-                                              &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block};
+                                              &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

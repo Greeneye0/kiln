@@ -20,7 +20,20 @@ int main() {
     entry_check(registry_live_status().active == 0, "initializing a definition creates no live transaction");
     entry_check(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"notAField", 99}}, &why), "unknown field refuses the unpublished definition");
     entry_check(why.find("notAField") != std::string::npos, "initialization failure names the Kiln field");
-    entry_check(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"fuel.burnTime", 30}}, &why), "unproven field does not bypass mapping guards");
+    add_field(g_regs[KILN_CONTENT_ITEMS].schema, fld("fuelSetup.burnTime", 0xA0, 8, KILN_CV_TIME));
+    entry_check(registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"fuel.burnTime", 30}}, &why),
+                "read-never mapped field initializes the unpublished definition");
+    entry_check(at<int64_t>(0x41000 + 0xA0) == 30'000'000'000ll, "read-never fuel.burnTime wrote nanoseconds into the clone");
+    {
+        auto saved = g.in->regmap;
+        auto modified = std::make_shared<registry::map::RegMap>(*g.in->regmap);
+        modified->registries.at("items").rows.at("fuel.burnTime").state = registry::map::RowState::Unproven;
+        modified->registries.at("items").rows.at("fuel.burnTime").reason = "synthetic unproven";
+        g.in->regmap = modified;
+        entry_check(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"fuel.burnTime", 45}}, &why),
+                    "unproven field does not bypass mapping guards");
+        g.in->regmap = saved;
+    }
     entry_check(!registry_live_initialize_entry(KILN_CONTENT_ITEMS, clone, "a:logs", {{"hasDamage", true}}, &why), "read-only initialization is refused");
     Entry sword_clone = *reg(KILN_CONTENT_ITEMS).get(SWORD);
     // The fake config resolver recognizes this id and resolves slots from this clone's own address.

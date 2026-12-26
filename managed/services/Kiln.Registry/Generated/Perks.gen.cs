@@ -29,7 +29,7 @@ public sealed partial class PerkEntry : IRegistryEntry
     /// <summary>The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.</summary>
     public PerkArmor Armor => new(_c, _i);
 
-    /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.</summary>
+    /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The hit damage writer adds cut, pierce, blunt, fire, ice, shroud, lightning and poison, and the client's perk tooltip sums healing alongside them. The four whole-number kinds (wood, stone, metal, explosion) are not read from a perk on this build: Kiln accepts edits of them and logs a notice once per field in kiln.log.</summary>
     public PerkDamage Damage => new(_c, _i);
 }
 
@@ -81,7 +81,7 @@ public sealed partial class PerkArmor
     public double Lightning { get => RegistryCells.Double(_c, PerkFields.ArmorLightning, _i); set => RegistryCells.Set(_c, PerkFields.ArmorLightning, _i, value); }
 }
 
-/// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.</summary>
+/// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The hit damage writer adds cut, pierce, blunt, fire, ice, shroud, lightning and poison, and the client's perk tooltip sums healing alongside them. The four whole-number kinds (wood, stone, metal, explosion) are not read from a perk on this build: Kiln accepts edits of them and logs a notice once per field in kiln.log.</summary>
 public sealed partial class PerkDamage
 {
     private readonly IRegistryCells _c;
@@ -124,23 +124,23 @@ public sealed partial class PerkDamage
     [RegistryField("perks.damage.poison", RegistryApplies.Now, JoinedClient = "now")]
     public double Poison { get => RegistryCells.Double(_c, PerkFields.DamagePoison, _i); set => RegistryCells.Set(_c, PerkFields.DamagePoison, _i, value); }
 
-    /// <summary>The share of healing damage the perk adds.</summary>
-    [RegistryField("perks.damage.healing", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    /// <summary>The share of healing the perk adds (read by the client's perk tooltip; the hit damage writer adds the other eight float kinds).</summary>
+    [RegistryField("perks.damage.healing", RegistryApplies.WorldLoad, JoinedClient = "now")]
     public double Healing { get => RegistryCells.Double(_c, PerkFields.DamageHealing, _i); set => RegistryCells.Set(_c, PerkFields.DamageHealing, _i, value); }
 
-    /// <summary>The share of wood damage the perk adds.</summary>
+    /// <summary>The share of wood damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.</summary>
     [RegistryField("perks.damage.wood", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
     public int Wood { get => RegistryCells.Int(_c, PerkFields.DamageWood, _i); set => RegistryCells.Set(_c, PerkFields.DamageWood, _i, value); }
 
-    /// <summary>The share of stone damage the perk adds.</summary>
+    /// <summary>The share of stone damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.</summary>
     [RegistryField("perks.damage.stone", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
     public int Stone { get => RegistryCells.Int(_c, PerkFields.DamageStone, _i); set => RegistryCells.Set(_c, PerkFields.DamageStone, _i, value); }
 
-    /// <summary>The share of metal damage the perk adds.</summary>
+    /// <summary>The share of metal damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.</summary>
     [RegistryField("perks.damage.metal", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
     public int Metal { get => RegistryCells.Int(_c, PerkFields.DamageMetal, _i); set => RegistryCells.Set(_c, PerkFields.DamageMetal, _i, value); }
 
-    /// <summary>The share of explosion damage the perk adds.</summary>
+    /// <summary>The share of explosion damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log.</summary>
     [RegistryField("perks.damage.explosion", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
     public int Explosion { get => RegistryCells.Int(_c, PerkFields.DamageExplosion, _i); set => RegistryCells.Set(_c, PerkFields.DamageExplosion, _i, value); }
 }

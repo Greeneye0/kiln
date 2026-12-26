@@ -16,7 +16,7 @@ ROOT = HERE.parents[4]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools/kfc"))
 
-from harness import LIGHTS, P, World, decal_block, emitter_block, light_block, sprite_block  # noqa: E402
+from harness import GRASS, GRASS_SORT, KU, LIGHTS, P, UPDATE, World, decal_block, emitter_block, light_block, sprite_block  # noqa: E402
 from test_decal import count as decals, record, sort_entry, world as decal_world  # noqa: E402
 from test_starter import light_only, pair  # noqa: E402
 
@@ -28,6 +28,11 @@ BEFORE = {"particles": {None: "5ceafb12a6ee363d85b09a58c197e5f9147c290fb73112c1b
                     0.0: "0f6b1bd25c70984c2b94ca5c63375d5a63f3b0091c6b268ea4c08b7ecb8a11e1"}}
 
 
+# What the test's world has got since BEFORE was taken: the grass list of the decals and its two words in the settings. No module here writes them.
+LATER = {GRASS, GRASS_SORT}
+LATER_SETTINGS = (KU["grass_cap"], KU["grass_count"])
+
+
 def digest(w, ticks):
     h = hashlib.sha256()
     for n in range(ticks):
@@ -35,8 +40,15 @@ def digest(w, ticks):
             w.set_instance(flags=0)   # stopped: the fades and the draining run too
         w.tick()
         for key in sorted(w.buf, key=str):
+            data = bytearray(w.buf[key].data)
+            if key in LATER:
+                assert not any(data), f"{key}: an effect without a decal wrote the grass list"
+                continue
+            if key == UPDATE:
+                for at in LATER_SETTINGS:
+                    data[at:at + 4] = bytes(4)
             h.update(str(key).encode())
-            h.update(bytes(w.buf[key].data))
+            h.update(data)
     return h.hexdigest()
 
 

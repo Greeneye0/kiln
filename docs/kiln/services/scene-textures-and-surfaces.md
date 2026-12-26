@@ -79,7 +79,8 @@ Render.SurfacesAvailable, SurfaceDepthAvailable, SurfaceStats
 
 **Geometry.** The rectangle is centred on `Center`, `Width` along `Right` and `Height` along `Up` (both normalized; they
 must not be parallel). Texture (0, 0) is the corner `Center - Right x Width/2 + Up x Height/2`: the top left when Right
-points right and Up points up as you look at it. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
+points right and Up points up as you look at it. A far surface reads the mipmaps of a picture a mod set (since 1.0,
+[render-textures.md](render-textures.md#a-mods-own-picture-since-10)); a capture has none. `UvTransform` maps a corner's 0..1 position as `uv * (X, Y) + (Z, W)`;
 outside 0..1 the edge texels continue. The surface is two-sided and unlit: the texel times `Tint` (alpha included),
 blended over the scene. On an HDR display a picture already in the display's encoding (a presented capture of that
 swapchain) is tinted in that encoding; a white tint leaves every picture as captured.
@@ -89,11 +90,31 @@ depth`) is not drawn; in a frame without the scene depth the whole surface is om
 `TestedOrPlain`: tested when the frame has depth, else drawn untested. `Plain`: never tested. The depth is the one world
 faces read (reverse Z, the camera's near and far planes); the sky covers nothing.
 
+**Placing on walls and pillars.** To aim a surface at terrain, building blocks or props on the client, use
+`Crosshair.TryGet` ([client-crosshair.md](client-crosshair.md); not yet seen in a real game). Unlike
+`Queries.RaycastVoxels` (voxels only, authority) and `Build.PropBounds` / `Build.PropColliderBounds` (bounding boxes,
+authority), `Crosshair.TryGet`
+reads the game's own scene trace including props, returning a point on the flat voxel or physics collider surface rather
+than an entity's centre. Because drawn stone and masonry protrude out of that flat surface by their height-map
+displacement (typically ~0.1 m) and a single centre ray does not see a pillar or trim crossing the rest of the
+rectangle, a surface hung at `Position` with the default `DepthBias` (`0.02f`) can be partly hidden behind raised stones
+or relief. Setting `DepthBias` to about `0.15f` clears typical stone displacement today; the drawback is that a player,
+creature or object standing closer than that bias in front of the surface is painted over by it. No call in this release
+reads the displaced visual surface over an area.
+
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
-windows, every overlay frame while live, in `Priority` then creation order. A surface whose texture is not Ready
+windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera
+from `camera/VisualFrameReady` (stamped to match the same present as the scene and depth copy; falling back to
+`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). A surface whose texture is not Ready
 (`NoTexture`), which is behind the camera or wholly off one side of the screen (`OutOfView`), which has no camera this
 frame (`NoCamera`, a menu) or is `Hidden` is skipped for that frame and says so in `LastFrame`. `Frame` is the present
 count of the last frame that drew it.
+
+**Upscaling and frame generation.** Upscalers (DLSS, FSR) add no camera delay. The game has no built-in frame
+generation. Next to external frame-generation injectors (Streamline, OptiScaler), Kiln's overlay defaults to off; if
+forced on (`KILN_UI_OVERLAY=1`), an interpolated frame has no `VisualFrameReady` of its own and shows an intermediate
+viewpoint, so surfaces on generated frames can be off by up to half a frame. Driver-level frame generation runs on the
+already-presented picture after Kiln's overlay is drawn on it.
 
 **Overrides.** Each `OverrideSurface` edit gets the surface and the pass so far and returns the pass to use. Edits apply
 in registration order, in managed code on the thread that draws, updates or (un)registers, never in the overlay's frame.
@@ -150,6 +171,8 @@ non-null pointers; the version stays 9.
 ## Remaining real-client observations
 
 - A moving wall crossing a Tested surface under each anti-aliasing path (FSR, DLSS, and one that does not upscale, where
-  the surface must be omitted or drawn plain).
+  the surface must be omitted or drawn plain), plus walking, turning, aiming and camera shake to confirm surfaces stay
+  locked to the scene with the `VisualFrameReady` camera.
+- `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.

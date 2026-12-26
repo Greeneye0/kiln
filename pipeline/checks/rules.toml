@@ -17,7 +17,7 @@ why      = "no file that looks like a test, and no tool with --check, is without
 # with the whole repository and compares what it opens.
 [check.rule-views]
 run      = "pipeline/run/rule.py --find ': ' tools/pipe/views.py ."
-src      = ["**/*", "!native/third_party/**", "!third_party/**"]   # third_party/ has a submodule, which no rule looks into
+src      = ["**/*", "!native/third_party/**", "!third_party/shroudforge"]   # no rule looks into the submodule; fork-pins reads its commit
 tier     = "full"
 class    = "pure"
 cores    = 4

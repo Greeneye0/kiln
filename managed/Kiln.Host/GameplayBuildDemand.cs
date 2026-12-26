@@ -253,6 +253,7 @@ internal sealed partial class ModManager
 {
     internal void PrepareGameplayHooks()
     {
+        using var timed = StartTimes.Measure(_host.Log, "looking at the mod packages again and reading the mods' references");
         if (PackageContentBootstrap.TakePrepared() is { } prepared) _packages = prepared;
         PreparePackageFiles();
         // Zero is an ABI-pinned announcement, not demand. Old tables ignore it through the size-checked adapter.

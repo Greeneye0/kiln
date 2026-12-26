@@ -3,6 +3,9 @@
 use crate::{Error, ErrorCode, Result};
 use std::path::Path;
 
+#[path = "fast_read.rs"]
+pub(crate) mod fast_read;
+
 pub const EXTENSION: &str = "kiln";
 pub const MIME: &str = "application/vnd.kiln.mod+zip";
 /// A profile path, direct deployment and a server copy all name the single package, never its metadata folder.
@@ -33,107 +36,357 @@ pub fn is_package(path: &Path) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn archive(path: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
+fn archive(path: &Path) -> Result<zip::ZipArchive<fast_read::AtReader>> {
     archive_until(path, &|| false)
 }
 
-/// Reads exactly what an entry holds to its end (which checks its CRC) and counts it, asking `stop` between pieces: a
-/// package whose entries inflate to far more than its own size (a hostile download) can be given up on. `limit` is the
-/// declared size plus one byte, so a dishonest size shows without inflating an unbounded stream.
-#[cfg(feature = "zip")]
-fn drain_until(entry: &mut impl std::io::Read, limit: u64, stop: &dyn Fn() -> bool) -> Result<u64> {
-    use std::io::Read;
-    let mut buf = vec![0u8; 64 * 1024];
-    let (mut total, mut since) = (0u64, 0u64);
-    let mut reader = entry.take(limit);
-    loop {
-        let n = match reader.read(&mut buf) {
-            Ok(0) => return Ok(total),
-            Ok(n) => n as u64,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.into()),
-        };
-        total += n;
-        since += n;
-        if since >= 4 << 20 {
-            since = 0;
-            if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
-        }
-    }
-}
-
-/// [`archive`], asking `stop` before each entry and while it inflates ([`drain_until`]); a true answer ends it with
+/// [`archive`], asking `stop` before each entry and while it inflates; a true answer ends it with
 /// `ErrorCode::Canceled`. The checks are the same.
 #[cfg(feature = "zip")]
-fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive<std::fs::File>> {
+fn archive_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<zip::ZipArchive<fast_read::AtReader>> {
     archive_checked(path, stop, true)
 }
 
 /// [`archive_until`]; without `inflate` every check but the ones that need an entry's bytes (its real size and CRC):
-/// only for a caller that makes those for each entry it reads ([`Reader::read`]).
+/// only for a caller that makes those for each entry it reads ([`Reader::read`], [`Content::unpack`]).
 #[cfg(feature = "zip")]
-fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Result<zip::ZipArchive<std::fs::File>> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut headers = std::fs::File::open(path)?;
-    let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zip_error)?;
-    if zip.has_duplicate_names() || zip.has_overlapping_entries().map_err(zip_error)? {
+fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Result<zip::ZipArchive<fast_read::AtReader>> {
+    let mode = if inflate { InspectMode::VerifyOnly { capture_manifest: false } } else { InspectMode::HeadersOnly };
+    Ok(inspect_archive(path, mode, fast_read::play_workers(), stop)?.zip)
+}
+
+#[cfg(feature = "zip")]
+enum InspectMode {
+    HeadersOnly,
+    VerifyOnly { capture_manifest: bool },
+    HashEntries { capture_manifest: bool, hash_whole_file: bool },
+}
+
+#[cfg(feature = "zip")]
+struct EntryMeta {
+    name: String,
+    is_dir: bool,
+    declared: u64,
+    compressed_size: u64,
+    crc32: u32,
+    flags: u16,
+    compression: zip::CompressionMethod,
+    header_start: u64,
+    central_header_start: u64,
+}
+
+#[cfg(feature = "zip")]
+struct InspectedArchive {
+    zip: zip::ZipArchive<fast_read::AtReader>,
+    whole_sha256: Option<String>,
+    entries: Vec<(String, Option<(String, u64)>)>,
+    manifest: Option<Vec<u8>>,
+    #[cfg(feature = "cooktools")]
+    stamp: Option<(fast_read::FileIdentity, String)>,
+}
+
+/// Streams an entry through EOF (which checks its CRC) up to `declared + 1` bytes, asking `stop` every 4 MiB,
+/// optionally computing its SHA-256 and capturing its bytes (for `kiln.mod.json`).
+#[cfg(feature = "zip")]
+fn stream_entry_until(
+    entry: &mut impl std::io::Read,
+    declared: u64,
+    buf: &mut [u8],
+    hash: bool,
+    mut capture: Option<&mut Vec<u8>>,
+    stop: &dyn Fn() -> bool,
+) -> Result<(u64, Option<String>)> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut digest = hash.then(Sha256::new);
+    let (mut total, mut since) = (0u64, 0u64);
+    let mut reader = entry.take(declared.saturating_add(1));
+    loop {
+        let n = match reader.read(buf) {
+            Ok(0) => return Ok((total, digest.map(|d| crate::hash::hex(&d.finalize())))),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(d) = &mut digest {
+            d.update(&buf[..n]);
+        }
+        if let Some(out) = capture.as_deref_mut() {
+            out.extend_from_slice(&buf[..n]);
+        }
+        total += n as u64;
+        since += n as u64;
+        if since >= fast_read::STOP_EVERY_BYTES {
+            since = 0;
+            if stop() {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
+            }
+        }
+    }
+}
+
+/// Checks one entry's `by_index`, optional inflate/CRC/size/SHA-256, central reparse attribute, local header
+/// consistency, and (for the last entry) central-directory end marker. Matches the exact check order of `archive_checked`.
+#[cfg(feature = "zip")]
+fn check_one_entry(
+    zip: &mut zip::ZipArchive<fast_read::AtReader>,
+    headers: &mut fast_read::AtReader,
+    i: usize,
+    zip_len: usize,
+    meta: &EntryMeta,
+    inflate: bool,
+    hash_entry: bool,
+    capture_manifest: bool,
+    buf: &mut [u8],
+    stop: &dyn Fn() -> bool,
+) -> Result<(Option<(String, u64)>, Option<Vec<u8>>)> {
+    let mut entry = zip.by_index(i).map_err(zip_error)?; // encrypted / unsupported entries refuse here
+    let mut manifest_bytes = None;
+    let mut sha_size = None;
+    if inflate {
+        #[cfg(test)]
+        if !meta.is_dir { fast_read::counters::inc_zip_entry_inflated(); }
+        let want_manifest = capture_manifest && !meta.is_dir && meta.name == crate::manifest::KILN_MANIFEST;
+        let mut cap = want_manifest.then(|| Vec::with_capacity(meta.declared.min(64 * 1024) as usize));
+        let (read_len, sha) = stream_entry_until(&mut entry, meta.declared, buf, hash_entry && !meta.is_dir, cap.as_mut(), stop)?;
+        if read_len != meta.declared {
+            return Err(Error::invalid(format!(".kiln entry size mismatch: {}", meta.name)));
+        }
+        if hash_entry && !meta.is_dir { sha_size = Some((sha.expect("hashed"), read_len)); }
+        manifest_bytes = cap;
+    }
+    let expected_name_raw = entry.name_raw().to_vec();
+    drop(entry);
+
+    let mut attrs = [0; 4];
+    headers.read_exact_at(meta.central_header_start + 38, &mut attrs)?;
+    if u32::from_le_bytes(attrs) & 0x400 != 0 {
+        return Err(Error::invalid(format!("reparse point in .kiln entry: {}", meta.name)));
+    }
+    let mut local = [0; 30];
+    headers.read_exact_at(meta.header_start, &mut local)?;
+    let word = |k| u16::from_le_bytes([local[k], local[k + 1]]);
+    let dword = |k| u32::from_le_bytes(local[k..k + 4].try_into().unwrap());
+    let mut raw = vec![0; word(26) as usize];
+    headers.read_exact_at(meta.header_start + 30, &mut raw)?;
+    let size_matches = |size: u32, expected: u64| size == u32::MAX || u64::from(size) == expected;
+    if raw != expected_name_raw || word(6) != meta.flags || word(6) & 0x41 != 0
+        || !matches!((word(8), meta.compression), (0, zip::CompressionMethod::Stored) | (8, zip::CompressionMethod::Deflated))
+        || (word(6) & 8 == 0 && (dword(14) != meta.crc32
+            || !size_matches(dword(18), meta.compressed_size) || !size_matches(dword(22), meta.declared)))
+    {
+        return Err(Error::invalid(format!("inconsistent local .kiln entry header: {}", meta.name)));
+    }
+    if i + 1 == zip_len {
+        let mut lengths = [0; 6];
+        headers.read_exact_at(meta.central_header_start + 28, &mut lengths)?;
+        let variable: u64 = lengths.chunks_exact(2).map(|b| u64::from(u16::from_le_bytes([b[0], b[1]]))).sum();
+        let mut end = [0; 4];
+        headers.read_exact_at(meta.central_header_start + 28 + 6 + 12 + variable, &mut end)?;
+        if &end != b"PK\x05\x06" && &end != b"PK\x06\x06" {
+            return Err(Error::invalid(".kiln directory entry count mismatch"));
+        }
+    }
+    Ok((sha_size, manifest_bytes))
+}
+
+/// Whether the directory alone already shows entries that lie over each other or over the directory, as a small package that
+/// unpacks to a huge one does. A local header can only add an extra field (at most 64 KiB) to what is counted here.
+#[cfg(feature = "zip")]
+fn directory_overlaps(zip: &zip::ZipArchive<fast_read::AtReader>) -> bool {
+    let mut ranges = Vec::with_capacity(zip.len());
+    for i in 0..zip.len() {
+        let Ok(e) = zip.by_index_data(i) else { return true };
+        let Some(end) = e.header_start().checked_add(30 + e.name_raw().len() as u64).and_then(|at| at.checked_add(e.compressed_size())) else { return true };
+        ranges.push((e.header_start(), end));
+    }
+    ranges.sort_unstable();
+    ranges.iter().any(|r| r.1 > zip.central_directory_start()) || ranges.windows(2).any(|w| w[0].1 > w[1].0)
+}
+
+/// Validates (and optionally hashes) every entry of a `.kiln` package in one pass via `fast_read::run_indexed_with`.
+/// Returns entries in package order and preserves the exact first-in-order error of serial `archive_checked`.
+#[cfg(feature = "zip")]
+fn inspect_archive(path: &Path, mode: InspectMode, workers: usize, stop: &dyn Fn() -> bool) -> Result<InspectedArchive> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    if stop() {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
+    }
+    let (inflate, hash_entries, capture_manifest, hash_whole_file) = match mode {
+        InspectMode::HeadersOnly => (false, false, false, false),
+        InspectMode::VerifyOnly { capture_manifest } => (true, false, capture_manifest, false),
+        InspectMode::HashEntries { capture_manifest, hash_whole_file } => (true, true, capture_manifest, hash_whole_file),
+    };
+    let workers = workers.max(1);
+    let io = Arc::new(fast_read::IoLimiter::new(fast_read::io_concurrency(workers)));
+    let reader = fast_read::AtReader::open(path, io)?;
+    let mut zip = zip::ZipArchive::new(reader.clone()).map_err(zip_error)?;
+    // The exact answer needs every entry's local header, which is one place in the file per entry: a hard disk would go
+    // through the whole package once for that alone. What the directory alone shows is refused here, before anything is
+    // unpacked; the rest is asked below, when all headers were read.
+    let overlap_later = inflate && !directory_overlaps(&zip);
+    let overlaps = |zip: &mut zip::ZipArchive<fast_read::AtReader>| match zip.has_overlapping_entries().map_err(zip_error) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(Error::invalid("duplicate or overlapping .kiln entries")),
+        Err(e) => Err(e),
+    };
+    if zip.has_duplicate_names() {
         return Err(Error::invalid("duplicate or overlapping .kiln entries"));
     }
+    if !overlap_later { overlaps(&mut zip)?; }
+
+    // Phase 1: central directory metadata checks in package order (no entry payload I/O).
+    // On error at `k`, still check `0..=k` in Phase 2 so earlier entry errors (or `by_index(k)`) win in order.
+    let zip_len = zip.len();
     let mut names = std::collections::BTreeMap::new();
     let mut total = 0u64;
-    let zip_len = zip.len();
+    let mut first_meta_err: Option<(usize, Error)> = None;
+    let mut metas = Vec::with_capacity(zip_len);
     for i in 0..zip_len {
-        if stop() { return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")); }
-        let mut entry = zip.by_index(i).map_err(zip_error)?; // encrypted / unsupported entries refuse here
-        let name = entry.name().map_err(zip_error)?.into_owned();
+        if stop() {
+            return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
+        }
+        let entry = zip.by_index_data(i).map_err(zip_error)?;
+        let name = match entry.name().map_err(zip_error) {
+            Ok(n) => n.into_owned(),
+            Err(e) => { first_meta_err = Some((i, e)); break; }
+        };
         let rel = name.strip_suffix('/').unwrap_or(&name);
-        crate::bundle::safe_rel_path(rel)?;
+        if let Err(e) = crate::bundle::safe_rel_path(rel) {
+            first_meta_err = Some((i, e));
+            break;
+        }
         if name.contains('\\') || rel.split('/').any(|p| p.is_empty() || p == "." || p == "..")
             || entry.is_symlink() || rel.split('/').any(crate::modpack::pack::windows_device)
             || names.insert(crate::modpack::pack::fold_name(rel), entry.is_dir()).is_some()
             || !matches!(entry.compression(), zip::CompressionMethod::Stored | zip::CompressionMethod::Deflated)
         {
-            return Err(Error::invalid(format!("unsafe or duplicate .kiln entry: {name}")));
+            first_meta_err = Some((i, Error::invalid(format!("unsafe or duplicate .kiln entry: {name}"))));
+            break;
         }
         let declared = entry.size();
-        total = total.checked_add(declared).ok_or_else(|| Error::invalid(".kiln declared size overflow"))?;
-        // No policy caps: the declared size is the bound, not an arbitrary byte/entry limit. Reading through EOF also
-        // checks the CRC. One extra byte detects dishonest sizes without inflating an unbounded stream.
-        if inflate && drain_until(&mut entry, declared.saturating_add(1), stop)? != declared {
-            return Err(Error::invalid(format!(".kiln entry size mismatch: {name}")));
-        }
+        total = match total.checked_add(declared) {
+            Some(t) => t,
+            None => { first_meta_err = Some((i, Error::invalid(".kiln declared size overflow"))); break; }
+        };
+        metas.push(EntryMeta {
+            name, is_dir: entry.is_dir(), declared, compressed_size: entry.compressed_size(),
+            crc32: entry.crc32(), flags: entry.flags().as_u16(), compression: entry.compression(),
+            header_start: entry.header_start(), central_header_start: entry.central_header_start(),
+        });
+    }
 
-        // ZipArchive indexes central names and flags. A streaming reader sees the local ones instead. Check
-        // after consuming the entry: the cloned handle shares its cursor, and by_index seeks for the next entry.
-        headers.seek(SeekFrom::Start(entry.central_header_start() + 38))?;
-        let mut attrs = [0; 4];
-        headers.read_exact(&mut attrs)?;
-        if u32::from_le_bytes(attrs) & 0x400 != 0 { return Err(Error::invalid(format!("reparse point in .kiln entry: {name}"))); }
-        headers.seek(SeekFrom::Start(entry.header_start()))?;
-        let mut local = [0; 30];
-        headers.read_exact(&mut local)?;
-        let word = |i| u16::from_le_bytes([local[i], local[i + 1]]);
-        let dword = |i| u32::from_le_bytes(local[i..i + 4].try_into().unwrap());
-        let mut raw = vec![0; word(26) as usize];
-        headers.read_exact(&mut raw)?;
-        let size_matches = |size: u32, expected: u64| size == u32::MAX || u64::from(size) == expected;
-        if raw != entry.name_raw() || word(6) != entry.flags().as_u16() || word(6) & 0x41 != 0
-            || !matches!((word(8), entry.compression()), (0, zip::CompressionMethod::Stored) | (8, zip::CompressionMethod::Deflated)) || (word(6) & 8 == 0 && (dword(14) != entry.crc32()
-            || !size_matches(dword(18), entry.compressed_size()) || !size_matches(dword(22), declared))) {
-            return Err(Error::invalid(format!("inconsistent local .kiln entry header: {name}")));
-        }
-        if i + 1 == zip_len {
-            // ZipArchive stops at the declared entry count. The last indexed record must actually end the directory.
-            headers.seek(SeekFrom::Start(entry.central_header_start() + 28))?;
-            let mut lengths = [0; 6];
-            headers.read_exact(&mut lengths)?;
-            let variable: i64 = lengths.chunks_exact(2).map(|b| i64::from(u16::from_le_bytes([b[0], b[1]]))).sum();
-            headers.seek(SeekFrom::Current(12 + variable))?;
-            let mut end = [0; 4];
-            headers.read_exact(&mut end)?;
-            if &end != b"PK\x05\x06" && &end != b"PK\x06\x06" { return Err(Error::invalid(".kiln directory entry count mismatch")); }
+    // Phase 2: per-entry `by_index`, inflate/CRC/size/hash, local header & directory end (+ optional whole-file SHA-256).
+    let work_len = first_meta_err.as_ref().map_or(zip_len, |(idx, _)| idx + 1);
+    // Entries are read behind one pass over the file. Without a hash to make, the pass is only there for that: not for a
+    // small package, nor on one thread, where the entries are one stream already.
+    let threads = inflate && workers > 1 && reader.len() >= fast_read::PARALLEL_MIN_BYTES;
+    let do_whole = first_meta_err.is_none() && (hash_whole_file || (threads && zip_len >= fast_read::PARALLEL_MIN_ENTRIES));
+    let mut starts: Vec<u64> = metas.iter().map(|m| m.header_start).chain([zip.central_directory_start()]).collect();
+    starts.sort_unstable();
+    let behind = |m: &EntryMeta| {
+        let next = starts[starts.partition_point(|s| *s <= m.header_start).min(starts.len() - 1)];
+        next.saturating_add(fast_read::ZIP_BUF_BYTES as u64).min(reader.len()) // what a full buffer reads beyond its end
+    };
+    let pass = fast_read::Pass::new();
+    let meta_err_idx = first_meta_err.as_ref().map(|(idx, _)| *idx);
+    let offset = usize::from(do_whole);
+    let eff_workers = if inflate { workers } else { 1 };
+    let min_items = if do_whole { 2 } else { fast_read::PARALLEL_MIN_ENTRIES };
+
+    let abort_whole = AtomicBool::new(false);
+    let whole_slot: Mutex<Option<String>> = Mutex::new(None);
+    let manifest_slot: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+    let slots: Vec<Mutex<Option<Option<(String, u64)>>>> = if hash_entries && first_meta_err.is_none() {
+        (0..zip_len).map(|_| Mutex::new(None)).collect()
+    } else {
+        Vec::new()
+    };
+
+    let run = fast_read::run_indexed_with(
+        work_len + offset,
+        reader.len(),
+        min_items,
+        eff_workers,
+        stop,
+        || (zip.clone(), reader.clone()),
+        |item, (w_zip, w_headers), _, buf, check| {
+            if do_whole && item == 0 {
+                let sha = reader.pass_over(hash_whole_file, &pass, buf, check, &abort_whole)?;
+                *whole_slot.lock().unwrap_or_else(|e| e.into_inner()) = sha;
+                return Ok(());
+            }
+            let i = item - offset;
+            if meta_err_idx == Some(i) {
+                if let Err(e) = w_zip.by_index(i).map_err(zip_error) {
+                    abort_whole.store(true, Ordering::Release);
+                    return Err(e);
+                }
+                return Ok(());
+            }
+            if do_whole && inflate && !pass.wait_for(behind(&metas[i]), check) {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
+            }
+            let (sha_size, cap) = match check_one_entry(
+                w_zip, w_headers, i, zip_len, &metas[i], inflate, hash_entries, capture_manifest, buf, check,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    if e.code != ErrorCode::Canceled { abort_whole.store(true, Ordering::Release); }
+                    return Err(e);
+                }
+            };
+            if let Some(bytes) = cap { *manifest_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(bytes); }
+            if !slots.is_empty() { *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(sha_size); }
+            Ok(())
+        },
+    );
+    if run.as_ref().is_err_and(|e| e.code == ErrorCode::Canceled) {
+        return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln."));
+    }
+    if overlap_later { overlaps(&mut zip)?; } // comes before every other fault of the package
+    run?;
+    if let Some((_, err)) = first_meta_err {
+        return Err(err);
+    }
+    if inflate && !reader.unchanged() {
+        return Err(Error::new(ErrorCode::HashMismatch, "the package changed while it was read"));
+    }
+    let whole_sha256 = whole_slot.into_inner().unwrap_or_else(|e| e.into_inner());
+    let manifest = manifest_slot.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut entries = Vec::new();
+    if hash_entries {
+        entries.reserve(zip_len);
+        for (meta, slot) in metas.into_iter().zip(slots) {
+            entries.push((meta.name, slot.into_inner().unwrap_or_else(|e| e.into_inner()).expect("checked")));
         }
     }
+
+    #[cfg(feature = "cooktools")]
+    let stamp = if hash_whole_file {
+        // here the change time does count: what is handed on to the cook must be the very file that was read
+        let id = Some(reader.identity()).filter(fast_read::FileIdentity::is_strong);
+        id.and_then(|id| {
+            let mut r = reader.clone();
+            let cd_start = zip.central_directory_start();
+            let end = reader.len().min(cd_start.saturating_add(64 << 20));
+            let mut h = <sha2::Sha256 as sha2::Digest>::new();
+            let mut buf = vec![0u8; 32 * 1024];
+            let mut off = cd_start;
+            while off < end {
+                let want = ((end - off) as usize).min(buf.len());
+                r.read_exact_at(off, &mut buf[..want]).ok()?;
+                sha2::Digest::update(&mut h, &buf[..want]);
+                off += want as u64;
+            }
+            (fast_read::FileIdentity::of_path(path) == Some(id)).then(|| (id, crate::hash::hex(&sha2::Digest::finalize(h))))
+        })
+    } else {
+        None
+    };
+
     for (key, dir) in &names {
         if !dir {
             let prefix = format!("{key}/");
@@ -142,7 +395,14 @@ fn archive_checked(path: &Path, stop: &dyn Fn() -> bool, inflate: bool) -> Resul
             }
         }
     }
-    Ok(zip)
+    Ok(InspectedArchive {
+        zip,
+        whole_sha256,
+        entries,
+        manifest,
+        #[cfg(feature = "cooktools")]
+        stamp,
+    })
 }
 
 #[cfg(feature = "zip")]
@@ -164,20 +424,21 @@ pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
 /// download the player may give up on while it is checked (crate::install_link).
 #[cfg(feature = "zip")]
 pub(crate) fn manifest_until(path: &Path, stop: &dyn Fn() -> bool) -> Result<crate::manifest::KilnManifest> {
-    use std::io::Read;
-    let mut zip = archive_until(path, stop)?;
-    let entry = zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
-    let size = entry.size();
-    let mut bytes = Vec::new();
-    entry.take(size.saturating_add(1)).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 != size { return Err(Error::invalid(".kiln manifest length mismatch")); }
+    let mut inspected = inspect_archive(path, InspectMode::VerifyOnly { capture_manifest: true }, fast_read::play_workers(), stop)?;
+    let bytes = match inspected.manifest {
+        Some(b) => b,
+        None => {
+            let _ = inspected.zip.by_name(crate::manifest::KILN_MANIFEST).map_err(zip_error)?;
+            return Err(Error::invalid(".kiln manifest length mismatch"));
+        }
+    };
     let parsed = crate::manifest::parse_kiln(&crate::manifest::decode_text(&bytes))?;
-    library_inventory(&parsed, &mut zip)?;
+    library_inventory(&parsed, &mut inspected.zip)?;
     Ok(parsed)
 }
 
 #[cfg(feature = "zip")]
-fn library_inventory(m: &crate::manifest::KilnManifest, zip: &mut zip::ZipArchive<std::fs::File>) -> Result<()> {
+fn library_inventory<R: std::io::Read + std::io::Seek>(m: &crate::manifest::KilnManifest, zip: &mut zip::ZipArchive<R>) -> Result<()> {
     if m.libraries.is_none() { return Ok(()); }
     let names = zip.file_names().map(|name| name.map(|s| s.into_owned()).map_err(zip_error))
         .collect::<Result<std::collections::BTreeSet<_>>>()?;
@@ -465,24 +726,16 @@ pub fn may_cook(_: &Path) -> bool { true }
 /// assets/cooked omitted. ZIP order, compression, timestamps and mirrored Library metadata do not count.
 #[cfg(feature = "zip")]
 pub fn logical_hash(path: &Path) -> Result<String> {
-    use std::io::Read;
-    use sha2::{Digest, Sha256};
-    let mut zip = archive(path)?;
-    let mut records = Vec::new();
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(zip_error)?;
-        if entry.is_dir() { continue; }
-        let path = entry.name().map_err(zip_error)?.into_owned();
-        let size = entry.size();
-        let mut digest = Sha256::new();
-        let mut buf = [0u8; 65536];
-        loop {
-            let n = entry.read(&mut buf)?;
-            if n == 0 { break; }
-            digest.update(&buf[..n]);
-        }
-        records.push(crate::hash::Record { path, size, sha256: crate::hash::hex(&digest.finalize()) });
-    }
+    let inspected = inspect_archive(
+        path,
+        InspectMode::HashEntries { capture_manifest: false, hash_whole_file: false },
+        fast_read::play_workers(),
+        &|| false,
+    )?;
+    let records = inspected.entries.into_iter().filter_map(|(path, sha_size)| {
+        let (sha256, size) = sha_size?;
+        Some(crate::hash::Record { path, size, sha256 })
+    });
     crate::hash::mod_identity_records(records)
 }
 #[cfg(not(feature = "zip"))]
@@ -520,15 +773,34 @@ fn cook_output(name: &str, dir: bool) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn copy_hashed(from: &mut impl std::io::Read, to: &mut impl std::io::Write) -> Result<(String, u64)> {
+fn copy_hashed_until(
+    from: &mut impl std::io::Read,
+    to: &mut impl std::io::Write,
+    declared: u64,
+    buf: &mut [u8],
+    stop: &dyn Fn() -> bool,
+) -> Result<(String, u64)> {
     use sha2::{Digest, Sha256};
-    let (mut digest, mut size, mut buf) = (Sha256::new(), 0u64, vec![0u8; 65536]);
+    use std::io::Read;
+    let (mut digest, mut size, mut since) = (Sha256::new(), 0u64, 0u64);
+    let mut reader = from.take(declared.saturating_add(1));
     loop {
-        let n = from.read(&mut buf)?;
-        if n == 0 { return Ok((crate::hash::hex(&digest.finalize()), size)); }
+        let n = match reader.read(buf) {
+            Ok(0) => return Ok((crate::hash::hex(&digest.finalize()), size)),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
         digest.update(&buf[..n]);
         to.write_all(&buf[..n])?;
         size += n as u64;
+        since += n as u64;
+        if since >= fast_read::STOP_EVERY_BYTES {
+            since = 0;
+            if stop() {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled while unpacking the .kiln."));
+            }
+        }
     }
 }
 
@@ -567,28 +839,65 @@ fn held(_: &Path) -> bool { false }
 /// Reads a package (validated as an install does) for its unpacked folder.
 #[cfg(feature = "zip")]
 pub fn content(path: &Path) -> Result<Content> {
-    let (sha256, _) = crate::hash::sha256_file(path)?;
-    let mut zip = archive(path)?;
-    let (mut entries, mut records, mut manifest) = (std::collections::BTreeMap::new(), Vec::new(), None);
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(zip_error)?;
-        let name = entry.name().map_err(zip_error)?.into_owned();
-        if entry.is_dir() {
-            entries.insert(name, None);
-            continue;
-        }
-        let mut bytes = Vec::new();
-        let (sha, size) = if name == crate::manifest::KILN_MANIFEST { copy_hashed(&mut entry, &mut bytes)? } else { copy_hashed(&mut entry, &mut std::io::sink())? };
-        if name == crate::manifest::KILN_MANIFEST { manifest = Some(bytes); }
-        records.push(crate::hash::Record { path: name.clone(), size, sha256: sha.clone() });
-        entries.insert(name, Some((sha, size)));
-    }
-    let m = crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest.ok_or_else(|| Error::invalid(".kiln has no kiln.mod.json"))?))?;
+    content_until(path, fast_read::play_workers(), &|| false)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn content_until(path: &Path, workers: usize, stop: &dyn Fn() -> bool) -> Result<Content> {
+    let inspected = inspect_archive(
+        path,
+        InspectMode::HashEntries { capture_manifest: true, hash_whole_file: true },
+        workers,
+        stop,
+    )?;
+    content_from_inspected(inspected)
+}
+
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) fn content_stamped(
+    path: &Path,
+    workers: usize,
+    stop: &dyn Fn() -> bool,
+) -> Result<(Content, Option<fast_read::handoff::Stamp>)> {
+    let mut inspected = inspect_archive(
+        path,
+        InspectMode::HashEntries { capture_manifest: true, hash_whole_file: true },
+        workers,
+        stop,
+    )?;
+    let stamp = inspected.stamp.take();
+    Ok((content_from_inspected(inspected)?, stamp))
+}
+
+#[cfg(all(feature = "zip", feature = "cooktools"))]
+pub(crate) fn same_package(path: &Path, stamp: &fast_read::handoff::Stamp) -> bool {
+    stamp.0.is_strong()
+        && fast_read::FileIdentity::of_path(path).is_some_and(|now| now == stamp.0)
+        && directory_hash(path).as_deref() == Some(stamp.1.as_str())
+}
+
+#[cfg(feature = "zip")]
+fn content_from_inspected(inspected: InspectedArchive) -> Result<Content> {
+    let sha256 = inspected.whole_sha256.expect("whole file hashed");
+    let manifest = inspected.manifest.ok_or_else(|| Error::invalid(".kiln has no kiln.mod.json"))?;
+    let m = crate::manifest::parse_kiln(&crate::manifest::decode_text(&manifest))?;
     let kiln = m.kiln_range().map(str::to_owned);
+    let mut entries = std::collections::BTreeMap::new();
+    let mut records = Vec::with_capacity(inspected.entries.len());
+    for (name, sha_size) in inspected.entries {
+        if let Some((ref sha, size)) = sha_size {
+            records.push(crate::hash::Record { path: name.clone(), size, sha256: sha.clone() });
+        }
+        entries.insert(name, sha_size);
+    }
     Ok(Content { sha256, id: m.id, name: m.name, identity: crate::hash::mod_identity_records(records)?, kiln, entries })
 }
 #[cfg(not(feature = "zip"))]
 pub fn content(_: &Path) -> Result<Content> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
+#[cfg(all(not(feature = "zip"), feature = "cooktools"))]
+pub(crate) fn content_until(_: &Path, _: usize, _: &dyn Fn() -> bool) -> Result<Content> {
+    Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
+}
 
 impl Content {
     /// Its folder in a game whose mods keep their data in `data` (`kiln/data`, or the profile's data folder).
@@ -616,9 +925,14 @@ impl Content {
     /// [`Content::complete`]; with `set_aside` also when a cook's set-aside lies there (`assets/.kiln-cooked-prev-*`, not
     /// looked into): it may hold the only cooked files the mod has, which unpacking the package again would delete.
     pub(crate) fn holds(&self, root: &Path, set_aside: bool) -> bool {
+        self.holds_until(root, set_aside, fast_read::play_workers(), &|| false).unwrap_or(false)
+    }
+
+    /// [`Content::holds`], hashing package files across up to `workers` threads; returns `None` if `stop()` fired.
+    pub(crate) fn holds_until(&self, root: &Path, set_aside: bool, workers: usize, stop: &dyn Fn() -> bool) -> Option<bool> {
         let plain = |m: &std::fs::Metadata| !m.file_type().is_symlink() && !crate::hash::is_reparse_point(m);
         if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir() && plain(&m)) {
-            return false;
+            return Some(false);
         }
         let mut expected = std::collections::HashSet::new();
         for name in self.entries.keys() {
@@ -627,38 +941,50 @@ impl Content {
                 key = &key[..i];
             }
         }
+        let mut to_hash: Vec<(std::path::PathBuf, &str, Option<u64>, u64)> = Vec::new();
         let mut pending = vec![(root.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = pending.pop() {
-            let Ok(list) = std::fs::read_dir(&dir) else { return false };
+            if stop() {
+                return None;
+            }
+            let Ok(list) = std::fs::read_dir(&dir) else { return Some(false) };
             for e in list {
                 let Some((path, meta, name)) = e.ok().and_then(|e| {
                     let name = e.file_name().to_str().map(|n| if prefix.is_empty() { n.to_string() } else { format!("{prefix}/{n}") })?;
                     Some((e.path(), std::fs::symlink_metadata(e.path()).ok()?, name))
-                }) else { return false };
+                }) else { return Some(false) };
                 if !plain(&meta) {
-                    return false;
+                    return Some(false);
                 }
                 if !expected.remove(&name) {
                     if set_aside && meta.is_dir() && prefix == "assets" && name["assets/".len()..].starts_with(PREV_PREFIX) {
                         continue;
                     }
                     if !cook_output(&name, meta.is_dir()) {
-                        return false;
+                        return Some(false);
                     }
                 } else if meta.is_dir() {
                     if matches!(self.entries.get(&name), Some(Some(_))) {
-                        return false;
+                        return Some(false);
                     }
-                } else if !meta.permissions().readonly() || !matches!(self.entries.get(&name), Some(Some((sha, size)))
-                    if *size == meta.len() && crate::hash::sha256_file(&path).is_ok_and(|(have, _)| have == *sha)) {
-                    return false;
+                } else if !meta.is_file() || !meta.permissions().readonly() {
+                    return Some(false);
+                } else if let Some(Some((sha, size))) = self.entries.get(&name)
+                    && *size == meta.len()
+                {
+                    to_hash.push((path.clone(), sha.as_str(), Some(*size), *size));
+                } else {
+                    return Some(false);
                 }
                 if meta.is_dir() {
                     pending.push((path, name));
                 }
             }
         }
-        expected.is_empty()
+        if !expected.is_empty() {
+            return Some(false);
+        }
+        fast_read::verify_files_sha256(&to_hash, workers, stop)
     }
 
     /// Unpacks the package at `package` into `root` as Kiln.Host does, unless `root` holds it already ([`complete`]:
@@ -667,8 +993,15 @@ impl Content {
     /// has it open ([`in_use`]: `GameRunning`, nothing moved).
     #[cfg(feature = "zip")]
     pub fn unpack(&self, package: &Path, root: &Path) -> Result<()> {
-        if self.holds(root, true) {
-            return Ok(());
+        self.unpack_until(package, root, fast_read::play_workers(), &|| false)
+    }
+
+    #[cfg(feature = "zip")]
+    pub(crate) fn unpack_until(&self, package: &Path, root: &Path, workers: usize, stop: &dyn Fn() -> bool) -> Result<()> {
+        match self.holds_until(root, true, workers, stop) {
+            Some(true) => return Ok(()),
+            Some(false) => {}
+            None => return Err(Error::new(ErrorCode::Canceled, "Canceled while checking the .kiln.")),
         }
         // asked before the work, and again right before the folder moves
         let not_in_use = || -> Result<()> {
@@ -684,23 +1017,61 @@ impl Content {
             return Err(Error::new(ErrorCode::Refused, format!("{}: the package folder is a link", parent.display())));
         }
         let staging = crate::library::TempDir::new(parent, "tmp")?;
-        let mut zip = archive(package)?;
-        for i in 0..zip.len() {
-            let mut entry = zip.by_index(i).map_err(zip_error)?;
+        // Header/structure checks without unpacking, then one pass that writes and hashes every entry.
+        let zip = inspect_archive(package, InspectMode::HeadersOnly, workers, stop)?.zip;
+        let zip_len = zip.len();
+        if zip_len != self.entries.len() {
+            return Err(Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display())));
+        }
+        let mut file_jobs: Vec<(usize, String, std::path::PathBuf, u64, &str, u64)> = Vec::new();
+        let mut total_bytes = 0u64;
+        for i in 0..zip_len {
+            if stop() {
+                return Err(Error::new(ErrorCode::Canceled, "Canceled while unpacking the .kiln."));
+            }
+            let entry = zip.by_index_data(i).map_err(zip_error)?;
             let name = entry.name().map_err(zip_error)?.into_owned();
             let path = staging.path().join(name.trim_end_matches('/'));
             std::fs::create_dir_all(if entry.is_dir() { &path } else { path.parent().unwrap_or(staging.path()) })?;
             if entry.is_dir() {
+                if self.entries.get(&name) != Some(&None) {
+                    return Err(Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display())));
+                }
                 continue;
             }
-            let mut file = std::fs::File::create_new(&path).map_err(crate::util::io_at(&path, "creating"))?;
-            if Some(&Some(copy_hashed(&mut entry, &mut file)?)) != self.entries.get(&name) {
+            let Some(Some((sha, expected_size))) = self.entries.get(&name) else {
                 return Err(Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display())));
-            }
-            let mut perms = file.metadata()?.permissions();
-            perms.set_readonly(true);
-            file.set_permissions(perms)?;
+            };
+            let declared = entry.size();
+            total_bytes = total_bytes.saturating_add(declared);
+            file_jobs.push((i, name, path, declared, sha.as_str(), *expected_size));
         }
+        fast_read::run_indexed_with(
+            file_jobs.len(),
+            total_bytes,
+            fast_read::PARALLEL_MIN_ENTRIES,
+            workers,
+            stop,
+            || zip.clone(),
+            |j, z, _, buf, check| {
+                let (idx, name, path, declared, want_sha, want_size) = &file_jobs[j];
+                let mut entry = z.by_index(*idx).map_err(zip_error)?;
+                #[cfg(test)]
+                fast_read::counters::inc_zip_entry_inflated();
+                let mut file = std::fs::File::create_new(path).map_err(crate::util::io_at(path, "creating"))?;
+                let (got_sha, got_size) = copy_hashed_until(&mut entry, &mut file, *declared, buf, check)?;
+                if got_size != *declared {
+                    return Err(Error::invalid(format!(".kiln entry size mismatch: {name}")));
+                }
+                if got_sha != *want_sha || got_size != *want_size {
+                    return Err(Error::new(ErrorCode::HashMismatch, format!("{}: the package changed while it was unpacked", package.display())));
+                }
+                let mut perms = file.metadata()?.permissions();
+                perms.set_readonly(true);
+                file.set_permissions(perms)?;
+                Ok(())
+            },
+        )?;
         // what is there (damaged, or a link: moved as a link, never followed) goes once the new folder is in its place
         not_in_use()?;
         let damaged = staging.path().with_extension("old");
@@ -718,6 +1089,10 @@ impl Content {
     }
     #[cfg(not(feature = "zip"))]
     pub fn unpack(&self, _: &Path, _: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support")) }
+    #[cfg(all(not(feature = "zip"), feature = "cooktools"))]
+    pub(crate) fn unpack_until(&self, _: &Path, _: &Path, _: usize, _: &dyn Fn() -> bool) -> Result<()> {
+        Err(Error::new(ErrorCode::Unsupported, ".kiln needs zip support"))
+    }
 }
 
 /// Prepare an internal Library folder, without unpacking executable code or content. The ordinary Library import
@@ -751,7 +1126,7 @@ pub fn stage(path: &Path, parent: &Path) -> Result<crate::library::TempDir> {
     Ok(tmp)
 }
 #[cfg(feature = "zip")]
-fn mirror(entry: &mut zip::read::ZipFile<'_, std::fs::File>, target: &Path) -> Result<()> {
+fn mirror<R: std::io::Read>(entry: &mut zip::read::ZipFile<'_, R>, target: &Path) -> Result<()> {
     use std::io::Read;
     let size = entry.size();
     let mut out = std::fs::File::create_new(target)?;
@@ -1028,5 +1403,256 @@ mod reader_tests {
         r.spent = Reader::MAX_READ - 1500;
         assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
         assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 1024 MB"));
+    }
+
+    #[test]
+    fn content_and_unpack_inflate_each_entry_once_on_one_and_eight_threads() {
+        use std::io::Write;
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-once").unwrap();
+        let at = dir.path().join("pkg.kiln");
+        let manifest = br#"{"id":"once","name":"Once","version":"1.0.0","apiVersion":"0.2","entryAssembly":"Mod.dll"}"#;
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&at).unwrap());
+            let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            let deflated = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            z.add_directory("assets/", stored).unwrap();
+            z.start_file("kiln.mod.json", deflated).unwrap();
+            z.write_all(manifest).unwrap();
+            z.start_file("Mod.dll", stored).unwrap();
+            z.write_all(&vec![0x5a; 128 * 1024]).unwrap();
+            for i in 0..8u8 {
+                z.start_file(format!("assets/f{i:02}.bin"), deflated).unwrap();
+                z.write_all(&vec![i.wrapping_add(1); 80 * 1024]).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let expected_logical = logical_hash(&at).unwrap();
+        for workers in [1usize, 8] {
+            fast_read::with_test_workers(workers, || {
+                let (c, d) = fast_read::counters::measure(|| content(&at).unwrap());
+                assert_eq!((d.zip_entries_inflated, d.zip_whole_hashes), (10, 1), "workers={workers}: {d:?}");
+                assert_eq!(c.identity, expected_logical);
+                let out = dir.path().join(format!("out-{workers}"));
+                let (_, du) = fast_read::counters::measure(|| c.unpack(&at, &out).unwrap());
+                assert_eq!(du.zip_entries_inflated, 10, "workers={workers}: {du:?}");
+                assert!(c.complete(&out));
+            });
+        }
+    }
+
+    #[test]
+    fn damaged_packages_give_same_error_on_one_and_eight_threads() {
+        use std::io::Write;
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-err-threads").unwrap();
+        let make = |name: &str, items: &[(&str, &[u8])], method: zip::CompressionMethod| {
+            let p = dir.path().join(name);
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+            let opt = zip::write::SimpleFileOptions::default().compression_method(method);
+            for (k, v) in items { z.start_file(*k, opt).unwrap(); z.write_all(v).unwrap(); }
+            z.finish().unwrap();
+            p
+        };
+        let manifest = br#"{"id":"err","name":"Err","version":"1.0.0","apiVersion":"0.2"}"#;
+        let (a, b, c, d, e) = (vec![b'A'; 128 * 1024], vec![b'B'; 128 * 1024], vec![b'C'; 128 * 1024], vec![b'D'; 128 * 1024], vec![b'E'; 128 * 1024]);
+        let items: &[(&str, &[u8])] = &[("kiln.mod.json", manifest), ("a.bin", &a), ("b.bin", &b), ("c.bin", &c), ("d.bin", &d), ("e.bin", &e)];
+        let stored = zip::CompressionMethod::Stored;
+
+        // Wrong CRC + bad later header, bad earlier header + later CRC, earlier CRC + later unsafe path,
+        // wrong size, duplicate name, cut-off directory count, truncated end.
+        let p_crc_hdr = make("crc_hdr.kiln", items, stored);
+        let mut raw = std::fs::read(&p_crc_hdr).unwrap();
+        let p = raw.windows(16).position(|w| w == [b'A'; 16]).unwrap(); raw[p] ^= 0xff;
+        let h = raw.windows(5).position(|w| w == b"e.bin").unwrap(); raw[h..h + 5].copy_from_slice(b"x.bin");
+        std::fs::write(&p_crc_hdr, &raw).unwrap();
+
+        let p_hdr_crc = make("hdr_crc.kiln", items, stored);
+        let mut raw = std::fs::read(&p_hdr_crc).unwrap();
+        let h = raw.windows(5).position(|w| w == b"a.bin").unwrap(); raw[h..h + 5].copy_from_slice(b"z.bin");
+        let p = raw.windows(16).position(|w| w == [b'E'; 16]).unwrap(); raw[p] ^= 0xff;
+        std::fs::write(&p_hdr_crc, &raw).unwrap();
+
+        let p_crc_unsafe = make("crc_unsafe.kiln", &[("kiln.mod.json", manifest), ("a.bin", &a), ("b.bin", &b), ("c.bin", &c), ("d.bin", &d), ("../escape.bin", &e)], stored);
+        let mut raw = std::fs::read(&p_crc_unsafe).unwrap();
+        let p = raw.windows(16).position(|w| w == [b'A'; 16]).unwrap(); raw[p] ^= 0xff;
+        std::fs::write(&p_crc_unsafe, &raw).unwrap();
+
+        let p_size = make("bad_size.kiln", &[("kiln.mod.json", manifest), ("a.bin", &a), ("b.bin", &b), ("c.bin", &c), ("d.bin", &d)], zip::CompressionMethod::Deflated);
+        let mut raw = std::fs::read(&p_size).unwrap();
+        let want = (a.len() as u32).to_le_bytes();
+        let lo = raw.windows(5).position(|w| w == b"b.bin").unwrap() - 30;
+        let cd = raw.windows(5).rposition(|w| w == b"b.bin").unwrap() - 46;
+        assert_eq!((&raw[lo + 22..lo + 26], &raw[cd + 24..cd + 28]), (&want[..], &want[..]));
+        raw[lo + 22..lo + 26].copy_from_slice(&100u32.to_le_bytes());
+        raw[cd + 24..cd + 28].copy_from_slice(&100u32.to_le_bytes());
+        std::fs::write(&p_size, &raw).unwrap();
+
+        let p_dup = make("dup.kiln", &[("kiln.mod.json", manifest), ("a.bin", &a), ("b.bin", &b), ("c.bin", &c), ("A.bin", &d)], stored);
+        let p_end = make("end.kiln", items, stored);
+        let mut raw = std::fs::read(&p_end).unwrap();
+        let eocd = raw.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
+        raw[eocd + 8..eocd + 10].copy_from_slice(&2u16.to_le_bytes());
+        raw[eocd + 10..eocd + 12].copy_from_slice(&2u16.to_le_bytes());
+        std::fs::write(&p_end, &raw).unwrap();
+
+        let p_trunc = make("trunc.kiln", items, stored);
+        let mut raw = std::fs::read(&p_trunc).unwrap();
+        raw.truncate(raw.len() - 40);
+        std::fs::write(&p_trunc, &raw).unwrap();
+
+        // Entries that lie over each other: where only the local header shows it (its extra field reaches into the next
+        // entry), and where the directory does (two entries at the same place). The second is refused unread.
+        let p_extra = make("extra.kiln", items, stored);
+        let mut raw = std::fs::read(&p_extra).unwrap();
+        let lo = raw.windows(5).position(|w| w == b"b.bin").unwrap() - 30;
+        raw[lo + 28..lo + 30].copy_from_slice(&60u16.to_le_bytes());
+        std::fs::write(&p_extra, &raw).unwrap();
+        let p_over = make("over.kiln", items, stored);
+        let mut raw = std::fs::read(&p_over).unwrap();
+        let (b_at, c_at) = (raw.windows(5).rposition(|w| w == b"b.bin").unwrap() - 46, raw.windows(5).rposition(|w| w == b"c.bin").unwrap() - 46);
+        let place: [u8; 4] = raw[b_at + 42..b_at + 46].try_into().unwrap();
+        raw[c_at + 42..c_at + 46].copy_from_slice(&place);
+        std::fs::write(&p_over, &raw).unwrap();
+        for (path, inflated) in [(&p_extra, true), (&p_over, false)] {
+            for workers in [1usize, 8] {
+                let (e, n) = fast_read::with_test_workers(workers, || fast_read::counters::measure(|| content(path).unwrap_err()));
+                assert_eq!((e.code, e.message.as_str()), (ErrorCode::InvalidArgument, "duplicate or overlapping .kiln entries"), "{path:?}, {workers}");
+                assert_eq!(n.zip_entries_inflated > 0, inflated, "{path:?}, {workers}");
+            }
+        }
+
+        for (label, path) in [
+            ("crc_then_hdr", &p_crc_hdr), ("hdr_then_crc", &p_hdr_crc), ("crc_then_unsafe", &p_crc_unsafe),
+            ("wrong_size", &p_size), ("duplicate", &p_dup), ("dir_end", &p_end), ("truncated", &p_trunc),
+        ] {
+            let e1 = fast_read::with_test_workers(1, || content(path).unwrap_err());
+            let e8 = fast_read::with_test_workers(8, || content(path).unwrap_err());
+            assert_eq!((e1.code, e1.message), (e8.code, e8.message), "{label}");
+        }
+    }
+
+    fn big_package(p: &Path, entries: u8, method: zip::CompressionMethod) {
+        use std::io::Write;
+        let mut z = zip::ZipWriter::new(std::fs::File::create(p).unwrap());
+        let opt = zip::write::SimpleFileOptions::default().compression_method(method);
+        z.start_file("kiln.mod.json", opt).unwrap();
+        z.write_all(br#"{"id":"big","name":"Big","version":"1.0.0","apiVersion":"0.2"}"#).unwrap();
+        for i in 0..entries {
+            let mut x = u64::from(i) + 1; // bytes that do not compress
+            let data: Vec<u8> = (0..300 * 1024 + usize::from(i) * 777).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+            z.start_file(format!("a/{i:02}.bin"), opt).unwrap();
+            z.write_all(&data).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    /// On a hard disk every place that is not the next one costs a movement of its arm. What was read before comes out of
+    /// the system's cache, so only a read beyond all earlier ones counts, and that has to go on where the last one ended.
+    #[test]
+    fn many_threads_read_a_package_from_the_front_to_the_end_in_one_stream() {
+        use std::sync::Arc;
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-stream").unwrap();
+        let at = dir.path().join("big.kiln");
+        for (method, workers) in [
+            (zip::CompressionMethod::Stored, 8), (zip::CompressionMethod::Deflated, 8), (zip::CompressionMethod::Stored, 1), (zip::CompressionMethod::Deflated, 1),
+        ] {
+            big_package(&at, 40, method);
+            let directory = zip::ZipArchive::new(std::fs::File::open(&at).unwrap()).unwrap().central_directory_start();
+            for (what, read) in [("content", (&|| { content(&at).unwrap(); }) as &dyn Fn()), ("manifest", &|| { manifest(&at).unwrap(); })] {
+                let bag = Arc::new(fast_read::counters::Bag::default());
+                fast_read::with_test_workers(workers, || fast_read::counters::with_bag(Some(bag.clone()), read));
+                let (mut front, mut jumps) = (0, Vec::new());
+                let reads = bag.reads.lock().unwrap();
+                for &(from, to) in reads.iter().filter(|(from, _)| *from < directory) { // the directory is read first, and kept
+                    if to > front {
+                        if from > front { jumps.push((front, from)); }
+                        front = to;
+                    }
+                }
+                assert!(front >= directory && reads.len() > 40, "{what}: {} reads to {front}", reads.len());
+                assert_eq!(jumps, [], "{what}, {method:?}, {workers} threads");
+            }
+        }
+    }
+
+    /// A hard link made of the package while it is read (the data folder is moved, a backup runs) changes no byte of it.
+    #[test]
+    fn a_hard_link_made_of_the_package_meanwhile_is_no_change() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-link").unwrap();
+        let at = dir.path().join("big.kiln");
+        big_package(&at, 40, zip::CompressionMethod::Stored);
+        let plain = content(&at).unwrap();
+        for workers in [1usize, 4] {
+            std::thread::sleep(std::time::Duration::from_millis(50)); // the clock of a file's change time goes in steps
+            let link = dir.path().join(format!("link-{workers}"));
+            let before = crate::filecache::FileKey::of(&at).unwrap();
+            let calls = AtomicUsize::new(0);
+            let stop = || {
+                if calls.fetch_add(1, Ordering::Relaxed) == 2 { std::fs::hard_link(&at, &link).unwrap(); }
+                false
+            };
+            #[cfg(feature = "cooktools")]
+            {
+                let (c, stamp) = content_stamped(&at, workers, &stop).unwrap();
+                assert_eq!((c.sha256, c.identity), (plain.sha256.clone(), plain.identity.clone()), "workers={workers}");
+                assert!(stamp.is_none(), "workers={workers}: what the cook gets without a new reading must be the very file that was read");
+            }
+            #[cfg(not(feature = "cooktools"))]
+            assert_eq!(content_until(&at, workers, &stop).unwrap().sha256, plain.sha256, "workers={workers}");
+            assert!(link.exists() && crate::filecache::FileKey::of(&at).unwrap() != before, "workers={workers}: the link moved the change time");
+        }
+    }
+
+    #[test]
+    fn stop_and_mid_read_replacement_are_noticed() {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pkg-stop-rep").unwrap();
+        let make = |p: &Path, byte: u8| {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(p).unwrap());
+            let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            z.start_file("kiln.mod.json", stored).unwrap();
+            z.write_all(br#"{"id":"big","name":"Big","version":"1.0.0","apiVersion":"0.2"}"#).unwrap();
+            let chunk = vec![byte; 512 * 1024];
+            for i in 0..16u8 { z.start_file(format!("a/{i:02}.bin"), stored).unwrap(); z.write_all(&chunk).unwrap(); }
+            z.finish().unwrap();
+        };
+        let at = dir.path().join("big.kiln");
+        let alt = dir.path().join("alt.kiln");
+        make(&at, 0x33);
+        make(&alt, 0x77);
+
+        let calls = AtomicUsize::new(0);
+        assert_eq!(content_until(&at, 4, &|| calls.fetch_add(1, Ordering::Relaxed) >= 3).unwrap_err().code, ErrorCode::Canceled);
+
+        // Replace / overwrite the package mid-read (while stop keeps returning false): must be refused.
+        let replaced = AtomicBool::new(false);
+        let calls = AtomicUsize::new(0);
+        let err = content_until(&at, 4, &|| {
+            if calls.fetch_add(1, Ordering::Relaxed) >= 2 && !replaced.swap(true, Ordering::SeqCst) {
+                #[cfg(unix)]
+                let _ = std::fs::rename(&alt, &at);
+                #[cfg(not(unix))]
+                if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&at) {
+                    use std::io::{Seek, SeekFrom};
+                    let _ = f.seek(SeekFrom::Start(0));
+                    let _ = f.write_all(b"XXXX");
+                }
+            }
+            false
+        }).unwrap_err();
+        assert!(replaced.load(Ordering::SeqCst));
+        #[cfg(unix)]
+        assert_eq!(err.code, ErrorCode::HashMismatch);
+        #[cfg(not(unix))]
+        assert!(matches!(err.code, ErrorCode::HashMismatch | ErrorCode::Parse | ErrorCode::InvalidArgument | ErrorCode::Io));
+        #[cfg(not(unix))]
+        let _ = std::fs::copy(&alt, &at);
+
+        let c = content(&at).unwrap();
+        let out = dir.path().join("out");
+        c.unpack(&at, &out).unwrap();
+        assert_eq!(c.holds_until(&out, false, 4, &|| true), None);
+        assert_eq!(crate::hash::mod_identity_until(&out, 4, &|| true).unwrap_err().code, ErrorCode::Canceled);
     }
 }

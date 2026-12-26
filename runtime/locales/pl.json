@@ -1881,6 +1881,7 @@
       "empty_hint": "Spróbuj innego słowa lub kategorii albo wyczyść wyszukiwanie.",
       "clear": "Pokaż wszystkie przedmioty",
       "looks_note": "Elementy wyglądu postaci zakłada się u fryzjera i na ekranie postaci. Wzięte tutaj trafiają tylko do plecaka.",
+      "skill_point_note": "Przyznaje niewydane punkty umiejętności bezpośrednio (nic nie trafia do plecaka). Tylko tyle, ile nagrody gry za punkty umiejętności mogą jeszcze przyznać; wyższy poziom daje ich więcej.",
       "pick": "Wybierz przedmiot.",
       "take_replaced": "Gra jest wstrzymana: po wznowieniu zadziała tylko ostatnie pobranie.",
       "previous": "Poprzednia",

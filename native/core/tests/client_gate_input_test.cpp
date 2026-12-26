@@ -4,7 +4,7 @@
 // over a fake game record, with the binder as the client registers it (src/services/client_gate_input.h):
 //  - the catalog advertises input as pending with its arguments and receipt, and a request is pending first and completed
 //    by the game's decision (the advertised flag against the actual completion);
-//  - production keeps it unproven (gate:unproven with its reason, no play made); a test activation runs the binder;
+//  - production advertises and runs it (proven in schema/registry/localPlayer.json, plays through kiln.client.game_input);
 //  - the mapper's refusals for what the schema cannot say, and the key-only request's;
 //  - press, hold and release (a release finds its hold across whileUnfocused), select, selectAmmo, a refused-at-once step;
 //  - a release always finishes its hold: with the play's 16 steps full (each hold keeps one), with the service's 64
@@ -312,12 +312,11 @@ void catalog_and_production() {
               has(e, R"("directionX":{"type":"number","required":false,"min":-1,"max":1,)") &&
               has(e, R"("slot":{"type":"int","required":false,"min":-128,"max":127,)") && has(e, R"("whileUnfocused":{"type":"bool")") &&
               has(e, R"("samples":"int")") && has(e, R"("unchecked":"bool")") && has(e, R"("firstSequence":"int")") &&
-              has(e, R"("lastSequence":"int")") && has(e, R"("state":"unproven")"),
-          "catalog: input is advertised pending, with its arguments (none required on the wire) and receipt (" + e.substr(0, 300) + ")");
+              has(e, R"("lastSequence":"int")") && has(e, R"("state":"proven")"),
+          "catalog: input is advertised pending and proven, with its arguments (none required on the wire) and receipt (" + e.substr(0, 300) + ")");
     const KilnGateResult r = f.c.act(f.c.mod, R"({"step": "press", "action": "jump"})");
-    check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:unproven: a Gate request plays the step through kiln.client.game_input") &&
-              g_plays_made == 0 && g_steps == 0,
-          "production: input is refused gate:unproven with its reason, no play made (" + text(r) + ")");
+    check(r.outcome == KILN_GATE_PENDING && g_plays_made == 1 && g_steps == 1,
+          "production: input is proven and plays through kiln.client.game_input (" + text(r) + ")");
 }
 
 // ---- the mapper: what the schema cannot say ----

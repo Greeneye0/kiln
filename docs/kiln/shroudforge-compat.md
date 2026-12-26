@@ -122,6 +122,11 @@ faults in some functions and not in others. `kiln/native/tests/guard_test.cpp` (
 under Wine) drives the copies, output pointers, scene locks, game calls and the registry search over memory that is not
 there; not yet seen in a real game. The first fault each guard takes is one line in kiln.log ("Mods loop" below), from the
 optional export `KfcRuntimeNextGuardFault` (`kiln/abi/guard_fault.h`).
+The `sf-steam-stop` lane pins `6940c74b` (branch `kiln`, on `65316aaa`): no ShroudForge call into Steam while or after the game
+closes it. Its network threads asked Steam again and again, and a dedicated server that was stopped at such a moment ended with
+code 1 (`BWrite failed`, `Fatal assert`, last step `Init_Steamworks`; 3 of 6 stops in our lab, 0 of 6 with the repair). The game's
+import of `SteamGameServer_Shutdown` and `SteamAPI_Shutdown` now goes through ShroudForge (`modules/transport/native/steam_close.h`),
+which refuses new calls, waits at most 2 s for one that runs, and then closes Steam. kiln.log says at the start whether that is watched.
 
 ## 1. How ShroudForge loads (source facts)
 

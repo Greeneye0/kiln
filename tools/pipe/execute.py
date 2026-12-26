@@ -617,7 +617,7 @@ class Engine:
         """Longest remaining way first. What does not fit now lets smaller ones pass, but not for ever."""
         while not self.stop.is_set() and not self.halt:
             changed = any([self._look_at(t) for t in self.tasks.values() if t.state == "waiting" and not t.ready])
-            if self.alone or self.halt:
+            if self.halt or (self.alone and not self.far):
                 return
             again = [t for t in self.tasks.values() if t.state == "again"]
             waiting = sorted((t for t in self.tasks.values() if t.state == "waiting" and t.ready), key=lambda t: -t.way)
@@ -628,11 +628,17 @@ class Engine:
                 if self.halt:
                     return
                 # a lab goes to a helper first: here is where the compilers are, and the lab mods and the labs stay beside each other there
-                if (full or t.step.kind == "lab") and self.far and self.far.give(t) or not full and self._start(t, running):
+                if self.alone:   # nothing starts here beside that one, the helpers go on
+                    changed |= self.far.give(t)
+                elif (full or t.step.kind == "lab") and self.far and self.far.give(t) or not full and self._start(t, running):
                     changed = True
                 elif t.held and time.monotonic() - t.held > PATIENCE_S:
                     full = True  # nothing smaller goes past it any more, only to other machines
+            if not changed and self.far and any([self.far.give(t) for t in alone if t.step.cls == "timing"]):
+                continue   # each has a helper for itself that had nothing to do
             if not changed:
+                if self.alone:
+                    return
                 # alone: also without the build beside the engine, which may be why the step was red or its machine had no room
                 if alone and not running and not self.halt and not (self.grows and self.grows.beside):
                     if self._start(alone[0], running, alone=True) and not self.alone:

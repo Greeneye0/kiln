@@ -259,6 +259,8 @@ struct LiveHandoff {
     bool can_receive_buff_texts = false;
     bool can_receive_lore_texts = false;
     std::vector<GameTextRow> game_text_rows;
+    // Unread fields ("read": "never") already logged once during startup so the live back-end never repeats them.
+    const std::set<std::string>* not_read_logged = nullptr;
 };
 
 class Runner {

@@ -192,6 +192,9 @@ internal static class BootFingerprint
     /// <summary>A base rule's document key prefix in the patches collector (as kiln.content and Kiln.Blocks key it).</summary>
     private const string BaseRulesPrefix = "baseRules@";
 
+    /// <summary>A resource copy's document key prefix in the patches collector (as kiln.content and Kiln.Blocks key it).</summary>
+    private const string ResourceCopiesPrefix = "resourceCopies@";
+
     /// <summary>This process's villager combat bodies as <see cref="Of"/> counts them; null without the row (no block in this start).</summary>
     internal static string? VillagerBodies()
     {
@@ -335,8 +338,8 @@ internal static class BootFingerprint
         {
             try
             {
-                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("baseRules", StringComparison.Ordinal) &&
-                    !text.Contains("villagerCombat", StringComparison.Ordinal)) continue;
+                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("resourceCopies", StringComparison.Ordinal) &&
+                    !text.Contains("baseRules", StringComparison.Ordinal) && !text.Contains("villagerCombat", StringComparison.Ordinal)) continue;
                 using var parsed = JsonDocument.Parse(text, relaxed);
                 if (LastValues(parsed.RootElement) is not JsonObject root) continue;
                 // base rules (since 0.2.0-dev.31): keyed "baseRules@<name>", as kiln.content keys them and a staged rule
@@ -345,6 +348,9 @@ internal static class BootFingerprint
                 // villager combat bodies (since 0.2.0-dev.31.33): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
                 if (root["villagerCombat"] is JsonObject bodies)
                     foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((VillagerCombatPrefix + key, doc, false));
+                // resource copies (since 1.0): keyed "resourceCopies@<name>", personal marker supported as on resourcePatches
+                if (root["resourceCopies"] is JsonObject copies)
+                    foreach (var (key, doc) in copies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((ResourceCopiesPrefix + key, doc, true));
                 if (root["resourcePatches"] is not JsonObject section) continue;
                 foreach (var (key, doc) in section.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((key, doc, true));
             }

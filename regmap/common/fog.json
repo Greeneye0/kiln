@@ -164,24 +164,20 @@
         "heightFogMaterial.densityScale"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "boot",
       "clientNeeds": true,
-      "state": "unproven",
-      "reason": "the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing",
-      "evidence": "client 5d9ef2f1 (rlooks section 1): VolumetricFog3Resource {55ea8659, 280 bytes, client record 0x1b8c720}, one on the client, none on the server (no reader of its type hash or GUID there); the render system's constructor (C 0x1b6ef0 +0xd8, type hash 0x14cfcd23) holds its handle; the fog update C 0x1ce420 (from 0x117b30 +0x5a4) compares the resource's generation at +0x147 and copies these values when it changes (+0x149 skips to 0x1cea09 otherwise): read at use (now), applied by the boot back-end before the first copy; heightFogMaterial.densityScale at +0x94 (0.0012); C 0x1ce420 copies heightFogMaterial at +0x43e (8 bytes) and densityScale at +0x453, then overwrites the cached extinction at +0x609 (from the object's +0x478) and the density at +0x617 (from +0x47c) in the same update: no effective reader of the resource's values (rlooks section 1, proven caveat)"
+      "evidence": "client 5d9ef2f1 (rlooks section 1, rechecked on client 27410447 via fog_live_sigdb_test.py): VolumetricFog3Resource {55ea8659, 280 bytes}, heightFogMaterial.densityScale at +0x94 (0.0012); C 0x1ce420 copies heightFogMaterial then overwrites the cached density from the weather sample every frame, so startup resource writes have no visible effect (Kiln accepts GameStart edits and logs once in kiln.log; WorldLoad and live edits apply through live fog render.fog_height on qualified clients)"
     },
     "height.extinction": {
       "paths": [
         "heightFogMaterial.extinction"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "boot",
       "clientNeeds": true,
-      "state": "unproven",
-      "reason": "the game replaces the height fog's density and extinction with values of its own every frame on this build, so an edit of them would change nothing",
-      "evidence": "client 5d9ef2f1 (rlooks section 1): VolumetricFog3Resource {55ea8659, 280 bytes, client record 0x1b8c720}, one on the client, none on the server (no reader of its type hash or GUID there); the render system's constructor (C 0x1b6ef0 +0xd8, type hash 0x14cfcd23) holds its handle; the fog update C 0x1ce420 (from 0x117b30 +0x5a4) compares the resource's generation at +0x147 and copies these values when it changes (+0x149 skips to 0x1cea09 otherwise): read at use (now), applied by the boot back-end before the first copy; heightFogMaterial.extinction at +0x8c (0.15); C 0x1ce420 copies heightFogMaterial at +0x43e (8 bytes) and densityScale at +0x453, then overwrites the cached extinction at +0x609 (from the object's +0x478) and the density at +0x617 (from +0x47c) in the same update: no effective reader of the resource's values (rlooks section 1, proven caveat)"
+      "evidence": "client 5d9ef2f1 (rlooks section 1, rechecked on client 27410447 via fog_live_sigdb_test.py): VolumetricFog3Resource {55ea8659, 280 bytes}, heightFogMaterial.extinction at +0x8c (0.15); C 0x1ce420 copies heightFogMaterial then overwrites the cached extinction from the weather sample every frame, so startup resource writes have no visible effect (Kiln accepts GameStart edits and logs once in kiln.log; WorldLoad and live edits apply through live fog render.fog_height on qualified clients)"
     }
   }
 }

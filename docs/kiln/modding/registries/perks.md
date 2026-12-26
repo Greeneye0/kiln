@@ -21,7 +21,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 Groups of fields:
 
 - `armor`: The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.
-- `damage`: The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, and edits of those stay refused.
+- `damage`: The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The hit damage writer adds cut, pierce, blunt, fire, ice, shroud, lightning and poison, and the client's perk tooltip sums healing alongside them. The four whole-number kinds (wood, stone, metal, explosion) are not read from a perk on this build: Kiln accepts edits of them and logs a notice once per field in kiln.log.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -45,11 +45,11 @@ Groups of fields:
 | `damage.shroud` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of shroud damage the perk adds. |
 | `damage.lightning` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of lightning damage the perk adds. |
 | `damage.poison` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of poison damage the perk adds. |
-| `damage.healing` | float 0..10 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of healing damage the perk adds. |
-| `damage.wood` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of wood damage the perk adds. |
-| `damage.stone` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of stone damage the perk adds. |
-| `damage.metal` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of metal damage the perk adds. |
-| `damage.explosion` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of explosion damage the perk adds. |
+| `damage.healing` | float 0..10 | worldLoad | number | 0.1.0 | mapped | now | The share of healing the perk adds (read by the client's perk tooltip; the hit damage writer adds the other eight float kinds). |
+| `damage.wood` | int 0..1000000 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | The share of wood damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log. |
+| `damage.stone` | int 0..1000000 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | The share of stone damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log. |
+| `damage.metal` | int 0..1000000 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | The share of metal damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log. |
+| `damage.explosion` | int 0..1000000 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | The share of explosion damage the perk carries. No game code reads this kind from a perk on this build; Kiln takes edits and logs once in kiln.log. |
 
 ## Entries
 
@@ -67,10 +67,10 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds the shares of every unlocked
-  perk of the weapon used. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; no hit takes `healing`,
-  `wood`, `stone`, `metal` or `explosion` from a perk, and edits of those stay refused. A server never reads them; a player's
-  own game shows `healing` in the perk's tooltip and uses the other four nowhere.
+- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds cut, pierce, blunt, fire,
+  ice, shroud, lightning and poison for every unlocked perk of the weapon used, and the client's perk tooltip also reads
+  `damage.healing`. The game does not read `wood`, `stone`, `metal` or `explosion` from a perk on this build: Kiln accepts edits
+  of those four and logs once per field in `kiln.log`.
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 
@@ -113,12 +113,16 @@ README's. The values apply at the next use and the tooltip follows.
 ## In multiplayer
 
 `value` and `armor.*` are synced (Joined client `now`): a joined Kiln client gets the server's layer, so its tooltip and armour
-match; a vanilla client keeps its own numbers while the server's decide. `damage.*` reaches a Kiln client through the content sync (`now`), as `armor.*`; healing and the whole-number kinds are `unknown` (refused). A pack of perk edits is
+match; a vanilla client keeps its own numbers while the server's decide. `damage.*` (including `damage.healing`) reaches a Kiln
+client through the content sync (`now`), as `armor.*`; the four whole-number kinds (`wood`, `stone`, `metal`, `explosion`) are
+`unknown` (not read by this build; edits are taken and logged once). A pack of perk edits is
 `clients: kiln` for matching tooltips ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
 
-- `damage.healing`, `.wood`, `.stone`, `.metal` and `.explosion` are refused: no hit takes them from a perk (docs/re/creatures.md 16).
+- `damage.wood`, `.stone`, `.metal` and `.explosion` are not read from a perk on this build (docs/re/creatures.md 16): Kiln
+  accepts edits of them and logs once per field in `kiln.log`. `damage.healing` is read by the client's perk tooltip, not the
+  server's hit damage writer.
 - A perk's value is read when its effect starts: effects running at the edit keep the old value.
 - A perk is not added or removed here: the items' `perks` lists decide where it appears. A new perk is a gamedata clone
   (`PerkBlock`, `Content.Perks.Define`); since 0.2.0-dev.33.3 the game's perk list grows for them, so there is no fixed

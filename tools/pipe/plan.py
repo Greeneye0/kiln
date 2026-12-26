@@ -187,8 +187,8 @@ def forecast(rows, machine, more=0):
     while left or running:
         full = False   # one waits too long for room here: nothing smaller goes past it, only to helpers
         ready = sorted((n for n, d in left.items() if not d), key=lambda n: -ways[n])
-        timing = [n for n in ready if by_name[n].step.cls == "timing"]  # one at a time, when nothing else can start
-        for n in [n for n in ready if n not in timing] or ([] if running else timing[:1]):
+        timing = [n for n in ready if by_name[n].step.cls == "timing"]  # each has a machine for itself, once nothing else can start there
+        for n in [n for n in ready if n not in timing]:
             s = by_name[n].step
             want = min(s.cores, machine.cores)
             for room in [pc] if "pc" in s.needs and not machine.offers("pc") else rooms[full:1] if s.inputs else rooms[full:]:
@@ -200,6 +200,13 @@ def forecast(rows, machine, more=0):
                     break
             else:
                 full |= now - held.setdefault(n, now) > PATIENCE_S
+        for n in timing:
+            s = by_name[n].step
+            room = next((r for r in rooms[:1 if s.inputs else None] if r[0] == int(machine.cores * OVERSELL)), None)
+            if room:
+                heapq.heappush(running, (now + by_name[n].est_s, n, room[0], 0.0, id(room), room))
+                room[0] = 0
+                del left[n]
         if not running:
             break
         now, n, grant, gb, _, room = heapq.heappop(running)

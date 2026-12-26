@@ -210,6 +210,13 @@ internal interface IBodyPartHost
     /// <summary>Writes a character's list into this game's native table (null: none). False when native can't take it.</summary>
     bool Native(uint entity, PlacedDraw? draw);
 
+    /// <summary>Writes a character's list into this game's native table, supplying a plain-words reason on failure.</summary>
+    bool Native(uint entity, PlacedDraw? draw, out string? failure)
+    {
+        failure = null;
+        return Native(entity, draw);
+    }
+
     /// <summary>What native says about the part in a place.</summary>
     PlacedPartState State(uint entity, uint place);
 
@@ -398,7 +405,7 @@ internal static class BodyPartSync
     /// <summary>This client: a list into native's table (BodyPlacesClient.Write, for a TryOn).</summary>
     internal static void Write(uint entity, PlacedDraw? draw)
     {
-        var ok = _host.Native(entity, draw);
+        var ok = _host.Native(entity, draw, out var failure);
         lock (Gate)
         {
             _held = true;
@@ -406,8 +413,7 @@ internal static class BodyPartSync
             else if (ok) Written.Add(entity);
         }
         if (ok || draw is null || Interlocked.Increment(ref _nativeFaults) > 3) return;
-        _host.Log(LogLevel.Info, "some parts in mods' places are not drawn here: native kiln.visuals has no table for them " +
-                                 "(an older core) or holds lists for too many characters");
+        _host.Log(LogLevel.Info, failure ?? "some parts in mods' places are not drawn here: native kiln.visuals could not take the character's list");
     }
 
     /// <summary>A client, every tick: a new world drops what was in the old one (frames that came before the client world was
@@ -559,6 +565,8 @@ internal static class BodyPartSync
         }
 
         public bool Native(uint entity, PlacedDraw? draw) => BodyPartNative.Write(entity, draw);
+
+        public bool Native(uint entity, PlacedDraw? draw, out string? failure) => BodyPartNative.Write(entity, draw, out failure);
 
         public PlacedPartState State(uint entity, uint place) => BodyPartNative.State(entity, place);
 

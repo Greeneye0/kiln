@@ -1273,8 +1273,8 @@ inline constexpr KilnGateFieldDesc kLocalPlayerFields[] = {
      KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
      1.0, 0.0, {"", 0}, {"", 0}},
     {{"input", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
-     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 0u,
-     1.0, 0.0, {"a Gate request plays the step through kiln.client.game_input's plays as GameInputPlayer does, and answers when the game decided it (host tests); not yet proven in a game client", 176}, {"", 0}},
+     KILN_GATE_F_ACTION | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}, {"", 0}},
 };
 inline constexpr uint32_t kLocalPlayerFieldCount = sizeof(kLocalPlayerFields) / sizeof(kLocalPlayerFields[0]);
 // localPlayer's actions (kiln::gate::actions::Table; field kLocalPlayerField<Name>, table index kLocalPlayerAct<Name>)

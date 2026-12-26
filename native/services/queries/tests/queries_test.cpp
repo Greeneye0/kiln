@@ -1175,12 +1175,19 @@ static void test_placement_voxel_coverage_with_unknown_collider_residency() {
     CHECK(out.written == 1);  // complete voxel coverage only
     ++service_step;
     collider_resident = true;
+    // Without qualified/queries.collider_registration (no build has one), a resident clear physics check gives the
+    // engine's answer (written == 3, ok == 1) and notes RegisteredCollidersOnly so callers know what it can miss.
     service_feature_off = "qualified/queries.collider_registration";
-    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && !out.total && out.written == 1);
-    CHECK(std::string(out.reason.ptr, out.reason.len) == "ColliderRegistrationUnverified");
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && out.ok && !out.total && out.written == 3);
+    CHECK(std::string(out.reason.ptr, out.reason.len) == "RegisteredCollidersOnly");
     service_feature_off.clear();
     ++service_step;
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && out.ok && !out.total && out.written == 3);
+    CHECK(std::string(out.reason.ptr, out.reason.len) == "RegisteredCollidersOnly");
+    ++service_step;
+    // Voxels-only check carries no collider advisory note.
+    CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 1, &out) == KILN_OK && out.ok && !out.total && out.written == 1);
+    CHECK(out.reason.len == 0);
     ++service_step;
     lose_residency = true;
     CHECK(t_placement_volume_by(0, 0, &box, nullptr, 0, 3, &out) == KILN_OK && !out.ok && !out.total && out.written == 1);

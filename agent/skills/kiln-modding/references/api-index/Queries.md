@@ -56,7 +56,7 @@ enum: None, VoxelSupportSamples, VoxelHeadroomSamples, EntityOrigins, VoxelVolum
 ## BodyPlacementResult `0.2.58` — The status and positive coverage of a bounded placement check.
 - `Candidate { get; } -> BodyPlacementCandidate?` — The placement observation, if the requested coverage passed.
 - `Coverage { get; } -> BodyPlacementCoverage` — The groups of checks that finished and passed in this call.
-- `Reason { get; } -> string?` — The reason for a noncandidate result.
+- `Reason { get; } -> string?` — The reason for a noncandidate result, or an advisory note on a candidate (such as `RegisteredCollidersOnly`).
 - `Status { get; } -> BodyPlacementStatus` — The outcome.
 
 ## BodyPlacementStatus `0.2.58` — The answer of a single placement query.

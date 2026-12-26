@@ -32,8 +32,12 @@ grep -q "void hk_damage_after" "$out/rules_terrain_damage.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/noclip_hook_test" "$here/noclip_hook_test.cpp" "$out/game_functions_core.o"
 "$out/noclip_hook_test"
+# rules.cpp's world ticks (Windows-only part): what places the late hooks, from place_falls to the end of on_client_pre
+awk '/^void place_falls\(\) \{/{on=1} on{print} on && /^void KILN_CALL on_client_pre\(/{last=1} last && /^}/{exit}' \
+    "$here/rules.cpp" > "$out/rules_ticks.inc"
+grep -q "void KILN_CALL on_client_pre" "$out/rules_ticks.inc"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
-    -o "$out/steer_hook_test" "$here/steer_hook_test.cpp" "$out/game_functions_core.o"
+    -I"$out" -o "$out/steer_hook_test" "$here/steer_hook_test.cpp" "$out/game_functions_core.o"
 "$out/steer_hook_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/tests/stubs" -I"$here/../../core/abi" -I"$here/../../core/src" \
     -o "$out/falls_hook_test" "$here/falls_hook_test.cpp" "$out/game_functions_core.o"

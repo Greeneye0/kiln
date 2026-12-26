@@ -11,6 +11,7 @@
 // MouseBackTests, in a full run only, by the order the runner happened to take). A "press a key" capture (UiEngine's box or
 // rebind) a test started or ended is the same: a press that ends one keeps UiEngine.CaptureJustEnded true for 300 ms, and a
 // click of the next test inside them was swallowed (a Keys row after KeysPageCaptureTests); every test ends without one.
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit.v3;
@@ -24,9 +25,17 @@ namespace Kiln;
 internal static class TestIsolation
 {
     /// <summary>ItemIcons loads on the asking thread for the whole process: its worker thread, once started by one test that drew
-    /// an item icon, outlived it, took queued icons from the next test's own drain and called the seams that test had set.</summary>
+    /// an item icon, outlived it, took queued icons from the next test's own drain and called the seams that test had set.
+    /// And numbers look as in the game, whatever language the machine speaks: Kiln.Host runs without cultures
+    /// (InvariantGlobalization), so a page there writes 0.25 on a German Windows too, and so do the fakes' notes here
+    /// (GitHub issue 440: nine tests read 0,25). A test that wants a culture sets it for itself.</summary>
     [ModuleInitializer]
-    internal static void Start() => ItemIcons.Synchronous = true;
+    internal static void Start()
+    {
+        ItemIcons.Synchronous = true;
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+    }
 
     /// <summary>Forgets every native table the tests' fakes can have handed out; the next use reads the current backend again.
     /// Overrides and the other test seams a test set up itself stay as they are.</summary>

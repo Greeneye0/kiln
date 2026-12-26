@@ -62,6 +62,11 @@
       "date": "2026-12-19",
       "evidence": "Link stamp 1797334255, game build 1326332. combat_xp_static.py verified the body and call site against client 26430625 and server 27410843. Hit remains off. No client run."
     },
+    "set.hit": {
+      "level": "static",
+      "date": "2026-12-25",
+      "evidence": "static disasm of set/Hit (0x3f50e0) and its sole caller impact_hit_conclusion (0x3f9f60, 3 stack-frame r9 call sites): health_read +0x3e7, event_post +0x861, health_copy +0x97f (shifted +0x30 by movups HitEvent copy); all 5 HitEvent field offsets verified; set_catalog_sigdb_test.py pass"
+    },
     "tools.presentation": {
       "level": "static",
       "date": "2026-12-15",
@@ -89,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 3141,
-    "constants": 3087,
-    "features": 614
+    "symbols": 3143,
+    "constants": 3095,
+    "features": 616
   },
   "features": {
     "abilities.attributes": true,
@@ -619,6 +624,8 @@
     "ui.model_colors": true,
     "ui.model_overlay": true,
     "ui.native_images": true,
+    "ui.native_pass": true,
+    "ui.native_pass.option": true,
     "ui.pad_input.dinput": true,
     "ui.player_bar_edits": true,
     "ui.player_bar_panel": true,
@@ -1716,10 +1723,8 @@
     "render/GraphFrameView.ViewProjectionCall": "0x867ce1",
     "render/GroupCreate": "0xfede0",
     "render/GroupDestroy": "0x1119c0",
-    "render/GroupPose": "0x114920",
     "render/HideThreshold": "0xeaea00",
     "render/ImportImage": "0x1054c70",
-    "render/InstanceBind": "0x114220",
     "render/InstanceStage": "0x1175c0",
     "render/InstanceTransform": "0x118b60",
     "render/MapVertices": "0x14a3e0",
@@ -1738,7 +1743,6 @@
     "render/RenderScale": "0x117e00",
     "render/SceneBind": "0x114b40",
     "render/SceneEnvironment": "0x113980",
-    "render/SceneInstanceTransform": "0xf75e0",
     "render/SceneMesher": "0x1e8da0",
     "render/SceneReady": "0x119aa0",
     "render/SceneStateCreate": "0x106c80",
@@ -1750,7 +1754,6 @@
     "render/ScopePlanImage": "0x12191f0",
     "render/SdfDelete": "0x15e840",
     "render/ShaderModuleCreate": "0x1009430",
-    "render/SkeletonSubmit": "0xf8480",
     "render/TerrainMarkDirty": "0x1e48b0",
     "render/TerrainRequest": "0x10ebca0",
     "render/TicketRelease": "0x121e110",
@@ -1926,6 +1929,7 @@
     "set/CombatXp.ret": "0xeb116c",
     "set/Hit": "0x3f50e0",
     "set/Hit.event_post": "0x3f5941",
+    "set/Hit.health_copy": "0x3f5a5f",
     "set/Hit.health_read": "0x3f54c7",
     "settings/DaytimeSetDurations": "0xee32f0",
     "settings/SendServerInfo": "0xe86f90",
@@ -2458,6 +2462,7 @@
     "ui/MenuWindow": "0xd63c70",
     "ui/MeshAllocate": "0x11cd690",
     "ui/MeshSubmit": "0x11d6d60",
+    "ui/NativeScreenBegin": "0xbdcbeb",
     "ui/NativeTextDraw": "0xb2bf80",
     "ui/NativeTextLine": "0xb244f0",
     "ui/NativeTextLineBody": "0xb2450c",
@@ -2507,6 +2512,7 @@
     "ui/ScrollLayoutWheelTarget": "0xa472d7",
     "ui/ScrollParamsInit": "0xa45d00",
     "ui/ScrollbarParamsInit": "0xa44d70",
+    "ui/SettingOptionBool": "0xae5230",
     "ui/Slider": "0xcb71b0",
     "ui/SlotAppearance": "0xd32a70",
     "ui/SlotBarDraw": "0xc10de8",
@@ -5207,9 +5213,11 @@
     "ui/compass.y": "0x2c",
     "ui/ctx.clip": "0x21d0",
     "ui/ctx.clip_depth": "0x1b0",
+    "ui/ctx.draw_key": "0x6ce8",
     "ui/ctx.draw_list": "0x6ce0",
     "ui/ctx.kind": "0x8",
     "ui/ctx.kind_draw": "0x4",
+    "ui/ctx.pass": "0x6cec",
     "ui/ctx.xform_count": "0x4210",
     "ui/ctx.xform_index": "0x4208",
     "ui/ctx.xforms": "0x21e0",
@@ -5237,6 +5245,7 @@
     "ui/detail.scrollScope": "0x1048",
     "ui/detail.unlocked": "0x2e",
     "ui/detail.view": "0x18",
+    "ui/dl.draw_key": "0x35214",
     "ui/dl.xform_flag": "0x352d2",
     "ui/dl.xform_index": "0x3522c",
     "ui/dmg.anim_alpha": "0xc",
@@ -5381,7 +5390,12 @@
     "ui/held.pide_stack": "0x58",
     "ui/hint.binding_size": "0xc4",
     "ui/hint.copy": "0x100",
+    "ui/hint.count": "0x338e8",
+    "ui/hint.drop_at": "0x8",
+    "ui/hint.entry": "0x50",
     "ui/hint.flags": "0x1a",
+    "ui/hint.list": "0x333e8",
+    "ui/hint.max": "0x10",
     "ui/hint.record_last": "0xc0",
     "ui/hint.shown": "0x4",
     "ui/hint.size": "0x50",
@@ -6757,7 +6771,6 @@
         "render/MatrixClear": "static",
         "render/PerspectiveProjection": "static",
         "render/PreWater": "static",
-        "render/SceneInstanceTransform": "static",
         "render/SceneMesher": "static",
         "render/VeinProcess": "static",
         "render/VfxPass": "static",
@@ -11496,7 +11509,6 @@
       "date": "2026-12-24",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
-        "render/InstanceBind": "static",
         "render/InstanceStage": "static",
         "render/InstanceTransform": "static",
         "render/SdfDelete": "static",
@@ -11516,7 +11528,6 @@
         "render/FogTilesCreate": "static",
         "render/GroupCreate": "static",
         "render/GroupDestroy": "static",
-        "render/GroupPose": "static",
         "render/MipSolver": "static",
         "render/ProjectionDescription": "static",
         "render/ProjectionMatrix": "static",
@@ -11526,7 +11537,6 @@
         "render/SceneReady": "static",
         "render/SceneStateCreate": "static",
         "render/SceneTick": "static",
-        "render/SkeletonSubmit": "static",
         "render/TerrainMarkDirty": "static",
         "render/TerrainRequest": "static",
         "render/ViewCreate": "static",
@@ -12187,14 +12197,11 @@
         "set/CombatXp.ret": "static",
         "set/Hit": "static",
         "set/Hit.event_post": "static",
-        "set/Hit.health_copy": "unresolved",
+        "set/Hit.health_copy": "static",
         "set/Hit.health_read": "static"
       },
       "constants": {},
-      "features": {},
-      "unresolved": {
-        "set/Hit.health_copy": "set/Hit.health_copy.find[0]: 0 matches"
-      }
+      "features": {}
     },
     "settings": {
       "level": "static",
@@ -13935,6 +13942,33 @@
       "features": {
         "ui.inventory.panels": "static",
         "ui.slots.click": "static"
+      }
+    },
+    "ui-native-pass": {
+      "level": "static",
+      "date": "2026-12-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/HintList.base": "static",
+        "@ui/HintList.count": "static",
+        "@ui/HintList.entry": "static",
+        "@ui/SettingOptionBool.call": "static",
+        "ui/NativeScreenBegin": "static",
+        "ui/SettingOptionBool": "static"
+      },
+      "constants": {
+        "ui/ctx.draw_key": "static",
+        "ui/ctx.pass": "static",
+        "ui/dl.draw_key": "static",
+        "ui/hint.count": "static",
+        "ui/hint.drop_at": "static",
+        "ui/hint.entry": "static",
+        "ui/hint.list": "static",
+        "ui/hint.max": "static"
+      },
+      "features": {
+        "ui.native_pass": "static",
+        "ui.native_pass.option": "static"
       }
     },
     "ui-panel-widgets": {

@@ -1763,6 +1763,7 @@ internal static unsafe partial class GameDataMissing
                 _lastCount = -1;
                 _lastSignature = 0;
                 _placed.Clear();
+                ClearUnsure();
                 var byGuid = new Dictionary<Guid, GameDataDefinition>();
                 foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
                 var todo = new List<(Guid Guid, SeenClone Seen)>();
@@ -1840,7 +1841,7 @@ internal static unsafe partial class GameDataMissing
             }
             if (_world == null) return;
             dirty = Interlocked.Exchange(ref _dirty, 0) != 0;
-            var unsure = _unsure && _unsureTries++ < 5;  // kiln.spawn's template list was read before these were in the game
+            var unsure = ShouldRetryUnsure(out var unsureRetry);  // kiln.spawn's template list was read before these were in the game
             dirty |= unsure;
             var probe = ReadProbe(true, in status);
             var last = _lastProbe;
@@ -1854,7 +1855,10 @@ internal static unsafe partial class GameDataMissing
             }
             var sig = RecordableSignature(defs, out var count);
             if (unsure || count != _lastCount || sig != _lastSignature)
+            {
+                NoteUnsureRetry(unsureRetry);
                 Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
+            }
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
         }
         catch (Exception e)
@@ -1907,7 +1911,7 @@ internal static unsafe partial class GameDataMissing
         return h;
     }
 
-    private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs)
+    private static void Update(Record rec, IReadOnlyList<GameDataDefinition> defs, bool saving = false)
     {
         var now = DateTime.UtcNow;
         var added = 0;
@@ -1916,7 +1920,7 @@ internal static unsafe partial class GameDataMissing
         var placed = 0;
         _updated = rec;
         _live.Clear();
-        _unsure = false;
+        BeginUnsure();
         for (var i = 0; i < defs.Count; i++)
         {
             var d = defs[i];
@@ -1926,7 +1930,7 @@ internal static unsafe partial class GameDataMissing
             unchecked { sig += EntryHash(d); }
             if (placeable)
             {
-                placed += UpdatePlaced(rec, d, defs, now);
+                placed += UpdatePlaced(rec, d, defs, now, saving);
                 continue;
             }
             var key = d.Guid.ToString("D");
@@ -1944,6 +1948,7 @@ internal static unsafe partial class GameDataMissing
             s.DisplayName = DisplayOf(d.DefinitionJson);
             s.LastSeen = now;
         }
+        FinishUnsure();
         _lastCount = count;
         _lastSignature = sig;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new perk / buff clone(s) recorded ({rec.Clones.Count} in all): kept as placeholders if their mod goes away");

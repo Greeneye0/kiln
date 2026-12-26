@@ -937,7 +937,7 @@ internal static partial class CreativeMenu
             var canGive = (s.Access & CreativeAccess.Give) != 0;
             // the backpack picker only while taking is allowed (the old window drew its grid only then): an item picked up
             // before creative mode ended is put back, so no slot click asks for a take the server would refuse
-            if (!canGive) _held = 0;
+            if (!canGive || it.Id == CreativeTools.SkillPointItemId) _held = 0;
             float x0 = info.X + k.U(InfoX), x1 = info.X + info.Width - k.U(InfoX);
             var bottom = k.InspectorFootBottom(info);
             var bh = k.U(k.Tokens.Metric(UiMetric.ButtonHeight));
@@ -1019,8 +1019,15 @@ internal static partial class CreativeMenu
     {
         var w = x1 - x0;
         var max = it.IsGear ? 1 : Math.Clamp(it.MaxStack, 1, CreativeTools.MaxGive);
-        y += Para(k, x0, y, w, KilnText.T("creative.item.stacks", ("category", CategoryName(it.Category)), ("count", Math.Max(1, it.MaxStack))), 22, UiToken.Sub);
-        if (it.Category == ItemCategory.Customization) y += k.U(8) + Para(k, x0, y + k.U(8), w, T("creative.items.looks_note"), 21, UiToken.Muted);
+        if (it.Id == CreativeTools.SkillPointItemId)
+        {
+            y += Para(k, x0, y, w, T("creative.items.skill_point_note"), 21, UiToken.Sub);
+        }
+        else
+        {
+            y += Para(k, x0, y, w, KilnText.T("creative.item.stacks", ("category", CategoryName(it.Category)), ("count", Math.Max(1, it.MaxStack))), 22, UiToken.Sub);
+            if (it.Category == ItemCategory.Customization) y += k.U(8) + Para(k, x0, y + k.U(8), w, T("creative.items.looks_note"), 21, UiToken.Muted);
+        }
         y += k.U(UiKit.SectionGapUnits);
         var ch = k.U(k.Tokens.Metric(UiMetric.ControlHeight));
         if (it.IsGear)
@@ -1095,6 +1102,13 @@ internal static partial class CreativeMenu
             return;
         }
         string take = KilnText.T("creative.item.take", ("count", count.ToString("N0", CultureInfo.CurrentCulture))), place = T("creative.item.place");
+        if (it.Id == CreativeTools.SkillPointItemId)
+        {
+            var twOnly = Math.Min(Math.Max(ButtonWidth(k, take), k.U(170)), x1 - x0);
+            ui.PlaceNextWidget(x1 - twOnly, y0, x1, y1);
+            if (ui.ActionButton(take + "###creative.take", UiButtonKind.Primary)) Give(it, count);
+            return;
+        }
         float tw = Math.Max(ButtonWidth(k, take), k.U(170)), pw = Math.Max(ButtonWidth(k, place), k.U(140));
         var room = x1 - x0 - gap;  // a narrow inspector: both give way, the main action keeps its share
         if (tw + pw > room) (tw, pw) = (room * tw / (tw + pw), room * pw / (tw + pw));

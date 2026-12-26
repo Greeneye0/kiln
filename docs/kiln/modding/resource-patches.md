@@ -436,6 +436,112 @@ failed). The start goes on without that patch. If your mod is `"boot": "required
   own names, and no conflict with another mod. They are written after every resource patch and only raise, so a mod that
   still patches `altarsPerFlameLevel` or `buildzoneSizesPerAltarLevel` itself keeps working beside them.
 
+## Resource copies (since 1.0)
+
+A mod with rideable creatures can use a gentler version of a boss's fire breath and leave the boss's
+own attack alone. A **resource copy** takes the same edits as a resource patch. Kiln serves the result
+under a new GUID before the game reads its resources.
+
+Add `"boot": true` (and `"clients": "mod"`, `"side": "both"` when players need to see the copy) to `kiln.mod.json`,
+then write `"resourceCopies"` next to `"resourcePatches"` in `blocks/*.json`:
+
+```json
+{
+  "format": 1,
+  "resourceCopies": {
+    "soft-dragon-fire": {
+      "resource": "129ddc47-de2b-485d-88fb-79a861718878",
+      "type": "keen::VfxResource",
+      "set": {
+        "particles[25].maxCount": 64
+      }
+    }
+  }
+}
+```
+
+Or stage the same copy from C# in `Mod.OnBoot`:
+
+```csharp
+public override void OnBoot(BootContext boot)
+{
+    BootDefinitions.For(boot).Define("soft-dragon-fire", new ResourceCopyBlock
+    {
+        Resource = Guid.Parse("129ddc47-de2b-485d-88fb-79a861718878"),
+        Type = ResourceCopies.VfxType,
+        Set = { ["particles[25].maxCount"] = 64 },
+    });
+}
+```
+
+If `"guid"` is omitted, Kiln derives a deterministic GUID from your mod id, copy name and type
+(`ResourceCopies.DeriveGuid`; for `keen::VfxResource`, the same GUID as `VfxId.Named(Mod, "soft-dragon-fire")`).
+
+### Take a game effect and leave parts out
+
+The mist that gathers on a nocked arrow (`VFX_Weapon_Bow_ArrowT2_fog_Casting`) has a bright centre.
+Keep the smoke and the volumetric fog, and leave out the centre sprite and point light.
+
+```json
+{
+  "format": 1,
+  "resourceCopies": {
+    "bow-mist": {
+      "resource": "069e4bf9-3cc4-41e8-a503-44bda661fa2a",
+      "type": "keen::VfxResource",
+      "omitVfxLayers": [0, 10]
+    }
+  }
+}
+```
+
+`omitVfxLayers` (`OmitVfxLayers` in C#) takes indices in the original `particles` list, counting from zero.
+On client build 27410447 the single sprite is 0, the fog is 7 and the light is 10.
+Use `[7]` to leave out just the fog. If you name an emitter or its child, Kiln leaves out both.
+For example, 6 also removes its emitter 5. All ordinary edits run first, so the indices in `set` stay the same.
+`maxCount` limits how many children can spawn. Even at zero a standalone light, fog or sprite still gets one state.
+Check the indices after game updates. An index past the end gives you the plain original, but the game can also reorder layers.
+
+`Vfx.PlayOn(ResourceCopies.VfxIdOf(Mod, "bow-mist"), player, Slot.HandR)` follows the right hand.
+The copy has no bow animation or arrow attachment of its own. It follows the entity and slot you pass.
+For a separate arrow, attach to that entity instead. Stop the handle on release.
+The layer choices come from the game data. The appearance and exact alignment during a draw still need a game check.
+
+### Playing, parameters and read-back
+
+In C# call `Vfx.PlayAt(ResourceCopies.VfxIdOf(Mod, "soft-dragon-fire"), pos)`. For a derived GUID you can
+use `VfxId.Named(Mod, "soft-dragon-fire")`. For an explicit GUID you can use `VfxId.Of(guid)`.
+In a block or sequence name the copy by its GUID, by `"soft-dragon-fire"` in this mod, or by
+`"other-mod:soft-dragon-fire"` across mods.
+
+`Vfx.Layout`, `WithVfxParameters`, `VfxCarried.SetParameters`, and a block's `parameters`, `tint` and `size`
+use the base effect's parameters. The same limits apply. An effect with no colour parameter still has none.
+Read the results after startup with `ResourceCopies.All()`, `ResourceCopies.Find("soft-dragon-fire")` or
+`ResourceCopies.Find(guid)`. Each entry names the mod, the copy and the original, and reports which edits fit.
+
+### What gets copied
+
+- The game must look up this type by GUID. The copy tests use `keen::VfxResource` and a sample material.
+  For types the game reads from one table or registry, such as items, recipes and perks, Kiln explains which block
+  or operation to use instead.
+- Kiln starts with the bytes available through the asset service at startup, including any whole replacement
+  already served. Copies are made **before** this start's `resourcePatches`. Another mod's patch to the boss's
+  breath leaves your copy alone.
+- If an edit no longer fits, Kiln logs a warning and serves the **unchanged base** under the new GUID.
+  Check `AllFieldsFit`, `UsedFallback` and `Warning`. If the base is missing, the copy fails.
+  Check `Served` and `Error` before playing. A dedicated server records client effects as `ClientOnly`
+  and leaves the actual edits and checks to each client.
+- An effect takes one entry in the VFX table. Kiln requests the larger table when needed and counts
+  `gpuResourceData` in the [effect data store](vfx.md#effect-data). Keeping the original images uses
+  **no extra texture slots**.
+- Unloading a mod leaves its boot copies in place until restart. The game lists effects once during startup.
+- Two copies with the same destination GUID cause a `Conflict` at boot. A resource already present at that key
+  gives `ExistingGuid`. Neither overwrites the existing resource.
+- Players need Kiln 1.0 and the mod for shared copies. Use `"clients": "mod"` for blocks that name a copied
+  effect. A 33.x client or a player without the mod has no copy to show. A 33.x server cannot create or
+  request these effects. For a local effect that the server never uses, set `"personal": true` in the copy.
+  Ordinary game effects work as before.
+
 ## Example: three changes of a data mod, in Kiln
 
 A data mod that edits the game's archive often does three kinds of thing at once. Here is how each looks as a resource

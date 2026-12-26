@@ -29,7 +29,7 @@ A before that cancels (where the function allows it) skips the rest of the befor
 
 | Id | Display name | Side | Thread | Tier | Stages | Capability | Taps |
 |---|---|---|---|---|---|---|---|
-| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | slotLoaded, confirmInsert |
+| `ui.gameUiFrame` | Game UI Frame | client | clientMain | service | observe, before, after | `-` | slotLoaded, confirmInsert, screenBegin |
 | `ui.dispatchCommand` | UI Command Dispatch | client | clientMain | service | call, observe, before, after | `-` | - |
 | `items.equipItem` | Equip Item | both | jobWorker | advanced | call, observe, before, after, cancel | `-` | - |
 | `combat.applyDamage` | Apply Damage | both | jobWorker | service | taps only | `combat.damage_calc` | damageRaw, damageHit, damageTarget, damageFinal, damageQueued, damageQueuedFallback |
@@ -498,6 +498,7 @@ Client per-frame game UI update pass. Runs on the client main UI thread once per
 |---|---|---|---|---|---|---|
 | `slotLoaded` | observe | no | `ui.character_preview_backend` | uiSlot | - | `0x0` |
 | `confirmInsert` | observe | no | `-` | - | - | `0x0` |
+| `screenBegin` | observe | no | `-` | - | - | `0x0` |
 
 ### `ui.dispatchCommand`
 

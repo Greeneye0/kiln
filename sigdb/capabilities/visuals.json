@@ -608,6 +608,7 @@
           "keen::RenderModel.blendShapes",
           "keen::RenderModel.blendShapeMask",
           "keen::RenderModel.renderData",
+          "keen::ResourceContentReference.hash",
           "keen::RenderModel.indexData",
           "keen::RenderModel.meshletData",
           "keen::RenderModel.vertexData",

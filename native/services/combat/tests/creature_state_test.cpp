@@ -700,6 +700,8 @@ void test_relations_and_read_only() {
     f.turn();
     check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.game.ents[2].rel[7] == KILN_REL_HOSTILE,
           "relations.* are proven: APPLIED to the creature's npcai row");
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.read("relations.player", 2).i == KILN_REL_HOSTILE,
+          "relations.* are proven and write through kiln.npcai's entity row");
     const uint64_t t2 = f.put(m, "dead", 2, vb(true));
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:read_only"), "dead is read only");
 }

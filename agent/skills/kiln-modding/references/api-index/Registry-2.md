@@ -78,13 +78,13 @@ enum: AllDay, Day, Night
 - `Decorative { get; } -> Registry.FogDecorative` — The fog material of decorative fog.
 - `DisplayName { get; } -> string` — The name players see for this entry, never null or empty (since 0.2.0-dev.32.2): the registry's name as words...
 - `DisplayNameSource { get; } -> DisplayNameSource` — Where `FogEntry.DisplayName` comes from.
-- `Height { get; } -> Registry.FogHeight` — Controls height fog on clients qualified for live fog.
+- `Height { get; } -> Registry.FogHeight` — Controls height fog.
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
 - `Registry { get; } -> string` — The registry's name.
 - `Trees { get; } -> Registry.FogTrees` — The fog material of the fog around trees.
 - `Weather { get; } -> Registry.FogWeather` — How much the weather thickens the fog: the extinction each kind of weather adds.
 
-## Registry.FogHeight `1.0.0` — Controls height fog on clients qualified for live fog.
+## Registry.FogHeight `1.0.0` — Controls height fog.
 - `Density { get; set; } -> double` — Density scale for live height fog (0.0012 on this build).
 - `Extinction { get; set; } -> double` — Extinction for live height fog (0.15 on this build).
 
@@ -425,7 +425,7 @@ enum: ShroudRoot, ElixirWell
 - `FallDamage { get; set; } -> double` — Ground at least this steep is no floor at all: the character falls, and the fall counts toward fall damage (ground...
 - `Sliding { get; set; } -> double` — Ground at least this steep (and below fallDamage) makes the character slide.
 - `SlidingMaterial { get; set; } -> double` — On ground of a material the game makes slippery, the character slides from this angle.
-- `SteepFloor { get; set; } -> double` — With slope.sliding, sets how much the ground slows a moving character.
+- `SteepFloor { get; set; } -> double` — Steep-floor angle in degrees; the grounded movement step averages this angle with sliding.
 
 ## Registry.MovementStepHeight `1.0.0` — The character's step heights, in metres: one over the terrain and built blocks, one over placed objects.
 - `Props { get; set; } -> double` — On placed objects (props: furniture, crates, a station): the collision step's check of placed objects takes it.
@@ -447,17 +447,17 @@ enum: ShroudRoot, ElixirWell
 - `Blunt { get; set; } -> double` — The share of blunt damage the perk adds.
 - `Cut { get; set; } -> double` — The share of cutting damage the perk adds.
 - `Enabled { get; set; } -> bool` — The perk adds damage (only the simple damage perks do in the game).
-- `Explosion { get; set; } -> int` — The share of explosion damage the perk adds.
+- `Explosion { get; set; } -> int` — The share of explosion damage the perk carries.
 - `Fire { get; set; } -> double` — The share of fire damage the perk adds.
-- `Healing { get; set; } -> double` — The share of healing damage the perk adds.
+- `Healing { get; set; } -> double` — The share of healing the perk adds (read by the client's perk tooltip; the hit damage writer adds the other eight...
 - `Ice { get; set; } -> double` — The share of ice damage the perk adds.
 - `Lightning { get; set; } -> double` — The share of lightning damage the perk adds.
-- `Metal { get; set; } -> int` — The share of metal damage the perk adds.
+- `Metal { get; set; } -> int` — The share of metal damage the perk carries.
 - `Pierce { get; set; } -> double` — The share of piercing damage the perk adds.
 - `Poison { get; set; } -> double` — The share of poison damage the perk adds.
 - `Shroud { get; set; } -> double` — The share of shroud damage the perk adds.
-- `Stone { get; set; } -> int` — The share of stone damage the perk adds.
-- `Wood { get; set; } -> int` — The share of wood damage the perk adds.
+- `Stone { get; set; } -> int` — The share of stone damage the perk carries.
+- `Wood { get; set; } -> int` — The share of wood damage the perk carries.
 
 ## Registry.PerkEntry `1.0.0` — An entry of the perks registry.
 - `Armor { get; } -> Registry.PerkArmor` — The armour the perk adds, as a share of the item's armour per kind.

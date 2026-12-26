@@ -25,12 +25,14 @@ enum Cap : uint8_t { Args = 1, Fields = 2, Block = 4, After = 8 };
 
 // An instruction the RE found inside the function (the one reading a field, a call to a known callee), tying the entry to
 // more than its prologue: a sigdb name scoped to the function's first bytes (set.json holds its bytes), which must
-// resolve to exactly fn + offset, and whose `size` bytes must still be the exe file's in memory (as SET compared live
-// memory with the anchor's bytes: a patch over them turns the entry off).
+// resolve to exactly fn + offset (or fn + altOffset when a compiler layout shift moved the same instruction to a second
+// verified offset), and whose `size` bytes must still be the exe file's in memory (as SET compared live memory with the
+// anchor's bytes: a patch over them turns the entry off).
 struct Anchor {
     uint32_t offset;
     uint32_t size;
     const char* symbol;
+    uint32_t altOffset = 0;
 };
 
 // A field a rule may read and change, through the pointer in argument arg (0-based): its offset and kind (bool, i8..u64,

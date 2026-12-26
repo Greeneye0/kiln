@@ -1,4 +1,4 @@
-# Collider shape registration (why `EntityColliders` stays withheld)
+# Collider shape registration (`RegisteredCollidersOnly`)
 
 Dedicated server Steam build 27054986, executable SHA-256
 `d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605`. Static reading of that exe only [static]; lab
@@ -6,10 +6,11 @@ facts are cited from their reports [lab]. Companion to [placement-residency.md](
 
 `kiln.queries` answers a body placement's collider leg with the engine's own box overlap (`queries/ColliderVolume`,
 RVA 0x6450e0) against the `ecs::ColliderSystem` physics object (`ColliderSystem+0x1a0`, `queries/volume.physics`).
-An empty answer only says that no shape *registered in that object at that moment* overlaps the box. Since
-`cbebe92d` the service withholds `EntityColliders` with `ColliderRegistrationUnverified` unless
-`qualified/queries.collider_registration` is on. No sigdb feature of that name exists, and this note explains why
-none can be qualified on this build yet.
+An empty answer only says that no shape *registered in that object at that moment* overlaps the box. Previously
+(`cbebe92d`) the service withheld `EntityColliders` altogether with `ColliderRegistrationUnverified` because no sigdb
+feature `qualified/queries.collider_registration` existed. Since 0.2.0-dev.33.36, once residency (R3) holds before and
+after an empty overlap, `kiln.queries` gives the engine's answer (`EntityColliders` included, `ok = 1`) and sets
+`Reason` to `RegisteredCollidersOnly` so callers know gaps G1 and G2 below remain open and can ask again a step later.
 
 ## What registration is on this build
 
@@ -103,11 +104,9 @@ source part is unloaded, a just-streamed body, and a body registered or destroye
 
 ## Owned restore's registered-collider clearance (owner decision, 2026-12-03)
 
-Until this is qualified, one consumer accepts the withheld answer: nonplayer owned-body restore
-(`OwnedEntityRecords.Restore`, `Kiln.Saves` `OwnedPlacementPolicy`). It admits exactly one answer besides a full
-candidate: `Unresolved`, reason `ColliderRegistrationUnverified`, coverage exactly `Sampled | VoxelVolume`. The service
-gives that answer only after the overlap found no contact, R3 held before and after it, and the whole voxel volume was
-clear in the same step: R3 holds for it, and G1 and G2 stay open. Every other answer still refuses, including
-`ColliderInBody`, `ColliderResidencyUnverified`, budget and lifetime refusals. The server log labels each admission
-"registered-collider clearance, not full clearance". Rider placement, forced recovery, Pets and public `Queries`
-callers are unchanged: for them `EntityColliders` stays withheld.
+While `EntityColliders` was withheld, nonplayer owned-body restore (`OwnedEntityRecords.Restore`, `Kiln.Saves`
+`OwnedPlacementPolicy`) admitted `Unresolved` with reason `ColliderRegistrationUnverified` and coverage
+`Sampled | VoxelVolume`. Since 0.2.0-dev.33.36 `kiln.queries` returns a full `Candidate` with `FullClearance` and
+advisory reason `RegisteredCollidersOnly` directly, which `OwnedPlacementPolicy` admits as `FullClearance` while
+keeping the legacy `ColliderRegistrationUnverified` fallback for older native builds. Every other refusal still blocks
+or refuses, including `ColliderInBody`, `ColliderResidencyUnverified`, budget and lifetime refusals.
