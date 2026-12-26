@@ -228,6 +228,19 @@ bool Copy(void* out, const void* p, size_t n)
     }
 }
 
+// Where the hook jump at t leads, or null: jumppatch::Destination, with a "jmp [rip+x]"'s pointer read guarded. The
+// jump's own bytes were read already (KindOf), but its pointer cell is wherever the jump says, and a cell another engine
+// freed, or bytes that only look like such a jump, must not fault here.
+void* ReadDestination(const uint8_t* t)
+{
+    if (jumppatch::KindOf(t) != jumppatch::RipIndirect)
+        return jumppatch::Destination(t);
+    int32_t d = 0;
+    memcpy(&d, t + 2, 4);
+    void* p = nullptr;
+    return Copy(&p, t + 6 + d, sizeof(p)) ? p : nullptr;
+}
+
 // The live bytes at p with every Greeneye slot's patch laid back; false when they cannot be read.
 bool ReadLive(const void* p, void* out, size_t n)
 {
@@ -530,7 +543,7 @@ void* Hook(uint8_t* target, void* detour, size_t n, const uint8_t* code, size_t 
         Retarget(*first, s->thunk);
     } else if (jumppatch::Kind kind = jumppatch::KindOf(target); kind != jumppatch::None) {
         // Another mod's (or another of our slots') jump: point it at our thunk, call on through it.
-        s->base = jumppatch::Destination(target);
+        s->base = ReadDestination(target);
         s->thunk = s->base ? NewThunk(s->base, nullptr) : nullptr;
         if (!s->thunk)
             return Refuse(s.get());
@@ -1462,7 +1475,7 @@ std::string ModuleBehind(const void* p)
         auto code = static_cast<const uint8_t*>(p);
         if (jumppatch::KindOf(code) == jumppatch::None)
             return "";
-        p = jumppatch::Destination(code);
+        p = ReadDestination(code);
     }
     return "";
 }
