@@ -22,14 +22,14 @@ internal sealed class ModCandidate
 
     /// <param name="taken">The package as an earlier look of this same step read it (ModManager.ReadPackagesOnce): the file
     /// is not opened again.</param>
-    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false, ModPackage? taken = null, string? receipt = null)
+    internal static ModCandidate Read(string directory, ModPackage? previous, bool allowTestProvider = false, ModPackage? taken = null, string? receipt = null, bool retry = true)
     {
         var reading = !System.IO.Directory.Exists(directory) && ModPackage.IsPackage(directory);
         try
         {
             var package = reading ? taken ?? ModPackage.Read(directory, previous, receipt) : null;
-            reading = false;
             var json = package is null ? File.ReadAllText(Path.Combine(directory, Manifest.FileName)) : package.ReadText(Manifest.FileName);
+            reading = false;
             var manifest = Manifest.Parse(json);
             var image = manifest.Libraries is null ? null : package is null
                 ? LibraryImage.FromDirectory(manifest, directory, allowTestProvider)
@@ -44,6 +44,12 @@ internal sealed class ModCandidate
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {
+            if (reading && retry && taken == null && PackageInput.WasChanged(e))
+            {
+                var fresh = Read(directory, null, allowTestProvider, retry: false);
+                if (!fresh.ArchiveError) return fresh;
+                return new ModCandidate { Directory = directory, Error = PackageInput.ChangedMessage, ArchiveError = true };
+            }
             return new ModCandidate { Directory = directory, Error = e.Message, ArchiveError = reading };
         }
         catch (InvalidOperationException e)

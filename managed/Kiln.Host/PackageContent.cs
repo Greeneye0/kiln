@@ -120,14 +120,8 @@ internal sealed partial class ModManager
     private HashSet<string>? _provisionalRoots;
     private int _activationDepth;
 
-    private ModFiles ContentFiles(ModCandidate candidate, bool staging = false)
+    private string PrepareTree(ModCandidate candidate, ModPackage package, bool staging = false)
     {
-        if (candidate.Package is not { } package)
-        {
-            var folder = new ModFiles(candidate.Directory, candidate.Manifest!.Name);
-            if (Find(candidate.Id) is null) folder.Register();
-            return folder;
-        }
         var root = Path.Combine(_dataDirectory, candidate.Id, ModPackageCache.Folder, package.Hash);
         if (!_packages.Leases.ContainsKey(root))
         {
@@ -136,6 +130,18 @@ internal sealed partial class ModManager
         }
         package.Warn = why => _host.Log(LogLevel.Warn, why);
         package.ReadFrom(root);  // the unpacked files are what is read from now on; the package's bytes go
+        return root;
+    }
+
+    private ModFiles ContentFiles(ModCandidate candidate, bool staging = false)
+    {
+        if (candidate.Package is not { } package)
+        {
+            var folder = new ModFiles(candidate.Directory, candidate.Manifest!.Name);
+            if (Find(candidate.Id) is null) folder.Register();
+            return folder;
+        }
+        var root = PrepareTree(candidate, package, staging);
         if (!_packages.Files.TryGetValue(root, out var files) || !SourceComparer.Equals(_packages.Sources[root].Directory, candidate.Directory))
         {
             _packages.Sources[root] = candidate;
@@ -193,6 +199,7 @@ internal sealed partial class ModManager
         _provisionalRoots?.Remove(root);
         if (_packages.Sources.TryGetValue(root, out var source))
         {
+            if (source.Package is { Recovered: false }) _packages.Recovery.Remove(source.Directory);
             try { source.Package?.SaveReceipt(ReceiptFor(source.Directory), source.Id); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             { _host.Log(LogLevel.Warn, $"mod {source.Id}: could not save the package record: {e.Message}"); }
@@ -233,7 +240,7 @@ internal sealed partial class ModManager
                 foreach (var candidate in resolved.Order)
                 {
                     if (candidate.Package == null) continue;
-                    try { _ = ContentFiles(candidate); }
+                    try { PrepareTree(candidate, candidate.Package); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                     {
                         failed = candidate;

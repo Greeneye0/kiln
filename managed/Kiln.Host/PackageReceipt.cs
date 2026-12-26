@@ -138,12 +138,9 @@ internal sealed partial class ModManager
             var old = ModPackage.LastGood(ReceiptFor(path), path, out var id);
             if (old == null || (expectedId != null && id != expectedId)) return failed;
             var root = Path.Combine(_dataDirectory, id, ModPackageCache.Folder, old.Hash);
-            if (!_packages.Leases.ContainsKey(root))
-            {
-                var lease = ModPackageCache.TryExisting(old, root);
-                if (lease == null) return failed;
-                _packages.Leases.Add(root, lease);
-            }
+            var lease = ModPackageCache.TryExisting(old, root);
+            if (lease == null) return failed;
+            if (!_packages.Leases.TryAdd(root, lease)) lease.Dispose();
             old.ReadFrom(root);
             old.RecoveryReason = why;
             var restored = ModCandidate.Read(path, null, taken: old);

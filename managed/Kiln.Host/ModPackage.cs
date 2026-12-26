@@ -133,6 +133,17 @@ internal sealed partial class ModPackage
         entry.FileStamp = PackageStamp.Of(file);
     }
 
+    // Boot and registry fingerprints count binary inputs by the same SHA-256 as the unpacker.
+    // A different file (including one edited since preflight) must be read by the walk instead.
+    internal bool HasFileStamp(string name) => _entries.TryGetValue(name, out var e) && e.FileStamp != null;
+
+    internal string? CheckedDigest(string name, string path, long length)
+    {
+        if (!_entries.TryGetValue(name, out var e) || e.Size != length || e.FileStamp == null) return null;
+        using var file = File.OpenRead(path);
+        return file.Length == length && PackageStamp.Of(file) == e.FileStamp ? Convert.ToHexStringLower(e.Digest) : null;
+    }
+
     internal bool Matches(string name, FileStream file, OnCores.Buffer buffer)
     {
         if (!_entries.TryGetValue(name, out var e) || file.Length != e.Size) return false;

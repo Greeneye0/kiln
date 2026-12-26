@@ -108,5 +108,8 @@ internal sealed class PackageInput(Stream source, bool owns)
     }
 
     internal long Length => source.Length;
-    internal static IOException Changed(Exception? cause = null) => new("package changed while reading", cause);
+    internal const string ChangedMessage = "package changed while reading";
+    internal static IOException Changed(Exception? cause = null) => new(ChangedMessage, cause);
+    internal static bool WasChanged(Exception e) => e is EndOfStreamException ||
+        e.Message == ChangedMessage || e.Message == "invalid .kiln zip: " + ChangedMessage;
 }
