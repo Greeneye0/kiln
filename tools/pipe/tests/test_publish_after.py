@@ -30,6 +30,15 @@ class After(Prepared):
         run("git", "-C", d, "push", "-q", "origin", "main")
         return run("git", "-C", d, "rev-parse", "HEAD")
 
+    def test_a_newer_pointer_on_one_host_holds_both_on_resume(self):
+        w = self.world(self.ready)
+        w.go("--only", "publish-manifests", want=2)
+        self.newer(w, "dev")
+        for ch in ("dev", "beta"):
+            shutil.copyfile(f"{w.state}/{V}/{w.receipt}/before/web-{ch}.json", f"{w.web}/updates/{ch}/latest.json")
+        w.go()
+        self.assertEqual({"web-dev": OLD, "github-dev": NEWER, "web-beta": V, "github-beta": V}, w.manifests())
+
     def test_a_newer_release_came_out_before_this_one_was_finished(self):
         w = self.world(self.ready)
         w.go("--only", "publish-manifests", want=2)

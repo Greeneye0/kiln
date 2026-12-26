@@ -7,6 +7,7 @@
 #   boot     a mod with <KilnBoot>true</KilnBoot> and an OnBoot that reads its settings
 set -euo pipefail
 source pipeline/run/runtime-version.sh
+sdk_release
 sdk=$PIPE_IN/release/sdk d=$TMPDIR/template
 mkdir "$d"
 export NUGET_PACKAGES=$d/packages DOTNET_CLI_HOME=$d/home DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -17,23 +18,23 @@ manifest() { # project folder: the kiln.mod.json of its build
   [[ -n $m ]] || { echo "no kiln.mod.json in the build output of $1" >&2; return 1; }
   echo "$m"
 }
-dotnet new install "$sdk/Kiln.Templates.$version.nupkg" --debug:custom-hive "$d/hive"
+dotnet new install "$sdk/Kiln.Templates.$sdk_version.nupkg" --debug:custom-hive "$d/hive"
 case $1 in
   mod)
     new kiln-mod CheckMod
     # the new project names this release's Kiln.Sdk, so it restores this release's packages and no cached older ones
-    grep -q "Sdk=\"Kiln.Sdk/$version\"" "$d/CheckMod/CheckMod.csproj" || { echo "CheckMod.csproj does not name Kiln.Sdk/$version"; exit 1; }
+    grep -q "Sdk=\"Kiln.Sdk/$sdk_version\"" "$d/CheckMod/CheckMod.csproj" || { echo "CheckMod.csproj does not name Kiln.Sdk/$sdk_version"; exit 1; }
     (cd "$d/CheckMod" && dotnet build -c Release -nologo -v q)
     m=$(manifest CheckMod)
     echo "built: ${m#"$d"/}"; cat "$m" ;;
   library)
     new kiln-library CheckLibrary
-    grep -Fq "Sdk=\"Kiln.Sdk/$version\"" "$d/CheckLibrary/CheckLibrary.csproj" || { echo "CheckLibrary.csproj does not name Kiln.Sdk/$version"; exit 1; }
+    grep -Fq "Sdk=\"Kiln.Sdk/$sdk_version\"" "$d/CheckLibrary/CheckLibrary.csproj" || { echo "CheckLibrary.csproj does not name Kiln.Sdk/$sdk_version"; exit 1; }
     (cd "$d/CheckLibrary" && dotnet build -c Release -nologo -v q -t:KilnPack -p:KilnPackageOutputPath="$d/packs")
     for f in packs/check-library-0.1.0.kiln CheckLibrary/obj/Release/net10.0/check-library.{contract.json,api.md}; do
       [[ -s $d/$f ]] || { echo "the library's build made no $f"; exit 1; }
     done
-    python3 -I mods/samples/Community/Local/export.py "$sdk/Kiln.Sdk.$version.nupkg" "$d/examples.zip"
+    python3 -I mods/samples/Community/Local/export.py "$sdk/Kiln.Sdk.$sdk_version.nupkg" "$d/examples.zip"
     cmp "$d/examples.zip" "$sdk/kiln-library-examples-$version.zip" ;;
   boot)
     # It builds only when the packed analyzers see KilnBoot (else KILN034, an error) and allow the settings read in boot code (KILN035, a

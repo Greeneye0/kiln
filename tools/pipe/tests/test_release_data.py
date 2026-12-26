@@ -38,6 +38,24 @@ class DataFile(unittest.TestCase):
         self.assertIn(needle, str(e.exception))
         self.assertIn(release.data_path(V), str(e.exception))
 
+    def test_only_a_stable_beta_versions_the_sdk_with_the_beta_number(self):
+        for version, sdk, stamp in (("1.0.0-beta.12", "1.0.0-beta.12", "12"), (V + "-beta.3", V, None), (V, V, None)):
+            test = "-beta." in version
+            text = GOOD.replace(V, version) + '[build]\nnexus = "off"\n'
+            if test:
+                text = text.replace('["dev", "beta"]', '["beta"]').replace('["runtime"]', '[]') + 'after = "0.2.0-dev.33.30"\n'
+            data = release.parse_data(text, version)
+            values = release.build_values(data)
+            self.assertEqual((sdk, stamp), (values["KILN_SDK_VERSION"], values["KILN_BUILD_BETA"]))
+            self.assertFalse(data.get("sdk_site"))
+            for option in ("true", '"yes"'):
+                setting = f"sdk_site = {option}\n"
+                if stamp and option == "true":
+                    self.assertTrue(release.parse_data(setting + text, version)["sdk_site"])
+                else:
+                    with self.assertRaises(formats.PipeError):
+                        release.parse_data(setting + text, version)
+
     def test_usage_counts_are_only_for_the_build_going_out(self):
         text = GOOD + '[build]\nnexus = "off"\n'
         d = release.parse_data(text, V)

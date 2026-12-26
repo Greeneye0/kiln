@@ -6,7 +6,7 @@
 crates "$PIPE_DEP/fetch-rust-crates/crates.tar"
 python3 pipeline/run/rust-stubs.py only
 version=$(tools/release/version.sh build)
-[[ -z ${KILN_RELEASE_VERSION:-} ]] || export KILN_SDK_VERSION=$version   # the SDK packages that come out with it
+[[ -z ${KILN_RELEASE_VERSION:-} ]] || export KILN_SDK_VERSION=${KILN_SDK_VERSION:-$version}   # the SDK packages that come out with it
 unset KILN_LAUNCHER_RUNTIME_PIN
 variant=${2:-nexus}
 if [[ $variant == nexus ]]; then

@@ -336,6 +336,15 @@ own, so every machine of the run has the same keys, and anyone with the commit c
 and every place that names the version in order; it signs and delivers nothing of a checkout with changes that are in no commit, asks for the hold before every step, and `[[accept]]` counts as when publishing. `pipe plan release` shows
 all that with the open sign-offs, and says `NOT A FRESH MACHINE` when a commit that is not in this release, or an uncommitted change, has run there before.
 
+Before a stable build starts, `gate-api-record` confirms the tags from `kiln.remote` in `kiln.repo`. It checks the predecessor,
+the package pinned by `api-baseline` (also used by `api-compat`) and the registry freeze. If the previous release had no SDK,
+`build.releases` in the private file names the parent of the retained `kiln-VERSION` folders that prove it shipped the launcher and runtime alone.
+
+For `1.0.0-beta.N`, use matching notes and data files, `channels = ["beta"]`, an empty `nexus.files` list and the preceding release in
+`build.after`. Its SDK packages carry the full beta version and build stamps end in `.beta.N`. The SDK stays out of the web upload
+unless the data file sets `sdk_site = true` above the tables. That choice needs `words.beta_sdk` in the private file, a list of private
+words outside the repository. Only this beta's download folder gets its SDK. The site links and other channels stay where they are.
+
 The direct launchers wait for the signed runtime zip and its compressed download. They embed only the pin. The Nexus launchers
 carry the zip. For a finished folder, `check-runtime-pack` recovers the pin from both files and the release name, verifies
 the contents independently and has the Rust tool rebuild the zip byte for byte. The updater checks compare the launchers with that pin.

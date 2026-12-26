@@ -269,9 +269,24 @@ class ApiRecord(Step):
             self.git("fetch", "-q", "--no-tags", "origin", at=f"{self.t}/clone")
         self.top = self.git("rev-parse", "HEAD")
 
-    def ask(self, says, code=0, name=V):
+    def ask(self, says, code=0, name="0.2.0-dev.3"):
         for more in ((), ("--verify",)):
             self.step("gate-api-record.py", *more, says=says, code=code, PIPE_COMMIT=self.top, KILN_RELEASE_NAME=name)
+
+    def test_stable_uses_the_pinned_package_and_the_named_remote(self):
+        self.git("remote", "rename", "origin", "published", at=f"{self.t}/clone")
+        self.private(state=f"{self.t}/state", kiln__repo=f"{self.t}/clone", kiln__remote="published")
+        self.write("upstream/VERSION", "0.2.0\n")
+        self.write("upstream/schema/registry/ids.lock.json", "{}")
+        self.commit({"Other.cs": "x"}, fetched=False)
+        self.git("tag", "v0.2.0-dev.2")
+        self.commit({"Mods.cs": 'public const string ApiVersion = "1.0.0";\n'}, fetched=False)
+        self.git("fetch", "-q", "--no-tags", "published", at=f"{self.t}/clone")
+        self.ask("one pinned Kiln.Api package", code=1, name="1.0.0")
+        self.write("dep/api-baseline/Kiln.Api.0.2.0-dev.2.nupkg", "not a package")
+        self.ask("the previous full release before 1.0.0: v0.2.0-dev.2", code=1, name="1.0.0")
+        self.git("tag", "v1.0.1")
+        self.ask("refusing a rollback", code=1, name="1.0.0")
 
     def test_the_api_only_grows(self):
         new = {"PublicAPI.Unshipped.txt": "#nullable enable\nKiln.B -> int\nKiln.C -> int\n"}

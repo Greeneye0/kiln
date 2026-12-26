@@ -143,7 +143,9 @@ def join():
     kilnctl, = [f"{dep}/{d}/cli/kilnctl" for d in os.listdir(dep) if os.path.isfile(f"{dep}/{d}/cli/kilnctl")]
     subprocess.run([kilnctl, "bundle", "create", stage, "--out", f"{work}/dist", "--git", commit[:7], "--epoch", when], check=True)
     made, = os.listdir(f"{work}/dist")
-    if not re.fullmatch(re.escape(f"kiln-runtime-{version}+") + r"[0-9]+\." + commit[:7] + r"\.zip", made) and made != f"kiln-runtime-{version}.zip":
+    beta = os.environ.get("KILN_BUILD_BETA")
+    ending = f".beta.{beta}" if beta else ""
+    if not re.fullmatch(re.escape(f"kiln-runtime-{version}+") + r"[0-9]+\." + commit[:7] + re.escape(ending + ".zip"), made) and made != f"kiln-runtime-{version}.zip":
         stop(f"kilnctl made {made}, and this is the release {version} of {commit[:7]}")
     # Kiln is the universal loader: every compatibility plugin must be in the runtime, in a default component for both sides. plugins.py asks
     # whether ShroudForge's source is checked out, by its build script (runtime-stage.sh does the same)

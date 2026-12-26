@@ -318,7 +318,15 @@ class Door:
             return []
 
 
+def preflight(l, target):
+    if target == "release" and l.release and "-beta." not in l.release["version"] and "gate-api-record" in l.graph.steps:
+        return "gate-api-record"
+    return None
+
+
 def pick(l, target, only=(), anew=(), ahead=False):
+    if only and not ahead and (gate := preflight(l, target)):
+        only = [*only, gate]
     steps = plans.choose(l.graph, target, only)
     unknown = set(anew) - {s.name for s in l.graph.steps.values()}
     if unknown:
@@ -535,7 +543,7 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
     far = far_.Far(door.line, door.shared, say) if door and not proof else None
     engine = execute.Engine(run, l.tree, l.folders, store, machine, cores=machine.cores, ram_gb=machine.ram_gb, fresh=fresh, anew=anew,
                             keep_going=keep_going, say=say, estimate=est.get, far=far, given=given, grows=grows, early_cores=early_cores,
-                            **asks)
+                            preflight=None if proof or ahead else preflight(l, target), **asks)
     if made:
         execute.make_away(f"{run.path}/made")
         l.stages.at(f"{run.path}/made", store, lambda name: engine.tasks[name].result if name in engine.tasks and engine._passed(engine.tasks[name]) else None)

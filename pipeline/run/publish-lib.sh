@@ -141,7 +141,7 @@ ground() { # FILE
 channel() { # the web server's manifest of a channel; nothing when the channel is new
   local f
   f=$(q "$P_host_root/updates/$1/latest.json")
-  remote "if test -f $f; then cat $f; fi"
+  remote "if test -e $f || test -L $f; then test -s $f && cat $f; fi"
 }
 # The channels that name this release now. A newer one may be out in the others by the time a step is made up for: what follows a channel
 # (the feed, the image tags, the page on Nexus) is that release's then.

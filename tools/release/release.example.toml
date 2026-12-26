@@ -4,6 +4,7 @@ schema   = 1
 version  = "0.2.0-dev.33.34"
 api      = "0.2.79"
 channels = ["dev", "beta"]            # stable, dev, beta: which channels name this release. A test build (1.0.0-beta.2): exactly ["beta"]
+# sdk_site = true                     # X.Y.Z-beta.N only. Offer its SDK at downloads/X.Y.Z-beta.N/sdk/ (default off). Needs words.beta_sdk.
 headline = "One line for the launcher's Play page"     # at most 160 characters
 summary  = "A sentence for the status feed"            # may be left out: then the first line of the manifest's notes
 must_say = ["a sentence that must be in the notes"]    # may be left out: promises to somebody, checked word for word

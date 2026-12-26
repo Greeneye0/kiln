@@ -13,6 +13,7 @@
 set -euo pipefail
 : "${KILN_RELEASE_VERSION:?the version of the release}" "${KILN_RELEASE_NAME:?its name}" "${KILN_RELEASE_BUILD_ID:?its build id}"
 version=$KILN_RELEASE_VERSION name=$KILN_RELEASE_NAME lib=$PIPE_SRC/tools/release/lib
+sdk_version=${KILN_SDK_VERSION:-$version}
 out=$PIPE_OUT/release work=$TMPDIR/work
 export SOURCE_DATE_EPOCH=$PIPE_DATE
 mkdir -p "$out" "$work"
@@ -43,7 +44,7 @@ case ${1:-} in
     find tools/debug-inspect | LC_ALL=C sort | zip -q -X "kiln-debug-inspect-$version.zip" -@ ;;
   library-examples)
     mkdir -p "$out/sdk"
-    python3 -I mods/samples/Community/Local/export.py "$PIPE_DEP/sdk-packages/release/sdk/Kiln.Sdk.$version.nupkg" "$out/sdk/kiln-library-examples-$version.zip" ;;
+    python3 -I mods/samples/Community/Local/export.py "$PIPE_DEP/sdk-packages/release/sdk/Kiln.Sdk.$sdk_version.nupkg" "$out/sdk/kiln-library-examples-$version.zip" ;;
   feed)
     python3 -I "$lib/feed.py" build --out "$out/sdk/feed" --base-url "$downloads/sdk/feed/" "$PIPE_DEP/sdk-packages/release/sdk" ;;
   texts)
@@ -87,11 +88,14 @@ This is test build $KILN_LAUNCHER_BETA of $version, for the beta channel: for te
 Updates > Channel switches back to the release (also Beta $KILN_LAUNCHER_BETA in the header). A world played with a test build may
 not load the same way on the release; servers and players must run the same build to play together.
 "
+    [[ $sdk_version == "$version" ]] || R_TESTBUILD+="
+Mod authors: this test build's SDK is $sdk_version. Rebuild your mods with the release SDK before using them on the release.
+"
     [[ ${KILN_LAUNCHER_RELEASED:-} == 1 ]] || R_TESTBUILD+=$'\nBuilt without --to-publish: the launchers of this folder send no usage counts.\n'
     [[ ! -f $all/linux/$R ]] || R_RPM_LINE=$'\n'"           or linux/$R (Fedora, openSUSE)"
     [[ ! -d $all/nexus ]] || R_NEXUS_SUMS=$(cd "$all/nexus" && for f in linux/* windows/*; do printf '  %s  %s\n' "$(sha256sum <"$f" | cut -d' ' -f1)" "${f#*/}"; done)
     export R_TESTBUILD R_RPM_LINE R_NEXUS_SUMS R_RUNTIME_FILE_VERSION=$version R_VERSION=$name R_CHANNEL=$channel R_SOURCE="commit ${PIPE_COMMIT:0:7}" R_RUNTIME_VERSION=$runtime_version \
-      R_SDK_VERSION=$version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$vsix R_SMARTSCREEN="           The setup program is code-signed (Authenticode)."
+      R_SDK_VERSION=$sdk_version R_APPIMAGE=$A R_DEB=$D R_SETUP=$S R_VSIX=$vsix R_SMARTSCREEN="           The setup program is code-signed (Authenticode)."
     R_DATE=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d) R_RULE=$(printf '=%.0s' $(seq 1 $((5 + ${#name}))))
     export R_DATE R_RULE
     fill() { python3 -I pipeline/run/folder-view.py --fill "$1" "$2" "${@:3}"; } # template, out[, the folder that @FILES@ lists]: @KEY@ from the R_KEY variables

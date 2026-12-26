@@ -159,6 +159,20 @@ class Made(MadeUp):
         self.pipe("run", "checks", "--input", f"release={self.folder()}", want=0)
         self.assertEqual(keys, {s: self.result(s)["key"] for s in keys})
 
+    def test_failed_preflight_starts_no_maker_even_with_keep_going(self):
+        self.write("run/guard.sh", "#!/bin/bash\nexit 1\n")
+        self.steps(STEPS.replace('"make-rest", "checks"]', '"make-rest", "checks", "gate-api-record"]') + """
+[step.gate-api-record]
+kind = "check"
+run = "run/guard.sh"
+why = "the last release"
+""")
+        self.commit()
+        self.pipe("run", "release", "--keep-going", want=1, timeout=60)
+        self.assertEqual({"gate-api-record"}, self.until("gate-api-record"))
+        self.pipe("run", "release", "--only", "make-zip", want=1, timeout=60)
+        self.assertEqual({"gate-api-record"}, self.until("gate-api-record"))
+
     def test_a_red_maker_ends_the_run(self):
         self.write("src/setup.txt", "red\n")
         self.commit()

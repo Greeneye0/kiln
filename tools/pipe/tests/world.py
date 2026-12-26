@@ -242,9 +242,10 @@ class World:
     """World(folder) makes everything as it is before a release; World(folder, like=other.keep(…)) is a copy with servers of its own.
     v and channels: the release that is made in it. stable: one is out in the stable channel already."""
 
-    def __init__(self, base, like=None, v=V, channels=("dev", "beta"), stable=False):
+    def __init__(self, base, like=None, v=V, channels=("dev", "beta"), stable=False, sdk_site=False):
         self.base = os.path.realpath(base)
         self.v, self.channels, self.stable = (like.v, like.channels, like.stable) if like else (v, tuple(channels), stable)
+        self.sdk_site = like.sdk_site if like else sdk_site
         self.plain, self.build_id = self.v.partition("-beta.")[0], self.v.replace("-beta.", "+beta.")
         self.kiln, self.web, self.release, self.state = (f"{self.base}/{x}" for x in ("kiln", "web", "release", "state"))
         self.receipt = ""
@@ -511,7 +512,7 @@ why = "no secret in any file"
         put(f"{refs}/setup.md", f'full MDK pack version: `{named}` for this release, the matching SDK (`{API}`)\n<Project Sdk="Kiln.Sdk/{named}">\n')
         put(f"{refs}/api-index/INDEX.md", f"# The API\n- This copy is the release form for mod API {API} (`api_index.py --release-api {API}`).\n- More.\n")
         put(f"{self.kiln}/docs/kiln/release-notes/{self.v}.md", f"# Kiln {self.v}\n\nFewer surprises than before.\n\n- One thing works.\n- Another thing works.\n")
-        self.data()
+        self.data(**({"sdk_site": True} if self.sdk_site else {}))
         self.commit(f"{self.v}: notes, roadmap, the skill's row")
         self.top = self.git("rev-parse", "HEAD")
 
@@ -536,6 +537,19 @@ why = "no secret in any file"
         put(f"{self.release}/README.txt", f"Kiln {self.v}\nBuilt 2026-12-25 from commit {self.build[:7]} ({self.channels[0]} channel).\n")
         put(f"{self.release}/THIRD-PARTY-NOTICES.txt", "notices\n")
         put(f"{self.release}/sdk/Kiln.Api.{self.plain}.nupkg", nexus_tests.zip_bytes({"Kiln.Api.nuspec": f"<id>Kiln.Api</id><version>{self.plain}</version>".encode()}))
+        if self.sdk_site:
+            for path in Path(self.release, "sdk").glob("*.nupkg"):
+                path.unlink()
+            stamp = self.build_id.replace("+", "+date.git.").encode()
+            put(f"{self.base}/private-words.txt", "Zorblat\n")
+            put(f"{self.release}/runtime/kiln-runtime-{self.plain}.zip", nexus_tests.zip_bytes({"kiln-runtime.json": json.dumps({"version": stamp.decode()}).encode()}))
+            for pid, files in {
+                "Kiln.Api": {"ref/net10.0/Kiln.Api.dll": b"\x0aKiln.Build" + bytes([len(stamp)]) + stamp},
+                "Kiln.Sdk": {"Sdk/Kiln.Version.props": f"<KilnSdkVersion>{self.v}</KilnSdkVersion>".encode()},
+                "Kiln.Templates": {".template.config/template.json": json.dumps({"symbols": {"kilnSdkVersion": {"defaultValue": self.v}}}).encode()},
+            }.items():
+                spec = f"<package><metadata><id>{pid}</id><version>{self.v}</version><authors>test</authors><description>test</description></metadata></package>"
+                put(f"{self.release}/sdk/{pid}.{self.v}.nupkg", nexus_tests.zip_bytes({f"{pid}.nuspec": spec.encode(), **files}))
         put(f"{self.release}/runtime/kiln-runtime-{self.plain}.tar.zst", os.urandom(300))   # what the direct launchers download (since 1.0)
         put(f"{self.release}/samples/hello.txt", "hello\n")
         put(f"{self.release}/sdk/kiln-vscode.vsix", os.urandom(200))
@@ -614,6 +628,7 @@ why = "no secret in any file"
             "public.unlisted": ["hidden-page-[0-9]+"], "registry.image": "registry.invalid/kiln/server", "registry.url": self._registry.base_url, "registry.env": f"{b}/registry.env",
             "nexus.api": f"http://127.0.0.1:{self.nexus_port}", "nexus.mod": MOD, "nexus.page": "https://mods.example.invalid/1", "nexus.env": f"{b}/nexus.env", "nexus.state": f"{b}/nexus-state.json",
             "mcp.deploy": f"test -f \"$RELEASE\"/README.txt && basename \"$RELEASE\"/sdk/kiln-mcp-data-*.zip .zip | sed s/kiln-mcp-data-// | ssh {HOST} \"cat >{self.web}/mcp/program\"", "mcp.health": f"http://127.0.0.1:{self.port}/health",
+            "words.beta_sdk": f"{b}/private-words.txt",
             "symbols.to": f"{b}/kept-symbols", "words.attribution": ["^made-with: "], "words.banned": [r"\bdarn\b"], "words.unpublished": ["Secret Mod"],
             **{k.replace("__", "."): v for k, v in more.items()}}
         tables = {}
@@ -715,7 +730,7 @@ why = "no secret in any file"
         run("cp", "-a", self.base, folder)
         memory = {k: {n: copy.deepcopy(v) for n, v in vars(getattr(self, k)).items() if n != "lock"} for k in self.IN_MEMORY}
         return types.SimpleNamespace(folder=folder, was=self.base, memory=memory, site0=self.site0, build=self.build, top=self.top, receipt=self.receipt, old_image=self.old_image,
-                                     v=self.v, channels=self.channels, stable=self.stable)
+                                     v=self.v, channels=self.channels, stable=self.stable, sdk_site=self.sdk_site)
 
     def take(self, kept):
         """This world becomes a copy of what keep() gave, with its own folder and servers."""

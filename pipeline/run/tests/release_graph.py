@@ -125,6 +125,19 @@ class Release(unittest.TestCase):
                         wanted = set(re.findall(r'"\$\{(KILN_[A-Z_]+):\?', f.read()))
                     self.assertLessEqual(wanted, {*entries[n].get("env", []), *entries[n].get("private", [])}, n)
 
+    def test_the_release_guard_and_beta_values_are_part_of_the_build(self):
+        for kind, _, entries, there in self.each():
+            self.assertIn("gate-api-record", there)
+            self.assertEqual(["api-baseline"], entries["gate-api-record"]["deps"])
+            self.assertEqual("fetch", entries["api-baseline"]["kind"])
+            if kind != "beta":
+                continue
+            for n in ("managed-runtime", "runtime-stage", "runtime-zip", "sdk-packages", "samples", "library-check", "docs-site"):
+                self.assertIn("KILN_BUILD_BETA", entries[n]["env"], n)
+            for n in ("sdk-packages", "library-examples", "docs-site", "folder-texts", "rust-stamped-linux", "rust-stamped-windows"):
+                self.assertIn("KILN_SDK_VERSION", entries[n]["env"], n)
+            self.assertIn("check-beta-folder", there)
+
     def test_what_is_stamped_knows_the_version(self):
         """Without it a build calls itself what tools/release/version.sh makes up, "….local", and is green."""
         for _, _, entries, there in self.each():

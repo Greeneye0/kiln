@@ -65,6 +65,21 @@ class TestBuild(Folder):
     def manifest(self, path, version=f"{V}+beta.2", channel="beta", beta=2):
         self.put(f"in/release/updates/{path}/latest.json", json.dumps({"version": version, "kiln": {"channel": channel, "beta": beta}}))
 
+    def test_a_finished_folder_gives_the_feed_and_the_sdk_their_names(self):
+        for plain, suffix, sdk in (("1.0.0", "-beta.2", "1.0.0-beta.2"), (V, "-beta.2", V), ("1.0.0", "", "1.0.0")):
+            shutil.rmtree(f"{self.dir}/in", ignore_errors=True)
+            self.put(f"in/release/runtime/kiln-runtime-{plain}.zip", "")
+            self.put(f"in/release/linux/kiln-launcher_{plain}{suffix}_amd64.deb", "")
+            said = self.run_it("bash", "-eu", "-c", '. pipeline/run/runtime-version.sh; sdk_release; echo "$name $sdk_version"')
+            self.assertEqual(f"{plain}{suffix} {sdk}", said.strip())
+
+    def test_a_stable_beta_also_checks_the_packages_and_the_stamp(self):
+        for where in ("frostdev.io/beta", "github"):
+            self.manifest(where, version="1.0.0+beta.2")
+        why = self.look(red=True, KILN_RELEASE_NAME="1.0.0-beta.2")
+        self.assertIn("no kiln.api package", why)
+        self.assertIn("no runtime bundle", why)
+
     def test_each_fault(self):
         self.manifest("frostdev.io/beta")
         self.assertIn("there is no updates/github/latest.json", self.look(red=True))

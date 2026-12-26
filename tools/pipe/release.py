@@ -106,6 +106,7 @@ DATA = {  # field: (what it must be, must it be there)
     "api": ((lambda v: isinstance(v, str) and re.fullmatch(r"\d+\.\d+\.\d+", v), "a version like 0.2.79"), True),
     "channels": ((lambda v: isinstance(v, list) and v and set(v) <= set(CHANNELS) and len(set(v)) == len(v), f"a list out of {', '.join(CHANNELS)}"), True),
     "headline": (LINE, True),
+    "sdk_site": ((lambda v: isinstance(v, bool), "true or false"), False),
     "summary": (LINE, False),
     "must_say": (TEXTS, False),
     "nexus": ((lambda v: isinstance(v, dict), "a table with banner and files"), True),
@@ -142,6 +143,8 @@ def parse_data(text, version):
             bad.append(f"channels must be [\"beta\"]: {version} is a test build")
         elif "-beta." not in version and ("stable" in d["channels"]) != ("-" not in version):
             bad.append(f"channels: only a version without -dev or -beta goes to stable, and it always does; {version} is {'not ' if '-' in version else ''}one")
+    if d.get("sdk_site") and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]{0,8}", version):
+        bad.append("sdk_site is only for a test build of a stable release (X.Y.Z-beta.N)")
     n = d.get("nexus")
     if isinstance(n, dict):
         if set(n) != {"banner", "files"} or not TEXTS[0](n.get("files")) or not (LINE[0](n.get("banner")) or (n["files"] == [] and n["banner"] == "")):
@@ -207,8 +210,10 @@ def build_values(d, *, publishing=""):
     if not d["build"]:
         raise PipeError(f"{data_path(d['version'])} has no [build] table, and this run compiles the programs: tools/release/release.example.toml shows it")
     plain, _, beta = d["version"].partition("-beta.")
+    sdk_beta = beta if beta and "-" not in plain else None
     b = d["build"]
-    return {"KILN_LAUNCHER_RELEASED": "1" if publishing else None,
+    return {"KILN_SDK_VERSION": d["version"] if sdk_beta else plain, "KILN_BUILD_BETA": sdk_beta,
+            "KILN_LAUNCHER_RELEASED": "1" if publishing else None,
             "KILN_RELEASE_VERSION": plain, "KILN_RELEASE_NAME": d["version"], "KILN_RELEASE_BUILD_ID": build_id(d["version"]), "KILN_RELEASE_CHANNELS": ",".join(d["channels"]),
             "KILN_LAUNCHER_CHANNEL": "beta" if beta else "", "KILN_LAUNCHER_BETA": beta, "KILN_LAUNCHER_BASE_RELEASE": b.get("after", ""),
             "KILN_NEXUS_ENABLED": "0" if "nexus" in b else "1", "KILN_NEXUS_OAUTH_CLIENT_ID": b.get("nexus_client"), "KILN_NEXUS_OAUTH_REDIRECT_URI": b.get("nexus_redirect"),
@@ -336,6 +341,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "kiln.branch": (str, "the branch the release's commit is pushed to; {version} is filled in"),
     "kiln.github": (str, "OWNER/NAME of the repository that has the releases"),
     "build.start": (str, "command that builds the release $VERSION from the checkout it is started in, if its folder is not there yet"),
+    "build.releases": (str, "parent of retained kiln-VERSION folders for launcher-only releases"),
     "build.to": (str, "folder in which a build leaves VERSION/{release,image,symbols,relay}"),
     "build.catalog": (str, "folder with the catalog of the game's data (client.json, server.json), where `kiln catalog build` writes it: the samples are compiled with it"),
     "build.runs": (list, "more folders with runs that count: where the door keeps those of other machines"),
@@ -381,6 +387,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "mcp.health": (str, "address of its health answer"),
     "symbols.to": (str, "folder that keeps the debug symbols of every release"),
     "words.attribution": (list, "patterns of lines that no pushed commit message may hold"),
+    "words.beta_sdk": (str, "list of private words outside kiln.repo to check before offering a test build's SDK"),
     "words.banned": (list, "patterns of words that nothing public may hold"),
     "words.unpublished": (list, "patterns of names of mods that are not published"),
 }
@@ -721,7 +728,7 @@ def shell(version=None):
                "IMAGE_TAGS": image_tags(data["channels"], g["channels"]["web-stable"] or g["channels"]["github-stable"])}
     left = left_alone(data).get(os.environ.get("PIPE_STEP", ""), "")
     out.update(V=version, SIGNED_AS=build_id(version), API=data["api"], CHANNELS=data["channels"], BETA="yes" if data["channels"] == ["beta"] else "", LEFT_ALONE=left,
-               HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
+               SDK_SITE="yes" if data.get("sdk_site") else "", HEADLINE=data["headline"], SUMMARY=data["summary"], NEXUS_FILES=data["nexus"]["files"], BANNER=data["nexus"]["banner"])
     for k in p.values:
         v = p[k]
         out["P_" + k.replace(".", "_")] = v.replace("{version}", version) if k == "kiln.branch" else v

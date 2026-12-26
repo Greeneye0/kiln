@@ -114,13 +114,14 @@ why     = "what the release stands on outside: Kiln's main, both sites, the live
 kind    = "check"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
            "release:SHA256SUMS", "docs/kiln/release-notes/*", "tools/release/lib/publish_github.py",
-           "tools/release/lib/beta_guard.py", "tools/release/lib/release.py"]
+           "tools/release/lib/beta_guard.py", "tools/release/lib/release.py", "tools/release/lib/beta_sdk.py", "tools/release/lib/feed.py",
+           "release:sdk/**", "release:samples/**", "release:runtime/kiln-runtime-*.zip"]
 private = ["KILN_RELEASE_PRIVATE"]
 out     = ["ground.json"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
-limit_s = 180
+limit_s = 600
 est_s   = 6
 
 # `pipe run publish-ask --input release=DIR`, on the machine that publishes: every login, address and command of the private file is tried
@@ -244,7 +245,8 @@ run     = "pipeline/run/publish-upload.sh"
 verify  = "pipeline/run/publish-upload.sh --verify"
 why     = "the download folder is on the web server under a hidden name, every file checked there"
 kind    = "effect"
-src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "release:**"]
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "release:**",
+           "tools/release/lib/beta_sdk.py", "tools/release/lib/feed.py"]
 private = ["KILN_RELEASE_PRIVATE"]
 needs   = ["pc"]
 tier    = "release"
@@ -351,6 +353,7 @@ verify  = "pipeline/run/publish-manifests.sh --verify"
 why     = "once both runtime downloads are available, the channel manifests name this release on both hosts"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/beta_guard.py", "tools/release/lib/release.py",
            "tools/release/lib/publish_github.py", "release:updates/frostdev.io/*/latest.json", "release:updates/github/latest.json"]
 deps    = ["publish-folder", "publish-github"]
 private = ["KILN_RELEASE_PRIVATE"]

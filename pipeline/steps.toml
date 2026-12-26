@@ -249,7 +249,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-check-nuget"]   # pipeline/checks/managed.toml: one list of packages for the runtime and the tests
 kind    = "build"
 out     = ["host/**", "mods/**", "notices/nuget/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 16
 ram_gb  = 12
@@ -361,7 +361,7 @@ deps    = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-e
            "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win"]
 kind    = "pack"
 out     = ["kiln-runtime.json", "*/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 2
 ram_gb  = 4
@@ -516,7 +516,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/rust-env.sh", "pipeline/
 deps    = ["fetch-rust-crates", "rust-deps-linux", "rust-sources", "rust-linux", "launcher-web"]
 kind    = "build"
 out     = ["cli/kilnctl", "cli/kiln", "nexus/kiln-launcher"]
-env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
            "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 stamp   = true
 cores   = 8
@@ -534,7 +534,7 @@ deps    = ["fetch-rust-crates", "rust-deps-windows", "rust-sources", "rust-windo
 kind    = "build"
 out     = ["cli/kilnctl.exe", "cli/kilnctl.pdb", "cli/kiln.exe", "cli/kiln.pdb",
            "nexus/kiln-launcher.exe", "nexus/kiln_launcher.pdb"]
-env     = ["KILN_RELEASE_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI",
            "KILN_LAUNCHER_CHANNEL", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 stamp   = true
 cores   = 8
@@ -800,7 +800,7 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["release-stage:unsigned/**", "release-stage:rest/**", "sign-runtime", "rust-stamped-linux:cli/kilnctl"]
 kind    = "pack"
 out     = ["release/runtime/kiln-runtime-*.zip"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 4
 ram_gb  = 4
@@ -1106,7 +1106,7 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["fetch-pack-nuget"]
 kind    = "build"
 out     = ["release/sdk/*.nupkg", "mdk-stage/**", "testkit-stage/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA", "KILN_SDK_VERSION"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
@@ -1123,7 +1123,7 @@ src     = ["pipeline/run/runtime-env.sh", "pipeline/run/dotnet-env.sh", "pipelin
 deps    = ["fetch-pack-nuget", "game-catalog"]
 kind    = "build"
 out     = ["release/samples/*.zip"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 8
 ram_gb  = 10
@@ -1135,7 +1135,7 @@ like    = "samples"
 run     = "pipeline/run/release-sdk.sh library-check"
 deps    = ["fetch-pack-nuget"]
 out     = ["unsigned/*", "rest/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 est_s   = 350
 why     = "Kiln.LibraryCheck, which `kiln library install` runs"
@@ -1170,7 +1170,7 @@ src     = ["**", "!third_party/shroudforge"]
 deps    = ["sdk-packages:mdk-stage/**", "sdk-packages:testkit-stage/**", "docfx"]
 kind    = "pack"
 out     = ["release/sdk/api/**"]
-env     = ["KILN_RELEASE_VERSION"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_BUILD_BETA"]
 stamp   = true
 cores   = 4
 ram_gb  = 6
@@ -1244,6 +1244,7 @@ why     = "the tool that reads a crash"
 
 [step.library-examples]
 like    = "programs-linux"
+env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_SDK_VERSION"]
 run     = "pipeline/run/release-folder.sh library-examples"
 src     = ["mods/samples/Community/**", "LICENSE"]
 deps    = ["sdk-packages:release/sdk/*"]
@@ -1271,7 +1272,7 @@ deps    = ["source-archive:release/**", "shroudforge-source:release/**", "progra
            "vsix:release/**", "samples:release/**", "docs-site:release/**", "library-check-pack:release/**", "server-pack:release/**", "mcp-data:release/**",
            "debug-inspect:release/**", "library-examples:release/**", "feed:release/**"]
 out     = ["release/**"]
-env     = ["KILN_RELEASE_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_RELEASE_CHANNELS", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
+env     = ["KILN_RELEASE_VERSION", "KILN_SDK_VERSION", "KILN_RELEASE_NAME", "KILN_RELEASE_BUILD_ID", "KILN_RELEASE_CHANNELS", "KILN_LAUNCHER_BETA", "KILN_LAUNCHER_BASE_RELEASE", "KILN_LAUNCHER_RELEASED"]
 ram_gb  = 2
 est_s   = 10
 why     = "the texts, the update manifests, and SHA256SUMS over the whole folder"
@@ -1306,7 +1307,12 @@ why     = "the launcher's pages, before they are compressed into its program: no
 [step.gate-api-record]
 run     = "pipeline/run/gate-api-record.py"
 verify  = "pipeline/run/gate-api-record.py --verify"
-src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/apigate.py", "tools/release/lib/apihistory.py"]
+# The same pinned bytes as api-compat. registrygen reads the candidate here, as in registry-schemas.
+deps    = ["api-baseline"]
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "tools/release/api-gate.sh", "tools/release/lib/*.py", "tools/release/lib/ReferenceMetadata.cs",
+           "schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
+           "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
+           "docs/kiln/modding/**", "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json"]
 kind    = "effect"
 needs   = ["pc"]
 private = ["KILN_RELEASE_PRIVATE"]
@@ -1319,7 +1325,7 @@ limit_s = 180
 est_s   = 5
 owner   = "release"
 protects = "every published mod: the API only grows"
-why     = "no API that the last release shipped is gone, and new API has a higher number"
+why     = "check the predecessor, SDK and registry freeze before a stable build, and the API record of every release"
 
 [step.deliver]
 run     = "pipeline/run/deliver.py"

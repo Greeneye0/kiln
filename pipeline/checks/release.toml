@@ -387,8 +387,8 @@ why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and p
 
 [check.check-template-mod]
 run     = "pipeline/run/check-template.sh mod"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
-deps    = ["stage:runtime", "stage:sdk"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk", "stage:launcher-linux"]
 needs   = ["dotnet"]
 tier    = "release"
 class   = "release"
@@ -402,7 +402,7 @@ why     = "dotnet new kiln-mod from the packed templates builds against the pack
 
 [check.check-template-library]
 run     = "pipeline/run/check-template.sh library"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg", "LICENSE", "mods/samples/Community/**",
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg", "LICENSE", "mods/samples/Community/**",
            "release:sdk/kiln-library-examples-*.zip"]
 needs   = ["dotnet"]
 tier    = "release"
@@ -417,8 +417,8 @@ why     = "dotnet new kiln-mod from the packed templates builds against the pack
 
 [check.check-template-boot]
 run     = "pipeline/run/check-template.sh boot"
-src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
-deps    = ["stage:runtime", "stage:sdk"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk", "stage:launcher-linux"]
 needs   = ["dotnet"]
 tier    = "release"
 class   = "release"
@@ -458,7 +458,7 @@ why     = "the API reference is in sdk/api (index.html)"
 
 [check.check-feed]
 run     = "pipeline/run/check-feed.sh"
-src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/feed.py", "release:runtime/kiln-runtime-*.zip", "release:sdk/feed/**", "release:sdk/*.nupkg"]
+src     = ["pipeline/run/runtime-version.sh", "release:linux/*.deb", "pipeline/run/release-time.sh", "tools/release/lib/feed.py", "release:runtime/kiln-runtime-*.zip", "release:sdk/feed/**", "release:sdk/*.nupkg"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
@@ -653,14 +653,14 @@ why     = "no file of the folder is named after another version"
 
 [check.check-beta-folder]
 run     = "pipeline/run/check-beta-folder.py"
-src     = ["release:**"]
+src     = ["release:**", "tools/release/lib/beta_sdk.py", "tools/release/lib/feed.py"]
 env     = ["KILN_RELEASE_NAME"]
 only    = ["beta"]
 tier    = "release"
 class   = "release"
 ram_gb  = 1
-limit_s = 60
+limit_s = 300
 est_s   = 1
 owner   = "release"
 protects = "that players who asked for no test build are offered none"
-why     = "a test build has the beta channel's manifests alone, and nothing for Nexus Mods"
+why     = "a test build has only beta manifests, no Nexus files, and for a stable beta its own SDK and build stamps"
