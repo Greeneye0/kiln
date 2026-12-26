@@ -1694,7 +1694,10 @@ internal sealed class PageKeys : IKilnPage
             Math.Min(most, d.LinesIn(bottomRoom - rowsRoom - reserve - y, style, size, gap));
         // why the last press was refused, while the page listens (read once: the window thread's presses set it)
         var refused = listening is not null && Capture.Refusal is { } key ? KilnText.T(key) : null;
-        var textLines = FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
+        // The paragraph adds 12 units after its last line. Even one line must leave the first control whole.
+        var textLines = rowsRoom > 0
+            ? Math.Min(4, d.LinesIn(bottomRoom - rowsRoom - reserve - y - d.U(12), GameTextStyle.UiBody, 24, 1.36f))
+            : FitLines(4, GameTextStyle.UiBody, 24, 1.36f);
         // At the largest Kiln size and text scale the panel's buttons can leave no room for a line of text, the caption and a
         // row together. The rows are controls, so there the text, the help and both captions give way (a row says whose action
         // it is, a listening one says so), and the other actions' rows come first; never why a press was refused
@@ -1746,8 +1749,13 @@ internal sealed class PageKeys : IKilnPage
         // a controller combination is "hold the first, press the last" (Pad:RT+RB fires on RB with RT held, not on RT with RB
         // held: Steam Deck report, 0.2.0-dev.32.38): said for the action shown
         if (how is not null)
-            y += d.Paragraph(x0, y, width, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f)) +
-                 d.U(8);
+        {
+            var lines = rowsRoom > 0
+                ? Math.Min(2, d.LinesIn(bottomRoom - rowsRoom - reserve - y - d.U(8), GameTextStyle.UiSecondary, 19, 1.3f))
+                : FitLines(2, GameTextStyle.UiSecondary, 19, 1.3f);
+            if (lines > 0 || rowsRoom == 0)
+                y += d.Paragraph(x0, y, width, how, GameTextStyle.UiSecondary, 19, UiToken.Sub, maxLines: lines) + d.U(8);
+        }
         // each column keeps its own key, but a one-key action (the chat log's: kiln.ui's chat router takes one key) gives up
         // the other column's when this one is bound: said before it happens
         var other = (asked?.Device ?? Capture.Device) == KeyDevice.Keyboard ? KeyDevice.Controller : KeyDevice.Keyboard;

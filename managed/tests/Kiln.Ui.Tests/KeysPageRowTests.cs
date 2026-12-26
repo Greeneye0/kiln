@@ -481,8 +481,9 @@ public sealed partial class KeysPageClashTests
             foreach (var text in new[] { 1f, 1.2f, 1.4f })
             {
                 Calls.Clear();
-                var drawn = DrawPageAt(page, w, h, scale, text, 0, navVisible: true).Texts;
-                var layout = ShellLayout.Compute(w, h, scale, UiGameLook.Tokens);
+                var pixels = scale * Math.Min(w / 1920f, h / 1080f);
+                var drawn = DrawPageAt(page, w, h, pixels, text, 0, navVisible: true).Texts;
+                var layout = ShellLayout.Compute(w, h, pixels, UiGameLook.Tokens);
                 var panel = SystemSplit.Of(layout.Content, layout.Scale).Info;
                 var line = Assert.Single(drawn, t => t.X < panel.X && t.Text == subtitle);
                 var shared = Assert.Single(drawn, t => t.X < panel.X && t.ColorToken == UiToken.Ember && t.Y == line.Y);
