@@ -366,7 +366,7 @@ pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
         Input::Stored { .. } => None,
     });
     let mut report = CheckReport {
-        format: REPORT_FORMAT, kind: REPORT_KIND, tool: "kiln-manage", version: crate::VERSION, ok: false, complete: read.is_some(),
+        format: REPORT_FORMAT, kind: REPORT_KIND, tool: "kiln-manage", version: crate::version(), ok: false, complete: read.is_some(),
         pack: index.as_ref().map(|ix| PackInfo {
             id: ix.id.clone(), name: ix.name.clone(), version: ix.version.clone(),
             sha256: matches!(input, Input::Pack(_)).then(|| read.map(|r| r.sha256.clone())).flatten(),
@@ -1075,7 +1075,7 @@ fn resolve(ix: &PackIndex, root: &Path, opts: &CheckOptions, out: &mut Out, serv
     use crate::manifest::RunSide;
     use crate::resolver::{Candidate, Environment, ModState, resolve};
     use pack::Need;
-    let kiln = opts.kiln.clone().unwrap_or_else(|| crate::VERSION.to_string());
+    let kiln = opts.kiln.clone().unwrap_or_else(|| crate::version().to_string());
     let api = opts.api.clone().unwrap_or_else(|| crate::profile::KILN_API.to_string());
     let mut seen = BTreeSet::new();
     let (admin, component) = crate::runtime_parts::bundled_admin()?;

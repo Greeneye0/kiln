@@ -41,6 +41,7 @@ static Kiln.Client.TryGetOtherPlayers(out System.Collections.Generic.IReadOnlyLi
 static Kiln.ClientPlayer.operator !=(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
 static Kiln.ClientPlayer.operator ==(Kiln.ClientPlayer? left, Kiln.ClientPlayer? right) -> bool
 Kiln.GameAction.Glide = 9 -> Kiln.GameAction
+Kiln.GameAction.SecondaryButton = 10 -> Kiln.GameAction
 Kiln.GameMovement
 Kiln.GameMovement.Deconstruct(out System.Numerics.Vector2 Player, out System.Numerics.Vector2 Game, out bool Shared) -> void
 Kiln.GameMovement.Equals(Kiln.GameMovement other) -> bool

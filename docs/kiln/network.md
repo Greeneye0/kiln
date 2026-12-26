@@ -729,7 +729,8 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
   `SteamMessages.Available` says whether it works now; `SteamMessages.Status` never throws. `Open` throws
   `KilnUnavailableException` only when the row is unavailable (safe idle, kiln-net.dll not started, steam_api64.dll or an
   export missing) or this Kiln has no Steam messages; while it is pending a lease opens and answers `SteamNotReady`.
-- **Threads.** Every member: any thread, never waits.
+- **Threads.** Every member: any thread, never waits. After the game begins to close Steam, calls answer as when Steam is
+  not there (`ClosedForExit`) without calling Steam.
 - Tested: `managed/tests/Kiln.Network.Tests/SteamMessagesTests.cs` over a fake kiln.net; the native side's host tests and
   a two-process test over a stand-in Steam library. Not run with real Steam yet.
 
@@ -889,6 +890,7 @@ client's store, the table on the core's seams). Not shown in a real game yet.
   "floodKickDrops": 2000,
   "labPort": 0,               // LAB ONLY: UDP 127.0.0.1:<port> for tools/nettest's fake clients
   "receiveBudget": true,      // dedicated server: end the game's receive step after 512 packets or 25 ms (below)
+  "receiveStore": true,       // a player's game: 8 MiB for received messages instead of the game's 1 MiB (below)
   "serverId": null,           // default: kiln/data/kiln-network/server-id (generated once, "srv-" + 12 hex)
   "serverName": null,         // default: enshrouded_server.json name
   "modpack": null,            // {url, sha256, name?, version?, size?}: where players get the mods (launcher publish)
@@ -897,6 +899,23 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 ```
 The file is `network.json` in the config folder (`KilnPaths.Config`: `kiln/config`, or the active profile's
 configDir on a client). `Network.ReloadConfig()` re-reads it (admin op `network_reload` does that and rehashes).
+
+## The store for received messages on a player's game
+Since 0.2.0-dev.33.35 (docs/re/network.md "The store for received messages"; not yet seen in a real game):
+- The game keeps messages it received and has not read yet in **1 MiB** on a player's game (a dedicated server: 50 MiB)
+  and reads them on its main thread. When a join keeps that thread busy for a few seconds the server's first messages
+  fill it, and the game drops the rest until it reads again (`[session] Drop received message! Out of Memory`).
+- kiln.net makes it **8 MiB** (sigdb feature `net.receive_store`), when it finds exactly the game's 1 MiB. Another size,
+  set by somebody else, stays. It is 7 MiB more of the game's 210 MiB permanent heap. By players' logs 6 to 9 MiB of that
+  heap stay free with it; where less than 4 MiB would, the store stays 1 MiB. kiln.log says once which it was.
+- In a world of your own the same store holds what the players who joined you send. Your own game's messages to that world
+  don't go through it.
+- `"receiveStore": false` in network.json (or `KILN_NET_RECEIVE_STORE=0`) leaves the game's 1 MiB; read when kiln.net
+  loads.
+- When the game refuses a message all the same, kiln.log warns once per world, with how long the game's main thread had
+  stood still and the longest Kiln step in that time (which need not be the cause): `net: the game refused messages: its
+  store for received messages (8 MiB) was full. ...`. Past about 2 s of waiting the game's own limits (4,096 messages per
+  channel, 64 ticks of world updates) still drop world updates.
 
 ## The game's session watch and the receive budget
 Since 0.2.0-dev.32.9, on a dedicated server (docs/re/network.md "The receive livelock"):

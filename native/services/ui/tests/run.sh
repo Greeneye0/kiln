@@ -137,6 +137,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_images_sigdb_test.py"
+# kiln.ui.native (native_pass_core.h, Kiln 1.0): zero-cost idle, ordering, all widgets, fault/exception unwind,
+# 17-hint SmallDynamicArray guard, self-retiring owner, thread discipline, recorded lists (ASan/UBSan + TSan + bench)
+bash "$here/native_pass_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/native_pass_sigdb_test.py"
 # Game text styles: pure byte-fixture decode, UTF-8 casing, tracking, scaling and ordered draw passes.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/../../../core/abi" \
     "$here/text_style_test.cpp" -o "$out/text_style_test"

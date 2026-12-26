@@ -131,9 +131,12 @@ void gd_world() {
     gd_slot_at(KILN_GD_PERKS, PERK_FLOAT, "impactValues.0x0a0c87e7", PERK_FLOAT_AT, 4, KILN_CV_FLOAT, nullptr, PERK_FLOAT_AT + 4);
     gd_slot_at(KILN_GD_PERKS, PERK_ARMOR, "perkArmorSetup.isSet", PERK_ARMOR_AT, 1, KILN_CV_BOOL);
     gd_slot_at(KILN_GD_PERKS, PERK_ARMOR, "perkArmorSetup.distribution.fog", PERK_ARMOR_AT + 4, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_PERKS, PERK_ARMOR, "damageModifier.distribution.healing", PERK_ARMOR_AT + 8, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_PERKS, PERK_ARMOR, "damageModifier.distribution.woodDamage", PERK_ARMOR_AT + 12, 4, KILN_CV_INT);
     mem<int32_t>(PERK_INT_AT, 140), mem<int32_t>(PERK_INT_AT + 4, 140);
     mem<float>(PERK_FLOAT_AT, -0.1f), mem<int32_t>(PERK_FLOAT_AT + 4, -10);
     mem<uint8_t>(PERK_ARMOR_AT, 1), mem<float>(PERK_ARMOR_AT + 4, 0.03f);
+    mem<float>(PERK_ARMOR_AT + 8, 0.0f), mem<uint32_t>(PERK_ARMOR_AT + 12, 0u);
     auto pushes = std::make_shared<EnumInfo>();
     pushes->values = {{"None", 0}, {"Small", 1}, {"Normal", 2}, {"Big", 3}, {"VeryBig", 4}, {"VerySmall", 5}, {"PullSmall", 6}, {"PullNormal", 7}};
     T.entries[guid_text(D1)] = gd_entry(BOLT, "Projectile_Player_Staff_Fireball_1", BOLT_AT, D1);
@@ -190,7 +193,8 @@ registry::BaseModel gd_base() {
     registry::BaseModel::Entry p1, p2, p3;
     p1.id = "game:perk_max_adder_health_t7", p1.fields["value"] = Value::number(140);
     p2.id = "game:perk_mana_cost_mod_10", p2.fields["value"] = Value::number(-0.1);
-    p3.id = "game:perk_armor_fog", p3.fields["value"] = Value{}, p3.fields["armor.enabled"] = Value::boolean(true), p3.fields["armor.shroud"] = Value::number(0.03);
+    p3.id = "game:perk_armor_fog", p3.fields["value"] = Value{}, p3.fields["armor.enabled"] = Value::boolean(true), p3.fields["armor.shroud"] = Value::number(0.03),
+    p3.fields["damage.healing"] = Value::number(0.0), p3.fields["damage.wood"] = Value::integer(0);
     b.registries["perks"] = {p1, p2, p3};
     registry::BaseModel::Entry i1, i2;
     i1.id = "game:projectile_player_staff_fireball_1", i1.fields["kind"] = Value::text("projectile"), i1.fields["lifetime"] = Value::number(5);
@@ -262,7 +266,7 @@ void stage_gd(const std::vector<PackFile>& files) {
                {"skills|game:skill_8efcc472", SK_ROOT}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
-                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "impacts.lifetime", "impacts.pushBack",
+                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "perks.damage.healing", "perks.damage.wood", "impacts.lifetime", "impacts.pushBack",
                           "storage.areaDeposit", "storage.craftingStock", "storage.loot.slots.min", "storage.loot.slots.max", "storage.loot.slotsCap", "creatures.loot.slotsCap", "skills.amount", "skills.amountPerLevel", "spawns.maxAlive", "spawns.timeout.min",
                           "spawns.respawn", "movement.stepHeight.voxels", "movement.stepHeight.props", "movement.fallDamage.start",
                           "movement.fallDamage.lethal", "movement.discoveryRange"})
@@ -396,12 +400,26 @@ void perk_armor() {
     check(at<uint8_t>(PERK_ARMOR_AT) == 1 && std::fabs(at<float>(PERK_ARMOR_AT + 4) - 0.03f) < 1e-6f, "reverted");
 }
 
-// the perk damage bonus is unproven (its read time is not traced): refused with the reason, nothing written
+// 0.2.0-dev.33.36: perks.damage.healing (read by client tooltip) and the four read-never whole-number kinds are mapped and
+// write live; a synthetically unproven row is still refused with its reason and writes nothing.
 void perk_damage_unproven() {
     gd_world();
-    // round 3 (G11): the eight kinds a hit adds are traced; healing (and the whole-number kinds) the game never reads from a perk
-    apply_gd(R"([{"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.healing", "op": 0.5}])");
-    check(reported("Unproven: perks.damage.healing") && reported("never reads this one from a perk"), "refused, with its reason" + refusals());
+    apply_gd(R"([{"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.healing", "op": 0.5},
+                 {"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.wood", "op": 3}])");
+    check(std::fabs(at<float>(PERK_ARMOR_AT + 8) - 0.5f) < 1e-6f && at<uint32_t>(PERK_ARMOR_AT + 12) == 3u,
+          "damage.healing and read-never damage.wood write live" + refusals());
+    apply_registry_files(pack("[]"));
+    check(std::fabs(at<float>(PERK_ARMOR_AT + 8)) < 1e-6f && at<uint32_t>(PERK_ARMOR_AT + 12) == 0u, "damage.healing and damage.wood reverted");
+    auto saved = g_regmap;
+    auto modified = std::make_shared<registry::map::RegMap>(*g_regmap);
+    auto& row = modified->registries.at("perks").rows.at("damage.healing");
+    row.state = registry::map::RowState::Unproven;
+    row.reason = "synthetic unproven check";
+    g_regmap = modified;
+    apply_gd(R"([{"registry": "perks", "select": "game:perk_armor_fog", "field": "damage.healing", "op": 0.75}])");
+    g_regmap = saved;
+    check(std::fabs(at<float>(PERK_ARMOR_AT + 8)) < 1e-6f && reported("Unproven: perks.damage.healing") && reported("synthetic unproven check"),
+          "synthetic unproven row still refused with its reason" + refusals());
 }
 
 // arsenals.attacks: an element's leaf by its index; the list keeps its attacks

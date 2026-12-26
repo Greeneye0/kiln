@@ -55,7 +55,7 @@ pub fn policy() -> Policy {
 
 /// `kiln/<version>`: the tool and its version, nothing about the player or the PC.
 pub fn user_agent() -> String {
-    format!("kiln/{}", crate::VERSION)
+    format!("kiln/{}", crate::version())
 }
 
 /// How the paired runtime is in `<data>/runtime/`.

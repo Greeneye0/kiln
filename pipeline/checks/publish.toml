@@ -1,0 +1,696 @@
+# Publishing a release: what is checked and prepared before "go", what "go" does, and what `pipe undo` takes back.
+# tools/pipe/README.md, "A release", is its page. Hosts, folders, logins and word lists are in no file of this repository: each step
+# reads them from the file that KILN_RELEASE_PRIVATE names (tools/release/private.example.toml shows every value).
+# Every step looks first and does only what is missing, so it can be killed at any moment and started again.
+# The data files are named as docs/kiln/release-notes/* (the notes lie there too): before the first one exists, *.toml would match nothing.
+schema = 1
+
+[target.publish-checks]
+why   = "what must hold before a receipt is written"
+steps = ["check-sums", "check-deb-direct", "check-bundle", "check-cli", "check-glibc", "check-glibc-rest", "check-updates", "check-release-data",
+         "check-version-places", "check-server-image", "publish-ground"]
+
+[target.publish-ready]
+why   = "everything before go"
+steps = ["publish-closing", "publish-site-commit", "check-site-public", "check-commit-words", "publish-branch", "publish-draft",
+         "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before"]
+
+[target.publish]
+why   = "everything a release needs to be finished"
+steps = ["publish-ground-unmoved", "publish-folder", "publish-github", "publish-manifests", "publish-feed", "publish-api", "publish-mcp",
+         "publish-site", "publish-main", "publish-site-source", "publish-image", "publish-nexus-launcher-windows",
+         "publish-nexus-launcher-linux", "publish-nexus-launcher-deb", "publish-nexus-runtime", "publish-nexus-server",
+         "publish-nexus-sdk", "publish-nexus-page", "publish-tidy", "publish-symbols"]
+
+[target.publish-undo]
+why   = "what undo takes back"
+steps = ["publish-undo-manifests", "publish-undo-github", "publish-undo-image", "publish-undo-site", "publish-undo-links"]
+
+# ---- before the receipt: is this a release at all?
+
+[step.check-release-data]
+run     = "pipeline/run/check-release-data.sh data"
+owner   = "release"
+protects = "that a release says what a person decided about it"
+why     = "the release's data file is whole, and its notes say what they must"
+kind    = "check"
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "release:SHA256SUMS",
+           "docs/kiln/release-notes/*", "release:RELEASE-NOTES.md"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+
+[step.check-updates]
+run     = "pipeline/run/check-updates.sh"
+owner   = "release"
+protects = "that every launcher is offered the build it can check and start"
+why     = "the launchers are signed for this build, and every update manifest offers them as they are"
+kind    = "check"
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh", "tools/release/lib/release.py",
+           "launcher/src-tauri/tauri.conf.json", "docs/kiln/release-notes/*", "release:SHA256SUMS", "release:linux/*", "release:windows/*",
+           "release:updates/**"]
+tier    = "release"
+class   = "release"
+ram_gb  = 2
+limit_s = 300
+est_s   = 4
+
+# It needs the commit alone: `pipe plan release:VERSION` says the same before anything is built, and a build can have it as its first step.
+[step.check-version-places]
+run     = "pipeline/run/check-release-data.sh places"
+owner   = "release"
+protects = "that one release has one version everywhere"
+why     = "versions.md, setup.md, the roadmap and the four places of the API number name the version of the newest data file, and the API index is in its release form"
+kind    = "check"
+src     = ["tools/pipe/release.py", "tools/pipe/formats.py",
+           "docs/kiln/release-notes/*", "agent/skills/kiln-modding/references/versions.md",
+           "agent/skills/kiln-modding/references/setup.md", "agent/skills/kiln-modding/references/api-index/INDEX.md",
+           "tools/release/roadmap/roadmap.json", "managed/Kiln.Api/Mods.cs", "managed/api-history.tsv",
+           "managed/Kiln.Api/PublicAPI.Shipped.txt", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "crates/kiln-manage/src/profile.rs"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+
+# It makes something, and yet it is no `pack`: those run in the build image, which has neither docker nor a network.
+[step.server-image]
+run     = "pipeline/run/server-image.sh"
+owner   = "release"
+protects = "the server that hosts start from an image"
+why     = "the server image as one archive, made from the release's kilnctl and runtime and started once"
+kind    = "check"
+src     = ["docker/**", "pipeline/run/runtime-version.sh", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:cli", "stage:runtime"]
+out     = ["image.tar", "image.tar.sha256", "inputs.sha256", "image-check.txt"]
+needs   = ["docker"]
+tier    = "release"
+class   = "release"
+cores   = 8
+ram_gb  = 8
+limit_s = 1800
+est_s   = 200
+
+[step.check-server-image]
+run     = "pipeline/run/check-server-image.sh"
+owner   = "release"
+protects = "the server that hosts start from an image"
+why     = "the server image arrived whole and holds this release's kilnctl and runtime"
+kind    = "check"
+src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS", "release:runtime/kilnctl", "release:runtime/kiln-runtime-*.zip", "image:**"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 5
+
+[step.publish-ground]
+run     = "pipeline/run/publish-ground.sh"
+owner   = "release"
+protects = "that a release does not undo somebody else's work"
+why     = "what the release stands on outside: Kiln's main, both sites, the live page, the builds the channels name"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
+           "release:SHA256SUMS", "docs/kiln/release-notes/*", "tools/release/lib/publish_github.py",
+           "tools/release/lib/beta_guard.py", "tools/release/lib/release.py"]
+private = ["KILN_RELEASE_PRIVATE"]
+out     = ["ground.json"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 6
+
+# `pipe run publish-ask --input release=DIR`, on the machine that publishes: every login, address and command of the private file is tried
+# and nothing is changed anywhere. In no target: a person starts it before the first release this way, and when a service behaves oddly.
+[step.publish-ask]
+run     = "pipeline/run/publish-ask.sh"
+owner   = "release"
+protects = "that publishing does not stop halfway"
+why     = "every real service answers, and says what the steps expect of it"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "pipeline/run/release-version.sh",
+           "release:SHA256SUMS", "docs/kiln/release-notes/*", "tools/release/lib/publish_github.py", "tools/release/lib/publish_registry.py",
+           "tools/release/lib/publish_nexus.py", "tools/release/lib/release.py", "tools/release/nexus.py", "docker/server/scripts/oci_push.py",
+           "tools/status/**"]
+private = ["KILN_RELEASE_PRIVATE"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 600
+est_s   = 20
+
+# ---- before "go": everything that can be ready is ready, and nobody sees it
+
+[step.publish-closing]
+run     = "pipeline/run/publish-closing.sh"
+verify  = "pipeline/run/publish-closing.sh --verify"
+why     = "the closing commits (this release's API is shipped, the roadmap says released, the API and the labs compare with it), made and not pushed"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "pipeline/run/api-baseline.py",
+           "pipeline/run/last-release.py", "tools/release/lib/publish_git.py", "tools/release/lib/apigate.py", "tools/release/lib/apihistory.py",
+           "tools/release/roadmap.py", "release:sdk/Kiln.Api.*.nupkg", "release:SHA256SUMS"]
+private = ["KILN_RELEASE_PRIVATE"]
+out     = ["closing.json"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3
+
+[step.publish-site-commit]
+run     = "pipeline/run/publish-site-commit.sh"
+verify  = "pipeline/run/publish-site-commit.sh --verify"
+why     = "the commits of the private and the public site, made and not pushed"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_git.py", "release:**"]
+deps    = ["publish-closing"]
+private = ["KILN_RELEASE_PRIVATE"]
+out     = ["site.json"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 900
+est_s   = 15
+
+[step.check-site-public]
+run     = "pipeline/run/check-site-public.sh"
+owner   = "release"
+protects = "that a page nobody listed stays unseen"
+why     = "the public site gets only its listed files, byte for byte, and no word of an unlisted page"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
+deps    = ["publish-site-commit"]
+private = ["KILN_RELEASE_PRIVATE"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 2
+
+[step.check-commit-words]
+run     = "pipeline/run/check-commit-words.sh"
+owner   = "release"
+protects = "that nothing unpublished gets into the public repository"
+why     = "no attribution line, banned word or unpublished mod in the commits, the notes and the receipt"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "release:RELEASE-NOTES.md", "tools/release/lib/publish_git.py"]
+deps    = ["publish-closing", "publish-site-commit"]
+private = ["KILN_RELEASE_PRIVATE"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 2
+
+[step.publish-branch]
+run     = "pipeline/run/publish-branch.sh"
+verify  = "pipeline/run/publish-branch.sh --verify"
+why     = "the release's commit is on GitHub, on its own branch"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+deps    = ["check-commit-words"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 600
+est_s   = 4
+
+[step.publish-draft]
+run     = "pipeline/run/publish-draft.sh"
+verify  = "pipeline/run/publish-draft.sh --verify"
+why     = "one draft on GitHub with every file, each digest compared"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_github.py", "tools/release/github-draft.sh", "tools/release/lib/release.py", "release:**"]
+deps    = ["publish-branch"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 2400
+est_s   = 60
+
+[step.publish-upload]
+run     = "pipeline/run/publish-upload.sh"
+verify  = "pipeline/run/publish-upload.sh --verify"
+why     = "the download folder is on the web server under a hidden name, every file checked there"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "release:**"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 2400
+est_s   = 45
+
+[step.publish-site-stage]
+run     = "pipeline/run/publish-site-stage.sh"
+verify  = "pipeline/run/publish-site-stage.sh --verify"
+why     = "the site with this release is built and on the web server, not shown yet"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+deps    = ["publish-site-commit", "check-site-public", "check-commit-words"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 2400
+est_s   = 140
+
+[step.publish-nexus-ready]
+run     = "pipeline/run/publish-nexus-ready.sh"
+verify  = "pipeline/run/publish-nexus-ready.sh --verify"
+why     = "the Nexus page's new text, the changelog and the archives are made"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py", "tools/release/lib/release.py", "tools/release/templates/**",
+           "launcher/src-tauri/tauri.conf.json", "release:**"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 1200
+est_s   = 40
+
+[step.publish-before]
+run     = "pipeline/run/publish-before.sh"
+verify  = "pipeline/run/publish-before.sh --verify"
+why     = "what players get now is written down for undo"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py", "tools/release/lib/publish_registry.py", "docker/server/scripts/oci_push.py"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 5
+
+# ---- after "go", one after the other: from the manifests on it is public
+
+[step.publish-ground-unmoved]
+run     = "pipeline/run/publish-ground-unmoved.sh"
+owner   = "release"
+protects = "that a release does not undo somebody else's work"
+why     = "nothing the release stands on moved since it was prepared"
+kind    = "check"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py"]
+deps    = ["publish-closing", "publish-site-commit", "check-site-public", "check-commit-words", "publish-branch", "publish-draft", "publish-upload", "publish-site-stage", "publish-nexus-ready", "publish-before"]
+private = ["KILN_RELEASE_PRIVATE"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 6
+
+[step.publish-folder]
+run     = "pipeline/run/publish-folder.sh"
+verify  = "pipeline/run/publish-folder.sh --verify"
+why     = "the download folder has its name, and one file is read back"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+deps    = ["publish-ground-unmoved"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 2
+
+[step.publish-github]
+run     = "pipeline/run/publish-github.sh"
+verify  = "pipeline/run/publish-github.sh --verify"
+why     = "the draft is the release, and its tag names the commit"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py"]
+deps    = ["publish-folder"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 4
+
+[step.publish-manifests]
+run     = "pipeline/run/publish-manifests.sh"
+verify  = "pipeline/run/publish-manifests.sh --verify"
+why     = "the channel manifests name this release on both hosts: it is public"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py", "release:updates/frostdev.io/*/latest.json", "release:updates/github/latest.json"]
+deps    = ["publish-folder", "publish-github"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 8
+
+# ---- then side by side; the release is finished when none of these is open
+
+[step.publish-feed]
+run     = "pipeline/run/publish-feed.sh"
+verify  = "pipeline/run/publish-feed.sh --verify"
+why     = "the launcher's status feed shows this release and its headline"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "tools/status/**",
+           "release:updates/frostdev.io/*/latest.json"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3
+
+[step.publish-api]
+run     = "pipeline/run/publish-api.sh"
+verify  = "pipeline/run/publish-api.sh --verify"
+why     = "the address of the newest API reference names this release"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/docs-site/latest.py", "tools/release/lib/apihistory.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 120
+est_s   = 1
+
+[step.publish-mcp]
+run     = "pipeline/run/publish-mcp.sh"
+verify  = "pipeline/run/publish-mcp.sh --verify"
+why     = "the hosted MCP server has this release's data and program"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/docs-site/latest.py", "tools/release/lib/apihistory.py", "tools/mcp-host/**", "tools/release/lib/mcp_health.py",
+           "tools/release/lib/beta_guard.py", "tools/release/lib/release.py", "release:sdk/kiln", "release:sdk/kiln-mcp-data-*.zip",
+           "release:README.txt", "release:updates/github/latest.json"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 1200
+est_s   = 15
+
+[step.publish-site]
+run     = "pipeline/run/publish-site.sh"
+verify  = "pipeline/run/publish-site.sh --verify"
+why     = "the staged site is live, and the private site's main has it"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
+deps    = ["publish-manifests", "publish-site-commit"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 900
+est_s   = 10
+
+[step.publish-main]
+run     = "pipeline/run/publish-main.sh"
+verify  = "pipeline/run/publish-main.sh --verify"
+why     = "Kiln's main has the release and its closing commit"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
+deps    = ["publish-manifests", "publish-closing"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 4
+
+[step.publish-site-source]
+run     = "pipeline/run/publish-site-source.sh"
+verify  = "pipeline/run/publish-site-source.sh --verify"
+why     = "the public site's main has this release's files"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_git.py"]
+deps    = ["publish-manifests", "publish-site-commit"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3
+
+[step.publish-image]
+run     = "pipeline/run/publish-image.sh"
+verify  = "pipeline/run/publish-image.sh --verify"
+why     = "the server image's tags name this release's image"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_registry.py", "docker/server/scripts/oci_push.py", "image:image.tar"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+limit_s = 2400
+est_s   = 150
+
+[step.publish-nexus-launcher-windows]
+run     = "pipeline/run/publish-nexus-file.sh launcher-windows"
+verify  = "pipeline/run/publish-nexus-file.sh launcher-windows --verify"
+why     = "Nexus has one new version of launcher-windows"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 15
+
+[step.publish-nexus-launcher-linux]
+run     = "pipeline/run/publish-nexus-file.sh launcher-linux"
+verify  = "pipeline/run/publish-nexus-file.sh launcher-linux --verify"
+why     = "Nexus has one new version of launcher-linux"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 25
+
+[step.publish-nexus-launcher-deb]
+run     = "pipeline/run/publish-nexus-file.sh launcher-deb"
+verify  = "pipeline/run/publish-nexus-file.sh launcher-deb --verify"
+why     = "Nexus has one new version of launcher-deb"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 15
+
+[step.publish-nexus-runtime]
+run     = "pipeline/run/publish-nexus-file.sh runtime"
+verify  = "pipeline/run/publish-nexus-file.sh runtime --verify"
+why     = "Nexus has one new version of runtime"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 15
+
+[step.publish-nexus-server]
+run     = "pipeline/run/publish-nexus-file.sh server"
+verify  = "pipeline/run/publish-nexus-file.sh server --verify"
+why     = "Nexus has one new version of server"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 10
+
+[step.publish-nexus-sdk]
+run     = "pipeline/run/publish-nexus-file.sh sdk"
+verify  = "pipeline/run/publish-nexus-file.sh sdk --verify"
+why     = "Nexus has one new version of sdk"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 1800
+est_s   = 15
+
+[step.publish-nexus-page]
+run     = "pipeline/run/publish-nexus-page.sh"
+verify  = "pipeline/run/publish-nexus-page.sh --verify"
+why     = "Nexus has the changelog and the page's new text"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "receipt:notes.md",
+           "tools/release/lib/publish_nexus.py", "tools/release/nexus.py"]
+deps    = ["publish-nexus-launcher-windows", "publish-nexus-launcher-linux", "publish-nexus-launcher-deb", "publish-nexus-runtime", "publish-nexus-server", "publish-nexus-sdk"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 4
+
+[step.publish-tidy]
+run     = "pipeline/run/publish-tidy.sh"
+verify  = "pipeline/run/publish-tidy.sh --verify"
+why     = "old releases are off the web server's disk, in the archive"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+deps    = ["publish-manifests", "publish-feed"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 3000
+est_s   = 45
+
+[step.publish-symbols]
+run     = "pipeline/run/publish-symbols.sh"
+verify  = "pipeline/run/publish-symbols.sh --verify"
+why     = "the debug symbols of this version are kept"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "symbols:**"]
+deps    = ["publish-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 900
+est_s   = 5
+
+# ---- pipe undo: the manifests first, everything else beside each other after them
+
+[step.publish-undo-manifests]
+run     = "pipeline/run/publish-undo-manifests.sh"
+verify  = "pipeline/run/publish-undo-manifests.sh --verify"
+why     = "the channel manifests are the ones from before"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 5
+
+[step.publish-undo-github]
+run     = "pipeline/run/publish-undo-github.sh"
+verify  = "pipeline/run/publish-undo-github.sh --verify"
+why     = "the release on GitHub is a draft again"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_github.py"]
+deps    = ["publish-undo-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3
+
+[step.publish-undo-image]
+run     = "pipeline/run/publish-undo-image.sh"
+verify  = "pipeline/run/publish-undo-image.sh --verify"
+why     = "the channels' tags and latest name the image from before"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json",
+           "tools/release/lib/publish_registry.py", "docker/server/scripts/oci_push.py"]
+deps    = ["publish-undo-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3
+
+[step.publish-undo-site]
+run     = "pipeline/run/publish-undo-site.sh"
+verify  = "pipeline/run/publish-undo-site.sh --verify"
+why     = "the site from before is live"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
+deps    = ["publish-undo-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 900
+est_s   = 8
+
+[step.publish-undo-links]
+run     = "pipeline/run/publish-undo-links.sh"
+verify  = "pipeline/run/publish-undo-links.sh --verify"
+why     = "the status feed, the API reference and the MCP data are the ones from before"
+kind    = "effect"
+src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json", "tools/status/**"]
+deps    = ["publish-undo-manifests"]
+private = ["KILN_RELEASE_PRIVATE"]
+needs   = ["pc"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 3

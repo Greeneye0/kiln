@@ -1,0 +1,15 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "managed/services/Kiln.Blocks/**/*.cs",
+    "managed/services/Kiln.Ui/PageServer.cs",
+    "managed/tests/Kiln.Blocks.Tests/Goldens/**",
+    "mods/samples/*/blocks/*.json",
+    "mods/samples/UiBlocks/assets/ui/campfire.png",
+    "native/services/content/villagercombat.hpp",
+    "schema/fixtures/block-*.json",
+    "schema/kiln-blocks.schema.json",
+    "schema/kiln-vfx.schema.json",
+    "sigdb/typealias/server/*.json",
+    "sigdb/types/server/*.json",
+]

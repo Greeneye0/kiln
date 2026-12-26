@@ -547,14 +547,14 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
 }
 
 /// Whether a task runs, other than one of `kind`. The background cook is left out, as in [`begin_alone`].
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
 pub(crate) fn busy_besides(kind: &str) -> bool {
     let beside = |k: &str| k == kind || k == kiln_manage::cook_ahead::TASK_KIND;
     TASKS.lock().unwrap().values().any(|e| !finished(e.task.state) && !beside(&e.task.kind))
 }
 
 /// Asks every running task of `kind` to stop (Play does not wait for the pass that updates mods by itself).
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
 pub(crate) fn cancel_tasks(kind: &str) {
     for e in TASKS.lock().unwrap().values().filter(|e| !finished(e.task.state) && e.task.kind == kind) {
         e.cancel.store(true, Ordering::Relaxed);
@@ -576,15 +576,15 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, Error> {
         nexus_enabled: kiln_manage::nexus::enabled(),
         // the release version (tools/release sets it at build time; a plain build is VERSION)
         version: app.package_info().version.to_string(),
-        kiln: kiln_manage::VERSION.into(),
+        kiln: kiln_manage::version().into(),
         platform: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         data_dir,
-        commit: option_env!("KILN_GIT_COMMIT").filter(|c| !c.is_empty()).map(String::from),
+        commit: Some(crate::program::get().commit).filter(|c| !c.is_empty()).map(String::from),
         mock: false,
         no_webgl: no_webgl() || crate::render::choice().is_some_and(|c| c.mode == crate::render::Mode::Software),
         deck: crate::deck::detect::current(),
-        distribution: crate::distribution::CURRENT,
+        distribution: crate::distribution::current(),
         render: crate::render::info(),
         desktop: crate::desktop::info(),
         sandbox: crate::sandbox::info(),

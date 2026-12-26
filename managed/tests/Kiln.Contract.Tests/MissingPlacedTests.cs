@@ -59,6 +59,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static byte _registriesReady;
     private static string? _standInRefusal;  // why kiln.gamedata takes no template stand-in
     private static string _standInState = "registered";  // what the game says of the template stand-ins it has
+    private static int _templatesRc;
     private static int _itemReads;  // full reads of the definitions list
     // what Kiln defined in this process (stand-ins, a server's definitions) and the world's state at that moment:
     // 0 no world (a client's menu), 1 the world comes up, 2 the game has loaded it
@@ -121,7 +122,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Queued.Clear();
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
-        _copyRc = _itemDefineRc = ContentNative.Ok;
+        _copyRc = _itemDefineRc = _templatesRc = ContentNative.Ok;
         _standInRefusal = null;
         _standInState = "registered";
         (_itemReads, _definitionsRevision) = (0, 1);
@@ -189,6 +190,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Spawn.TemplateOverride = id => Templates.FirstOrDefault(t => t.Guid == id && (t.GameHas ?? t.State is "registered" or "orphaned")) is { } t
             ? new TemplateInfo(id, t.Name, t.Name, TemplateKind.Other, false, true, t.NeverSaved, t.Expires) { Family = t.Family }
             : null;
+        Spawn.TemplateCountOverride = () => Templates.Count(t => t.GameHas ?? t.State is "registered" or "orphaned");
         EndProcess();
     }
 
@@ -198,6 +200,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         GameDataMissing.CopyOfLoadedWorld?.Wait(TimeSpan.FromSeconds(20));  // its pool thread writes to Asked, which the next test reads
         ModsBackend.Current = _mods;
         Spawn.TemplateOverride = null;
+        Spawn.TemplateCountOverride = null;
         Lifecycle.ModsLoaded = _modsLoaded;
         EndProcess();
         base.Dispose();
@@ -1941,6 +1944,161 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Equal(5u, (uint)Copies[0]["revision"]!);
     }
 
+    // ---- a runtime template kiln.spawn does not know yet ----
+
+    private static bool HasNoted(Guid template) =>
+        ((GameDataMissing.Record?)typeof(GameDataMissing).GetField("_updated", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null))
+            ?.Placed.ContainsKey(template.ToString("D")) == true;
+
+    private static void Save(SaveReason reason)
+    {
+        var next = _revision + 1;
+        Events.Post(new WorldSavingEvent(reason, next, SavesRuntime.WorldId ?? _world.ToString("D"), _worldFile, true, _step));
+        SavesRuntime.Store.AdoptWorld(_world.ToString("D"));
+        SavesRuntime.Store.Stage(next, reason, late: false);
+        (_revision, _unix) = (next, 1000 + next);
+        SavesRuntime.Store.Commit(next, _unix, reason);
+        SavesRuntime.Store.Writer.Drain("a test's save");
+    }
+
+    [Fact]
+    public void A_never_saved_template_unknown_at_first_is_not_written_and_does_not_trigger_a_backup()
+    {
+        StartServer(WorldA, 4);
+        // Runtime DoNotSave clone defined while kiln.spawn's template list has not refreshed yet (GameHas: false).
+        Templates.Add(new Template(Arrow, "runtime_fx", Family: "Projectile", NeverSaved: true, GameHas: false));
+        GameDataMissing.MarkDirty();
+        Run(600);  // past 5 ticks while kiln.spawn still does not know it
+        Assert.False(HasNoted(Arrow));
+
+        // kiln.spawn's template list refreshes and now knows the template is DoNotSave.
+        Templates[0] = Templates[0] with { GameHas = true };
+        Run(100);
+        Assert.False(HasNoted(Arrow));
+        Save();
+
+        // Next start before the mod defines the runtime clone again: no warning, no backup.
+        Templates.Clear();
+        StartServer(WorldA, 5);
+        NoCopy();
+        Assert.Empty(Lines("Warn"));
+    }
+
+    [Fact]
+    public void A_template_saved_while_unsure_leaves_the_record_once_known_never_saved()
+    {
+        StartServer(WorldA, 4);
+        Templates.Add(new Template(Arrow, "runtime_fx", Family: "Projectile", NeverSaved: true, GameHas: false));
+        GameDataMissing.MarkDirty();
+        Run(120);
+        Assert.False(HasNoted(Arrow));
+
+        // The world saves in the seconds before kiln.spawn knows the template: written conservatively.
+        Save();
+        Assert.True(HasNoted(Arrow));
+
+        // Later in the same session, past the initial tries, kiln.spawn learns it is DoNotSave: it leaves the record.
+        Run(600);
+        Assert.True(HasNoted(Arrow));
+        Templates[0] = Templates[0] with { GameHas = true };
+        Run(100);
+        Assert.False(HasNoted(Arrow));
+        Save();
+
+        Templates.Clear();
+        StartServer(WorldA, 6);
+        NoCopy();
+        Assert.Empty(Lines("Warn"));
+    }
+
+    [Theory]
+    [InlineData(SaveReason.Autosave, true)]
+    [InlineData(SaveReason.Shutdown, true)]
+    [InlineData(SaveReason.Shutdown, false)]
+    public void A_saved_template_is_recorded_even_when_saved_or_shutdown_before_spawn_knows_it(SaveReason reason, bool ticked)
+    {
+        StartServer(WorldA, 4);
+        Templates.Add(new Template(Chest, "runtime_chest", Family: "Container", NeverSaved: false, GameHas: false));
+        GameDataMissing.MarkDirty();
+        if (ticked)
+        {
+            Run(120);
+            Assert.False(HasNoted(Chest));
+        }
+
+        Save(reason);
+        Assert.True(HasNoted(Chest));
+
+        Templates.Clear();
+        StartServer(WorldA, 5);
+        Assert.Equal(["chestmod:runtime_chest"], Missing(OneCopy()));
+    }
+
+    [Fact]
+    public void RecordSaved_rechecks_an_unchanged_record_when_templates_were_unsure()
+    {
+        // Burn through more than 5 unsure ticks early in the session with another template.
+        Templates.Add(new Template(Bench, "mystery_prop", Family: "", NeverSaved: null));
+        StartServer(WorldA, 4);
+        Run(700);
+
+        // Now a mod defines a runtime DoNotSave template; kiln.spawn does not know it during the tick.
+        Templates.Add(new Template(Arrow, "runtime_fx", Family: "Projectile", NeverSaved: true, GameHas: false));
+        GameDataMissing.MarkDirty();
+        Run(120);
+        Assert.False(HasNoted(Arrow));
+
+        // kiln.spawn learns it is DoNotSave right before a save, with no tick in between.
+        Templates[1] = Templates[1] with { GameHas = true };
+        Save();
+        Assert.False(HasNoted(Arrow));
+        Assert.True(HasNoted(Bench));
+
+        Templates.RemoveAt(1);  // runtime_fx absent on next load; mystery_prop still there
+        StartServer(WorldA, 5);
+        NoCopy();
+    }
+
+    [Fact]
+    public void An_unsure_template_is_rechecked_past_the_spawn_refresh_cooldown_even_without_a_count_change()
+    {
+        Spawn.TemplateCountOverride = () => 100;  // constant count: nothing else refreshed kiln.spawn
+        StartServer(WorldA, 4);
+        GameDataMissing.UnsureCooldownMs = 20;
+        Templates.Add(new Template(Arrow, "runtime_fx", Family: "Projectile", NeverSaved: true, GameHas: false));
+        GameDataMissing.MarkDirty();
+        Run(120);
+        Save();  // saved while unsure -> conservatively in the record
+        Assert.True(HasNoted(Arrow));
+
+        // Exhaust the 5 quick tries before the cooldown window has elapsed, then wait past the cooldown.
+        Run(600);
+        Assert.True(HasNoted(Arrow));
+        Thread.Sleep(35);
+        Templates[0] = Templates[0] with { GameHas = true };
+        Run(100);
+        Assert.False(HasNoted(Arrow));  // re-asked past the cooldown and removed from the record
+    }
+
+    [Fact]
+    public void A_transient_definitions_failure_during_save_still_records_deferred_unsure_templates()
+    {
+        StartServer(WorldA, 4);
+        Templates.Add(new Template(Chest, "runtime_chest", Family: "Container", NeverSaved: false, GameHas: false));
+        GameDataMissing.MarkDirty();
+        Run(120);
+        Assert.False(HasNoted(Chest));
+
+        _templatesRc = ContentNative.Unavailable;
+        Save();
+        _templatesRc = ContentNative.Ok;
+        Assert.True(HasNoted(Chest));
+
+        Templates.Clear();
+        StartServer(WorldA, 5);
+        Assert.Equal(["chestmod:runtime_chest"], Missing(OneCopy()));
+    }
+
     // ---- the fakes ----
 
     private static int Text(string text, byte* buf, nuint cap, nuint* len)
@@ -2052,8 +2210,14 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static ulong FakeDefinitionsRevision() => _definitionsRevision;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int FakeTemplates(byte* buf, nuint cap, nuint* len) =>
-        Text(JsonSerializer.Serialize(Templates.Select(t => new Dictionary<string, object>
+    private static int FakeTemplates(byte* buf, nuint cap, nuint* len)
+    {
+        if (_templatesRc != ContentNative.Ok)
+        {
+            *len = 0;
+            return _templatesRc;
+        }
+        return Text(JsonSerializer.Serialize(Templates.Select(t => new Dictionary<string, object>
         {
             ["section"] = "templates", ["guid"] = t.Guid.ToString("D"), ["id"] = $"0x{NewContent.IdOf(t.Guid):x8}", ["name"] = t.Name,
             ["base"] = t.Base, ["state"] = t.State, ["owner"] = "mod:" + t.Mod, ["mod"] = t.Mod, ["placeholder"] = false,
@@ -2064,6 +2228,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             ["base"] = "Base_Perk", ["state"] = c is { Section: "templates", Placeholder: true } ? _standInState : "registered", ["owner"] = "mod:perkmod", ["mod"] = "perkmod", ["placeholder"] = c.Placeholder,
             ["definition"] = new { displayName = c.Name },
         }))), buf, cap, len);
+    }
 
     // kiln.gamedata's Define of a mod's own template: refused for this run while a stand-in for it is in the game
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

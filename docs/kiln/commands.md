@@ -258,8 +258,9 @@ hosting a co-op world, or a world played offline. `Creative.Set(player, on)` doe
   is the earlier one, like a plane (S climbs, W dives along a path, letting go settles into a normal glide); free crafting (the game's crafting menu crafts
   without the ingredients, nothing is taken) and arrows, thrown items and staff ammunition that are not used up (on a
   build where Kiln has those hooks; `/creative status` says). Not other players' bases: the server's `rules.json`
-  must allow that. It grants no levels, XP,
-  skill points or unlocks; it is meant for throwaway or creative worlds.
+  must allow that. Turning it on grants no levels, XP or unlocks (taking *Skill Point* in the creative menu or
+  `/creative give` grants unspent skill points up to what the game's skill-point rewards can still give; not yet seen
+  in a real game); it is meant for throwaway or creative worlds.
 - Refused for a player whose game has no Kiln with the rules channel (flight and building need it). The host of a
   world always qualifies.
 - It ends with `/creative off`, when the player leaves, or when the world closes. A flight outside a base ends at once

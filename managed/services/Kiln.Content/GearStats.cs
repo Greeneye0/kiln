@@ -368,7 +368,7 @@ public static partial class Content
     public const string GearCapability = "content.gear";
 
     /// <summary>The typed gear values of an item type (a debug name, <c>"0x…"</c> id or GUID), in the game's tooltip numbers;
-    /// null when there is no such item. The same values a data pack's <c>"gear"</c> section sets
+    /// null when there is no such item (and for every item before <see cref="Ready"/>: the registries are empty then). The same values a data pack's <c>"gear"</c> section sets
     /// (docs/kiln/services/content.md "Gear values").</summary>
     [TickThreadOnly]
     [RequiresCapability("content.gear")]

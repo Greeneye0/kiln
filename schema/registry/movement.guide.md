@@ -13,14 +13,12 @@ Edits use the same shape as every registry ([items](items.md#edit-it-from-a-data
 - `"field": "slope.sliding", "op": 60`: characters slide only on ground of 60 degrees or more (the game's own 55), up to
   `slope.fallDamage` (65), where the ground is no floor at all: steeper ground makes the character fall, and the fall hurts. A
   sliding angle at or above `slope.fallDamage` leaves no ordinary ground to slide on (slippery ground and a character out of
-  stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10). The slope applies at the **next
-  start** (`restart`): a character takes its angles when it is made, at each join.
+  stamina still slide). `slope.slidingMaterial` is where slippery ground starts to slide (10), and `slope.steepFloor` (45) is
+  averaged with `slope.sliding` during grounded movement. The slope applies at the **next start** (`restart`): a character takes
+  its angles when it is made, at each join.
 
-The five `slide.*` values are in the game's data but no game code reads them on this game build: an edit of them is refused
-with that reason, never silently kept. `slope.steepFloor` is refused for another reason: the game does read it (with
-`slope.sliding` it sets how much the ground slows a moving character), but no edit of it has been shown to take effect yet. (The
-Mapping column above still has the older note for it; the running game's refusal and `registry.movement.slope.steepFloor`
-give the current one.)
+The five `slide.*` values are in the game's data but no game code reads them on this game build: Kiln accepts edits of them and
+logs once per field in `kiln.log` that this game version does not read it.
 
 ## Edit it from C#
 
@@ -90,8 +88,8 @@ players need the same ones:
 
 ## Known limits
 
-- The `slide.*` values are read by no game code on this game build, and no edit of `slope.steepFloor` has been shown to take
-  effect yet: edits of them are refused.
+- The five `slide.*` values are read by no game code on this game build: Kiln accepts edits of them and logs once per field in
+  `kiln.log`.
 - A character takes its slope angles when it is made, so they apply from the next start, never in a running world.
 - A character out of stamina slides from a fixed 45 degrees, whatever `slope.sliding` says; values below 2 degrees of
   `slope.slidingMaterial` count as 2.

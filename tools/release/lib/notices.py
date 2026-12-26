@@ -28,6 +28,7 @@ import sys
 LICENSE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|notice|copyright|unlicense|authors)([-._].*)?(\.(md|txt|rst|mit|apache|bsd))?$")
 TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 ROOTS = ["kiln-launcher", "kilnctl", "kiln-cli"]
+SPDX = os.environ.get("KILN_SPDX_TEXTS") or "/usr/share/licenses/spdx"  # the standard texts, one file per licence
 # Build dependencies whose C sources are compiled into the binary that uses them (mlua's "vendored" Lua): listed with
 # the normal dependencies, unlike other build tools.
 COMPILED_IN = {"lua-src", "luajit-src"}
@@ -68,7 +69,7 @@ def spdx_texts(expr):
     """Standard texts for the SPDX ids in a licence expression, where the system has them."""
     out = []
     for i in re.split(r"[\s/()]+|\bOR\b|\bAND\b|\bWITH\b", expr or ""):
-        p = f"/usr/share/licenses/spdx/{i}.txt"
+        p = f"{SPDX}/{i}.txt"
         if i == "MIT":
             out.append(("MIT.txt", MIT))
         elif i and os.path.isfile(p) and (f"{i}.txt", read(p)) not in out:
@@ -524,7 +525,7 @@ def appimage_libs(root):
                 for p in license_files(d):
                     texts.append((os.path.basename(p), read(p)))
             for spdx in re.split(r"[ ,()]+", lic):
-                p = f"/usr/share/licenses/spdx/{spdx}.txt"
+                p = f"{SPDX}/{spdx}.txt"
                 if spdx and os.path.isfile(p) and len(texts) < 6:
                     texts.append((f"{spdx}.txt", read(p)))
         entries.append((pkg, ver, lic, url, [("files", "Bundled: " + ", ".join(files))] + texts))

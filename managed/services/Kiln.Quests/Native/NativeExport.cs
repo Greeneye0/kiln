@@ -113,7 +113,7 @@ internal static class NativeExport
     {
         var doc = Document(mod, out var missing);
         var modDir = Mods.Get(mod)?.Directory is { Length: > 0 } d ? d : null;
-        var dir = Path.Combine(QuestsInternals.DataOwner.DataDirectory, "native");
+        var dir = Path.Combine(QuestsInternals.DataOwner.DataDirectoryPath, "native");
         OffTickWriter.Do("quests native " + mod, () =>
         {
             try

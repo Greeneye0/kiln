@@ -1,10 +1,74 @@
 # Ui (Kiln.Ui): part 4 of 6
 
+## Ui.GameHints `0.2.41` — A mod's entries in the game's own key-hint bar, the row of key caps and controller glyphs at the bottom of the game's menu screens (the inventory, a chest, a crafting...
+- `static Available { get; } -> bool` — Entries can show here (capability `ui.game_hints`): a game client whose hint bar Kiln found, with kiln-core's...
+- `const Capability = "ui.game_hints" -> string` — The capability row: `ui.game_hints`.
+- `static Clear() -> void` — Takes all of your mod's entries away (unloading the mod does too).
+- `static Get(string id) -> GameHint?` `0.2.71` — Your mod's entry `id` as `GameHints.Set` kept it, or null when there is none (never set, refused, removed, or your...
+- `const MaxShown = 8 -> int` — Entries shown in one bar at most (every mod together).
+- `static Remove(string id) -> bool` — Takes your mod's entry `id` away; false when there was none.
+- `static Set(string id, GameHint hint) -> GameHudResult` — Adds or replaces your mod's entry `id`.
+- `static UnavailableReason { get; } -> string` — Why `GameHints.Available` is false, in plain words; empty when it is true.
+
+## Ui.GameHud `0.2.59` — The game's own HUD parts (the vitals, the hotbar, the compass, ...): read where each one is drawn, and hide one while your mod needs the space.
+- `const Capability = "ui.game_hud_parts" -> string` — The capability row for moving, hiding and reading the parts: `ui.game_hud_parts`.
+- `static Hide(GameHudPart part) -> IDisposable` — Hides the game's `part` for your mod until you dispose the handle or your mod unloads.
+- `static Parts { get; } -> IReadOnlyList<GameHudPartInfo>` — A copy of every part, in `GameHudPart` order: where the game laid it out and where it is drawn now.
+- `static PartsAvailable { get; } -> bool` — The parts can be read, moved and hidden here (capability `ui.game_hud_parts`): a game client whose HUD scopes Kiln...
+- `static ScaleAvailable { get; } -> bool` — The parts can be scaled here too (capability `ui.game_hud_scale`); when false a layout's scale is kept but the game...
+- `const ScaleCapability = "ui.game_hud_scale" -> string` — The capability row for scaling the parts: `ui.game_hud_scale`.
+- `static TryGetPart(GameHudPart part, out GameHudPartInfo? info) -> bool` — One part, or false while `GameHud.Parts` is empty.
+- `static UnavailableReason { get; } -> string` — Why `GameHud.PartsAvailable` is false, in plain words; empty when it is true.
+
+## Ui.GameScreenRows `0.2.43` — A mod's rows on the game's own screens, drawn with the game's own widgets: value rows (a label and a value, with an optional next value) in a screen's stat list...
+- `static Available { get; } -> bool` — Rows can show on at least one screen (`GameScreenRows.Screens`).
+- `static CapabilityOf(HudScreen screen) -> string` — The capability row of `screen`: `ui.screen_rows.FlameAltar` for `HudScreen.FlameAltar`.
+- `const CapabilityPrefix = "ui.screen_rows." -> string` — The start of every screen's capability row: `ui.screen_rows.`, then the screen's name.
+- `static Clear() -> void` — Takes all of your mod's rows away (unloading the mod does too).
+- `static Get(string id) -> GameScreenRow?` `0.2.71` — Your mod's row `id` as `GameScreenRows.Set` kept it, or null when there is none (never set, refused, removed, or...
+- `static IsAvailable(HudScreen screen) -> bool` — Rows can show on `screen` (`GameScreenRows.Support`).
+- `const MaxRows = 8 -> int` — Rows of one kind on one screen at most, for your mod (a screen shows this many of a kind, every mod together).
+- `const MaxTextBytes = 128 -> int` — UTF-8 bytes of a label, value, next value or tooltip at most.
+- `static Remove(string id) -> bool` — Takes your mod's row `id` away (from the next UI frame on); false when there was none.
+- `static Screens { get; } -> IReadOnlyList<GameScreenRowSupport>` — The game's screens Kiln knows rows for on this game build, and what each takes now.
+- `static Set(string id, GameScreenRow row) -> GameHudResult` — Adds or replaces your mod's row `id`.
+- `static Support(HudScreen screen) -> GameScreenRowSupport` — What `screen` takes now; never null (a screen Kiln knows no rows for is not `GameScreenRowSupport.Available`, with...
+- `static UnavailableReason { get; } -> string` — Why `GameScreenRows.Available` is false, in plain words; empty when it is true.
+
+## Ui.Inventory `0.2.12` — The game's own inventory slots (backpack, chests, stations): marks and clicks; panels beside the backpack and chest screens, and which of them is open with the...
+- `static AddChestButton(string caption, Action<InventoryScreen> handler) -> IDisposable` `0.2.17` — Adds a native game entry to the storage chest's action row, not a Kiln overlay panel.
+- `static AddPanel(UiText title, Action<UiDraw, InventoryScreen> draw, InventoryPanelOptions? options = null) -> IDisposable` — A Kiln panel docked beside the game's backpack and chest screens while they are open (Kiln.Ui's widgets, the...
+- `const ChestButtonCapability = "ui.chest.buttons" -> string` `0.2.17` — A game-drawn button in the storage chest's own action row.
+- `static ClearMarks() -> void` — Removes every mark of your mod.
+- `const ClickCapability = "ui.slots.click" -> string` — The capability row of `Inventory.OnClick`.
+- `static Hovered { get; } -> VisibleSlot?` — The slot under the cursor in the game's latest UI frame (null: none, or not known).
+- `static Mark(EntityId item, SlotMark mark) -> void` — Marks the item's slot wherever the game draws it (backpack, chest, hotbar) until `Inventory.Unmark` or your mod unloads.
+- `const MarkCapability = "ui.slots.inspect" -> string` — The capability row of marks and `Inventory.Hovered` (the slot inspection).
+- `static MarkOf(EntityId item) -> SlotMark?` `0.2.71` — Your mod's mark on the item (`Inventory.Mark`), or null when your mod has none on it (never marked...
+- `static MarkWhen(Func<VisibleSlot, SlotMark?> rule) -> IDisposable` — A rule asked for each slot the game drew, every overlay frame (render thread: keep it a lookup). null = no mark.
+- `static OnClick(SlotClickOptions options, Action<SlotClick> handler) -> IDisposable` — Calls `handler` (on the client's main thread, after the next UI frame) for each click matching `options` on a slot...
+- `const PanelCapability = "ui.inventory.panels" -> string` — The capability row of `Inventory.AddPanel` (where the slots are drawn, the chest's entity).
+- `static Screen { get; } -> InventoryScreen?` — The game's backpack or chest screen open now, or null (any thread).
+- `static ScreenChanged -> Action<InventoryScreen?, InventoryScreen?>?` — (previous, current) on the game's UI thread right after the UI frame in which a backpack or chest screen opened...
+- `static Selected { get; } -> VisibleSlot?` `0.2.14` — The slot the game's own selection is on in its latest UI frame, on a screen with a pointer (the backpack and...
+- `const TintCapability = "ui.slots.tint" -> string` `0.2.17` — Native background colour rules for the game's own inventory slots.
+- `static TintWhen(Func<UiItemView, Color?> rule, ItemId item = default(ItemId)) -> IDisposable` `0.2.17` — Changes the game's own slot background, not an overlay mark.
+- `static Unmark(EntityId item) -> void` — Removes your mod's mark from the item's slots (see `Inventory.Mark`).
+
 ## Ui.Menus — Entries in the game's own menus (Forge: adding buttons in ScreenEvent.Init): `Ui.Menus.Add`.
 - `static Add(MenuLocation where, UiText text, Action onClick, int order = 0) -> MenuEntry?` — Adds an entry to the main menu or the pause menu.
 - `static AddToBoth(UiText text, Action onClick, int order = 0) -> (MenuEntry? Main, MenuEntry? Pause)` — Adds the same entry to the main menu and the pause menu.
 - `static Available { get; } -> bool` — The game-menu entries work on this build (features ui.main_menu / ui.system_menu).
 - `static KilnEntryVisible { get; set; } -> bool` — Kiln's own "Mods" entry (both menus; opens the Kiln menu).
+
+## Ui.NativePanel `1.0.0` — Drawing inside the game's own immediate-mode UI (`kiln.ui.native`): callbacks inside chosen game UI parts (before or after the game's content, ordered across mods)...
+- `static AddList(NativeUiPart part, Action<NativeUiListBuilder> build, NativeUiPhase phase = NativeUiPhase.After, int order = 0) -> NativeUiList` — Registers a retained command list that replays directly in native C++ inside `part` with zero C# callbacks per frame.
+- `static AddPass(NativeUiPart part, Action<NativeUiDraw> draw, NativeUiPhase phase = NativeUiPhase.After, int order = 0) -> NativeUiPass` — Registers a per-frame callback inside `part`, before or after the game's content, ordered by `order` (lower runs first).
+- `static Available { get; } -> bool` — True when `kiln.ui.native` is available on this game client.
+- `const Capability = "ui.native_pass" -> string` — The capability row for native game-UI drawing: `ui.native_pass`.
+- `static Passes(bool ownOnly = false) -> IReadOnlyList<NativeUiPassInfo>` — Reads back registered passes and recorded lists, ordered by part, phase and sort order.
+- `static Status { get; } -> NativeUiStatus` — Current status, active counts, fault/clean-up counters and measured timings.
+- `static UnavailableReason { get; } -> string` — Why `NativePanel.Available` is false in plain words; empty when available.
 
 ## Ui.PlayerBars `0.2.56` — The local player's own HUD bars: each bar's rectangle as the game laid it out this frame (canvas units and window pixels), whether the game drew it, its value and...
 - `static Available { get; } -> bool` — True on a game client whose bar hooks resolved and installed (`PlayerBars.Capability`).
@@ -347,80 +411,3 @@ enum: Stretch, Fixed
 - `PopScope()`
 - `PopScope(int kind)`
 - `Dispose() -> void` — Takes the colour or spacing off again.
-
-## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
-enum: Standard, Close, Linear, Press
-
-## UiFace `1.0.0` — A face of the game's UI font (Harmonique Display).
-enum: Regular, Bold, Italic, BoldItalic
-
-## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
-enum: Default, Game, GameBold, GameItalic `1.0.0`, GameBoldItalic `1.0.0`
-
-## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
-- `Bytes { get; } -> int` — The size of its file in bytes.
-- `Dispose() -> void` — Frees the font.
-
-## UiGameArt `1.0.0` — One of the game's UI textures, read from the player's own game files at run time (`UiGameLook.Art`, `UiGameLook.ArtAt`).
-- `Border { get; } -> (float Left, float Top, float Right, float Bottom)` — The configuration's nine-slice border, left, top, right and bottom, as fractions of the texture; all 0 for a plain...
-- `Height { get; } -> int` — Its height in pixels (when ready).
-- `Image { get; } -> UiImage?` — The picture as an image, for every place that takes one: a list row's or a card's icon (`UiRowContent.Icon`...
-- `Path { get; } -> string` — The field of the game's UI configuration it comes from.
-- `State { get; } -> UiArtState` — Whether it draws now.
-- `Width { get; } -> int` — Its width in pixels (when ready).
-
-## UiGameLook `1.0.0` — The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds.
-- `static Art(UiArt art) -> UiGameArt?` — A piece of the game's UI art by Kiln's name.
-- `static ArtAt(string path) -> UiGameArt?` — Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture...
-- `static ArtPaths(string? prefix = null) -> IReadOnlyList<string>` — The dotted paths of the game's UI configuration's texture fields this build declares: the names `UiGameLook.ArtAt`...
-- `static Available { get; } -> bool` — Whether kiln.ui.theme is here (a game client whose overlay draws, with this Kiln's kiln.ui).
-- `static PadGlyph(UiPadFamily family, UiPadButton button) -> UiGameArt?` — The game's own picture of a controller button for a family: what its hint bars show.
-- `static PlaySound(UiSound sound) -> bool` — Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies).
-- `static Preload() -> void` — Starts reading the game's UI configuration, Kiln's art and sounds now (a menu's first open), so the first frames...
-- `static Scale { get; } -> UiScaleInfo` — The one UI scale: the game's own pixels per UI unit times the player's Kiln size.
-- `static Tokens { get; } -> UiTokens` — The tokens in effect (any thread; inside a draw callback with its `UiDraw.TokenOverride`).
-
-## UiGlyphFamily `1.0.0` — A family of controller glyphs (`UiWidgetInput.Glyphs`).
-enum: Auto, Xbox, PlayStation, Switch
-
-## UiHint `1.0.0` — One entry of a hint bar (`UiDraw.HintBar`): "A Select", "B Back".
-- `UiHint()`
-- `UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false)`
-- `Action { get; init; } -> UiHintAction` — The action whose key cap or controller glyph is drawn.
-- `Deconstruct(out UiHintAction Action, out string Label, out string? Key, out bool Disabled) -> void`
-- `Disabled { get; init; } -> bool` — Shown dimmed: the action is not available now.
-- `Equals(UiHint other) -> bool`
-- `Key { get; init; } -> string?` — The keyboard legend: "+" separates key caps ("Ctrl+F" draws [Ctrl][F]), and an arrow (U+2190 to U+2193) is drawn as...
-- `Label { get; init; } -> string` — The words after it; null or empty: this hint belongs to the next one in the bar ([Q][E] Sections).
-- `static operator !=(UiHint left, UiHint right) -> bool`
-- `static operator ==(UiHint left, UiHint right) -> bool`
-
-## UiHintAction `1.0.0` — What a key cap or controller glyph stands for (`UiDraw.KeyHint`, `UiHint`).
-enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Move, Scroll, Menu, View
-
-## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
-- `Dispose() -> void` — Frees the image.
-- `Height { get; } -> int` — The image's height in pixels.
-- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
-- `Width { get; } -> int` — The image's width in pixels.
-
-## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
-enum: KeyboardMouse, Gamepad
-
-## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
-- `UiItem()`
-- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
-- `Activated { get; init; } -> bool` — It became active this frame.
-- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
-- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
-- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
-- `Edited { get; init; } -> bool` — Its value changed this frame.
-- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
-- `Height { get; } -> float` — The widget's height in pixels.
-- `Hovered { get; init; } -> bool` — The mouse is over it.
-- `MaxX { get; init; } -> float` — The widget's right edge.
-- `MaxY { get; init; } -> float` — The widget's bottom edge.
-- `MinX { get; init; } -> float` — The widget's left edge.
-- `MinY { get; init; } -> float` — The widget's top edge.
-- `Visible { get; init; } -> bool` — It is not clipped away.
-- `Width { get; } -> float` — The widget's width in pixels.

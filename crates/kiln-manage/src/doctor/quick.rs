@@ -210,12 +210,19 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
     {
         return seen;
     }
-    let mut names: Vec<_> = crate::engines::PROXY_NAMES.into_iter().filter(|n| movable(n))
-        .map(|n| (n.to_string(), false)).collect();
+    // a file, and for a chain.ini line its text; a line to a DLL next to the game that is looked at anyway adds nothing
+    let mut names: Vec<(String, Option<String>)> = crate::engines::PROXY_NAMES.into_iter().filter(|n| movable(n))
+        .map(|n| (n.to_string(), None)).collect();
+    let beside_the_game = names.len();
     match chain_bytes(game) {
-        Ok(Some(bytes)) => names.extend(crate::chain::parse(&bytes).chain.into_iter()
-            .filter(|e| e.relative && e.status == crate::chain::EntryStatus::Ok)
-            .map(|e| (format!("kiln/{}", e.path), true))),
+        Ok(Some(bytes)) => for e in crate::chain::parse(&bytes).chain {
+            let file = chain_file(&e.path);
+            if e.relative && e.status == crate::chain::EntryStatus::Ok
+                && !names[..beside_the_game].iter().any(|(n, _)| n.eq_ignore_ascii_case(&file))
+            {
+                names.push((file, Some(e.path)));
+            }
+        },
         Ok(None) => {}
         Err(e) => seen.missed.push(format!("{}: {}", crate::paths::game::CHAIN, e.message)),
     }
@@ -286,8 +293,7 @@ fn outside_loaders(game: &Path, start: Instant, budget: Duration) -> Seen {
                 plans.last_mut().unwrap()
             }
         };
-        if chained {
-            let entry = name["kiln/".len()..].to_string();
+        if let Some(entry) = chained {
             if !plan.chain.iter().any(|c| c.eq_ignore_ascii_case(&entry)) {
                 plan.targets.insert(entry.clone(), String::new());
                 plan.chain.push(entry);

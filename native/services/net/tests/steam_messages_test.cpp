@@ -58,7 +58,8 @@ struct Message {  // SteamNetworkingMessage_t's start, as steam_messages.cpp rea
 static_assert(offsetof(Message, release) == 184 && offsetof(Message, flags) == 196);
 
 enum Export { kUserHandle, kServerHandle, kUserMsgs, kServerMsgs, kUserSockets, kServerSockets, kFindUser, kFindServer,
-              kSend, kReceive, kAccept, kRelease, kIdentity, kRegister, kUnregister, kExports };
+              kSend, kReceive, kAccept, kRelease, kIdentity, kRegister, kUnregister, kUserShutdown, kServerShutdown,
+              kExports };
 const char* const kNames[kExports] = {
     "SteamAPI_GetHSteamUser", "SteamGameServer_GetHSteamUser", "SteamAPI_SteamNetworkingMessages_SteamAPI_v002",
     "SteamAPI_SteamGameServerNetworkingMessages_SteamAPI_v002", "SteamAPI_SteamNetworkingSockets_SteamAPI_v013",
@@ -66,7 +67,8 @@ const char* const kNames[kExports] = {
     "SteamInternal_FindOrCreateGameServerInterface", "SteamAPI_ISteamNetworkingMessages_SendMessageToUser",
     "SteamAPI_ISteamNetworkingMessages_ReceiveMessagesOnChannel",
     "SteamAPI_ISteamNetworkingMessages_AcceptSessionWithUser", "SteamAPI_SteamNetworkingMessage_t_Release",
-    "SteamAPI_ISteamNetworkingSockets_GetIdentity", "SteamAPI_RegisterCallback", "SteamAPI_UnregisterCallback"};
+    "SteamAPI_ISteamNetworkingSockets_GetIdentity", "SteamAPI_RegisterCallback", "SteamAPI_UnregisterCallback",
+    "SteamAPI_Shutdown", "SteamGameServer_Shutdown"};
 
 int g_messages_iface = 1, g_sockets_iface = 2;  // the interface objects' addresses are what matter
 
@@ -102,18 +104,47 @@ struct Fake {
     std::atomic<int32_t> register_id{0};
     std::atomic<bool> block_send{false};
     std::atomic<bool> in_send{false};
+    std::atomic<bool> block_handle{false};
+    std::atomic<bool> in_handle{false};
+    std::atomic<bool> shutting_down{false};
+    std::atomic<int> in_steam{0};
+    std::atomic<int> in_steam_at_shutdown{0};
+    std::atomic<int> calls_during_shutdown{0};
+    std::atomic<int> shutdown_delay_ms{25};
+    void (*shutdown_detour[2])() = {nullptr, nullptr};  // [0] user, [1] server
+    std::function<void()> on_shutdown_enter;
     std::function<void()> on_register;  // runs inside RegisterCallback (the re-entrant maintain test)
 };
 Fake* g_fake = nullptr;
 
+struct InSteam {
+    InSteam() {
+        g_fake->in_steam.fetch_add(1, std::memory_order_seq_cst);
+        if (g_fake->shutting_down.load(std::memory_order_seq_cst))
+            g_fake->calls_during_shutdown.fetch_add(1, std::memory_order_seq_cst);
+    }
+    ~InSteam() { g_fake->in_steam.fetch_sub(1, std::memory_order_seq_cst); }
+};
+
 void count(Export e) { g_fake->calls[e].fetch_add(1, std::memory_order_relaxed); }
 
-int32_t f_user_handle() { count(kUserHandle); return g_fake->handle.load(); }
-int32_t f_server_handle() { count(kServerHandle); return g_fake->handle.load(); }
-void* f_user_msgs() { count(kUserMsgs); return g_fake->accessor_null ? nullptr : &g_messages_iface; }
-void* f_server_msgs() { count(kServerMsgs); return g_fake->accessor_null ? nullptr : &g_messages_iface; }
-void* f_user_sockets() { count(kUserSockets); return g_fake->accessor_null || g_fake->sockets_null ? nullptr : &g_sockets_iface; }
-void* f_server_sockets() { count(kServerSockets); return g_fake->accessor_null || g_fake->sockets_null ? nullptr : &g_sockets_iface; }
+int32_t read_handle(Export e) {
+    InSteam guard;
+    count(e);
+    if (g_fake->block_handle.load(std::memory_order_acquire)) {
+        g_fake->in_handle.store(true, std::memory_order_release);
+        while (g_fake->block_handle.load(std::memory_order_acquire))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        g_fake->in_handle.store(false, std::memory_order_release);
+    }
+    return g_fake->handle.load();
+}
+int32_t f_user_handle() { return read_handle(kUserHandle); }
+int32_t f_server_handle() { return read_handle(kServerHandle); }
+void* f_user_msgs() { InSteam guard; count(kUserMsgs); return g_fake->accessor_null ? nullptr : &g_messages_iface; }
+void* f_server_msgs() { InSteam guard; count(kServerMsgs); return g_fake->accessor_null ? nullptr : &g_messages_iface; }
+void* f_user_sockets() { InSteam guard; count(kUserSockets); return g_fake->accessor_null || g_fake->sockets_null ? nullptr : &g_sockets_iface; }
+void* f_server_sockets() { InSteam guard; count(kServerSockets); return g_fake->accessor_null || g_fake->sockets_null ? nullptr : &g_sockets_iface; }
 void* find(int32_t h, const char* version) {
     {
         std::lock_guard l(g_fake->mu);
@@ -124,9 +155,10 @@ void* find(int32_t h, const char* version) {
     if (!std::strcmp(version, "SteamNetworkingSockets013") && !g_fake->sockets_null) return &g_sockets_iface;
     return nullptr;
 }
-void* f_find_user(int32_t h, const char* v) { count(kFindUser); return find(h, v); }
-void* f_find_server(int32_t h, const char* v) { count(kFindServer); return find(h, v); }
+void* f_find_user(int32_t h, const char* v) { InSteam guard; count(kFindUser); return find(h, v); }
+void* f_find_server(int32_t h, const char* v) { InSteam guard; count(kFindServer); return find(h, v); }
 int32_t f_send(void* self, const Identity* peer, const void*, uint32_t len, int32_t flags, int32_t channel) {
+    InSteam guard;
     count(kSend);
     g_fake->in_send = true;
     while (g_fake->block_send.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -140,6 +172,7 @@ int32_t f_send(void* self, const Identity* peer, const void*, uint32_t len, int3
     return g_fake->send_result.load();
 }
 int32_t f_receive(void* self, int32_t channel, Message** out, int32_t max) {
+    InSteam guard;
     count(kReceive);
     if (self != &g_messages_iface || max != 1) return 0;
     std::lock_guard l(g_fake->mu);
@@ -164,6 +197,7 @@ int32_t f_receive(void* self, int32_t channel, Message** out, int32_t max) {
     return g_fake->receive_count_override ? g_fake->receive_count_override : 1;
 }
 bool f_accept(void* self, const Identity* peer) {
+    InSteam guard;
     count(kAccept);
     std::lock_guard l(g_fake->mu);
     if (self != &g_messages_iface) return false;
@@ -171,12 +205,14 @@ bool f_accept(void* self, const Identity* peer) {
     return g_fake->accept_result.load();
 }
 void f_release(Message* m) {
+    InSteam guard;
     count(kRelease);
     std::lock_guard l(g_fake->mu);
     auto it = g_fake->released.find(m);
     if (it != g_fake->released.end()) ++it->second;
 }
 bool f_identity(void* self, Identity* out) {
+    InSteam guard;
     count(kIdentity);
     if (self != &g_sockets_iface) return false;
     *out = Identity{};
@@ -186,6 +222,7 @@ bool f_identity(void* self, Identity* out) {
     return true;
 }
 void f_register(void* object, int32_t id) {
+    InSteam guard;
     count(kRegister);
     g_fake->register_flags_at_call = static_cast<const uint8_t*>(object)[8];
     static_cast<uint8_t*>(object)[8] |= 0x01;  // as steam_api64 does
@@ -195,6 +232,18 @@ void f_register(void* object, int32_t id) {
     if (g_fake->on_register) g_fake->on_register();
 }
 void f_unregister(void*) { count(kUnregister); }
+void run_fake_shutdown(Export e) {
+    count(e);
+    g_fake->shutting_down.store(true, std::memory_order_seq_cst);
+    g_fake->in_steam_at_shutdown.fetch_add(g_fake->in_steam.load(std::memory_order_seq_cst),
+                                           std::memory_order_seq_cst);
+    if (g_fake->on_shutdown_enter) g_fake->on_shutdown_enter();
+    const int delay = g_fake->shutdown_delay_ms.load(std::memory_order_relaxed);
+    if (delay > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    g_fake->handle.store(0, std::memory_order_seq_cst);
+}
+void f_user_shutdown() { run_fake_shutdown(kUserShutdown); }
+void f_server_shutdown() { run_fake_shutdown(kServerShutdown); }
 
 void* const kFns[kExports] = {
     reinterpret_cast<void*>(&f_user_handle), reinterpret_cast<void*>(&f_server_handle),
@@ -202,7 +251,32 @@ void* const kFns[kExports] = {
     reinterpret_cast<void*>(&f_user_sockets), reinterpret_cast<void*>(&f_server_sockets),
     reinterpret_cast<void*>(&f_find_user), reinterpret_cast<void*>(&f_find_server), reinterpret_cast<void*>(&f_send),
     reinterpret_cast<void*>(&f_receive), reinterpret_cast<void*>(&f_accept), reinterpret_cast<void*>(&f_release),
-    reinterpret_cast<void*>(&f_identity), reinterpret_cast<void*>(&f_register), reinterpret_cast<void*>(&f_unregister)};
+    reinterpret_cast<void*>(&f_identity), reinterpret_cast<void*>(&f_register), reinterpret_cast<void*>(&f_unregister),
+    reinterpret_cast<void*>(&f_user_shutdown), reinterpret_cast<void*>(&f_server_shutdown)};
+
+void call_shutdown(bool server) {
+    if (auto* d = g_fake->shutdown_detour[server ? 1 : 0]) {
+        d();
+        return;
+    }
+    if (server) f_server_shutdown();
+    else f_user_shutdown();
+}
+
+bool fake_detour(void* target, void* detour, void** original, void* user) {
+    if (user && *static_cast<const bool*>(user)) return false;
+    if (target == reinterpret_cast<void*>(&f_user_shutdown)) {
+        *original = target;
+        g_fake->shutdown_detour[0] = reinterpret_cast<void (*)()>(detour);
+        return true;
+    }
+    if (target == reinterpret_cast<void*>(&f_server_shutdown)) {
+        *original = target;
+        g_fake->shutdown_detour[1] = reinterpret_cast<void (*)()>(detour);
+        return true;
+    }
+    return false;
+}
 
 std::atomic<int> g_lookups{0};
 void* lookup(const char* name, void*) {
@@ -1088,6 +1162,151 @@ void t15_unwatched() {
     CHECK(open_lease(0, 9, true, &rc, kDialect) && rc == KILN_OK, "watched: the designated owner opens its lease");
 }
 
+// ---- 16. Steam shutdown closes the gate before Steam shuts down ----
+void t16_shutdown() {
+    // 16a: worker hammering status and maintain while the stand-in's shutdown runs (both server and client),
+    // followed by on_exit_steam's second close_for_exit(200)
+    for (const bool server : {true, false}) {
+        const char* role = server ? "server" : "client";
+        fresh(server, true);
+        CHECK(st::watch_shutdown(&fake_detour, nullptr), "%s shutdown: watch armed", role);
+        const KilnHandle lease = open_lease(0, 5, true);
+        CHECK(lease != 0 && maintain(lease, KILN_STEAM_ACCEPT_ANY) == KILN_OK, "%s shutdown: lease and policy", role);
+        std::atomic<bool> stop{false};
+        std::atomic<int> loops{0};
+        std::thread worker([&] {
+            while (!stop.load(std::memory_order_acquire)) {
+                KilnSteamMessagesStatus s{};
+                s.size = sizeof s;
+                st::st_status(&s);
+                maintain(lease, KILN_STEAM_ACCEPT_ANY, {}, &s);
+                loops.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+        while (loops.load(std::memory_order_relaxed) < 20) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        call_shutdown(server);
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        stop.store(true, std::memory_order_release);
+        worker.join();
+        const Export shut = server ? kServerShutdown : kUserShutdown;
+        CHECK(g_fake->calls[shut].load() == 1, "%s shutdown: original shutdown ran once (%d)", role,
+              g_fake->calls[shut].load());
+        CHECK(g_fake->in_steam_at_shutdown.load() == 0, "%s shutdown: no call inside Steam at shutdown (%d)", role,
+              g_fake->in_steam_at_shutdown.load());
+        CHECK(g_fake->calls_during_shutdown.load() == 0, "%s shutdown: no Steam call during or after shutdown (%d)",
+              role, g_fake->calls_during_shutdown.load());
+        KilnSteamMessagesStatus s{};
+        s.size = sizeof s;
+        CHECK(st::st_status(&s) == KILN_ERR_UNAVAILABLE && (s.flags & KILN_STEAM_MSG_CLOSED_FOR_EXIT),
+              "%s shutdown: status answers unavailable (closed for exit)", role);
+        CHECK(maintain(lease, KILN_STEAM_ACCEPT_ANY, {}, &s) == KILN_ERR_UNAVAILABLE &&
+                  (s.flags & KILN_STEAM_MSG_CLOSED_FOR_EXIT),
+              "%s shutdown: maintain answers unavailable (closed for exit)", role);
+        CHECK(st::close_for_exit(200), "%s shutdown: closing twice (on_exit_steam) is harmless", role);
+        CHECK(g_fake->calls_during_shutdown.load() == 0, "%s shutdown: still zero Steam calls after second close", role);
+    }
+
+    // 16b: a call already inside Steam when shutdown begins is waited for before the original shutdown runs
+    {
+        fresh(true, true);
+        CHECK(st::watch_shutdown(&fake_detour, nullptr), "in-flight shutdown: watch armed");
+        g_fake->shutdown_delay_ms = 0;
+        g_fake->block_handle.store(true, std::memory_order_release);
+        std::thread in_call([&] {
+            KilnSteamMessagesStatus s{};
+            s.size = sizeof s;
+            st::st_status(&s);
+        });
+        while (!g_fake->in_handle.load(std::memory_order_acquire))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::thread stopper([&] { call_shutdown(true); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        CHECK(g_fake->calls[kServerShutdown].load() == 0,
+              "in-flight shutdown: original shutdown waited for the call inside Steam");
+        g_fake->block_handle.store(false, std::memory_order_release);
+        in_call.join();
+        stopper.join();
+        CHECK(g_fake->calls[kServerShutdown].load() == 1 && g_fake->in_steam_at_shutdown.load() == 0 &&
+                  g_fake->calls_during_shutdown.load() == 0,
+              "in-flight shutdown: once returned, original ran with 0 in-flight (%d, %d, %d)",
+              g_fake->calls[kServerShutdown].load(), g_fake->in_steam_at_shutdown.load(),
+              g_fake->calls_during_shutdown.load());
+    }
+
+    // 16c: a call stuck inside Steam is waited for at most 2 s, then original shutdown runs anyway; warning logged once
+    {
+        fresh(true, true);
+        CHECK(st::watch_shutdown(&fake_detour, nullptr), "timeout shutdown: watch armed");
+        g_fake->shutdown_delay_ms = 0;
+        g_fake->block_handle.store(true, std::memory_order_release);
+        std::thread stuck([&] {
+            KilnSteamMessagesStatus s{};
+            s.size = sizeof s;
+            st::st_status(&s);
+        });
+        while (!g_fake->in_handle.load(std::memory_order_acquire))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto t0 = std::chrono::steady_clock::now();
+        call_shutdown(true);
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        g_fake->block_handle.store(false, std::memory_order_release);
+        stuck.join();
+        CHECK(elapsed >= 1800 && elapsed < 5000, "timeout shutdown: waited ~2 s (%lld ms)",
+              static_cast<long long>(elapsed));
+        CHECK(g_fake->calls[kServerShutdown].load() == 1 && g_fake->in_steam_at_shutdown.load() == 1,
+              "timeout shutdown: original ran after bound (%d, %d)", g_fake->calls[kServerShutdown].load(),
+              g_fake->in_steam_at_shutdown.load());
+        CHECK(log_count("gave up after 2000 ms") == 1, "timeout shutdown: logged once (%d)",
+              log_count("gave up after 2000 ms"));
+    }
+
+    // 16d: shutdown called twice sequentially and concurrently from two threads
+    {
+        fresh(false, true);
+        CHECK(st::watch_shutdown(&fake_detour, nullptr), "concurrent shutdown: watch armed");
+        g_fake->shutdown_delay_ms = 10;
+        std::atomic<bool> go{false};
+        std::thread a([&] {
+            while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+            call_shutdown(false);
+        });
+        std::thread b([&] {
+            while (!go.load(std::memory_order_acquire)) std::this_thread::yield();
+            call_shutdown(false);
+        });
+        go.store(true, std::memory_order_release);
+        a.join();
+        b.join();
+        call_shutdown(false);
+        CHECK(g_fake->calls[kUserShutdown].load() == 3 && g_fake->calls_during_shutdown.load() == 0,
+              "concurrent/repeated shutdown: all 3 calls ran original cleanly (%d, %d)",
+              g_fake->calls[kUserShutdown].load(), g_fake->calls_during_shutdown.load());
+        KilnSteamMessagesStatus s{};
+        s.size = sizeof s;
+        CHECK(st::st_status(&s) == KILN_ERR_UNAVAILABLE && (s.flags & KILN_STEAM_MSG_CLOSED_FOR_EXIT),
+              "concurrent/repeated shutdown: gate stays closed");
+    }
+
+    // 16e: refused detour and missing shutdown export log one warning and keep today's behaviour
+    {
+        fresh(true, true);
+        bool refuse = true;
+        CHECK(!st::watch_shutdown(&fake_detour, &refuse), "refused detour returns false");
+        CHECK(log_count("detour on SteamGameServer_Shutdown was refused") == 1, "refused detour logged once (%d)",
+              log_count("detour on SteamGameServer_Shutdown was refused"));
+        CHECK((status_now().flags & KILN_STEAM_MSG_AVAILABLE) != 0, "refused detour: today's behaviour kept");
+        CHECK(st::close_for_exit(200), "refused detour: exit gate still closes at exit");
+
+        fresh(false, true);
+        g_fake->missing[kUserShutdown] = true;
+        CHECK(!st::watch_shutdown(&fake_detour, nullptr), "missing shutdown export returns false");
+        CHECK(log_count("steam_api64.dll has no SteamAPI_Shutdown") == 1, "missing shutdown export logged once (%d)",
+              log_count("steam_api64.dll has no SteamAPI_Shutdown"));
+        CHECK((status_now().flags & KILN_STEAM_MSG_AVAILABLE) != 0, "missing shutdown export: today's behaviour kept");
+    }
+}
+
 int main(int argc, char** argv) {
     const int race = argc > 1 ? std::atoi(argv[1]) : 100000;
     t1_layout();
@@ -1105,6 +1324,7 @@ int main(int argc, char** argv) {
     t13_owners();
     t14_in_flight();
     t15_unwatched();
+    t16_shutdown();
     delete g_fake;
     std::printf("steam messages host: %s %d checks (race %d iterations)\n", g_failures ? "FAIL" : "PASS", g_checks, race);
     return g_failures ? 1 : 0;

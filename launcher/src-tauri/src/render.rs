@@ -2103,7 +2103,7 @@ pub(crate) fn restart(how: &Relaunch) -> std::io::Error {
 /// Self-update's AppImage restart: Tauri's pre-exit cleanup, a fresh host environment, and no inherited mount pipe.
 /// Returns only on failure; the caller logs it and falls back to Tauri's restart.
 #[cfg(target_os = "linux")]
-pub(crate) fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target: &Path) -> std::io::Error {
+pub fn restart_clean<R: tauri::Runtime>(app: &tauri::AppHandle<R>, target: &Path) -> std::io::Error {
     use std::os::unix::process::CommandExt;
     use tauri::Manager;
     // Tauri 2.12.5's AppHandle::restart calls this before its direct process restart (tauri/src/app.rs).

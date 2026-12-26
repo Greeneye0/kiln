@@ -64,7 +64,7 @@ const env = {
 // spawn, not spawnSync: the fake relay answers the service from this process's event loop
 const status = await new Promise((resolve) => {
   // the client's share/receive/update flow and Pack Studio's publish (commands::studio::tests::studio_publish_end_to_end_...)
-  const c = spawn('cargo', ['test', '-p', 'kiln-launcher', '--lib', '--offline', 'end_to_end_against_a_local_crucible', '--', '--ignored', '--nocapture', '--test-threads=1'],
+  const c = spawn('cargo', ['test', '-p', 'kiln-launcher-lib', '--lib', '--offline', 'end_to_end_against_a_local_crucible', '--', '--ignored', '--nocapture', '--test-threads=1'],
     { cwd: repo, env, stdio: 'inherit' });
   c.on('exit', (code) => resolve(code ?? 1));
 });

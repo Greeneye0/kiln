@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """gate-check: keeps "nothing else touches game data" true (DESIGN.md 1.13, owner decision D1).
 
-Scans every non-test C/C++ source under native/ (git ls-files) for game-memory access patterns: SEH/guarded copies and
+Scans every non-test C/C++ source under native/ (new files too: folder.py) for game-memory access patterns: SEH/guarded copies and
 reads, raw writes (pointer stores through casts, memcpy into cast addresses, seh_write, write_u32-style helpers,
 VirtualProtect, write batches), game calls through function-pointer casts, hook installs, singleton lookups, KilnApi
 symbol/constant lookups, sigdb symbol or constant names (sigdb/symbols/*.d) and kiln.content store layer calls. The
@@ -48,8 +48,10 @@ import glob
 import json
 import os
 import re
-import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import folder  # noqa: E402
 
 EXEMPT_CLASSES = ('process plumbing', 'kiln record', 'offline cook', 'lab tier')
 TAG = re.compile(r'^\s*(?://|/\*|\*)\s*gate:\s*(binder|exempt)\s+([A-Za-z0-9 ._/-]+?)\s*(?:\*/)?\s*(?:\(.*)?$')
@@ -140,8 +142,7 @@ def sigdb_names(root):
 
 
 def sources(root):
-    out = subprocess.run(['git', '-C', root, 'ls-files', 'native'], capture_output=True, text=True, check=True).stdout.split()
-    return [f for f in out if re.search(r'\.(cpp|h|hpp|c)$', f) and '/tests/' not in f and '/third_party/' not in f
+    return [f for f in folder.files(root, ['native']) if re.search(r'\.(cpp|h|hpp|c)$', f) and '/tests/' not in f and '/third_party/' not in f
             and '/spikes/' not in f and not f.endswith('_test.cpp')]
 
 
@@ -678,7 +679,7 @@ def main():
         fn_inv, fn_dups = functions_legacy(a.root)
         fn_raw, fn_raw_errors = functions_raw(a.root)
         files = sources(a.root)
-    except (OSError, subprocess.CalledProcessError) as e:
+    except (OSError, folder.subprocess.CalledProcessError) as e:
         print('gate-check: could not run: %s' % e)
         return 2
     counts = collections.Counter()
@@ -689,8 +690,7 @@ def main():
     for f, row in sorted(inv.items()):
         if row['class'].startswith('exempt:') and row['class'][len('exempt:'):] not in EXEMPT_CLASSES:
             findings.append('%s: inventory class "%s" is not a closed class (%s)' % (f, row['class'], ', '.join(EXEMPT_CLASSES)))
-    for f in files:
-        hits, first, tags = scan(a.root, f, names)
+    for f, (hits, first, tags) in zip(files, folder.each(lambda f: scan(a.root, f, names), files)):
         for kind, cls, line in tags:
             if kind == 'exempt' and cls not in EXEMPT_CLASSES:
                 findings.append('%s:%d: "gate: exempt %s" is not a closed class (%s)' % (f, line, cls, ', '.join(EXEMPT_CLASSES)))
@@ -736,8 +736,7 @@ def main():
             fn_findings.append('%s: functions_legacy kind "%s" must be "legacy" or "exempt"' % (f, row['kind']))
         elif row['kind'] == 'exempt' and not valid_raw_fn_reason(row['note']):
             fn_findings.append('%s: functions_legacy exempt row requires an explicit reason (at least %d chars)' % (f, MIN_RAW_FN_REASON_LEN))
-    for f in fn_files:
-        fn_hits, fn_first, fn_tags = scan_functions(a.root, f)
+    for f, (fn_hits, fn_first, fn_tags) in zip(fn_files, folder.each(lambda f: scan_functions(a.root, f), fn_files)):
         valid_fn_tags = []
         for reason, line in fn_tags:
             if valid_raw_fn_reason(reason):

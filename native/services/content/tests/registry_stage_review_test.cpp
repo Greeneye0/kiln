@@ -82,6 +82,7 @@ TreeView world() {
     TreeView v;
     auto item = [&](int n, const std::string& name, int stack) {
         v.add("keen::ItemInfo", g(n), {{"itemId", 1000 + n}, {"objectId", g(n)}, {"debugName", name}, {"maxStackSize", stack}, {"rarity", "Common"},
+                                       {"fuelSetup", {{"burnTime", 15.0}, {"isSet", true}}},
                                        {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
     };
     item(1, "Material_T1_Wood_Logs", 10);
@@ -1340,7 +1341,16 @@ void transaction_snapshot_is_not_worldload(const std::string& dir) {
 void handoff_keeps_outside_refusals(const std::string& dir) {
     TreeView view = world();
     Files files;
-    stage::Runner r(env_of(&view, &files, dir, &sections));
+    auto env = env_of(&view, &files, dir, &sections);
+    auto base_rm = env.regmap;
+    env.regmap = [base_rm](map::RegMap* rm, std::vector<std::string>* errs) {
+        if (!base_rm(rm, errs)) return false;
+        auto& row = rm->registries.at("items").rows.at("fuel.burnTime");
+        row.state = map::RowState::Unproven;
+        row.reason = "synthetic unproven";
+        return true;
+    };
+    stage::Runner r(std::move(env));
     stage::LiveHandoff got;
     r.set_live([&](const stage::LiveHandoff& h) { got = h; });
     const auto boot = r.run({});

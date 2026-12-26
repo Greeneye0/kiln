@@ -22,9 +22,9 @@ use tauri::http::Response;
 /// Folders that may hold `<prefix>` assets, in lookup order.
 pub fn roots(prefix: &str) -> Vec<PathBuf> {
     let (env, data, dev) = match prefix {
-        "editor" => ("KILN_EDITOR_ASSETS", "editor-assets", "../assets-local/editor"),
-        "admin" => ("KILN_ADMIN_ASSETS", "admin-assets", "../assets-local"),
-        "character" => ("KILN_CHARACTER_ASSETS", "character-assets", "../assets-local/character"),
+        "editor" => ("KILN_EDITOR_ASSETS", "editor-assets", "../../assets-local/editor"),
+        "admin" => ("KILN_ADMIN_ASSETS", "admin-assets", "../../assets-local"),
+        "character" => ("KILN_CHARACTER_ASSETS", "character-assets", "../../assets-local/character"),
         _ => return Vec::new(),
     };
     let mut v = Vec::new();

@@ -1,43 +1,78 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "saves",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/saves.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/saves.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Saves/CarriedStore.cs:309": "internal void Stage(uint generation",
-    "managed/services/Kiln.Saves/CarriedSync.cs:269": "_channel = Network.Channel(ChannelName",
-    "managed/services/Kiln.Saves/InstanceCapabilities.cs:107-125": "? CarriedNow()",
-    "managed/services/Kiln.Saves/InstanceData.cs:127": "internal const string CarriedCapability",
-    "managed/services/Kiln.Saves/InstanceData.cs:141-149": "internal static string? CarriedRefusal",
-    "managed/services/Kiln.Saves/PlayerStorageNative.cs:24-42": "internal static bool",
-    "managed/services/Kiln.Saves/PlayerStorageNative.cs:380": "var code = _table->Restore",
-    "managed/services/Kiln.Saves/PlayerStorageStore.cs:75-86": "SavesRuntime.Log(LogLevel.Error",
-    "native/services/saves/saves.cpp:204": "if (!in || !in.read(",
-    "native/services/saves/saves.cpp:490-498": "uint32_t classify(uintptr_t",
-    "native/services/saves/saves.cpp:500-599": "struct RequestCtx {",
-    "native/services/saves/saves.cpp:526-541": "// The server thread",
-    "native/services/saves/saves.cpp:538": "if (write_mem(ss + static_cast",
-    "native/services/saves/saves.cpp:569": "const bool accepted =",
-    "native/services/saves/saves.cpp:617": "call_pump(KILN_SAVE_EVENT_SAVING",
-    "native/services/saves/saves.cpp:628-638": "void say_world_size(",
-    "native/services/saves/saves.cpp:655-673": "void on_write_before",
-    "native/services/saves/saves.cpp:655-750": "void on_write_before",
-    "native/services/saves/saves.cpp:658": "const ksaves::StageBarrier",
-    "native/services/saves/saves.cpp:783-835": "void on_load_observe",
-    "native/services/saves/saves.cpp:798": "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -",
-    "native/services/saves/saves.cpp:957": "void apply_staged_restore",
-    "native/services/saves/saves.cpp:957-993": "void apply_staged_restore",
-    "native/services/saves/saves.cpp:1040-1060": {"text": "uint8_t state = 0xFF,", "offset": 1},
-    "native/services/saves/saves.cpp:1045": "if (state != 0 || !(",
-    "native/services/saves/saves.cpp:1053": "(void)gf::saves::requestServerSave",
-    "native/services/saves/saves.cpp:1356-1358": "g_can_write = feat(\"",
-    "native/services/saves/saves.cpp:1356-1432": "g_can_write = feat(\"",
-    "native/services/saves/saves.cpp:1359-1360": "g_can_load = feat(\"saves",
-    "native/services/saves/saves.cpp:1361-1364": "g_can_request = feat",
-    "native/services/saves/saves.cpp:1365-1369": "int64_t lo = 0, hi =",
-    "native/services/saves/saves.cpp:1381": "s.write_after = gf::",
-    "native/services/saves/saves.cpp:1394": "s.load_observe = gf::",
-    "native/services/saves/saves.cpp:1407": "s.request_after = gf",
-    "native/services/saves/saves.cpp:1419-1420": "g_can_buffer = g_can_write",
-    "native/services/saves/saves.cpp:1421-1422": "g_can_retries = g_can_write"
+    "managed/services/Kiln.Saves/CarriedStore.cs#CarriedStore.Stage": [
+      "internal void Stage(uint generation"
+    ],
+    "managed/services/Kiln.Saves/CarriedSync.cs#CarriedSync.EnsureStarted": [
+      "_channel = Network.Channel(ChannelName"
+    ],
+    "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.CarriedNow": [
+      "? CarriedNow()"
+    ],
+    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedCapability": [
+      "internal const string CarriedCapability"
+    ],
+    "managed/services/Kiln.Saves/InstanceData.cs#InstanceData.CarriedRefusal": [
+      "internal static string? CarriedRefusal"
+    ],
+    "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Attach": [
+      "internal static bool"
+    ],
+    "managed/services/Kiln.Saves/PlayerStorageNative.cs#PlayerStorageNative.Park": [
+      "var code = _table->Restore"
+    ],
+    "managed/services/Kiln.Saves/PlayerStorageStore.cs#PlayerStorageStore.ReportCapability": [
+      "internal void ReportCapability"
+    ],
+    "native/services/saves/saves.cpp#apply_staged_restore": [
+      "void apply_staged_restore"
+    ],
+    "native/services/saves/saves.cpp#classify": [
+      "uint32_t classify(uintptr_t"
+    ],
+    "native/services/saves/saves.cpp#give_retries": [
+      "// The server thread",
+      "if (write_mem(ss + static_cast"
+    ],
+    "native/services/saves/saves.cpp#issue_pending": [
+      "uint8_t state = 0xFF,",
+      "if (state != 0 || !(",
+      "(void)gf::saves::requestServerSave"
+    ],
+    "native/services/saves/saves.cpp#kiln_plugin_main": [
+      "g_can_write = feat(\"",
+      "g_can_load = feat(\"saves",
+      "g_can_request = feat",
+      "int64_t lo = 0, hi =",
+      "s.write_after = gf::",
+      "s.load_observe = gf::",
+      "s.request_after = gf",
+      "g_can_buffer = g_can_write",
+      "g_can_retries = g_can_write"
+    ],
+    "native/services/saves/saves.cpp#on_load_observe": [
+      "void on_load_observe",
+      "rd(inst + static_cast<uintptr_t>(O.inst_slot_valid -"
+    ],
+    "native/services/saves/saves.cpp#on_request_after": [
+      "void on_request_after",
+      "const bool accepted =",
+      "call_pump(KILN_SAVE_EVENT_SAVING"
+    ],
+    "native/services/saves/saves.cpp#on_write_after": [
+      "void on_write_after("
+    ],
+    "native/services/saves/saves.cpp#on_write_before": [
+      "const ksaves::StageBarrier"
+    ],
+    "native/services/saves/saves.cpp#read_header": [
+      "if (!in || !in.read("
+    ],
+    "native/services/saves/saves.cpp#say_world_size": [
+      "void say_world_size("
+    ]
   }
 }

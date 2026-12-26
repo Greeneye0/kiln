@@ -1,0 +1,13 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "launcher/unit/fixtures/profile-look-names.json",
+    "managed/services/Kiln.Items/Data/items.tsv",
+    "managed/services/Kiln.Visuals/Data/character-parts.tsv",
+    "native/core/abi/services/kiln_creature_model.h",
+    "native/core/abi/services/kiln_render.h",
+    "native/core/abi/services/kiln_visuals.h",
+    "native/services/visuals/tests/data/*.txt",
+    "sigdb/symbols/client.d/visual-attachments.json",
+    "tools/modelcook/cook/bodybones.py",
+]

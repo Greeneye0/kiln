@@ -759,9 +759,9 @@ int main(int argc, char** argv) {
         server.know_event("DiedEvent", 30), server.know_event("HitEvent", 10), server.know_event("PickupEvent", 20);
         on_world(server.at());  // a server world sets up while the client world runs
         check(hit(seen.program) == 3 && hit(seen_prediction.program) == 3, "world slots: a server world's setup leaves the client world's");
-        check(logged_has("program kiln_managed_cw_both_native refused: the engine's type order differs from name order for these "
+        check(logged_has("program writer/cw_both_native refused: the engine's type order differs from name order for these "
                          "components, and a native plugin bound the declaration") &&
-                  logged_has("program kiln_managed_cw_both refused: the engine's type order differs from name order for these "
+                  logged_has("program writer/cw_both refused: the engine's type order differs from name order for these "
                              "components, and the declaration is for two worlds"),
               "world slots: the server world refuses both declarations too: the native binder's reason for the one a native "
               "plugin bound, the both one otherwise");
@@ -1227,8 +1227,8 @@ int main(int argc, char** argv) {
     check(state_of(1, KILN_WORLD_CLIENT, &w1) == KILN_PROGRAM_REFUSED && w1.find("off until the game restarts") != std::string::npos &&
               w1.find("still running") != std::string::npos,
           "that side is refused for good with the latch's reason, never reset to PENDING");
-    check(log_count("program kiln_r_p1: a call was still running in the client world when it stopped") == 1,
-          "kiln.log names the program whose call was inside");
+    check(log_count("program writer/p1: a call was still running in the client world when it stopped") == 1,
+          "kiln.log names the program whose call was inside, a mod's by its mod and key");
     check(state_of(2, KILN_WORLD_CLIENT, &w1) == KILN_PROGRAM_REFUSED && w1.find("off until the game restarts") != std::string::npos,
           "the others say the process latch");
     check(g_row.state == KILN_CAP_UNAVAILABLE && g_row.reason == KILN_CAP_REASON_FAULTED && g_row.text.find("still running") != std::string::npos,
@@ -1306,6 +1306,8 @@ int main(int argc, char** argv) {
           "program_world_state(0, CLIENT): the client table's own state says the latch and why");
     check(state_of(2, KILN_WORLD_CLIENT, &w1) == KILN_PROGRAM_REFUSED && w1.find("RegisterProgram faulted") != std::string::npos,
           "the faulting one is refused with the fault");
+    check(w1.find(" for writer/p2") != std::string::npos && w1.find("kiln_r_p2") == std::string::npos,
+          "and the reason names the mod and its key, not the engine's name for the program");
     check(state_of(3, KILN_WORLD_CLIENT, &w1) == KILN_PROGRAM_REFUSED && w1.find("off until the game restarts") != std::string::npos &&
               engine_calls == 2, "the next one is not attempted (two engine calls, not three)");
     check(g_latched.load() && g_row.state == KILN_CAP_UNAVAILABLE && g_row.reason == KILN_CAP_REASON_FAULTED &&

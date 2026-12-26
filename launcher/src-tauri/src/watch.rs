@@ -380,7 +380,7 @@ pub fn start(app: AppHandle) {
                             crate::usage_counts::ended(g, last);
                             emit_game(&app, &g.id, GameEventKind::Stopped, None);
                             // mod updates that waited for the game to close
-                            #[cfg(feature = "self-update")]
+                            #[cfg(feature = "mod-updates")]
                             crate::commands::mod_updates::after_close(app.clone());
                             // what waited for this game to end: its own mods, and a mod folder another game shares
                             crate::commands::cook_ahead::forget_all();

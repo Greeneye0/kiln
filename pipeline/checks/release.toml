@@ -1,0 +1,645 @@
+# The checks on a finished release folder: pipe run release-checks --input release=FOLDER.
+# Each one is a function of tools/release/checks.sh, moved: `why` is the text of its PASS/FAIL line there. Several steps with the same `why`
+# are parts of one check and make one line together. `only` = the kinds of release that have such files.
+schema = 1
+
+[target.release-checks]
+why   = "what a finished release folder must pass: pipe run release-checks --input release=FOLDER"
+# in the order of their lines; the first ones are in steps.toml
+steps = ["check-sums", "check-sig", "check-appimage-direct", "check-appimage-nexus", "check-nsis-direct", "check-wine-cli",
+         "check-debug-inspect", "check-nsis-nexus", "check-deb-direct", "check-deb-nexus", "check-updater-absent",
+         "check-updater-absent-installed", "check-updater-present", "check-bundle", "check-plugins", "check-sfi", "check-cli",
+         "check-library-check", "check-mcp", "check-cook", "check-server-pack", "check-glibc", "check-glibc-rest", "check-ubuntu-direct",
+         "check-ubuntu-nexus", "check-nexus-off-launcher", "check-nexus-off-manage", "check-template-mod", "check-template-library",
+         "check-template-boot", "check-vsix", "check-docs", "check-feed", "check-authenticode-files", "check-authenticode-direct",
+         "check-authenticode-nexus", "check-authenticode-runtime", "check-scan", "check-scan-api", "check-scan-samples", "check-scan-rest",
+         "check-import-tables", "check-third-party-compiler", "check-shroudforge-source"]
+
+[check.check-sig]
+run     = "pipeline/run/check-sig.sh"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json",
+           "tools/release/lib/release.py", "release:runtime/kiln-runtime-*.zip", "release:linux/*.AppImage", "release:linux/*.AppImage.sig",
+           "release:windows/*-setup.exe", "release:windows/*-setup.exe.sig"]
+env     = ["KILN_TEST_UPDATER"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that a launcher takes an update only from us"
+why     = "updater signatures verify against the launcher's built-in key, signed for {release:runtime/kiln-runtime-*.zip}"
+
+[check.check-appimage-direct]
+run     = "pipeline/run/check-appimage.sh linux direct"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
+           "release:linux/*.AppImage"]
+needs   = ["Xvfb", "dbus-run-session", "fusermount"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 120
+est_s   = 2
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "AppImage --selftest on a private display (distribution direct)"
+
+[check.check-appimage-nexus]
+run     = "pipeline/run/check-appimage.sh nexus/linux nexus"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
+           "release:nexus/linux/*.AppImage"]
+needs   = ["Xvfb", "dbus-run-session", "fusermount"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 120
+est_s   = 2
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "Nexus AppImage --selftest on a private display (distribution nexus)"
+
+[check.check-nsis-direct]
+run     = "pipeline/run/check-nsis.sh windows direct"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
+           "release:windows/*-setup.exe"]
+needs   = ["wine", "wineserver", "winepath", "Xvfb"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 3
+limit_s = 240
+est_s   = 40
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "NSIS setup installs silently under Wine and passes --selftest (distribution direct)"
+
+[check.check-wine-cli]
+run     = "pipeline/run/check-wine-cli.sh"
+src     = ["pipeline/run/release-version.sh", "pipeline/run/private-display.sh", "release:SHA256SUMS", "release:runtime/kilnctl.exe",
+           "release:sdk/kiln.exe"]
+needs   = ["wine", "wineserver", "Xvfb"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 2
+limit_s = 120
+est_s   = 15
+owner   = "release"
+protects = "the command line tools on Windows"
+why     = "kilnctl.exe and kiln.exe --version under Wine"
+
+[check.check-debug-inspect]
+run     = "pipeline/run/check-debug-inspect.sh"
+src     = ["release:sdk/kiln", "release:sdk/tools/debug-inspect/**"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "the mod author's command line, complete"
+why     = "sdk/kiln finds its debug-inspect helper (tools/debug-inspect next to it, the manifest's SHA-256)"
+
+# Its output, the installed launcher, is looked into by check-updater-absent-installed.
+[check.check-nsis-nexus]
+run     = "pipeline/run/check-nsis.sh nexus/windows nexus"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/private-display.sh", "pipeline/run/selftest-report.py", "release:runtime/kiln-runtime-*.zip",
+           "release:nexus/windows/*-setup.exe"]
+out     = ["kiln-launcher.exe"]
+needs   = ["wine", "wineserver", "winepath", "Xvfb"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 3
+limit_s = 240
+est_s   = 40
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "Nexus NSIS setup installs silently under Wine and passes --selftest (distribution nexus)"
+
+[check.check-deb-nexus]
+run     = "pipeline/run/check-deb.sh nexus/linux"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/release.py", "release:runtime/kiln-runtime-*.zip", "release:nexus/linux/*.deb"]
+deps    = ["stage:launcher-linux-final", "stage:runtime"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "Nexus deb control and files"
+
+# The self-update: one step for each package, since unpacking it is the work.
+[check.check-updater-absent]
+discover = ["release:nexus/linux/*.AppImage", "release:nexus/linux/*.deb", "release:nexus/windows/*-setup.exe"]
+name    = "path"
+run     = "pipeline/run/check-updater.sh absent {path}"
+src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py"]
+needs   = ["unsquashfs", "7z"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 12
+owner   = "release"
+protects = "Nexus Mods' rule that a program there does not update itself"
+why     = "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe"
+
+[check.check-updater-absent-installed]
+run     = "pipeline/run/check-updater.sh absent-installed"
+src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py", "release:nexus/**"]
+deps    = ["check-nsis-nexus"]
+needs   = ["7z"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 3
+owner   = "release"
+protects = "Nexus Mods' rule that a program there does not update itself"
+why     = "the Nexus builds hold none of the self-update (update feeds, updater key, updater plugin; no .sig): AppImage, deb, setup, installed exe"
+
+[check.check-updater-present]
+discover = ["release:linux/*.AppImage", "release:linux/*.deb", "release:windows/*-setup.exe"]
+name    = "path"
+run     = "pipeline/run/check-updater.sh present {path}"
+src     = ["pipeline/run/updater-key.sh", "launcher/src-tauri/tauri.conf.json", "tools/release/lib/release.py"]
+needs   = ["unsquashfs", "7z"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 12
+owner   = "release"
+protects = "that the direct launcher still gets updates"
+why     = "the direct builds still hold their self-update (feeds, updater key, plugin)"
+
+# Only a stable release has an rpm: it is not in the target; release.sh asks for it when there is one.
+[check.check-rpm]
+run     = "pipeline/run/check-rpm.sh"
+src     = ["tools/release/lib/release.py", "release:linux/*.rpm"]
+needs   = ["7z", "zstd"]
+only    = ["stable"]
+tier    = "release"
+class   = "release"
+ram_gb  = 2
+limit_s = 180
+est_s   = 10
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "rpm contains usr/bin/kiln-launcher"
+
+[check.check-plugins]
+run     = "pipeline/run/check-plugins.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/plugins.py", "native/plugins/*/CMakeLists.txt", "gpl/*/Cargo.toml",
+           "tools/prepass/native/CMakeLists.txt", "crates/sfi/kiln-sfi/Cargo.toml", "gpl/kiln-eml/kiln-eml/src/kiln_eml_inspect.rs",
+           "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "mods of the other loaders"
+why     = "the runtime manifest lists every plugin DLL (native/plugins/*, kiln-eml, ShroudForge runtime, Enshwick loader), default on both sides"
+
+[check.check-sfi]
+run     = "pipeline/run/check-sfi.py"
+src     = ["tools/sfi/sfi_stage.py", "gpl/kiln-eml/LICENSE", "gpl/kiln-eml/NOTICE.txt", "gpl/kiln-eml/kiln-eml/Cargo.toml",
+           "gpl/kiln-eml/kiln-eml/src/inspection.rs", "gpl/kiln-eml/kiln-eml/schema/archive-inspection.schema.json",
+           "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 2
+owner   = "release"
+protects = "Lua mods and the shared framework interface"
+why     = "component sfi (kiln-sfi.dll) and kiln-eml's archive inspector for Linux and Windows: complete, each version.json naming the helper as it ships"
+
+[check.check-library-check]
+run     = "pipeline/run/check-library-check.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/package/library-check.sh", "tools/package/library_check.py",
+           "managed/Kiln.Api/Mods.cs", "managed/Kiln.Host/Kiln.Libraries.json", "release:runtime/kiln-runtime-*.zip", "release:sdk/kiln",
+           "release:sdk/library-check/**", "release:sdk/kiln-library-check-*.zip"]
+needs   = ["objdump", "dotnet"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "the mod author's command line, complete"
+why     = "sdk/kiln finds and verifies its library-check companion (in sdk/ and unpacked from kiln-library-check-{release:runtime/kiln-runtime-*.zip}.zip)"
+
+[check.check-mcp]
+run     = "pipeline/run/check-mcp.sh"
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/kiln", "release:sdk/kiln-mcp-data-*.zip"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 2
+owner   = "release"
+protects = "the assistant's answers about Kiln's API"
+why     = "sdk/kiln-mcp-data loads in kiln mcp and answers kiln_api ActionSpeed and kiln_versions (no network)"
+
+[check.check-cook]
+run     = "pipeline/run/check-cook.sh"
+src     = ["tools/release/lib/release.py", "tools/modelcook/**", "tools/kfc/**", "tools/animcook/**", "release:sdk/kiln"]
+deps    = ["stage:cli"]
+needs   = ["objdump", "python3.14"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 120
+est_s   = 3
+owner   = "release"
+protects = "cooking a mod on a machine without our sources"
+why     = "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included"
+
+[check.check-server-pack]
+run     = "pipeline/run/check-server-pack.sh"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/serverpack.py",
+           "tools/release/templates/KILN-SERVER-README.txt", "runner/systemd/*", "release:runtime/kiln-runtime-*.zip",
+           "release:runtime/kiln-server-*.zip", "release:runtime/*.service", "release:runtime/*.timer"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 120
+est_s   = 10
+owner   = "release"
+protects = "the server that hosts install"
+why     = "server pack: only the server components, the runtime's files, no .exe, rebuilt byte-identically; systemd units"
+
+# In containers of kept images. Their memory is Docker's, not the step's.
+[check.check-ubuntu-direct]
+run     = "pipeline/run/check-ubuntu.sh direct"
+src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "tools/release/checks.sh", "release:SHA256SUMS",
+           "release:runtime/kilnctl", "release:sdk/kiln", "release:linux/*.AppImage"]
+out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
+needs   = ["docker"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+tier    = "release"
+class   = "network"
+cores   = 2
+ram_gb  = 1
+limit_s = 900   # with the first images of a machine
+est_s   = 16
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "kilnctl, kiln and the AppImage start on a clean Ubuntu 22.04 (--selftest, the launcher's window; screenshot in checks/start-ubuntu22)"
+
+[check.check-ubuntu-nexus]
+run     = "pipeline/run/check-ubuntu.sh nexus"
+src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "tools/release/checks.sh", "release:SHA256SUMS",
+           "release:runtime/kilnctl", "release:sdk/kiln", "release:nexus/linux/*.AppImage"]
+out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
+needs   = ["docker"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
+only    = ["stable", "dev"]
+tier    = "release"
+class   = "network"
+cores   = 2
+ram_gb  = 1
+limit_s = 900   # with the first images of a machine
+est_s   = 16
+owner   = "release"
+protects = "that the launcher installs and starts for a player"
+why     = "Nexus AppImage starts on a clean Ubuntu 22.04 (distribution nexus; screenshot in checks/start-ubuntu22-nexus)"
+
+# A cargo test of the sources, not a look at the finished files: the longest of all. Both crates embed files from all over the repository. They compile in a container: ram_gb books that memory, it does not limit it.
+[check.check-nexus-off-launcher]
+run     = "pipeline/run/check-nexus-off.sh launcher"
+src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**",
+           "templates/**", "tools/**", "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
+           "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/**",
+           "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
+deps    = ["stage:launcher-linux-final"]
+needs   = ["docker"]
+cache   = ["linux-build"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
+tier    = "release"
+class   = "network"
+cores   = 8
+ram_gb  = 7
+limit_s = 900
+est_s   = 90
+owner   = "release"
+protects = "that a build without Nexus Mods never reaches it"
+why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
+
+[check.check-nexus-off-manage]
+run     = "pipeline/run/check-nexus-off.sh manage"
+src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION", "crates/**", "runner/**", "launcher/**", "schema/**",
+           "templates/**", "tools/**", "agent/skills/**", "mods/**", "tests/fixtures/**", "managed/Kiln.Api/Mods.cs", "managed/Kiln.Game/Generated.cs",
+           "managed/Kiln.Host/Kiln.Libraries.json", "managed/Kiln.Sdk/Sdk/Kiln.Version.props", "managed/services/Kiln.Visuals/Data/**",
+           "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
+deps    = ["stage:launcher-linux-final"]
+needs   = ["docker"]
+cache   = ["linux-build"]
+env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
+tier    = "release"
+class   = "network"
+cores   = 6
+ram_gb  = 7
+limit_s = 900
+est_s   = 65
+owner   = "release"
+protects = "that a build without Nexus Mods never reaches it"
+why     = "the disabled-Nexus tripwire tests run with KILN_NEXUS_ENABLED=0 and pass (skipped when the release has Nexus on)"
+
+[check.check-template-mod]
+run     = "pipeline/run/check-template.sh mod"
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk"]
+needs   = ["dotnet"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 2
+limit_s = 180
+est_s   = 8
+owner   = "release"
+protects = "a mod author's first build"
+why     = "dotnet new kiln-mod from the packed templates builds against the packed SDK (local feed)"
+
+[check.check-template-library]
+run     = "pipeline/run/check-template.sh library"
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg", "LICENSE", "mods/samples/Community/**",
+           "release:sdk/kiln-library-examples-*.zip"]
+needs   = ["dotnet"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 2
+limit_s = 180
+est_s   = 10
+owner   = "release"
+protects = "a mod author's first build"
+why     = "dotnet new kiln-mod from the packed templates builds against the packed SDK (local feed)"
+
+[check.check-template-boot]
+run     = "pipeline/run/check-template.sh boot"
+src     = ["pipeline/run/runtime-version.sh", "release:runtime/kiln-runtime-*.zip", "release:sdk/*.nupkg"]
+deps    = ["stage:runtime", "stage:sdk"]
+needs   = ["dotnet"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 2
+limit_s = 180
+est_s   = 8
+owner   = "release"
+protects = "a mod author's first build"
+why     = "dotnet new kiln-mod from the packed templates builds against the packed SDK (local feed)"
+
+[check.check-vsix]
+run     = "pipeline/run/check-vsix.sh"
+src     = ["release:sdk/*.vsix"]
+deps    = ["stage:sdk"]
+needs   = ["unzip"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "the editor extension"
+why     = "the vsix lists its files"
+
+[check.check-docs]
+run     = "pipeline/run/check-docs.sh"
+src     = ["release:sdk/api/index.html"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "the API reference that mod authors open offline"
+why     = "the API reference is in sdk/api (index.html)"
+
+[check.check-feed]
+run     = "pipeline/run/check-feed.sh"
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/feed.py", "release:runtime/kiln-runtime-*.zip", "release:sdk/feed/**", "release:sdk/*.nupkg"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that a mod author's build finds our packages"
+why     = "the NuGet feed in sdk/feed: its index.json at https://frostdev.io/kiln/downloads/{release:runtime/kiln-runtime-*.zip}/sdk/feed/, each package's versions and files are the nupkgs in sdk/"
+
+[check.check-authenticode-files]
+run     = "pipeline/run/check-authenticode.sh files"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:**/*.exe", "release:**/*.dll"]
+needs   = ["osslsigncode"]
+env     = ["KILN_TEST_SIGNER"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 180
+est_s   = 5
+owner   = "release"
+protects = "that Windows shows who made our programs"
+why     = "Authenticode signatures verify"
+
+[check.check-authenticode-direct]
+run     = "pipeline/run/check-authenticode.sh setup windows"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:windows/*-setup.exe"]
+deps    = ["stage:launcher-windows", "stage:runtime"]
+needs   = ["osslsigncode", "7z"]
+env     = ["KILN_TEST_SIGNER"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 180
+est_s   = 10
+owner   = "release"
+protects = "that Windows shows who made our programs"
+why     = "Authenticode signatures verify"
+
+[check.check-authenticode-nexus]
+run     = "pipeline/run/check-authenticode.sh setup nexus/windows"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip", "release:nexus/windows/*-setup.exe"]
+deps    = ["stage:launcher-windows", "stage:runtime"]
+needs   = ["osslsigncode", "7z"]
+only    = ["stable", "dev"]
+env     = ["KILN_TEST_SIGNER"]
+tier    = "release"
+class   = "release"
+cores   = 2
+ram_gb  = 1
+limit_s = 180
+est_s   = 10
+owner   = "release"
+protects = "that Windows shows who made our programs"
+why     = "Authenticode signatures verify"
+
+[check.check-authenticode-runtime]
+run     = "pipeline/run/check-authenticode.sh runtime"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+needs   = ["osslsigncode", "unzip"]
+env     = ["KILN_TEST_SIGNER"]
+tier    = "release"
+class   = "release"
+cores   = 4
+ram_gb  = 1
+limit_s = 180
+est_s   = 10
+owner   = "release"
+protects = "that Windows shows who made our programs"
+why     = "Authenticode signatures verify"
+
+# Every file of the folder: a step for each big archive, the many small files in three more. check-scan-rest takes whatever the others do
+# not name, so a new file is never missed (test_release_checks.py holds that).
+[check.check-scan]
+discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:source/**"]
+name    = "path"
+run     = "pipeline/run/check-scan.sh {path}"
+src     = ["tools/release/lib/release.py"]
+needs   = ["unsquashfs", "7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1.5
+limit_s = 300
+est_s   = 35
+owner   = "release"
+protects = "that nobody gets a file with game data, a login or a path of ours in it"
+why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
+
+[check.check-scan-api]
+run     = "pipeline/run/check-scan.sh sdk/api"
+src     = ["tools/release/lib/release.py", "release:sdk/api/**"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with game data, a login or a path of ours in it"
+why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
+
+[check.check-scan-samples]
+run     = "pipeline/run/check-scan.sh samples"
+src     = ["tools/release/lib/release.py", "release:samples/**"]
+deps    = ["stage:samples"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 180
+est_s   = 6
+owner   = "release"
+protects = "that nobody gets a file with game data, a login or a path of ours in it"
+why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
+
+[check.check-scan-rest]
+run     = "pipeline/run/check-scan.sh rest"
+src     = ["tools/release/lib/release.py", "release:**", "!release:**/*.AppImage", "!release:**/*.deb", "!release:**/*-setup.exe",
+           "!release:runtime/*.zip", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with game data, a login or a path of ours in it"
+why     = "no game data, home paths, keys, passwords or tokens in any file or archive"
+
+[check.check-import-tables]
+run     = "pipeline/run/check-import-tables.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/package/import_tables.py", "release:runtime/kiln-runtime-*.zip"]
+deps    = ["stage:runtime"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 5
+owner   = "release"
+protects = "players with Ultimate ASI Loader beside the game"
+why     = "another loader's walk through the import tables of Kiln's .NET DLLs ends in the DLL, at any load address"
+
+# Two checks that checks.sh does not have.
+[check.check-third-party-compiler]
+run     = "pipeline/run/check-third-party-compiler.py"
+src     = ["pipeline/run/third-party-compiler.py", "pipeline/image/lock.toml", "tools/release/lib/release.py", "release:SHA256SUMS",
+           "release:runtime/kiln-runtime-*.zip", "release:runtime/kilnctl", "release:runtime/kilnctl.exe", "release:sdk/kiln",
+           "release:sdk/kiln.exe", "release:**/kiln-launcher*"]
+needs   = ["unsquashfs", "7z"]
+tier    = "release"
+class   = "release"
+cores   = 3
+ram_gb  = 2
+limit_s = 180
+est_s   = 15
+owner   = "release"
+protects = "that a build can be repeated"
+why     = "every Rust program is built with the Rust that its own part pins (Enshwick's DLL: Enshwick's own)"
+
+[check.check-shroudforge-source]
+run     = "pipeline/run/check-shroudforge-source.sh"
+src     = ["pipeline/run/runtime-version.sh", "third_party/shroudforge.commit", "release:runtime/kiln-runtime-*.zip",
+           "release:source/*", "release:THIRD-PARTY-NOTICES.txt"]
+deps    = ["stage:export", "stage:launcher-linux", "stage:runtime"]
+needs   = ["unzip"]
+tier    = "release"
+class   = "network"
+ram_gb  = 1
+limit_s = 120
+est_s   = 3
+owner   = "release"
+protects = "the licence of ShroudForge: its source is public"
+why     = "ShroudForge's source is public: the fork's branch holds the pinned commit; version.json, source archive and notices name it"
+
+[check.check-folder-names]
+run     = "pipeline/run/check-folder-names.sh"
+src     = ["pipeline/run/release-version.sh", "release:SHA256SUMS"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that nobody gets a file of another version"
+why     = "no file of the folder is named after another version"
+
+[check.check-beta-folder]
+run     = "pipeline/run/check-beta-folder.py"
+src     = ["release:**"]
+env     = ["KILN_RELEASE_NAME"]
+only    = ["beta"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 1
+owner   = "release"
+protects = "that players who asked for no test build are offered none"
+why     = "a test build has the beta channel's manifests alone, and nothing for Nexus Mods"

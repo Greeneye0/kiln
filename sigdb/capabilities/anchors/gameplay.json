@@ -1,136 +1,293 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "gameplay",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/gameplay.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/gameplay.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Gameplay/Gameplay.cs:370": "var row=(zone.Deny &",
-    "managed/services/Kiln.Gameplay/Gameplay.cs:385": "throw ServiceCaps.Unavailable(\"gameplay.build_hooks",
-    "managed/services/Kiln.Gameplay/Gameplay.cs:556": "throw ServiceCaps.Unavailable(\"gameplay.entities_hooks",
-    "managed/services/Kiln.Gameplay/Gameplay.cs:748": "internal static readonly",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:22": "public const string EntityEvents",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47": "public const string ZoneOverlap",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52": "public const string HeldInputs",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:72": "ServiceCaps.LowerFeatures",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:75-79": "// gameplay.hammer_material",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:97-98": "ServiceCaps.Report(Caps.ObjectsClient",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104": "ServiceCaps.Static(Caps.Objects, false",
-    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:105": "ServiceCaps.Static(Caps.ZoneOverlap, false",
-    "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137": "internal static uint",
-    "managed/services/Kiln.Gameplay/GrappleNet.cs:230-278": "public bool FromClient",
-    "managed/services/Kiln.Gameplay/GrappleTargets.cs:268-309": "internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy,",
-    "managed/services/Kiln.Gameplay/GrappleTargets.cs:300": "candidate ??= new GrappleCandidate",
-    "managed/services/Kiln.Gameplay/ProtectHolds.cs:100-128": "internal static (CapabilityReason",
-    "managed/services/Kiln.Gameplay/Protection.cs:447-448": "if (zone.Overlap == ZoneOverlap",
-    "native/core/abi/services/kiln_grapple.h:80-91": "typedef struct KilnGameplayGrappleApi",
-    "native/services/gameplay/craft_phase.h:31-39": "inline bool craft_reported",
-    "native/services/gameplay/demand_hooks.cpp:36-47": "void publish(int i) {",
-    "native/services/gameplay/demand_hooks.cpp:44-46": "const char* alias=i==",
-    "native/services/gameplay/entities.cpp:35": "int64_t entity_map =",
-    "native/services/gameplay/entities.cpp:37": "constexpr int64_t kMapBits",
-    "native/services/gameplay/entities.cpp:140-181": "void on_create_after",
-    "native/services/gameplay/entities.cpp:219-248": "bool entities_install",
-    "native/services/gameplay/entities.cpp:238-240": "g_ready = resolve();",
-    "native/services/gameplay/entities.cpp:239": "hook_register(KILN_GAMEPLAY_HOOK_ENTITIES, g_ready, \"spawn/CreateEntity",
-    "native/services/gameplay/entities.cpp:240": "hook_register(KILN_GAMEPLAY_HOOK_ENTITIES, g_ready, \"spawn/DestroyEntity",
-    "native/services/gameplay/entities.cpp:286-292": "ev.extra = r.tick ? 1u",
-    "native/services/gameplay/entities.cpp:290": "const bool cancelable",
-    "native/services/gameplay/gameplay.cpp:416-435": "const KilnGameplayApi",
-    "native/services/gameplay/gameplay.cpp:543-620": "void resolve() {",
-    "native/services/gameplay/gameplay.cpp:567-571": "if (feat(\"gameplay.queues",
-    "native/services/gameplay/gameplay.cpp:576": "if (feat(\"gameplay.craft",
-    "native/services/gameplay/gameplay.cpp:577-584": "if (F.craft && feat(\"",
-    "native/services/gameplay/gameplay.cpp:585-598": "if (feat(\"gameplay.build",
-    "native/services/gameplay/gameplay.cpp:605-614": "if (F.terraform && feat",
-    "native/services/gameplay/gameplay.cpp:618-619": "if (feat(\"gameplay.spawn",
-    "native/services/gameplay/gameplay.cpp:620-626": "if (feat(\"gameplay.discard",
-    "native/services/gameplay/grapple.cpp:83-108": "void KILN_CALL on_pull_check",
-    "native/services/gameplay/grapple.cpp:100": "c.flying_enemy = flying_enemy",
-    "native/services/gameplay/grapple.cpp:108": "if (input != type) r",
-    "native/services/gameplay/grapple.cpp:127": "const KilnResult rc = h",
-    "native/services/gameplay/grapple.cpp:189-223": "KilnResult grapple_register",
-    "native/services/gameplay/hammer.cpp:39-48": "// At gameplay.placeBlueprint",
-    "native/services/gameplay/hammer.cpp:47": "if (hammer::substitute",
-    "native/services/gameplay/hammer.cpp:58": "auto sub = gf::gameplay",
-    "native/services/gameplay/hammer.cpp:83-99": "void publish_row() {",
-    "native/services/gameplay/hammer.cpp:137-155": "KilnResult KILN_CALL h_set",
-    "native/services/gameplay/hammer.cpp:161-170": "KilnResult hammer_register",
-    "native/services/gameplay/hammer.cpp:161-192": "KilnResult hammer_register",
-    "native/services/gameplay/hammer_core.cpp:95-120": "KilnResult set(const",
-    "native/services/gameplay/held_layout.h:56-96": "inline bool held_field",
-    "native/services/gameplay/hooks.cpp:115-342": "struct BuildPending {",
-    "native/services/gameplay/hooks.cpp:195": "ev.cancel(0);\nreturn;\n}\nif (BuildPending* p = t_build.push()) {",
-    "native/services/gameplay/hooks.cpp:279": "if (const uint32_t obj",
-    "native/services/gameplay/hooks.cpp:279-289": "if (const uint32_t obj",
-    "native/services/gameplay/hooks.cpp:323": "std::memcpy(p, desc +",
-    "native/services/gameplay/hooks.cpp:416-469": "struct TerraPending {",
-    "native/services/gameplay/hooks.cpp:428-471": "void on_terraform_before",
-    "native/services/gameplay/hooks.cpp:464": "out[0] = 0x18;",
-    "native/services/gameplay/hooks.cpp:465": "std::memset(out + 4,",
-    "native/services/gameplay/hooks.cpp:466": "out[8] = 0;",
-    "native/services/gameplay/hooks.cpp:503": "std::memcpy(&r->id, r",
-    "native/services/gameplay/hooks.cpp:506": "std::memcpy(&rel, r->",
-    "native/services/gameplay/hooks.cpp:555-596": "struct CraftPending {",
-    "native/services/gameplay/hooks.cpp:630-692": "struct SpawnPending {",
-    "native/services/gameplay/hooks.cpp:651": "*static_cast<uint32_t",
-    "native/services/gameplay/hooks.cpp:672": "ev.guid = p->swapped",
-    "native/services/gameplay/hooks.cpp:776-793": "KilnResult hooks_spawn_replace",
-    "native/services/gameplay/hooks.cpp:836-853": {"text": "const bool prop_ok =", "offset": 1},
-    "native/services/gameplay/hooks.cpp:838": "pp::tap_body::is_resolved",
-    "native/services/gameplay/hooks.cpp:839": "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::placeBlueprint",
-    "native/services/gameplay/hooks.cpp:842": "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::dismantleBlock::",
-    "native/services/gameplay/hooks.cpp:844": "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::dismantleBlock2",
-    "native/services/gameplay/hooks.cpp:846": "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::pickUpProp",
-    "native/services/gameplay/hooks.cpp:848": "hook_register(KILN_GAMEPLAY_HOOK_CRAFT",
-    "native/services/gameplay/hooks.cpp:850": "hook_register(KILN_GAMEPLAY_HOOK_TERRAFORM",
-    "native/services/gameplay/hooks.cpp:852": "hook_register(KILN_GAMEPLAY_HOOK_SPAWN",
-    "native/services/gameplay/hooks.cpp:899-900": "if (r.kind == KILN_GAMEPLAY_SPAWN && !r.zone &&",
-    "native/services/gameplay/hooks.cpp:900": "const KilnResult rc =",
-    "native/services/gameplay/intercept.cpp:61": "if (g_declined.size()",
-    "native/services/gameplay/intercept.cpp:63": "wr32(rec, H.declined",
-    "native/services/gameplay/intercept.cpp:97-105": "ev.amount = amount;",
-    "native/services/gameplay/intercept.cpp:103": "++g_walk.handled;\nif (dispatch(&ev)) {\nwr32(d + layout.target, 0); // station 0: handle_crafting_events finds no station for it and skips it silently",
-    "native/services/gameplay/intercept.cpp:220-259": "struct QueueCtx {",
-    "native/services/gameplay/intercept.cpp:237": "uint16_t idx = 0xFFFF",
-    "native/services/gameplay/intercept.cpp:265-283": "rd32(e + events::current.declined.id",
-    "native/services/gameplay/intercept.cpp:401-412": "fill_base(&ev, KILN_GAMEPLAY_TELEPORT,",
-    "native/services/gameplay/intercept.cpp:403": "std::memcpy(&ev.target",
-    "native/services/gameplay/intercept.cpp:411": "tp[L.tp_applied] = 1",
-    "native/services/gameplay/intercept.cpp:458": "// Enshrouded has no",
-    "native/services/gameplay/intercept.cpp:458-545": "// Enshrouded has no",
-    "native/services/gameplay/intercept.cpp:479": "fill_base(&ev, KILN_GAMEPLAY_DISCARD",
-    "native/services/gameplay/intercept.cpp:486": "if (const auto* inv =",
-    "native/services/gameplay/program.cpp:92-106": {"text": "int64_t now = 0;", "offset": 2},
-    "native/services/gameplay/program.cpp:95": "if (g_has_time) (void",
-    "native/services/gameplay/program.cpp:121": "? g_world_api->queue_add",
-    "native/services/gameplay/protect.cpp:145-162": "void KILN_CALL on_items_transfer",
-    "native/services/gameplay/protect.cpp:159": "if (area_deposit_refused",
-    "native/services/gameplay/protect.cpp:306-375": "bool transfer_judge(",
-    "native/services/gameplay/protect.cpp:429": "if (cancel) consume(sc, consumed, v);\njudge_record(player, input, v, cancel, false);",
-    "native/services/gameplay/protect.cpp:440-458": "bool op_judge(KilnEntity",
-    "native/services/gameplay/protect.cpp:476-484": "void ops_pre(KilnEntity",
-    "native/services/gameplay/protect.cpp:487-510": "bool altar_judge(KilnEntity",
-    "native/services/gameplay/protect.cpp:602": "if (!zones_any(action",
-    "native/services/gameplay/protect.cpp:646-714": "void held_look(uint32_t",
-    "native/services/gameplay/protect.cpp:748-790": "KilnResult KILN_CALL t_held_decide",
-    "native/services/gameplay/protect.cpp:808-825": {"text": "if (const ObjectSet* set", "offset": 2},
-    "native/services/gameplay/protect.cpp:841-897": {"text": "uint32_t object_check_host", "offset": 2},
-    "native/services/gameplay/protect.cpp:865-870": {"text": "return k;", "offset": 2},
-    "native/services/gameplay/protect.cpp:871-877": "C.player_input = ecs_hash",
-    "native/services/gameplay/protect.cpp:878-881": "C.npc_setup = ecs_hash",
-    "native/services/gameplay/protect_core.h:22": "constexpr uint8_t kComfortBed",
-    "native/services/gameplay/protect_core.h:23": "constexpr uint8_t kInventoryIsPlayer",
-    "native/services/gameplay/protect_core.h:86": "const bool ok = ((o.",
-    "native/services/gameplay/protect_core.h:163-178": "// A versioned action",
-    "native/services/gameplay/protect_core.h:178": "inline void consume(",
-    "native/services/gameplay/protect_core.h:197": "constexpr uint8_t kTransferTypeDestroy",
-    "native/services/gameplay/protect_core.h:197-211": "constexpr uint8_t kTransferTypeDestroy",
-    "native/services/gameplay/protect_core.h:198": "constexpr uint8_t kTransferGift",
-    "native/services/gameplay/recipes.cpp:121-157": "void recipes_init() {",
-    "native/services/gameplay/tests/grapple_sigdb_test.py:118-217": "def side_check(label",
-    "native/services/gameplay/zones.cpp:47": "const bool allowed =",
-    "native/services/gameplay/zones.cpp:116-129": "// the SMALLEST_WINS",
-    "sigdb/symbols/server.d/decisions.json:181": "\"events.build\": {",
-    "sigdb/symbols/server.d/gameplay-hammer.json:5-45": "\"symbols\": {",
-    "sigdb/symbols/server.d/grapple.json:6-61": "\"gameplay/GrappleSelect\":"
+    "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection": [
+      "var row=(zone.Deny &",
+      "throw ServiceCaps.Unavailable(\"gameplay.build_hooks"
+    ],
+    "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.HookRows": [
+      "internal static readonly"
+    ],
+    "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.WatchEntities": [
+      "throw ServiceCaps.Unavailable(\"gameplay.entities_hooks"
+    ],
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.EntityEvents": [
+      "public const string EntityEvents"
+    ],
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.HeldInputs": [
+      "public const string HeldInputs"
+    ],
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.ZoneOverlap": [
+      "public const string ZoneOverlap"
+    ],
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportCapabilities": [
+      "ServiceCaps.LowerFeatures",
+      "// gameplay.hammer_material"
+    ],
+    "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect": [
+      "ServiceCaps.Report(Caps.ObjectsClient",
+      "ServiceCaps.Static(Caps.Objects, false",
+      "ServiceCaps.Static(Caps.ZoneOverlap, false"
+    ],
+    "managed/services/Kiln.Gameplay/GrappleNative.cs#GrappleNative.Dispatch": [
+      "internal static uint"
+    ],
+    "managed/services/Kiln.Gameplay/GrappleNet.cs#GrappleHandshake": [
+      "public bool FromClient"
+    ],
+    "managed/services/Kiln.Gameplay/GrappleTargets.cs#GrappleTargets.Decide": [
+      "internal static GrappleDecision Decide(EntityId player, EntityId target, bool original, bool flyingEnemy,",
+      "candidate ??= new GrappleCandidate"
+    ],
+    "managed/services/Kiln.Gameplay/ProtectHolds.cs#ProtectHolds.WhyNot": [
+      "internal static (CapabilityReason"
+    ],
+    "managed/services/Kiln.Gameplay/Protection.cs#Gameplay.CheckZoneParts": [
+      "if (zone.Overlap == ZoneOverlap"
+    ],
+    "native/core/abi/services/kiln_grapple.h#KilnGameplayGrappleApi": [
+      "typedef struct KilnGameplayGrappleApi"
+    ],
+    "native/services/gameplay/craft_phase.h#craft_reported": [
+      "inline bool craft_reported"
+    ],
+    "native/services/gameplay/demand_hooks.cpp#publish": [
+      "void publish(int i) {",
+      "const char* alias=i=="
+    ],
+    "native/services/gameplay/entities.cpp#Offs::entity_map": [
+      "int64_t entity_map ="
+    ],
+    "native/services/gameplay/entities.cpp#entities_install": [
+      "bool entities_install",
+      "g_ready = resolve();",
+      "hook_register(KILN_GAMEPLAY_HOOK_ENTITIES, g_ready, \"spawn/CreateEntity",
+      "hook_register(KILN_GAMEPLAY_HOOK_ENTITIES, g_ready, \"spawn/DestroyEntity"
+    ],
+    "native/services/gameplay/entities.cpp#entities_post": [
+      "ev.extra = r.tick ? 1u",
+      "const bool cancelable"
+    ],
+    "native/services/gameplay/entities.cpp#kMapBits": [
+      "constexpr int64_t kMapBits"
+    ],
+    "native/services/gameplay/entities.cpp#on_destroy_before": [
+      "void on_destroy_before"
+    ],
+    "native/services/gameplay/gameplay.cpp#kTable": [
+      "const KilnGameplayApi"
+    ],
+    "native/services/gameplay/gameplay.cpp#resolve": [
+      "void resolve() {",
+      "if (feat(\"gameplay.queues",
+      "if (feat(\"gameplay.craft",
+      "if (F.craft && feat(\"",
+      "if (feat(\"gameplay.build",
+      "if (F.terraform && feat",
+      "if (feat(\"gameplay.spawn",
+      "if (feat(\"gameplay.discard"
+    ],
+    "native/services/gameplay/grapple.cpp#grapple_register": [
+      "KilnResult grapple_register"
+    ],
+    "native/services/gameplay/grapple.cpp#install_link": [
+      "const KilnResult rc = h"
+    ],
+    "native/services/gameplay/grapple.cpp#on_pull_check": [
+      "void KILN_CALL on_pull_check",
+      "c.flying_enemy = flying_enemy",
+      "if (input != type) r"
+    ],
+    "native/services/gameplay/hammer.cpp#hammer_register": [
+      "KilnResult hammer_register"
+    ],
+    "native/services/gameplay/hammer.cpp#install_link": [
+      "auto sub = gf::gameplay"
+    ],
+    "native/services/gameplay/hammer.cpp#kTable": [
+      "const KilnGameplayHammerApi"
+    ],
+    "native/services/gameplay/hammer.cpp#on_material": [
+      "// At gameplay.placeBlueprint",
+      "if (hammer::substitute"
+    ],
+    "native/services/gameplay/hammer.cpp#publish_row": [
+      "void publish_row() {"
+    ],
+    "native/services/gameplay/hammer_core.cpp#set": [
+      "KilnResult set(const"
+    ],
+    "native/services/gameplay/held_layout.h#held_field": [
+      "inline bool held_field"
+    ],
+    "native/services/gameplay/hooks.cpp": [
+      "struct BuildPending {"
+    ],
+    "native/services/gameplay/hooks.cpp#build_before": [
+      "ev.cancel(0);\nreturn;\n}\nif (BuildPending* p = t_build.push()) {"
+    ],
+    "native/services/gameplay/hooks.cpp#hooks_install": [
+      "const bool prop_ok =",
+      "pp::tap_body::is_resolved",
+      "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::placeBlueprint",
+      "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::dismantleBlock::",
+      "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::dismantleBlock2",
+      "hook_register(KILN_GAMEPLAY_HOOK_BUILD, F.build && gf::gameplay::pickUpProp",
+      "hook_register(KILN_GAMEPLAY_HOOK_CRAFT",
+      "hook_register(KILN_GAMEPLAY_HOOK_TERRAFORM",
+      "hook_register(KILN_GAMEPLAY_HOOK_SPAWN"
+    ],
+    "native/services/gameplay/hooks.cpp#hooks_post": [
+      "if (r.kind == KILN_GAMEPLAY_SPAWN && !r.zone &&",
+      "const KilnResult rc ="
+    ],
+    "native/services/gameplay/hooks.cpp#hooks_spawn_replace": [
+      "KilnResult hooks_spawn_replace"
+    ],
+    "native/services/gameplay/hooks.cpp#on_craft_after": [
+      "void on_craft_after("
+    ],
+    "native/services/gameplay/hooks.cpp#on_pick_up_before": [
+      "if (const uint32_t obj"
+    ],
+    "native/services/gameplay/hooks.cpp#on_prop_body": [
+      "std::memcpy(p, desc +"
+    ],
+    "native/services/gameplay/hooks.cpp#on_spawn_before": [
+      "void on_spawn_before",
+      "*static_cast<uint32_t",
+      "ev.guid = p->swapped"
+    ],
+    "native/services/gameplay/hooks.cpp#on_terraform_before": [
+      "void on_terraform_before",
+      "out[0] = 0x18;",
+      "std::memset(out + 4,",
+      "out[8] = 0;"
+    ],
+    "native/services/gameplay/hooks.cpp#read_recipe": [
+      "std::memcpy(&r->id, r",
+      "std::memcpy(&rel, r->"
+    ],
+    "native/services/gameplay/intercept.cpp": [
+      "// Enshrouded has no"
+    ],
+    "native/services/gameplay/intercept.cpp#decline": [
+      "if (g_declined.size()",
+      "wr32(rec, H.declined"
+    ],
+    "native/services/gameplay/intercept.cpp#declined_check": [
+      "void declined_check("
+    ],
+    "native/services/gameplay/intercept.cpp#discard_event": [
+      "// One discard: true",
+      "fill_base(&ev, KILN_GAMEPLAY_DISCARD",
+      "if (const auto* inv ="
+    ],
+    "native/services/gameplay/intercept.cpp#on_record": [
+      "ev.amount = amount;",
+      "++g_walk.handled;\nif (dispatch(&ev)) {\nwr32(d + layout.target, 0); // station 0: handle_crafting_events finds no station for it and skips it silently"
+    ],
+    "native/services/gameplay/intercept.cpp#read_queue": [
+      "void read_queue(void",
+      "uint16_t idx = 0xFFFF"
+    ],
+    "native/services/gameplay/intercept.cpp#teleport_pre": [
+      "fill_base(&ev, KILN_GAMEPLAY_TELEPORT,",
+      "std::memcpy(&ev.target",
+      "tp[L.tp_applied] = 1"
+    ],
+    "native/services/gameplay/program.cpp#each": [
+      "? g_world_api->queue_add"
+    ],
+    "native/services/gameplay/program.cpp#emit_one": [
+      "int64_t now = 0;",
+      "if (g_has_time) (void"
+    ],
+    "native/services/gameplay/protect.cpp#altar_judge": [
+      "bool altar_judge(KilnEntity"
+    ],
+    "native/services/gameplay/protect.cpp#held_look": [
+      "void held_look(uint32_t"
+    ],
+    "native/services/gameplay/protect.cpp#kind_of": [
+      "return k;"
+    ],
+    "native/services/gameplay/protect.cpp#on_items_transfer": [
+      "void KILN_CALL on_items_transfer",
+      "if (area_deposit_refused"
+    ],
+    "native/services/gameplay/protect.cpp#op_judge": [
+      "bool op_judge(KilnEntity"
+    ],
+    "native/services/gameplay/protect.cpp#ops_pre": [
+      "void ops_pre(KilnEntity"
+    ],
+    "native/services/gameplay/protect.cpp#protect_resolve": [
+      "void protect_resolve",
+      "C.player_input = ecs_hash",
+      "C.npc_setup = ecs_hash"
+    ],
+    "native/services/gameplay/protect.cpp#scan_one": [
+      "if (cancel) consume(sc, consumed, v);\njudge_record(player, input, v, cancel, false);"
+    ],
+    "native/services/gameplay/protect.cpp#t_held_decide": [
+      "KilnResult KILN_CALL t_held_decide"
+    ],
+    "native/services/gameplay/protect.cpp#t_host_denies": [
+      "if (!zones_any(action"
+    ],
+    "native/services/gameplay/protect.cpp#t_status": [
+      "if (const ObjectSet* set"
+    ],
+    "native/services/gameplay/protect.cpp#transfer_judge": [
+      "bool transfer_judge("
+    ],
+    "native/services/gameplay/protect_core.h#consume": [
+      "inline void consume("
+    ],
+    "native/services/gameplay/protect_core.h#kComfortBed": [
+      "constexpr uint8_t kComfortBed"
+    ],
+    "native/services/gameplay/protect_core.h#kInventoryIsPlayer": [
+      "constexpr uint8_t kInventoryIsPlayer"
+    ],
+    "native/services/gameplay/protect_core.h#kTransferGift": [
+      "constexpr uint8_t kTransferGift"
+    ],
+    "native/services/gameplay/protect_core.h#kTransferTypeDestroy": [
+      "constexpr uint8_t kTransferTypeDestroy"
+    ],
+    "native/services/gameplay/protect_core.h#mask_for": [
+      "const bool ok = ((o."
+    ],
+    "native/services/gameplay/protect_core.h#pending": [
+      "// A versioned action"
+    ],
+    "native/services/gameplay/protect_core.h#transfer_path": [
+      "// What the game's transfer"
+    ],
+    "native/services/gameplay/recipes.cpp#recipe": [
+      "KilnResult recipe(uint32_t"
+    ],
+    "native/services/gameplay/tests/grapple_sigdb_test.py#side_check": [
+      "def side_check(label"
+    ],
+    "native/services/gameplay/zones.cpp#mask_for": [
+      "const bool allowed ="
+    ],
+    "native/services/gameplay/zones.cpp#zone_check": [
+      "// the SMALLEST_WINS"
+    ],
+    "sigdb/symbols/server.d/decisions.json#events.build": [
+      "\"events.build\": {"
+    ],
+    "sigdb/symbols/server.d/gameplay-hammer.json": [
+      "\"symbols\": {"
+    ],
+    "sigdb/symbols/server.d/grapple.json": [
+      "\"gameplay/GrappleSelect\":"
+    ]
   }
 }

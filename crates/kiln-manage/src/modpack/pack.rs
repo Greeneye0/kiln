@@ -1771,7 +1771,7 @@ pub struct KilnFit {
 }
 
 pub(crate) fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::VERSION)) }
+    KilnFit { needs: ix.kiln.clone(), ok: ix.kiln.as_deref().is_none_or(|range| kiln_takes(range, crate::version())) }
 }
 
 /// Refuses a pack whose `kiln` range this Kiln is not in: an install and every update say it in these words. The error's
@@ -3989,7 +3989,7 @@ mod tests {
         assert!(!kiln_takes(">=1.0.0-beta", "0.2.0-dev.33.28"), "a Kiln before the betas");
         assert!(!kiln_takes(">=1.1.0-beta", "1.0.5"), "a Kiln of the line before");
         // this very build
-        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::VERSION));
+        assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::version()));
     }
 
     #[test]

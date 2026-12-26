@@ -20,9 +20,9 @@
         "Terrain.Inspect"
       ],
       "evidence": [
-        "managed/services/Kiln.Terrain/TerrainCapabilities.cs:21-23",
-        "managed/services/Kiln.Terrain/Terrain.cs:119-127",
-        "managed/services/Kiln.Terrain/TerrainBackend.cs:110"
+        "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Report",
+        "managed/services/Kiln.Terrain/Terrain.cs#Terrain.Inspect",
+        "managed/services/Kiln.Terrain/TerrainBackend.cs#BuildTerrainBackend.TryRead"
       ],
       "confidence": "checked",
       "note": "reported available whenever the library is loaded; what it gates (Terrain.Inspect) only reads cells through kiln.build (Build.TryRead) and writes Kiln's own ledger, never the game. The writes are terrain.overlays'."
@@ -37,7 +37,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Terrain/TerrainCapabilities.cs:37"
+        "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Report"
       ],
       "confidence": "checked",
       "note": "reserved name: always unavailable (Reserved, not built in this version); nothing behind it."
@@ -56,9 +56,9 @@
           "assets.resources"
         ],
         "literals": [
-          "managed/services/Kiln.Terrain/Biomes.cs:43 509feadb-4c60-425f-9c7c-deeefd9b6920 (the biome map resource GUID)",
-          "managed/services/Kiln.Terrain/Biomes.cs:44 0x6287e034 (keen::BiomeMapResource type hash)",
-          "managed/services/Kiln.Terrain/Biomes.cs:145 the BiomeMapResource byte shape BiomeMap.Parse reads"
+          "managed/services/Kiln.Terrain/Biomes.cs#Biomes.MapGuid 509feadb-4c60-425f-9c7c-deeefd9b6920 (the biome map resource GUID)",
+          "managed/services/Kiln.Terrain/Biomes.cs#Biomes.MapType 0x6287e034 (keen::BiomeMapResource type hash)",
+          "managed/services/Kiln.Terrain/Biomes.cs#BiomeMap.Parse the BiomeMapResource byte shape BiomeMap.Parse reads"
         ]
       },
       "api": [
@@ -67,9 +67,9 @@
         "Biomes.Extent"
       ],
       "evidence": [
-        "managed/services/Kiln.Terrain/Biomes.cs:41-58",
-        "managed/services/Kiln.Terrain/Biomes.cs:85-110",
-        "managed/services/Kiln.Assets/Assets.cs:386-399"
+        "managed/services/Kiln.Terrain/Biomes.cs#Biomes",
+        "managed/services/Kiln.Terrain/Biomes.cs#Biomes.Map",
+        "managed/services/Kiln.Assets/Assets.cs#Assets.ReadResource"
       ],
       "confidence": "checked",
       "note": "a read of one game resource through kiln.assets' ResourceRead, parsed in managed code; Parse refuses a shape it does not know (the row then goes off)."
@@ -84,7 +84,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Terrain/TerrainCapabilities.cs:38"
+        "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Report"
       ],
       "confidence": "checked",
       "note": "reserved name: always unavailable (Reserved, biome changes not built in this version); nothing behind it."
@@ -111,7 +111,7 @@
       "writes": [
         {
           "what": "voxel cells of a terrain patch, one batch per tick, through kiln.build's Build.Write / Build.WriteIfUnchanged (no journal); the game-side write paths and their layouts are kiln.build's (build.write)",
-          "at": "managed/services/Kiln.Terrain/TerrainBackend.cs:123"
+          "at": "managed/services/Kiln.Terrain/TerrainBackend.cs#BuildTerrainBackend.Write"
         }
       ],
       "api": [
@@ -120,10 +120,10 @@
         "Terrain.Forget"
       ],
       "evidence": [
-        "managed/services/Kiln.Terrain/TerrainCapabilities.cs:17",
-        "managed/services/Kiln.Terrain/TerrainCapabilities.cs:25-36",
-        "managed/services/Kiln.Terrain/Terrain.cs:103-112",
-        "managed/services/Kiln.Terrain/TerrainBackend.cs:113-124"
+        "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Needs",
+        "managed/services/Kiln.Terrain/TerrainCapabilities.cs#TerrainCaps.Report",
+        "managed/services/Kiln.Terrain/Terrain.cs#Terrain.Apply",
+        "managed/services/Kiln.Terrain/TerrainBackend.cs#BuildTerrainBackend.Write"
       ],
       "confidence": "checked",
       "note": "managed only: every game write goes through kiln.build's table, so the proof of the write path lives on build.write / build.persist; this row adds no sigdb name of its own."

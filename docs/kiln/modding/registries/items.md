@@ -23,7 +23,7 @@ Groups of fields:
 - `levels`: The item's level range. New copies are made inside it. Lowering the maximum preserves saved copies above it through Kiln's level guard; raising the minimum is refused.
 - `damage`: The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.
 - `armor`: The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.
-- `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.
+- `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel); Kiln accepts edits of it and logs a notice once per field in kiln.log.
 - `launch`: What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.
 - `gem`: A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.
 - `buff`: The buff an item gives when it is used, such as the status a food gives when it is eaten.
@@ -71,7 +71,7 @@ Groups of fields:
 | `block` | float 0..1 | now | number | 0.1.0 | mapped | now | How well the item blocks (0 to 1). The game reads it for each new block or attack of the item, so an edit applies at the next one. |
 | `staminaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The stamina a use costs, at the next payment. |
 | `manaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The mana a use costs, at the next cast. |
-| `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | unproven: no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing | unknown | How long one item burns. |
+| `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | mapped (this game version does not read it; edits are taken and logged once) | unknown | How long one item burns. |
 | `comfort` | int 0..1000 | now | number | 0.1.0 | mapped | now | The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once. |
 | `toolWear` | int 0..32767 | now | number | 0.1.7 | mapped | serverOnly | What one of the game's durability debits costs a tool, in durability points: the game's own is 1, 0 keeps the tool from wearing. Per debit, not per swing (two hits spend twice). For tools with an item entity and durability of their own (axes, pickaxes); other items are refused, a torch included (it burns down another way). Above the older tool wear rules (Items.SetToolWearPerDebit, a ToolBlock's wearPerDebit): a relative edit of a mod built for the Gate computes on such a rule's cost, one of an older mod on the game's 1. Kiln keeps a value for up to 256 items per game process. |
 | `launch.speed` | float m/s 0..1000 | now | number | 0.1.2 | mapped | now | The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own). |
@@ -377,7 +377,7 @@ texts in its own language; a vanilla client has no definition of an added item a
 
 ## Known limits
 
-- `fuel.burnTime` is refused on this build: no game code reads an item's burn time, so an edit would change nothing.
+- `fuel.burnTime` is not read by game code on this build (only whether an item is a fuel): Kiln accepts edits of it and logs once per field in `kiln.log`.
 - A gem's numbers reach a weapon at its next equip; the tooltip rows of the effect numbers follow on Kiln clients, a vanilla client
   shows the game's. The heal-over-time potions (`_..._HoT`, no use of the game's own) hold `restore.health` twice, a whole number and a
   fraction: the field is the last of the two (see below).

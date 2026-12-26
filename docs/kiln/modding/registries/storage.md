@@ -130,7 +130,7 @@ public sealed class ChestStock : Mod
 ```
 
 `stage.Storage` is a `RegistryEntries<StorageEntry>` (`CraftingStock` and `AreaDeposit` bools, `Water` read-only, `Loot` for a
-loot chest or loot container: `Loot.Slots.Min`, `Loot.Slots.Max`, and the read-only `Loot.SlotsCap`). A chest that gives exactly two random items:
+loot chest or loot container: `entry.Loot.Slots.Min`, `entry.Loot.Slots.Max`, and the read-only `entry.Loot.SlotsCap`). A chest that gives exactly two random items:
 
 ```csharp
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]

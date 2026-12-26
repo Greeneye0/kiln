@@ -189,10 +189,11 @@ public static unsafe partial class Ui
         /// lists (open it again). Owned by the calling mod. A late call
         /// (your mod has unloaded: its own thread, a timer or an await that resumes after the unload) adds nothing and returns null
         /// (since 1.0), as do <see cref="AddSubcategory"/> and <see cref="AddSubcategoryTo"/>.</summary>
-        /// <remarks>The tab's own list has no heading: the game heads it "Unassorted", as the first list of its own tabs. For a
-        /// tab of headings, give it no recipes of its own and add each list with <see cref="AddSubcategoryTo"/>: a mod's tab
-        /// with no recipes of its own and at least one subcategory shows only its subcategories (since 0.2.0-dev.33.23).
-        /// <see cref="Tabs"/> reads the menu back with it in.</remarks>
+        /// <remarks>The tab's own list is its first. The game knows a tab's first list by its place and never reads its label: it
+        /// heads it "Unassorted", or with the tab's name alone when the tab has no other list. For a tab of headings, give it
+        /// no recipes of its own and add each list with <see cref="AddSubcategoryTo"/>: the game shows nothing for the empty
+        /// first list, so each of them has its own heading (read in the game's code; not yet seen in a running game).
+        /// <see cref="Tabs"/> reads the menu back with the tab in, without an empty first list when the tab has others.</remarks>
         public static CraftingMenuAddition? AddTab(uint workshop, UiText label, IEnumerable<uint> recipes, int iconFromTab = -1) =>
             Add(true, workshop, iconFromTab, label, recipes, null);
 

@@ -1,16 +1,27 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "npcai",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/npcai.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/npcai.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/core/abi/services/kiln_npcai.h:1-10": "/* SPDX-License-Identifier",
-    "native/services/npcai/npcai.cpp:354-367": "const char* const kNames",
-    "native/services/npcai/npcai.cpp:365": "if (gf::npcai::factionHostile::",
-    "native/services/npcai/npcai.cpp:367": "if (gf::npcai::factionFriend::",
-    "native/services/npcai/npcai.cpp:455": "void on_sight(SightTap",
-    "native/services/npcai/npcai.cpp:461": "if (g_sight_gate.owns",
-    "native/services/npcai/npcai.cpp:478": "g_sight_sub = SightTap",
-    "native/services/npcai/npcai.cpp:883": "KilnResult KILN_CALL sight_set",
-    "sigdb/symbols/server.d/npcai-sight.json:6": "\"npcai/SightRange\": {"
+    "native/services/npcai/npcai.cpp#on_sight": [
+      "void on_sight(SightTap",
+      "if (g_sight_gate.owns"
+    ],
+    "native/services/npcai/npcai.cpp#resolve": [
+      "if (gf::npcai::factionHostile::",
+      "if (gf::npcai::factionFriend::"
+    ],
+    "native/services/npcai/npcai.cpp#sight_set": [
+      "KilnResult KILN_CALL sight_set"
+    ],
+    "native/services/npcai/npcai.cpp#sight_step": [
+      "g_sight_sub = SightTap"
+    ],
+    "native/services/npcai/npcai.cpp#unsub": [
+      "void unsub(KilnHandle"
+    ],
+    "sigdb/symbols/server.d/npcai-sight.json#npcai/SightRange": [
+      "\"npcai/SightRange\": {"
+    ]
   }
 }

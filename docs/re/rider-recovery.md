@@ -290,8 +290,8 @@ whole ride. One step with the head in a cliff or under a low ceiling was enough 
 first real flight shows it twice, right after the creature flew into a cliff.
 
 Since 0.2.0-dev.33.28 `rider_rock_check.cpp` answers no for a player in Kiln's care, and the game's function does not run
-(feature `world.rider_rock_check`, function `world.insideVoxelCollision`, hooked when somebody first boards). In care
-(`Recovery::in_care`) is everybody with a recovery slot: from boarding, for the whole ride, and once they are off
+(feature `world.rider_rock_check`, function `world.insideVoxelCollision`, hooked when somebody first boards, or at the
+server's start when a mod calls `RideSeats.Board`). In care (`Recovery::in_care`) is everybody with a recovery slot: from boarding, for the whole ride, and once they are off
 
 - until they stand, or for 300 clocks from the request, when Kiln moves nobody (a voluntary exit);
 - until they stand on the spot Kiln found, or Kiln stops looking for one, when it does (a forced exit, a safe fall in the

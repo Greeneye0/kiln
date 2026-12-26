@@ -140,7 +140,15 @@ RUN set -eux; \
     test -x "$ge_root/files/bin/wine"; \
     test -x "$ge_root/files/bin/wineserver"; \
     test -f "$ge_root/files/lib/wine/x86_64-windows/mscoree.dll"; \
-    printf 'ge:%s\n' "$ge_dir" > /opt/kiln/wine-spec
+    printf 'ge:%s\n' "$ge_dir" > /opt/kiln/wine-spec; \
+    test -f /usr/share/common-licenses/LGPL-2.1; \
+    mkdir -p /usr/share/doc/ge-proton; \
+    printf '%s\n' \
+      "This image contains Wine from ${GE_PROTON_TAG}, unmodified; parts a server without graphics does not need are left out." \
+      "Wine is under the GNU Lesser General Public License, version 2.1 or later (/usr/share/common-licenses/LGPL-2.1)." \
+      "Its source, with the patches and how to build it: https://github.com/GloriousEggroll/proton-ge-custom/tree/${GE_PROTON_TAG}" \
+      "GE-Proton's own licence files are in $ge_root." \
+      > /usr/share/doc/ge-proton/README
 
 # Install kilnctl + Kiln server runtime bundle (from staged .artifacts or verified frostdev.io downloads)
 COPY .artifacts /tmp/build-artifacts

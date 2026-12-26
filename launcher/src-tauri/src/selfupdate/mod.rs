@@ -23,8 +23,9 @@
 //!   the next start removes such folders ([`cleanup`]).
 //! Every state change is sent as `kiln://update` with the whole [`UpdateStatus`].
 //!
-//! Compiled only with the `self-update` feature (the direct builds). The Nexus Mods build has none of this module, no
-//! updater plugin and no updater key (crate::distribution, commands/update.rs).
+//! A crate of its own (kiln-launcher-update) that only the direct program links; the launcher's library reaches it through
+//! [`DirectUpdate`]. The Nexus Mods build has none of this, no updater plugin and no updater key (the library's
+//! distribution.rs, commands/update.rs).
 
 pub mod cleanup;
 pub mod feed;
@@ -32,10 +33,92 @@ pub mod kind;
 #[cfg(test)]
 mod tests;
 
+/// The self-update as the launcher's library uses it: the direct program hands it over at its start (../this_program.rs).
+pub struct DirectUpdate;
+
+impl SelfUpdate for DirectUpdate {
+    fn plugin(&self, app: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+        app.plugin(tauri_plugin_updater::Builder::new().build())
+    }
+
+    fn start(&self, app: AppHandle) {
+        start(app)
+    }
+
+    fn wait_started(&self, max: Duration) -> bool {
+        wait_started(max)
+    }
+
+    fn status(&self) -> Result<program::UpdateStatus, Error> {
+        program::UpdateStatus::of(&status())
+    }
+
+    fn offered(&self) -> Option<program::Offered> {
+        status().available.map(|a| program::Offered { version: a.runtime.unwrap_or(a.version), api: a.api })
+    }
+
+    fn check<'a>(&'a self, app: &'a AppHandle, manual: bool) -> Pin<Box<dyn Future<Output = Result<program::UpdateStatus, Error>> + Send + 'a>> {
+        Box::pin(async move { program::UpdateStatus::of(&check(app, manual).await) })
+    }
+
+    fn install(&self, app: &AppHandle) -> Result<String, Error> {
+        install(app)
+    }
+
+    fn switch(&self, app: &AppHandle, channel: &str, restore: bool) -> Result<String, Error> {
+        let target = Channel::parse(channel).ok_or_else(|| Error::invalid(format!("no update channel {channel:?} (stable, dev, beta)")))?;
+        switch(app, target, restore)
+    }
+
+    fn restart(&self, app: &AppHandle) -> Result<(), Error> {
+        restart(app)
+    }
+
+    fn skip(&self, app: &AppHandle, version: Option<String>) -> Result<program::UpdateStatus, Error> {
+        program::UpdateStatus::of(&skip(app, version))
+    }
+
+    fn ack(&self, app: &AppHandle) -> Result<program::UpdateStatus, Error> {
+        program::UpdateStatus::of(&ack(app))
+    }
+
+    fn emit_if_started(&self, app: &AppHandle) {
+        emit_if_started(app)
+    }
+
+    fn this_build(&self, version: &str) -> String {
+        feed::this_build(version)
+    }
+
+    fn accepts(&self, current: &str, remote: &str, channel: &str) -> bool {
+        Channel::parse(channel).is_some_and(|channel| feed::accepts(current, remote, channel))
+    }
+
+    fn selftest(&self) -> Result<String, String> {
+        let s = feed::release_sources();
+        let names: Vec<&str> = s.iter().map(|s| s.name.as_str()).collect();
+        if names != ["frostdev.io", "GitHub"] {
+            return Err(format!("sources {names:?}"));
+        }
+        for src in &s {
+            for ch in [Channel::Stable, Channel::Dev] {
+                if !src.url(ch).starts_with("https://") {
+                    return Err(format!("{}: not https", src.url(ch)));
+                }
+            }
+        }
+        Ok("sources frostdev.io, GitHub (https)".into())
+    }
+}
+
 use feed::{Channel, Source};
+use kiln_launcher_lib::program::{self, SelfUpdate};
+use kiln_launcher_lib::{commands, distribution, render, snapshot, state, supervise, watch};
 use kind::InstallInfo;
 use kiln_manage::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -136,7 +219,7 @@ pub struct UpdateStatus {
     /// This launcher's version (a test build: the version of the release it leads to; `beta` has its number).
     pub current: String,
     /// Always `direct` here (the Nexus build has no self-update: commands/update.rs).
-    pub distribution: crate::distribution::Distribution,
+    pub distribution: distribution::Distribution,
     /// The channel followed: the setting, else `build_channel`.
     pub channel: Channel,
     /// (dev.29) The channel this build belongs to: a test build's is beta (baked in), else its version's.
@@ -147,9 +230,9 @@ pub struct UpdateStatus {
     pub switching: Option<Channel>,
     pub restore_requested: bool,
     pub before_beta_warning: Vec<String>,
-    /// (dev.29) A test build: the copy of settings and profiles from before the beta (crate::snapshot), which a switch
+    /// (dev.29) A test build: the copy of settings and profiles from before the beta (the library's snapshot.rs), which a switch
     /// back can put back (`update_switch` with `restore`).
-    pub before_beta: Option<crate::snapshot::Info>,
+    pub before_beta: Option<snapshot::Info>,
     /// Automatic checks are on (setting `updateCheck`).
     pub auto: bool,
     pub install: InstallInfo,
@@ -189,7 +272,7 @@ struct Store {
 }
 
 fn store_path() -> Option<std::path::PathBuf> {
-    crate::state::dirs().ok().map(|d| d.root.join("update.json"))
+    state::dirs().ok().map(|d| d.root.join("update.json"))
 }
 
 fn load_store() -> Store {
@@ -198,7 +281,7 @@ fn load_store() -> Store {
 
 fn save_store(f: impl FnOnce(&mut Store)) {
     // `update.json` is in the data folder: a writer a move waits for (the path is refused while it holds the folder)
-    let _writing = crate::state::writing();
+    let _writing = state::writing();
     let Some(p) = store_path() else { return };
     let mut s = load_store();
     f(&mut s);
@@ -209,7 +292,20 @@ fn save_store(f: impl FnOnce(&mut Store)) {
 }
 
 fn log(msg: &str) {
-    crate::commands::app::launcher_log("update", msg);
+    commands::app::launcher_log("update", msg);
+}
+
+/// What the launcher program said it is. The tests of this crate have no program: they are a direct build without stamps.
+fn launcher() -> &'static program::Program {
+    #[cfg(test)]
+    {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| { program::set(program::Program {
+            version: kiln_manage::version(), commit: "", channel: "", beta: "", base_release: "", distribution_marker: "", runtime_pin: "", self_update: Some(&DirectUpdate),
+            context: program::no_context,
+        }); });
+    }
+    program::get()
 }
 
 // ---------------------------------------------------------------- state
@@ -283,7 +379,7 @@ fn state() -> std::sync::MutexGuard<'static, Inner> {
 fn initial_status(current: &str, install: InstallInfo) -> UpdateStatus {
     UpdateStatus {
         current: current.into(),
-        distribution: crate::distribution::Distribution::Direct,
+        distribution: distribution::Distribution::Direct,
         channel: Channel::of_build(current),
         build_channel: Channel::of_build(current),
         beta: feed::baked_beta(),
@@ -310,15 +406,15 @@ fn initial_status(current: &str, install: InstallInfo) -> UpdateStatus {
 
 /// The settings that steer updates: (automatic checks, effective channel).
 fn settings(current: &str) -> (bool, Channel) {
-    let s = crate::state::read_settings().unwrap_or_default();
+    let s = state::read_settings().unwrap_or_default();
     (s.update_check, Channel::effective(s.update_channel.as_deref(), current))
 }
 
 /// The status with the settings as they are now.
 pub fn status() -> UpdateStatus {
     // only a test build offers to put the copy back (a small file, read when asked)
-    let before = feed::baked_beta().and_then(|_| crate::state::dirs().ok()).and_then(|d| crate::snapshot::info(&d.root));
-    let warning = crate::state::dirs().ok().map(|d| crate::snapshot::without_restore(&d.root)).unwrap_or_default();
+    let before = feed::baked_beta().and_then(|_| state::dirs().ok()).and_then(|d| snapshot::info(&d.root));
+    let warning = state::dirs().ok().map(|d| snapshot::without_restore(&d.root)).unwrap_or_default();
     let mut g = state();
     g.status.restore_requested = g.restore;
     g.status.before_beta_warning = warning;
@@ -326,21 +422,21 @@ pub fn status() -> UpdateStatus {
     g.status.auto = auto;
     g.status.channel = channel;
     g.status.before_beta = before;
-    g.status.shipped_runtime = crate::commands::runtime::shipped_version();
+    g.status.shipped_runtime = commands::runtime::shipped_version();
     g.status.clone()
 }
 
 /// Before the restart into a switch's build: a switch back to the release line records it (the next test build takes a
-/// new copy), and when the player asked, the copy from before the beta goes back (crate::snapshot). What fails here is
+/// new copy), and when the player asked, the copy from before the beta goes back (the library's snapshot.rs). What fails here is
 /// returned; the restart waits until the requested restore succeeds.
-fn before_switch_restart(ready: &Ready) -> Result<Option<crate::snapshot::startup::Freeze>, Error> {
+fn before_switch_restart(ready: &Ready) -> Result<Option<snapshot::startup::Freeze>, Error> {
     let (switching, restore) = {
         let g = state();
         (g.status.switching, g.restore)
     };
     let Some(target) = switching.filter(|c| *c != Channel::Beta) else { return Ok(None) };
-    let d = crate::state::dirs()?;
-    let freeze = crate::snapshot::startup::freeze()?;
+    let d = state::dirs()?;
+    let freeze = snapshot::startup::freeze()?;
     if let Err(e) = prepare_switch_restart(&d.root, &ready.version, target, restore) {
         if d.root.join("snapshots/restore-beta/journal.json").exists() { freeze.keep_blocked(&e); }
         return Err(e);
@@ -350,11 +446,11 @@ fn before_switch_restart(ready: &Ready) -> Result<Option<crate::snapshot::startu
 
 fn prepare_switch_restart(root: &std::path::Path, version: &str, target: Channel, restore: bool) -> Result<(), Error> {
     if restore {
-        let files = crate::snapshot::restore(root, Some(target.as_str()))?;
+        let files = snapshot::restore(root, Some(target.as_str()))?;
         log(&format!("put back the copy from before the beta: {}", files.join(", ")));
     }
     let to = feed::Build::parse(version).map(|b| { let mut v = b.version; v.build.clear(); v.to_string() }).unwrap_or_else(|| version.into());
-    crate::snapshot::plan_leave_beta(root, &to, target.as_str())
+    snapshot::plan_leave_beta(root, &to, target.as_str())
 }
 
 /// After the shipped runtime's import (its version is known now): the status goes out again, unless [`start`] has not
@@ -755,11 +851,11 @@ pub fn install(app: &AppHandle) -> Result<String, Error> {
     emit(app);
     log("install requested");
     let a = app.clone();
-    let id = crate::commands::app::spawn_task(app, "update_install", "Updating the launcher".into(), move |p| {
+    let id = commands::app::spawn_task(app, "update_install", "Updating the launcher".into(), move |p| {
         let out = run_install(&a, p, None);
         state().busy = false;
         emit(&a);
-        out.and_then(|_| crate::commands::app::to_value(status()))
+        out.and_then(|_| commands::app::to_value(status()))
     });
     state().status.task_id = Some(id.clone());
     emit(app);
@@ -776,11 +872,11 @@ pub fn switch(app: &AppHandle, target: Channel, restore: bool) -> Result<String,
     log(&format!("switch to {} requested{}", target.as_str(), if restore { " (the before-beta copy goes back at the restart)" } else { "" }));
     let a = app.clone();
     let title = if target == Channel::Beta { "Switching to the beta" } else { "Switching back to the release" };
-    let id = crate::commands::app::spawn_task(app, "update_switch", title.into(), move |p| {
+    let id = commands::app::spawn_task(app, "update_switch", title.into(), move |p| {
         let out = run_install(&a, p, Some(target));
         state().busy = false;
         emit(&a);
-        out.and_then(|_| crate::commands::app::to_value(status()))
+        out.and_then(|_| commands::app::to_value(status()))
     });
     state().status.task_id = Some(id.clone());
     emit(app);
@@ -947,7 +1043,7 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
     };
     // never under a game that is starting: the next launcher would not know the start and could put its Kiln into the
     // game while it loads (a running game is fine: the next launcher's own install waits for it to close)
-    if let Some(e) = restart_refusal(crate::commands::launch::start_tracked()) {
+    if let Some(e) = restart_refusal(commands::launch::start_tracked()) {
         log(&format!("restart refused: {}", e.message));
         return Err(e);
     }
@@ -959,16 +1055,16 @@ pub fn restart(app: &AppHandle) -> Result<(), Error> {
     let freeze = before_switch_restart(&ready)?;
     // the servers this launcher started keep running: the next launcher takes them back by their run records
     // (0.2.0-dev.32.14; the Windows installer ends this process without an exit event)
-    crate::supervise::leaving();
+    supervise::leaving();
     // a background cook's tool ends first, its mod put back: on Windows it runs on the Python the installer replaces
-    let _cooks = crate::commands::cook_ahead::leaving();
+    let _cooks = commands::cook_ahead::leaving();
     if ready.installed {
         log(&format!("restarting into {}", ready.version));
         // from here on this process writes nothing more into a game folder: the new launcher takes over
-        crate::watch::leaving();
+        watch::leaving();
         #[cfg(target_os = "linux")]
         if let Some(target) = clean_restart_target(std::env::var_os("APPIMAGE")) {
-            let e = crate::render::restart_clean(app, &target);
+            let e = render::restart_clean(app, &target);
             log(&format!("clean AppImage restart failed: {e}; falling back to Tauri's restart"));
         }
         app.restart();

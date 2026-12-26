@@ -41,7 +41,8 @@ public override void OnBoot(BootContext boot) { ... }
   `OnBoot`, and unloads it all again. The instance that later gets `OnLoad` is a new one. Nothing you keep in a field or
   a static survives: hand everything over by staging it. What `OnBoot` read (`boot.GameData`) cannot be handed to
   `OnLoad` in memory either: write what you need later into a file of your mod's data folder (`Context.DataDirectory`
-  is the same folder in `OnBoot` and in `OnLoad`; create it first), or read it again through the run-time services.
+  is the same folder in `OnBoot` and in `OnLoad`; create it first, since reading the property in `OnBoot` writes
+  nothing), or read it again through the run-time services.
 - `boot.ModId`, `boot.Generation` (the process's boot generation), `boot.Roles` (where the mod runs: `DedicatedServer`,
   or in a player's game `HostedServer` and `Client` together) and `boot.GameData` (the game's data, read only, below).
 

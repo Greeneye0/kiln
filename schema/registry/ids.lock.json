@@ -3446,6 +3446,7 @@
           "applies": "worldLoad",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "now",
           "min": 0,
           "max": 10
         },
@@ -11593,7 +11594,8 @@
                 "sneak",
                 "sprint",
                 "special",
-                "glide"
+                "glide",
+                "secondaryButton"
               ]
             },
             "samples": {
@@ -12801,6 +12803,7 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
+          "joinedClient": "restart",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
           "unit": "degrees"
@@ -14693,7 +14696,8 @@
           ],
           "taps": [
             "slotLoaded",
-            "confirmInsert"
+            "confirmInsert",
+            "screenBegin"
           ],
           "thread": "clientMain",
           "params": [
@@ -14719,11 +14723,19 @@
               "checked": false,
               "reads": [],
               "writes": []
+            },
+            {
+              "name": "screenBegin",
+              "mode": "observe",
+              "checked": false,
+              "reads": [],
+              "writes": []
             }
           ],
           "capability": "",
           "tapCapabilities": [
             "ui.character_preview_backend",
+            "",
             ""
           ],
           "callingConvention": "win64",
@@ -14736,6 +14748,11 @@
             },
             {
               "symbol": "ui/ConfirmFrameInsert",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "ui/NativeScreenBegin",
               "mutatesMemory": false,
               "order": null
             }
@@ -15964,6 +15981,7 @@
           "stability": "internal",
           "symbol": "chatui/TextInputProcess",
           "modes": [
+            "call",
             "before",
             "after"
           ],
@@ -29886,6 +29904,13 @@
               "mutatesMemory": false,
               "order": null
             }
+          ],
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "preview/LocalProducer.RowsBeginCall"
+            }
           ]
         },
         "preview.clientTeardown": {
@@ -38397,7 +38422,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/InstanceBind",
+          "symbol": "body/InstanceBindPose",
           "modes": [
             "call"
           ],
@@ -39431,6 +39456,7 @@
           "modes": [
             "observe",
             "before",
+            "after",
             "override"
           ],
           "taps": [],
@@ -40113,7 +40139,9 @@
           "modes": [
             "observe"
           ],
-          "taps": [],
+          "taps": [
+            "hold"
+          ],
           "thread": "jobWorker",
           "params": [
             "context:opaquePtr@rcx"
@@ -40121,11 +40149,34 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [],
+          "tapMasks": [
+            {
+              "name": "hold",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "programCtx:opaquePtr@rsi",
+                "frameBase:opaquePtr@rbp",
+                "stack:opaquePtr@rsp"
+              ],
+              "writes": [
+                "nextIp:u64@rip"
+              ]
+            }
+          ],
           "capability": "",
-          "tapCapabilities": [],
+          "tapCapabilities": [
+            "world.teleport_wait"
+          ],
           "callingConvention": "win64",
           "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "world/TeleportApplyHold",
+              "mutatesMemory": false,
+              "order": null
+            }
+          ],
           "calls": [
             {
               "name": "firstRow",
@@ -40599,7 +40650,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/GroupPose",
+          "symbol": "anim/PoseSubmit",
           "modes": [
             "call"
           ],
@@ -40676,7 +40727,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SkeletonSubmit",
+          "symbol": "ownpose/Submit",
           "modes": [
             "observe"
           ],
@@ -41803,50 +41854,30 @@
             }
           ]
         },
-        "world.teleportLanding": {
-          "id": 902,
+        "ui.settingOptionBool": {
+          "id": 945,
           "since": "1.0.0",
           "kind": "function",
-          "side": "both",
+          "side": "client",
           "stability": "internal",
-          "symbol": "world/TeleportApply",
-          "modes": [],
-          "taps": [
-            "hold"
+          "symbol": "ui/SettingOptionBool",
+          "modes": [
+            "call"
           ],
-          "thread": "jobWorker",
-          "params": [],
-          "returns": "void",
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "desc:opaquePtr@rcx",
+            "value:opaquePtr@rdx"
+          ],
+          "returns": "bool",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": [
-            {
-              "name": "hold",
-              "mode": "modify",
-              "checked": true,
-              "reads": [
-                "programCtx:opaquePtr@rsi",
-                "frameBase:opaquePtr@rbp",
-                "stack:opaquePtr@rsp"
-              ],
-              "writes": [
-                "nextIp:u64@rip"
-              ]
-            }
-          ],
-          "capability": "world.teleport_wait",
-          "tapCapabilities": [
-            "world.teleport_wait"
-          ],
+          "tapMasks": [],
+          "capability": "ui.native_pass.option",
+          "tapCapabilities": [],
           "callingConvention": "win64",
-          "sret": false,
-          "tapOptions": [
-            {
-              "symbol": "world/TeleportApplyHold",
-              "mutatesMemory": false,
-              "order": null
-            }
-          ]
+          "sret": false
         },
         "world.actorRotation": {
           "id": 1030,
@@ -42081,7 +42112,7 @@
           "kind": "function",
           "side": "client",
           "stability": "internal",
-          "symbol": "render/SceneInstanceTransform",
+          "symbol": "body/InstanceSetTransformsThunk",
           "modes": [],
           "taps": [],
           "thread": "any",
@@ -43466,11 +43497,17 @@
           "side": "client",
           "stability": "internal",
           "symbol": "ui/TextInputDialog",
-          "modes": [],
+          "modes": [
+            "call",
+            "before",
+            "after"
+          ],
           "taps": [],
           "thread": "clientMain",
-          "params": [],
-          "returns": "void",
+          "params": [
+            "desc:opaquePtr@rcx"
+          ],
+          "returns": "s32",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [],
@@ -43535,6 +43572,168 @@
               "name": "travelCheck",
               "callee": "players.travelRefusal",
               "symbol": "players/LocalTravelRefusal.TravelCheckCall"
+            }
+          ]
+        },
+        "client.cursor": {
+          "id": 1140,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "client/CursorSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "client/CursorSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.actionbarSetup": {
+          "id": 1141,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/ActionbarSetupSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/ActionbarSetupSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "visuals.collectionModels": {
+          "id": 1142,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "visuals/CollectionModelsSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "visuals/CollectionModelsSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.inventorySetup": {
+          "id": 1143,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/InventorySetupSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/InventorySetupSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "items.inventorySetupInit": {
+          "id": 1144,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "items/InventorySetupInitSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "items/InventorySetupInitSystem.RowsBeginCall"
+            }
+          ]
+        },
+        "ui.unlockedRecipes": {
+          "id": 1145,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/UnlockedRecipesSystem",
+          "modes": [],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false,
+          "calls": [
+            {
+              "name": "rowsBegin",
+              "callee": "world.iterBegin",
+              "symbol": "ui/UnlockedRecipesSystem.RowsBeginCall"
             }
           ]
         }
@@ -44928,6 +45127,13 @@
           "joinedClient": "now"
         },
         "ignoreTooFarAway": {
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now"
+        },
+        "instantPickup": {
           "kind": "bool",
           "applies": "now",
           "ops": "set",

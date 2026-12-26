@@ -227,7 +227,7 @@ texts in its own language; a vanilla client has no definition of an added item a
 
 ## Known limits
 
-- `fuel.burnTime` is refused on this build: no game code reads an item's burn time, so an edit would change nothing.
+- `fuel.burnTime` is not read by game code on this build (only whether an item is a fuel): Kiln accepts edits of it and logs once per field in `kiln.log`.
 - A gem's numbers reach a weapon at its next equip; the tooltip rows of the effect numbers follow on Kiln clients, a vanilla client
   shows the game's. The heal-over-time potions (`_..._HoT`, no use of the game's own) hold `restore.health` twice, a whole number and a
   fraction: the field is the last of the two (see below).

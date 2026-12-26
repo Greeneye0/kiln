@@ -43,7 +43,10 @@ public enum FlightResult
     Unavailable = 1,
     /// <summary>The snapshot does not authorize flight.</summary>
     NoAuthority = 2,
-    /// <summary>The body lacks compatible native flight data.</summary>
+    /// <summary>The body lacks compatible native flight data. A take-off without a <see cref="FlightTakeOff.Profile"/>
+    /// (or a start without one) also answers it when no limits can be taken from the creature: its run speed reads below
+    /// 0.5 m/s, its own being that low or something other than <c>SpeedFactor</c> of Kiln's creature API holding it.
+    /// Pass a profile then.</summary>
     UnsupportedBody = 3,
     /// <summary>The actor is not ready or its native state does not allow the operation.</summary>
     NotReady = 4,

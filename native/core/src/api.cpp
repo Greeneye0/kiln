@@ -32,6 +32,7 @@
 #include "start_guard.h"
 #include "config.h"
 #include "compat.h"
+#include "core_version.h"
 #include "tick.h"
 #include "worldinfo.h"
 #include "services/kiln_caps.h"
@@ -491,6 +492,10 @@ constexpr std::string_view kOwnBonesService = "kiln.internal.own_bones";
 // kiln-players tells Kiln.Network what the server holds in a player's step, for that player's own game
 // (services/players/step_holds_link.h, since 1.0): without it a joined player's game never hears of those holds.
 constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_link";
+// kiln-world takes Kiln.Host's word that a mod boards riders (services/world/kiln_world_rides_internal.h).
+constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
+// kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
+constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     if (sv(name) == kLibraryObservationsService)
         return g_hooks && min_version <= 1 ? gate::game_functions::observation_table() : nullptr;
@@ -508,7 +513,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kResourceRulesService || sv(name) == kZoneBoxService || sv(name) == kAssetsInternalService ||
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
-        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService)
+        sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)
     if (sv(name) == KILN_TASKS_HOST_SERVICE)
         return min_version <= KILN_TASKS_HOST_VERSION ? tasks_svc::host_table() : nullptr;

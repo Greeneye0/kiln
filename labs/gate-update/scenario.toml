@@ -1,0 +1,89 @@
+schema  = 1
+id      = "gate-update"
+about   = "A server of the last release, over which its owner unzips this one, starts with it and keeps its world and its mods"
+level   = "server"
+gate    = true
+touches = ["native/core/**", "native/proxy/**", "managed/Kiln.Host/**", "crates/kiln-manage/**", "managed/services/Kiln.Saves/**", "native/services/saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "labs/mods/gate-keeper/**"]
+limit_s = 300
+
+# The server pack's own guide tells owners to do it like this, so files that only the last release has stay there. Kiln's updaters take them
+# away, and that way is in gate-old-save
+[server]
+new  = true
+kiln = "last"
+mods = ["lab-agent", "gate-keeper"]
+rows = ["kiln.labbot", "labbot.join", "saves.player_storage", "saves.request"]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep chest, ready, put 0 6, save, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "before"
+
+[[step]]
+do   = "restart"
+kiln = "this"
+over = true
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "after"
+
+# and once more, as every later start
+[[step]]
+do  = "restart"
+end = "stop"
+
+[[step]]
+who = "Ada"
+do  = "own_game"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "keep ready, look"
+mod      = "gate-keeper"
+within_s = 60
+as       = "later"
+
+[[fact]]
+id     = "the chest and the extra storage are as before"
+expect = "after.LOOK.chest == before.LOOK.chest and after.LOOK.storage == before.LOOK.storage"
+
+[[fact]]
+id     = "they are at the next start too"
+expect = "later.LOOK.chest == before.LOOK.chest and later.LOOK.storage == before.LOOK.storage"
+
+[[fact]]
+id     = "it is the same world"
+expect = "after.LOOK.world == before.LOOK.world and world(2).revision == last(saved(1))"
+
+[[fact]]
+id     = "no mod fails beside the files of the last release"
+expect = 'count("mods.done", "start == 2 and failed == 0 and skipped == 0") == 1'
+
+[[fact]]
+id     = "no error line after the update"
+expect = "len(errors(2)) == 0 and len(errors(3)) == 0"
+
+[[control]]
+id     = "the last release had put something there"
+expect = "before.LOOK.chest.Material_T1_Wood_Logs == 23 and len(before.LOOK.storage) == 6"

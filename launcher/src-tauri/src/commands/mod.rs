@@ -39,7 +39,7 @@ pub mod cook_ahead;
 pub mod data_folder;
 pub mod updates;
 /// Installing mod updates (direct builds only).
-#[cfg(feature = "self-update")] // the Nexus Mods build installs no mod updates
+#[cfg(feature = "mod-updates")] // the Nexus Mods build installs no mod updates
 pub mod mod_updates;
 pub mod vendor;
 pub mod community;
@@ -512,7 +512,7 @@ pub const NAMES: &[&str] = &[
 mod tests {
     #[test]
     fn names_match_commands_ts() {
-        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../src/api/commands.ts")).unwrap();
+        let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/api/commands.ts")).unwrap();
         let start = ts.find("export const COMMANDS = [").expect("COMMANDS in commands.ts");
         let end = start + ts[start..].find("] as const").unwrap();
         let listed: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();

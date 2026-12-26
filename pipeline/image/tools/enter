@@ -1,0 +1,159 @@
+#!/opt/python/bin/python3 -I
+# SPDX-License-Identifier: MIT
+"""The first process of a step's container (tools/pipe/seal.py starts it): enter [--trace] COMMAND [ARG...]
+
+It starts the step, and when the step's own process ends it ends too, which ends everything the step left behind (a
+container lives as long as its first process). Its standard input is a pipe that the engine holds and never writes to: when
+the engine dies, even by SIGKILL, the pipe closes and the container ends. /k/end/end.json says how the step ended and what
+it used; the engine believes that file, not the exit code of `docker run`."""
+import json
+import os
+import resource
+import selectors
+import signal
+import subprocess
+import sys
+import time
+
+END = "/k/end"
+CGROUP = "/sys/fs/cgroup/"
+GRACE_S = 10  # for helpers that end by themselves after the command: a `tee`, or a compiler's on a busy machine. Who is still there then
+#               may be in the middle of writing an output, and the engine takes no output of such a step
+# Docker's client puts the proxies of its user's settings into every container: they are nobody's input, and there is no network
+PROXIES = ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy")
+# the files that the step opened, written by strace; the kernel stops the step only for these calls (--seccomp-bpf), and
+# strace is a grandchild (-D), so the step's process is our child as without it
+TRACE = ["strace", "-D", "-f", "-qq", "--seccomp-bpf", "-z", "-y", "-e", "trace=open,openat,openat2,execve", "-e", "signal=none",
+         "-o", END + "/trace.txt"]
+
+
+def table(name):
+    """A "key number" file of the container's own control group."""
+    try:
+        with open(CGROUP + name, encoding="ascii") as f:
+            return {p[0]: int(p[1]) for p in map(str.split, f) if len(p) == 2}
+    except (OSError, ValueError):
+        return {}
+
+
+def memory():
+    """Bytes in use that are not file cache."""
+    m = table("memory.stat")
+    return m.get("anon", 0) + m.get("shmem", 0)
+
+
+def others():
+    """{pid: name} of every living process here but this one."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                name, _, rest = f.read().rpartition(b")")
+        except OSError:
+            continue
+        if int(pid) != os.getpid() and rest.split()[0] != b"Z":
+            out[int(pid)] = name.partition(b"(")[2].decode(errors="replace")
+    return out
+
+
+def reap():
+    """Collects ended children, also the orphans that the step left to us. {pid: wait status}"""
+    out = {}
+    while True:
+        try:
+            pid, status = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return out
+        if pid == 0:
+            return out
+        out[pid] = status
+
+
+def left_behind(trace):
+    """How many processes are still there some time after the step's command ended. Their names go into the log."""
+    until = time.monotonic() + GRACE_S
+    while True:
+        reap()
+        found = {p: name for p, name in others().items() if not (trace and name == "strace")}
+        if not found or time.monotonic() > until:
+            break
+        time.sleep(0.02)
+    if found:
+        print(f"enter: still at work {GRACE_S} seconds after the step's command had ended: {', '.join(sorted(found.values())[:20])}", file=sys.stderr, flush=True)
+    if trace:  # strace writes its last lines when the last process it follows is gone
+        for p in found:
+            try:
+                os.kill(p, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        until = time.monotonic() + 5
+        while others() and time.monotonic() < until:
+            reap()
+            time.sleep(0.02)
+    return len(found)
+
+
+def rather(score):
+    """How gladly the kernel ends this process, and what it starts from now on, when memory runs out."""
+    with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
+        f.write(str(score))
+
+
+def main():
+    argv = sys.argv[1:]
+    trace = argv[:1] == ["--trace"]
+    if trace:
+        argv = TRACE + argv[1:]
+    for name in PROXIES:
+        os.environ.pop(name, None)
+        os.environ.pop(name.upper(), None)
+    if os.environ.get("XWIN_CACHE_DIR"):  # cargo-xwin writes in the folder of its SDK and beside it; the image is read only
+        os.makedirs(os.environ["XWIN_CACHE_DIR"] + "/xwin", exist_ok=True)
+        for name in os.listdir(os.environ["XWIN_ROOT"]):
+            link = f"{os.environ['XWIN_CACHE_DIR']}/xwin/{name}"
+            if not os.path.lexists(link):
+                os.symlink(f"{os.environ['XWIN_ROOT']}/{name}", link)
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_w, False)
+    signal.signal(signal.SIGCHLD, lambda *_: None)
+    signal.set_wakeup_fd(wake_w)
+    end = {"exit": None, "signal": 0, "message": "", "left": 0}
+    peak = 0
+    try:
+        rather(500)  # the step, not this process
+        # Kept in a name to the end: a Popen that goes away collects its child if that has ended already, and the exit is lost.
+        started = subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+        child = started.pid
+    except OSError as e:
+        end.update(exit=126 if isinstance(e, PermissionError) else 127, message=f"cannot start {argv[0]}: {e.strerror}")
+        print(f"enter: {end['message']}", file=sys.stderr, flush=True)
+        child = None
+    rather(0)
+    sel = selectors.DefaultSelector()
+    sel.register(0, selectors.EVENT_READ, "engine")
+    sel.register(wake_r, selectors.EVENT_READ, "child")
+    pause = 0.01
+    while child:
+        for key, _ in sel.select(pause):
+            if not os.read(key.fd, 4096) and key.data == "engine":
+                print("enter: the engine is gone, the step ends", file=sys.stderr, flush=True)
+                os._exit(143)
+        pause = min(pause * 2, 0.25)
+        peak = max(peak, memory())
+        status = reap().get(child)
+        if status is not None:
+            child = None
+            if os.WIFSIGNALED(status):
+                end["signal"] = os.WTERMSIG(status)
+            else:
+                end["exit"] = os.WEXITSTATUS(status)
+            end["left"] = left_behind(trace)
+    peak = max(peak, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024)  # a step too short to be looked at
+    end.update(cpu_s=round(table("cpu.stat").get("usage_usec", 0) / 1e6, 3), peak_bytes=peak, oom_kills=table("memory.events").get("oom_kill", 0))
+    with open(END + "/end.tmp", "w", encoding="utf-8") as f:
+        json.dump(end, f)
+    os.rename(END + "/end.tmp", END + "/end.json")
+    os._exit(128 + end["signal"] if end["signal"] else end["exit"])
+
+
+main()

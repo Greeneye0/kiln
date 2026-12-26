@@ -1,0 +1,31 @@
+# How a release is built: the tests of its steps in pipeline/steps.toml ([target.release]) that need no compiler and no key.
+schema = 1
+
+[check.release-step-tests]
+discover = "pipeline/run/tests/release_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/**", "pipeline/steps.toml", "pipeline/checks/*.toml", "tools/pipe/**", "tools/release/**", "launcher/package.json", "launcher/bun.lock", "launcher/bunfig.toml",
+            "launcher/packages/**", "launcher/src-tauri/tauri.conf.json"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 10
+owner    = "release"
+protects = "that nothing but what this release built gets our signature, and that its folder has every file it must have"
+why      = "the steps that make a release: {name}"
+
+[check.signed-names]
+run      = "pipeline/run/release-stage.py names"
+src      = ["pipeline/run/signed-names.txt", "native/services/*/CMakeLists.txt", "native/plugins/*/CMakeLists.txt", "managed/services/*/*.csproj", "tools/package/stage.sh"]
+cores    = 1
+ram_gb   = 0.25
+tier     = "edit"
+class    = "pure"
+limit_s  = 30
+est_s    = 1
+owner    = "release"
+protects = "that a release does not stop at its signatures because of a DLL that came since the last one"
+why      = "every DLL of a service or a plugin is on the list of what a release signs"

@@ -121,7 +121,7 @@ const KilnTickStatsInternalApi internal_own{{sizeof(KilnTickStatsInternalApi), K
                                            nullptr};
 const KilnTickStatsInternalApi* tickstats_internal_table() { return &internal_own; }
 const KilnTickStatsHostApi host_own{{sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION}, nullptr, nullptr, nullptr,
-                                    nullptr, nullptr, nullptr, nullptr};
+                                    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 const KilnTickStatsHostApi* tickstats_host_table() { return &host_own; }
 const KilnTickPostInternalApi post_own{{sizeof(KilnTickPostInternalApi), KILN_TICK_POST_INTERNAL_VERSION}, nullptr};
 const KilnTickPostInternalApi* tick_post_internal_table() { return &post_own; }
@@ -143,7 +143,7 @@ const void* table() { return nullptr; }
 int published = 0;
 void service_published(KilnOwner, std::string_view, uint32_t) { ++published; }
 }  // namespace caps
-const KilnBootInternalApi boot_internal_own{{sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION}, nullptr, nullptr};
+const KilnBootInternalApi boot_internal_own{{sizeof(KilnBootInternalApi), KILN_BOOT_INTERNAL_VERSION}, nullptr, nullptr, nullptr};
 const KilnBootInternalApi* boot_internal_table() { return &boot_internal_own; }
 namespace boot_svc {
 const AuthorApi author_own{{sizeof(AuthorApi), author_version}, nullptr};
@@ -304,6 +304,11 @@ void managed_host_view() {
     check(api_register_service_services(1, pets_state, &pets_tbl) == KILN_OK && api_service_managed_host(pets_state, 1) == &pets_tbl &&
               api_service_services(pets_state, 1) == &pets_tbl && !api_service(pets_state, 1) && !api_service_managed_host(pets_state, 2),
           "a Kiln service publishes kiln.internal.pets.state: the host and the services resolve it, the plugins never, nor a later version");
+    constexpr char rides_name[] = "kiln.internal.world.rides";
+    const KilnStr rides{rides_name, sizeof rides_name - 1};
+    check(api_register_service_services(1, rides, &holds_tbl) == KILN_OK &&
+          api_service_managed_host(rides, 1) == &holds_tbl && !api_service(rides, 1),
+          "only the host and Kiln services see kiln.world's rides table");
     constexpr char view_name[] = "kiln.internal.rider_view";
     const KilnStr riders{view_name, sizeof view_name - 1};
     check(api_register_service(1, riders, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
@@ -708,6 +713,21 @@ void hud_panel_host_view() {
     check(!api_service_managed_host(name, 1), "a revoked HUD bridge is unavailable");
 }
 
+// kiln.internal.ui.memory: kiln.ui publishes it, the managed host reads it, plugins never.
+void ui_memory_host_view() {
+    using namespace kiln;
+    constexpr char key[] = "kiln.internal.ui.memory";
+    const KilnStr name{key, sizeof(key) - 1};
+    const KilnServiceHeader table{16, 1};
+    alive.insert(13);
+    service_owner_add(13);
+    check(api_register_service_services(13, name, &table) == KILN_OK, "a Kiln service publishes the card-memory table");
+    check(api_service_managed_host(name, 1) == &table, "the host reads the card-memory table");
+    check(!api_service(name, 1), "plugins cannot bind the card-memory table");
+    alive.erase(13);
+    check(!api_service_managed_host(name, 1), "a revoked card-memory table is unavailable");
+}
+
 // kiln.internal.tickstats (since 0.2.0-dev.32.9): the services' view only. kiln.internal.tickstats.host (since
 // 0.2.0-dev.32.17): the managed host's view (Kiln.Host names its slowest handler of a step for worst.hostSlow) and, since
 // 0.2.0-dev.32.25, the services' (kiln.content names a slow part of its Pre); never the plugins'. Nobody publishes either name.
@@ -721,11 +741,11 @@ void tickstats_views() {
     const KilnStr host{KILN_TICKSTATS_HOST_SERVICE, std::strlen(KILN_TICKSTATS_HOST_SERVICE)};
     check(std::string_view(KILN_TICKSTATS_HOST_SERVICE) == "kiln.internal.tickstats.host" && internal_name(sv(host)),
           "the host's tick-stats note has a Kiln-internal name");
-    check(KILN_TICKSTATS_HOST_VERSION == 3u && sizeof(KilnTickStatsHostApi) == 64,
-          "kiln.internal.tickstats.host is append-only v3 (64 bytes)");
+    check(KILN_TICKSTATS_HOST_VERSION == 5u && sizeof(KilnTickStatsHostApi) == 88,
+          "kiln.internal.tickstats.host is append-only v5 (88 bytes)");
     check(api_service_managed_host(host, 1) == &tick::host_own &&
               api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own,
-          "the managed host's view resolves kiln.internal.tickstats.host v1 to v3");
+          "the managed host's view resolves kiln.internal.tickstats.host v1 to v5");
     check(api_service_managed_host(host, KILN_TICKSTATS_HOST_VERSION + 1) == nullptr, "...not for a later version");
     check(api_service_services(host, 1) == &tick::host_own &&
               api_service_services(host, KILN_TICKSTATS_HOST_VERSION) == &tick::host_own &&
@@ -785,6 +805,7 @@ int main() {
     internal_gate_views();
     registry_host_view();
     hud_panel_host_view();
+    ui_memory_host_view();
     managed_host_view();
     body_physics_host_view();
     resource_rules_host_view();

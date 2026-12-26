@@ -1,30 +1,58 @@
 // SPDX-License-Identifier: MIT
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 
 namespace Kiln.Host;
 
-/// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code. Its bytes are
-/// outside the managed heap (<see cref="PackageMemory"/>), and never a mapped file: the launcher and authors replace a
-/// package while the game runs, which Windows refuses for a mapped one.</summary>
+/// <summary>An immutable, validated zip snapshot. No open file, extraction, policy size caps or mod code. Until it is
+/// unpacked its bytes are outside the managed heap (<see cref="PackageMemory"/>), and never a mapped file: the launcher
+/// and authors replace a package while the game runs, which Windows refuses for a mapped one. Once unpacked
+/// (<see cref="ReadFrom"/>) the bytes go: every entry is read from its unpacked file. One that is lost, changed or locked
+/// there (a virus scanner, a cleaner) is read from the package's own file instead, which must still hold those very bytes
+/// (<see cref="FromSource"/>); otherwise it is an error that names it, never other data.</summary>
 internal sealed class ModPackage
 {
-    private readonly PackageMemory _bytes;
+    /// <summary>An unpacked file up to this size, and every DLL, is checked against its digest at each open; a bigger one
+    /// by its size alone, or a mod with large models would read each of them twice.</summary>
+    private const long SmallFile = 1024 * 1024;
+    /// <summary>A later look at the package's file compares it in blocks of this size (<see cref="Holds"/>).</summary>
+    internal const int Block = OnCores.Piece;
+    private byte[][] _blocks = [];          // SHA-256 of each block of the file, as it was read first
+    private readonly object _gate = new();
+    private readonly PackageMemory _bytes;  // disposed once unpacked
+    private string? _unpacked;              // then the folder the entries are read from
+    private string? _source;                // the file it was read from, to unpack it again (Reread)
+    private volatile bool _retired;         // this version is forgotten: its folder may be gone on purpose
+    private int _warned;                    // Warn was called: once for a package
+    /// <summary>Hears, once, that an unpacked file could not be used and the package's own file was read.</summary>
+    internal Action<string>? Warn { get; set; }
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private sealed record Entry(int Offset, int Compressed, long Size, ushort Method, uint Crc)
     {
         public byte[] Digest { get; set; } = [];
     }
     public IEnumerable<string> Names => _entries.Keys;
-    public string Hash { get; }
-    private ModPackage(PackageMemory bytes) { _bytes = bytes; Hash = Convert.ToHexStringLower(SHA256.HashData(bytes.Span)); }
+    public string Hash { get; private set; } = "";
+    /// <summary>The snapshot's bytes still held, for the memory line.</summary>
+    internal long HeldBytes => _bytes.IsClosed ? 0 : _bytes.Length;
+    private ModPackage(PackageMemory bytes) => _bytes = bytes;
     public static bool IsPackage(string path) => Path.GetExtension(path).Equals(".kiln", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Tests: a package file was opened to be read or compared, by its path.</summary>
+    internal static Action<string>? Looked;
+    /// <summary>Tests: a package file was read whole and checked, not just compared.</summary>
+    internal static Action<string>? Taken;
 
     public static ModPackage Read(string path, ModPackage? previous = null)
     {
+        Looked?.Invoke(path);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Read(input, previous);
+        var package = Read(input, previous);
+        if (package != previous) Taken?.Invoke(path);
+        return package;
     }
 
     /// <summary>The snapshot of an open, seekable stream (tests hand their own, and watch the memory).</summary>
@@ -32,7 +60,7 @@ internal sealed class ModPackage
     {
         if (previous != null && input.Length == previous._bytes.Length)
         {
-            if (Convert.ToHexStringLower(SHA256.HashData(input)) == previous.Hash) return previous;
+            if (previous.Holds(input)) return previous;
             input.Position = 0;
         }
         var length = input.Length;
@@ -43,8 +71,8 @@ internal sealed class ModPackage
             allocated?.Invoke(bytes);
             input.ReadExactly(bytes.Span);  // into the native memory: no second copy on the way
             if (input.ReadByte() != -1) throw Bad("package changed while reading");
-            var package = new ModPackage(bytes);
-            package.Validate();
+            var package = new ModPackage(bytes) { _source = (input as FileStream)?.Name };
+            package.Validate();  // and the hashes of the whole file and of its blocks
             return package;
         }
         catch
@@ -54,26 +82,182 @@ internal sealed class ModPackage
         }
     }
 
-    internal bool Matches(string name, FileStream file) => _entries.TryGetValue(name, out var e) &&
-        file.Length == e.Size && SHA256.HashData(file).AsSpan().SequenceEqual(e.Digest);
+    /// <summary>Whether <paramref name="input"/>, as long as the snapshot, still holds its bytes: the SHA-256 of each
+    /// block, those of a file on several cores (one SHA-256 over a large package took seconds, at every look). The blocks
+    /// are read one at a time and in order, for a hard disk.</summary>
+    private bool Holds(Stream input)
+    {
+        var length = (long)_bytes.Length;
+        var same = true;
+        var handle = (input as FileStream)?.SafeFileHandle;
+        void Compare(int i, OnCores.Buffer buffer)
+        {
+            if (!Volatile.Read(ref same)) return;
+            var at = (long)i * Block;
+            var block = buffer.Piece[..(int)Math.Min(Block, length - at)];
+            var read = handle is null ? OnCores.ReadInTurn(input, block) : OnCores.ReadInTurn(handle, block, at);
+            // a file shorter by now differs too
+            if (!SHA256.HashData(block[..read]).AsSpan().SequenceEqual(_blocks[i])) Volatile.Write(ref same, false);
+        }
+        if (handle is not null) OnCores.For(_blocks.Length, _ => Block, Compare);
+        else
+        {
+            using var buffer = new OnCores.Buffer();
+            for (var i = 0; i < _blocks.Length; i++) Compare(i, buffer);
+        }
+        return same && input.Length == length;
+    }
 
-    public ModFiles CreateFiles(string path, string name) => new(path, name, Open, Exists, () => Names);
+    internal long Size(string name) => _entries.TryGetValue(name, out var e) ? e.Size : 0;
+
+    internal bool Matches(string name, FileStream file, OnCores.Buffer buffer) => _entries.TryGetValue(name, out var e) &&
+        file.Length == e.Size && OnCores.Hash(file, buffer).Sha256.AsSpan().SequenceEqual(e.Digest);
+
+    public ModFiles CreateFiles(string path, string name) => new(path, name, Open, Exists, () => Names, Recorded);
 
     public bool Exists(string path) => _entries.ContainsKey(path);
+    private Entry Find(string path) =>
+        _entries.TryGetValue(path, out var entry) ? entry : throw new FileNotFoundException("no package entry", path);
+    private (long Size, byte[] Sha256) Recorded(string path) { var entry = Find(path); return (entry.Size, entry.Digest); }
+
+    /// <summary>The bytes are gone: entries are read from the unpacked files.</summary>
+    internal bool Released { get { lock (_gate) return _unpacked is not null; } }
+
+    /// <summary>The package is unpacked in <paramref name="root"/> (<see cref="ModPackageCache.Materialize"/>): from now on
+    /// its entries are read there, and its bytes are freed, once no stream opened before still reads them.</summary>
+    internal void ReadFrom(string root)
+    {
+        lock (_gate)
+        {
+            _unpacked = root;
+            _retired = false;  // unpacked once more after it was forgotten (a retry of the same candidate)
+            _bytes.Dispose();
+        }
+    }
+
+    /// <summary>This version is not loaded any more and its folder goes: a file asked of it afterwards is an error that says
+    /// so.</summary>
+    internal void Retire() => _retired = true;
+    internal bool Retired => _retired;
+
+    /// <summary>The bytes of an unpacked package, read again from its file: to unpack it once more.</summary>
+    internal ModPackage Reread()
+    {
+        var file = _source ?? throw new IOException("a mod package that was not read from a file cannot be unpacked again");
+        ModPackage again;
+        try { again = Read(file); }
+        catch (InvalidDataException e) { throw new IOException($"{Path.GetFileName(file)}: {e.Message}", e); }
+        if (again.Hash == Hash) return again;
+        again._bytes.Dispose();  // another version: its bytes go at once
+        throw new IOException($"{Path.GetFileName(file)} holds another version now: load the mod again");
+    }
+
     public Stream Open(string path)
     {
-        if (!_entries.TryGetValue(path, out var entry)) throw new FileNotFoundException("no package entry", path);
-        // The stream holds the memory's handle: it stays readable after the package is replaced or dropped.
-        var compressed = new UnmanagedMemoryStream(_bytes, entry.Offset, entry.Compressed);
-        return entry.Method == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress);
+        var entry = Find(path);
+        return InMemory(entry) ??
+            Unpacked(path, entry, digest: entry.Size <= SmallFile || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
     }
     public byte[] ReadBytes(string path)
     {
-        using var stream = Open(path);
-        if (_entries[path].Size > Array.MaxLength) throw new IOException("entry cannot be represented as a byte array");
-        var bytes = GC.AllocateUninitializedArray<byte>((int)_entries[path].Size);
-        stream.ReadExactly(bytes);
+        var entry = Find(path);
+        if (entry.Size > Array.MaxLength) throw new IOException("entry cannot be represented as a byte array");
+        var bytes = GC.AllocateUninitializedArray<byte>((int)entry.Size);
+        var memory = InMemory(entry);
+        using (var stream = memory ?? Unpacked(path, entry, digest: false)) stream.ReadExactly(bytes);
+        // read whole, the digest costs little: every unpacked file is checked here, whatever its size
+        return memory is not null || SHA256.HashData(bytes).AsSpan().SequenceEqual(entry.Digest) ? bytes
+            : Instead(path, entry, "is not what the package holds");
+    }
+
+    private Stream? InMemory(Entry entry)
+    {
+        Stream compressed;
+        // under the lock: ReadFrom frees the bytes only when no stream holds them
+        lock (_gate)
+        {
+            if (_unpacked is not null) return null;
+            compressed = new EntryStream(_bytes, entry.Offset, entry.Compressed);
+        }
+        return entry.Method == 0 ? compressed : new DeflateStream(compressed, CompressionMode.Decompress);
+    }
+
+    private Stream Unpacked(string path, Entry entry, bool digest)
+    {
+        if (path.EndsWith('/')) return new MemoryStream([], writable: false);  // a folder entry holds nothing
+        string why;
+        FileStream? stream = null;
+        try
+        {
+            // FileShare.Read: nobody writes into it while it is open (Windows, Wine), so what was checked is what is read
+            stream = new FileStream(Path.Combine(_unpacked!, path.Replace('/', Path.DirectorySeparatorChar)),
+                FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length != entry.Size) why = $"has {stream.Length} bytes, not the {entry.Size} the package holds";
+            else if (digest && !SHA256.HashData(stream).AsSpan().SequenceEqual(entry.Digest)) why = "is not what the package holds";
+            else
+            {
+                stream.Position = 0;
+                return stream;
+            }
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { why = "is missing"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { why = "cannot be read (" + e.Message + ")"; }
+        stream?.Dispose();
+        return new MemoryStream(Instead(path, entry, why), writable: false);
+    }
+
+    /// <summary>What an unusable unpacked file should have held (<see cref="FromSource"/>), or the error that names it.</summary>
+    private byte[] Instead(string path, Entry entry, string why)
+    {
+        if (FromSource(entry) is not { } bytes) throw Lost(path, why);
+        if (Interlocked.Exchange(ref _warned, 1) == 0)
+            Warn?.Invoke($"{path} of the mod package {Path.GetFileName(_source)} {why} in {_unpacked}: it was read from the package itself. " +
+                "The next start unpacks the package again");
         return bytes;
+    }
+
+    /// <summary>An entry's bytes from the file the package was read from, or null when it does not hold them any more (an
+    /// update, a removed mod). The digest decides, so another version of the package never answers.</summary>
+    private byte[]? FromSource(Entry entry)
+    {
+        if (_retired || _source is null || entry.Size > Array.MaxLength) return null;
+        try
+        {
+            using var file = new FileStream(_source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length != _bytes.Length) return null;
+            file.Position = entry.Offset;
+            using Stream data = entry.Method == 0 ? file : new DeflateStream(file, CompressionMode.Decompress);
+            var bytes = GC.AllocateUninitializedArray<byte>((int)entry.Size);
+            data.ReadExactly(bytes);
+            return SHA256.HashData(bytes).AsSpan().SequenceEqual(entry.Digest) ? bytes : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
+    // Not FileNotFoundException for a lost file: a mod takes that for a file its package never had.
+    private IOException Lost(string path, string why) => new($"{path} of the mod package {Path.GetFileName(_source)} {why} " +
+        $"in {_unpacked}. " + (_retired ? "This version of the mod is not loaded any more."
+            : "The package file does not give it either (updated or removed). Restart the game or the server: Kiln unpacks the package again."));
+
+    /// <summary>A stream over the bytes in memory. It holds them: <see cref="ReadFrom"/> frees them after the last one.</summary>
+    private sealed class EntryStream : UnmanagedMemoryStream
+    {
+        private PackageMemory? _held;
+
+        public EntryStream(PackageMemory bytes, long offset, long length) : base(bytes, offset, length)
+        {
+            var added = false;
+            bytes.DangerousAddRef(ref added);
+            _held = bytes;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            Interlocked.Exchange(ref _held, null)?.DangerousRelease();
+        }
+
+        ~EntryStream() => Dispose(false);
     }
     public string ReadText(string path) { using var reader = new StreamReader(Open(path)); return reader.ReadToEnd(); }
 
@@ -120,7 +304,6 @@ internal sealed class ModPackage
         var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ranges = new List<(long Start, long End)>();
         long declaredTotal = 0, actualTotal = 0;
-        var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             if (U32(at) != 0x02014b50) throw Bad("missing central header");
@@ -200,10 +383,36 @@ internal sealed class ModPackage
             previous = range.End;
         }
         // Establish all ranges first. An overlapping archive must not multiply the work of inflating one range.
-        foreach (var (name, e) in _entries)
+        // On several cores: each entry, then the whole file's SHA-256 and each block's (Holds). The error is that of the
+        // first bad entry in the archive's order.
+        var entries = _entries.ToArray();
+        var length = (long)_bytes.Length;
+        var sizes = new long[entries.Length];
+        var blocks = new byte[(int)((length + Block - 1) / Block)][];
+        var whole = entries.Length + blocks.Length;
+        OnCores.For(whole + 1, i => i < entries.Length ? entries[i].Value.Size : i < whole ? Block : long.MaxValue, i =>
+        {
+            if (i < entries.Length) sizes[i] = Check(entries[i].Key, entries[i].Value);
+            else if (i == whole) Hash = Convert.ToHexStringLower(SHA256.HashData(_bytes.Span));
+            else
+            {
+                var at = (i - entries.Length) * (long)Block;
+                blocks[i - entries.Length] = SHA256.HashData(_bytes.Span.Slice((int)at, (int)Math.Min(Block, length - at)));
+            }
+        });
+        _blocks = blocks;
+        actualTotal += sizes.Sum();
+        if (actualTotal != declaredTotal) throw Bad("total size mismatch");
+        if (!Exists(Manifest.FileName)) throw Bad("missing root " + Manifest.FileName);
+    }
+
+    /// <summary>Reads one entry to its end: its size and CRC are the archive's, and its SHA-256 is kept. Its size.</summary>
+    private long Check(string name, Entry e)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(81920);
+        try
         {
             var unpacked = e.Size;
-            var crc = e.Crc;
             using var stream = Open(name);
             using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             long actual = 0; uint checksum = uint.MaxValue;
@@ -214,15 +423,14 @@ internal sealed class ModPackage
                 if (read > unpacked - actual) throw Bad("expanded size exceeds declared size: " + name);
                 actual += read;
                 digest.AppendData(buffer, 0, read);
-                foreach (var b in buffer.AsSpan(0, read)) checksum = CrcTable[(checksum ^ b) & 255] ^ (checksum >> 8);
+                checksum = Crc32(checksum, buffer.AsSpan(0, read));
             }
             if (actual != unpacked) throw Bad("expanded size differs from declared size: " + name);
-            if (~checksum != crc) throw Bad("CRC mismatch: " + name);
+            if (~checksum != e.Crc) throw Bad("CRC mismatch: " + name);
             e.Digest = digest.GetHashAndReset();
-            actualTotal += actual;
+            return actual;
         }
-        if (actualTotal != declaredTotal) throw Bad("total size mismatch");
-        if (!Exists(Manifest.FileName)) throw Bad("missing root " + Manifest.FileName);
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     private void Zip64(long at, int length, ref long unpacked, ref long compressed, ref long offset)
@@ -247,10 +455,36 @@ internal sealed class ModPackage
         if (unpacked == uint.MaxValue || compressed == uint.MaxValue || offset == uint.MaxValue) throw Bad("missing ZIP64 sizes");
     }
 
-    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(i =>
+    // CRC-32 eight bytes a round (slicing-by-8): a byte at a time it was a large part of reading a large package.
+    private static readonly uint[] CrcTable = MakeCrcTable();
+    private static uint[] MakeCrcTable()
     {
-        var crc = (uint)i;
-        for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+        var table = new uint[8 * 256];
+        for (var i = 0; i < 256; i++)
+        {
+            var crc = (uint)i;
+            for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xedb88320 ^ (crc >> 1) : crc >> 1;
+            table[i] = crc;
+        }
+        for (var i = 256; i < table.Length; i++) table[i] = (table[i - 256] >> 8) ^ table[table[i - 256] & 255];
+        return table;
+    }
+
+    /// <summary>The CRC-32 of <paramref name="data"/> after <paramref name="crc"/> (no inversion before or after).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static uint Crc32(uint crc, ReadOnlySpan<byte> data)
+    {
+        var table = CrcTable;
+        for (; data.Length >= 8; data = data[8..])
+        {
+            var low = BinaryPrimitives.ReadUInt32LittleEndian(data) ^ crc;
+            var high = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
+            crc = table[0x700 + (int)(low & 255)] ^ table[0x600 + (int)((low >> 8) & 255)] ^
+                table[0x500 + (int)((low >> 16) & 255)] ^ table[0x400 + (int)(low >> 24)] ^
+                table[0x300 + (int)(high & 255)] ^ table[0x200 + (int)((high >> 8) & 255)] ^
+                table[0x100 + (int)((high >> 16) & 255)] ^ table[(int)(high >> 24)];
+        }
+        foreach (var b in data) crc = table[(int)((crc ^ b) & 255)] ^ (crc >> 8);
         return crc;
-    }).ToArray();
+    }
 }

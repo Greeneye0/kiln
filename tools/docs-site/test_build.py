@@ -55,6 +55,7 @@ class Build(unittest.TestCase):
         (self.out / "mdk-stage").mkdir(parents=True)
         (self.out / "mdk-stage/Kiln.Api.xml").write_text(
             "<doc><assembly><name>Kiln.Api</name></assembly><members/></doc>")
+        (self.out / "mdk-stage/Kiln.Api.dll").touch()
         tool = self.out / "tools/docfx/.store/mock"
         (tool / "templates").mkdir(parents=True)
         (tool / "docfx.dll").touch()
@@ -74,6 +75,7 @@ elif sys.argv[1] == "exec":
     action = sys.argv[3]
     if action == "metadata":
         config = json.loads(pathlib.Path(sys.argv[4]).read_text())
+        pathlib.Path(os.environ["KILN_OUT"], "sources.json").write_text(json.dumps(config["metadata"][0]["src"]))
         dest = pathlib.Path(config["metadata"][0]["dest"])
         dest.mkdir(parents=True, exist_ok=True)
         typed = os.environ["MOCK_METADATA"] == "typed"
@@ -202,6 +204,20 @@ else:
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("Kiln.Mock", result.stderr)
         self.assertTrue((self.out / "docs-site/index.html").is_file())
+
+    def test_docfx_reads_the_assemblies_in_one_order(self):
+        """Of a type that two assemblies have it keeps the first one it reads, and Kiln.Creatures' RulesStatus is the obsolete one."""
+        for name in ("Kiln.World", "Kiln.Creatures", "Kiln.Rules", "Kiln.Host", "Kiln.Sdk.Build", "Other"):
+            (self.out / f"mdk-stage/{name}.dll").touch()
+        self.assertEqual(self.build("typed").returncode, 0)
+        read = json.loads((self.out / "sources.json").read_text())
+        self.assertEqual([s["files"] for s in read], [["Kiln.Api.dll"], ["Kiln.Rules.dll"], ["Kiln.World.dll"], ["Kiln.Creatures.dll"]])
+
+    def test_a_stage_without_assemblies_fails(self):
+        (self.out / "mdk-stage/Kiln.Api.dll").unlink()
+        result = self.build("typed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("docs-site: no assembly in", result.stderr)
 
     def test_new_undocumented_members_fail_with_strict(self):
         result = self.build("missing", strict=True)

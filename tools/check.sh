@@ -488,7 +488,7 @@ else
     (cd "$repo" && cargo check --locked "${argv[@]}") >>"$work/crates.log" 2>&1 || bad+=("cargo check --locked $args")
   done
   if ((${#bad[@]})); then
-    grep -E '^error' "$work/crates.log" | sort | uniq -c | head -10
+    grep -E '^(error|AssertionError)' "$work/crates.log" | sort | uniq -c | head -10
     result crates FAILED $((SECONDS - t)) "does not compile on its own features: $(printf '%s; ' "${bad[@]}")(log: $work/crates.log)"
     failed+=(crates)
   else

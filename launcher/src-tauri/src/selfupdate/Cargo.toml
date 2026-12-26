@@ -1,0 +1,38 @@
+# The self-update of the direct builds (frostdev.io, GitHub), a crate of its own so that only the direct program links it:
+# the Nexus Mods build holds none of its code, feeds or key (Nexus Mods does not allow programs that update themselves).
+# It implements kiln_launcher_lib::program::SelfUpdate; ../main.rs registers it (feature self-update of ../../Cargo.toml).
+[package]
+name = "kiln-launcher-update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Kiln Launcher's self-update: signed updates of the AppImage and the NSIS install (direct builds only)"
+build = "build.rs"
+
+[lib]
+path = "mod.rs"
+doctest = false
+
+[features]
+# Update tests only: KILN_UPDATE_FEEDS may point the self-update at loopback feeds (always on in debug builds). Never in
+# shipped bundles.
+update-test-feeds = []
+
+[build-dependencies]
+# ../../windows/manifest.rs: the Windows application manifest in the test binary, as in ../Cargo.toml
+embed-resource = "3"
+
+[dependencies]
+kiln-launcher-lib = { path = ".." }
+kiln-manage = { path = "../../../../crates/kiln-manage" }
+tauri = "2.12"
+# signed (minisign) updates of the AppImage and the NSIS install
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+kiln-manage = { path = "../../../../crates/kiln-manage", features = ["test-version"] }
+# the tests drive the real updater plugin on a mock app
+tauri = { version = "2.12", features = ["test"] }

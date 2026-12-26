@@ -1,0 +1,10 @@
+{
+  "id": "hit-listener",
+  "name": "Hit listener",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "HitListener.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only: a mod that listens to hits and changes none, as many mods do. While it is there Kiln holds every hit one step for it. Every hit it hears is the lab event hit-listener.heard."
+}

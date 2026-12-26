@@ -295,6 +295,30 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
     }
 
+    /// <summary>Whether the player's copy <paramref name="offered"/> shows the storage this world sent it last: that pair is
+    /// in it, in use or kept, or (after many saves elsewhere) its note of what this world put into it last says so.</summary>
+    /// <param name="same">It does not show it, and holds the same items as this world all the same.</param>
+    internal bool Shows(CharacterKey character, string? offered, out bool same)
+    {
+        same = false;
+        try
+        {
+            var pair = CharacterStore.StorageSentOf(character);
+            var theirs = offered is null ? null : PlayerStorageDocument.Read(offered, character.Id);
+            if (theirs?.NumberOf(pair) is not null) return true;
+            if (theirs is { ReadOnly: true } || Read(character) is not { ReadOnly: false } mine) return false;
+            if (mine.NumberOf(pair) is { } number && theirs?.Seen(SavesRuntime.WorldId)?.Revision >= number) return true;
+            same = PlayerStorageDocument.HeldId(mine.Data["current"]!.AsObject())
+                == (theirs is null ? PlayerStorageDocument.NoItems : PlayerStorageDocument.HeldId(theirs.Data["current"]!.AsObject()));
+            return false;
+        }
+        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException or OverflowException
+            or System.Text.Json.JsonException or ArgumentException)
+        {
+            return false;  // a damaged copy shows nothing; the join says so, and their progress is still decided about
+        }
+    }
+
     /// <summary>The character came back: nothing of the visit before is sent any more, not even before this one's join.</summary>
     internal void NewVisit(CharacterKey character)
     {

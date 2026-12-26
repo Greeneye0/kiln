@@ -35,7 +35,7 @@ struct Mod {
 };
 std::recursive_mutex g_mutex;
 std::set<std::wstring> g_loaded_paths;
-int g_next_index=0,loads=0,inits=0,checks=0,failures=0;
+int g_next_index=0,loads=0,inits=0,gates=0,checks=0,failures=0;
 bool fail_load=false,fail_init=false,unsupported=false;
 const char* kPhases[]={"dllmain","early","boot","world"};
 void check(bool b,const char* s){++checks;if(!b){++failures;std::cerr<<"FAIL "<<s<<"\n";}}
@@ -63,13 +63,13 @@ std::wstring to_wide(const std::string& s){return {s.begin(),s.end()};}
 std::string u8(const fs::path& p){return p.string();}
 std::wstring final_path(const fs::path& p){return p.wstring();}
 namespace profile {struct State {std::string data_dir;} test_state;const State& state(){return test_state;}}
-void declare_gate(const Mod&){}
 namespace reg {KilnOwner owner_create(const std::string&){return 1;}void owner_revoke(KilnOwner){}}
 double now_ms(){return 100;}
 const KilnApi* api(){return nullptr;}
 struct Image {uint32_t side=KILN_SIDE_CLIENT;};const Image& image(){static Image i;return i;}
 bool hooks_enabled(){return true;}
 struct Boot {uint32_t play_once=0;};const Boot& boot_info(){static Boot b;return b;}
+void declare_gate(const Mod& m){check(m.owner && !m.init_called,"the Gate gets a mod's generation once the mod has an owner, before its init");++gates;}
 KilnStr kstr(const std::string& s){return {s.data(),s.size()};}
 #define KLOG_I(...) ((void)0)
 #define KLOG_W(...) ((void)0)
@@ -99,6 +99,7 @@ int main(int,char** argv){
   if(mode==0){check(m.ctx.id.ptr==m.id.data() && m.ctx.directory.ptr==m.folder.data(),"init context strings retain their stable mod storage");
    int before=loads;load_mod(m,1);check(loads==before,"a completed native cannot load twice");}
  }
+ check(gates==3 && inits==3,"a mod whose DLL loads is declared to the Gate, one whose DLL fails is not");
  Mod busy;busy.folder=game.string();busy.loading=true;int before=loads;load_mod(busy,1);
  check(loads==before,"an in-progress native cannot load twice");
  fail_load=fail_init=unsupported=false;start_guard::skip_next=true;

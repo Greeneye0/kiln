@@ -1,0 +1,4 @@
+model memory: no room for 'cave_wyrm_body' (a model of Big Mod): the game's model memory is full, so it is missing in the game
+model memory: no room for 'cave_wyrm_body': the game's model memory is full, so it is missing in the game
+model memory: no room for a model: the game's model memory is full, so something is missing in the game
+model memory: the game could not load the model 'cave_wyrm_body' (a model of Big Mod) and gave no reason

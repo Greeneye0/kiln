@@ -1,74 +1,172 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "assets",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/assets.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/assets.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Assets/Assets.cs:519-524": "public static void OverrideTexture",
-    "managed/services/Kiln.Assets/AssetsCapabilities.cs:55": "if (!hooks.Content) ServiceCaps",
-    "managed/services/Kiln.Assets/AssetsCapabilities.cs:56-61": "if (client && !hooks",
-    "managed/services/Kiln.Assets/AssetsCapabilities.cs:63-70": "ServiceCaps.Static(Caps.Catalog, hooks",
-    "native/core/abi/services/kiln_assets.h:58": "#define KILN_ASSETS_SERVICE",
-    "native/core/abi/services/kiln_assets_vfx.h:10-30": "#define KILN_ASSETS_VFX_SERVICE",
-    "native/services/assets/assets.cpp:99-166": "KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const Rgba& img, std::string* why) {",
-    "native/services/assets/assets.cpp:1239-1241": "const KilnAssetsVfxApi",
-    "native/services/assets/assets.cpp:1442-1469": "bool disk_admit(std::string* why)",
-    "native/services/assets/assets.cpp:1675-1723": "if (api->abi_version",
-    "native/services/assets/assets.cpp:1725": "if (api->register_service",
-    "native/services/assets/assets.h:100-119": "// ------------------------------------------------------------------------------------------- engine",
-    "native/services/assets/assets.h:102": "struct DataSpan { //",
-    "native/services/assets/assets.h:107": "struct TypeList { //",
-    "native/services/assets/assets.h:114": "struct KeyOfResult {",
-    "native/services/assets/assets.h:396": "constexpr uint32_t kSynthBase",
-    "native/services/assets/container_disk.h:176-197": "Result publish_locked(uint64_t off",
-    "native/services/assets/container_disk_win.cpp:117-174": "void disk_report_capability()",
-    "native/services/assets/container_disk_win.cpp:177-208": "disk::Container* disk_container_open(",
-    "native/services/assets/hooks.cpp:54": "int64_t g_kfc_header",
-    "native/services/assets/hooks.cpp:120-131": "void on_init_after(gf",
-    "native/services/assets/hooks.cpp:120-185": "void on_init_after(gf",
-    "native/services/assets/hooks.cpp:133-147": "void on_by_key_before",
-    "native/services/assets/hooks.cpp:133-185": "void on_by_key_before",
-    "native/services/assets/hooks.cpp:151-184": "void on_data_before(",
-    "native/services/assets/hooks.cpp:164": "out->data = sv->data",
-    "native/services/assets/hooks.cpp:184": "if (const Key* k = v",
-    "native/services/assets/hooks.cpp:191": "void merge_by_type_out",
-    "native/services/assets/hooks.cpp:191-207": "void merge_by_type_out",
-    "native/services/assets/hooks.cpp:269-301": "ev.set_result(ev.out",
-    "native/services/assets/hooks.cpp:273": "struct MapView {",
-    "native/services/assets/hooks.cpp:273-285": "struct MapView {",
-    "native/services/assets/hooks.cpp:300": "const uint8_t* build_merged",
-    "native/services/assets/hooks.cpp:401-434": "void on_cmap_after(gf",
-    "native/services/assets/hooks.cpp:454": "};\nstd::string g_container_utf8;",
-    "native/services/assets/hooks.cpp:458-526": "void on_io_create_override",
-    "native/services/assets/hooks.cpp:487-571": "const std::string& disk_utf8 = ioring_disk_path();",
-    "native/services/assets/hooks.cpp:520-540": "const std::string& kiln_path",
-    "native/services/assets/hooks.cpp:687-707": "if (g_disk_on.load(std",
-    "native/services/assets/hooks.cpp:740-765": "BOOL WINAPI hk_CloseHandle",
-    "native/services/assets/hooks.cpp:939-974": "std::atomic<bool> g_room_warned",
-    "native/services/assets/hooks.cpp:949-955": "void on_populate_before",
-    "native/services/assets/hooks.cpp:1256-1284": "bool install_resource_hooks",
-    "native/services/assets/hooks.cpp:1290-1377": {"text": "bool install_content_hooks", "offset": 3},
-    "native/services/assets/hooks.cpp:1351-1353": "void* a = patch_iat(\"",
-    "native/services/assets/hooks.cpp:1388": "void* d = g_GetProcAddress",
-    "native/services/assets/hooks.cpp:1417-1434": "bool install_ui_hooks",
-    "native/services/assets/image.cpp:22-41": "enum PF : uint32_t {",
-    "native/services/assets/kiln_assets_internal.h:65-77": "#define KILN_ASSETS_INTERNAL_SERVICE",
-    "native/services/assets/loaded.cpp:179-192": "bool resolve_view(const",
-    "native/services/assets/loaded.cpp:194-260": "bool resolve_view_with",
-    "native/services/assets/loaded.cpp:460-472": "const char* write_refusal",
-    "native/services/assets/loaded.cpp:487-592": "const std::uint32_t reply_size",
-    "native/services/assets/loaded_prod.cpp:234-266": "if (!g_api || !g_api->service) {",
-    "native/services/assets/loaded_prod.cpp:399-416": "void loaded_report_capability",
-    "native/services/assets/loaded_prod.cpp:405-418": "const char* write_off",
-    "native/services/assets/store.cpp:1286-1303": "if (disk::Container* c = disk::active().load",
-    "native/services/assets/store.cpp:2058-2062": "KilnResult KILN_CALL op_vfx_resource_put",
-    "native/services/assets/store.cpp:2307-2326": "bool store_disk_admit(disk::Container* c",
-    "native/services/assets/store.cpp:2483-2508": "const HashK blob = content_hash_of",
-    "native/services/assets/store.cpp:2483-2536": "const HashK blob = content_hash_of",
-    "native/services/assets/vfx_preflight.h:13": "constexpr uint32_t kVfxType",
-    "native/services/engine/memory_win.cpp:56": "if (current < 0 || current",
-    "native/services/engine/resolve.cpp:130-140": "if (!view.image || !add(view.image, layout.write",
-    "sigdb/symbols/client.d/assets.json:52": "\"assets.ui_icons\": {",
-    "sigdb/symbols/server.d/assets.json:101": "\"assets.resources\": {",
-    "sigdb/symbols/server.d/assets.json:116": "\"assets.content\": {"
+    "managed/services/Kiln.Assets/Assets.cs#Assets.OverrideTexture": [
+      "public static void OverrideTexture"
+    ],
+    "managed/services/Kiln.Assets/AssetsCapabilities.cs#Assets.ReportCapabilities": [
+      "if (!hooks.Content) ServiceCaps",
+      "if (client && !hooks",
+      "ServiceCaps.Static(Caps.Catalog, hooks"
+    ],
+    "native/core/abi/services/kiln_assets.h#KILN_ASSETS_SERVICE": [
+      "#define KILN_ASSETS_SERVICE"
+    ],
+    "native/core/abi/services/kiln_assets_vfx.h#KilnAssetsVfxApi": [
+      "typedef struct KilnAssetsVfxApi"
+    ],
+    "native/services/assets/assets.cpp#ioring_decide_now": [
+      "void ioring_decide_now"
+    ],
+    "native/services/assets/assets.cpp#kVfxTable": [
+      "const KilnAssetsVfxApi"
+    ],
+    "native/services/assets/assets.cpp#kiln_plugin_main": [
+      "if (api->abi_version",
+      "if (api->register_service"
+    ],
+    "native/services/assets/assets.cpp#texture_override_img": [
+      "KilnResult texture_override_img(KilnOwner owner, const KilnAssetKey* key, const Rgba& img, std::string* why) {"
+    ],
+    "native/services/assets/assets.h#DataSpan": [
+      "// ------------------------------------------------------------------------------------------- engine"
+    ],
+    "native/services/assets/assets.h#DataSpan::data": [
+      "struct DataSpan { //"
+    ],
+    "native/services/assets/assets.h#KeyOfResult::error": [
+      "struct KeyOfResult {"
+    ],
+    "native/services/assets/assets.h#TypeList::error": [
+      "struct TypeList { //"
+    ],
+    "native/services/assets/assets.h#kSynthBase": [
+      "constexpr uint32_t kSynthBase"
+    ],
+    "native/services/assets/container_disk.h#Container::publish_locked": [
+      "Result publish_locked(uint64_t off"
+    ],
+    "native/services/assets/container_disk_win.cpp#disk_container_open": [
+      "disk::Container* disk_container_open("
+    ],
+    "native/services/assets/container_disk_win.cpp#disk_report_decision": [
+      "// The decision's row"
+    ],
+    "native/services/assets/hooks.cpp#IoCfg": [
+      "struct IoCfg {"
+    ],
+    "native/services/assets/hooks.cpp#MapView": [
+      "struct MapView {"
+    ],
+    "native/services/assets/hooks.cpp#build_merged": [
+      "const uint8_t* build_merged"
+    ],
+    "native/services/assets/hooks.cpp#g_kfc_header": [
+      "int64_t g_kfc_header"
+    ],
+    "native/services/assets/hooks.cpp#hk_CloseHandle": [
+      "BOOL WINAPI hk_CloseHandle"
+    ],
+    "native/services/assets/hooks.cpp#hk_CreateFileW": [
+      "if (g_disk_on.load(std"
+    ],
+    "native/services/assets/hooks.cpp#install_content_hooks": [
+      "bool install_content_hooks",
+      "void* a = patch_iat(\"",
+      "void* d = g_GetProcAddress"
+    ],
+    "native/services/assets/hooks.cpp#install_resource_hooks": [
+      "bool install_resource_hooks"
+    ],
+    "native/services/assets/hooks.cpp#install_ui_hooks": [
+      "bool install_ui_hooks"
+    ],
+    "native/services/assets/hooks.cpp#merge_by_type_out": [
+      "void merge_by_type_out"
+    ],
+    "native/services/assets/hooks.cpp#on_by_key_before": [
+      "void on_by_key_before"
+    ],
+    "native/services/assets/hooks.cpp#on_cmap_after": [
+      "void on_cmap_after(gf"
+    ],
+    "native/services/assets/hooks.cpp#on_data_before": [
+      "void on_data_before(",
+      "out->data = sv->data"
+    ],
+    "native/services/assets/hooks.cpp#on_init_after": [
+      "void on_init_after(gf"
+    ],
+    "native/services/assets/hooks.cpp#on_io_create_override": [
+      "void on_io_create_override",
+      "const std::string& disk_utf8 = ioring_disk_path();",
+      "const std::string& kiln_path"
+    ],
+    "native/services/assets/hooks.cpp#on_key_of_before": [
+      "if (const Key* k = v"
+    ],
+    "native/services/assets/hooks.cpp#on_populate_before": [
+      "void on_populate_before"
+    ],
+    "native/services/assets/hooks.cpp#view_map": [
+      "bool view_map(const void"
+    ],
+    "native/services/assets/image.cpp#PF": [
+      "enum PF : uint32_t {"
+    ],
+    "native/services/assets/kiln_assets_internal.h": [
+      "#define KILN_ASSETS_INTERNAL_SERVICE"
+    ],
+    "native/services/assets/loaded.cpp#compare_exchange_named": [
+      "const std::uint32_t reply_size"
+    ],
+    "native/services/assets/loaded.cpp#resolve_view": [
+      "bool resolve_view(const"
+    ],
+    "native/services/assets/loaded.cpp#resolve_view_with": [
+      "bool resolve_view_with"
+    ],
+    "native/services/assets/loaded.cpp#write_refusal": [
+      "const char* write_refusal"
+    ],
+    "native/services/assets/loaded_prod.cpp#bind": [
+      "if (!g_api || !g_api->service) {"
+    ],
+    "native/services/assets/loaded_prod.cpp#loaded_report_capability": [
+      "void loaded_report_capability",
+      "const char* write_off"
+    ],
+    "native/services/assets/store.cpp#add_blob_locked": [
+      "KilnResult add_blob_locked"
+    ],
+    "native/services/assets/store.cpp#op_icon_register": [
+      "const HashK blob = content_hash_of"
+    ],
+    "native/services/assets/store.cpp#op_vfx_resource_put": [
+      "KilnResult KILN_CALL op_vfx_resource_put"
+    ],
+    "native/services/assets/store.cpp#store_disk_admit": [
+      "bool store_disk_admit(disk::Container* c"
+    ],
+    "native/services/assets/vfx_preflight.h#kVfxType": [
+      "constexpr uint32_t kVfxType"
+    ],
+    "native/services/engine/memory_win.cpp#try_shared": [
+      "if (current < 0 || current"
+    ],
+    "native/services/engine/resolve.cpp#resolve_owners": [
+      "if (!view.image || !add(view.image, layout.write"
+    ],
+    "sigdb/symbols/client.d/assets.json#assets.ui_icons": [
+      "\"assets.ui_icons\": {"
+    ],
+    "sigdb/symbols/server.d/assets.json#assets.content": [
+      "\"assets.content\": {"
+    ],
+    "sigdb/symbols/server.d/assets.json#assets.resources": [
+      "\"assets.resources\": {"
+    ]
   }
 }

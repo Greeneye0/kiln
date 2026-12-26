@@ -124,8 +124,9 @@ public static class Taming
     /// <summary>Reads tamings from JSON (one definition, or an array of them; docs/kiln/modding/taming.md) and registers
     /// each as <see cref="Define"/> does. Item ids are the items registry's (<c>game:material_t1_wood_logs</c>) or an item
     /// id (<c>0xb59dfc2c</c>); creatures are creatures registry ids. Item ids resolve against the game's items when the JSON is
-    /// read, so call it once <c>Items.Available</c> is true (the game's items are readable); a mod's own items are named by a
-    /// <c>TamingBlock</c> of Kiln.Blocks, or in C# by their <see cref="ItemId"/>.</summary>
+    /// read, so a JSON that names an item is defined once <c>Items.All</c> has items (the game's items are read a few seconds
+    /// after a world starts, so not in <c>OnLoad</c>; <c>Items.Available</c> only says the service is loaded); a mod's own
+    /// items are named by a <c>TamingBlock</c> of Kiln.Blocks, or in C# by their <see cref="ItemId"/>.</summary>
     /// <param name="json">One taming object, or an array of them. Fields: <c>id</c>, <c>creatures</c>, <c>steps</c>
     /// (each with a <c>kind</c> of <c>feed</c>, <c>weaken</c>, <c>tool</c> or <c>native</c>), and the optional
     /// <c>rangeMeters</c>, <c>requireThresholdUntilCommit</c>, <c>inactivitySeconds</c>, <c>maxAttemptSeconds</c>,

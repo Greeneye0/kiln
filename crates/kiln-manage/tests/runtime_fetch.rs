@@ -512,7 +512,7 @@ fn a_first_download_makes_the_published_zip_and_is_ready() {
     // one request, with the tool's name and nothing about the player
     let seen = lab.net.seen();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].headers, [("Accept-Encoding".to_string(), "identity".to_string()), ("User-Agent".to_string(), format!("kiln/{}", kiln_manage::VERSION))]);
+    assert_eq!(seen[0].headers, [("Accept-Encoding".to_string(), "identity".to_string()), ("User-Agent".to_string(), format!("kiln/{}", kiln_manage::version()))]);
     // one bar that only goes up
     let bar: Vec<f32> = p.reports.iter().filter_map(|r| r.0).collect();
     assert!(bar.windows(2).all(|w| w[0] <= w[1]) && bar.last() == Some(&1.0), "{bar:?}");

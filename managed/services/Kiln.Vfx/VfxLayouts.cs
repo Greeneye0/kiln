@@ -10,6 +10,9 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -231,6 +234,10 @@ internal static class VfxLayouts
     internal static readonly ConcurrentDictionary<Guid, (string Mod, string Name)> KilnNames = new();
     private static readonly ConcurrentDictionary<Guid, VfxLayout> KilnLayouts = new();
 
+    /// <summary>Boot-copied game VFX by copy GUID: base game VFX GUID, defining mod id, and copy name (kiln.resource_copies v1).</summary>
+    internal static readonly ConcurrentDictionary<Guid, (Guid Base, string Mod, string Name)> CopyBases = new();
+    private static volatile bool _nativeCopiesSynced;
+
     /// <summary>The game's VFX that take parameters; empty in a game the catalog is not for (<see cref="Unusable"/>).</summary>
     public static IReadOnlyList<VfxLayout> Game => Unusable is null ? _game.Value.All : [];
 
@@ -272,13 +279,88 @@ internal static class VfxLayouts
     /// <summary>A mod's VFX, by the name it was given.</summary>
     public static void NoteKiln(Guid vfx, string mod, string name) => KilnNames.TryAdd(vfx, (mod, name));
 
-    /// <summary>A mod's VFX that was noted: a Kiln VFX, with Kiln's parameters.</summary>
-    public static bool IsKilns(Guid vfx) => KilnNames.ContainsKey(vfx);
+    /// <summary>A mod's boot copy of a game VFX: its parameter layout comes from <paramref name="baseVfx"/> in the game catalog,
+    /// never from Kiln's 6-parameter layout even if <see cref="VfxId.Named(string, string)"/> also noted the same GUID.</summary>
+    private static void NoteCopy(Guid copyVfx, Guid baseVfx, string mod, string name)
+    {
+        if (copyVfx == Guid.Empty || baseVfx == Guid.Empty) return;
+        CopyBases[copyVfx] = (baseVfx, mod, name);
+    }
+
+    /// <summary>True when <paramref name="vfx"/> is a boot copy of a game VFX.</summary>
+    public static bool IsCopy(Guid vfx)
+    {
+        if (vfx == Guid.Empty) return false;
+        if (CopyBases.ContainsKey(vfx)) return true;
+        EnsureNativeCopiesSynced();
+        return CopyBases.ContainsKey(vfx);
+    }
+
+    /// <summary>The base game VFX GUID of a boot copy, or null.</summary>
+    public static Guid? BaseOf(Guid vfx)
+    {
+        if (vfx == Guid.Empty) return null;
+        if (CopyBases.TryGetValue(vfx, out var c)) return c.Base;
+        EnsureNativeCopiesSynced();
+        return CopyBases.TryGetValue(vfx, out c) ? c.Base : null;
+    }
+
+    /// <summary>Tests: clears noted boot copies and resets the native sync flag.</summary>
+    internal static void ClearCopyCacheForTests()
+    {
+        CopyBases.Clear();
+        _nativeCopiesSynced = false;
+    }
+
+    private static void EnsureNativeCopiesSynced()
+    {
+        if (_nativeCopiesSynced && ResourceCopiesNative.StateOverrideForTests is null) return;
+        var json = ResourceCopiesNative.State();
+        if (json is null) return; // service registration may follow boot lowering
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("copies", out var copies) && copies.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var c in copies.EnumerateArray())
+                {
+                    if (!(c.TryGetProperty("served", out var served) && served.ValueKind == JsonValueKind.True) &&
+                        !(c.TryGetProperty("clientOnly", out var client) && client.ValueKind == JsonValueKind.True)) continue;
+                    if (!c.TryGetProperty("type", out var t) || t.GetString() != "keen::VfxResource") continue;
+                    if (!c.TryGetProperty("guid", out var gs) || !Guid.TryParse(gs.GetString(), out var guid)) continue;
+                    if (!c.TryGetProperty("base", out var bs) || !Guid.TryParse(bs.GetString(), out var baseGuid)) continue;
+                    var mod = c.TryGetProperty("mod", out var m) ? m.GetString() ?? "" : "";
+                    var name = c.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                    NoteCopy(guid, baseGuid, mod, name);
+                }
+            }
+            if (ResourceCopiesNative.StateOverrideForTests is null &&
+                root.TryGetProperty("applied", out var applied) && applied.ValueKind == JsonValueKind.True)
+                _nativeCopiesSynced = true;
+        }
+        catch (JsonException) { }
+    }
+
+    /// <summary>A mod's VFX that was noted: a Kiln VFX, with Kiln's parameters (false for boot-copied game VFX).</summary>
+    public static bool IsKilns(Guid vfx) => KilnNames.ContainsKey(vfx) && !IsCopy(vfx);
 
     public static VfxLayout? Of(Guid vfx)
     {
         if (vfx == Guid.Empty) return null;
         if (OfGame(vfx) is { } g) return g;
+        if (!CopyBases.TryGetValue(vfx, out var copy))
+        {
+            EnsureNativeCopiesSynced();
+            CopyBases.TryGetValue(vfx, out copy);
+        }
+        if (copy.Base != Guid.Empty)
+        {
+            var baseLayout = OfGame(copy.Base);
+            if (baseLayout is null) return null;
+            var display = DisplayNames.FromDebugName(copy.Name) is { Length: > 0 } n ? n : copy.Name;
+            return new VfxLayout(vfx, display, DisplayNameSource.Mod, baseLayout.CarrierTemplate, false, baseLayout.Parameters, baseLayout.Defaults.ToArray());
+        }
         if (!KilnNames.TryGetValue(vfx, out var named)) return null;
         return KilnLayouts.GetOrAdd(vfx, id => Kiln(id, DisplayNames.FromDebugName(named.Name) is { Length: > 0 } n ? n : named.Name));
     }
@@ -354,5 +436,45 @@ internal static class VfxLayouts
         var bare = carrier is not null && carrier.StartsWith("VFX_", StringComparison.OrdinalIgnoreCase) && carrier.Length > 4 ? carrier[4..] : carrier;
         var name = bare is not null && DisplayNames.FromDebugName(bare) is { Length: > 0 } n ? n : $"Game VFX {guid.ToString("N")[..8]}";
         return new VfxLayout(guid, name, DisplayNameSource.Derived, carrier, false, ps, defaults);
+    }
+}
+
+/// <summary>Mirror of native/core/abi/services/kiln_resource_copies.h (kiln.resource_copies v1).</summary>
+internal static unsafe class ResourceCopiesNative
+{
+    public const int Ok = 0, BufferTooSmall = 5;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> State;
+    }
+
+    /// <summary>Tests: injects fake kiln.resource_copies JSON without a native service.</summary>
+    internal static Func<string?>? StateOverrideForTests;
+
+    private static Table* T => Services.Get<Table>("kiln.resource_copies", 1);
+
+    public static bool Here => StateOverrideForTests is not null || T != null;
+
+    /// <summary>The state JSON; null when the table is not here or does not answer.</summary>
+    public static string? State()
+    {
+        if (StateOverrideForTests is { } fake) return fake();
+        var t = T;
+        if (t == null) return null;
+        var cap = 16384;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var buf = new byte[cap];
+            nuint len = 0;
+            int rc;
+            fixed (byte* b = buf) rc = t->State(b, (nuint)buf.Length, &len);
+            if (rc == Ok) return Encoding.UTF8.GetString(buf, 0, (int)len);
+            if (rc != BufferTooSmall) return null;
+            cap = (int)len + 1;
+        }
+        return null;
     }
 }

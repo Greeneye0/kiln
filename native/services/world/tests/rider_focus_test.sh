@@ -17,3 +17,4 @@ san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
     -I"$here/../../rules/tests/stubs" "$here/rider_focus_test.cpp" "$here/../rider_focus.cpp" "$here/../rider_pairs.cpp" \
     "$here/../area.cpp" "$out/game_functions_core.o" -o "$out/rider-focus-test"
 "$out/rider-focus-test"
+"$out/rider-focus-test" boards

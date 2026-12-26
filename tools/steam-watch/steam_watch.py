@@ -14,6 +14,11 @@ One run = one poll (a systemd --user timer runs it every 2.5 minutes, see system
      sfi/out/steam/server-<build> (through server-<build>.partial), and its exe (and steam_api64.dll) is copied
      read-only into sfi/out/binaries/server-<build> with a SOURCE.txt. Static analysis only: nothing here runs it.
      The client is never downloaded: its exe comes from the owner's PC copy.
+  4. A program that lies in the state dir under the name after-fetch gets every server build that is fetched from then
+     on, once: after-fetch BUILD INSTALL-FOLDER. Bringing the build to where labs run is its work (`pipe lab game new`,
+     labs/README.md). It runs in a systemd unit of its own (kiln-after-fetch-<build>), so the polls go on meanwhile, and a
+     later one puts its last line and whether it ended with 0 into an alert. What it says goes to after-<build>.log.
+     It is not tried again by itself, and it is ended after 45 minutes. No such program: nothing more happens.
 
 Fail closed: output it cannot read changes nothing (no alert, no fetch); after 3 unreadable polls in a row it says so
 once. Idempotent and safe to restart: the state (state.json in the state dir) is written atomically, a fetch resumes
@@ -159,6 +164,8 @@ class Config:
     token_file: Path = field(default_factory=lambda: _owner_home() / ".config/kilnbot/kilnbot.env")
     poll_timeout: int = 180
     fetch_timeout: int = 3 * 3600
+    after_timeout: int = 45 * 60
+    after_unit: tuple = ("systemd-run", "--user", "--collect", "--quiet")
     max_fetch_attempts: int = 3
     fail_alert_after: int = 3
     max_post_attempts: int = 24
@@ -187,6 +194,10 @@ class Config:
     @property
     def lock_file(self) -> Path:
         return self.state_dir / "lock"
+
+    @property
+    def after_fetch(self) -> Path:
+        return self.state_dir / "after-fetch"
 
     @property
     def discord_dry_file(self) -> Path:
@@ -837,6 +848,9 @@ class Watcher:
         if len(state["outbox"]) > before:
             self.flush_outbox(state)
             self.save_state(state)
+        if self.hand_on(state, rep):
+            self.flush_outbox(state)
+            self.save_state(state)
         for app in APPS:
             b = builds[app.side]
             msg = (f"{app.side}: {self.cfg.branch} build {b.buildid} (Steam updated it {when_text(b.timeupdated, self.now())})"
@@ -1022,12 +1036,59 @@ class Watcher:
             self.log(f"server {actual}: copy to binaries failed ({e}); trying again next poll")
             return
         f.update(status="done", actual=actual, sha256=sha, finished=self.stamp(), install=str(inst))
+        if os.access(cfg.after_fetch, os.X_OK):
+            f["after"] = "due"
         self.prune_fetch_logs()
         how = f"fetched in about {fetched_min} min" if fetched_min else f"copied from the existing install {self.rel(inst)}"
         note = "" if actual == requested else f" Steam's public branch said {requested} when the fetch started."
         self.alert(state, rep, "fetched", "server", actual,
                    f"server build {actual} {how}: {self.rel(out / SERVER.exe)} (sha256 {sha[:16]}), read-only, static analysis only "
                    f"(never run). Install: {self.rel(inst)}.{note}")
+
+    def hand_on(self, state: dict, rep: Report) -> bool:
+        """after-fetch gets each build that is due, the oldest first and one at a time. It runs beside the polls, which go on: a later one tells how
+        it ended. Whether there is something to tell."""
+        cfg, told = self.cfg, False
+        if self.dry or self.no_fetch:
+            return False
+        for f in state["fetch"].values():
+            if f.get("after") not in ("due", "begun"):
+                continue
+            build = f["actual"]
+            log, answer = cfg.state_dir / f"after-{build}.log", cfg.state_dir / f"after-{build}.code"
+            minutes, code = cfg.after_timeout / 60, ""
+            if f["after"] == "due":
+                f.update(after="begun", after_began=self.stamp())  # written before it starts: it is not started at every poll, whatever becomes of this one
+                self.save_state(state)
+                answer.unlink(missing_ok=True)
+                self.log(f"server {build}: {self.rel(cfg.after_fetch)} takes it on")
+                why = self.start_after(build, f["install"], log, answer)
+                if not why:
+                    return told
+                how = f"does not start: {why}"
+            elif answer.is_file():
+                code = answer.read_text().strip()
+                said = log.read_text(errors="replace").strip().splitlines() if log.is_file() else []
+                how = f"ended with {code}" + (f": {said[-1][:300]}" if said else " and said nothing")
+            elif (self.now() - datetime.fromisoformat(f["after_began"])).total_seconds() > cfg.after_timeout + 300:
+                how = f"gave no answer: it was ended after {minutes:.0f} min, or the machine was restarted meanwhile"
+            else:
+                return told  # at work
+            f["after"], told = "done" if code == "0" else "failed", True
+            self.alert(state, rep, "handed-on" if code == "0" else "not-handed-on", "server", build,
+                       f"server build {build}: after-fetch {how}. Log: {self.rel(log)}." + ("" if code == "0" else " It is not tried again by itself."))
+        return told
+
+    def start_after(self, build: str, install: str, log: Path, answer: Path) -> str:
+        """Starts after-fetch in a unit of its own, which ends it at its time with all that it started. Why it could not be started, or ""."""
+        cfg = self.cfg
+        script = 'code=0; "$1" "$2" "$3" >"$4" 2>&1 </dev/null || code=$?; echo $code >"$5.new" && mv "$5.new" "$5"'
+        try:
+            r = subprocess.run([*cfg.after_unit, f"--unit=kiln-after-fetch-{build}", f"--property=RuntimeMaxSec={cfg.after_timeout}", "/bin/sh", "-c", script, "after-fetch",
+                                str(cfg.after_fetch), build, install, str(log), str(answer)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return str(e)
+        return "" if r.returncode == 0 else one_line(r.stderr)[-300:] or f"{cfg.after_unit[0]} ended with {r.returncode}"
 
     def copy_binaries(self, inst: Path, actual: str, requested: str, log: Path) -> tuple[Path, str]:
         cfg = self.cfg

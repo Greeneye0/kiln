@@ -11355,6 +11355,13 @@
         "sequence": "Sekwencje akcji: wolne {sequenceLeft} z {sequenceOf}.",
         "sequenceUsers": "Najwięcej sekwencji akcji używają: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Brakuje modeli: w grze zabrakło na nie miejsca",
+        "text": "Gra trzyma wczytane modele, własne i z modów, w jednym bloku pamięci graficznej. Jego rozmiar ustala przy starcie według pamięci karty graficznej (od 400 do 600 MB). Na któryś model zabrakło miejsca, więc nie ma go w grze.",
+        "model": "Pierwszy, który się nie zmieścił: {model}.",
+        "mod": "Należy do moda {mod}.",
+        "models": "Modele bez miejsca do tej pory: {models}."
+      },
       "effect-textures": {
         "title": "Niewidzialne efekty: brak miejsca na ich tekstury",
         "text": "Gra trzyma tekstury wszystkich efektów w jednym bloku pamięci graficznej i nie wszystkie się zmieściły. Część efektów, z gry lub z moda, pozostaje niewidzialna.",
@@ -11451,7 +11458,8 @@
         "shroudforgeOffServer": "Usuń ręcznie umieszczony folder dla {mods} z mods/ na serwerze.\nDodaj mod przez „Dodaj mody”, aby Kiln umieścił własną włączoną kopię, a następnie uruchom serwer ponownie."
       },
       "runtime-in-library": "Jeśli którekolwiek z tych bibliotek DLL zostały dodane do profilu, najpierw usuń je z profilu.\nZamknij Enshrouded, następnie otwórz Ustawienia > Mody i profile > Biblioteka i kliknij Wyczyść, aby usunąć nieużywane kopie.",
-      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, wyłącz albo usuń jeden z modów, które używają najwięcej, i uruchom ponownie.",
+      "creature-room": "Aby zobaczyć, ile używa każdy mod, administrator wpisuje na czacie /kiln.templates.\nJeśli brakuje stworzeń z moda lub nie reagują, zaktualizuj Kiln i mody, a potem uruchom ponownie. Jeśli to nie pomoże, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
+      "model-room": "Zamknij grę i uruchom ją ponownie: blok zaczyna pusty.\nMoże pomóc, gdy w pobliżu jest naraz mniej różnych wierzchowców, stworzeń i elementów budowli.\nZaktualizuj mody: nowsza wersja może mieć mniejsze modele.\nJeśli modeli nadal brakuje, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-textures": "Zamknij grę i uruchom ją ponownie. To, co się nie zmieściło, wczyta się od nowa.\nZaktualizuj mody: nowsza wersja może mieć mniejsze tekstury.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "effect-data": "Zamknij grę i uruchom ją ponownie.\nZaktualizuj Kiln i mody.\nJeśli efekty nadal są niewidzialne, wyślij z Kiln raport pomocy, abyśmy zobaczyli, co zajmuje miejsce.",
       "missing-content": {

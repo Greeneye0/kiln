@@ -889,6 +889,21 @@ inline CallResult<void> invoke_for_test(uintptr_t kiln_caller_ = 0) noexcept {
     return invoke_for_test(bound(), kiln_caller_);
 }
 
+// Character Preview Local Producer: Rows Begin: the call preview.localProducer makes to world.iterBegin at one place. A wrapper has
+// world.iterBegin's signature.
+struct call_rowsBegin {
+    static constexpr const char* kName = "preview.localProducer#rowsBegin";
+    static constexpr const char* kDisplayName = "Character Preview Local Producer: Rows Begin";
+    static constexpr const char* kCallee = "world.iterBegin";
+
+    static KilnResult wrap(KilnOwner owner, const KilnHookOrder* order, void* fn, void** original, KilnHandle* out,
+                           const KilnGateFunctionsApi* api = bound()) noexcept {
+        if (!api || api->header.size < offsetof(KilnGateFunctionsApi, wrap_call) + sizeof(api->wrap_call) || !api->wrap_call)
+            return KILN_ERR_UNAVAILABLE;
+        return api->wrap_call(owner, KilnStr{kName, 31u}, order, fn, original, out);
+    }
+};
+
 struct tap_predicateResult {
     static constexpr const char* kName = "predicateResult";
     static constexpr uint32_t kTapIndex = 0u;

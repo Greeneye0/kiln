@@ -82,4 +82,5 @@ pub struct KilnModelRefApi {
     pub resolve: Option<unsafe extern "C" fn(*const KilnModelRef, *mut KilnModelDescriptor) -> KilnResult>,
     pub generation: Option<unsafe extern "C" fn() -> u64>,
     pub status: Option<unsafe extern "C" fn(*mut KilnModelRefStatus) -> KilnResult>,
+    pub describe: Option<unsafe extern "C" fn(*const core::ffi::c_void, usize, *mut KilnModelDescriptor) -> KilnResult>,
 }

@@ -4,9 +4,10 @@
 // the last time a world ran, carried to the next start in <data>/vfx/cache/model-particles.json.
 //
 // Why a carried table: the game registers VFX once, at its start, before any world, and a model key is answered only once
-// kiln.gamedata is ready in a world (server or client). So the boot cook reads what an earlier session learned; a key it has no
-// answer for uses a sprite until the next start after learning. Each session resolves every key again (packs or a game
-// update may change the answer), and the file changes only when an answer did.
+// kiln.gamedata is ready in a world (server or client). So the boot cook takes what an earlier session learned while the
+// installed mods' files (model_claims.h) still name what they named then, else what they name now (start_answer); a key
+// neither answers uses a sprite until the next start after learning. Each session resolves every key again (packs or a game
+// update may change the answer), and the file changes only when an answer or what the files named did.
 //
 // The file is a hint, never trusted: one of another format, game build (exe SHA-256) or side is not used; a key that is not a
 // canonical portable key, a GUID that is not 32 hex digits or zero, or a file over kMaxFileBytes or kMaxKeys costs the table and
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -35,9 +37,31 @@ struct Answer {
     bool known = false;
     kvb::Guid model;
     std::string why;
+    bool late = false;  // the model was not there when the game's resources started, and was in the world (gone)
     bool operator==(const Answer&) const = default;
 };
 using Table = std::map<std::string, Answer>;
+// What the installed mods' files named for a key when its answer was learned (the file's "named"); no entry: nothing.
+using Said = std::map<std::string, kvb::Guid>;
+
+inline std::optional<kvb::Guid> said_of(const Said& s, const std::string& key) {
+    const auto it = s.find(key);
+    return it == s.end() ? std::nullopt : std::optional<kvb::Guid>(it->second);
+}
+
+constexpr char kNoModel[] = "its model is no resident model of this game";
+
+// `missing`: the models that neither the game nor Kiln had when the game's resources started. Which of them to take out of the
+// served effects: all but one that an earlier session saw come later (put by a mod's code). In `used`, what this start's cook
+// drew, the keys that named one taken out are refused.
+inline std::set<kvb::Guid> gone(Table* used, const std::set<kvb::Guid>& missing) {
+    std::set<kvb::Guid> out = missing;
+    for (const auto& [key, a] : *used)
+        if (a.known && a.late) out.erase(a.model);
+    for (auto& [key, a] : *used)
+        if (a.known && out.count(a.model)) a = Answer{false, {}, kNoModel};
+    return out;
+}
 
 struct Header {
     std::string game;  // the game exe's SHA-256 (empty: not known, no table)
@@ -92,7 +116,7 @@ inline Decision decide(KilnResult rc, const KilnModelDescriptor& d, Answer* out)
     if (d.flags & KILN_MODEL_NO_MODEL) out->why = "names no model (its model reference is empty)";
     else if (d.flags & KILN_MODEL_NO_RESOURCE) out->why = "the template has no model of its own (its look comes from its parts, VFX or a dynamic model)";
     else if (!(d.flags & KILN_MODEL_HAS_MODEL)) return Decision::NotYet;
-    else if (d.reason == KILN_MODEL_REASON_MODEL_MISSING) out->why = "its model is no resident model of this game";
+    else if (d.reason == KILN_MODEL_REASON_MODEL_MISSING) out->why = kNoModel;
     else if (!(d.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY))) return Decision::NotYet;  // model data not read (layout, not ready)
     else if (d.flags & KILN_MODEL_SKINNED) out->why = "a skinned model (it has a skeleton): model particles draw rigid models only";
     else if (d.flags & KILN_MODEL_EMPTY) out->why = "its model has no renderable mesh";
@@ -106,6 +130,36 @@ inline Decision decide(KilnResult rc, const KilnModelDescriptor& d, Answer* out)
         return Decision::Known;
     }
     return Decision::Refused;
+}
+
+// What model `model`'s cooked bytes say at this start (kiln.internal.model_ref describe: facts, no GUID): Known or a definite
+// refusal, by decide's rules; an empty answer when they can't tell (the layout of this build is not read, the bytes don't fit
+// it).
+inline Answer seen(KilnResult rc, KilnModelDescriptor d, const kvb::Guid& model) {
+    Answer a;
+    if (rc != KILN_OK || d.reason != KILN_MODEL_REASON_NONE) return {};
+    std::memcpy(d.model_guid, model.b, 16);
+    const Decision x = decide(rc, d, &a);
+    return x == Decision::Known || x == Decision::Refused ? a : Answer{};
+}
+
+// The cook's answer for a key at this start. `carried` is what the last world said (null: never asked there), `said` what the
+// mods' files named when it was learned, `says` what they name now, and see(guid) what an installed model's cooked bytes say
+// (an empty answer: none installed, or it can't tell).
+//  - The world's answer stands while the files name what they named then (or name the very model it has): a model a world
+//    learned wins over the files. Its model's own bytes can still say it can't be drawn now.
+//  - Else the files are newer than the answer: what they name now, as its bytes say it. Nothing named: nothing is known.
+template <class See>
+Answer start_answer(const Answer* carried, const std::optional<kvb::Guid>& said, const std::optional<kvb::Guid>& says, See&& see) {
+    if (carried && (said == says || (says && carried->known && carried->model == *says))) {
+        if (carried->known) {
+            Answer now = see(carried->model);
+            if (!now.known && !now.why.empty()) return now;
+        }
+        return *carried;
+    }
+    if (says) return see(*says);
+    return {};
 }
 
 inline std::string hex16(const kvb::Guid& g) {
@@ -136,9 +190,11 @@ inline std::string clip_utf8(const std::string& s, size_t n) {
     return s.substr(0, n);
 }
 
-// {"format": 1, "game": sha, "side": "client", "models": {key: {"model": hex} | {"refused": why}}}. Never throws on text it is
+// {"format": 1, "game": sha, "side": "client", "models": {key: {"model": hex} | {"refused": why}}, "named": {key: hex}}
+// ("named" only for keys the mods' files said something about, "late": [key] only for Answer::late; a Kiln before them reads the
+// rest). Never throws on text it is
 // given: a byte that is no UTF-8 is written as U+FFFD (the learner's tick calls this, and a throw there removes the tick).
-inline std::string to_json(const Header& h, const Table& t) {
+inline std::string to_json(const Header& h, const Table& t, const Said& said = {}) {
     nlohmann::ordered_json j;
     j["format"] = kFormat;
     j["game"] = h.game;
@@ -153,14 +209,22 @@ inline std::string to_json(const Header& h, const Table& t) {
         models[key] = std::move(e);
     }
     j["models"] = std::move(models);
+    nlohmann::ordered_json named = nlohmann::ordered_json::object();
+    for (const auto& [key, g] : said)
+        if (j["models"].contains(key)) named[key] = hex16(g);
+    if (!named.empty()) j["named"] = std::move(named);
+    for (const auto& [key, a] : t)
+        if (a.known && a.late && j["models"].contains(key)) j["late"].push_back(key);
     return j.dump(1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
 }
 
 // false (and *why) for anything that is not a well-formed table of this header; then *out is empty.
-inline bool from_json(const std::string& text, const Header& h, Table* out, std::string* why) {
+inline bool from_json(const std::string& text, const Header& h, Table* out, std::string* why, Said* said = nullptr) {
     out->clear();
+    if (said) said->clear();
     auto fail = [&](const char* w) {
         out->clear();
+        if (said) said->clear();
         *why = w;
         return false;
     };
@@ -189,6 +253,22 @@ inline bool from_json(const std::string& text, const Header& h, Table* out, std:
             return fail("an entry that is neither a model nor a refusal");
         }
         (*out)[it.key()] = std::move(a);
+    }
+    if (j.contains("late")) {
+        if (!j["late"].is_array()) return fail("a \"late\" that is no list");
+        for (const auto& key : j["late"]) {
+            const auto it = key.is_string() ? out->find(key.get<std::string>()) : out->end();
+            if (it == out->end() || !it->second.known) return fail("a \"late\" entry that is no key of a model");
+            it->second.late = true;
+        }
+    }
+    if (!j.contains("named")) return true;
+    if (!j["named"].is_object()) return fail("a \"named\" that is no table");
+    for (auto it = j["named"].begin(); it != j["named"].end(); ++it) {
+        kvb::Guid g;
+        if (!out->count(it.key()) || !it.value().is_string() || !unhex16(it.value().get<std::string>(), &g) || g == kvb::Guid{})
+            return fail("a \"named\" entry that is no model of a key");
+        if (said) (*said)[it.key()] = g;
     }
     return true;
 }
@@ -325,12 +405,14 @@ inline size_t entry_bytes(const std::string& key, const Answer& a) {
 // The table to write: what this session asked for first, then what earlier starts carried, at most kMaxKeys and kMaxFileBytes once
 // written (from_json's bounds: a larger file would cost the whole table at every start). Carried keys of mods that are gone stay
 // while there is room, but never push out a key a cook asks for now.
-inline Table bounded(const Table& learned, const std::set<std::string>& wanted) {
+inline Table bounded(const Table& learned, const std::set<std::string>& wanted, const Said& said = {}) {
     Table out;
     size_t bytes = kHeaderBytes;
     const auto add = [&](const std::pair<const std::string, Answer>& kv) {
         if (out.size() >= kMaxKeys || out.count(kv.first)) return;
-        const size_t n = entry_bytes(kv.first, kv.second);
+        // a "named" entry: the key once more, 34 bytes of hex and under 32 of indentation and punctuation; a "late" one is shorter
+        const size_t again = (said.count(kv.first) ? 1 : 0) + (kv.second.late ? 1 : 0);
+        const size_t n = entry_bytes(kv.first, kv.second) + again * entry_bytes(kv.first, Answer{true, {}, ""});
         if (bytes + n > kMaxFileBytes) return;
         bytes += n;
         out.insert(kv);
@@ -361,6 +443,13 @@ inline kvb::CookOptions::ModelAnswer ask(Queue& q, const Table& carried, const s
     if (answer != kvb::CookOptions::ModelAnswer::Unknown || learns || q.wanted.size() < kMaxKeys) return answer;
     *why = "Kiln learns at most " + std::to_string(kMaxKeys) + " model keys in a session and this one is past them";
     return kvb::CookOptions::ModelAnswer::Refused;
+}
+
+// The cook's question for a key whose answer at this start is `a` (start_answer; an empty one: not known on this start).
+inline kvb::CookOptions::ModelAnswer ask_start(Queue& q, const std::string& key, const Answer& a, kvb::Guid* model, std::string* why) {
+    Table one;
+    if (a.known || !a.why.empty()) one.emplace(key, a);
+    return ask(q, one, key, model, why);
 }
 
 }  // namespace kvx::mp

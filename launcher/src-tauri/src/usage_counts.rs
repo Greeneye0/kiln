@@ -549,7 +549,7 @@ mod tests {
 
     #[test]
     fn release_sh_marks_only_a_build_that_may_be_published() {
-        let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/release/release.sh")).unwrap();
+        let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools/release/release.sh")).unwrap();
         assert!(sh.contains("\nunset KILN_LAUNCHER_RELEASED\n"), "never inherited from the caller");
         assert!(sh.contains("\nif ((to_publish)); then export KILN_LAUNCHER_RELEASED=1; fi\n"), "only with --to-publish");
         assert!(sh.contains("--env KILN_LAUNCHER_RELEASED "), "the Linux build container gets it");

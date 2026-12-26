@@ -18,6 +18,7 @@
 #include "game_functions/world.g.h"
 #include "hit_shapes.h"
 #include "internal.h"
+#include "kiln_creatures_internal.h"
 #include "xp_factor.h"
 #include "../owner_retire.h"
 #include "services/kiln_spawn.h"
@@ -507,6 +508,14 @@ KilnResult KILN_CALL t_arsenal_of(KilnEntity e, KilnGuid* out, uint32_t* known) 
     return arsenal_of(e, out->b, known);
 }
 
+KilnResult KILN_CALL t_own_run_speed(KilnEntity e, float* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    TICK_ONLY();
+    return layers_own_run(e, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+const KilnCreaturesInternalApi kInternalTable = {{sizeof(KilnCreaturesInternalApi), KILN_CREATURES_INTERNAL_VERSION},
+                                                 &t_own_run_speed};
+
 const KilnCreaturesApi kTable = {
     {sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION},
     &t_status,
@@ -608,5 +617,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KC_I("resolved: slots %s, ai %s (hooks %s), ready %s, arsenals %s, reflection %s, commands %s",
          F.slots ? "on" : "off", F.ai ? "on" : "off", ai_hooks_on() ? "installed" : "off", F.ready ? "on" : "off",
          F.arsenals ? "on" : "off", F.reflection ? "on" : "off", F.commands ? "on" : "off");
+    if (api->register_service(owner, kstr(KILN_CREATURES_INTERNAL_SERVICE), &kInternalTable) != KILN_OK)
+        KC_W("%s is not published: a creature that takes off without a flight profile gets limits from the speed it has then",
+             KILN_CREATURES_INTERNAL_SERVICE);
     return api->register_service(owner, kstr(KILN_CREATURES_SERVICE), &kTable);
 }

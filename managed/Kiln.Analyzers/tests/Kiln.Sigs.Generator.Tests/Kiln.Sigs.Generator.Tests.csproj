@@ -24,6 +24,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- the repository, for the core's sigdb files and the committed Kiln.Sigs source -->
-    <AssemblyMetadata Include="KilnRepo" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../../'))" />
+    <AssemblyMetadata Include="KilnRepo" Value="$(KilnTestRepository)" />
   </ItemGroup>
 </Project>

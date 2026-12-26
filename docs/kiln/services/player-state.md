@@ -458,13 +458,16 @@ keep that token while the player drives and pass it to `PlayerStates.InputOf(ses
 disconnect or world replacement expires the token, including when another connection takes the same entity ID.
 Both calls run on the world's thread. A joined client's prediction world has no server input session.
 
-The sample carries local move (`X` right, `Y` forward), world-space camera forward, and held jump, sprint and
-sneak. Check `Fields` before using each value. A `Fresh` sample with `Move` present and a zero move vector is
-neutral. `Stale` means the session has no recent input or has expired. `Unavailable` means the reader or every
-field is unavailable. Stale and unavailable samples carry zero controls. The `players.input` capability and its
-`.move`, `.look`, `.jump`, `.sprint`, and `.sneak` rows describe the build's reader. `InputFields` returns the
-same field support as a mask. `Source` identifies game-replicated input and the dedicated test lab's synthetic
-samples.
+The sample carries local move (`X` right, `Y` forward), world-space camera forward, held jump, sprint and sneak, and
+since 1.0 the second button (`PlayerInputButtons.SecondaryButton`): the right mouse button with keyboard and mouse
+(the input of the game's `Block` binding) or the controller's aim trigger, whatever is in the hand. The server picks
+the two by the device the player's own game sent with the sample, so a 33.x client is read the same way. A press the
+game has used to cancel an action reads as up until the next press. Check `Fields` before using each value. A
+`Fresh` sample with `Move` present and a zero move vector is neutral. `Stale` means the session has no recent input
+or has expired. `Unavailable` means the reader or every field is unavailable. Stale and unavailable samples carry
+zero controls. The `players.input` capability and its `.move`, `.look`, `.jump`, `.sprint`, `.sneak`, and
+`.secondary_button` rows describe the build's reader. `InputFields` returns the same field support as a mask.
+`Source` identifies game-replicated input and the dedicated test lab's synthetic samples.
 
 In Pre, read the latest completed input sample. In Post, a packet accepted during the step can already be visible.
 `SampleStep` is the server step that observed it, `ReadStep` is the step of the read, and `AgeSteps` is their

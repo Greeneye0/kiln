@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Exercise the actual render service with host ImGui and OS/hook stand-ins, under ASan/UBSan.
 #include <cassert>
+#include <cmath>
 #include <future>
+#include <map>
+#include <string>
 #include <thread>
 #include <limits>
+#include <vector>
+#include "game_functions/camera.g.h"
 #include "../render.cpp"
+#include "../scene_surface_core.h"
 #include "../slider.h"
 
 namespace kui {
@@ -15,6 +21,8 @@ bool in_frame() { return drawing; }
 KilnHandle next_handle() { static std::atomic<KilnHandle> h{1}; return h++; }
 void logf(int, const char*, ...) {}
 void vk_status(KilnUiStatus* out) { out->width = 1920; out->height = 1080; }
+static std::atomic<uint64_t> g_test_presents{0};
+uint64_t vk_presents() { return g_test_presents.load(std::memory_order_relaxed); }
 static bool image_ready = false;  // an uploaded image (or a captured render texture) draws
 bool image_texture(KilnHandle, ImTextureRef* out) {
     if (!image_ready) return false;
@@ -47,6 +55,9 @@ KilnResult KILN_CALL read(KilnHandle, uint8_t*, size_t, size_t*) { return KILN_E
 KilnResult KILN_CALL release(KilnHandle) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderTextureStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL set_pixels(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL set_png(KilnHandle, const void*, size_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL reads(KilnHandle, KilnRenderTextureReads*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace rtex
 // faces.cpp is Windows glue (its logic is faces_core.h, tests/faces_test.cpp): kTable's v7 members
 namespace faces {
@@ -159,7 +170,7 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 456 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 480 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
@@ -170,7 +181,9 @@ int main() {
            kTable.overlay_set == &kui::overlay::set && kTable.overlay_clear_owner == &kui::overlay::clear_owner &&
            kTable.overlay_status == &kui::overlay::status &&
            kTable.model_colors_set == &kui::mcolor::set && kTable.model_colors_clear == &kui::mcolor::clear &&
-           kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status);
+           kTable.model_colors_clear_owner == &kui::mcolor::clear_owner && kTable.model_colors_status == &kui::mcolor::status &&
+           kTable.texture_set_pixels == &kui::rtex::set_pixels && kTable.texture_set_png == &kui::rtex::set_png &&
+           kTable.texture_reads == &kui::rtex::reads);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op
@@ -364,5 +377,331 @@ int main() {
         kui::CallbackLifetime::Invocation recursive(state.get());
         assert(!state->drain(true).owns_lock()); // self-unsubscribe also cannot drain an earlier recursive invocation
     }
+    std::puts("render_host: base checks passed");
+
+    // ---- Bug A: moving/turning camera + rendered FOV alignment against scene surfaces ----
+    // Replays the client's frame sequence (0x914bf0): input writer before client world update (previous frame's pose,
+    // constant input FOV), then update + scene render at the new pose & rendered FOV, then VisualFrameReady while
+    // vk_presents() == f - 1, then hk_present increments vk_presents() to f and the overlay plans surfaces / reads
+    // camera / projects world_to_screen. Red on 33.35 (input camera is 1 frame behind + wrong FOV).
+    {
+        struct TapSub {
+            uint32_t func_id = 0, tap_index = 0;
+            KilnGameTapFn fn = nullptr;
+            void* user = nullptr;
+            KilnGameFuncDestroyFn destroy_user = nullptr;
+            bool active = false;
+        };
+        static std::vector<TapSub> taps;
+        static KilnWorldEventFn world_cb = nullptr;
+        static void* world_user = nullptr;
+        static bool visual_feature = true;
+        taps.clear();
+        world_cb = nullptr;
+        world_user = nullptr;
+        visual_feature = true;
+
+        static KilnGateFunctionsApi gf{};
+        gf.header = {sizeof gf, KILN_GATE_FUNCTIONS_VERSION};
+        gf.tap_state = [](uint32_t id, uint32_t idx) -> uint32_t {
+            if (id == kiln::gate::functions::client::inputWriter::kStableId &&
+                idx == kiln::gate::functions::client::inputWriter::tap_cameraWritten::kTapIndex)
+                return KILN_GF_STATE_RESOLVED;
+            if (visual_feature && id == kiln::gate::functions::camera::visualFrameReady::kStableId &&
+                idx == kiln::gate::functions::camera::visualFrameReady::tap_frameReady::kTapIndex)
+                return KILN_GF_STATE_RESOLVED;
+            return KILN_GF_STATE_UNRESOLVED;
+        };
+        gf.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* desc, KilnGameTapFn fn, void* user, KilnHandle* out) -> KilnResult {
+            if (!desc || !fn || !out) return KILN_ERR_INVALID_ARGUMENT;
+            taps.push_back({desc->func_id, desc->tap_index, fn, user, desc->destroy_user, true});
+            *out = taps.size();
+            return KILN_OK;
+        };
+        gf.unsubscribe = [](KilnHandle h) -> KilnResult {
+            if (h == 0 || h > taps.size()) return KILN_ERR_NOT_FOUND;
+            auto& s = taps[h - 1];
+            if (s.active) {
+                s.active = false;
+                if (s.destroy_user) s.destroy_user(s.user);
+            }
+            return KILN_OK;
+        };
+
+        auto fire_tap = [&](uint32_t id, uint32_t idx, KilnRegisters& regs) {
+            for (const TapSub& s : taps)
+                if (s.active && s.func_id == id && s.tap_index == idx) s.fn(&regs, 0, s.user);
+        };
+
+        static const std::map<std::string, int64_t> kCsts = {
+            {"render/client.cam.obj", 0x20},
+            {"render/client.cpi.camera", 0x20},
+            {"render/client.cpi.rotation", 0x38},
+            {"render/client.cpi.distance", 0x48},
+            {"render/client.cpi.fov_y", 0x4c},
+            {"render/client.cpi.aspect", 0x50},
+            {"render/client.cpi.near", 0x54},
+            {"render/client.cpi.far", 0x58},
+            {"camera/render.client_world", 0x20},
+            {"camera/render.pose_start", 0x80},
+            {"camera/render.pose_block1", 0x90},
+            {"camera/render.pose_block2", 0xa0},
+            {"camera/render.pose_tail", 0xb0},
+            {"camera/render.near", 0xb8},
+            {"camera/render.far", 0xbc},
+            {"camera/render.selected_fov", 0xc0},
+            {"camera/render.proj_aspect", 0x100},
+            {"camera/render.proj_near", 0x104},
+            {"camera/render.proj_far", 0x108},
+            {"camera/render.proj_fov", 0x10c},
+        };
+
+        KilnApi full_api{};
+        full_api.size = sizeof full_api;
+        full_api.feature = [](KilnStr name) -> bool {
+            const std::string s(name.ptr ? name.ptr : "", name.len);
+            if (s == "render.camera") return true;
+            if (s == "camera.rendered_snapshot") return visual_feature;
+            return false;
+        };
+        full_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
+            const std::string s(name.ptr ? name.ptr : "", name.len);
+            auto it = kCsts.find(s);
+            if (it == kCsts.end()) return KILN_ERR_NOT_FOUND;
+            *out = it->second;
+            return KILN_OK;
+        };
+        full_api.service = [](KilnStr name, uint32_t) -> const void* {
+            const std::string s(name.ptr ? name.ptr : "", name.len);
+            return s == KILN_GATE_FUNCTIONS_SERVICE ? static_cast<const void*>(&gf) : nullptr;
+        };
+        full_api.subscribe_world = [](KilnOwner, KilnWorldEventFn fn, void* user, KilnHandle* out) -> KilnResult {
+            world_cb = fn;
+            world_user = user;
+            if (out) *out = 100;
+            return KILN_OK;
+        };
+
+        // Reset camera globals before testing render_install() with full hooks.
+        {
+            std::lock_guard lk(g_cam_mu);
+            g_cam = CamData{};
+            g_cam_frames.store(0);
+            g_cam_ms.store(0);
+        }
+        g_cam_on.store(false);
+        kiln::gate::functions::bind(&gf);
+        kui::g_api = &full_api;
+        kui::g_test_presents.store(0);
+        assert(kui::render_install());
+        assert(g_cam_on.load() && g_visual_on.load());
+
+        constexpr uint64_t kLiveWorld = 0x1122334455667788ull;
+        constexpr uint64_t kOtherWorld = 0x99aabbccddeeff00ull;
+        if (world_cb) {
+            KilnWorldEvent ev{};
+            ev.size = sizeof ev;
+            ev.event = KILN_WORLD_STARTED;
+            ev.kind = KILN_WORLD_CLIENT;
+            ev.session = 1;
+            ev.world = kLiveWorld;
+            world_cb(&ev, world_user);
+        }
+
+        alignas(8) uint8_t fake_game[0x40] = {};
+        void* cam_obj_ptr = reinterpret_cast<void*>(0x1);
+        std::memcpy(fake_game + 0x20, &cam_obj_ptr, sizeof cam_obj_ptr);
+        alignas(8) uint8_t fake_cpi[0x80] = {};
+        alignas(8) uint8_t fake_renderer[0x180] = {};
+
+        auto write_input = [&](double x, double y, double z, float yaw, float dist, float fov_in) {
+            const int64_t pos[3] = {static_cast<int64_t>(std::llround(x * 4294967296.0)),
+                                    static_cast<int64_t>(std::llround(y * 4294967296.0)),
+                                    static_cast<int64_t>(std::llround(z * 4294967296.0))};
+            const float rot[4] = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+            const float aspect = 16.0f / 9.0f, near_p = 0.1f, far_p = 100.0f;
+            std::memcpy(fake_cpi + 0x20, pos, sizeof pos);
+            std::memcpy(fake_cpi + 0x38, rot, sizeof rot);
+            std::memcpy(fake_cpi + 0x48, &dist, 4);
+            std::memcpy(fake_cpi + 0x4c, &fov_in, 4);
+            std::memcpy(fake_cpi + 0x50, &aspect, 4);
+            std::memcpy(fake_cpi + 0x54, &near_p, 4);
+            std::memcpy(fake_cpi + 0x58, &far_p, 4);
+            KilnRegisters regs{};
+            regs.rbp = reinterpret_cast<uint64_t>(fake_game);
+            regs.r14 = reinterpret_cast<uint64_t>(fake_cpi);
+            fire_tap(kiln::gate::functions::client::inputWriter::kStableId,
+                     kiln::gate::functions::client::inputWriter::tap_cameraWritten::kTapIndex, regs);
+        };
+
+        auto write_visual = [&](uint64_t world, double x, double y, double z, float yaw, float fov_rad, float aspect,
+                                float near_p, float far_p, float sx = 1.0f) {
+            const int64_t pos[3] = {static_cast<int64_t>(std::llround(x * 4294967296.0)),
+                                    static_cast<int64_t>(std::llround(y * 4294967296.0)),
+                                    static_cast<int64_t>(std::llround(z * 4294967296.0))};
+            const float rot[4] = {0.0f, std::sin(yaw * 0.5f), 0.0f, std::cos(yaw * 0.5f)};
+            const float scale[3] = {sx, 1.0f, 1.0f};
+            std::memcpy(fake_renderer + 0x20, &world, 8);
+            std::memcpy(fake_renderer + 0x80, pos, sizeof pos);
+            std::memcpy(fake_renderer + 0x98, rot, sizeof rot);
+            std::memcpy(fake_renderer + 0xa8, scale, sizeof scale);
+            std::memcpy(fake_renderer + 0xb8, &near_p, 4);
+            std::memcpy(fake_renderer + 0xbc, &far_p, 4);
+            std::memcpy(fake_renderer + 0xc0, &fov_rad, 4);
+            std::memcpy(fake_renderer + 0x100, &aspect, 4);
+            std::memcpy(fake_renderer + 0x104, &near_p, 4);
+            std::memcpy(fake_renderer + 0x108, &far_p, 4);
+            std::memcpy(fake_renderer + 0x10c, &fov_rad, 4);
+            KilnRegisters regs{};
+            regs.rsi = reinterpret_cast<uint64_t>(fake_renderer);
+            fire_tap(kiln::gate::functions::camera::visualFrameReady::kStableId,
+                     kiln::gate::functions::camera::visualFrameReady::tap_frameReady::kTapIndex, regs);
+        };
+
+        // First: before ANY VisualFrameReady, present 1 must NOT match uninitialized visual stamp 0 (falls back to input).
+        write_input(1.0, 0.0, 0.0, 0.0f, 4.5f, 1.13446f);
+        kui::g_test_presents.store(1);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 1.0) < 1e-6);
+        }
+
+        // Now simulate a 2x2 m picture on a wall at z = 6 m while moving sideways (0.083 m/frame = 5 m/s @ 60 fps)
+        // and turning right (1.5 deg/frame = 90 deg/s @ 60 fps) with aiming FOV 0.85 rad (input FOV stays 1.13446 rad).
+        constexpr float kW = 3840.0f, kH = 2160.0f;
+        constexpr float kInputFov = 1.13446f, kRenderFov = 0.85f, kDist = 4.5f;
+        ksurf::Desc surf{};
+        surf.center[0] = 0.5;
+        surf.center[1] = 0.2;
+        surf.center[2] = 6.0;
+        surf.width = 2.0f;
+        surf.height = 2.0f;
+        surf.texture = 1;
+
+        // Also test pure motion with matching FOV (1.13446 rad == input FOV): isolates 1-frame pose lag from FOV.
+        for (int f = 1; f <= 4; ++f) {
+            const float render_fov = (f <= 2) ? kInputFov : kRenderFov;
+            const double prev_x = 0.083 * (f - 1), cur_x = 0.083 * f;
+            const float prev_yaw = 0.0261799f * (f - 1), cur_yaw = 0.0261799f * f;  // 1.5 deg/frame
+            // 1. Input writer runs BEFORE client update: holds previous frame's pose and constant input FOV.
+            write_input(prev_x, 0.0, 0.0, prev_yaw, kDist, kInputFov);
+            // 2. Client update moves camera to (cur_x, cur_yaw, render_fov); scene renders and VisualFrameReady fires
+            //    while vk_presents() is still the previous present count (f).
+            write_visual(kLiveWorld, cur_x, 0.0, 0.0, cur_yaw, render_fov, kW / kH, 0.1f, 2000.0f);
+            // A non-live-world renderer (e.g. preview) firing VisualFrameReady must not clobber the live world's pose.
+            write_visual(kOtherWorld, 999.0, 999.0, 999.0, 1.0f, 1.2f, 1.0f, 0.5f, 50.0f);
+            // 3. hk_present increments vk_presents() to f + 1, then overlay draws surfaces / faces / RenderFrameEvent.
+            kui::g_test_presents.store(static_cast<uint64_t>(f + 1));
+
+            krender::Camera drawn_cam{};
+            assert(kui::render_camera(&drawn_cam));
+            ksurf::FrameIn drawn_in{true, drawn_cam, kW, kH, true};
+            float surf_clip[4][4]{};
+            assert(ksurf::project(surf, drawn_in, surf_clip));
+
+            // Where the game's scene actually rendered the same 4 world corners in frame f:
+            krender::Camera scene_cam{{cur_x, 0.0, 0.0},
+                                      {0.0f, std::sin(cur_yaw * 0.5f), 0.0f, std::cos(cur_yaw * 0.5f)},
+                                      render_fov,
+                                      0.1f};
+            ksurf::FrameIn scene_in{true, scene_cam, kW, kH, true};
+            float scene_clip[4][4]{};
+            assert(ksurf::project(surf, scene_in, scene_clip));
+
+            double max_px = 0.0;
+            for (int c = 0; c < 4; ++c) {
+                const double sx_s = (surf_clip[c][0] / surf_clip[c][3] * 0.5 + 0.5) * kW;
+                const double sy_s = (surf_clip[c][1] / surf_clip[c][3] * 0.5 + 0.5) * kH;
+                const double sx_g = (scene_clip[c][0] / scene_clip[c][3] * 0.5 + 0.5) * kW;
+                const double sy_g = (scene_clip[c][1] / scene_clip[c][3] * 0.5 + 0.5) * kH;
+                max_px = std::max(max_px, std::hypot(sx_s - sx_g, sy_s - sy_g));
+            }
+            std::printf("frame %d (fov %.3f) surface-vs-scene max corner drift: %.3f px\n", f, render_fov, max_px);
+            std::fflush(stdout);
+            assert(g_visual_frames.load() == static_cast<uint64_t>(f));
+            assert(max_px < 0.05);
+
+            // t_camera and t_world_to_screen must agree with the rendered frame too, keeping distance from input.
+            KilnRenderCamera rc{};
+            rc.size = sizeof rc;
+            assert(t_camera(&rc) == KILN_OK && rc.valid == 1);
+            assert(std::fabs(rc.position[0] - cur_x) < 1e-5);
+            assert(std::fabs(rc.fov_y - render_fov) < 1e-5f);
+            assert(std::fabs(rc.far_plane - 2000.0f) < 1e-3f);
+            assert(std::fabs(rc.distance - kDist) < 1e-5f);
+            float w2s[3]{};
+            assert(t_world_to_screen(surf.center, kW, kH, w2s));
+            float expected_w2s[3]{};
+            assert(krender::project(scene_cam, surf.center, kW, kH, expected_w2s));
+            assert(std::hypot(w2s[0] - expected_w2s[0], w2s[1] - expected_w2s[1]) < 0.05);
+        }
+
+        // Stamp mismatch (e.g. extra present without a new VisualFrameReady): falls back to the input camera.
+        write_input(10.0, 0.0, 0.0, 0.0f, 3.0f, kInputFov);
+        kui::g_test_presents.store(100);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 10.0) < 1e-5);
+        }
+
+        // Two VisualFrameReady calls before one present (e.g. a non-presenting frame then a presenting one): newest wins.
+        write_visual(kLiveWorld, 20.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
+        write_visual(kLiveWorld, 25.0, 0.0, 0.0, 0.0f, 0.9f, kW / kH, 0.1f, 2000.0f);
+        kui::g_test_presents.store(101);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 25.0) < 1e-5 && std::fabs(cam.fov_y - 0.9f) < 1e-5f);
+        }
+
+        // Invalid visual pose (bad scale) is ignored; previous frame doesn't corrupt with NaN/bad scale.
+        write_visual(kLiveWorld, 30.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f, /*sx=*/2.0f);
+        kui::g_test_presents.store(102);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 10.0) < 1e-5);  // fell back to input camera
+        }
+
+        // World stopping clears the visual camera at once.
+        write_visual(kLiveWorld, 40.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
+        if (world_cb) {
+            KilnWorldEvent ev{};
+            ev.size = sizeof ev;
+            ev.event = KILN_WORLD_STOPPING;
+            ev.kind = KILN_WORLD_CLIENT;
+            ev.session = 1;
+            ev.world = kLiveWorld;
+            world_cb(&ev, world_user);
+        }
+        kui::g_test_presents.store(103);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 10.0) < 1e-5);  // fell back to input camera
+        }
+
+        // Feature camera.rendered_snapshot off: render_install() still succeeds on render.camera alone.
+        visual_feature = false;
+        g_cam_on.store(false);
+        g_visual_on.store(false);
+        g_visual_frames.store(0);
+        assert(kui::render_install());
+        assert(g_cam_on.load() && !g_visual_on.load());
+        write_input(55.0, 0.0, 0.0, 0.0f, 3.0f, kInputFov);
+        kui::g_test_presents.store(104);
+        {
+            krender::Camera cam{};
+            assert(kui::render_camera(&cam));
+            assert(std::fabs(cam.pos[0] - 55.0) < 1e-5);
+        }
+        cam_sub().reset();
+        visual_sub().reset();
+        taps.clear();
+        std::puts("render_host: visual camera alignment and fallback checks passed");
+    }
+
     std::puts("render_host: all checks passed");
 }

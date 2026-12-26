@@ -10744,6 +10744,13 @@
         "sequence": "Action sequences: {sequenceLeft} left of {sequenceOf}.",
         "sequenceUsers": "Most action sequences used by {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Models missing: the game had no room for them",
+        "text": "The game keeps the models it has loaded, its own and the mods', in one block of graphics memory. It sets the block's size when it starts, by the graphics card's memory (400 to 600 MB). There was no room for a model, so it is missing in the game.",
+        "model": "The first one left out: {model}.",
+        "mod": "It belongs to the mod {mod}.",
+        "models": "Models without room so far: {models}."
+      },
       "effect-textures": {
         "title": "Effects turned invisible: no room for their textures",
         "text": "The game keeps the textures of all effects in one block of graphics memory, and there was no room for all of them. Some effects, the game's own or a mod's, stay invisible.",
@@ -10840,7 +10847,8 @@
         "shroudforgeOffServer": "Remove the hand-placed folder for {mods} from mods/ on the server.\nAdd the mod with Add mods so Kiln places its own copy, switched on, then restart the server."
       },
       "runtime-in-library": "If any of those runtime DLLs were added to a profile, remove them from the profile first.\nClose Enshrouded, then open Settings > Mods & profiles > Library and click Clean up to remove unused copies.",
-      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, turn off or remove one of the mods that use the most, then start again.",
+      "creature-room": "To see what each mod uses, an admin types /kiln.templates in the chat.\nIf creatures from a mod are missing or do not react, update Kiln and your mods, then start again. If it stays, send a support report from Kiln so we can see what takes the room.",
+      "model-room": "Close the game and start it again: the block starts empty.\nIt can help to have fewer different mounts, creatures and building pieces around you at once.\nUpdate your mods: a newer version may use smaller models.\nIf models stay missing, send a support report from Kiln so we can see what takes the room.",
       "effect-textures": "Close the game and start it again. What found no room is loaded anew.\nUpdate your mods: a newer version may use smaller textures.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "effect-data": "Close the game and start it again.\nUpdate Kiln and your mods.\nIf effects stay invisible, send a support report from Kiln so we can see what takes the room.",
       "missing-content": {

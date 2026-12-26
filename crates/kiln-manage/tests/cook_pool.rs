@@ -90,7 +90,7 @@ fn world(name: &str) -> Option<World> {
     let _ = std::fs::remove_dir_all(&root.0);
     std::fs::create_dir_all(root.0.join("game/kiln/state")).unwrap();
     let repo = root.0.join("repo");
-    put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+    put(repo.join("VERSION"), &format!("{}\n", kiln_manage::version()));
     put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
     for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py"] {
         put(repo.join(script), "");
@@ -403,7 +403,7 @@ fn budgets_memory_limits_smallest_first_and_no_duplicate_mod() {
             jobs,
             mode,
             budget,
-            Some(kiln_manage::VERSION),
+            Some(kiln_manage::version()),
             &|_| None,
             &|job, low, _, _| {
                 {
@@ -691,7 +691,7 @@ fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
     let job = CookJob { id: "boom".into(), name: "Boom".into(), folder: mdir, package: None, identity: "id".into(), kiln: None, reason: Some(CookReason::NotCooked), last: None };
     let budget = Budget { threads: 4, free_memory: Some(16 << 30), total_memory: Some(32 << 30), steam_deck: false, other_game_busy: Some(false), places_dir: Some(root.0.join("p")) };
     let out = cook_pool::run_with_budget(
-        &game, &[job], PoolMode::Play, &budget, Some(kiln_manage::VERSION),
+        &game, &[job], PoolMode::Play, &budget, Some(kiln_manage::version()),
         &|_| None,
         &|_, _, _, _| panic!("simulated worker bug"),
         &|| Ok(false), &|| true, &|_| true, &mut |_| {}, &|| false,
@@ -707,7 +707,7 @@ fn review_hardening_panic_is_failed_readonly_play_and_memory_estimates() {
     let bad_budget = Budget { threads: 4, free_memory: Some(16 << 30), total_memory: Some(32 << 30), steam_deck: false, other_game_busy: Some(false), places_dir: Some(blocked.join("sub")) };
     let t0 = Instant::now();
     let out2 = cook_pool::run_with_budget(
-        &game, &[job2], PoolMode::Play, &bad_budget, Some(kiln_manage::VERSION),
+        &game, &[job2], PoolMode::Play, &bad_budget, Some(kiln_manage::version()),
         &|_| None,
         &|_, _, _, _| (true, "ok".into()),
         &|| Ok(false), &|| true, &|_| true, &mut |_| {}, &|| false,

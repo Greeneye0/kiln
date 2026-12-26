@@ -142,10 +142,19 @@ block with `"dissolve": true` in a model step's `materialMap` ([materials.md](ma
 particle is one drawn copy of the model. As advice, not a measured limit: keep a piece under about 200 triangles (a leaf or a page needs
 2 to 20), and a few dozen alive at once; 50 pieces of 200 triangles are 10,000 triangles. Give the block a `maxCount` when it loops.
 
-**Before a player's game has learned the model** (the first start with your mod, and the first after a game update) it draws the
-`fallbackTexture`, or a soft round glow, as a flat picture facing the camera, `size` metres across, on the same path with the same colour and
-alpha. It learns the model in a hosted or joined world and shows it from the next start. So make the fallback look like your piece: with
-`size` 1 it is a metre wide.
+**From the first start.** Since 0.2.0-dev.33.35 the piece draws the first time the game starts with your mod (not yet seen in a real
+game): Kiln reads which model your own files name, and looks at the cooked model your mod ships. That covers a `props` block's template, as
+above, a template your data pack adds with its own `"ModelResource.model"`, and an item your pack adds with its own `"iconModel"`, when
+`assets/assets.json` ships that model. The rules are the same as in a world: rigid models only. Kiln still looks again in a world, and what
+the world says counts from the next start.
+
+**When your files don't say** (a template or item that only has its base's model, a model your mod doesn't ship, a name two mods answer
+differently, a template your code adds, and any model of the game's) the particle draws the `fallbackTexture`, or a soft round glow, as a
+flat picture facing the camera, `size` metres across, on the same path with the same colour and alpha, until Kiln has learned the model in a
+hosted or joined world: it shows it from the next start. So make the fallback look like your piece: with `size` 1 it is a metre wide.
+
+**When the model isn't there after all** (Kiln doesn't load its cooked file, or no mod has it any more) only that particle draws nothing in
+this session, and the rest of the effect plays. kiln.log names the model and the effects. The next start draws the fallback.
 
 ## Not in this release: a model chosen per play
 

@@ -13,7 +13,7 @@ namespace DocSnippets.docs_services_nightlight_1
     {
         public async Task Run()
         {
-#line 21 "docs/kiln/services/nightlight.md"
+#line 22 "docs/kiln/services/nightlight.md"
 NightLight.Hold(0.25f);                                        // server mod: a dark night for everyone
 NightLight.HoldFor(player, NightLightOptions.Of(0f));          // near black for one player
 NightLight.Hold(new NightLightOptions { Moon = 0.2f, Sky = 0.3f, Fade = TimeSpan.FromSeconds(30) });

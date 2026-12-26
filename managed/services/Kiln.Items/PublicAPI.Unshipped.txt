@@ -1,4 +1,5 @@
 #nullable enable
+const Kiln.Loot.MaxFilters = 64 -> int
 Kiln.FishCaughtEvent
 Kiln.FishCaughtEvent.BaseCount.get -> int
 Kiln.FishCaughtEvent.Count.get -> int
@@ -90,6 +91,115 @@ Kiln.GameItemEntry.Named.get -> bool
 *REMOVED*[KILNX033]Kiln.GameItemEntry.Named.init -> void
 Kiln.GameItemEntry.Named.init -> void
 *REMOVED*[KILNX033]override Kiln.GameItemEntry.Equals(object? obj) -> bool
+Kiln.Loot
+Kiln.LootCounted
+Kiln.LootCounted.Any = 0 -> Kiln.LootCounted
+Kiln.LootCounted.Never = 2 -> Kiln.LootCounted
+Kiln.LootCounted.Only = 1 -> Kiln.LootCounted
+Kiln.LootFilter
+Kiln.LootFilter.Dispose() -> void
+Kiln.LootFilter.Player.get -> Kiln.EntityId
+Kiln.LootFilter.Rules.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootRule!>!
+Kiln.LootFilterInfo
+Kiln.LootFilterInfo.<Clone>$() -> Kiln.LootFilterInfo!
+Kiln.LootFilterInfo.Deconstruct(out Kiln.EntityId Player, out string! ModId, out System.Collections.Generic.IReadOnlyList<Kiln.LootRule!>! Rules) -> void
+Kiln.LootFilterInfo.Equals(Kiln.LootFilterInfo? other) -> bool
+Kiln.LootFilterInfo.LootFilterInfo(Kiln.EntityId Player, string! ModId, System.Collections.Generic.IReadOnlyList<Kiln.LootRule!>! Rules) -> void
+Kiln.LootFilterInfo.ModId.get -> string!
+Kiln.LootFilterInfo.ModId.init -> void
+Kiln.LootFilterInfo.Player.get -> Kiln.EntityId
+Kiln.LootFilterInfo.Player.init -> void
+Kiln.LootFilterInfo.Rules.get -> System.Collections.Generic.IReadOnlyList<Kiln.LootRule!>!
+Kiln.LootFilterInfo.Rules.init -> void
+Kiln.LootKnowledge
+Kiln.LootKnowledge.<Clone>$() -> Kiln.LootKnowledge!
+Kiln.LootKnowledge.Deconstruct(out uint Id, out byte Type, out uint Value) -> void
+Kiln.LootKnowledge.Equals(Kiln.LootKnowledge? other) -> bool
+Kiln.LootKnowledge.Id.get -> uint
+Kiln.LootKnowledge.Id.init -> void
+Kiln.LootKnowledge.LootKnowledge(uint Id, byte Type, uint Value) -> void
+Kiln.LootKnowledge.Type.get -> byte
+Kiln.LootKnowledge.Type.init -> void
+Kiln.LootKnowledge.Value.get -> uint
+Kiln.LootKnowledge.Value.init -> void
+Kiln.LootLeft
+Kiln.LootLeft.<Clone>$() -> Kiln.LootLeft!
+Kiln.LootLeft.Deconstruct(out Kiln.ItemId Item, out Kiln.LootSources Source, out Kiln.LootLeftReason Reason, out string? ModId, out Kiln.LootRule? Rule, out long Millis) -> void
+Kiln.LootLeft.DisplayName.get -> string!
+Kiln.LootLeft.Equals(Kiln.LootLeft? other) -> bool
+Kiln.LootLeft.Item.get -> Kiln.ItemId
+Kiln.LootLeft.Item.init -> void
+Kiln.LootLeft.LootLeft(Kiln.ItemId Item, Kiln.LootSources Source, Kiln.LootLeftReason Reason, string? ModId, Kiln.LootRule? Rule, long Millis) -> void
+Kiln.LootLeft.Millis.get -> long
+Kiln.LootLeft.Millis.init -> void
+Kiln.LootLeft.ModId.get -> string?
+Kiln.LootLeft.ModId.init -> void
+Kiln.LootLeft.Reason.get -> Kiln.LootLeftReason
+Kiln.LootLeft.Reason.init -> void
+Kiln.LootLeft.Rule.get -> Kiln.LootRule?
+Kiln.LootLeft.Rule.init -> void
+Kiln.LootLeft.Source.get -> Kiln.LootSources
+Kiln.LootLeft.Source.init -> void
+Kiln.LootLeftReason
+Kiln.LootLeftReason.Counted = 3 -> Kiln.LootLeftReason
+Kiln.LootLeftReason.Filter = 1 -> Kiln.LootLeftReason
+Kiln.LootLeftReason.Limit = 2 -> Kiln.LootLeftReason
+Kiln.LootRule
+Kiln.LootRule.<Clone>$() -> Kiln.LootRule!
+Kiln.LootRule.BelowLevel.get -> int
+Kiln.LootRule.BelowLevel.init -> void
+Kiln.LootRule.Categories.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemCategory>!
+Kiln.LootRule.Categories.init -> void
+Kiln.LootRule.Counted.get -> Kiln.LootCounted
+Kiln.LootRule.Counted.init -> void
+Kiln.LootRule.Equals(Kiln.LootRule? other) -> bool
+Kiln.LootRule.ExceptItems.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+Kiln.LootRule.ExceptItems.init -> void
+Kiln.LootRule.Items.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+Kiln.LootRule.Items.init -> void
+Kiln.LootRule.LootNodes.get -> System.Collections.Generic.IReadOnlyList<uint>!
+Kiln.LootRule.LootNodes.init -> void
+Kiln.LootRule.LootRule() -> void
+Kiln.LootRule.Rarities.get -> System.Collections.Generic.IReadOnlyList<Kiln.ItemRarity>!
+Kiln.LootRule.Rarities.init -> void
+Kiln.LootRule.Sources.get -> Kiln.LootSources
+Kiln.LootRule.Sources.init -> void
+Kiln.LootRule.TakeUpTo.get -> int
+Kiln.LootRule.TakeUpTo.init -> void
+Kiln.LootSources
+Kiln.LootSources.All = Kiln.LootSources.Ground | Kiln.LootSources.Corpses | Kiln.LootSources.Chests | Kiln.LootSources.Plants -> Kiln.LootSources
+Kiln.LootSources.Chests = 4 -> Kiln.LootSources
+Kiln.LootSources.Corpses = 2 -> Kiln.LootSources
+Kiln.LootSources.Ground = 1 -> Kiln.LootSources
+Kiln.LootSources.Plants = 8 -> Kiln.LootSources
+Kiln.SalvageGot
+Kiln.SalvageGot.<Clone>$() -> Kiln.SalvageGot!
+Kiln.SalvageGot.Count.get -> int
+Kiln.SalvageGot.Count.init -> void
+Kiln.SalvageGot.Deconstruct(out Kiln.ItemId Item, out int Count) -> void
+Kiln.SalvageGot.DisplayName.get -> string!
+Kiln.SalvageGot.Equals(Kiln.SalvageGot? other) -> bool
+Kiln.SalvageGot.Item.get -> Kiln.ItemId
+Kiln.SalvageGot.Item.init -> void
+Kiln.SalvageGot.SalvageGot(Kiln.ItemId Item, int Count) -> void
+Kiln.SalvageOutcome
+Kiln.SalvageOutcome.Gone = 3 -> Kiln.SalvageOutcome
+Kiln.SalvageOutcome.NotRun = 4 -> Kiln.SalvageOutcome
+Kiln.SalvageOutcome.Refused = 2 -> Kiln.SalvageOutcome
+Kiln.SalvageOutcome.Salvaged = 1 -> Kiln.SalvageOutcome
+Kiln.SalvageOutcome.Worn = 5 -> Kiln.SalvageOutcome
+Kiln.SalvageResult
+Kiln.SalvageResult.<Clone>$() -> Kiln.SalvageResult!
+Kiln.SalvageResult.Deconstruct(out Kiln.SalvageOutcome Outcome, out Kiln.ItemId Item, out System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>! Got) -> void
+Kiln.SalvageResult.DisplayName.get -> string!
+Kiln.SalvageResult.Equals(Kiln.SalvageResult? other) -> bool
+Kiln.SalvageResult.Got.get -> System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>!
+Kiln.SalvageResult.Got.init -> void
+Kiln.SalvageResult.Item.get -> Kiln.ItemId
+Kiln.SalvageResult.Item.init -> void
+Kiln.SalvageResult.Outcome.get -> Kiln.SalvageOutcome
+Kiln.SalvageResult.Outcome.init -> void
+Kiln.SalvageResult.SalvageResult(Kiln.SalvageOutcome Outcome, Kiln.ItemId Item, System.Collections.Generic.IReadOnlyList<Kiln.SalvageGot!>! Got) -> void
 override Kiln.FishCaughtEvent.ToString() -> string!
 override Kiln.FishingRule.Equals(object? obj) -> bool
 override Kiln.FishingRule.GetHashCode() -> int
@@ -103,6 +213,24 @@ override Kiln.GameItemEntry.GetHashCode() -> int
 *REMOVED*[KILNX033]override Kiln.GameItemEntry.ToString() -> string!
 override Kiln.GameItemEntry.ToString() -> string!
 *REMOVED*[KILNX033]static Kiln.GameItemCatalog.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.GameItemEntry!>!
+override Kiln.LootFilterInfo.Equals(object? obj) -> bool
+override Kiln.LootFilterInfo.GetHashCode() -> int
+override Kiln.LootFilterInfo.ToString() -> string!
+override Kiln.LootKnowledge.Equals(object? obj) -> bool
+override Kiln.LootKnowledge.GetHashCode() -> int
+override Kiln.LootKnowledge.ToString() -> string!
+override Kiln.LootLeft.Equals(object? obj) -> bool
+override Kiln.LootLeft.GetHashCode() -> int
+override Kiln.LootLeft.ToString() -> string!
+override Kiln.LootRule.Equals(object? obj) -> bool
+override Kiln.LootRule.GetHashCode() -> int
+override Kiln.LootRule.ToString() -> string!
+override Kiln.SalvageGot.Equals(object? obj) -> bool
+override Kiln.SalvageGot.GetHashCode() -> int
+override Kiln.SalvageGot.ToString() -> string!
+override Kiln.SalvageResult.Equals(object? obj) -> bool
+override Kiln.SalvageResult.GetHashCode() -> int
+override Kiln.SalvageResult.ToString() -> string!
 static Kiln.Fishing.Available.get -> bool
 static Kiln.Fishing.CatchRules() -> System.Collections.Generic.IReadOnlyList<Kiln.FishingRuleInfo!>!
 static Kiln.Fishing.SetCatchRule(Kiln.FishingRule! rule) -> Kiln.FishingCatchRule!
@@ -126,4 +254,26 @@ static Kiln.GameItemEntry.operator !=(Kiln.GameItemEntry? left, Kiln.GameItemEnt
 *REMOVED*[KILNX033]static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
 static Kiln.GameItemEntry.operator ==(Kiln.GameItemEntry? left, Kiln.GameItemEntry? right) -> bool
 static Kiln.Items.ReplaceStack(Kiln.EntityId owner, Kiln.InventorySlot! slot, Kiln.ItemId item, int count = 1, Kiln.Gear? gear = null, Kiln.GiveOptions options = Kiln.GiveOptions.None) -> System.Threading.Tasks.Task<Kiln.ItemsResult!>!
+static Kiln.Items.Salvage(Kiln.EntityId player, Kiln.SlotId slot) -> System.Threading.Tasks.Task<Kiln.SalvageResult!>!
+static Kiln.Items.SalvageAvailable.get -> bool
 static Kiln.Items.StackReplacesAvailable.get -> bool
+static Kiln.Loot.Filters() -> System.Collections.Generic.IReadOnlyList<Kiln.LootFilterInfo!>!
+static Kiln.Loot.FiltersAvailable.get -> bool
+static Kiln.Loot.KnowledgeOf(Kiln.EntityId entity, Kiln.EntityId player) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Kiln.LootKnowledge!>?>!
+static Kiln.Loot.LeftOf(Kiln.EntityId player) -> System.Collections.Generic.IReadOnlyList<Kiln.LootLeft!>!
+static Kiln.Loot.SetFilter(System.Collections.Generic.IReadOnlyList<Kiln.LootRule!>! rules, Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.LootFilter!
+static Kiln.LootFilterInfo.operator !=(Kiln.LootFilterInfo? left, Kiln.LootFilterInfo? right) -> bool
+static Kiln.LootFilterInfo.operator ==(Kiln.LootFilterInfo? left, Kiln.LootFilterInfo? right) -> bool
+static Kiln.LootKnowledge.operator !=(Kiln.LootKnowledge? left, Kiln.LootKnowledge? right) -> bool
+static Kiln.LootKnowledge.operator ==(Kiln.LootKnowledge? left, Kiln.LootKnowledge? right) -> bool
+static Kiln.LootLeft.operator !=(Kiln.LootLeft? left, Kiln.LootLeft? right) -> bool
+static Kiln.LootLeft.operator ==(Kiln.LootLeft? left, Kiln.LootLeft? right) -> bool
+static Kiln.LootRule.Leave(params Kiln.ItemId[]! items) -> Kiln.LootRule!
+static Kiln.LootRule.LeaveAllBut(params Kiln.ItemId[]! items) -> Kiln.LootRule!
+static Kiln.LootRule.operator !=(Kiln.LootRule? left, Kiln.LootRule? right) -> bool
+static Kiln.LootRule.operator ==(Kiln.LootRule? left, Kiln.LootRule? right) -> bool
+static Kiln.LootRule.UpTo(int count, params Kiln.ItemId[]! items) -> Kiln.LootRule!
+static Kiln.SalvageGot.operator !=(Kiln.SalvageGot? left, Kiln.SalvageGot? right) -> bool
+static Kiln.SalvageGot.operator ==(Kiln.SalvageGot? left, Kiln.SalvageGot? right) -> bool
+static Kiln.SalvageResult.operator !=(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool
+static Kiln.SalvageResult.operator ==(Kiln.SalvageResult? left, Kiln.SalvageResult? right) -> bool

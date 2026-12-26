@@ -71,6 +71,16 @@ distance out of range). Without `IsHit` every field is null and `Entity` is none
   `NetworkSelectedTargets` as before.
 - **Not the building cursor:** the building cursor (`ClientCursor.primaryTransform`, snapping, placement checks) is
   derived later from this hit and other queries. Read `ClientCursor` / `NetworkCursor.hoveredObjectId` for those.
+- **Collider surface vs. drawn relief:** the trace tests terrain and building voxels together with physics colliders
+  (props, furniture, placed objects, creatures) and returns the ray's actual hit point on that collider — not an
+  entity's centre. By comparison, `Queries.RaycastVoxels` (authority) sees voxels only (no props or models) and
+  `Build.PropBounds` / `Build.PropColliderBounds` (authority) give a prop entity's bounding box; no call in this
+  release queries the displaced visual mesh. Because the ray meets the flat voxel or physics collider surface, visually displaced masonry and stone relief
+  (typically ~0.1 m from the material height map), simplified prop colliders, or a pillar crossing the area away from
+  the centre ray can protrude in front of `Position` and cover a depth-tested surface hung there. When placing a
+  `SceneSurface` from `Crosshair.TryGet` on textured walls or pillars, raise `SurfacePass.DepthBias` (for example to
+  `0.15f` instead of the default `0.02f`); the trade-off is that anything standing closer than that bias in front of the
+  surface is painted over by it (see [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md)).
 
 ## Threads
 

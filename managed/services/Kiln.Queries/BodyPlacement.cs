@@ -15,7 +15,9 @@ public enum BodyPlacementCoverage
     EntityOrigins = 4,
     /// <summary>All voxel cells intersecting the body volume were loaded and clear.</summary>
     VoxelVolume = 8,
-    /// <summary>A qualified runtime check confirmed that the full body volume is clear of entity colliders.</summary>
+    /// <summary>The engine's collider volume check found no registered entity collider overlapping the resident body box.
+    /// A shape born on this step or originating in an unloaded neighbouring scene part may register on a later step; the
+    /// result notes <c>RegisteredCollidersOnly</c> so callers can revalidate on a later step when needed.</summary>
     EntityColliders = 16,
     /// <summary>All currently supported samples and the origin check.</summary>
     Sampled = VoxelSupportSamples | VoxelHeadroomSamples | EntityOrigins,
@@ -111,7 +113,7 @@ public readonly struct BodyPlacementResult
     public BodyPlacementStatus Status { get; }
     /// <summary>The groups of checks that finished and passed in this call.</summary>
     public BodyPlacementCoverage Coverage { get; }
-    /// <summary>The reason for a noncandidate result.</summary>
+    /// <summary>The reason for a noncandidate result, or an advisory note on a candidate (such as <c>RegisteredCollidersOnly</c>).</summary>
     public string? Reason { get; }
     /// <summary>The placement observation, if the requested coverage passed.</summary>
     public BodyPlacementCandidate? Candidate { get; }
@@ -241,6 +243,7 @@ public static unsafe partial class Queries
             coverage |= BodyPlacementCoverage.EntityOrigins;
         }
 
+        string? note = null;
         var volume = request.RequiredCoverage & (BodyPlacementCoverage.VoxelVolume | BodyPlacementCoverage.EntityColliders);
         if (volume != 0)
         {
@@ -251,11 +254,12 @@ public static unsafe partial class Queries
             if ((passed & checks & 2u) != 0) coverage |= BodyPlacementCoverage.EntityColliders;
             if (!known) return Refused(reason);
             if (occupied) return Fail(BodyPlacementStatus.Blocked, reason);
+            if (reason.Length > 0) note = reason;
             coverage |= volume;
         }
 
         if ((request.RequiredCoverage & coverage) != request.RequiredCoverage) return Refused("InsufficientCoverage");
-        return new BodyPlacementResult(BodyPlacementStatus.Candidate, coverage, null,
+        return new BodyPlacementResult(BodyPlacementStatus.Candidate, coverage, note,
             new BodyPlacementCandidate(request, coverage, session, binding));
     }
 
@@ -299,7 +303,8 @@ public static unsafe partial class Queries
                 : volume->Check(Services.CallerOwner, request.Realm, &shape, ids, (uint)excluded.Length, checks, &answer);
         if (rc == QueriesNative.WrongThread) throw WrongThread(api, answer.Reason);
         if (rc != QueriesNative.Ok) return (false, false, checks == 0 ? "OriginQueryUnavailable" : "VolumeQueryUnavailable", 0);
-        return (answer.Ok != 0, answer.Total != 0, Reason(answer.Reason), answer.Written);
+        return (answer.Ok != 0, answer.Total != 0,
+            answer.Ok != 0 && answer.Total == 0 ? answer.Reason.ToString() : Reason(answer.Reason), answer.Written);
     }
 
     internal static QueriesNative.EntityRequest BodyPlacementBox(BodyPlacementRequest request)

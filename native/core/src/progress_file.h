@@ -173,6 +173,19 @@ public:
         return Result::ok;
     }
 
+    // The running step's label and detail, both as given (empty ones too), written at once. Before something that may end the process
+    // (a foreign DLL's start), so that the file names it. `was` gets the texts it had.
+    Result say(std::string_view label, std::string_view detail, std::pair<std::string, std::string>* was, Change* change) {
+        *change = Change::none;
+        if (final() || steps_.empty()) return Result::over;
+        Step& s = steps_.back();
+        if (was) *was = {s.label, s.detail};
+        s.label = clip(label);
+        s.detail = clip(detail);
+        *change = Change::now;
+        return Result::ok;
+    }
+
     // A named piece of the running step that took `took` ms (kept from kPartMinMs, at most kMaxParts per step).
     Result part(std::string_view label, uint64_t took, Change* change) {
         *change = Change::none;
@@ -397,6 +410,15 @@ public:
             return model_.step(id, {}, detail, 0, 0, now, c);
         });
     }
+    Result say(std::string_view label, std::string_view detail, std::pair<std::string, std::string>* was = nullptr) {
+        return apply([&](uint64_t, Model::Change* c) { return model_.say(label, detail, was, c); });
+    }
+    // Waits until the file says what the model says, at most `ms`. Only for a caller that may not come back from its next call; needs the
+    // writer's thread.
+    bool settle(unsigned ms) {
+        std::unique_lock lk(mu_);
+        return cv_written_.wait_for(lk, std::chrono::milliseconds(ms), [this] { return written_final_ || (!pending_ && !writing_); });
+    }
     Result part(std::string_view label, uint64_t took) {
         return apply([&](uint64_t, Model::Change* c) { return model_.part(label, took, c); });
     }
@@ -462,14 +484,17 @@ private:
         const bool final = model_.final();
         pending_ = false;
         now_ = false;
+        writing_ = true;
         // the disk is reached without the lock: a caller never waits for it (only this writer writes)
         lk.unlock();
         const bool ok = sink_ ? sink_(text) : false;
         lk.lock();
+        writing_ = false;
         ++writes_;
         last_write_ = now;
         if (!ok && failures_++ == 0 && on_fail_) on_fail_();
         if (final) written_final_ = true;
+        cv_written_.notify_all();
         return true;
     }
 
@@ -491,13 +516,13 @@ private:
     }
 
     mutable std::mutex mu_;
-    std::condition_variable cv_;
+    std::condition_variable cv_, cv_written_;
     Model model_;
     Sink sink_;
     Clock clock_;
     std::function<void()> on_fail_;
     std::function<void(const std::string&)> on_note_;
-    bool pending_ = false, now_ = false, written_final_ = false, stop_ = false, detail_claimed_ = false;
+    bool pending_ = false, now_ = false, writing_ = false, written_final_ = false, stop_ = false, detail_claimed_ = false;
     std::thread thread_;  // last: it starts once everything above is there
     uint64_t writes_ = 0, failures_ = 0, last_write_ = 0;
 };

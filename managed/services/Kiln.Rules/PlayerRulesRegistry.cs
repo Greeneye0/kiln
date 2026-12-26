@@ -16,7 +16,7 @@ internal static class PlayerRulesRegistry
 {
     internal const string Name = "kiln:playerRules";
     // the schema's fields: the rules that are one value except SkillCost, which the schema does not have yet (the struct rules
-    // GlideBoost, GlideSteer and Water stay the preset's)
+    // GlideBoost, GlideSteer, Water and LootReach stay the preset's)
     internal static readonly string[] Fields =
     [
         "flyAnywhere", "flightCarriesBody", "buildOutsideBases", "ignoreNoBuildZones", "ignoreEnemiesNearby", "buildInShroud",
@@ -25,7 +25,7 @@ internal static class PlayerRulesRegistry
         "keepBuildsOutsideBases", "buildCost", "buildRefund", "keepConsumables", "digDamage", "invulnerable",
         "noFallDamage", "minHealth", "minStamina", "minMana", "freezeShroudTimer", "minShroudTime", "unlimitedGliding", "glideSink", "noClip",
         "noGlider", "fallSpeed",  // since 0.2.0-dev.32.12
-        "airJumps", "airJumpSpeed", "updraftsPerFlight", "noLandingRoll",  // since 1.0
+        "airJumps", "airJumpSpeed", "updraftsPerFlight", "noLandingRoll", "instantPickup",  // since 1.0
         "flightPose", "flightVerticalSpeed", "flightVerticalSprintFactor",  // since 1.0 (schema 0.1.6)
         "characterFlight", "characterFlightTakeoff", "freeCrafting",  // since 1.0 (schema 0.1.6)
         "digRadius", "rakeRadius", "overgrowthRadius", "decayRadius", "mineAnyMaterial",  // since 0.2.0-dev.32.16

@@ -23,10 +23,12 @@ top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)
 is_top=0
 if [[ -n $top && $(realpath -- "$top") == $(realpath -- "$repo") ]]; then is_top=1; fi
 
-# a git work tree: +<UTC commit date>.<short HEAD>, no nonce
-if ((is_top)); then
-  env -u SOURCE_DATE_EPOCH -u KILN_GIT bash "$script" "$repo" "$out/git"
-  want="+$(date -u -d "@$(git -C "$repo" log -1 --format=%ct)" +%Y%m%d).$(git -C "$repo" rev-parse --short=7 HEAD)"
+# a git work tree: +<UTC commit date>.<short HEAD>, no nonce. One of its own, since this one may be an export
+if command -v git >/dev/null; then
+  git init -q "$out/tree"
+  GIT_COMMITTER_DATE=1970-01-03T12:00:00Z git -C "$out/tree" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m one
+  env -u SOURCE_DATE_EPOCH -u KILN_GIT bash "$script" "$out/tree" "$out/git"
+  want="+19700103.$(git -C "$out/tree" rev-parse --short=7 HEAD)"
   [[ $(stamp_of "$out/git") == "$want" ]]; check $? "git work tree: $(stamp_of "$out/git")"
   [[ ! -e $out/git/kiln_build_nonce ]]; check $? "git work tree: no nonce"
 fi

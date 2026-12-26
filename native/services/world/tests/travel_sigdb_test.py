@@ -11,7 +11,7 @@ place turns its feature off (fail-closed). A build whose world/PlayerSystem does
 
 The landing wait: the hold is in the game's teleport apply step, on the ground-search flag's test; the target is read from
 the frame slots the two conversions read, and the step's own "next traveller" call is where a held one goes. All three lie
-in that order in world/TeleportApply.
+in that order in world/GuardedTeleportUpdate.
 
 Static input files only; never launches or modifies an executable.
 """
@@ -81,7 +81,7 @@ def call_target(img: bytes, at: int):
 
 def check_wait(side: str, name: str, image, sub: dict, symbols: dict, constants: dict) -> None:
     img = image.img
-    apply = symbols["world/TeleportApply"]["rva"]
+    apply = symbols["world/GuardedTeleportUpdate"]["rva"]
     hold = symbols["world/TeleportApplyHold"]["rva"]
     target = symbols["world/TeleportApplyTarget"]["rva"]
     nxt = symbols["world/TeleportApplyNext"]["rva"]

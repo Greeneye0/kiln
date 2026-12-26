@@ -1,97 +1,207 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "quests",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/quests.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/quests.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Quests/KnowledgeCategories.cs:1-16": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Quests/KnowledgeCategorySources.cs:1-11": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Quests/KnowledgeCategorySources.cs:172-181": "private static void Discoveries",
-    "managed/services/Kiln.Quests/KnowledgeEvents.cs:222-352": "/// <summary>What kind",
-    "managed/services/Kiln.Quests/WorldCatalog.cs:152-191": "/// <summary>The map discoveries (kindred-api):",
-    "native/core/abi/services/kiln_survivors.h:55": "#define KILN_SURVIVORS_SERVICE",
-    "native/services/players/progression.cpp:1587-1616": "// Quest rewards kiln",
-    "native/services/quests/flame.cpp:181-203": "uint32_t* attr_slot(",
-    "native/services/quests/flame.cpp:261-320": "void apply_one(KilnProgramCtx",
-    "native/services/quests/flame.cpp:298": "if (!write_u32(slot,",
-    "native/services/quests/flame.cpp:631-693": "bool flame_layout(const",
-    "native/services/quests/flame.cpp:695-712": "void flame_ready() {",
-    "native/services/quests/kiln_knowledge.h:48": "#define KILN_KNOWLEDGE_SERVICE",
-    "native/services/quests/kiln_knowledge_internal.h:4-10": "kiln.internal.knowledge v1 (1.0)",
-    "native/services/quests/knowledge.cpp:509-574": {"text": "return old;", "offset": 1},
-    "native/services/quests/knowledge.cpp:555": "!rd(list + L.xplist_count",
-    "native/services/quests/knowledge.cpp:605-616": {"text": "// Applies one request", "offset": 1},
-    "native/services/quests/knowledge.cpp:674-763": {"text": "r.status = KILN_OK;", "offset": 1},
-    "native/services/quests/knowledge.cpp:776": "if ((type == KILN_KNOW_BOOL",
-    "native/services/quests/knowledge.cpp:810-841": {"text": "const uint32_t spent", "offset": 3},
-    "native/services/quests/knowledge.cpp:888-920": "// What the guard withheld",
-    "native/services/quests/knowledge.cpp:961": "f.mark = xp_mark(ev.",
-    "native/services/quests/knowledge.cpp:979": "note_game_grant(static_cast<uint32_t>(ev.player), ev.op16)",
-    "native/services/quests/knowledge.cpp:1034-1123": "// ------------------------------------------------------------------------------------------- quest",
-    "native/services/quests/knowledge.cpp:1062": "void on_quest_reward_paid",
-    "native/services/quests/knowledge.cpp:1082": "ev.rewardCount = 0; //",
-    "native/services/quests/knowledge.cpp:2038-2077": "// The step's withholdings",
-    "native/services/quests/knowledge.cpp:2534-2560": "KilnResult KILN_CALL t_catalog_at",
-    "native/services/quests/knowledge.cpp:2616-2635": {"text": "for (uint64_t s = first", "offset": 2},
-    "native/services/quests/knowledge.cpp:2651-2679": {"text": "KilnResult KILN_CALL t_listen", "offset": 2},
-    "native/services/quests/knowledge.cpp:2683-2696": "g_set.check_dialogue = in",
-    "native/services/quests/knowledge.cpp:2725-2803": "const bool ok = wr(b",
-    "native/services/quests/knowledge.cpp:2730-2755": "if (!(g_lab_blocks & bit) ||",
-    "native/services/quests/knowledge.cpp:2758-2771": "return static_keys(kind",
-    "native/services/quests/knowledge.cpp:2771": "\nstd::string share_reason() {",
-    "native/services/quests/knowledge.cpp:2773": "if (!g_know_ok) return \"",
-    "native/services/quests/knowledge.cpp:2775": "auto add = [&](const",
-    "native/services/quests/knowledge.cpp:2787-2793": "KilnResult KILN_CALL t_share_status",
-    "native/services/quests/knowledge.cpp:2789": "KilnKnowledgeShareStatus s",
-    "native/services/quests/knowledge.cpp:2796": "s.player_objects = t_object_count",
-    "native/services/quests/knowledge.cpp:2804": "s.experience_withheld",
-    "native/services/quests/knowledge.cpp:2857": "auto sub_a = gf::quests::knowledgeApplyPlayer",
-    "native/services/quests/knowledge.cpp:2918-2941": {"text": "if (!reg || !player_block(reg, player", "offset": 1},
-    "native/services/quests/knowledge.cpp:3003-3007": "// kf-quest-xp: the guard",
-    "native/services/quests/knowledge.cpp:3129-3144": "g_objects_ok = feat(\"",
-    "native/services/quests/knowledge.cpp:3199-3209": "if (g_quest_state.load() == 2",
-    "native/services/quests/knowledge.cpp:3201": "auto sub_paid = gf::",
-    "native/services/quests/knowledge.cpp:3204": "? gf::quests::questReward::after",
-    "native/services/quests/local_journal.cpp:61-111": "uint8_t eval_one(uintptr_t",
-    "native/services/quests/local_npc_dialogue.cpp:234-394": "idx->finish();",
-    "native/services/quests/native_pack.cpp:1096": "caps->report(g_owner, kstr(\"quests.boot_pack",
-    "native/services/quests/native_pack.cpp:1103": "caps->report(g_owner, kstr(\"quests.npc_body\"), bodies",
-    "native/services/quests/native_pack.cpp:1198": "caps->report(g_owner, kstr(\"quests.npc_body\"), KILN_CAP_UNAVAILABLE",
-    "native/services/quests/roster.cpp:279": "row(\"npcs.expanded_roster\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY",
-    "native/services/quests/roster.cpp:487-491": "g_client = g_api->side",
-    "native/services/quests/roster.cpp:492": "R.stride = 136; // the",
-    "native/services/quests/roster.cpp:494-504": "const bool sigs = g_api",
-    "native/services/quests/roster.cpp:556": "row(\"npcs.roster_read\", KILN_CAP_AVAILABLE",
-    "native/services/quests/roster.cpp:557": "row(\"npcs.roster_budget\", KILN_CAP_AVAILABLE",
-    "native/services/quests/roster.cpp:563": "row(\"npcs.client_roster_read\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE",
-    "native/services/quests/roster.cpp:595": "bool ok = install_one",
-    "native/services/quests/roster.cpp:595-597": "bool ok = install_one",
-    "native/services/quests/roster.cpp:599": "return gf::quests::npcRegistrySetUnlocks",
-    "native/services/quests/roster.cpp:602": "return gf::quests::npcEvalUnlocks",
-    "native/services/quests/share_core.h:1": "// SPDX-License-Identifier",
-    "native/services/quests/summon_room.cpp:135": "sub = gf::quests::npcSummonListGrow",
-    "native/services/quests/summon_room_core.h:162-174": "inline Grow before_grow",
-    "native/services/quests/summon_room_core.h:173": "if (!m.write(list + static_cast",
-    "native/services/quests/summon_staff.cpp:69-82": "void before_place(spawn",
-    "native/services/quests/summon_staff.cpp:86-110": "bool ready(const KilnApi",
-    "native/services/quests/summon_staff.cpp:106": "auto before = spawn::",
-    "native/services/quests/summon_staff.cpp:110": "auto assign = bed::modify",
-    "native/services/quests/survivors.cpp:95-105": "bool g_layout_ok = false",
-    "native/services/quests/survivors.cpp:97": "uint32_t h_common = 0",
-    "native/services/quests/survivors.cpp:102": "if (!A->feature(ks(\"",
-    "native/services/quests/survivors.cpp:334-348": "else if (!know) why =",
-    "native/services/quests/survivors.cpp:338": "row(\"survivors.read\",",
-    "native/services/quests/survivors.cpp:339": "row(\"survivors.recruit",
-    "native/services/quests/survivors.cpp:340-341": "row(\"survivors.summon\"",
-    "native/services/quests/survivors.cpp:345-347": "row(\"survivors.assign",
-    "native/services/quests/survivors.cpp:1385-1388": "const bool staff_ok =",
-    "native/services/quests/tests/local_journal_sigdb_test.py:60-81": "def verify(build, path",
-    "native/services/quests/tests/local_npc_dialogue_sigdb_test.py:55-80": "if p.is_file():",
-    "native/services/quests/tests/summon_room_sigdb_test.py:1": "#!/usr/bin/env python3",
-    "sigdb/symbols/client.d/quests-summon-room.json:1-120": {"text": "\"format\": 1,", "offset": 1},
-    "sigdb/symbols/server.d/quests.json:302-312": "\"@quests/ApplyPlayer.xp",
-    "sigdb/symbols/server.d/quests.json:313-334": "\"@quests/StaticWorldFind",
-    "sigdb/symbols/server.d/quests.json:533-542": "\"quests.quest_rewards",
-    "sigdb/symbols/server.d/quests.json:543-554": "\"quests.grant_no_xp\":",
-    "sigdb/symbols/server.d/quests.json:555-564": "\"quests.objects\": {"
+    "managed/services/Kiln.Quests/KnowledgeCategorySources.cs#KnowledgeCategorySources.Discoveries": [
+      "private static void Discoveries"
+    ],
+    "managed/services/Kiln.Quests/KnowledgeEvents.cs#ExperienceWithheldEvent.From": [
+      "/// <summary>kiln.knowledge"
+    ],
+    "managed/services/Kiln.Quests/WorldCatalog.cs#WorldCatalogBuilder.Discoveries": [
+      "/// <summary>The map discoveries (kindred-api):"
+    ],
+    "native/core/abi/services/kiln_survivors.h#KILN_SURVIVORS_SERVICE": [
+      "#define KILN_SURVIVORS_SERVICE"
+    ],
+    "native/services/players/progression.cpp#quest_reward": [
+      "// kiln.knowledge ->"
+    ],
+    "native/services/quests/flame.cpp#apply_one": [
+      "void apply_one(KilnProgramCtx",
+      "if (!write_u32(slot,"
+    ],
+    "native/services/quests/flame.cpp#attr_slot": [
+      "uint32_t* attr_slot("
+    ],
+    "native/services/quests/flame.cpp#flame_layout": [
+      "bool flame_layout(const"
+    ],
+    "native/services/quests/flame.cpp#flame_ready": [
+      "void flame_ready() {"
+    ],
+    "native/services/quests/kiln_knowledge.h#KILN_KNOWLEDGE_SERVICE": [
+      "#define KILN_KNOWLEDGE_SERVICE"
+    ],
+    "native/services/quests/kiln_knowledge_internal.h": [
+      "kiln.internal.knowledge v1 (1.0)"
+    ],
+    "native/services/quests/knowledge.cpp": [
+      "const bool ok = wr(b",
+      "\nstd::string share_reason() {"
+    ],
+    "native/services/quests/knowledge.cpp#apply_player_hook": [
+      "auto sub_a = gf::quests::knowledgeApplyPlayer"
+    ],
+    "native/services/quests/knowledge.cpp#apply_request": [
+      "// Applies one request"
+    ],
+    "native/services/quests/knowledge.cpp#catch_up_post": [
+      "// Post: catch-ups whose"
+    ],
+    "native/services/quests/knowledge.cpp#experience_guard_set": [
+      "if (!reg || !player_block(reg, player"
+    ],
+    "native/services/quests/knowledge.cpp#install_hooks": [
+      "if (g_quest_state.load() == 2",
+      "auto sub_paid = gf::",
+      "? gf::quests::questReward::after"
+    ],
+    "native/services/quests/knowledge.cpp#load_layout": [
+      "g_objects_ok = feat(\""
+    ],
+    "native/services/quests/knowledge.cpp#note_withheld": [
+      "void note_withheld(const"
+    ],
+    "native/services/quests/knowledge.cpp#on_apply_player_after": [
+      "note_game_grant(static_cast<uint32_t>(ev.player), ev.op16)"
+    ],
+    "native/services/quests/knowledge.cpp#on_apply_player_before": [
+      "f.mark = xp_mark(ev."
+    ],
+    "native/services/quests/knowledge.cpp#on_quest_reward_paid": [
+      "void on_quest_reward_paid",
+      "ev.rewardCount = 0; //"
+    ],
+    "native/services/quests/knowledge.cpp#post_withheld": [
+      "// The step's withholdings"
+    ],
+    "native/services/quests/knowledge.cpp#report_share_rows": [
+      "// kf-quest-xp: the guard"
+    ],
+    "native/services/quests/knowledge.cpp#run_catch_ups": [
+      "// One step of every",
+      "if ((type == KILN_KNOW_BOOL"
+    ],
+    "native/services/quests/knowledge.cpp#share_reason": [
+      "if (!g_know_ok) return \"",
+      "auto add = [&](const"
+    ],
+    "native/services/quests/knowledge.cpp#t_catalog_at": [
+      "KilnResult KILN_CALL t_catalog_at"
+    ],
+    "native/services/quests/knowledge.cpp#t_configure": [
+      "g_set.check_dialogue = in"
+    ],
+    "native/services/quests/knowledge.cpp#t_held_ops": [
+      "KilnResult KILN_CALL t_held_ops"
+    ],
+    "native/services/quests/knowledge.cpp#t_lab_record": [
+      "if (!(g_lab_blocks & bit) ||"
+    ],
+    "native/services/quests/knowledge.cpp#t_object_at": [
+      "KilnResult KILN_CALL t_object_at"
+    ],
+    "native/services/quests/knowledge.cpp#t_settings": [
+      "KilnResult KILN_CALL t_settings"
+    ],
+    "native/services/quests/knowledge.cpp#t_share_status": [
+      "KilnResult KILN_CALL t_share_status",
+      "KilnKnowledgeShareStatus s",
+      "s.player_objects = t_object_count",
+      "s.experience_withheld"
+    ],
+    "native/services/quests/knowledge.cpp#xp_since": [
+      "// The entries added",
+      "!rd(list + L.xplist_count"
+    ],
+    "native/services/quests/local_journal.cpp#eval_one": [
+      "uint8_t eval_one(uintptr_t"
+    ],
+    "native/services/quests/local_npc_dialogue.cpp#read_dialog_map": [
+      "// Reads occupied slots"
+    ],
+    "native/services/quests/native_pack.cpp#build_per_mod": [
+      "caps->report(g_owner, kstr(\"quests.npc_body\"), KILN_CAP_UNAVAILABLE"
+    ],
+    "native/services/quests/native_pack.cpp#report_bootpack_rows": [
+      "caps->report(g_owner, kstr(\"quests.boot_pack",
+      "caps->report(g_owner, kstr(\"quests.npc_body\"), bodies"
+    ],
+    "native/services/quests/roster.cpp#report_expanded": [
+      "row(\"npcs.expanded_roster\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY"
+    ],
+    "native/services/quests/roster.cpp#roster_main": [
+      "g_client = g_api->side",
+      "R.stride = 136; // the",
+      "const bool sigs = g_api"
+    ],
+    "native/services/quests/roster.cpp#roster_max": [
+      "bool ok = install_one",
+      "return gf::quests::npcRegistrySetUnlocks",
+      "return gf::quests::npcEvalUnlocks"
+    ],
+    "native/services/quests/roster.cpp#roster_ready": [
+      "row(\"npcs.roster_read\", KILN_CAP_AVAILABLE",
+      "row(\"npcs.roster_budget\", KILN_CAP_AVAILABLE",
+      "row(\"npcs.client_roster_read\", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE"
+    ],
+    "native/services/quests/summon_room.cpp#summon_room_wanted": [
+      "sub = gf::quests::npcSummonListGrow"
+    ],
+    "native/services/quests/summon_room_core.h#before_grow": [
+      "inline Grow before_grow",
+      "if (!m.write(list + static_cast"
+    ],
+    "native/services/quests/summon_staff.cpp#before_bed": [
+      "void before_bed(bed::"
+    ],
+    "native/services/quests/summon_staff.cpp#ready": [
+      "bool ready(const KilnApi",
+      "auto before = spawn::",
+      "auto assign = bed::modify"
+    ],
+    "native/services/quests/survivors.cpp#h_common": [
+      "uint32_t h_common = 0"
+    ],
+    "native/services/quests/survivors.cpp#load_layout": [
+      "void load_layout() {",
+      "if (!A->feature(ks(\""
+    ],
+    "native/services/quests/survivors.cpp#publish_caps": [
+      "else if (!know) why =",
+      "row(\"survivors.read\",",
+      "row(\"survivors.recruit",
+      "row(\"survivors.summon\"",
+      "row(\"survivors.assign"
+    ],
+    "native/services/quests/survivors.cpp#survivors_ready": [
+      "const bool staff_ok ="
+    ],
+    "native/services/quests/tests/local_journal_sigdb_test.py#verify": [
+      "def verify(build, path"
+    ],
+    "native/services/quests/tests/local_npc_dialogue_sigdb_test.py#verify": [
+      "def verify(build, path"
+    ],
+    "sigdb/symbols/client.d/quests-summon-room.json": [
+      "\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/quests.json#@quests/ApplyPlayer.xp": [
+      "\"@quests/ApplyPlayer.xp"
+    ],
+    "sigdb/symbols/server.d/quests.json#@quests/StaticWorldFind.keys": [
+      "\"@quests/StaticWorldFind"
+    ],
+    "sigdb/symbols/server.d/quests.json#quests.grant_no_xp": [
+      "\"quests.grant_no_xp\":"
+    ],
+    "sigdb/symbols/server.d/quests.json#quests.objects": [
+      "\"quests.objects\": {"
+    ],
+    "sigdb/symbols/server.d/quests.json#quests.quest_rewards": [
+      "\"quests.quest_rewards"
+    ]
   }
 }

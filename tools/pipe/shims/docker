@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# `docker` for a step that starts containers itself (execute.py puts this folder in front of its PATH). Docker's service starts them, so without
+# this they would be outside the run's slice: under none of its limits, and still there after it. PIPE_DOCKER_SLICE is the slice's whole path.
+# A container takes the slice's name, a build in Docker's own BuildKit the whole path. A build with --builder needs nothing: its containers lie
+# inside the builder's. buildx puts a builder that it starts itself nowhere (its cgroup-parent option does nothing where Docker uses systemd):
+# start it with `docker run`, as pipeline/run/server-image.sh does. docker compose gets nothing either.
+PATH=${PATH//"${BASH_SOURCE[0]%/*}:"/}
+hash -r
+real=$(command -v docker) || { echo "docker: not found on PATH" >&2; exit 127; }
+name=${PIPE_DOCKER_SLICE##*/} path=$PIPE_DOCKER_SLICE
+[[ -n $name ]] || exec "$real" "$@"
+[[ " $* " != *" --builder"[\ =]* ]] || exec "$real" "$@"
+case "${1:-} ${2:-}" in
+  "run "* | "create "*) sub=("$1"); at=$name; shift ;;
+  "container run" | "container create") sub=("$1" "$2"); at=$name; shift 2 ;;
+  "buildx build") sub=("$1" "$2"); at=$path; shift 2 ;;
+  "build "*) sub=("$1"); at=$path; shift ;;
+  "image build" | "builder build") sub=("$1" "$2"); at=$path; shift 2 ;;
+  *) exec "$real" "$@" ;;
+esac
+[[ ${DOCKER_BUILDKIT:-1} != 0 || ${sub[0]} == buildx ]] || at=$name   # the old builder takes the name
+exec "$real" "${sub[@]}" --cgroup-parent "$at" "$@"

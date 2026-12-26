@@ -263,7 +263,7 @@ fn scratch(at: &std::path::Path) -> ServerInstance {
 }
 
 pub(super) fn by() -> String {
-    format!("kiln-launcher {}", crate::VERSION)
+    format!("kiln-launcher {}", crate::version())
 }
 
 /// Stages every mod of the group through Kiln.Admin. One that does not go in takes the group's earlier ones back.

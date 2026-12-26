@@ -1080,7 +1080,7 @@ fn native_preview_receipt_fallback_is_explicit_and_unbound_preview_stays_launche
         assert_eq!(pre.native, unbound.native);
         assert_eq!(pre.kiln, unbound.kiln);
         assert_eq!(pre.warnings.len(), 1);
-        assert!(pre.warnings[0].contains(kiln_manage::VERSION));
+        assert!(pre.warnings[0].contains(kiln_manage::version()));
         assert!(pre.warnings[0].contains("installed runtime compatibility is unknown"));
     }
     // Invalid versions, unsupported receipt formats and unsafe receipt paths are all fallback, not admission.

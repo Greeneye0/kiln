@@ -31,7 +31,9 @@ SHA = {"client": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add84
 LEAVES = {
     "IsLocalPlayer",
     "abilities/AbilityTest",
+    "body/InstanceSetTransformsThunk",
     "markers/TypeRecord",
+    "ownpose/Submit",
     "players/ButtonHeld",
     "players/EquipmentVisibility",
     "players/TravelRefusal",
@@ -39,8 +41,6 @@ LEAVES = {
     "render/CullViewCopy",
     "render/HideThreshold",
     "render/MatrixClear",
-    "render/SceneInstanceTransform",
-    "render/SkeletonSubmit",
     "ui/ClipPop",
     "ui/DrawImageColour",
     "ui/DrawImageRef",

@@ -182,7 +182,7 @@ pub fn preview(artifacts: &[Artifact], side: RunSide, hosting: bool) -> Result<P
     })).collect::<Vec<_>>();
     let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let env = Environment {
-        kiln: crate::VERSION.into(), api: target.api.clone(), side, hosting, loaded: vec![], unavailable_features: vec![],
+        kiln: crate::version().into(), api: target.api.clone(), side, hosting, loaded: vec![], unavailable_features: vec![],
     };
     let resolution = resolver::resolve_process(&candidates, &env, Some(&target), hosting)?;
     // A thin reference leaves only edges to that missing implementation unknown. It must

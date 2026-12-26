@@ -24,7 +24,7 @@ class Base(unittest.TestCase):
         self.tool("jsign", 'while [[ $1 == --* ]]; do case $1 in --replace) shift ;; *) shift 2 ;; esac; done\n'
                   '[[ ! -e $T/fail ]] || exit 1\nc=$(mktemp "$T/calls/XXXXXX")\n'
                   'for f in "$@"; do basename "$f" >>"$c"; echo "signature $RANDOM$RANDOM$([[ -e $T/untimed ]] || echo " timed") by $(<"$T/signer")" >>"$f"; done')
-        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && s=$(grep "^signature" "$3") || exit 1\n'
+        self.tool("osslsigncode", '[[ ! -e $T/bad ]] && s=$(grep "^signature" "${!#}") || exit 1\n'
                   'printf "\\nSigner\\x27s certificate:\\n\\tSigner #0:\\n\\t\\tSubject: /CN=%s\\n\\t\\tIssuer : /CN=ca\\n" "${s##* by }"\n'
                   'printf "\\nNumber of certificates: 2\\n\\tSigner #0:\\n\\t\\tSubject: /CN=ca\\n"\n'
                   '[[ $s != *timed* ]] || printf "\\nThe signature is timestamped: Dec 25 04:13:44 2026 GMT\\n"\necho Succeeded')
@@ -245,6 +245,14 @@ class Release(Base):
         self.assertEqual([str(self.d / "work/signed-once/kept"), "sign-once", str(self.d / "work/signed-once/new/python3.dll")],
                          (self.d / "asked").read_text().split())
         self.assertFalse(planted.exists())
+
+    def test_no_shell_says_what_a_release_is_held_against(self):
+        """KILN_AUTHENTICODE_CA is for the checks of a build with made-up keys, which set it themselves (pipeline/run/check-authenticode.sh)."""
+        for name in ("release.sh", "remote-build.sh", "remote-verify.sh"):
+            text = (HERE / name).read_text()
+            gone = re.search(r"^unset .*\bKILN_AUTHENTICODE_CA\b", text, re.M)
+            self.assertTrue(gone, name)
+            self.assertNotRegex(text[:gone.start()], r"authenticode\.sh\"? verify", name)
 
 
 if __name__ == "__main__":

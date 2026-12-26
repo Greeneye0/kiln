@@ -420,7 +420,7 @@ enum: Ordinary, Elite, Boss
 - `Reset() -> void` — Drops the calling mod's feature changes.
 
 ## CreatureRef.LootAccess — The loot of one creature (`CreatureRef.Loot`): its random loot, and what its death loot fills with.
-- `Disabled { get; set; } -> bool` — No random loot at all.
+- `Disabled { get; set; } -> bool` — No random loot (the game's own switch, `RandomLoot.disableRandomLoot`).
 - `Labels { get; set; } -> Guid` — RandomLoot.defaultLabels: the loot label collection its drops are rolled from.
 - `Level { get; set; } -> int?` `0.2.56` — The level its death loot fills at, or null for the game's (the container takes the creature's level as it appears)...
 - `Node { get; set; } -> uint?` `0.2.56` — The scene loot node its death loot rolls with, or null for the game's: the place whose random-loot table...
@@ -549,7 +549,7 @@ enum: Ordinary, Elite, Boss
 - `Faction { get; init; } -> Faction?` — Faction of each creature (`CreatureRef.Faction`); null keeps the base template's.
 - `Id { get; init; } -> string` — Unique id ("elite_vukah"); case-insensitive.
 - `Level { get; init; } -> int?` — Level of each creature (`CreatureRef.Level`); null keeps the base template's.
-- `LootDisabled { get; init; } -> bool?` — True switches random loot off, false switches it on (`LootAccess.Disabled`); null keeps the base template's.
+- `LootDisabled { get; init; } -> bool?` — True switches random loot off, false switches it on (`LootAccess.Disabled`: the random part only, the creature's own...
 - `LootLabels { get; init; } -> Guid?` — The loot label collection its drops are rolled from (`LootAccess.Labels`); null keeps the base template's.
 - `LootSlots { get; init; } -> (int Min, int Max)?` — How many loot slots are rolled, as (min, max) (`LootAccess.Slots`); null keeps the base template's.
 - `Name { get; init; } -> string?` — A display name for logs and Kiln clients (vanilla clients show the base template's own name).

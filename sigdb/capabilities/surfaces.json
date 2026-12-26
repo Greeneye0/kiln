@@ -35,16 +35,16 @@
             "keen::DecoObjectRuleSet@size"
           ],
           "literals": [
-            "native/services/surfaces/cook/surface.cpp:591 expected reflection layout hashes of the 13 table types (the service turns off on a mismatch)",
-            "native/services/surfaces/cook/tables.cpp:90 RenderDataBlock fields: name +0, signature +8, data +0x0c, patches +0x14, textures +0x1c, feedbacks +0x24",
-            "native/services/surfaces/cook/tables.cpp:93 texture parameter: content +8, tail +0x28, ranges +0x48, name +0x50, category +0x58",
-            "native/services/surfaces/cook/tables.cpp:74 streamed texture category +0x10, bundle +0x14, sort +0x18",
-            "native/services/surfaces/cook/tables.cpp:263 DecoObjectRuleSet rule lists at +0x34, +0x3c, +0x44",
-            "native/services/surfaces/cook/tables.cpp:292 material count +0x2c",
-            "native/services/surfaces/cook/tables.cpp:389 layer shader data: emissive +0x04/+0x08, tiling +0x2c, displacement +0x30/+0x34, emissive GI +0x38; slot height blend +0x168 .. roof +0x184",
-            "native/services/surfaces/surfaces.cpp:214 building material slot = cell id - 128"
+            "native/services/surfaces/cook/surface.cpp#surface_layouts expected reflection layout hashes of the 13 table types (the service turns off on a mismatch)",
+            "native/services/surfaces/cook/tables.cpp#kRdbName RenderDataBlock fields: name +0, signature +8, data +0x0c, patches +0x14, textures +0x1c, feedbacks +0x24",
+            "native/services/surfaces/cook/tables.cpp#kTexContent texture parameter: content +8, tail +0x28, ranges +0x48, name +0x50, category +0x58",
+            "native/services/surfaces/cook/tables.cpp#Out::reference streamed texture category +0x10, bundle +0x14, sort +0x18",
+            "native/services/surfaces/cook/tables.cpp#kRuleLists DecoObjectRuleSet rule lists at +0x34, +0x3c, +0x44",
+            "native/services/surfaces/cook/tables.cpp#read_gi material count +0x2c",
+            "native/services/surfaces/cook/tables.cpp#kLayerEmInt layer shader data: emissive +0x04/+0x08, tiling +0x2c, displacement +0x30/+0x34, emissive GI +0x38; slot height blend +0x168 .. roof +0x184",
+            "native/services/surfaces/surfaces.cpp#write_tables building material slot = cell id - 128"
           ],
-          "at": "native/services/surfaces/surfaces.cpp:188-320"
+          "at": "native/services/surfaces/surfaces.cpp#write_tables"
         }
       ],
       "api": [
@@ -52,11 +52,11 @@
         "kiln.surfaces.status_json"
       ],
       "evidence": [
-        "native/services/surfaces/surfaces.cpp:380-402",
-        "native/services/surfaces/cook/surface.cpp:588-609",
-        "native/services/surfaces/cook/tables.cpp:90-93",
-        "native/services/surfaces/cook/tables.cpp:389-391",
-        "native/services/surfaces/surfaces.cpp:188-320"
+        "native/services/surfaces/surfaces.cpp#on_ready",
+        "native/services/surfaces/cook/surface.cpp#surface_layouts",
+        "native/services/surfaces/cook/tables.cpp#kTexContent",
+        "native/services/surfaces/cook/tables.cpp#kSlotHeightBlend",
+        "native/services/surfaces/surfaces.cpp#write_tables"
       ],
       "confidence": "checked",
       "note": "Client only in effect (a dedicated server has no surface tables: NO_TABLES). The layout-hash pin makes a changed layout turn the service off, but the offsets the cook writes at are compiled in, so they stay literals until they come from reflection. No detours."

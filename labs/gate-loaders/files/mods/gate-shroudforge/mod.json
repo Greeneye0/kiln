@@ -1,0 +1,10 @@
+{
+  "id": "gate-shroudforge",
+  "name": "gate ShroudForge (lab only)",
+  "version": "1.0.0",
+  "description": "Lab only: writes one field of the game's settings while the server runs and says what ShroudForge read back.",
+  "authors": ["Kiln contributors"],
+  "license": "MIT",
+  "dependencies": [],
+  "capabilities": ["runtime"]
+}

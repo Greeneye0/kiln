@@ -1,41 +1,83 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "characters",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/characters.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/characters.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/characters.md:153-264": "### Server-held characters",
-    "docs/re/characters.md:349": "## 9. The character on",
-    "docs/re/characters.md:362": "## 10. The players a",
-    "managed/Kiln.Host/GameplayBuildDemand.cs:74-83": "internal static unsafe void DemandClientReads",
-    "native/services/characters/characters.cpp:82-121": {"text": "void KILN_CALL on_pre", "offset": 1},
-    "native/services/characters/characters.cpp:111": "if (handle == 0 || (",
-    "native/services/characters/characters.cpp:203-208": "// Kiln.Host's (client_reads_internal",
-    "native/services/characters/characters.cpp:210-237": {"text": "extern \"C\" KILN_EXPORT", "offset": 1},
-    "native/services/characters/characters.cpp:220-222": "const bool ok = api->",
-    "native/services/characters/characters.cpp:241-243": "if (api->side() == KILN_SIDE_CLIENT",
-    "native/services/characters/client_players_core.h:17": "inline constexpr uint32_t",
-    "native/services/characters/client_players_core.h:75": "if (!read(at, record",
-    "native/services/characters/client_players_core.h:82": "if (read(&view, record",
-    "native/services/characters/local_character.cpp:73": "static gf::Subscription",
-    "native/services/characters/local_character_core.h:12": "inline constexpr uint32_t",
-    "native/services/characters/local_character_core.h:52": "const uint32_t storage",
-    "native/services/characters/local_character_core.h:64": "if (read(&text, record",
-    "native/services/characters/server_transport.cpp:109-148": "const char* qualify(",
-    "native/services/characters/server_transport.cpp:234-313": "const char* swap(KilnCharacterDispatch",
-    "native/services/characters/server_transport.cpp:365-388": "void write(Replication",
-    "native/services/characters/server_transport.cpp:392-411": "void request_knowledge",
-    "native/services/characters/server_transport.cpp:413-416": "struct SpawnResult {",
-    "native/services/characters/server_transport.cpp:422-499": "const char* plan_spawn",
-    "native/services/characters/server_transport.cpp:497": "std::memcpy(record + layout.character",
-    "native/services/characters/server_transport.cpp:531-566": "KilnResult KILN_CALL enable",
-    "native/services/characters/server_transport.cpp:559": "{send_hook, targets.",
-    "native/services/characters/server_transport.cpp:560": "{write_hook, targets",
-    "native/services/characters/server_transport.cpp:561": "{publish_hook, targets",
-    "native/services/characters/server_transport.cpp:562": "{start_hook, targets",
-    "native/services/characters/server_transport.cpp:563": "{spawn_hook, targets",
-    "native/services/characters/server_transport.cpp:564": "{knowledge_hook, targets",
-    "native/services/characters/server_transport.cpp:565": "{parse_hook, targets",
-    "native/services/characters/server_wire.h:40-54": "uint8_t state, pad1[",
-    "native/services/characters/server_wire.h:62-66": "struct Result {"
+    "docs/re/characters.md#10-the-players-a-client-knows-of-dis": [
+      "## 10. The players a"
+    ],
+    "docs/re/characters.md#9-the-character-on-a-client-dis": [
+      "## 9. The character on"
+    ],
+    "docs/re/characters.md#server-held-characters-dis": [
+      "### Server-held characters"
+    ],
+    "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads": [
+      "internal static unsafe void DemandClientReads"
+    ],
+    "native/services/characters/characters.cpp#demand_reads": [
+      "// Kiln.Host's (client_reads_internal"
+    ],
+    "native/services/characters/characters.cpp#kiln_plugin_main": [
+      "extern \"C\" KILN_EXPORT",
+      "const bool ok = api->",
+      "if (api->side() == KILN_SIDE_CLIENT"
+    ],
+    "native/services/characters/characters.cpp#on_pre": [
+      "void KILN_CALL on_pre",
+      "if (handle == 0 || ("
+    ],
+    "native/services/characters/client_players_core.h#collect": [
+      "if (!read(at, record",
+      "if (read(&view, record"
+    ],
+    "native/services/characters/client_players_core.h#kSlots": [
+      "inline constexpr uint32_t"
+    ],
+    "native/services/characters/local_character.cpp#watch": [
+      "static gf::Subscription"
+    ],
+    "native/services/characters/local_character_core.h#kSlots": [
+      "inline constexpr uint32_t"
+    ],
+    "native/services/characters/local_character_core.h#read_selection": [
+      "const uint32_t storage",
+      "if (read(&text, record"
+    ],
+    "native/services/characters/server_transport.cpp#SpawnResult": [
+      "struct SpawnResult {"
+    ],
+    "native/services/characters/server_transport.cpp#enable": [
+      "KilnResult KILN_CALL enable",
+      "{send_hook, targets.",
+      "{write_hook, targets",
+      "{publish_hook, targets",
+      "{start_hook, targets",
+      "{spawn_hook, targets",
+      "{knowledge_hook, targets",
+      "{parse_hook, targets"
+    ],
+    "native/services/characters/server_transport.cpp#qualify": [
+      "const char* qualify("
+    ],
+    "native/services/characters/server_transport.cpp#request_knowledge": [
+      "void request_knowledge"
+    ],
+    "native/services/characters/server_transport.cpp#send": [
+      "// Only state 3 sends"
+    ],
+    "native/services/characters/server_transport.cpp#spawn": [
+      "SpawnResult* spawn(SpawnResult",
+      "std::memcpy(record + layout.character"
+    ],
+    "native/services/characters/server_transport.cpp#swap": [
+      "const char* swap(KilnCharacterDispatch"
+    ],
+    "native/services/characters/server_wire.h#Replication": [
+      "uint8_t state, pad1["
+    ],
+    "native/services/characters/server_wire.h#Result": [
+      "struct Result {"
+    ]
   }
 }

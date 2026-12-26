@@ -46,6 +46,9 @@ mod-updates = ["zip", "http"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
 sfi-scan = ["dep:sfi-package", "dep:sfi-policy"]
+# Tests only, switched on by dev-dependencies and nothing else: a test executable has no main that sets Kiln's version,
+# so buildinfo reads the tree's. Never in a program that ships.
+test-version = []
 
 [dependencies]
 shlex = "2"
@@ -211,6 +214,7 @@ name = "sfi_state"
 required-features = ["sfi-scan"]
 
 [dev-dependencies]
+kiln-manage = { path = ".", features = ["test-version"] }
 # tests write a 7z fixture
 sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress"] }
 

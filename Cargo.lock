@@ -2635,6 +2635,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "rmcp",
  "serde",
@@ -2648,10 +2649,29 @@ dependencies = [
 name = "kiln-launcher"
 version = "1.0.0-dev"
 dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-launcher-update",
+ "kiln-manage",
+ "kiln-stamp",
+ "semver",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-updater",
+ "zip",
+]
+
+[[package]]
+name = "kiln-launcher-lib"
+version = "1.0.0-dev"
+dependencies = [
  "arboard",
  "bytes",
  "embed-resource",
  "evdev",
+ "futures-channel",
  "gtk",
  "http-body-util",
  "hyper",
@@ -2659,18 +2679,29 @@ dependencies = [
  "kiln-manage",
  "libc",
  "rmcp",
- "semver",
+ "rustix",
  "serde",
  "serde_json",
  "sevenz-rust2",
  "tauri",
- "tauri-build",
  "tauri-plugin-dialog",
- "tauri-plugin-updater",
  "tokio",
  "tokio-util",
  "webkit2gtk",
  "zip",
+]
+
+[[package]]
+name = "kiln-launcher-update"
+version = "1.0.0-dev"
+dependencies = [
+ "embed-resource",
+ "kiln-launcher-lib",
+ "kiln-manage",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-updater",
 ]
 
 [[package]]
@@ -2690,6 +2721,7 @@ dependencies = [
  "hyper-util",
  "image-webp",
  "jsonc-parser",
+ "kiln-manage",
  "libc",
  "libm",
  "memchr",
@@ -2722,6 +2754,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiln-stamp"
+version = "1.0.0-dev"
+
+[[package]]
 name = "kilnctl"
 version = "1.0.0-dev"
 dependencies = [
@@ -2729,6 +2765,7 @@ dependencies = [
  "clap",
  "embed-resource",
  "kiln-manage",
+ "kiln-stamp",
  "libc",
  "serde",
  "serde_json",

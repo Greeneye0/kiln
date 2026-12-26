@@ -135,6 +135,29 @@ pub fn programs_in(prefix: &Path) -> Vec<String> {
     v.into_iter().map(|(p, c)| format!("{c} (pid {p})")).collect()
 }
 
+/// Ends what a run leaves in `prefix` when its server is gone and Wine's own server process has died too: Wine's helpers
+/// wait for it for ever then. Only this run's (`KILN_RUN_ID`, which every program of a run inherits), only Wine's own
+/// programs, only without a wineserver, and only those still there after two seconds. Returns what was ended.
+pub fn end_wine_leftovers(prefix: &Path, run_id: &str) -> Vec<String> {
+    let want = canon(prefix);
+    let left = || -> Vec<(u32, String)> {
+        let v: Vec<(u32, String)> = pids()
+            .into_iter()
+            .filter(|&p| env_value(p, "KILN_RUN_ID").as_deref() == Some(run_id) && in_prefix(p, &want) && alive(p))
+            .filter_map(|p| Some((p, fs::read_to_string(format!("/proc/{p}/comm")).ok()?.trim_end().to_string())))
+            .filter(|(_, c)| WINE_OWN.contains(&c.as_str()))
+            .collect();
+        // (by name too: one with a /tmp of its own isn't found by its lock)
+        if wineserver(prefix).is_some() || v.iter().any(|(_, c)| c == "wineserver") { Vec::new() } else { v }
+    };
+    let first = left();
+    if first.is_empty() {
+        return Vec::new();
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    left().into_iter().filter(|x| first.contains(x) && signal(x.0, 9).is_ok()).map(|(p, c)| format!("{c} (pid {p})")).collect()
+}
+
 /// Server processes running in `prefix`.
 pub fn find_servers(prefix: &Path) -> Vec<u32> {
     let want = canon(prefix);
@@ -219,6 +242,12 @@ pub fn socket_owner(inode: u64) -> Option<(u32, String)> {
         }
     }
     None
+}
+
+/// How many bytes a process has written to disks so far, files it deleted too (`/proc/<pid>/io`). None when the system
+/// doesn't say.
+pub fn written(pid: u32) -> Option<u64> {
+    fs::read_to_string(format!("/proc/{pid}/io")).ok()?.lines().find_map(|l| l.strip_prefix("write_bytes: ")?.trim().parse().ok())
 }
 
 /// Whether the process has /dev/ntsync open (Wine uses it for sync objects).

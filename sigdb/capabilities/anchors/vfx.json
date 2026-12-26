@@ -1,74 +1,155 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "vfx",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/vfx.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/vfx.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/vfx.md:1091": "- **The allocation itself",
-    "docs/re/vfx.md:1117": "## 11. The effects' data",
-    "managed/services/Kiln.Vfx/VfxCapabilities.cs:14": "public const string RelayRow",
-    "managed/services/Kiln.Vfx/VfxCapabilities.cs:18": "public const string ScreenRelayRow",
-    "managed/services/Kiln.Vfx/VfxCapabilities.cs:31": "public const string SurfaceRow",
-    "managed/services/Kiln.Vfx/VfxSlots.cs:22": "internal static bool",
-    "native/core/abi/services/kiln_vfx.h:38": "#define KILN_VFX_SERVICE",
-    "native/services/ui/surface_shader.cpp:256": "bool surface_create_shader_module",
-    "native/services/ui/tests/surface_shader_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/vfx/boot.cpp:888": "void report_decals_row",
-    "native/services/vfx/boot.cpp:926": "report_row(\"vfx.budget\", b);\nreport_row(\"blocks.vfx_registration\", r);\nreport_decals_row();\n}\n\nvoid rows_after_build(const std::string& off) {",
-    "native/services/vfx/boot.cpp:927": "report_row(\"blocks.vfx_registration\", r);\nreport_decals_row();\n}\n\nvoid rows_after_build(const std::string& off) {",
-    "native/services/vfx/boot.cpp:1384": "kvx::surface::publish_build(r, opt); // kiln",
-    "native/services/vfx/boot.cpp:1960": "report_row(\"vfx.budget\", b);\nreport_row(\"blocks.vfx_registration\", r);\nreport_decals_row();\n}\n\nKilnResult build_resource_budget(KilnCapacityInfo* out) {",
-    "native/services/vfx/boot.cpp:1961": "report_row(\"blocks.vfx_registration\", r);\nreport_decals_row();\n}\n\nKilnResult build_resource_budget(KilnCapacityInfo* out) {",
-    "native/services/vfx/cook/build.cpp:508-517": "// models: VfxModelPatchPoint",
-    "native/services/vfx/cook/build.cpp:521": "w.array(0x44, at, static_cast",
-    "native/services/vfx/cook/define.cpp:589-617": "if ((it = find(v, \"spinAxis",
-    "native/services/vfx/cook/pack.cpp:396-419": "// A model particle'",
-    "native/services/vfx/cook/pack.cpp:559": "d.built = build_decal",
-    "native/services/vfx/cook/spvlink.cpp:2737": "GridGraftInfo graft_grid_surface",
-    "native/services/vfx/core.cpp:514-520": "// Vfx.Move: the game",
-    "native/services/vfx/core.cpp:1069-1089": "KilnResult core_move",
-    "native/services/vfx/data_store.cpp:79": "uint32_t store[6] = {};",
-    "native/services/vfx/data_store.h:23": "constexpr uint32_t kGameSize",
-    "native/services/vfx/data_store.h:24": "constexpr uint32_t kGameBlocks",
-    "native/services/vfx/data_store_hook.cpp:98": "const auto set_size =",
-    "native/services/vfx/data_store_hook.cpp:159": "if (!g_allocator_hook",
-    "native/services/vfx/data_store_hook.cpp:163": "if (!g_buffer_hook.install",
-    "native/services/vfx/expand.cpp:57-82": "Result apply(Code& code",
-    "native/services/vfx/expand_runtime.cpp:83-93": "void report_row_locked",
-    "native/services/vfx/expand_runtime.cpp:170": "if (!g_hook.install<",
-    "native/services/vfx/expand_runtime.cpp:206-243": "uint32_t room_for_locked(uint32_t",
-    "native/services/vfx/game.cpp:277-291": "void on_create_before",
-    "native/services/vfx/game.cpp:434-438": "void set_transform(const",
-    "native/services/vfx/game.cpp:613-649": "if (!feat(\"vfx.guard",
-    "native/services/vfx/game.cpp:625-626": "// the resource budget's reads (package",
-    "native/services/vfx/game.cpp:625-627": "// the resource budget's reads (package",
-    "native/services/vfx/game.cpp:642": "auto create_sub = gf",
-    "native/services/vfx/game.cpp:650": "const bool play = feat",
-    "native/services/vfx/game.cpp:650-678": "const bool play = feat",
-    "native/services/vfx/game.cpp:666-669": "// moving a live instance",
-    "native/services/vfx/game.cpp:667-673": "g_can_move = feat(\"vfx",
-    "native/services/vfx/game.cpp:680": "auto start_sub = gf::",
-    "native/services/vfx/game.cpp:681": "auto update_sub = gf",
-    "native/services/vfx/kiln_vfx_surface_internal.h:27": "#define KILN_VFX_SURFACE_INTERNAL_SERVICE",
-    "native/services/vfx/model_particle.cpp:98": "void KILN_CALL learn_tick",
-    "native/services/vfx/model_particle.cpp:230-239": "void report_rows(const",
-    "native/services/vfx/shaders/kiln_decal.hlsl:47": "[numthreads(32, 1, 1",
-    "native/services/vfx/shaders/kiln_model.hlsl:69-129": "void kAppendModel(KilnParticle",
-    "native/services/vfx/shaders/kiln_model.hlsl:204-210": "float4 orientation =",
-    "native/services/vfx/shaders/test/test_decal.py:1": "# SPDX-License-Identifier",
-    "native/services/vfx/shaders/test/test_model_particle.py:1": "# SPDX-License-Identifier",
-    "native/services/vfx/surface.cpp:29": "constexpr char kRow[]",
-    "native/services/vfx/surface.cpp:128": "KilnResult KILN_CALL t_graft",
-    "native/services/vfx/surface.cpp:163": "void KILN_CALL t_report",
-    "native/services/vfx/surface.cpp:241": "void publish_build(const",
-    "native/services/vfx/tests/test_model_particle.cpp:1": "// SPDX-License-Identifier",
-    "native/services/vfx/tests/test_surface_state.cpp:1": "// SPDX-License-Identifier",
-    "native/services/vfx/texture_pool_hook.cpp:59": "if (!g_at.properties",
-    "native/services/vfx/texture_pool_hook.cpp:85": "if (p.changes()) set_pool",
-    "native/services/vfx/texture_pool_hook.cpp:141": "if (g_hook.install(g_api",
-    "native/services/vfx/vfx.cpp:291": "if (api->register_service",
-    "sigdb/symbols/client.d/vfx.json:310": "\"vfx/SetTransform\": {",
-    "sigdb/symbols/client.d/vfx.json:719": "\"caps.vfx.expansion_sites",
-    "tools/vfxcook/tests/grid_gpu.py:1": "#!/usr/bin/env python3",
-    "tools/vfxcook/tests/test_surface.py:1": "#!/usr/bin/env python3"
+    "docs/re/vfx.md#10-the-effects-texture-pool-dis-logs": [
+      "- **The allocation itself"
+    ],
+    "docs/re/vfx.md#11-the-effects-data-store-dis": [
+      "## 11. The effects' data"
+    ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.RelayRow": [
+      "public const string RelayRow"
+    ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.ScreenRelayRow": [
+      "public const string ScreenRelayRow"
+    ],
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.SurfaceRow": [
+      "public const string SurfaceRow"
+    ],
+    "managed/services/Kiln.Vfx/VfxSlots.cs#VfxSlots.TryNative": [
+      "internal static bool"
+    ],
+    "native/core/abi/services/kiln_vfx.h#KILN_VFX_SERVICE": [
+      "#define KILN_VFX_SERVICE"
+    ],
+    "native/services/ui/surface_shader.cpp#surface_create_shader_module": [
+      "bool surface_create_shader_module"
+    ],
+    "native/services/vfx/boot.cpp#budget_start": [
+      "else g_registration_row"
+    ],
+    "native/services/vfx/boot.cpp#build_on_ready": [
+      "kvx::surface::publish_build(r, opt); // kiln"
+    ],
+    "native/services/vfx/boot.cpp#lower_rows": [
+      "KV_W(\"vfx: %s%s off:"
+    ],
+    "native/services/vfx/boot.cpp#report_decals_row": [
+      "void report_decals_row"
+    ],
+    "native/services/vfx/cook/build.cpp#build_vfx": [
+      "// models: VfxModelPatchPoint",
+      "w.array(0x44, at, static_cast"
+    ],
+    "native/services/vfx/cook/define.cpp#parse_model": [
+      "if ((it = find(v, \"spinAxis"
+    ],
+    "native/services/vfx/cook/pack.cpp#cook_mods": [
+      "// A model particle'",
+      "d.built = build_decal"
+    ],
+    "native/services/vfx/cook/spvlink.cpp#graft_grid_surface": [
+      "GridGraftInfo graft_grid_surface"
+    ],
+    "native/services/vfx/core.cpp#core_move": [
+      "KilnResult core_move"
+    ],
+    "native/services/vfx/core.cpp#update": [
+      "// Vfx.Move: the game"
+    ],
+    "native/services/vfx/data_store.cpp#read_use": [
+      "uint32_t store[6] = {};"
+    ],
+    "native/services/vfx/data_store.h#kGameBlocks": [
+      "constexpr uint32_t kGameBlocks"
+    ],
+    "native/services/vfx/data_store.h#kGameSize": [
+      "constexpr uint32_t kGameSize"
+    ],
+    "native/services/vfx/data_store_hook.cpp#install": [
+      "if (!g_allocator_hook",
+      "if (!g_buffer_hook.install"
+    ],
+    "native/services/vfx/data_store_hook.cpp#make_buffer": [
+      "const auto set_size ="
+    ],
+    "native/services/vfx/expand.cpp#apply": [
+      "Result apply(Code& code"
+    ],
+    "native/services/vfx/expand_runtime.cpp#install_read_locked": [
+      "if (!g_hook.install<"
+    ],
+    "native/services/vfx/expand_runtime.cpp#report_row_locked": [
+      "void report_row_locked"
+    ],
+    "native/services/vfx/expand_runtime.cpp#room_for_locked": [
+      "uint32_t room_for_locked(uint32_t"
+    ],
+    "native/services/vfx/game.cpp#RealGame::set_transform": [
+      "void set_transform(const"
+    ],
+    "native/services/vfx/game.cpp#on_create_before": [
+      "void on_create_before"
+    ],
+    "native/services/vfx/game.cpp#real_game": [
+      "if (!feat(\"vfx.guard",
+      "// the resource budget's reads (package",
+      "auto create_sub = gf",
+      "const bool play = feat",
+      "// moving a live instance",
+      "g_can_move = feat(\"vfx",
+      "auto start_sub = gf::",
+      "auto update_sub = gf"
+    ],
+    "native/services/vfx/kiln_vfx_surface_internal.h#KILN_VFX_SURFACE_INTERNAL_SERVICE": [
+      "#define KILN_VFX_SURFACE_INTERNAL_SERVICE"
+    ],
+    "native/services/vfx/model_particle.cpp#learn_tick": [
+      "void KILN_CALL learn_tick"
+    ],
+    "native/services/vfx/model_particle.cpp#report_rows": [
+      "void report_rows(const"
+    ],
+    "native/services/vfx/shaders/kiln_decal.hlsl#cs_main": [
+      "[numthreads(32, 1, 1"
+    ],
+    "native/services/vfx/shaders/kiln_model.hlsl#cs_main": [
+      "float4 orientation ="
+    ],
+    "native/services/vfx/shaders/kiln_model.hlsl#kAppendModel": [
+      "void kAppendModel(KilnParticle"
+    ],
+    "native/services/vfx/surface.cpp#kRow": [
+      "constexpr char kRow[]"
+    ],
+    "native/services/vfx/surface.cpp#publish_build": [
+      "void publish_build(const"
+    ],
+    "native/services/vfx/surface.cpp#t_graft": [
+      "KilnResult KILN_CALL t_graft"
+    ],
+    "native/services/vfx/surface.cpp#t_report": [
+      "void KILN_CALL t_report"
+    ],
+    "native/services/vfx/texture_pool_hook.cpp#install": [
+      "if (g_hook.install(g_api"
+    ],
+    "native/services/vfx/texture_pool_hook.cpp#make_loader": [
+      "if (p.changes()) set_pool"
+    ],
+    "native/services/vfx/texture_pool_hook.cpp#read_settings": [
+      "if (!g_at.properties"
+    ],
+    "native/services/vfx/vfx.cpp#kiln_plugin_main": [
+      "if (api->register_service"
+    ],
+    "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites": [
+      "\"caps.vfx.expansion_sites"
+    ],
+    "sigdb/symbols/client.d/vfx.json#vfx/SetTransform": [
+      "\"vfx/SetTransform\": {"
+    ]
   }
 }

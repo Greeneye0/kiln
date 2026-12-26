@@ -192,10 +192,6 @@ class GeometryTests(unittest.TestCase):
         self.assertTrue(all(math.isclose(n[2], 1.0) for n in N))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RecipeTests(unittest.TestCase):
     """cook.json against a synthetic game: a made-up base RenderModel, material and visual template packed into a
     synthetic KFC4 (tools/kfc's test builder); nothing from the real game."""
@@ -362,3 +358,7 @@ class RecipeTests(unittest.TestCase):
         bad.write_text(json.dumps({"format": 1, "steps": [{"op": "explode"}]}))
         with self.assertRaises(self.recipe.RecipeError):
             self.recipe.load(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

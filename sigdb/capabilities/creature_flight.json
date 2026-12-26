@@ -8,9 +8,9 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/creature-flight.json:1",
-        "tools/sigport/tests/test_creature_flight.py:34",
-        "docs/re/current-build-riding.md:1"
+        "sigdb/symbols/server.d/creature-flight.json",
+        "tools/sigport/tests/test_creature_flight.py",
+        "docs/re/current-build-riding.md#riding-qualification-for-server-27054986-and-client-27063612"
       ],
       "confidence": "checked",
       "note": "Reports resolution of two static mapping sites. Gameplay writes and runtime flight control require their own capability."
@@ -32,8 +32,8 @@
         "constants": ["world.storage", "items/storage.next_id"]
       },
       "hooks": [
-        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1790"},
-        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp:1795"}
+        {"symbol": "creature-flight/ActiveVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp#flight_register"},
+        {"symbol": "creature-flight/NeutralVelocityStore", "mode": "steer", "at": "native/services/creature_control/flight.cpp#flight_register"}
       ],
       "writes": [
         {
@@ -49,12 +49,12 @@
             "keen::ecs::ActorInput.desiredWorldLookDirection",
             "keen::ecs::ActorInput.locomotionSpeed"
           ],
-          "at": "native/services/creature_control/flight.cpp:1188-1198"
+          "at": "native/services/creature_control/flight.cpp#apply_velocity"
         },
         {
           "what": "the pitch and roll of a body in flight, in the checked actor_rotation program after the engine's turning; without it flight goes on level",
           "layouts": ["keen::ecs::CurrentTransform.transform"],
-          "at": "native/services/creature_control/flight_attitude.cpp:79-111"
+          "at": "native/services/creature_control/flight_attitude.cpp#turn_one"
         }
       ],
       "api": [
@@ -67,15 +67,15 @@
         "CreatureControl.ReadFlight"
       ],
       "evidence": [
-        "native/services/creature_control/control.cpp:623-625",
-        "native/services/creature_control/flight_gate.h:11-29",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1915-1966",
-        "native/services/creature_control/flight.cpp:308-319",
-        "native/services/creature_control/flight.cpp:1231-1235",
-        "native/services/creature_control/flight.cpp:1243-1260",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:1281-1293",
-        "native/services/creature_control/tests/flight_test.cpp:1",
-        "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
+        "native/services/creature_control/control.cpp#refresh_lab_gates",
+        "native/services/creature_control/flight_gate.h",
+        "native/services/creature_control/tests/flight_runtime_test.cpp#test_flight_ledger_gate",
+        "native/services/creature_control/flight.cpp#collider_world_ready",
+        "native/services/creature_control/flight.cpp#store_disabled",
+        "native/services/creature_control/flight.cpp#apply_input",
+        "native/services/creature_control/tests/flight_runtime_test.cpp#test_registration_and_gamefunctions_current_entity_id",
+        "native/services/creature_control/tests/flight_test.cpp",
+        "mods/tests/current-build-riding-test/ProductionFlight.cs"
       ],
       "confidence": "checked",
       "note": "Flight requires a verified server world, an ordered input program and both checked velocity subscriptions. A fault disables both paths. A scripted PetFollow transition is accepted wherever the entity lifetime ledger covers the server world and is ready (since 0.2.0-dev.33.20; a marked lab only before). A ridden transition is flown where creature_control.flight.ridden is available (since 0.2.0-dev.33.28)."
@@ -101,17 +101,17 @@
           "what": "native stop-flight event at low speed over a supported, revalidated destination",
           "layouts": ["keen::ecs::StopFlyingEvent.targetId", "keen::ecs::CurrentTransform.transform",
                       "keen::ecs::MovementColliderConfig.width", "keen::ecs::MovementColliderConfig.height"],
-          "at": "native/services/creature_control/flight.cpp:1267-1273"
+          "at": "native/services/creature_control/flight.cpp#enqueue_flight_event"
         }
       ],
       "api": ["CreatureControl.LandFlight", "CreatureControl.Land", "CreatureControl.CheckLanding", "CreatureControl.CancelLanding",
               "RideSeats.Land"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:540-671",
-        "native/services/creature_control/flight.cpp:1340-1358",
-        "native/services/creature_control/flight.cpp:1760-1774",
-        "native/services/creature_control/tests/flight_test.cpp:1",
-        "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
+        "native/services/creature_control/flight.cpp#walk_velocity",
+        "native/services/creature_control/flight.cpp#status",
+        "native/services/creature_control/flight.cpp#flight_register",
+        "native/services/creature_control/tests/flight_test.cpp",
+        "mods/tests/current-build-riding-test/ProductionFlight.cs"
       ],
       "confidence": "checked",
       "note": "Each site needs voxel coverage and a resident volume with nothing known in it, the leased body and what hangs on it excluded. Since 0.2.0-dev.33.28 an unproven collider registration no longer turns the row off: a shape the game hasn't registered yet isn't seen. Flight itself runs under the entity lifetime ledger since 0.2.0-dev.33.20."
@@ -127,13 +127,13 @@
       "writes": [
         {
           "what": "Chooses whether a rider's ride may take the flight authority of the creature under them; the writes are creature_control.flight's",
-          "at": "native/services/creature_control/flight.cpp:273-276"
+          "at": "native/services/creature_control/flight.cpp#player_flight_allowed"
         }
       ],
       "api": ["RideSeats.TakeOff", "RideSeat.Flight"],
       "evidence": [
-        "native/services/creature_control/flight.cpp:1309-1330",
-        "native/services/creature_control/tests/flight_runtime_test.cpp:2158-2227"
+        "native/services/creature_control/flight.cpp#ridden_status",
+        "native/services/creature_control/tests/flight_runtime_test.cpp#test_player_flight_switch_and_limits"
       ],
       "confidence": "checked",
       "note": "Players can fly on creatures: creature_control.flight and attachments.player are available, and riding.playerFlight and riding.playerCarry are both on in kiln.json (the default). The native service reports the row; managed code only says that the service is missing."
@@ -150,14 +150,14 @@
         {
           "what": "profile limits used by the leased creature's checked velocity stores",
           "layouts": ["keen::ecs::Flying.maxAcceleration", "keen::ecs::Movement.dataStorage", "keen::ecs::Velocity.velocity"],
-          "at": "native/services/creature_control/flight.cpp:399-418"
+          "at": "native/services/creature_control/flight.cpp#body_defaults"
         }
       ],
       "api": ["CreatureControl.StartFlight", "CreatureControl.StartMomentumFlight"],
       "evidence": [
-        "schema/registry/kiln/movementProfiles.json:1",
-        "native/services/creature_control/flight.cpp:391-411",
-        "mods/tests/current-build-riding-test/ProductionFlight.cs:1"
+        "schema/registry/kiln/movementProfiles.json",
+        "native/services/creature_control/flight.cpp#body_defaults",
+        "mods/tests/current-build-riding-test/ProductionFlight.cs"
       ],
       "confidence": "checked",
       "note": "Default hover and momentum sample the spawned movement attribute, the flight template and resolved pack multiplier at the lease transition. Flight runs under the entity lifetime ledger since 0.2.0-dev.33.20 (a marked lab only before)."
@@ -169,18 +169,18 @@
       "class": 4,
       "inputs": {
         "capabilities": ["kiln.world"],
-        "literals": ["native/services/creature_control/flight_contact.cpp:29 actor state flag 39 = flying"]
+        "literals": ["native/services/creature_control/flight_contact.cpp#kFlying actor state flag 39 = flying"]
       },
       "hooks": [
         {
           "symbol": "rules/ResolveActorCollider",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:356-357"
+          "at": "native/services/creature_control/flight_contact.cpp#arm_step"
         },
         {
           "symbol": "creature-flight/BodySweep",
           "mode": "steer",
-          "at": "native/services/creature_control/flight_contact.cpp:358"
+          "at": "native/services/creature_control/flight_contact.cpp#arm_step"
         }
       ],
       "writes": [
@@ -193,7 +193,7 @@
             "keen::ecs::MovementColliderConfig.maxStepHeightVoxels",
             "keen::ecs::MovementColliderConfig.maxStepHeightProps"
           ],
-          "at": "native/services/creature_control/flight_contact.cpp:200-213"
+          "at": "native/services/creature_control/flight_contact.cpp#hand_config"
         },
         {
           "what": "In each cast of that step's sweep, on its stack frame: the capsule's end, axis and radius, the rotation of both poses, and a copy of the shape's descriptor with the turned centre in place of the step's",
@@ -211,14 +211,14 @@
             "creature-flight/shape.height",
             "creature-flight/shape.bytes"
           ],
-          "at": "native/services/creature_control/flight_contact.cpp:258-292"
+          "at": "native/services/creature_control/flight_contact.cpp#cast_begins"
         }
       ],
       "evidence": [
-        "sigdb/symbols/server.d/creature-flight-body.json:1",
-        "native/services/creature_control/tests/flight_contact_sigdb_test.py:1",
-        "native/services/creature_control/tests/flight_contact_test.cpp:1",
-        "docs/re/flight-body.md:1"
+        "sigdb/symbols/server.d/creature-flight-body.json",
+        "native/services/creature_control/tests/flight_contact_sigdb_test.py",
+        "native/services/creature_control/tests/flight_contact_test.cpp",
+        "docs/re/flight-body.md#what-a-flying-creature-collides-with"
       ],
       "confidence": "checked",
       "note": "Server world only, in the step of a creature on one of Kiln's flights with a body. Hooked with the first such flight, or the first one that is read. The frame is compared with the descriptor before each write; a difference turns creature_control.flight.body off for the session. Host tests; not seen in a running game."
@@ -247,15 +247,15 @@
         {
           "symbol": "world/RiderContactSweep",
           "mode": "observe",
-          "at": "native/services/creature_control/flight_contact.cpp:370"
+          "at": "native/services/creature_control/flight_contact.cpp#arm_hits"
         }
       ],
       "api": ["FlightReading.Contact"],
       "evidence": [
-        "sigdb/symbols/server.d/creature-flight-body.json:1",
-        "native/services/creature_control/flight_contact.cpp:310-344",
-        "native/services/creature_control/flight_contact.cpp:441-497",
-        "docs/re/flight-body.md:1"
+        "sigdb/symbols/server.d/creature-flight-body.json",
+        "native/services/creature_control/flight_contact.cpp#cast_hits",
+        "native/services/creature_control/flight_contact.cpp#contact_take",
+        "docs/re/flight-body.md#what-a-flying-creature-collides-with"
       ],
       "confidence": "checked",
       "note": "Reads only, for creatures on a flight that somebody reads. Whether there was a contact is MovementCollider's own answer; without this feature the kind is Unknown at walls and roofs. Host tests; not seen in a running game."
@@ -278,11 +278,11 @@
       "writes": [
         {
           "what": "Chooses whether a flight's body is used; the writes are creature_flight.body_sweep's",
-          "at": "native/services/creature_control/flight_contact.cpp:399-417"
+          "at": "native/services/creature_control/flight_contact.cpp#contact_init"
         }
       ],
       "api": ["FlightTakeOff.Body", "FlightReading.Body"],
-      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp:1", "native/services/creature_control/flight_contact.cpp:392"],
+      "evidence": ["native/services/creature_control/tests/flight_runtime_test.cpp", "native/services/creature_control/flight_contact.cpp#valid_flight_body"],
       "confidence": "checked",
       "note": "Off, a creature flies with the shape it has on foot, and FlightReading.Body is null."
     }

@@ -1,0 +1,1 @@
+{ "schemaVersion": 1, "launcher": "EML", "enabled": true, "targets": ["client", "server"], "settings": {} }

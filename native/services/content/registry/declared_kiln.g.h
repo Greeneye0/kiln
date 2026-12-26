@@ -781,12 +781,19 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "doc": "The character does not roll on its own when a glide ends on the ground; the landing itself is the game's. An explicit false from any rule set wins. Since 1.0.",
       "joinedClient": "now"
     },
+    "instantPickup": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Loose items are picked up at once within the pickup distance instead of flying to the player. An explicit false from any rule set wins. Since 1.0.",
+      "joinedClient": "now"
+    },
     "fallSpeed": {
       "type": "float",
       "min": 0,
       "max": 10,
       "ops": "number",
-      "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule sets. Since 0.2.0-dev.32.12.",
+      "doc": "x how fast the character falls outside a glide (1 = the game's; 0 = no falling; at most 10). Multiplied across rule set)KILN"
+R"KILN(s. Since 0.2.0-dev.32.12.",
       "joinedClient": "now"
     },
     "airJumps": {
@@ -794,8 +801,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "min": 0,
       "max": 2147483647,
       "ops": "number",
-      "doc": "How many times the character can jump while in the air, with no double jump skill n)KILN"
-R"KILN(eeded (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
+      "doc": "How many times the character can jump while in the air, with no double jump skill needed (0 = none; 250 or more never runs out; no value = the game's own double jump). The largest across rule sets. Since 1.0.",
       "joinedClient": "now"
     },
     "airJumpSpeed": {

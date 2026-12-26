@@ -163,7 +163,7 @@ public sealed class ModContext
     {
         Info = info;
         Log = log;
-        DataDirectory = dataDirectory;
+        DataDirectoryPath = dataDirectory;
         Files = new ModFiles(info.Directory, info.Name);
         Tick = new TickEvents();
         GameLog = new GameLogEvents();
@@ -207,8 +207,48 @@ public sealed class ModContext
     /// <summary>Read-only mod-relative files, for folder and package installs alike.</summary>
     public ModFiles Files { get; internal set; }
 
-    /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use.</summary>
-    public string DataDirectory { get; }
+    /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use: since 0.2.0-dev.33.35 the first
+    /// read of this property makes the folder, and later reads only return the path. A folder that can't be made (a read-only
+    /// disk) is one warning in the log and the path is still returned; writing there then fails. A read inside
+    /// <see cref="Mod.OnBoot"/> makes nothing (create the folder there yourself). A mod that also runs on an older Kiln calls
+    /// <c>Directory.CreateDirectory</c> before it writes.</summary>
+    public string DataDirectory
+    {
+        get
+        {
+            if (!_dataDirectoryMade) MakeDataDirectory();
+            return DataDirectoryPath;
+        }
+    }
+
+    /// <summary><see cref="DataDirectory"/> without making the folder: what Kiln's own code reads, so a mod that keeps no
+    /// files gets no empty folder.</summary>
+    internal string DataDirectoryPath { get; }
+
+    /// <summary>False in a boot author's context (Kiln.Host's RunBootAuthor): a read before the game is entered writes nothing
+    /// into the game folder.</summary>
+    internal bool MakesDataDirectory { get; set; } = true;
+
+    private volatile bool _dataDirectoryMade;
+    private readonly object _dataDirectoryGate = new();
+
+    private void MakeDataDirectory()
+    {
+        if (!MakesDataDirectory) return;
+        lock (_dataDirectoryGate)
+        {
+            if (_dataDirectoryMade) return;
+            try
+            {
+                if (DataDirectoryPath.Length > 0) System.IO.Directory.CreateDirectory(DataDirectoryPath);
+            }
+            catch (Exception e)
+            {
+                Log.Warn($"{Info.Id}: its data folder {DataDirectoryPath} can't be made, writing there will fail: {e.Message}");
+            }
+            _dataDirectoryMade = true;  // after the folder is there: another thread's first read waits on the lock for it
+        }
+    }
 
     private ModLocale? _locale;
 

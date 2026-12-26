@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 
 #include "../shaders/kiln_vfx_params.h"
 #include "prepare.h"
@@ -51,6 +52,25 @@ uint64_t fnv64(const std::string& s) {
     return h;
 }
 
+// A file's size and write time (0, 0: it can't be told).
+std::pair<uint64_t, int64_t> file_stamp(const std::string& path) {
+    std::error_code no_size, no_time;
+    const fs::path p = to_path(path);
+    const uint64_t size = fs::file_size(p, no_size);
+    const auto time = fs::last_write_time(p, no_time);
+    if (no_size || no_time) return {0, 0};
+    return {size, static_cast<int64_t>(time.time_since_epoch().count())};
+}
+
+// The file is as it was recorded: the same size and write time (as lookup.h keeps a mod's materials), else the same bytes.
+template <class Read>
+bool same_file(const std::string& path, const FileRecord& r, Read&& read_bytes) {
+    const auto [size, time] = file_stamp(path);
+    if (time && size == r.size && time == r.time) return true;
+    Bytes now;
+    return read_bytes(&now) && content_hash(now.data(), now.size()) == r.file;
+}
+
 struct Block {
     VfxDef def;
     uint64_t definition = 0;
@@ -81,9 +101,10 @@ struct Shared {
     bool grass_module = false;  // kiln_decal_grass: the same, with the first decal that flattens grass
 };
 
-void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what) {
+void add_blob(CookResult& r, Shared& sh, const ContentHash& h, const uint8_t* data, size_t size, const std::string& what,
+              const std::string& mod = {}) {
     if (!sh.blobs.insert(content_hash_text(h)).second) return;
-    r.blobs.push_back({h, Bytes(data, data + size), what});
+    r.blobs.push_back({h, Bytes(data, data + size), what, mod});
 }
 void add_resource(CookResult& r, Shared& sh, const Guid& g, uint32_t type, Bytes data, const std::string& what, bool override = false,
                   const std::string& mod = {}) {
@@ -357,7 +378,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
 
         // A mod's own particle hooks (ShaderBlock), verified and linked into Kiln's sprite (cook/spvlink.cpp). Any problem draws the particle with
         // Kiln's sprite instead, with a warning: the block keeps its id and still shows, and the game never compiles a module that failed a check.
-        std::map<std::string, Bytes> mod_modules;  // by path, those that passed
+        std::map<std::string, Bytes> mod_modules;            // by path, those that passed and were linked here
+        std::map<std::string, ContentHash> linked_hashes;    // by path, all that passed: those linked here and the recorded ones
         for (Block& b : blocks)
             for (size_t i = 0; i < b.def.particles.size(); ++i) {
                 ParticleDef& p = b.def.particles[i];
@@ -368,11 +390,22 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 else if (opt.skip_shaders) why = "mods' own particle shaders are off (kiln/config/vfx.json \"shaders\": false)";
                 else if (opt.skip_shader_mods.count(mod.id)) why = "this mod's particle shaders are off (kiln/config/vfx.json \"skipShaderMods\")";
                 else if (!safe_rel(p.shader)) why = "must be relative, inside the mod's folder";
-                if (why.empty() && !mod_modules.count(p.shader)) {
+                if (why.empty() && !linked_hashes.count(p.shader)) {
                     Bytes code;
                     Bytes linked;
                     ModModuleInfo info;
-                    if (!read_mod_module(mod.dir + "/" + p.shader, &code, &why)) why = "can't read it (" + why + ")";
+                    const std::string path = mod.dir + "/" + p.shader;
+                    const std::string record_key = "shader\n" + mod.id + "\n" + path + "\n" + std::to_string(opt.modules ? opt.modules->layout : 0);
+                    const auto stamp = opt.record_files ? file_stamp(path) : std::pair<uint64_t, int64_t>{};  // before the read
+                    FileRecord known;
+                    if (opt.known_files && opt.known_files->get(record_key, &known) && same_file(path, known, [&](Bytes* bytes) {
+                            std::string ignored;
+                            return read_mod_module(path, bytes, &ignored);
+                        })) {
+                        diag.notes.push_back(known.note);
+                        linked_hashes[p.shader] = known.module;
+                        ++out.shaders_reused;
+                    } else if (!read_mod_module(path, &code, &why)) why = "can't read it (" + why + ")";
                     else if (std::string bad = check_mod_module(code.data(), code.size(), &info, &linked); !bad.empty()) why = bad;
                     else if (std::string moved; opt.modules && !opt.modules->apply(&linked, &moved))
                         why = "Kiln's sprite could not be placed on this game's binding layout (" + moved + ")";
@@ -382,6 +415,16 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         for (const std::string& h : info.hooks) hooks += (hooks.empty() ? "" : ", ") + h;
                         diag.notes.push_back(mod.id + ": " + p.shader + ": hooks " + hooks + " linked into Kiln's sprite (" + std::to_string(info.cost) +
                                              " instructions" + (info.loop_cap ? ", loops capped at " + std::to_string(info.loop_cap) + " passes" : "") + ")");
+                        ++out.shaders_linked;
+                        linked_hashes[p.shader] = content_hash(linked.data(), linked.size());
+                        if (opt.record_files) {
+                            FileRecord record;
+                            std::tie(record.size, record.time) = stamp;
+                            record.file = content_hash(code.data(), code.size());
+                            record.module = linked_hashes[p.shader];
+                            record.note = diag.notes.back();
+                            opt.record_files->put(record_key, std::move(record));
+                        }
                         mod_modules[p.shader] = std::move(linked);
                     }
                 }
@@ -389,8 +432,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                     diag.warnings.push_back(at + why + ": Kiln's own sprite draws this particle instead");
                     continue;
                 }
-                const Bytes& code = mod_modules.at(p.shader);
-                p.shader_hash = content_hash(code.data(), code.size());
+                p.shader_hash = linked_hashes.at(p.shader);
             }
 
         // A model particle's model: the keen::RenderModel GUID kiln-vfx learned for its key while a world ran (model_particle.cpp), carried to
@@ -490,10 +532,35 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 std::string why;
                 Bytes png;
                 const std::string path = mod.dir + "/" + p.texture;
+                const std::string record_key = "texture\n" + mod.id + "\n" + path + (p.texture_linear ? "\nlinear" : "");
+                std::pair<uint64_t, int64_t> stamp{};
+                FileRecord known;
+                BuiltTexture t;  // one taken from a record has no resource and no blob
+                bool reused = false;
                 if (!safe_rel(p.texture)) why = "must be relative, inside the mod's folder";
-                else if (!read(path, &png, &why)) why = "can't read it (" + why + ")";
-                BuiltTexture t;
-                if (why.empty()) build_texture(png, mod.id, p.texture, p.texture_linear, opt.cache, &t, &why);
+                else if (opt.known_files && opt.known_files->get(record_key, &known) && same_file(path, known, [&](Bytes* bytes) {
+                             std::string ignored;
+                             return read(path, bytes, &ignored);
+                         })) {
+                    t.guid = known.guid;
+                    t.width = known.width, t.height = known.height, t.levels = known.levels, t.ranges = known.ranges;
+                    reused = true;
+                    ++out.textures_reused;
+                } else {
+                    if (opt.record_files) stamp = file_stamp(path);  // before the read
+                    if (!read(path, &png, &why)) why = "can't read it (" + why + ")";
+                }
+                if (why.empty() && !reused && build_texture(png, mod.id, p.texture, p.texture_linear, opt.cache, &t, &why)) {
+                    ++out.textures_built;
+                    if (opt.record_files) {
+                        FileRecord record;
+                        std::tie(record.size, record.time) = stamp;
+                        record.file = content_hash(png.data(), png.size());
+                        record.guid = t.guid;
+                        record.width = t.width, record.height = t.height, record.levels = t.levels, record.ranges = t.ranges;
+                        opt.record_files->put(record_key, std::move(record));
+                    }
+                }
                 if (!why.empty()) {
                     if (p.draw_fallback) {
                         diag.warnings.push_back(b.def.where + ".particles[" + std::to_string(i) + "].fallbackTexture: " + p.texture + ": " + why +
@@ -738,10 +805,10 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (MaterialBuilt& m : built_materials) {
             for (const MaterialMap& map : m.maps) {
                 const ContentHash chain = content_hash(map.chain.data.data(), map.chain.data.size());
-                add_blob(out, shared, chain, map.chain.data.data(), map.chain.data.size(), mod.id + " material " + m.info.name + " " + map.what);
+                add_blob(out, shared, chain, map.chain.data.data(), map.chain.data.size(), mod.id + " material " + m.info.name + " " + map.what, mod.id);
                 const size_t tail_size = map.chain.data.size() - map.chain.tail_start;
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
-                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail");
+                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail", mod.id);
             }
             if (m.info.replaces && shared.resources.count(m.built.guid))
                 diag.warnings.push_back(mod.id + ": material " + m.info.name + ": another mod earlier in the load order replaces " + guid_text(m.built.guid) +
@@ -782,25 +849,28 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         }
         for (DecalBuilt& d : built_decals) {
             for (const MaterialMap& map : d.maps) {
-                add_blob(out, shared, content_hash(map.chain.data.data(), map.chain.data.size()), map.chain.data.data(), map.chain.data.size(), d.what + " " + map.what);
+                add_blob(out, shared, content_hash(map.chain.data.data(), map.chain.data.size()), map.chain.data.data(), map.chain.data.size(), d.what + " " + map.what, mod.id);
                 const size_t tail_size = map.chain.data.size() - map.chain.tail_start;
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
-                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, d.what + " " + map.what + " mip tail");
+                add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, d.what + " " + map.what + " mip tail", mod.id);
             }
             add_resource(out, shared, d.built.guid, kTypeDecal, std::move(d.built.resource), d.what, false, mod.id);
         }
         for (const auto& [path, code] : mod_modules) {
-            add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path);
+            add_blob(out, shared, content_hash(code.data(), code.size()), code.data(), code.size(), mod.id + " particle shader " + path, mod.id);
             ++out.mod_modules;
         }
+        out.mod_modules += static_cast<uint32_t>(linked_hashes.size() - mod_modules.size());  // the recorded ones: the boot build serves them
         for (const std::string& name : used_meshes) {
             const BuiltMesh& m = meshes.at(name);
             add_blob(out, shared, m.hash, m.blob.data(), m.blob.size(), "kiln mesh " + name);
             add_resource(out, shared, m.guid, kTypeMesh, m.resource, "kiln mesh " + name);
         }
         for (auto& [key, t] : textures) {
-            add_blob(out, shared, t.hash, t.blob.data(), t.blob.size(), mod.id + " texture " + key);
-            add_resource(out, shared, t.guid, kTypeTexture, std::move(t.resource), mod.id + " texture " + key);
+            if (!t.resource.empty()) {  // empty: taken from a record, the boot build serves it
+                add_blob(out, shared, t.hash, t.blob.data(), t.blob.size(), mod.id + " texture " + key, mod.id);
+                add_resource(out, shared, t.guid, kTypeTexture, std::move(t.resource), mod.id + " texture " + key);
+            }
             out.effect_textures.push_back({mod.name.empty() ? mod.id : mod.name, guid_text(t.guid), t.width, t.height, t.levels, t.ranges, 16});
         }
         for (size_t i = 0; i < built_vfx.size(); ++i) {

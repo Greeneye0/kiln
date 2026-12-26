@@ -28,7 +28,7 @@ public sealed class GateAnalyzer : DiagnosticAnalyzer
 
     private static readonly string[] RelativeKeys = { "mul", "add", "raiseOnly", "lowerOnly" };
     // data pack sections whose ops are Content's (the registry section's are registry edits, composed by the registry's rules)
-    private static readonly HashSet<string> NotContent = new(StringComparer.Ordinal) { "registry", "$schema", "resourcePatches" };
+    private static readonly HashSet<string> NotContent = new(StringComparer.Ordinal) { "registry", "$schema", "resourcePatches", "resourceCopies" };
 
     public override void Initialize(AnalysisContext context)
     {

@@ -24,11 +24,13 @@ internal static class RulesCrafting
         if (rules.IgnoreActiveAltarRemovalInhibitors && (hooks & RulesNative.HookActiveAltarRemoval) == 0 &&
             Interlocked.Exchange(ref _altarRemovalUnavailableSaid, 1) == 0)
             RulesRuntime.Log(LogLevel.Warn, "active altar removal stays off: the native rules.active_altar_removal hook is unavailable on this build; other rules still apply");
-        return Supported(rules, hooks, rules.FlightPose == FlightPose.Levitate && Capabilities.Is(RulesNative.LevitateCapability), hooks2);
+        return Supported(rules, hooks, rules.FlightPose == FlightPose.Levitate && Capabilities.Is(RulesNative.LevitateCapability), hooks2,
+            rules.LootReach?.Loose is null || Capabilities.Is(Loot.ReachCapability), !rules.InstantPickup || Capabilities.Is(Loot.InstantCapability),
+            rules.LootReach?.Collects != true || LootCollector.Available);
     }
 
     internal static EffectiveRules Supported(EffectiveRules rules, uint hooks, bool levitate = false,
-        uint hooks2 = uint.MaxValue)
+        uint hooks2 = uint.MaxValue, bool lootReach = true, bool lootInstant = true, bool lootCollect = true)
     {
         if (rules.FlightPose == FlightPose.Levitate && !RulesNative.SupportsLevitate(hooks, levitate))
             rules = rules with { FlightPose = FlightPose.Superman };
@@ -51,8 +53,11 @@ internal static class RulesCrafting
         var noRadius = (rules.DigRadius != 1 || rules.RakeRadius != 1 || rules.OvergrowthRadius != 1 || rules.DecayRadius != 1) &&
             (hooks & RulesNative.HookToolRadius) == 0;
         var noMineAny = rules.MineAnyMaterial && (hooks & RulesNative.HookMineAny) == 0;
+        var noReach = rules.LootReach?.Loose is not null && !lootReach;
+        var noCollect = rules.LootReach?.Collects == true && !lootCollect;
+        var noInstant = rules.InstantPickup && !lootInstant;
         if (!noCraft && !noKeep && !noFly && !noSteer && !noClip && !noGlider && !noFall && !noAltarPlacement && !noAltarRemoval &&
-            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts && !noRoll && !noTurn && !noDive)
+            !noRadius && !noMineAny && !noAirJumps && !noUpdrafts && !noRoll && !noTurn && !noDive && !noReach && !noCollect && !noInstant)
             return rules;
         var denied = rules.Denied.ToList();
         if (noCraft) denied.Add("freeCraftingUnavailable");
@@ -71,6 +76,9 @@ internal static class RulesCrafting
         if (noAltarRemoval) denied.Add("activeAltarRemovalUnavailable");
         if (noRadius) denied.Add("toolRadiusUnavailable");
         if (noMineAny) denied.Add("mineAnyMaterialUnavailable");
+        if (noReach) denied.Add("lootReachUnavailable");
+        if (noCollect) denied.Add("lootCollectUnavailable");
+        if (noInstant) denied.Add("instantPickupUnavailable");
         return rules with
         {
             NoGlider = rules.NoGlider && !noGlider, FallSpeed = noFall ? 1 : rules.FallSpeed,
@@ -90,7 +98,17 @@ internal static class RulesCrafting
             DigRadius = noRadius ? 1 : rules.DigRadius, RakeRadius = noRadius ? 1 : rules.RakeRadius,
             OvergrowthRadius = noRadius ? 1 : rules.OvergrowthRadius, DecayRadius = noRadius ? 1 : rules.DecayRadius,
             MineAnyMaterial = rules.MineAnyMaterial && !noMineAny,
+            LootReach = Trimmed(rules.LootReach, noReach, noCollect), InstantPickup = rules.InstantPickup && !noInstant,
             Denied = denied,
         };
+    }
+
+    // The reach without what this build cannot do; null when nothing of it is left.
+    private static LootReachRule? Trimmed(LootReachRule? reach, bool noReach, bool noCollect)
+    {
+        if (reach is null) return null;
+        if (noReach) reach = reach with { Loose = null };
+        if (noCollect) reach = reach with { Corpses = null, Chests = null, Plants = null };
+        return reach is { Loose: null, Corpses: null, Chests: null, Plants: null } ? null : reach;
     }
 }

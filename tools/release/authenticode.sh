@@ -43,9 +43,14 @@ par=${KILN_SIGN_JOBS:-4}
 
 if [[ $cmd == verify ]]; then
   command -v osslsigncode >/dev/null || { echo "authenticode: osslsigncode is not installed (needed to verify)" >&2; exit 1; }
+  # Against Microsoft's root that our signatures and their time stamps end at, not against what this machine trusts: Ubuntu's list lacks it.
+  # KILN_AUTHENTICODE_CA: another one, for a test release that is signed with made-up keys.
+  root=${KILN_AUTHENTICODE_CA:-$(dirname "$0")/authenticode-root.pem}
+  [[ -s $root ]] || { echo "authenticode: no $root" >&2; exit 1; }
   verify_one() {
-    if osslsigncode verify -in "$1" >/dev/null 2>&1; then echo "authenticode OK: $(basename "$1")"
-    else echo "authenticode FAILED: $1" >&2; return 1; fi
+    local said
+    if said=$(osslsigncode verify -CAfile "$root" -TSA-CAfile "$root" -in "$1" 2>&1); then echo "authenticode OK: $(basename "$1")"
+    else printf 'authenticode FAILED: %s\n%s\n' "$1" "$(grep -iE 'error|failed|no signature' <<<"$said" | head -n 3)" >&2; return 1; fi
   }
   fail=0; pids=()
   for f in "$@"; do

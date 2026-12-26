@@ -262,7 +262,7 @@ fn pm(r: &LibraryRef) -> ProfileMod {
 
 fn state_files(w: &World) {
     let g = &w.game;
-    let ex = |n: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/examples").join(n)).unwrap();
+    let ex = |n: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../schema/examples").join(n)).unwrap();
     put(g, "kiln/state/boot.json", ex("state-boot.json").as_bytes());
     put(g, "kiln/state/native.json", ex("state-native.json").as_bytes());
     put(g, "kiln/state/last-server.json", ex("state-last-server.json").as_bytes());

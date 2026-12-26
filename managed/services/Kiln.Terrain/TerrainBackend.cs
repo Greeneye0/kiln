@@ -143,7 +143,7 @@ internal sealed class BuildTerrainBackend(ModContext mod, TerrainWorkBudget budg
     private string WitnessPath(string saveId)
     {
         if (!Guid.TryParse(saveId, out var guid)) throw new InvalidDataException($"'{saveId}' is not a world id");
-        var data = Path.GetDirectoryName(Path.GetFullPath(mod.DataDirectory)) ?? throw new IOException("no Kiln data folder");
+        var data = Path.GetDirectoryName(Path.GetFullPath(mod.DataDirectoryPath)) ?? throw new IOException("no Kiln data folder");
         return Path.Combine(data, "kiln.terrain", guid.ToString("D"), mod.Info.Id + ".json");
     }
 

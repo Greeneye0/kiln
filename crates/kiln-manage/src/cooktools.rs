@@ -27,13 +27,11 @@ use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
+use crate::buildinfo::build_version; // a checkout's tools say what a build of that tree calls itself
 use crate::error::{Error, ErrorCode, Result};
 
 include!(concat!(env!("OUT_DIR"), "/cooktools_files.rs"));
 
-/// What a build of a tree calls itself (build.rs uses it for [`crate::VERSION`]): a checkout's tools are that tree's.
-#[path = "../build_version.rs"]
-mod build_version;
 
 /// The oldest Python the tools run on (`zip(strict=True)`, `str.removeprefix`).
 pub const MIN_PYTHON: (u32, u32) = (3, 10);
@@ -389,7 +387,7 @@ impl CookTools {
     /// whatever Kiln the game has, the files were made by these.
     pub fn version(&self) -> Option<String> {
         if self.source == Source::Shipped {
-            return Some(crate::VERSION.to_owned());
+            return Some(crate::version().to_owned());
         }
         let read = |rel: &str| std::fs::read_to_string(self.root.join(rel)).unwrap_or_default();
         let v = build_version::effective(&read("VERSION"), &read("agent/skills/kiln-modding/references/versions.md"));

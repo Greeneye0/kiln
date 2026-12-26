@@ -1,28 +1,54 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "types",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/types.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/types.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "native/core/abi/services/kiln_types.h:27": "#define KILN_TYPES_SERVICE",
-    "native/core/abi/services/kiln_types.h:124-145": "KilnResult(KILN_CALL* status",
-    "native/services/types/runtime.h:174-191": "int append_event(const",
-    "native/services/types/runtime.h:179": "if (!read_at(mem, stream",
-    "native/services/types/runtime.h:180-181": "if (!poster || !read_at",
-    "native/services/types/runtime.h:186-188": "uint8_t record[264]{};",
-    "native/services/types/scan.h:67-70": "namespace td { // TypeMetadata",
-    "native/services/types/types.cpp:58": "constexpr const char",
-    "native/services/types/types.cpp:116": "constexpr uint64_t kStreamStride",
-    "native/services/types/types.cpp:516": "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nif (!may_change_system_hooks()) return KILN_ERR_WRONG_THREAD;",
-    "native/services/types/types.cpp:607-621": "KilnResult KILN_CALL system_set_enabled(",
-    "native/services/types/types.cpp:608": "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nif (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;",
-    "native/services/types/types.cpp:718-720": "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nstd::lock_guard lock(g_sys_mu);",
-    "native/services/types/types.cpp:779-803": {"text": "KilnResult prepare_event", "offset": 1},
-    "native/services/types/types.cpp:781": "if (!g_events_ok) return",
-    "native/services/types/types.cpp:816-833": "KilnResult KILN_CALL event_post(",
-    "native/services/types/types.cpp:999-1004": "&system_count, &system_info",
-    "native/services/types/types.cpp:1073-1083": "std::sort(g_sys_by_fn",
-    "native/services/types/types.cpp:1084": "auto sub_after = gf::",
-    "native/services/types/types.cpp:1111-1118": "// The streams and the",
-    "native/services/types/types.cpp:1117": "if (g_events_ok) g_ev_streams"
+    "native/core/abi/services/kiln_types.h#KILN_TYPES_SERVICE": [
+      "#define KILN_TYPES_SERVICE"
+    ],
+    "native/core/abi/services/kiln_types.h#KilnTypesApi": [
+      "KilnResult(KILN_CALL* status"
+    ],
+    "native/services/types/runtime.h#append_event": [
+      "int append_event(const",
+      "if (!read_at(mem, stream",
+      "if (!poster || !read_at",
+      "uint8_t record[264]{};"
+    ],
+    "native/services/types/scan.h#name": [
+      "namespace td { // TypeMetadata"
+    ],
+    "native/services/types/types.cpp#event_post": [
+      "KilnResult KILN_CALL event_post("
+    ],
+    "native/services/types/types.cpp#kImpactCap": [
+      "constexpr const char"
+    ],
+    "native/services/types/types.cpp#kStreamStride": [
+      "constexpr uint64_t kStreamStride"
+    ],
+    "native/services/types/types.cpp#kTable": [
+      "&system_count, &system_info"
+    ],
+    "native/services/types/types.cpp#kiln_plugin_main": [
+      "std::sort(g_sys_by_fn",
+      "auto sub_after = gf::",
+      "// The streams and the",
+      "if (g_events_ok) g_ev_streams"
+    ],
+    "native/services/types/types.cpp#prepare_event": [
+      "KilnResult prepare_event",
+      "if (!g_events_ok) return"
+    ],
+    "native/services/types/types.cpp#profile": [
+      "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nstd::lock_guard lock(g_sys_mu);"
+    ],
+    "native/services/types/types.cpp#system_hook": [
+      "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nif (!may_change_system_hooks()) return KILN_ERR_WRONG_THREAD;"
+    ],
+    "native/services/types/types.cpp#system_set_enabled": [
+      "KilnResult KILN_CALL system_set_enabled(",
+      "if (!g_systems_ok) return KILN_ERR_UNAVAILABLE;\nif (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;"
+    ]
   }
 }

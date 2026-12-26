@@ -15,8 +15,8 @@
         ]
       },
       "evidence": [
-        "native/plugins/set/src/plugin.cpp:485",
-        "managed/services/Kiln.Ui/SetTools.cs:24"
+        "native/plugins/set/src/plugin.cpp#kiln_plugin_main",
+        "managed/services/Kiln.Ui/SetTools.cs#SetTools.Draw"
       ],
       "confidence": "guess",
       "note": "SET's tools page in Kiln's UI"

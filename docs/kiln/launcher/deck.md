@@ -222,7 +222,7 @@ steps instead:
   default Gamepad template.
 
 ## Testing
-- `cargo test -p kiln-launcher deck` (`CARGO_TARGET_DIR=.out/deck/cargo`): detection with fake env, DMI and
+- `cargo test -p kiln-launcher-lib deck` (`CARGO_TARGET_DIR=.out/deck/cargo`): detection with fake env, DMI and
   os-release files (Game Mode env alone, Desktop Mode by DMI, SteamOS, flags); the evdev mapping (xpad faces, hats,
   stick hysteresis on signed and unsigned ranges, triggers), merging and repeat timing, unplugging, the right stick's
   throttle; the folder browser on temp folders (zips, unpacked mods, a folder holding a mod, junk, Places, XDG).
@@ -248,7 +248,7 @@ steps instead:
 - Mock mode: `?deck=steamdeck` (Game Mode env and DMI), `?deck=forced` (`--deck`), `?deck=desktop` (`--desktop`);
   gamepad events from the console: `__kilnMock.emit("kiln://gamepad", {kind: "button", button: "rb", pressed: true,
   repeat: false, device: "x"})`.
-- The native reader through the kernel: `cargo test -p kiln-launcher deck::gamepad::tests::uinput_pad_end_to_end --
+- The native reader through the kernel: `cargo test -p kiln-launcher-lib deck::gamepad::tests::uinput_pad_end_to_end --
   --ignored` creates a uinput pad (test vendor 0x1209, no Guide button) and checks what the real reader emits: R1, A,
   X, D-pad down with repeats, the left stick as Left, the unplug. Opt-in: it needs `/dev/uinput` access (an ACL for
   the seat user on most desktops, no root) and creates a system-wide device for a few seconds, so not while a game

@@ -1,24 +1,50 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "creature_control",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/creature_control.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/creature_control.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Pets/PetsCapabilities.cs:41-56": "internal static class Caps",
-    "native/core/abi/services/kiln_creature_control.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_pets.h:1-12": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_pets.h:32": "#define KILN_PETS_SERVICE",
-    "native/services/creature_control/control.cpp:332-362": {"text": "return g_broker->body_retired", "offset": 1},
-    "native/services/creature_control/control.cpp:337": "TICK_ONLY();\nreturn g_broker->next_request(owner, out);",
-    "native/services/creature_control/control.cpp:498-526": "char why[192] = \"\";",
-    "native/services/creature_control/ground.cpp:76-94": "const auto* actor = world->read_other",
-    "native/services/creature_control/ground.cpp:133-202": "if (world->register_program",
-    "native/services/creature_control/ground_jump.cpp:46-89": "incompatible_slice.compare_exchange_strong",
-    "native/services/creature_control/ground_jump.cpp:134-197": {"text": "bool slice_has_intent", "offset": 3},
-    "native/services/creature_control/pets_safety.cpp:1": "// SPDX-License-Identifier",
-    "native/services/creature_control/registry.cpp:502": "return still(key.entity",
-    "native/services/creature_control/registry.cpp:521": "if (!still(key.entity",
-    "native/services/creature_control/tests/ground_test.cpp:12-37": "KilnControlBodyKey body",
-    "native/services/creature_control/tests/ground_test.cpp:40-49": "assert(next.empty() && desired_x == 0",
-    "native/services/creature_control/types_guard.h:44-74": "// guard-table-begin"
+    "managed/services/Kiln.Pets/PetsCapabilities.cs#Pets.Caps": [
+      "internal static class Caps"
+    ],
+    "native/core/abi/services/kiln_pets.h#KILN_PETS_SERVICE": [
+      "#define KILN_PETS_SERVICE"
+    ],
+    "native/services/creature_control/control.cpp": [
+      "return g_broker->body_retired"
+    ],
+    "native/services/creature_control/control.cpp#LiveGame::give_movement": [
+      "uint32_t give_movement"
+    ],
+    "native/services/creature_control/control.cpp#on_ready": [
+      "char why[192] = \"\";"
+    ],
+    "native/services/creature_control/control.cpp#t_next_request": [
+      "TICK_ONLY();\nreturn g_broker->next_request(owner, out);"
+    ],
+    "native/services/creature_control/ground.cpp#drive": [
+      "const auto* actor = world->read_other"
+    ],
+    "native/services/creature_control/ground.cpp#ground_program_update": [
+      "void ground_program_update"
+    ],
+    "native/services/creature_control/ground_jump.cpp": [
+      "bool slice_has_intent"
+    ],
+    "native/services/creature_control/ground_jump.cpp#submit_jump": [
+      "uint32_t KILN_CALL submit_jump"
+    ],
+    "native/services/creature_control/registry.cpp#Broker::can_drive": [
+      "return still(key.entity"
+    ],
+    "native/services/creature_control/registry.cpp#Broker::with_ground_authority": [
+      "if (!still(key.entity"
+    ],
+    "native/services/creature_control/tests/ground_test.cpp#test_ground_feed_cleanup": [
+      "KilnControlBodyKey body",
+      "assert(next.empty() && desired_x == 0"
+    ],
+    "native/services/creature_control/types_guard.h#kGuardPaths": [
+      "// guard-table-begin"
+    ]
   }
 }

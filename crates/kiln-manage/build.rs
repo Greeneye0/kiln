@@ -7,12 +7,12 @@
 // KILN_COOK_HELPERS (optional) names a folder with soundcook's native helper for the target (kiln-soundcook, or
 // kiln-soundcook.exe for Windows): it is embedded too. A release build (KILN_RELEASE_BUILD=1) stops when a tool or the
 // helper is missing; a development build embeds what is there and says what is not.
+//
+// Nothing about Kiln's version belongs here: it would compile this library, and all that uses it, for every new number
+// (src/buildinfo.rs).
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
-
-#[path = "build_version.rs"]
-mod build_version;
 
 const TOOLS: [(&str, &str); 6] = [
     ("animcook", "animcook.py"),
@@ -44,34 +44,8 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-/// KILN_BUILD_VERSION: the version a build of this tree calls itself (build_version.rs, as tools/release/version.sh build):
-/// the repository's VERSION file, which a release build stamps with the release's version (tools/release/release.sh writes it
-/// into the export before anything is built, as the native runtime reads it), and for a committed tree, whose VERSION is the
-/// working version 0.2.0-dev that sorts below every release, the tree's current release + ".local". The crate's own version
-/// is the tree's placeholder (0.2.0-dev) too, so a mod's `kiln: >=0.2.0-dev.28` would read as too new for the build that
-/// ships it.
-fn build_version() {
-    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let file = manifest.join("../../VERSION");
-    let page = manifest.join("../../agent/skills/kiln-modding/references/versions.md");
-    println!("cargo:rerun-if-changed={}", file.display());
-    println!("cargo:rerun-if-changed={}", page.display());
-    let pkg = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
-    let (version_file, versions_page) = (fs::read_to_string(&file).unwrap_or_default(), fs::read_to_string(&page).unwrap_or_default());
-    if let Some(w) = build_version::warning(&version_file, &versions_page) {
-        println!("cargo:warning=KILN_BUILD_VERSION: {w}");
-    }
-    let v = build_version::effective(&version_file, &versions_page);
-    // The tree's VERSION has the crate's X.Y.Z (the workspace version mirrors it); anything else keeps the crate's own. Not
-    // asked of the answer: with VERSION's own release as the current one it is the next patch's (1.0.1-dev of 1.0.0-dev).
-    let same_base = |a: &str, b: &str| a.split(['-', '+']).next() == b.split(['-', '+']).next();
-    let v = if !v.is_empty() && !v.contains(char::is_whitespace) && same_base(version_file.trim(), &pkg) { v } else { pkg };
-    println!("cargo:rustc-env=KILN_BUILD_VERSION={v}");
-}
-
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    build_version();
     println!("cargo:rerun-if-env-changed=KILN_RELEASE_BUILD");
     println!("cargo:rerun-if-env-changed=KILN_COOK_HELPERS");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("cooktools_files.rs");

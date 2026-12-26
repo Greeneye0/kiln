@@ -4,8 +4,10 @@ namespace Kiln;
 /// <summary>Where a voxel ray met the first voxel surface: terrain or building voxels, nothing else.</summary>
 /// <param name="Position">Where the segment meets the voxel.</param>
 /// <param name="Distance">Metres from the ray's start to <paramref name="Position"/>.</param>
-/// <param name="Material">The game's material id of the voxel.</param>
-/// <param name="Voxel">The raw packed voxel.</param>
+/// <param name="Material">The kind of surface there, as the game's hash of its name (dirt is 0x8f8dcf01). Not the cell's
+/// material id: that is in <paramref name="Voxel"/>.</param>
+/// <param name="Voxel">The raw packed voxel. Its low byte is the cell's material id, the number <c>WorldMaterial.CellId</c>
+/// and <c>WorldTables.CellIdOf</c> give.</param>
 public sealed record VoxelRayHit(WorldPosition Position, double Distance, uint Material, ushort Voxel);
 
 /// <summary>A voxel ray's answer. <see cref="Ok"/> with a <see cref="Hit"/>: the first voxel surface. <see cref="Ok"/>

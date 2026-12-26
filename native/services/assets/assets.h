@@ -345,8 +345,8 @@ private:
     uint64_t fallback_epoch_ = 0;
 };
 // A streamed sound's blob (docs/kiln/services/assets.md "Sound blobs"). The game's sound loader keeps a blob only when the
-// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived,
-// like the blob bytes; sounds with the same bytes share one.
+// game's own ContentHash of its bytes is the one the SoundResource names, so Kiln serves it under that hash. Process-lived;
+// sounds with the same bytes share one.
 struct SoundNote {
     Guid16 sound;               // the first SoundResource that named it
     HashK hash;                 // what the resource names, as Kiln serves it
@@ -585,6 +585,10 @@ KilnResult op_icon_remove(KilnOwner owner, const uint8_t guid[16]);
 int32_t op_icon_state(const uint8_t guid[16]);
 void op_revert_owner(KilnOwner owner);
 std::string store_status_json();
+// What Kiln keeps of what it serves, for the host's memory line (kiln_assets_internal.h memory, model_mods).
+std::string store_memory_json();
+std::string store_model_mods(std::string_view debug_name);
+void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on
 // its registrations are refused (KILN_ERR_REVOKED); what it had registered is reverted, as revert_owner does, by the next
 // store operation or by a cleanup thread the mark starts, whichever takes g_mu first. Until then its bytes may still be
@@ -661,6 +665,9 @@ struct VfxListing {
 VfxListing vfx_listing();
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user);
+uint32_t store_vfx_need_room(uint32_t extra_vfx);
+void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
+void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 // The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
 // effects are listed first. Takes its own lock only.
 void vfx_required_mods(std::set<std::string> mods);

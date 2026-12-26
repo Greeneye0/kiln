@@ -131,6 +131,7 @@ void frame_owner_retired(KilnOwner o) { g_retired.push_back("frame " + std::to_s
 void game_owner_retired(KilnOwner o) { g_retired.push_back("game " + std::to_string(o)); }
 void render_owner_retired(KilnOwner o) { g_retired.push_back("render " + std::to_string(o)); }
 void wheel_owner_retired(KilnOwner o) { g_retired.push_back("wheel " + std::to_string(o)); }
+void native_pass_owner_retired(KilnOwner o) { g_retired.push_back("native_pass " + std::to_string(o)); }
 KilnResult KILN_CALL outline_clear(KilnOwner o) {
     g_retired.push_back("outline " + std::to_string(o));
     return KILN_OK;
@@ -1810,6 +1811,20 @@ void replay_pointer_cases() {
     // pointer-api end
 }
 
+// A window closes with its text field in use and nothing else is drawn: no frame builds ImGui's flag again, so the end of the
+// capture lets go of it. A capture that goes on keeps it.
+void replay_typing() {
+    kui::g_interactive = 1;
+    kui::input_capture_changed();
+    kui::g_text_input = true;  // the last drawn frame's io.WantTextInput
+    kui::input_capture_changed();
+    check(kui::g_text_input.load(), "a text field keeps the keyboard while its window is open");
+    kui::g_interactive = 0;
+    kui::input_capture_changed();  // the present that draws nothing (vk.cpp)
+    check(!kui::g_text_input.load(), "no text field has the keyboard once the last window closed");
+    pump();
+}
+
 // The system arrow: hidden on Windows as a capture starts (Kiln draws its cursor; Windows sends no WM_SETCURSOR while a
 // window holds the mouse capture), shown under Wine (it ends XWayland's pointer lock), the window's cursor back after.
 void replay_arrow() {
@@ -2099,6 +2114,7 @@ void replay_screen_opens() {
     send(WM_SIZE, SIZE_RESTORED, MAKELPARAM(1920, 1080));
     // pointer-api end
     replay_arrow();
+    replay_typing();
     replay_pointer_frames();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -3149,7 +3165,7 @@ void owner_retirement() {
 
     kui::g_retired.clear();
     kui::owner_retiring(dead, nullptr);  // as kiln.hooks calls it when the core revokes the owner
-    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "outline 901"},
+    check(kui::g_retired == std::vector<std::string>{"frame 901", "game 901", "render 901", "wheel 901", "native_pass 901", "outline 901"},
           "retire: the observer also drops its frame callbacks, game-UI subscriptions and menu entries, render-frame "
           "demand, wheel and outlines:%s", join(kui::g_retired).c_str());
     r = run(play, nullptr);

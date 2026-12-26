@@ -16,9 +16,9 @@
         ]
       },
       "evidence": [
-        "native/services/time/time.cpp:2297-2301",
-        "native/services/time/time.cpp:2454-2455",
-        "managed/Kiln.Host/GameplayBuildDemand.cs:74-83"
+        "native/services/time/time.cpp#demand_reads",
+        "native/services/time/time.cpp#kiln_plugin_main",
+        "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads"
       ],
       "confidence": "checked",
       "note": "Kiln.Host tells kiln.time before the main menu that an installed mod reads the client's weather, so it is sampled. It only sets a flag."
@@ -40,27 +40,27 @@
         {
           "symbol": "time/SetTimeOfDay",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2346"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         },
         {
           "symbol": "time/WeatherUpdate",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2359"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         },
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "steer",
-          "at": "native/services/time/time.cpp:2384"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         },
         {
           "symbol": "time/SetTimeScale",
           "mode": "steer",
-          "at": "native/services/time/time.cpp:2397"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         },
         {
           "symbol": "time/SendServerInfo",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2410"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -75,7 +75,7 @@
             "time/daytime.anchor_game",
             "time/daytime.counter"
           ],
-          "at": "native/services/time/time.cpp:1661-1665"
+          "at": "native/services/time/time.cpp#apply_time_of_day"
         },
         {
           "what": "the clock's speed set through the game's setter; the game's own requests refused while Kiln holds one",
@@ -85,7 +85,7 @@
           "constants": [
             "time/daytime.scale"
           ],
-          "at": "native/services/time/time.cpp:996-1026"
+          "at": "native/services/time/time.cpp#on_set_scale_before"
         },
         {
           "what": "weather layers cleared, re-rolled or started with a chosen phenomenon",
@@ -103,10 +103,10 @@
             "time/weather.layer_phenomenon"
           ],
           "literals": [
-            "native/services/time/time.cpp:1841 layer +0 = nextPhenomenonTime (i64)",
-            "native/services/time/time.cpp:263 weather table layout: phenomenon 0xb0 B, layer 0xc8 B, nothing at +0x18"
+            "native/services/time/time.cpp#reset_weather_by layer +0 = nextPhenomenonTime (i64)",
+            "native/services/time/time.cpp#weather_layout_ok weather table layout: phenomenon 0xb0 B, layer 0xc8 B, nothing at +0x18"
           ],
-          "at": "native/services/time/time.cpp:1821-1842"
+          "at": "native/services/time/time.cpp#reset_weather_by"
         }
       ],
       "api": [
@@ -118,7 +118,7 @@
         "Time.State"
       ],
       "evidence": [
-        "native/services/time/time.cpp:2332-2441"
+        "native/services/time/time.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "kiln.time is off without time.read (SetTimeOfDay, GetGameTime, GameTimeToTod and the daytime offsets). Client sigdb composes the server time definitions too; the Gate's worldState hub (world_state.cpp) knows no game memory."
@@ -154,9 +154,9 @@
         "ClientTime.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Time/ClientTime.cs:144-162",
-        "native/services/time/time.cpp:2259-2287",
-        "native/services/time/time.cpp:668-699"
+        "managed/services/Kiln.Time/ClientTime.cs#ClientTime.Report",
+        "native/services/time/time.cpp#on_client_post",
+        "native/services/time/time.cpp#client_clock_of"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.12: the game client's own clock, the client world's g38_daytime::Daytime singleton, copied under SEH at the end of each client-world step (kiln.time v4 client_get); reads only. Pending on a game client without a client world or before its clock has a day phase; unavailable on a dedicated server (wrong side) and with a kiln.time older than v4. Static evidence: tools/sigport/tests/test_client_reads.py; not run in a client. Requires the installed world.lifecycle destroy hook; otherwise no clock is published and client_get drops any old copy. ClientTime.Available is a current-clock guard, not installed-service support."
@@ -191,10 +191,10 @@
         "kiln.time.client_weather"
       ],
       "evidence": [
-        "managed/services/Kiln.Time/ClientWeather.cs:148-167",
-        "native/services/time/time.cpp:1067-1085",
-        "native/services/time/time.cpp:2238-2255",
-        "docs/re/time.md:210"
+        "managed/services/Kiln.Time/ClientWeather.cs#ClientWeather.Report",
+        "native/services/time/time.cpp#sample_client_weather",
+        "native/services/time/time.cpp#note_client_player",
+        "docs/re/time.md#the-weather-at-a-place"
       ],
       "confidence": "checked",
       "note": "since 1.0: the game's own weather sample at the local player, taken a few times a second inside the client WeatherSystem's update once an installed mod uses it; calls the game's read only function by address, writes nothing. Pending on a game client without a sample; unavailable on a dedicated server and with a kiln.time older than v6. Static evidence; not run in a client."
@@ -211,7 +211,7 @@
         {
           "symbol": "time/SetTimeOfDay",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2346"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "api": [
@@ -222,9 +222,9 @@
         "Time.NightLength"
       ],
       "evidence": [
-        "native/services/time/time.cpp:2332-2342",
-        "native/services/time/time.cpp:965-983",
-        "native/services/time/time.cpp:1594-1613"
+        "native/services/time/time.cpp#kiln_plugin_main",
+        "native/services/time/time.cpp#on_set_time_of_day_after",
+        "native/services/time/time.cpp#get"
       ],
       "confidence": "checked",
       "note": "the SetTimeOfDay detour calls the original first and only captures the Daytime pointer; reads go through GetGameTime/GameTimeToTod (read-only calls) and the daytime field constants."
@@ -246,7 +246,7 @@
         {
           "symbol": "time/SetTimeScale",
           "mode": "steer",
-          "at": "native/services/time/time.cpp:2397"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -258,14 +258,14 @@
           "constants": [
             "time/daytime.scale"
           ],
-          "at": "native/services/time/time.cpp:996-1026"
+          "at": "native/services/time/time.cpp#on_set_scale_before"
         },
         {
           "what": "Kiln's held speed set by calling the original setter (re-anchor, scale, change counter: the game's code)",
           "via": [
             "time/SetTimeScale"
           ],
-          "at": "native/services/time/time.cpp:933"
+          "at": "native/services/time/time.cpp#g_call_set_scale"
         }
       ],
       "api": [
@@ -274,9 +274,9 @@
         "Time.HeldSpeed"
       ],
       "evidence": [
-        "native/services/time/time.cpp:2396-2420",
-        "native/services/time/time.cpp:996-1026",
-        "native/services/time/time.cpp:931-934"
+        "native/services/time/time.cpp#kiln_plugin_main",
+        "native/services/time/time.cpp#on_set_scale_before",
+        "native/services/time/time.cpp#g_call_set_scale"
       ],
       "confidence": "checked"
     },
@@ -307,14 +307,14 @@
             "time/daytime.day_length",
             "time/daytime.night_length"
           ],
-          "at": "native/services/time/time.cpp:1643-1665"
+          "at": "native/services/time/time.cpp#apply_time_of_day"
         },
         {
           "what": "set in the game's way: the original SetTimeOfDay called past Kiln's hook",
           "via": [
             "time/SetTimeOfDay"
           ],
-          "at": "native/services/time/time.cpp:1667"
+          "at": "native/services/time/time.cpp#apply_time_of_day"
         },
         {
           "what": "the Gate's transaction revert of timeOfDay: anchors written back",
@@ -322,15 +322,15 @@
             "time/daytime.anchor_ecs",
             "time/daytime.anchor_game"
           ],
-          "at": "native/services/time/time.cpp:1933-1939"
+          "at": "native/services/time/time.cpp#gate_write_tod"
         }
       ],
       "api": [
         "Time.Set"
       ],
       "evidence": [
-        "native/services/time/time.cpp:1628-1683",
-        "native/services/time/time.cpp:1928-1954"
+        "native/services/time/time.cpp#apply_time_of_day",
+        "native/services/time/time.cpp#gate_write_tod"
       ],
       "confidence": "checked"
     },
@@ -353,7 +353,7 @@
           "via": [
             "time/SetTimeScale"
           ],
-          "at": "native/services/time/time.cpp:1760-1781"
+          "at": "native/services/time/time.cpp#set_scale_for"
         }
       ],
       "api": [
@@ -363,8 +363,8 @@
         "Time.HeldSpeed"
       ],
       "evidence": [
-        "managed/services/Kiln.Time/TimeCapabilities.cs:28-36",
-        "native/services/time/time.cpp:1760-1781"
+        "managed/services/Kiln.Time/TimeCapabilities.cs#TimeCaps.Report",
+        "native/services/time/time.cpp#set_scale_for"
       ],
       "confidence": "checked",
       "note": "a session row: on while kiln.time can hold a speed and the server world's clock is bound."
@@ -386,15 +386,15 @@
         {
           "symbol": "time/SendServerInfo",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2410"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "api": [
         "Time.State"
       ],
       "evidence": [
-        "native/services/time/time.cpp:1112-1138",
-        "native/services/time/time.cpp:2396-2420"
+        "native/services/time/time.cpp#on_send_server_info_after",
+        "native/services/time/time.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "the detour calls the original, then reads gs.daytime_synced (and, once, gs.server_game -> sg.daytime for a log)."
@@ -412,15 +412,15 @@
           "kiln.time"
         ],
         "literals": [
-          "native/services/time/time.cpp:1042 the server WeatherSystem is the one with mode 0",
-          "native/services/time/time.cpp:1828 at most 64 layers"
+          "native/services/time/time.cpp#on_weather_update_before the server WeatherSystem is the one with mode 0",
+          "native/services/time/time.cpp#reset_weather_by at most 64 layers"
         ]
       },
       "hooks": [
         {
           "symbol": "time/WeatherUpdate",
           "mode": "observe",
-          "at": "native/services/time/time.cpp:2359"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -438,9 +438,9 @@
             "time/weather.layer_cur"
           ],
           "literals": [
-            "native/services/time/time.cpp:1841 layer +0 = nextPhenomenonTime (i64)"
+            "native/services/time/time.cpp#reset_weather_by layer +0 = nextPhenomenonTime (i64)"
           ],
-          "at": "native/services/time/time.cpp:1821-1842"
+          "at": "native/services/time/time.cpp#reset_weather_by"
         }
       ],
       "api": [
@@ -448,9 +448,9 @@
         "Time.Weather"
       ],
       "evidence": [
-        "native/services/time/time.cpp:1028-1072",
-        "native/services/time/time.cpp:1821-1842",
-        "native/services/time/time.cpp:2355-2369"
+        "native/services/time/time.cpp",
+        "native/services/time/time.cpp#reset_weather_by",
+        "native/services/time/time.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "the WeatherUpdate detour only captures the WeatherSystem and logs after a reset; the write is reset_weather (tick thread)."
@@ -468,15 +468,15 @@
           "time.weather"
         ],
         "literals": [
-          "native/services/time/time.cpp:256 WeatherSystemPhenomenonResource/LayerResource field offsets (name 0x10, probability 0x28, flags 0x2c, durations 0x30/0x38, despawn fade 0x60, effect 0xa8; layer restrict 0x10, exclude 0x11)",
-          "native/services/time/time.cpp:263 layout gate: phenomenon stride 0xb0, layer stride 0xc8, nothing at 0x18"
+          "native/services/time/time.cpp#kPhenGuid WeatherSystemPhenomenonResource/LayerResource field offsets (name 0x10, probability 0x28, flags 0x2c, durations 0x30/0x38, despawn fade 0x60, effect 0xa8; layer restrict 0x10, exclude 0x11)",
+          "native/services/time/time.cpp#weather_layout_ok layout gate: phenomenon stride 0xb0, layer stride 0xc8, nothing at 0x18"
         ]
       },
       "hooks": [
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "steer",
-          "at": "native/services/time/time.cpp:2384"
+          "at": "native/services/time/time.cpp#kiln_plugin_main"
         }
       ],
       "writes": [
@@ -503,11 +503,11 @@
             "time/weather.res_layer_nothing"
           ],
           "literals": [
-            "native/services/time/time.cpp:1295 layer +0 = nextPhenomenonTime (i64)",
-            "native/services/time/time.cpp:263 weather table strides 0xb0/0xc8, nothing at 0x18",
-            "native/services/time/time.cpp:1144 OptTime{i64 value, u8 has} 16 B passed to StartPhenomenon"
+            "native/services/time/time.cpp#run_weather_op layer +0 = nextPhenomenonTime (i64)",
+            "native/services/time/time.cpp#weather_layout_ok weather table strides 0xb0/0xc8, nothing at 0x18",
+            "native/services/time/time.cpp#OptTime OptTime{i64 value, u8 has} 16 B passed to StartPhenomenon"
           ],
-          "at": "native/services/time/time.cpp:1270-1293"
+          "at": "native/services/time/time.cpp#run_weather_op"
         },
         {
           "what": "a held layer whose time is up rolled with Kiln's choice before the game's roll (prev removed, cur -> prev, start)",
@@ -521,9 +521,9 @@
             "time/weather.layer_stride"
           ],
           "literals": [
-            "native/services/time/time.cpp:1333 layer +0 = nextPhenomenonTime compared with now"
+            "native/services/time/time.cpp#roll_held layer +0 = nextPhenomenonTime compared with now"
           ],
-          "at": "native/services/time/time.cpp:1326-1342"
+          "at": "native/services/time/time.cpp#roll_held"
         }
       ],
       "api": [
@@ -533,10 +533,10 @@
         "Time.Weather"
       ],
       "evidence": [
-        "native/services/time/time.cpp:2370-2387",
-        "native/services/time/time.cpp:249-266",
-        "native/services/time/time.cpp:1257-1328",
-        "native/services/time/time.cpp:1402-1432"
+        "native/services/time/time.cpp#kiln_plugin_main",
+        "native/services/time/time.cpp#kPhenGuid",
+        "native/services/time/time.cpp#run_weather_op",
+        "native/services/time/time.cpp#on_weather_layers_before"
       ],
       "confidence": "checked",
       "note": "the resource layout is checked only against literal sizes (weather_layout_ok), not against reflection by name: the WeatherSystem*Resource member offsets are compiled in. WeatherStartPhenomenon is captured as a rel32 call target by the fragment @time.weather_start (not a declared symbol); that fragment stands for it in via."
@@ -551,15 +551,15 @@
       "class": 2,
       "inputs": {
         "literals": [
-          "native/services/time/wind_core.h:29 the instance pool's page records are 64 B",
-          "native/services/time/wind_core.h:31 a page record's entry count at +0x10"
+          "native/services/time/wind_core.h#kPageStride the instance pool's page records are 64 B",
+          "native/services/time/wind_core.h#kPageCount a page record's entry count at +0x10"
         ]
       },
       "hooks": [
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "observe",
-          "at": "native/services/time/wind.cpp:232"
+          "at": "native/services/time/wind.cpp#start"
         }
       ],
       "api": [
@@ -569,10 +569,10 @@
         "Time.WindAvailable"
       ],
       "evidence": [
-        "native/services/time/wind.cpp:77-107",
-        "native/services/time/wind.cpp:139-157",
-        "native/services/time/wind.cpp:204-232",
-        "native/services/time/wind_core.h:144-165"
+        "native/services/time/wind.cpp#on_layers_after",
+        "native/services/time/wind.cpp#sample_at",
+        "native/services/time/wind.cpp#start",
+        "native/services/time/wind_core.h#read_cloud"
       ],
       "confidence": "checked",
       "note": "reads the server world's cloud instances after each weather update and calls the game's sampler (weather.sampleAt, which only reads) on the tick thread; writes nothing. Checked offline on 5 server and 6 client exes; not yet seen in a real game."
@@ -594,7 +594,7 @@
         {
           "symbol": "time/WeatherUpdateLayers",
           "mode": "observe",
-          "at": "native/services/time/wind.cpp:232"
+          "at": "native/services/time/wind.cpp#start"
         }
       ],
       "api": [
@@ -603,8 +603,8 @@
         "Time.KilnWindAt"
       ],
       "evidence": [
-        "native/services/time/wind.cpp:183",
-        "native/services/time/wind.cpp:238"
+        "native/services/time/wind.cpp#kTable",
+        "native/services/time/wind.cpp#start"
       ],
       "confidence": "checked"
     }

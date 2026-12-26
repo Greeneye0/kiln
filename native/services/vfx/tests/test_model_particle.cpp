@@ -11,6 +11,13 @@
 
 #include "../model_particle_core.h"
 #include "../shaders/kiln_vfx_params.h"
+#ifdef MODEL_COOK_TEST  // model_claims.h uses the cooker's GUIDs
+#include <map>
+#include <memory>
+
+#include "../../visuals/tests/model_fixture.h"
+#include "../model_claims.h"
+#endif
 
 namespace {
 unsigned g_checks = 0;
@@ -80,6 +87,31 @@ void table() {
     Table back;
     std::string why;
     CHECK(from_json(text, h, &back, &why) && back == t);
+    // "named": what the mods' files named when an answer was learned, for the keys they named; a table of an earlier Kiln has none
+    Said said, said_back;
+    said["item:0x0000abcd"] = guid(8);
+    said["prop:not_in_the_table"] = guid(9);  // never written without its answer
+    CHECK(from_json(to_json(h, t, said), h, &back, &why, &said_back) && back == t && said_back.size() == 1 &&
+          said_back.at("item:0x0000abcd") == guid(8));
+    CHECK(from_json(text, h, &back, &why, &said_back) && said_back.empty());
+    for (const char* named : {R"("x")", R"({"item:0x00000001":"000102030405060708090a0b0c0d0e0f"})", R"({"item:0x0000abcd":"zz"})",
+                              R"({"item:0x0000abcd":"00000000000000000000000000000000"})"})
+        CHECK(!from_json(std::string(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":"x"}},"named":)") + named + "}",
+                         h, &back, &why, &said_back) &&
+              back.empty() && said_back.empty());
+    // "late": a model seen only after the game's resources started, which the check at that moment leaves in
+    Table late = t;
+    late["prop:late"] = Answer{true, guid(7), "", true};
+    CHECK(from_json(to_json(h, late, said), h, &back, &why, &said_back) && back == late && back.at("prop:late").late && said_back.size() == 1);
+    for (const char* list : {R"({})", R"(["item:0x0000abcd"])", R"(["prop:not_in_the_table"])", R"([1])"})
+        CHECK(!from_json(std::string(R"({"format":1,"game":"5f0e","side":"client","models":{"item:0x0000abcd":{"refused":"x"}},"late":)") + list + "}",
+                         h, &back, &why, &said_back) &&
+              back.empty());
+    {
+        Table used{{"a", {true, guid(1), ""}}, {"b", {true, guid(2), "", true}}, {"c", {true, guid(3), ""}}, {"d", {false, {}, "x"}}};
+        CHECK((gone(&used, {guid(1), guid(2), guid(9)}) == std::set<kvb::Guid>{guid(1), guid(9)}));
+        CHECK(!used.at("a").known && used.at("a").why == kNoModel && used.at("b").known && used.at("c").known && used.at("d").why == "x");
+    }
     CHECK(!from_json(text, Header{"other", "client"}, &back, &why) && back.empty() && why.find("game build") != std::string::npos);
     CHECK(!from_json(text, Header{"5f0e", "server"}, &back, &why) && back.empty());
     CHECK(!from_json(text, Header{"", "client"}, &back, &why));
@@ -745,6 +777,159 @@ void cook_tests() {
         CHECK(u32(c.vfx, 0x08) == UINT32_MAX && c.r.blocks[0].stop_after == 1e9f);  // the kill time and Kiln's own timer hold it
     }
 }
+
+// The mods' files at this start (model_claims.h), and a cooked model judged by its own bytes as model_particle.cpp does it
+// (kiln.internal.model_ref's describe: model_ref_core.h read_model).
+using Disk = std::map<std::string, std::vector<uint8_t>>;
+
+kvx::mp::Answer looked_at(const kvx::mp::Installed& in, const Disk& disk, const kvb::Guid& g) {
+    const auto m = in.models.find(g);
+    if (m == in.models.end() || !disk.count(m->second.file)) return {};
+    for (const std::string& b : m->second.blobs)
+        if (!disk.count(b)) return {};
+    const std::vector<uint8_t>& bytes = disk.at(m->second.file);
+    KilnModelDescriptor d{};
+    d.size = sizeof d;
+    d.flags = KILN_MODEL_HAS_MODEL;
+    kmr::read_model(bytes.data(), bytes.size(), layout(), &d);
+    return kvx::mp::seen(KILN_OK, d, g);
+}
+
+// The boot cook's model_of over those files and what earlier starts carried.
+kvb::CookOptions at_start(const kvx::mp::Installed& in, const Disk& disk, const kvx::mp::Table& carried = {}, const kvx::mp::Said& said = {}) {
+    kvb::CookOptions opt;
+    auto queue = std::make_shared<kvx::mp::Queue>();
+    opt.model_of = [&in, &disk, carried, said, queue](const std::string& key, kvb::Guid* g, std::string* why) {
+        const auto c = carried.find(key);
+        const kvx::mp::Answer a = kvx::mp::start_answer(c == carried.end() ? nullptr : &c->second, kvx::mp::said_of(said, key), in.named(key),
+                                                        [&](const kvb::Guid& x) { return looked_at(in, disk, x); });
+        return kvx::mp::ask_start(*queue, key, a, g, why);
+    };
+    return opt;
+}
+
+const char* const kRock = "11111111-2222-3333-4444-555555555501";
+const char* const kBones = "11111111-2222-3333-4444-555555555502";
+const char* const kOther = "11111111-2222-3333-4444-555555555503";
+const char* const kItem = "11111111-2222-3333-4444-555555555504";
+const char* const kGone = "11111111-2222-3333-4444-555555555505";
+
+kvb::Guid parsed(const char* text) {
+    kvb::Guid g;
+    CHECK(kvb::parse_guid(text, &g));
+    return g;
+}
+
+// What an effect of one model particle draws: the model's GUID, or nothing for the fallback sprite.
+std::optional<kvb::Guid> drawn(const std::string& key, const kvb::CookOptions& opt, const char* warns = nullptr) {
+    const Cooked c = cook(R"({"particles":[{"burst":1,"model":")" + key + R"("}]})", opt);
+    CHECK(c.r.errors.empty() && c.r.blocks.size() == 1 && c.models.second + c.meshes.second == 1);
+    if (warns) CHECK(has(c.r.warnings, warns));
+    if (c.models.second != 1) return std::nullopt;
+    CHECK(c.r.warnings.empty());
+    kvb::Guid g;
+    std::memcpy(g.b, &c.vfx[c.models.first + 4], 16);
+    return g;
+}
+
+void first_start_tests() {
+    using namespace kvx::mp;
+    const kvb::Guid rock = parsed(kRock), bones = parsed(kBones), other = parsed(kOther), gone = parsed(kGone);
+    float mn[3] = {-1, 0, -1}, mx[3] = {1, 1, 1};
+    Disk disk;
+    disk["m/assets/cooked/rock.bin"] = make({36}, {{0, 1}}, false, mn, mx).b;
+    disk["m/assets/cooked/rock.blob"] = {1};
+    disk["m/assets/cooked/bones.bin"] = make({36}, {{0, 1}}, true, mn, mx).b;
+
+    // a mod's files as a mod writes them
+    const std::string pack = std::string(R"(// a data pack
+    {"format":1,"templates":{"add":[
+        {"name":"m.rock","base":"item:x","removeComponents":["StaticCollider"],"fields":{"ModelResource.model":")") + kRock + R"("}},
+        {"name":"m.bones","fields":{"ModelResource.model":")" + kBones + R"("}},
+        {"name":"m.bare","base":"Prop_Lantern_01"},
+        {"name":"m.copied","copyComponents":{"ModelResource":"Prop_Lantern_01"},"fields":{"ModelResource.model":")" + kRock + R"("}},
+        {"name":"m.gone","fields":{"ModelResource.model":")" + kGone + R"("}},
+    ]},"items":{"add":[
+        {"guid":")" + kItem + R"(","name":"m.stone","iconModel":")" + kRock + R"("},
+    ]}})";
+    const std::string shipped = std::string(R"({"entries":[
+        {"kind":"resource","guid":")") + kRock + R"(","type":"keen::RenderModel","part":0,"file":"cooked/rock.bin","mode":"new",
+         "patch":[{"offset":272,"blob":"cooked/rock.blob"}]},
+        {"kind":"resource","guid":")" + kBones + R"(","type":"0x177394C7","file":"cooked/bones.bin"},
+        {"kind":"resource","guid":")" + kOther + R"(","type":"keen::RenderModel","file":"../cooked/rock.bin"},
+        {"kind":"texture","guid":")" + kGone + R"(","file":"cooked/rock.bin"}
+    ]})";
+    const auto all = [](const std::string&) { return true; };
+    Installed in;
+    in.pack(kvb::parse_relaxed(pack));
+    in.manifest("m/assets", kvb::parse_relaxed(shipped), all);
+    CHECK(in.models.size() == 2 && in.models.at(rock).file == "m/assets/cooked/rock.bin" && in.models.at(rock).blobs.size() == 1);
+
+    // the first start, nothing carried: the mod's own model draws; one with bones is refused; a template without a model of its
+    // own, or whose model no mod ships, waits for a world
+    CHECK(drawn("prop:m.rock", at_start(in, disk)) == rock);
+    CHECK(!drawn("prop:m.bones", at_start(in, disk), "a skinned model"));
+    CHECK(!drawn("prop:m.bare", at_start(in, disk), "next start"));
+    CHECK(!drawn("prop:m.copied", at_start(in, disk), "next start"));
+    CHECK(!drawn("prop:m.gone", at_start(in, disk), "next start"));
+    CHECK(!drawn("prop:M.Rock", at_start(in, disk), "next start"));  // a template is found by its exact name
+    CHECK(!drawn("prop:Prop_Lantern_01", at_start(in, disk), "next start"));
+    {
+        char item[32];
+        uint32_t id = 0x811c9dc5u;
+        for (uint8_t b : parsed(kItem).b) id = (id ^ b) * 0x01000193u;
+        std::snprintf(item, sizeof item, "item:0x%08x", id);
+        CHECK(drawn(item, at_start(in, disk)) == rock);
+        Installed bundle;  // "model": "item:..." copies that item's icon over the add's own: not known from the files
+        bundle.pack(kvb::parse_relaxed(std::string(R"({"items":{"add":[{"guid":")") + kItem + R"(","model":"item:x","iconModel":")" + kRock + R"("}]}})"));
+        CHECK(!bundle.named(item));
+        Installed refs;  // "refs" is applied over both
+        refs.pack(kvb::parse_relaxed(std::string(R"({"items":{"add":[{"guid":")") + kItem + R"(","model":"item:x","iconModel":")" + kRock +
+                                     R"(","refs":{"iconModel":")" + kBones + R"("}}]}})"));
+        CHECK(refs.named(item) == bones);
+    }
+    // a file kiln.assets would not load (a missing blob), or a path the module may not read
+    {
+        Disk torn = disk;
+        torn.erase("m/assets/cooked/rock.blob");
+        CHECK(!drawn("prop:m.rock", at_start(in, torn), "next start"));
+        Installed refused;
+        refused.pack(kvb::parse_relaxed(pack));
+        refused.manifest("m/assets", kvb::parse_relaxed(shipped), [](const std::string&) { return false; });
+        CHECK(refused.models.empty() && !drawn("prop:m.rock", at_start(refused, disk), "next start"));
+    }
+    // two mods answer one key differently: neither is taken
+    for (const char* name : {"m.rock", "M.ROCK"}) {
+        Installed two;
+        two.pack(kvb::parse_relaxed(pack));
+        two.pack(kvb::parse_relaxed(std::string(R"({"templates":{"add":[{"name":")") + name + R"(","fields":{"ModelResource.model":")" + kBones + R"("}}]}})"));
+        two.manifest("m/assets", kvb::parse_relaxed(shipped), all);
+        CHECK(!two.named("prop:m.rock") && !drawn("prop:m.rock", at_start(two, disk), "next start"));
+    }
+    // a prop block's template and the model the cook makes of its glTF
+    {
+        Installed blocks;
+        blocks.blocks("m", kvb::parse_relaxed(R"({"format":1,"props":{"lamp":{"visual":{"model":"models\\lamp.GLB"}},
+            "game":{"visual":{"model":"11111111-2222-3333-4444-555555555501"}},"none":{}}})"));
+        CHECK(blocks.named("prop:m.lamp.prop") == kvb::block_id("m", "model", "models/lamp"));
+        CHECK(blocks.named("prop:m.game.prop") == rock && !blocks.named("prop:m.none.prop"));
+    }
+
+    // carried from earlier starts. A model a world learned wins while the files name what they named then, a game's model
+    // (nothing of it to look at) included.
+    CHECK(drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {true, other, ""}}}, {{"prop:m.rock", rock}})) == other);
+    CHECK(drawn("prop:Prop_Lantern_01", at_start(in, disk, {{"prop:Prop_Lantern_01", {true, other, ""}}})) == other);
+    CHECK(!drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {false, {}, "a world's reason"}}}, {{"prop:m.rock", rock}}), "a world's reason"));
+    // the mod's update gave the template another model: never the old one
+    CHECK(drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {true, gone, ""}}}, {{"prop:m.rock", gone}})) == rock);
+    CHECK(drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {false, {}, "an old reason"}}}, {{"prop:m.rock", gone}})) == rock);
+    CHECK(!drawn("prop:m.bare", at_start(in, disk, {{"prop:m.bare", {true, gone, ""}}}, {{"prop:m.bare", gone}}), "next start"));
+    // a table of an earlier Kiln ("named" not there): the files' model
+    CHECK(drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {true, gone, ""}}})) == rock);
+    CHECK(drawn("prop:m.rock", at_start(in, disk, {{"prop:m.rock", {true, rock, ""}}})) == rock);
+    // the same GUID, but the update's model has bones now
+    CHECK(!drawn("prop:m.bones", at_start(in, disk, {{"prop:m.bones", {true, bones, ""}}}, {{"prop:m.bones", bones}}), "a skinned model"));
+}
 #endif
 }  // namespace
 
@@ -753,6 +938,7 @@ int main() {
     queue();
 #ifdef MODEL_COOK_TEST
     cook_tests();
+    first_start_tests();
 #endif
     std::printf("model particles: %u checks passed\n", g_checks);
     return 0;

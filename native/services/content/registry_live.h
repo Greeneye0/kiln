@@ -65,6 +65,7 @@ struct RegistryLive {
     // boot back-end wrote them (they change only at the next start).
     std::vector<registry::Refusal> pre_refused;
     std::map<registry::FieldRef, registry::FieldOutcome> boot_fields;
+    std::set<std::string> not_read_logged;  // unread fields already logged once during startup
     // The stage's mapping check (refuse_unmapped), run on every reloaded batch.
     std::function<void(registry::Batch*, std::vector<registry::Refusal>*)> check;
     // The GUID of an entry a mod added (S11 sets registry::model::added_guid: UUIDv5 of "registry:<registry>:<kiln id>").
@@ -237,7 +238,10 @@ uint64_t registry_live_prepared_builds();
 // whole at each write). registry_live_gate_register hands them to kiln.internal.gate once per process; the number taken.
 std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Schema& schema);
 size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner service, const registry::Schema& schema);
-void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER);
+// packs_follow (try_ready): the world's data packs apply next, and registry_live_apply adopts the front-ends' definitions then, theirs
+// among them, instead of at the begin and again after the packs (about 0.6 s each in a big mod list). Two kinds of start adopt at once, as
+// without it: one whose replayed packages put stand-ins below the packs, and one with a partial base (its adoption may read the whole base).
+void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER, bool packs_follow = false);
 void registry_live_world_stop();
 void registry_live_owner_gone(KilnOwner owner); // notification thread: mark only, never call the game
 // How the live back-end sizes a game type and locates a member (type_size, field_offset; tests replace them).

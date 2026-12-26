@@ -52,8 +52,10 @@ satisfies `>=0.2.0-dev.32.36` and `>=0.2.0-dev.32.37`, not a later release's ran
 One rule, `tools/release/version.sh build`, so every place that stamps the version agrees: `native/cmake/kiln_version.cmake`
 (the core's `KilnCore/1` marker, the proxy's marker, `kiln_build_stamp()`), kiln-sfi's stamp (it must equal the core's),
 `tools/package/stage.sh` (`kiln-runtime.json`), `managed/KilnVersion.props` (the assemblies, `Kiln.Api`'s `Kiln.Build` stamp)
-and `crates/kiln-manage/build_version.rs` (`kiln_manage::VERSION`, what `kiln` and `kilnctl` check `kiln` ranges against);
-the last two cannot run a script, so they say the same in their own language. Tests: `python3 -I tools/release/test_version.py`
+and `crates/kiln-manage/build_version.rs` (`kiln_manage::version()`, what `kiln` and `kilnctl` check `kiln` ranges against);
+the last two cannot run a script, so they say the same in their own language. In Rust only the programs hold the version:
+each one's `main.rs` hands it over in its first call (`kiln_stamp::version!()`; without it the program does not compile) and
+the libraries ask `kiln_manage::version()`, so a new number compiles those few lines and no library. Tests: `python3 -I tools/release/test_version.py`
 (version.sh, CMake and MSBuild on one table, `tools/release/testdata/effective-version.json`), `crates/kiln-manage/tests/contracts.rs`
 (the Rust one on the same table), Kiln.Host.Tests `LocalBuildVersionTests` (the order, and this build's own version). The launcher's
 own version (self-update) is not this one. A mod author who builds a lab server from a worktree needs no change: the lab reports a

@@ -30,8 +30,12 @@
 //!   not in the file; [`WorldSummary::steps_over_budget_min`] is the least it can be, with
 //!   [`WorldSummary::windows_over_budget`] beside it.
 //!
-//! Budgets: 40.9 ms for a dedicated server (its lines have no `world`), 16.8 ms for a hosting client's server
-//! world (`"world":"server"`). Other worlds (`client`, `prediction`) get no budget: none is defined for them.
+//! Budget: 16.7 ms, a step's time at the 60 steps a second a server makes with players, for a dedicated server's
+//! lines (no `world`) and a hosting client's server world (`"world":"server"`) alike. An empty dedicated server waits
+//! 40.9 ms between steps (24.5 a second): a pause, not a budget, and in `interval_ms` alone (start to start), never in a
+//! step's parts. The lines hold no player count, so the report gives each side's steps a second
+//! ([`WorldSummary::rate`]) and the reader sees which run was empty. Other worlds (`client`, `prediction`) get no
+//! budget: none is defined for them.
 //!
 //! `pre_parts` lists only the eight Pre subscribers with the longest call of a window, so a Pre owner missing from
 //! a window was slower than eight others there (or had no Pre subscriber), not necessarily idle; its mean and
@@ -46,13 +50,11 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-/// The dedicated server's step budget (ms): ~24.5 Hz.
-pub const DEDICATED_BUDGET_MS: f64 = 40.9;
-/// A hosting client's server-world step budget (ms).
-pub const HOSTED_BUDGET_MS: f64 = 16.8;
+/// A server world's step budget (ms): 60 steps a second, with players.
+pub const STEP_BUDGET_MS: f64 = 1000.0 / 60.0;
 
 /// One world of a file: the `world` field as written (`server` when absent), and dedicated-server lines apart from
-/// a hosting client's `"server"` world (they have different budgets).
+/// a hosting client's `"server"` world (different machines at work: their lines differ in having a `world`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct WorldKey {
     pub world: String,
@@ -83,13 +85,7 @@ impl WorldKey {
         }
     }
     fn budget_ms(&self) -> Option<f64> {
-        if self.dedicated {
-            Some(DEDICATED_BUDGET_MS)
-        } else if self.world == "server" {
-            Some(HOSTED_BUDGET_MS)
-        } else {
-            None
-        }
+        (self.dedicated || self.world == "server").then_some(STEP_BUDGET_MS)
     }
 }
 
@@ -142,6 +138,9 @@ fn whole_p50(stat: &TickStat) -> f64 {
 pub struct WorldSummary {
     pub windows: u64,
     pub steps: u64,
+    /// Steps a second: the steps-weighted mean of the windows' `rate`; None when no line says it. A dedicated server
+    /// makes about 24.5 without players, 60 with them, less on a machine that does not keep up.
+    pub rate: Option<f64>,
     /// The game's step alone: steps-weighted mean of the windows' `step_ms.p50` (the file holds no step total; see
     /// module docs).
     pub step_mean_ms: Option<f64>,
@@ -360,6 +359,7 @@ pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary
     // per world: the summary, and the steps-weighted p50 sums of the game step and of the whole step
     let mut worlds: BTreeMap<WorldKey, (WorldSummary, f64, f64)> = BTreeMap::new();
     let mut rollbacks: BTreeMap<WorldKey, (f64, u64)> = BTreeMap::new(); // steps-weighted sum, those steps
+    let mut rates: BTreeMap<WorldKey, (f64, u64)> = BTreeMap::new(); // the same of the step rate
     let mut phases: BTreeMap<(WorldKey, String, bool), PhaseAcc> = BTreeMap::new(); // bool: true = Pre
     let mut tasks: Option<TasksSummary> = None;
     let mut seen_task_windows: HashSet<u64> = HashSet::new();
@@ -380,6 +380,11 @@ pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary
         w.tick_max_ms = Some(w.tick_max_ms.unwrap_or(0.0).max(tick_max));
         if let Some(gc) = stat.worst.as_ref().and_then(|x| x.gc_ms) {
             w.worst_gc_ms = Some(w.worst_gc_ms.unwrap_or(0.0).max(gc));
+        }
+        if stat.rate > 0.0 {
+            let e = rates.entry(key.clone()).or_default();
+            e.0 += stat.steps as f64 * stat.rate;
+            e.1 += stat.steps;
         }
         if let Some(r) = stat.rollbacks {
             let e = rollbacks.entry(key.clone()).or_default();
@@ -444,6 +449,7 @@ pub fn summarize(label: &str, stats: &[TickStat], malformed: u64) -> FileSummary
             w.step_mean_ms = (w.steps > 0 && weighted > 0.0).then(|| weighted / w.steps as f64);
             w.tick_mean_ms = (w.steps > 0 && weighted_tick > 0.0).then(|| weighted_tick / w.steps as f64);
             w.rollbacks = rollbacks.get(&k).filter(|r| r.1 > 0).map(|r| r.0 / r.1 as f64);
+            w.rate = rates.get(&k).filter(|r| r.1 > 0).map(|r| r.0 / r.1 as f64);
             (k, w)
         })
         .collect();
@@ -612,7 +618,8 @@ fn notes() -> Vec<String> {
         "game step p99: the worst window's p99; a mod's p99: p99 of its per-window means (total/steps)".into(),
         "a mod's mean is total/steps and its share is that mean over the whole step's mean of the same windows".into(),
         "over budget: a lower bound (windows whose longest whole step is over the budget, and the least steps that must be over it); the file holds no per-step samples".into(),
-        "budgets: 40.9 ms dedicated server, 16.8 ms hosting client's server world; other worlds have none".into(),
+        "budget: 16.7 ms, a step at the 60 a second a server makes with players, for a dedicated server and a hosting client's server world; other worlds have none".into(),
+        "an empty dedicated server makes about 24.5 steps a second (it waits 40.9 ms between them): the lines hold no player count, so read each side's steps a second before comparing".into(),
         "pre_parts lists only the eight slowest Pre subscribers per window: a missing Pre owner was not among them, not necessarily idle".into(),
     ]
 }
@@ -770,8 +777,9 @@ pub fn render_text(r: &Report) -> String {
         }
         for (name, f) in [("before", &w.before), ("after", &w.after)] {
             if let Some(f) = f {
+                let rate = f.rate.map(|r| format!(" at {r:.1} a second")).unwrap_or_default();
                 s.push_str(&format!(
-                    "    {name}: {} windows, {} steps, over budget >= {} steps in {} windows\n",
+                    "    {name}: {} windows, {} steps{rate}, over budget >= {} steps in {} windows\n",
                     f.windows, f.steps, f.steps_over_budget_min, f.windows_over_budget
                 ));
             } else {

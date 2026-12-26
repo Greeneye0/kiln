@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Not a part of the workspace at the root: cargo refuses it there without this line.
+[workspace]
+
+[package]
+name = "known-linux"
+version = "0.1.0"
+edition = "2024"
+
+[profile.release]
+strip = true
+lto = true

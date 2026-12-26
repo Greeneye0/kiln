@@ -81,7 +81,7 @@ namespace DocSnippets.docs_modding_taming_3
     {
         public async Task Run()
         {
-#line 173 "docs/kiln/modding/taming.md"
+#line 175 "docs/kiln/modding/taming.md"
 var bait = Blocks.Define("wolf-bait", new ItemBlock { Name = "Wolf Bait", Stack = 20 });
 var pet = Blocks.Define("tame-wolf", new PetBlock { Creature = "game:enemy_wildbeast_wolf_earlygame", Name = "Tamed Wolf" });
 Blocks.Define("wolf", new TamingBlock
@@ -108,7 +108,7 @@ namespace DocSnippets.docs_modding_taming_4
     {
         public async Task Run()
         {
-#line 203 "docs/kiln/modding/taming.md"
+#line 205 "docs/kiln/modding/taming.md"
 if (!Taming.Available) return;                              // taming.steps: a server world runs
 var r = await Taming.Begin(player, EntityRef.Of(wolf), "my-mod:wolf", TamingRequest.New());
 var p = r.Progress!;                                        // p.Token: the challenge, the revision and the step

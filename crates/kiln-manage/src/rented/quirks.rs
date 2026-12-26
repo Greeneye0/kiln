@@ -52,7 +52,7 @@ impl Quirks {
     /// are not used: this one tries temporary names again.
     pub fn load(layout: &Layout) -> Quirks {
         let mut q = crate::util::read_json::<Quirks>(&Self::file(layout)).ok().flatten().unwrap_or_default();
-        if q.learned_by.as_deref() != Some(crate::VERSION) {
+        if q.learned_by.as_deref() != Some(crate::version()) {
             q.direct_upload = false;
             q.refused = None;
             q.learned_by = None;
@@ -95,7 +95,7 @@ impl Quirks {
         if !self.direct_upload && self.refusing.iter().any(|f| f == file) {
             self.direct_upload = true;
             self.refused = Some(file.to_string());
-            self.learned_by = Some(crate::VERSION.to_string());
+            self.learned_by = Some(crate::version().to_string());
         }
     }
 
@@ -130,7 +130,7 @@ mod tests {
         assert!(!r.direct_upload);
         r.stored_direct("kiln/b.txt");
         assert!(r.direct_upload);
-        assert_eq!((r.refused.as_deref(), r.learned_by.as_deref()), (Some("kiln/b.txt"), Some(crate::VERSION)));
+        assert_eq!((r.refused.as_deref(), r.learned_by.as_deref()), (Some("kiln/b.txt"), Some(crate::version())));
     }
 
     #[test]
@@ -140,7 +140,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let file = d.join("host.json");
         // learned by this launcher: used
-        std::fs::write(&file, serde_json::json!({ "directUpload": true, "refused": "kiln/a.txt", "learnedBy": crate::VERSION, "paceMs": 2000 }).to_string()).unwrap();
+        std::fs::write(&file, serde_json::json!({ "directUpload": true, "refused": "kiln/a.txt", "learnedBy": crate::version(), "paceMs": 2000 }).to_string()).unwrap();
         assert!(Quirks::load(&layout).direct_upload);
         // by an older one, or by the first 32.18 builds (no version): temporary names are tried again; the pace stays
         for old in [serde_json::json!({ "directUpload": true, "refused": "kiln/a.txt", "learnedBy": "0.2.0-dev.32.17", "paceMs": 2000 }),

@@ -1113,16 +1113,18 @@ mod tests {
         let head = "[I 07:15:29.249] [kiln] Kiln 0.2.0-dev starting (pid 328)\n";
         let line = |m: &str| format!("[E 07:15:44.462] [service:kiln-world.dll] {m}\n");
         let s = boot_state(&format!(
-            "{head}{}{}{}{}{}{}",
+            "{head}{}{}{}{}{}{}{}",
             line("managed program my-mod/watch refused: the last 8 of kiln.world's 64 program slots stay for Kiln's own services"),
             line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
             line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
+            // a mod's declaration, by the mod and the key too (since 0.2.0-dev.33.35; before, by its kiln_managed_ name)
+            line("program 'my-mod/far' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
             // refused for other reasons: not a full table
             line("program 'odd' refused: the name is taken"),
             line("program emf_ev_Nope refused: events_in: unknown event 'Nope'"),
             line("tracked writes: program kiln_world_writes could not be made; World.Write is off"),
         ));
-        assert_eq!(s.world_programs_refused, vec!["my-mod/watch", "raids"]);
+        assert_eq!(s.world_programs_refused, vec!["my-mod/watch", "raids", "my-mod/far"]);
         assert_eq!(s.world_writes_off.as_deref(), Some("tracked writes: program kiln_world_writes could not be made; World.Write is off"));
         // the start before is not this one's; another plugin's words are not kiln.world's
         let s = boot_state(&format!(

@@ -946,7 +946,16 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
     std::map<std::pair<std::string, std::string>, Group> groups;
     size_t count = 0;
     in.adopt_unresolved = 0;
-    for (const FrontEndEntry& def : defs) {
+    // join-steps-3336: a world adopts once, after its data packs, where it did before them and again after them. The ids and the bases
+    // found stay those of the two: the definitions of code first (of two that want one id the code's gets it), then all of them once more
+    // (one whose base is defined after it finds it now).
+    std::vector<const FrontEndEntry*> order;
+    for (const FrontEndEntry& def : defs)
+        if (def.what.rfind(kPackFrontEnd, 0) != 0) order.push_back(&def);
+    if (order.size() < defs.size())
+        for (const FrontEndEntry& def : defs) order.push_back(&def);
+    for (const FrontEndEntry* one : order) {
+        const FrontEndEntry& def = *one;
         std::vector<std::string> registries;
         if (!def.gamedata) registries = {def.section == KILN_CONTENT_ITEMS ? "items" : "recipes"};
         else if (def.section == KILN_GD_TEMPLATES) registries = {"creatures", "impacts", "storage"};
@@ -1000,6 +1009,7 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
             n.by_guid.emplace(lower_text(def.guid), id);
             in.ids[reg + "|" + id] = lower_text(def.guid);
             in.nums[reg + "|" + id] = fnv1a(g, 16);
+            n.by_num.emplace(fnv1a(g, 16), id);
             ++count;
         }
     }

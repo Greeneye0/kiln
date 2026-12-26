@@ -37,6 +37,7 @@ struct FakeBody {
     std::vector<uint8_t> steering_bytes;
     int ai_off = 0;           // layers held off by the broker
     bool other_ai_off = false;
+    bool game_ai_on = false;  // the game itself switched the AI on, whatever the layers say (its wildlife that turns into an enemy)
     int zeroed = 0;           // ZeroInput ops applied
     std::vector<int> zero_steps;  // the steps they were applied in
     bool refuse_remove = false, refuse_add = false, refuse_ai = false, refuse_snapshot = false;
@@ -44,6 +45,9 @@ struct FakeBody {
     uint32_t incarnation = 0;  // kiln.world's lifetime ledger: 0 none
     bool lifetime_busy = false;  // the ledger had no answer (its writers kept it busy): incarnation unknown
     std::vector<bool> busy_script;  // per read, while not empty: that read's lifetime_busy (a writer met mid-call)
+    uint32_t abilities = 0x1fffffff;               // Actor.currentAbilityMask
+    uint32_t allowed = kCanMove | kCanRotate;      // what the creature's AI would give it (movement_abilities)
+    int movement_writes = 0;                       // calls of give_movement
 };
 
 class FakeGame final : public Game {
@@ -83,6 +87,15 @@ public:
         *out = it->second.steering_bytes;
         return true;
     }
+    uint32_t give_movement(KilnEntity e) override {
+        auto it = bodies.find(e);
+        if (it == bodies.end()) return 0;
+        FakeBody& b = it->second;
+        ++b.movement_writes;
+        const uint32_t added = b.allowed & ~b.abilities;
+        b.abilities |= added;
+        return added;
+    }
     KilnResult ai_layer(KilnEntity e, bool off) override {
         auto it = bodies.find(e);
         if (it == bodies.end()) return KILN_ERR_NOT_FOUND;
@@ -95,7 +108,7 @@ public:
     int ai_enabled(KilnEntity e) override {
         auto it = bodies.find(e);
         if (it == bodies.end() || !it->second.enemy_ai) return -1;
-        return it->second.ai_off == 0 && !it->second.other_ai_off ? 1 : 0;
+        return it->second.game_ai_on || (it->second.ai_off == 0 && !it->second.other_ai_off) ? 1 : 0;
     }
     bool destroy(KilnEntity e) override {
         ++destroyed;
@@ -1826,6 +1839,164 @@ void test_snapshot_helpers() {
     CHECK(!zero_input(input, 100, InputLayout{}));  // a smaller component than the layout: not touched
 }
 
+// ------------------------------------------------------------------- what the AI leaves in Actor.currentAbilityMask --
+// The creature's AI writes the mask every step (all abilities, then CanRotate away during a strike). Once the broker has
+// switched it off nobody does: the last value would stay, and a controlled body could not turn.
+
+constexpr uint32_t kStrike = 0x17ffffff;  // as measured: everything but CanRotate
+
+void test_movement_abilities_rule() {
+    constexpr uint32_t move = kFeatureMove, turn = kFeatureRotate, both = kCanMove | kCanRotate;
+    CHECK(kCanMove == 0x04000000 && kCanRotate == 0x08000000 && move == 0x8 && turn == 0x20);
+    CHECK(movement_abilities(true, move | turn, 0, 0) == both);
+    CHECK(movement_abilities(true, move, 0, 0) == kCanMove);
+    CHECK(movement_abilities(true, move | turn, 0, turn) == kCanMove);     // switched off for this creature
+    CHECK(movement_abilities(true, move, turn, turn) == both);              // switched on wins over switched off
+    CHECK(movement_abilities(true, 0, 0, 0) == 0);                          // the AI would give neither
+    CHECK(movement_abilities(false, move, 0, 0) == kCanMove);               // the behaviour removed (a Vehicle's)
+    CHECK(movement_abilities(false, 0, 0, 0) == kCanRotate);                // wildlife's brain takes turning only
+}
+
+void test_takeover_gives_turn_back() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.abilities = kStrike & ~0x200u;  // CanJump is missing too: not the broker's to give
+    const KilnControlBodyKey k = w.bind(2000);
+    const KilnControlState p = w.acquire(k);
+    w.step();  // the AI off, the removal queued: the body is not held yet
+    CHECK(body.abilities == (kStrike & ~0x200u));
+    w.step();
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(body.abilities == (0x1fffffffu & ~0x200u));  // only CanRotate added
+    w.step(5);
+    CHECK(body.movement_writes == 1);  // once per takeover, not every step
+    CHECK(w.broker.release(kOwner, p.lease) == KILN_OK);
+    w.step(6);
+    CHECK(body.ai_off == 0 && body.steering && body.movement_writes == 1);  // the AI is back: nothing more of ours
+}
+
+void test_stunned_at_takeover() {
+    // an action that runs already: the broker waits for it, and writes nothing meanwhile
+    World w;
+    FakeBody& body = w.add(2000);
+    body.abilities = kStrike;
+    body.action = true;
+    const KilnControlBodyKey k = w.bind(2000);
+    const KilnControlState p = w.acquire(k);
+    w.step(10);
+    CHECK(body.abilities == kStrike && body.movement_writes == 0);
+    body.action = false;
+    w.step(2);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE && body.abilities == 0x1fffffff);
+    // one that starts while the SteeringAgent is removed: the lease is granted, the stun keeps its hold to its end
+    World w2;
+    FakeBody& b2 = w2.add(2000);
+    b2.abilities = kStrike;
+    const KilnControlState p2 = w2.acquire(w2.bind(2000));
+    w2.step();
+    b2.action = true;
+    w2.step(5);
+    CHECK(w2.query(p2.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(b2.abilities == kStrike && b2.movement_writes == 0);
+    b2.action = false;
+    w2.step();
+    CHECK(b2.abilities == 0x1fffffff && b2.movement_writes == 1);
+}
+
+void test_takeover_keeps_what_the_creature_may_not() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.abilities = 0x13ffffff;  // neither, as the AI left it
+    body.allowed = kCanMove;      // a creature without the feature Rotate
+    w.acquire(w.bind(2000));
+    w.step(3);
+    CHECK(body.abilities == 0x17ffffff);
+}
+
+void test_fight_called_off_gives_turn_back() {
+    World w;
+    FakeBody& body = w.add(2000);
+    const KilnControlBodyKey k = w.bind(2000);
+    w.bind(2000, kOther);
+    const KilnControlState f = w.acquire(k, KILN_CONTROL_ROLE_PET_FOLLOW);
+    w.step(2);
+    const KilnControlState c = w.acquire(k, KILN_CONTROL_ROLE_PET_COMBAT);
+    w.step(4);
+    CHECK(get(w, c.lease).lease_state == KILN_CONTROL_ACTIVE && body.ai_off == 0);
+    body.abilities = kStrike;  // the fighting AI's strike
+    w.step(3);
+    CHECK(body.abilities == kStrike);  // while the AI drives, the mask is its own
+    CHECK(w.broker.release(kOwner, c.lease) == KILN_OK);
+    w.step(3);
+    CHECK(get(w, f.lease).lease_state == KILN_CONTROL_ACTIVE && body.abilities == 0x1fffffff);
+    // and a rider who takes the fighting creature
+    const KilnControlState c2 = w.acquire(k, KILN_CONTROL_ROLE_PET_COMBAT);
+    w.step(4);
+    CHECK(get(w, c2.lease).lease_state == KILN_CONTROL_ACTIVE);
+    body.abilities = kStrike;
+    const KilnControlState r = w.acquire(k, KILN_CONTROL_ROLE_RIDDEN, kOther);
+    w.step(3);
+    CHECK(get(w, r.lease).lease_state == KILN_CONTROL_ACTIVE && body.abilities == 0x1fffffff);
+}
+
+// Wildlife has no enemy AI: its own brain runs only with a SteeringAgent and takes CanRotate while the animal stands.
+void test_wildlife_turns_after_takeover() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.enemy_ai = false;
+    body.abilities = kStrike;
+    body.allowed = kCanRotate;
+    const KilnControlState p = w.acquire(w.bind(2000));
+    w.step(3);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(body.abilities == 0x1fffffff && body.movement_writes == 1);
+}
+
+// A body the broker took no brain from (no enemy AI, no SteeringAgent) keeps its mask: nobody would put it back afterwards.
+void test_body_without_a_brain_keeps_its_mask() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.enemy_ai = false;
+    body.steering = false;
+    body.abilities = 0x200;
+    KilnControlBodyKey k{};
+    CHECK(w.broker.bind(kOwner, 2000, KILN_CONTROL_BASELINE_EXPLICIT_NO_AI, 1, &k) == KILN_OK);
+    const KilnControlState p = w.acquire(k);
+    w.step(5);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE);
+    CHECK(body.abilities == 0x200 && body.movement_writes == 0);
+}
+
+// The game switches the AI on by itself in the middle of a lease (every step, for an animal that was hit and turned into an
+// enemy). What a strike took then stays when the game switches it off again: it comes back a second time.
+void test_ai_that_ran_in_the_lease() {
+    World w;
+    FakeBody& body = w.add(2000);
+    const KilnControlState p = w.acquire(w.bind(2000));
+    w.step(5);
+    CHECK(w.query(p.lease).lease_state == KILN_CONTROL_ACTIVE && body.movement_writes == 1);
+    body.game_ai_on = true;
+    body.abilities = kStrike;
+    w.step(3);
+    CHECK(body.abilities == kStrike && body.movement_writes == 1);  // its AI writes the mask now, not the broker
+    body.game_ai_on = false;
+    w.step();
+    CHECK(body.abilities == 0x1fffffff && body.movement_writes == 2);
+    w.step(5);
+    CHECK(body.movement_writes == 2);
+}
+
+void test_failed_takeover_writes_nothing() {
+    World w;
+    FakeBody& body = w.add(2000);
+    body.abilities = kStrike;
+    body.action = true;  // never ends
+    const KilnControlState p = w.acquire(w.bind(2000));
+    w.step(5 * 25 + 4);
+    CHECK(w.query(p.lease).result == KILN_CONTROL_RESULT_TIMED_OUT);
+    CHECK(body.ai_off == 0 && body.movement_writes == 0);  // the AI has its creature back
+}
+
 }  // namespace
 
 int main() {
@@ -1872,6 +2043,15 @@ int main() {
     test_foreign_base_conflict();
     test_admitted_preempted();
     test_ai_on_roles();
+    test_movement_abilities_rule();
+    test_takeover_gives_turn_back();
+    test_stunned_at_takeover();
+    test_takeover_keeps_what_the_creature_may_not();
+    test_fight_called_off_gives_turn_back();
+    test_wildlife_turns_after_takeover();
+    test_body_without_a_brain_keeps_its_mask();
+    test_ai_that_ran_in_the_lease();
+    test_failed_takeover_writes_nothing();
     test_quarantine();
     test_tombstone_ceiling();
     test_identity_fault();

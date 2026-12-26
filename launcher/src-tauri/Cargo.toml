@@ -1,3 +1,7 @@
+# The launcher programs: main.rs with everything that belongs to one kind of launcher or to one release (the version, the
+# channel, the commit, Tauri's embedded config and pages, the self-update). All the rest is the library kiln-launcher-lib
+# (src/Cargo.toml), one build for every program and release: another version compiles this package's few lines again, not
+# the library.
 [package]
 name = "kiln-launcher"
 version.workspace = true
@@ -5,10 +9,8 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "Kiln Launcher: play, configure and administer Enshrouded with Kiln (Tauri 2 backend)"
-
-[lib]
-name = "kiln_launcher_lib"
-crate-type = ["rlib"]
+# src/lib.rs is the package kiln-launcher-lib; without this line Cargo compiles it as this package's library too
+autolib = false
 
 [[bin]]
 name = "kiln-launcher"
@@ -16,77 +18,50 @@ path = "src/main.rs"
 
 [features]
 default = ["self-update", "runtime-fetch", "sfi"]
-# The launcher's self-update (src/selfupdate: tauri-plugin-updater, the frostdev.io and GitHub Releases feeds). On in
-# the direct builds (frostdev.io, GitHub); off in the Nexus Mods build (--no-default-features, with
+# The launcher's self-update (src/selfupdate, crate kiln-launcher-update: tauri-plugin-updater, the frostdev.io and GitHub
+# Releases feeds). On in the direct builds (frostdev.io, GitHub); off in the Nexus Mods build (--no-default-features, with
 # tauri.nexus.conf.json), because Nexus Mods does not allow programs that update themselves. The feature is the
-# distribution: on = "direct", off = "nexus" (src/distribution.rs, docs/kiln/launcher/releasing.md).
-# Updating installed mods (kiln_manage::updates::apply) comes with it: the Nexus Mods build only says one is out.
-self-update = ["dep:tauri-plugin-updater", "kiln-manage/mod-updates"]
+# distribution: on = "direct", off = "nexus" (src/distribution.rs, docs/kiln/launcher/releasing.md). A capability that
+# only some programs have goes this way: a trait in src/program.rs, a crate that implements it, an optional dependency
+# here that src/this_program.rs hands to the library.
+# Updating installed mods (kiln_manage::updates::apply) comes with it: the Nexus Mods build only says one is out. It is
+# still a feature of the library (mod-updates) until it is a crate of its own.
+self-update = ["dep:kiln-launcher-update", "dep:tauri-plugin-updater", "kiln-launcher-lib/mod-updates"]
 # Downloading the Kiln runtime the launcher is paired with (src/pair.rs, kiln_manage::runtime_fetch), so a direct build
 # does not carry it: the pin build.rs bakes says which one (KILN_LAUNCHER_RUNTIME_PIN, set by tools/release). On in the
 # direct builds only, with self-update; the Nexus Mods build has neither and ships its runtime.
-runtime-fetch = ["self-update", "kiln-manage/runtime-fetch"]
+runtime-fetch = ["self-update", "kiln-launcher-lib/runtime-fetch"]
 # QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
-dev-eval = []
+dev-eval = ["kiln-launcher-lib/dev-eval"]
 # Update tests only: KILN_UPDATE_FEEDS may point the self-update at loopback feeds (always on in debug builds). Never in
 # shipped bundles.
-update-test-feeds = ["self-update"]
+update-test-feeds = ["self-update", "kiln-launcher-update/update-test-feeds"]
 # QA builds only: KILN_CRUCIBLE_DEV may point Crucible at a local service and add its signing key (always on in debug
 # builds; commands/crucible.rs). Never in shipped bundles.
-crucible-dev = []
-# Kiln mode (Kiln's interpreter for ShroudForge-format mods): kiln-manage's sfi-scan; kiln-mode activations run the archive
-# inspector installed with each game's Kiln (lib.rs run(); kiln_manage::profile::sfi::use_installed_inspector), and
-# Play shows the warnings before a start (commands/sfi.rs). On by default, in the direct and the Nexus Mods builds;
-# whether a game runs it is kiln.json's choice and the core's gate list (native/core/gates/sfi.json).
-sfi = ["kiln-manage/sfi-scan"]
+crucible-dev = ["kiln-launcher-lib/crucible-dev"]
+# Kiln mode (Kiln's interpreter for ShroudForge-format mods), in the direct and the Nexus Mods builds: src/Cargo.toml
+sfi = ["kiln-launcher-lib/sfi"]
 
 [build-dependencies]
 semver = "1"
 tauri-build = { version = "2.7", features = [] }
 serde_json = "1"
-# build.rs embed_app_manifest: the Windows application manifest in the test binaries too (the version tauri-build uses)
+# windows/manifest.rs: the Windows application manifest in the test binaries too (the version tauri-build uses)
 embed-resource = "3"
 
 [dependencies]
-kiln-manage = { path = "../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
-# tray-icon: the tray icon and "Keep running in the tray when closed" (src/tray.rs; Linux loads libayatana-appindicator3
-# at run time, the AppImage and the deb bring it, src/tray.rs checks it loads before making the icon)
+kiln-launcher-lib = { path = "src" }
+kiln-launcher-update = { path = "src/selfupdate", optional = true }
+kiln-manage = { path = "../../crates/kiln-manage" }
+kiln-stamp = { path = "../../crates/kiln-stamp" }
+# Tauri and its plugins, with the library's features, also here: Tauri's build script and generate_context! give a program
+# the permissions of the plugins that its own package names
 tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.8"
-# Self-update (src/selfupdate, feature self-update): signed (minisign) updates of the AppImage and the NSIS install
 tauri-plugin-updater = { version = "2.14", optional = true, default-features = false, features = ["rustls-tls", "system-proxy"] }
-serde = { version = "1", features = ["derive"] }
+# generate_context! writes the config's plugin section (the updater's key and addresses) with it
 serde_json = "1"
-# Deck UI (src/deck/browse.rs): a zip's file list before the library unpacks it (the same zip kiln-manage builds)
-zip = { version = "9", default-features = false }
-# commands/crucible.rs crucible_clipboard: "Got a code?" reads the clipboard here, not through navigator.clipboard
-# (WebView2 asks the player for clipboard access on every read); text only (no image-data)
-arboard = { version = "3.7", default-features = false }
-# src/mcp (0.2.0-dev.32.35): "Let AI assistants manage Kiln", the launcher's MCP server on 127.0.0.1: the same rmcp crate
-# and version as `kiln mcp` (crates/kiln-cli), its Streamable HTTP service behind hyper (no web framework), on the
-# tokio runtime Tauri already runs. Every crate here is in the workspace already (kiln-cli).
-rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
-tokio-util = "0.7"
-hyper = { version = "1", features = ["server", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio", "server", "service", "http1"] }
-http-body-util = "0.1"
-bytes = "1"
-
-# Deck UI (src/deck/gamepad.rs): the native gamepad reader (pure Rust evdev; no libudev)
-[target.'cfg(target_os = "linux")'.dependencies]
-evdev = "0.13"
-# src/render.rs: the webview's hardware acceleration policy and WebKitGTK's version (the crate and version wry uses);
-# src/sandbox.rs: whether the web context runs WebKit's sandbox (2.26 API)
-webkit2gtk = { version = "2.0.2", features = ["v2_26"] }
-# src/dialog.rs: the launcher's own messages (GTK 3's MessageDialog; the crate and version tao and wry use)
-gtk = "0.18"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [dev-dependencies]
-# selfupdate tests drive the real updater plugin on a mock app
-tauri = { version = "2.12", features = ["test"] }
-# deck/browse tests: a real .7z in the file browser (the same crate and version kiln-manage reads them with)
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress"] }
+kiln-manage = { path = "../../crates/kiln-manage", features = ["test-version"] }
+zip = { version = "9", default-features = false }

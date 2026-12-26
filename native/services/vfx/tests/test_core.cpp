@@ -242,6 +242,7 @@ static void test_usage(const uint8_t known[16]) {
     check(core_usage(&u) == KILN_ERR_INVALID_ARGUMENT, "usage: too small");
     ticks(2);
     const uint32_t before = use().effects;
+    check(use().effects_peak == before, "usage: the peak starts with the world, from what Kiln read");
     KilnVfx h[3];
     for (KilnVfx& one : h) {
         KilnVfxPlay p = at(known);
@@ -256,11 +257,37 @@ static void test_usage(const uint8_t known[16]) {
     ticks(3);
     const KilnVfxUsage after = use();
     check(after.effects == before && after.instances_peak >= playing.instances && after.simulating_peak >= playing.simulating &&
-              after.effects_peak >= playing.effects,
+              after.effects_peak == playing.effects,
           "usage: the counts fall, the peaks stay");
     std::this_thread::sleep_for(std::chrono::milliseconds(2200));
     u.size = sizeof u;
     check(core_usage(&u) == KILN_ERR_UNAVAILABLE, "usage: stale after two seconds without an update");
+}
+
+// The numbers as a running game has them, and every one that does not fit answers nothing.
+static void test_pool_use() {
+    PoolRead r;
+    r.live = 312, r.chunks = 1, r.chunk = 8192, r.inst = 290, r.inst_cap = 8192, r.sim = 41, r.sim_cap = 1024;
+    PoolUse u;
+    check(pool_use(r, &u) && u.effects == 312 && u.effects_max == 8192 && u.instances == 290 && u.instances_max == 8192 &&
+              u.simulating == 41 && u.simulating_max == 1024,
+          "pools: read as they are");
+    PoolRead full = r;
+    full.live = 8192, full.inst = 8192, full.sim = 1024;
+    check(pool_use(full, &u), "pools: full ones are answered too");
+    const auto refused = [&r](auto change) {
+        PoolRead x = r;
+        change(x);
+        PoolUse out;
+        out.effects = 77;
+        return !pool_use(x, &out) && out.effects == 77;
+    };
+    check(refused([](PoolRead& x) { x.chunks = 0; }) && refused([](PoolRead& x) { x.chunk = 0; }) &&
+              refused([](PoolRead& x) { x.chunks = 1ull << 40, x.chunk = 1ull << 40; }) && refused([](PoolRead& x) { x.live = 8193; }) &&
+              refused([](PoolRead& x) { x.inst_cap = 0; }) && refused([](PoolRead& x) { x.inst = 8193; }) &&
+              refused([](PoolRead& x) { x.sim_cap = 0; }) && refused([](PoolRead& x) { x.sim_cap = 8193; }) &&
+              refused([](PoolRead& x) { x.sim = 1025; }),
+          "pools: a number that does not fit answers nothing, out untouched");
 }
 
 // ---- Vfx.Move (since 0.2.0-dev.32.12): core_move, the game's VfxSetTransform at the update, and its refusals ----
@@ -1596,6 +1623,7 @@ int main(int argc, char** argv) {
     core_set_build_hooks(nullptr, nullptr, nullptr);
 
     test_usage(known);
+    test_pool_use();
     test_move(known);
     test_param_reads(known, known2);
     test_param_sizes(known2);

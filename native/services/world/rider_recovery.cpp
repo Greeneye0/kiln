@@ -27,6 +27,8 @@ bool rider_recovery_lab_admission();
 bool rider_recovery_player_carry();
 bool rider_recovery_guard_primed();
 attachments::RiderAdmission rider_recovery_admission();
+bool rider_recovery_riders_expected();
+bool attachments_root_ready();
 
 namespace {
 
@@ -190,6 +192,12 @@ void rock_check_missing(const char* text) {
                      ks("the check could not be hooked"));
 }
 
+void arm_rock_check() {
+    rock_check::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, &in_care}, &rock_check_missing);
+}
+
+bool ride_hooks = false;  // a mod boards riders and one could be admitted: this process's ride hooks are wanted
+
 KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentRequest* req, KilnHandle* result) {
     if (!req || !result || req->size < sizeof *req) return KILN_ERR_INVALID_ARGUMENT;
     *result = 0;
@@ -200,7 +208,7 @@ KilnResult KILN_CALL begin(KilnOwner, KilnHandle relation, const KilnAttachmentR
     if (!providers_present(game, last_clock) || !game.destinations->seat(req)) return KILN_ERR_UNAVAILABLE;
     *result = recovery.begin(of(req->child), relation, game, seat_of(*req));
     if (!*result) return KILN_ERR_UNAVAILABLE;
-    rock_check::arm(g_owner, {&g_world, L.world_storage, L.storage_kind, &in_care}, &rock_check_missing);
+    arm_rock_check();
     return KILN_OK;
 }
 
@@ -310,6 +318,14 @@ void report_admission(const Frame& game) {
     if (recovery.faulted())
         return report_admission("a recovery fault holds new rides until every rider is off", KILN_CAP_REASON_FAULTED);
     report_admission({}, KILN_CAP_REASON_NONE);
+    // A mod boards riders (kiln.internal.world.rides): now that one could be admitted, the ride's hooks go in here, at
+    // the server's start, and not in the first ride's step. Each does nothing until somebody sits. attachments.cpp and
+    // rider_focus.cpp put theirs in on the same answer, in their own Pres of this step. Not in a world without
+    // attachments.root (decided in its first Pre): nobody can be seated there.
+    if (!ride_hooks && rider_recovery_riders_expected() && attachments_root_ready()) {
+        ride_hooks = true;
+        arm_rock_check();
+    }
 }
 
 void KILN_CALL pre(const KilnTickInfo* tick, void*) {
@@ -491,6 +507,8 @@ constexpr RiderRecoveryDrillApi drill{
 };
 
 } // namespace
+
+bool rider_hooks_wanted() { return ride_hooks; }
 
 void rider_recovery_ready() {
     KilnHandle tick = 0, world = 0;

@@ -1,0 +1,12 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "docs/kiln/modding/pets.md",
+    "docs/kiln/services/pets.md",
+    "managed/services/Kiln.Blocks/Pets/PetBlocks.cs",
+    "managed/services/Kiln.Pets/*.cs",
+    "mods/samples/PetsSample/*.cs",
+    "mods/samples/PetsSample/blocks/pets.json",
+    "native/services/creatures/catalog_data.inc",
+    "schema/kiln-blocks.schema.json",
+]

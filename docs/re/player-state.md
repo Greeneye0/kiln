@@ -604,7 +604,7 @@ of Cut, and how the trap stagger looks on a player.
 Used from other files when present: `GetComponent`, `GetEntityTransform`, `items/ItemRegistryFind`, `gamedata/GetBuffType`. Field offsets and names come from reflection at run time, so a moved field needs no signature change. A symbol that does not resolve turns that one feature off, with a line in kiln.log.
 
 ## Open questions
-- Which gate keeps item use from starting on a character with no client (`0xb1410`). A real client passes it.
+- Which gate keeps item use from starting on a character with no client (`0xb1410`). A real client passes it. For the main hand a press alone starts no blow with a weapon that has a heavy one: `docs/re/labbot.md`, "Blows and guards".
 - What a client shows when the server cancels a sequence it predicted (manual test).
 - What a client shows when the server refuses a client action: an equip (not predicted) and an inventory move (predicted). Whether holding every client action one step is noticeable (manual test).
 - Whether `Actor` and `DynamicLocomotion` in a joined client's prediction world always hold the local player, and how far they run ahead of the server (manual test).

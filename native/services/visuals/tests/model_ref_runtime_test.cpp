@@ -197,6 +197,26 @@ int main() {
     render_model.b.resize(8);
     assert(kmr::model_bounds(5, {}, &box) != KILN_OK);
 
+    // describe: the same facts from a model's bytes the game has not loaded (kiln.vfx judges a mod's cooked file with it)
+    {
+        const Model file = make({3}, {{0, 1}}, true, lo, hi);
+        KilnModelDescriptor f{};
+        f.size = sizeof f;
+        assert(resolver->describe(file.b.data(), file.b.size(), &f) == KILN_OK && !f.reason && f.generation == 0);
+        assert((f.flags & KILN_MODEL_HAS_MODEL) && (f.flags & KILN_MODEL_SKINNED) && (f.flags & KILN_MODEL_HAS_GEOMETRY));
+        assert(!std::memcmp(f.local_min, lo, sizeof lo) && !std::memcmp(f.local_max, hi, sizeof hi));
+        assert(resolver->describe(file.b.data(), 8, &f) == KILN_OK && f.reason == KILN_MODEL_REASON_LAYOUT &&
+               !(f.flags & (KILN_MODEL_HAS_GEOMETRY | KILN_MODEL_EMPTY)));
+        assert(resolver->describe(nullptr, 8, &f) == KILN_ERR_INVALID_ARGUMENT);
+        assert(resolver->describe(file.b.data(), file.b.size(), nullptr) == KILN_ERR_INVALID_ARGUMENT);
+        f.size = 4;
+        assert(resolver->describe(file.b.data(), file.b.size(), &f) == KILN_ERR_INVALID_ARGUMENT);
+        f.size = sizeof f;
+        kmr::g_layout_state.store(2);  // kiln.types names no RenderModel layout on this build
+        assert(resolver->describe(file.b.data(), file.b.size(), &f) == KILN_ERR_UNAVAILABLE && f.reason == KILN_MODEL_REASON_LAYOUT && !f.flags);
+        kmr::g_layout_state.store(1);
+    }
+
     // Mutable bounds, flat (zero-thickness) authored boxes, missing model assets, disappearing cached keys,
     // and off-tick rejection even when gamedata would otherwise miss.
     float flat_lo[3] = {-0.25f, 6.0f, 0.121f}, flat_hi[3] = {0.25f, 6.0f, 0.36f};

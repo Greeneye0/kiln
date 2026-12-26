@@ -9,8 +9,12 @@ out=$KILN_OUT/ui-vk-oom-test
 mkdir -p "$out"
 imgui=$here/../../../third_party/imgui
 # The stored shader is reproducible and valid, and a color-space-only swapchain change reaches both pipeline paths.
-bash "$here/../shaders/gen_overlay.sh" --check
-bash "$here/../shaders/gen_rings.sh" --check
+if command -v glslc >/dev/null; then
+    bash "$here/../shaders/gen_overlay.sh" --check
+    bash "$here/../shaders/gen_rings.sh" --check
+else
+    echo "SKIP the stored shaders against their sources: no glslc here (the check gen-shaders compares them)"
+fi
 python3 -I - "$here/../vk.cpp" "$here/../faces.cpp" "$out/faces_pipeline_under_test.inc" "$here/../render_texture.cpp" "$out/texture_sample_under_test.inc" <<'PY'
 import pathlib, sys
 s = pathlib.Path(sys.argv[1]).read_text()
@@ -23,9 +27,10 @@ start = faces.index('constexpr uint32_t kRingPipe')
 end = faces.index('// A batch', start)
 pathlib.Path(sys.argv[3]).write_text(faces[start:end])
 texture = pathlib.Path(sys.argv[4]).read_text()
-start = texture.index('bool texture_sample(')
-end = texture.index('\nvoid ready(', start)
-pathlib.Path(sys.argv[5]).write_text(texture[start:end])
+def part(first, after):
+    start = texture.index(first)
+    return texture[start:texture.index(after, start)]
+pathlib.Path(sys.argv[5]).write_text(part('bool shows(const Gpu* g) {', 'void destroy_staging(') + part('bool texture_sample(', '\nvoid ready('))
 PY
 san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
 for f in imgui imgui_draw imgui_tables imgui_widgets; do

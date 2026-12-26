@@ -1,0 +1,13 @@
+#:schema ./items.schema.json
+# Items of this pack, and changes of items the game or other mods have.
+# A number sets a value; { times = x } multiplies it.
+
+[[change]]
+items = [
+    "Material_T1_Wood_Logs",
+    "Material_T2_Wood_Planks",
+    "Build_TerrainMaterial_T1_Stone",
+    "Material_T1_Resin",
+    "Material_T1_Charcoal",
+]
+max_stack = 999

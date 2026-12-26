@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECK = os.path.join(HERE, 'game_values.py')
@@ -361,6 +362,27 @@ class Repo(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn('game-values: FAIL native/services/x/x.cpp:1: offset [0x104] outside sigdb and kiln.types', out)
         self.assertTrue(out.strip().split('\n')[-1].startswith('game-values: FAILED: 1 finding(s)'), out)
+
+    def test_a_new_file_nobody_added_is_seen(self):
+        self.put('native/services/x/x.cpp', 'bool f(int a) { return a == 0; }\n')
+        with open(os.path.join(self.root, 'native/services/x/new.cpp'), 'w') as f:
+            f.write('bool f(const uint8_t* info) { return info[0x104] == 3; }\n')
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('native/services/x/new.cpp:1', out)
+
+    def test_several_processes_give_what_a_loop_gives(self):
+        items = ['%d.cpp' % i for i in range(500)]
+        for cores, here in (('1', True), ('4', False)):
+            with unittest.mock.patch.dict(os.environ, PIPE_CORES=cores):
+                got = game_values.folder.each(lambda x: (x, os.getpid()), items)
+            self.assertEqual(items, [x for x, _ in got])
+            self.assertEqual(here, {pid for _, pid in got} == {os.getpid()})
+
+    def test_a_folder_without_sources_is_no_pass(self):
+        rc, out = self.run_check()
+        self.assertEqual(rc, 2, out)
+        self.assertIn('no file under native, managed, mods', out)
 
     def test_warn_switch(self):
         self.put('native/services/x/x.cpp', 'bool f(const uint8_t* info) { return info[0x104] == 3; }\n')

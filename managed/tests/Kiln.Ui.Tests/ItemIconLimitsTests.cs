@@ -72,7 +72,7 @@ public sealed class ItemIconLimitsTests : IDisposable
     {
         var text = File.ReadAllText(Path.Combine(RepoRoot(), "native", "services", "ui", "image_budget.h"));
         int Num(string name) => int.Parse(Regex.Match(text, $@"constexpr uint32_t {name} = (\d+);").Groups[1].Value);
-        Assert.Equal(Num("kDescriptorPoolSize") - Num("kReserved"), ItemIconLimits.OverlayImages);
+        Assert.Equal(Num("kMaxImages"), ItemIconLimits.OverlayImages);
         // the most icons any setting allows, the placeholder and the icons freed but not destroyed yet: mods keep the rest
         Assert.True(ItemIconLimits.MaxIconsCap + 1 + ItemIconLimits.ChurnReserve + ItemIconLimits.ModReserve <= ItemIconLimits.OverlayImages);
         Assert.True(ItemIconLimits.Default.MaxIcons <= ItemIconLimits.MaxIconsCap);

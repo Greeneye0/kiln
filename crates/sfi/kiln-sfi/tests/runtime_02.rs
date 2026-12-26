@@ -15,6 +15,7 @@ use kiln_abi::services::kiln_assets::*;
 use kiln_abi::services::kiln_caps::*;
 use kiln_abi::*;
 use kiln_sfi::lifecycle::*;
+use kiln_sfi::runtime::assets::WRITE_CAPABILITY;
 use kiln_sfi::runtime::availability::{
     CapabilityRow, FactsConfig, GAME_BUILD_UNKNOWN, KilnRuntimeHost, OwnerActivity, RuntimeFacts,
 };
@@ -196,13 +197,13 @@ static TEST_CATALOG: Catalog = Catalog {
     ],
 };
 
-/// The test catalog's capability rows are process-wide (kiln.caps has no owner): the tests
-/// that set them take turns.
+/// Capability rows are process-wide (kiln.caps has no owner): the tests that set them take turns, and
+/// so do those that expect a row of the production catalog to be off, since one test turns one on.
 static CAPS: Mutex<()> = Mutex::new(());
 fn caps() -> MutexGuard<'static, ()> {
     let guard = CAPS.lock().unwrap_or_else(|e| e.into_inner());
     // A test that failed while holding the rows may have left them set.
-    for name in [READ, WRITE, ASSETS, MENU] {
+    for name in [READ, WRITE, ASSETS, MENU, WRITE_CAPABILITY] {
         fake_services::set_cap(name, None);
     }
     guard
@@ -228,8 +229,6 @@ fn set(name: &str, row: Row) {
 
 #[test]
 fn runtime_has_reports_the_loaded_resource_latch_across_sessions() {
-    use kiln_sfi::runtime::assets::WRITE_CAPABILITY;
-
     let _caps = caps();
     let owner = next_owner();
     fake_services::bind_thread(owner);
@@ -466,6 +465,7 @@ fn the_catalog_check_refuses_a_malformed_catalog() {
 #[test]
 fn production_supports_lifecycle_and_the_refusal_only_operations_and_probes_only_the_network_context_and_grid_rows()
  {
+    let _caps = caps();
     let owner = next_owner();
     fake_services::bind_thread(owner);
     assert_eq!(GAME_BUILD_UNKNOWN, "unknown");
@@ -800,6 +800,7 @@ fn the_phase_capability_active_fault_readiness_cross_product_matches_shroudforge
 
 #[test]
 fn all_31_operation_ids_and_unknown_names_answer_sf_s_shapes() {
+    let _caps = caps();
     let facts = facts(&CATALOG, false, false);
     let p = package(
         &facts,

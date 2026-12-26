@@ -102,9 +102,9 @@ mod imp {
     /// `kiln` beside every entry of `list` that needs a newer Kiln, by its mod API (`api`) or by its `kiln` range
     /// (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null: nowhere yet).
     pub(super) fn say_kiln(list: &mut Value) {
-        let available = crate::selfupdate::status().available;
-        let newer = available.as_ref().map(|a| Brought { version: a.runtime.as_deref().unwrap_or(&a.version), api: a.api.as_deref() });
-        let own = Brought { version: kiln_manage::VERSION, api: Some(kiln_manage::profile::KILN_API) };
+        let offered = crate::program::get().self_update.and_then(|u| u.offered());
+        let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
+        let own = Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) };
         for item in list.as_array_mut().into_iter().flatten() {
             let api = item.get("api").and_then(Value::as_str);
             let range = item.get("needsKiln").or_else(|| item.pointer("/error/detail/needsKiln")).and_then(Value::as_str);

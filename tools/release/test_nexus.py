@@ -6,7 +6,8 @@ a file found on the page by name, the description sync, the dry run (GET only) a
 the Nexus build (nexus/ of the release folder, never linux/ or windows/, which update themselves) with nexus/README.txt,
 their new versions archive the previous one (archive_existing_file), and a folder without nexus/ is refused. The
 runtime file holds the runtime bundle unpacked in a kiln-runtime-<v>/ folder (Nexus cannot scan an archive inside an
-archive), and no Nexus zip with an archive inside goes up (.nupkg and .vsix excepted).
+archive), and no Nexus zip with an archive inside goes up (.nupkg and .vsix excepted). A run that broke off, or whose
+answer was lost, puts nothing up twice when it is run again.
 
   python3 -I tools/release/test_nexus.py
 """
@@ -23,11 +24,12 @@ import lzma
 import os
 import re
 import shutil
+import socket
 import tarfile
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -114,6 +116,50 @@ class OfflineServerTests(unittest.TestCase):
                  patch.object(nexus, "notes_for", return_value="Notes"), \
                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(nexus.run([folder, "--only", "server", "--work", folder]), 2)
+
+
+class BrokenAnswerTests(unittest.TestCase):
+    """The connection ends in the middle of an answer: a Fail in words, not a traceback, whatever was asked."""
+
+    def setUp(self):
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(self.server.close)
+        self.base = f"http://127.0.0.1:{self.server.getsockname()[1]}"
+        threading.Thread(target=self.half, daemon=True).start()
+
+    def half(self):
+        with contextlib.suppress(OSError):
+            while True:
+                c, _ = self.server.accept()
+                with c:
+                    c.recv(65536)
+                    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{\"data\":")
+
+    def test_it_is_said_in_words(self):
+        for ask in (lambda: nexus.Api(self.base, KEY, "test", False).call("GET", "/files"),
+                    lambda: nexus.put_presigned(f"{self.base}/part?x=1", b"part", {}),
+                    lambda: nexus.post_presigned(f"{self.base}/end", b"<x/>", {})):
+            with self.assertRaisesRegex(nexus.Fail, "no whole answer") as e:
+                ask()
+            self.assertNotIn(KEY, str(e.exception))
+
+    def test_a_refusal_that_breaks_off_and_an_answer_that_is_no_json(self):
+        api = nexus.Api(self.base, KEY, "test", False)
+        broken = MagicMock()
+        broken.read.side_effect = nexus.http.client.IncompleteRead(b"")
+        with patch.object(nexus.urllib.request, "urlopen", side_effect=nexus.urllib.error.HTTPError("u", 502, "m", None, broken)), \
+             self.assertRaisesRegex(nexus.Fail, "HTTP 502"):
+            api.call("POST", "/mod-files", {})
+        page = MagicMock()
+        page.__enter__.return_value = MagicMock(status=200, read=lambda: b"<html>")
+        with patch.object(nexus.urllib.request, "urlopen", return_value=page), self.assertRaisesRegex(nexus.Fail, "not JSON"):
+            api.call("GET", "/files")
+
+    def test_nobody_answers(self):
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        with self.assertRaisesRegex(nexus.Fail, "no whole answer"):
+            nexus.put_presigned(f"http://127.0.0.1:{port}/part", b"part", {})
 
 
 class Mock:
@@ -249,6 +295,8 @@ def handler_for(mock, base):
                 mock.versions.append((f["id"], req))
                 return self._send(201, {"data": {"file": {"id": f["id"], "game_scoped_id": "1", "name": f["name"], "file_category": req["file_category"]},
                                                  "version": {"id": f"V{len(mock.versions)}", "position": "2"}}})
+            if m == "GET" and p == f"/mods/{MOD}/changelogs":
+                return self._send(200, {"data": [{"version": c["version"]} for c in mock.changelogs]})
             if m == "POST" and p == f"/mods/{MOD}/changelogs":
                 mock.changelogs.append(json.loads(body))
                 return self._send(201, {"data": {}})
@@ -756,6 +804,90 @@ class NexusTests(unittest.TestCase):
         self.assertIn("kiln-runtime-0.2.0-dev.10/kiln/data/pack.7z", err)
         self.assertEqual(self.mock.uploads, {})
         self.assertTrue(all(m == "GET" for m, _, _ in self.mock.requests))
+
+    def lose(self, path, landed, publish=("--publish",), version="0.2.0-dev.10"):
+        """One run whose POST to a path that ends so gets no answer: it landed all the same, or never arrived."""
+        real, lost = nexus.urllib.request.urlopen, []
+
+        def urlopen(req, timeout=None):
+            if req.get_method() == "POST" and req.full_url.endswith(path) and not lost:
+                lost.append(req.full_url)
+                if landed:
+                    real(req, timeout=timeout).close()
+                raise nexus.http.client.RemoteDisconnected("Remote end closed connection without response")
+            return real(req, timeout=timeout)
+
+        with patch.object(nexus.urllib.request, "urlopen", urlopen):
+            code, out, err = self.run_nexus(self.release(version), *publish)
+        self.assertEqual((code, len(lost)), (2, 1), out + err)
+        self.assertIn("no whole answer", err)
+
+    def once(self, version="0.2.0-dev.10"):
+        """Every file has this version once, and the page one changelog of it."""
+        self.assertEqual(sorted(fid for fid, req in self.mock.versions if req["version"] == version), ["F1", "F2", "F3", "F4", "F5"])
+        self.assertEqual([c["version"] for c in self.mock.changelogs].count(version), 1)
+
+    def test_a_lost_answer_puts_nothing_up_twice(self):
+        self.assertEqual(self.run_nexus(self.release("0.2.0-dev.9"), "--publish")[0], 0)
+        self.lose("/mod-files/F2/versions", landed=True)
+        self.assertEqual([fid for fid, _ in self.mock.versions], ["F1", "F2"])
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 0, out + err)
+        self.once()
+        self.assertIn("launcher-linux: an earlier run uploaded 0.2.0-dev.10 already", out)
+        with open(self.state) as f:
+            state = json.load(f)
+        self.assertEqual(sorted(state["releases"]["0.2.0-dev.10"]["files"].values()), ["F1", "F2", "F3", "F4", "F5"])
+        self.assertEqual(state["sent"], {})
+        self.assertIn("already uploaded", self.run_nexus(self.release("0.2.0-dev.10"), "--publish")[2])
+
+    def test_a_lost_answer_to_the_first_release_makes_no_second_file(self):
+        self.lose("/mod-files", landed=True, version="0.2.0-dev.9")
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.9"), "--publish")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual((len(self.mock.files), self.mock.versions), (5, []))
+
+    def test_a_request_that_never_arrived_is_sent_again_but_not_at_once(self):
+        self.assertEqual(self.run_nexus(self.release("0.2.0-dev.9"), "--publish")[0], 0)
+        self.lose("/mod-files/F2/versions", landed=False)
+        uploads = len(self.mock.uploads)
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")   # the page may show it late
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("Run this again in 10 minutes", err)
+        self.assertEqual(([fid for fid, _ in self.mock.versions], len(self.mock.uploads)), (["F1"], uploads))
+        with patch.object(nexus, "SETTLE_S", 0):
+            code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 0, out + err)
+        self.once()
+
+    def test_somebody_elses_version_meanwhile_is_for_a_person(self):
+        self.assertEqual(self.run_nexus(self.release("0.2.0-dev.9"), "--publish")[0], 0)
+        self.lose("/mod-files/F2/versions", landed=True)
+        self.mock.files[1]["versions"] += 1
+        with patch.object(nexus, "SETTLE_S", 0):
+            code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("had 1 of it before and has 3 now", err)
+        self.assertEqual([fid for fid, _ in self.mock.versions], ["F1", "F2"])
+
+    def test_a_lost_answer_to_the_changelog_posts_no_second_one(self):
+        self.assertEqual(self.run_nexus(self.release("0.2.0-dev.9"), "--publish")[0], 0)
+        self.lose("/changelogs", landed=True)
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 0, out + err)
+        self.once()
+
+    def test_after_a_refusal_the_next_run_goes_on_at_once(self):
+        self.assertEqual(self.run_nexus(self.release("0.2.0-dev.9"), "--publish")[0], 0)
+        gone = self.mock.files.pop(1)
+        self.mock.files.insert(1, {**gone, "id": "F99x"})  # the listing names a file the API then does not know: HTTP 404
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("HTTP 404", err)
+        self.mock.files[1] = gone
+        code, out, err = self.run_nexus(self.release("0.2.0-dev.10"), "--publish")
+        self.assertEqual(code, 0, out + err)
+        self.once()
 
     def test_sync_description_publish(self):
         code, out, err = self.run_nexus(self.release("0.2.0-dev.9"), "--publish", "--sync-description", "--only", "sdk")

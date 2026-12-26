@@ -372,7 +372,7 @@ impl Ahead {
         // a failed cook is not repeated while the mod, the game's build and Kiln are the same (Play does, as before);
         // neither is one by these very tools for a mod that asks for newer ones
         if done.contains(&(job.folder.clone(), job.identity.clone())) || (matches!(reason, CookReason::LastFailed | CookReason::NewerKiln)
-            && job.last.as_ref().is_some_and(|l| l.kiln.as_deref() == Some(crate::VERSION)))
+            && job.last.as_ref().is_some_and(|l| l.kiln.as_deref() == Some(crate::version())))
         {
             return false;
         }

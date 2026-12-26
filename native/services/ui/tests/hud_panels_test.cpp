@@ -53,6 +53,7 @@ void rumble_owner_retired(KilnOwner) {}
 void game_owner_retired(KilnOwner) {}
 void render_owner_retired(KilnOwner) {}
 void wheel_owner_retired(KilnOwner) {}
+void native_pass_owner_retired(KilnOwner) {}
 KilnResult KILN_CALL outline_clear(KilnOwner owner) { last_cleaned = owner; return KILN_OK; }
 }
 int main() {

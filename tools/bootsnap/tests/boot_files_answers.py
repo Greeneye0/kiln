@@ -97,12 +97,21 @@ def answers(directory, per_type=None):
 # ---- the synthetic game ----------------------------------------------------------------------------------------------
 # test_bootsnap's items, templates, skill tree, terraforming registry and impact programs, and what else the list of
 # resources has a rule for: parts, equal names, a type whose values are not stored, a type the reflection lacks, a
-# resource that is no object, a second template of a taken name.
+# resource that is no object, a second template of a taken name, and numbers whose text depends on who writes it (1e-08
+# here, 1e-8 from serde_json), which the reader's test compares byte for byte.
+SINGLES = (1e-8, 3e-5, -2.5e-7)
+DOUBLES = (1e-8, 1e-5, 1e-4, -0.0, 1e15, 1e16, 1.5e300)
+
+
 def extra_types():
     named = [("debugName", "keen::BlobString", 0), ("tag", synthetic.U32, 8)]
     return [
         synthetic.T("keen::SceneResource", synthetic.K.K_STRUCT, 12, fields=named),
         synthetic.T("keen::JointAnimation", synthetic.K.K_STRUCT, 12, fields=named),
+        synthetic.T("keen::float64", synthetic.K.K_F64, 8),
+        synthetic.T("keen::StaticArray<keen::float64,7>", synthetic.K.K_ARRAY, 56, inner="keen::float64", count=7),
+        synthetic.T("keen::NumberSample", synthetic.K.K_STRUCT, 68, fields=[
+            ("singles", "keen::StaticArray<keen::float32,3>", 0), ("doubles", "keen::StaticArray<keen::float64,7>", 12)]),
     ]
 
 
@@ -111,6 +120,13 @@ def scene(name, tag):
     if name:
         b.string(0, name.encode())
     b.put("<I", 8, tag)
+    return b.bytes()
+
+
+def numbers():
+    b = synthetic.Blob(68)
+    b.put("<3f", 0, *SINGLES)
+    b.put("<7d", 12, *DOUBLES)
     return b.bytes()
 
 
@@ -126,6 +142,7 @@ def extra_resources():
         (g(5), fnv("keen::NotInTheReflection"), 0, b"\x01\x02\x03\x04"),
         (g(6), fnv(synthetic.U32), 0, b"\x07\0\0\0"),
         (g(7), synthetic.TPL_T, 0, synthetic.template_blob("NPC_Workshop_Fisher_Trader", [])),
+        (g(8), fnv("keen::NumberSample"), 0, numbers()),
     ]
 
 

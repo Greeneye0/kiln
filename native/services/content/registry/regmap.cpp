@@ -28,12 +28,13 @@ bool read_of(const std::string& s, Read* r) {
     if (s == "now") return *r = Read::Now, true;
     if (s == "worldLoad") return *r = Read::WorldLoad, true;
     if (s == "restart") return *r = Read::Restart, true;
+    if (s == "never") return *r = Read::Never, true;
     if (s == "unknown") return *r = Read::Unknown, true;
     return false;
 }
 
 const char* read_name(Read r) {
-    return r == Read::Now ? "now" : r == Read::WorldLoad ? "worldLoad" : r == Read::Restart ? "restart" : "unknown";
+    return r == Read::Now ? "now" : r == Read::WorldLoad ? "worldLoad" : r == Read::Restart ? "restart" : r == Read::Never ? "never" : "unknown";
 }
 
 bool is_conv(const std::string& c) {
@@ -268,7 +269,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                 row.paths.push_back(p.get<std::string>());
             }
         if (!is_conv(row.conv)) errs->push_back(q + ": conv \"" + row.conv + "\" is not one of regmap/README.md's conversions"), ok = false;
-        if (!read_of(str(j, "read"), &row.read)) errs->push_back(q + ": read is now, worldLoad, restart or unknown"), ok = false;
+        if (!read_of(str(j, "read"), &row.read)) errs->push_back(q + ": read is now, worldLoad, restart, never or unknown"), ok = false;
         const std::string be = str(j, "backend");
         row.backend = be == "live" ? Backend::Live : be == "boot" ? Backend::Boot : be == "hook" ? Backend::Hook : Backend::None;
         if (be != "live" && be != "boot" && be != "none" && be != "hook") errs->push_back(q + ": backend is live, boot, hook or none"), ok = false;
@@ -660,6 +661,13 @@ std::string RegMap::row_reason(const std::string& registry, const std::string& f
     return row != reg->second.rows.end() && row->second.state == RowState::Unproven ? row->second.reason : std::string();
 }
 
+bool RegMap::field_never_read(const std::string& registry, const std::string& field) const {
+    const auto reg = registries.find(registry);
+    if (reg == registries.end()) return false;
+    const auto row = reg->second.rows.find(field);
+    return row != reg->second.rows.end() && row->second.state == RowState::Mapped && row->second.read == Read::Never;
+}
+
 int record_rank(const BuildRecord& r, const std::string& common_digest, bool from_pack) {
     if (!r.verified) return 0;
     if (!from_pack && r.marked_locally && r.proven_by != "carry") return 3;
@@ -802,6 +810,8 @@ std::vector<std::string> check_routing(const RegistryMap& m) {
         if (row.read == Read::Unknown) {
             if (row.state != RowState::Unproven) out.push_back(q + ": the game's read time is not traced: the row is unproven until it is");
             if (applies == 0) out.push_back(q + ": the game's read time is not traced: the schema ships the cautious applies (worldLoad or restart), not now");
+        } else if (row.read == Read::Never) {
+            if (row.backend == Backend::Hook) out.push_back(q + ": a hook row's read time is now, worldLoad or restart");
         } else {
             const int read = row.read == Read::Now ? 0 : row.read == Read::WorldLoad ? 1 : 2;
             // a live overlay's row: its own read is the template's at the start; the overlay applies a later value now

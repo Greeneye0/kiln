@@ -1245,7 +1245,7 @@ fn skipped_set_loader(id: &str, file: &str) -> String {
 }
 
 fn environment(side: RunSide) -> Environment {
-    Environment { kiln: crate::VERSION.into(), api: KILN_API.into(), side, unavailable_features: Vec::new(), loaded: Vec::new(), hosting: false }
+    Environment { kiln: crate::version().into(), api: KILN_API.into(), side, unavailable_features: Vec::new(), loaded: Vec::new(), hosting: false }
 }
 
 /// A client's menu resolution (`menu`) as the launcher shows it, with what happens when the player's own world starts
@@ -1280,7 +1280,7 @@ fn with_world(menu: &mut Resolution, world: Option<&Resolution>, server_dirs: &s
     ids
 }
 
-/// Unbound preview (also kilnctl's default): both resolver environments use this launcher's [`crate::VERSION`],
+/// Unbound preview (also kilnctl's default): both resolver environments use this launcher's [`crate::version`],
 /// not a runtime discovered in some other game. This is not an installed-runtime compatibility verdict.
 pub fn resolve_preview(dirs: &DataDirs, profile: &Profile, side: RunSide) -> Result<ResolvePreview> {
     resolve_preview_for(dirs, profile, side, true)
@@ -1477,7 +1477,7 @@ fn preview_env(dirs: &DataDirs, profile: &Profile, side: RunSide, hosted: bool, 
                         Ok(Some(_)) => "the install receipt has an invalid runtime version".into(),
                         Err(e) => format!("the install receipt could not be read: {}", e.message),
                     };
-                    warnings.push(format!("Native compatibility preview uses launcher Kiln {}: {why}; installed runtime compatibility is unknown.", crate::VERSION));
+                    warnings.push(format!("Native compatibility preview uses launcher Kiln {}: {why}; installed runtime compatibility is unknown.", crate::version()));
                 }
             }
         }
@@ -1800,7 +1800,7 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
         name: Some(profile.name.clone()),
         generation: profile.generation,
         written: None,
-        writer: Some(format!("kiln-manage {}", crate::VERSION)),
+        writer: Some(format!("kiln-manage {}", crate::version())),
         path_mode: Some(mode),
         config_dir: Some(config_dir),
         data_dir,

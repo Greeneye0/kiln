@@ -113,7 +113,7 @@ impl KilnMcp {
 
     pub fn info(&self) -> ServerConfig {
         let b = self.data.current();
-        let mut imp = Implementation::new("kiln", kiln_manage::VERSION);
+        let mut imp = Implementation::new("kiln", kiln_manage::version());
         imp.title = Some(format!("Kiln modding (data {})", b.meta.kiln));
         imp.description = Some(format!("Tools for agents that write Kiln mods for Enshrouded. Data bundle: Kiln {} (mod API {}).", b.meta.kiln, b.meta.mod_api));
         imp.website_url = Some("https://frostdev.io/kiln/agents".into());

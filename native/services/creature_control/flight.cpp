@@ -13,6 +13,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "../creatures/kiln_creatures_internal.h"
 #include "../world/kiln_world_airborne_internal.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include "flight_attitude.h"
@@ -418,6 +419,14 @@ bool body_defaults(KilnOwner owner, KilnEntity entity, const void* flying, float
         }
     }
     std::memcpy(&acceleration, flying, sizeof acceleration);
+    // A mod's speed change (held, slowed, faster) is not the creature's own speed, and it may end during the flight.
+    const auto* creatures = static_cast<const KilnCreaturesInternalApi*>(
+        g_api->service(str(KILN_CREATURES_INTERNAL_SERVICE), KILN_CREATURES_INTERNAL_VERSION));
+    float own = 0;
+    if (creatures && creatures->header.version == KILN_CREATURES_INTERNAL_VERSION &&
+        creatures->header.size >= offsetof(KilnCreaturesInternalApi, own_run_speed) + sizeof(creatures->own_run_speed) &&
+        creatures->own_run_speed(entity, &own) == KILN_OK)
+        run = own;
     if (!std::isfinite(run) || run < 0.5f || !std::isfinite(acceleration) || acceleration < 0.5f) return false;
     const float raw_accel = acceleration * multiplier;
     const float horiz = std::min(run, 60.0f);

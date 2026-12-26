@@ -1,0 +1,69 @@
+# Tests of the tools that are neither Python files nor native suites.
+schema = 1
+
+[check.typegen-fixtures]
+run      = "pipeline/run/python-test.py tools/typegen/tests/run.py"
+src      = ["tools/typegen/**", "managed/Kiln.Game/**", "managed/tests/Kiln.Game.Tests/**", "sigdb/**"]
+tier     = "full"
+class    = "pure"
+est_s    = 8
+owner    = "game data"
+protects = "the types mods read the game with"
+why      = "the type generator on its fixtures"
+
+[check.typedump]
+run      = "pipeline/run/script-test.sh tools/typegen/typedump/test.sh"
+src      = ["tools/typegen/**", "native/**/*.h", "sigdb/types/**"]
+needs    = ["g++"]
+tier     = "full"
+class    = "pure"
+est_s    = 3
+owner    = "game data"
+protects = "reading the types out of a new game build"
+why      = "the type dump tool on a made-up image"
+
+[check.ui-preview-selftest]
+run      = "pipeline/run/script-test.sh tools/ui-preview/selftest.sh"
+src      = ["tools/ui-preview/**"]
+needs    = ["git", "python3.14"]
+tier     = "full"
+class    = "pure"
+est_s    = 10
+owner    = "ui"
+protects = "the comparison of overlay pictures"
+why      = "the overlay picture gate tells same from different"
+
+[check.priority-kit]
+run      = "pipeline/run/script-test.sh tools/priority-kit/tests/run.sh"
+src      = ["tools/priority-kit/**"]
+needs    = ["dotnet"]
+cache    = ["nuget"]
+tier     = "full"
+class    = "pure"
+est_s    = 60
+owner    = "tools"
+protects = "the priority kit players run"
+why      = "the priority kit's scripts, PowerShell included"
+
+[check.gate-priority]
+run      = "pipeline/run/script-test.sh mods/tests/gate-priority-test/tests/run.sh"
+src      = ["mods/tests/gate-priority-test/**", "native/services/engine/**", "native/services/world/**", "native/core/abi/**", "native/third_party/**",
+            "sigdb/types/**"]
+needs    = ["g++"]
+cores    = 2
+tier     = "full"
+class    = "timing"
+est_s    = 60
+owner    = "framework"
+protects = "the measuring mod for cells and mods that share them"
+why      = "the measuring mod against a stand-in game, with sanitizers"
+
+[check.fork-pins]
+run      = "pipeline/run/rule.py pipeline/run/fetch.py pins"
+src      = ["pipeline/run/fetch.py", "pipeline/steps.toml", "third_party/shroudforge.commit"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "release"
+protects = "that a release does not end at a fetch step whose sum belongs to the pin before"
+why      = "the step that fetches a fork names the commit that its submodule is pinned to"

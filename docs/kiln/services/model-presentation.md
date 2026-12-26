@@ -92,11 +92,28 @@ The game lists VFX once, at boot, before a world exists. Resolving a `GameModelR
 `kiln.internal.model_ref`, and that answers only once kiln.gamedata is ready in a world, on a server or a client world.
 So:
 
-1. At boot a game client's cook asks `model_of(key)` for each model particle. The answer comes from the carried table
-   `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:{"model":<GUID hex>} |
-   {"refused":<why>}}}`, at most 1 MiB and 4096 keys. A table for another exe or side is ignored. A dedicated server has no
-   model source: it builds the particle without a model and doesn't warn.
-2. For a key missing from the table, the client builds the normal sprite emitter and child, with one shared quad
+1. At boot a game client's cook asks `model_of(key)` for each model particle. Two sources answer it:
+   - The carried table `<data>/vfx/cache/model-particles.json`: `{"format":1,"game":<exe SHA-256>,"side":…,"models":{key:
+     {"model":<GUID hex>} | {"refused":<why>}},"named":{key:<GUID hex>},"late":[key]}`, at most 1 MiB and 4096 keys. A table for
+     another exe or side is ignored. A dedicated server has no model source: it builds the particle without a model and doesn't warn.
+   - Since 0.2.0-dev.33.35 the installed mods' own files (`model_claims.h`), read at the first key asked: a `templates.add`
+     with `fields."ModelResource.model"`, an `items.add` with its own `iconModel`, a `props` block's `visual.model`, and the
+     cooked `keen::RenderModel` files `assets/assets.json` ships. A named model is judged by its own cooked bytes
+     (`kiln.internal.model_ref` `describe`), by the rules a world's answer is (rigid, with geometry). A definition with no model
+     of its own, one two definitions answer differently and a game model (nothing of it is loaded yet) say nothing.
+
+   `start_answer` (model_particle_core.h) picks: the table's answer while the files name what they named when it was learned
+   (`named`), or name its very model; else what the files name now. So a world's answer wins over the files, and a model a
+   mod's update replaced is not drawn again.
+
+   Both sources can name a model that is not there in this session. The game starts an effect only when every model it names is
+   loaded, and it waits without an end for one that is not there: the effect never shows, and by the client's code the next
+   world would not finish loading (read in client 27410447, not seen in a game). So when the game's resources start, before the
+   game lists its VFX, `model_missing.cpp` asks kiln.assets for each model the served effects name. One that neither the game nor
+   Kiln has is taken out of those effects and named in kiln.log: its particles draw nothing in this session, the rest of the
+   effect plays, and the next start uses the fallback sprite unless a world had the model after all. That one was put later, by a
+   mod's code: its key goes into `late`, and from the next start on it stays in.
+2. For a key neither answers, the client builds the normal sprite emitter and child, with one shared quad
    and the particle's fallback PNG or the default soft glow. A missing or unreadable PNG warns and uses the glow.
    The block keeps the same identity. A known rigid model needs no fallback texture lookup. Once learned, the model
    can draw at the next game start. There is no change to the active effect in a running world.

@@ -700,7 +700,10 @@ Generation* Load(Mod& mod, std::string& why)
         if (stem.size() > 4)
             stem.resize(stem.size() - 4);
         path = shadowDir + stem + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(number) + L".dll";
-        if (!CopyFileW(mod.info.dll.c_str(), path.c_str(), TRUE)) {
+        // No number comes twice in one process, so a file of this name is an earlier run's: under Wine a server that starts
+        // again often gets the same process id. It goes; deleting, not writing over it, never follows a link.
+        const auto copy = [&] { return CopyFileW(mod.info.dll.c_str(), path.c_str(), TRUE) != FALSE; };
+        if (!copy() && !(GetLastError() == ERROR_FILE_EXISTS && DeleteFileW(path.c_str()) && copy())) {
             why = "could not copy " + Narrow(mod.info.dll) + " (error " + std::to_string(GetLastError()) + ")";
             return nullptr;
         }

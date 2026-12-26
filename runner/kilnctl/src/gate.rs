@@ -558,8 +558,10 @@ pub fn run(inst: &Instance, o: &GateOpts) -> Result<GateResult> {
     };
     let base = load_baseline(inst);
     let (green, mut why) = verdict(&r, base.as_ref());
-    if let Err(e) = &stopped {
-        why.push(format!("{UNCLEAN_STOP}: {e:#}"));
+    match &stopped {
+        Ok(None) => {}
+        Ok(Some(_)) => why.push(format!("{UNCLEAN_STOP}: the game hung after its save")),
+        Err(e) => why.push(format!("{UNCLEAN_STOP}: {e:#}")),
     }
     std::fs::create_dir_all(results_dir(inst))?;
     let stem = format!("{}-{}", &sha[..12], util::stamp(SystemTime::now()));

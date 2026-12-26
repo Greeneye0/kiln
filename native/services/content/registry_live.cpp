@@ -130,6 +130,8 @@ struct LiveState {
     std::unordered_map<std::string, std::string> kiln_by_guid;  // "<registry>|<guid, lower case>" -> Kiln id (from ids)
     std::vector<registry::Refusal> refused;        // this application's live refusals
     std::set<std::string> refused_keys;
+    // "<registry>" -> unlogged "read": "never" field paths (empty when the map has none or all were logged).
+    std::unordered_map<std::string, std::unordered_set<std::string>> not_read_pending;
     struct Pending {
         registry::FieldRef field;
         std::string guid;
@@ -274,6 +276,7 @@ struct LiveState {
     std::set<KilnOwner> dead;
     uint64_t world = 0, next_order = 0;
     uint64_t front_end_gen = 0;  // last front-end mutation counter checked for late adoption
+    bool adopt_due = false;      // the world's adoption waits for its data packs (registry_live_world_begin, packs_follow)
     uint32_t world_kind = KILN_WORLD_KINDS;
     // shared, never changed in place: a turn prepared off the world thread composes over the one it took (dev.32)
     std::shared_ptr<const registry::Result> stage_result = std::make_shared<const registry::Result>();
@@ -6269,6 +6272,56 @@ bool ensure_live_base() {
     return true;
 }
 
+// Under store_mutex, the world's one adoption (G6): the older front-ends' definitions as registry entries, before this world binds
+// anything, those of the boot, of the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the
+// world's ready just now, and of the data packs when the begin waited for them. A data-only start's partial base already holds the
+// registries its packs edit (e.g. storage), so adopt into it too. `lock`: released while a whole base is read; null: kept.
+void adopt_front_ends(std::unique_lock<StoreMutex>* lock) {
+    g.adopt_due = false;
+    if (!(g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt)) return;
+    if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
+    if (g.in->adopt(g.in.get())) {
+        snapshot_stage();
+        g.prepared.reset();
+        index_base();
+        ++g.epoch, ++g.bind_epoch;
+    }
+    // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
+    // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
+    // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
+    if (g.in->partial_base && g.in->adopt_unresolved > 0) {
+        const size_t unresolved = g.in->adopt_unresolved;
+        // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
+        // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
+        const auto t0 = std::chrono::steady_clock::now();
+        if (lock) lock->unlock();
+        const bool whole = ensure_live_base();
+        if (lock) lock->lock();
+        LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
+             unresolved, whole ? "was read and they were adopted again" : "could not be read",
+             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+    }
+}
+constexpr std::array kAdoptedRegistries{"items", "recipes", "creatures", "impacts", "storage", "buffs", "perks", "abilities",
+                                        "loot", "drops", "skills", "stations"};  // and the ones only the registry adds to: never unknown
+// Whether a definition's first values name a mod's entry ("<mod>:<name>") no registry knows. A text that only looks like one adopts
+// a little early, which changes nothing.
+bool names_unknown_entry(const registry::json& v) {
+    if (v.is_structured()) return std::any_of(v.begin(), v.end(), &names_unknown_entry);
+    if (!v.is_string()) return false;
+    const auto& id = v.get_ref<const std::string&>();
+    if (id.find(':') == std::string::npos || id.starts_with("game:") || id.starts_with("#")) return false;
+    return std::none_of(kAdoptedRegistries.begin(), kAdoptedRegistries.end(), [&](const char* r) { return g.in->ids.count(std::string(r) + "|" + id) != 0; });
+}
+// A replayed package of this start puts stand-ins, values below every pack (put_stand_ins): its entries must be there before the packs.
+bool replays_stand_ins() {
+    return g.in && std::any_of(g.in->mods.begin(), g.in->mods.end(), [](const registry::ModInput& m) {
+        return std::any_of(m.batches.begin(), m.batches.end(), [](const registry::Batch& b) {
+            return std::any_of(b.edits.begin(), b.edits.end(), [](const registry::Edit& e) { return e.stand_in; });
+        });
+    });
+}
+
 }  // namespace
 
 KilnOwner registry_owner() {
@@ -6320,6 +6373,8 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     } restore;
     g.reading = true; g.initializing_entry = &entry; g.initializing_schema = native_schema; g.initializing_values = &fields;
     g.initializing_ref = {registry, id};
+    // an adoption that waits for the packs: a definition that names an entry not known yet (an older front-end's perk) adopts now
+    if (g.adopt_due && names_unknown_entry(fields)) adopt_front_ends(nullptr);
     const auto* rs = g.in->schema->registry(registry);
     if (!rs) return *why = "no stable registry " + registry, false;
     std::vector<std::pair<std::string, Value>> values;
@@ -6375,7 +6430,7 @@ void registry_live_install(RegistryLive in) {
     g.cfg_adds.clear(); g.row_adds.clear(); g.add_layered.clear(); g.row_lists.clear(); g.list_copies.clear(); g.row_cells.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
-    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0;
+    g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS; g.front_end_gen = 0; g.adopt_due = false;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
     index_base();
@@ -6419,7 +6474,95 @@ void registry_live_install(RegistryLive in) {
     g.late_next = 0;
     g.late_rebuilds = 0;
     g.owner_names.clear();
+    g.not_read_pending.clear();
+    if (g.in && g.in->regmap) {
+        for (const auto& [reg, rm] : g.in->regmap->registries) {
+            for (const auto& [field, row] : rm.rows) {
+                if (row.state != rmap::RowState::Mapped || row.read != rmap::Read::Never) continue;
+                if (reg == "fog" && fog_height_field(field)) continue;  // live fog applies height fog every frame
+                if (g.in->not_read_logged.count(reg + "." + field)) continue;
+                g.not_read_pending[reg].insert(field);
+            }
+        }
+    }
 }
+
+namespace {
+using PendingNotRead = std::unordered_map<std::string, std::unordered_set<std::string>>;
+
+std::string match_pending_not_read(const PendingNotRead& pending, const std::string& registry, const std::string& field) {
+    const auto it = pending.find(registry);
+    if (it == pending.end() || field.empty()) return {};
+    if (field.find('[') == std::string::npos) return it->second.count(field) ? field : std::string();
+    const std::string gf = registry::generic_path(field);
+    return it->second.count(gf) ? gf : std::string();
+}
+
+// Checks only the edits in this turn's batches. Zero string allocations and zero result.fields scan when no edit targets
+// a still-unlogged read-"never" field.
+std::vector<std::string> collect_not_read_hits(const PendingNotRead& pending, const std::vector<const registry::Batch*>& batches,
+                                               const registry::Result& result) {
+    if (pending.empty() || batches.empty()) return {};
+    PendingNotRead candidates;
+    for (const registry::Batch* b : batches) {
+        if (!b) continue;
+        for (const registry::Edit& e : b->edits) {
+            if (!e.raw.empty() || e.entry != registry::EntryOp::None) continue;
+            std::string m;
+            if (e.element.on) {
+                const std::string path = e.element.leaf.empty() ? e.element.list : e.element.list + "[]." + e.element.leaf;
+                m = match_pending_not_read(pending, e.registry, path);
+            } else {
+                m = match_pending_not_read(pending, e.registry, e.field);
+            }
+            if (!m.empty()) candidates[e.registry].insert(std::move(m));
+        }
+    }
+    if (candidates.empty()) return {};
+    std::vector<std::string> out;
+    for (const auto& [ref, fo] : result.fields) {
+        if (candidates.empty()) break;
+        const auto it = candidates.find(ref.registry);
+        if (it == candidates.end() || registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(candidates, ref.registry, ref.field);
+        if (m.empty()) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        out.push_back(ref.registry + "." + m);
+        it->second.erase(m);
+        if (it->second.empty()) candidates.erase(it);
+    }
+    return out;
+}
+
+void log_not_read_ready(const std::vector<std::string>& hits) {
+    if (hits.empty() || g.not_read_pending.empty()) return;
+    for (const std::string& q : hits) {
+        const auto dot = q.find('.');
+        if (dot == std::string::npos) continue;
+        const auto it = g.not_read_pending.find(q.substr(0, dot));
+        if (it == g.not_read_pending.end()) continue;
+        if (!it->second.erase(q.substr(dot + 1))) continue;
+        if (it->second.empty()) g.not_read_pending.erase(it);
+        LOGW("registry: %s: edit accepted, but this game version does not read this field", q.c_str());
+    }
+}
+
+void log_not_read_fields_all() {
+    if (g.not_read_pending.empty() || !g.in) return;
+    std::vector<std::string> hits;
+    for (const auto& [ref, fo] : g.in->result.fields) {
+        if (g.not_read_pending.empty()) break;
+        if (registry::is_raw_field(ref.field)) continue;
+        const std::string m = match_pending_not_read(g.not_read_pending, ref.registry, ref.field);
+        if (m.empty()) continue;
+        if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            continue;
+        hits.push_back(ref.registry + "." + m);
+    }
+    log_not_read_ready(hits);
+}
+}  // namespace
 
 std::shared_ptr<const registry::Schema> registry_live_schema() {
     std::lock_guard lock(store_mutex());
@@ -6446,6 +6589,8 @@ bool outside_base(const std::vector<RegistrySection>& sections) {
 }
 
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema* schema) {
+    // the world's adoption waited for these packs' definitions (registry_live_world_begin): before anything is composed over it
+    if (g.adopt_due) adopt_front_ends(nullptr);
     if (!g.in || g.in->schema.get() != schema) return;
     // a base that waits for a first use (a start with no registry work, a front-end-only or data-only start): prepared before a
     // composition over these sections only when they name what it does not hold (a data-only start's own sections never do)
@@ -6478,6 +6623,7 @@ void registry_live_apply(const std::vector<RegistrySection>& sections, const reg
     pump_retiring();
     const ApplyOutcome applied = apply_changes(0, true, true);
     if (!applied.error.empty()) LOGW("registry (live): writing: %s", applied.error.c_str());
+    log_not_read_fields_all();
 }
 
 namespace {
@@ -6761,6 +6907,11 @@ void registry_live_publish() {
         }
         // A new client must not see even one snapshot of a process owner retired before this tick.
         if (g_fog_refresh && g.applied) fog_written();
+        if (g.world && g.adopt_due) {  // the packs' application never reached registry_live_apply (it failed): adopt now
+            adopt_front_ends(nullptr);
+            const ApplyOutcome adopted = apply_changes(0, false, false, false);
+            if (!adopted.error.empty()) LOGW("registry (live): late front-end adoption: %s", adopted.error.c_str());
+        }
         if (g.world && g.applied && g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt && g.in->front_end_gen) {
             const uint64_t fg = g.in->front_end_gen();
             if (fg != g.front_end_gen) {
@@ -7102,16 +7253,23 @@ bool fog_height_record(const rmap::RegMap& rm, const std::string& field) {
     if (rm.side != "client" || !rm.verified() || rm.common_digest.empty() || rm.build.side != rm.side ||
         rm.exe_sha256.empty() || rm.build.exe_sha256 != rm.exe_sha256) return false;
     const auto b = rm.build.rows.find("fog." + field);
-    if (b == rm.build.rows.end() || b->second != rmap::BuildRow::Unproven) return false;
+    if (b == rm.build.rows.end() || (b->second != rmap::BuildRow::Ok && b->second != rmap::BuildRow::Unproven)) return false;
     const auto reg = rm.registries.find("fog");
     if (reg == rm.registries.end()) return false;
     const auto row = reg->second.rows.find(field);
-    return row != reg->second.rows.end() && row->second.state == rmap::RowState::Unproven;
+    return row != reg->second.rows.end() &&
+           (row->second.state == rmap::RowState::Mapped || row->second.state == rmap::RowState::Unproven);
 }
 FogRoute fog_route(const registry::Edit& edit, const FieldSpec* field, const registry::map::RegMap* rm, std::string* reason) {
     if (!g_fog_live || edit.registry != "fog" || !field || edit.element.on) return FogRoute::None;
     const std::string off = g_fog_live->refusal(field->name, rm);
-    if (off.empty()) return FogRoute::Carried;
+    if (off.empty()) {
+        if (fog_height_field(field->name) && (!rm || !fog_height_record(*rm, field->name))) {
+            *reason = "fog." + field->name + ": regmap record does not match this client executable";
+            return FogRoute::Refused;
+        }
+        return FogRoute::Carried;
+    }
     if (!fog_height_field(field->name)) {
         *reason = "RestartRequired: fog." + field->name + " is read at game start (live fog is off here: " + off + ")";
         return FogRoute::Restart;
@@ -7651,6 +7809,13 @@ void turn(const std::vector<TurnItem>& commit, const std::vector<TurnItem>& repl
     }
     take_out(&applied);
     fog_written();
+    if (!g.not_read_pending.empty() && g.in) {
+        std::vector<const registry::Batch*> batches;
+        for (const Candidate& c : cs)
+            if (c.change && c.admit.reply && c.admit.reply->accepted)
+                for (const registry::Batch& b : c.change->batches) batches.push_back(&b);
+        log_not_read_ready(collect_not_read_hits(g.not_read_pending, batches, g.in->result));
+    }
     for (Candidate& c : cs) {
         RegistryLiveReply& reply = *c.admit.reply;
         const std::string& prefix = c.admit.prefix;
@@ -7768,6 +7933,7 @@ struct Plan {
     std::vector<uintptr_t> drop;         // slots the registry's layer leaves
     std::vector<uintptr_t> drop_band[2];  // slots the turn keeps one band of: their layer of the other band goes (the Gate)
     std::vector<PreparedLayer> layers;   // the layers it puts (put_all's), their evaluations kept, seq as put_all numbers them
+    std::vector<std::string> not_read_fields;  // "<registry>.<field>" read-"never" fields newly hit by this turn (computed off-tick)
     std::string classic;                 // not empty: why this turn lands the classic way
 };
 std::map<uint64_t, std::shared_ptr<Plan>> g_plans;  // store_mutex
@@ -7965,10 +8131,12 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         if (g.world && on_live_thread()) whole.lock();
     }
     auto p = std::make_shared<Plan>();
+    PendingNotRead pending_not_read;
     {
         std::lock_guard lock(store_mutex());
         if (!g.in || g.in->prepare || !g.world) return KILN_ERR_UNAVAILABLE;
         if (epoch && epoch != g.epoch) return *stale = 1, KILN_ERR_UNAVAILABLE;
+        if (!g.not_read_pending.empty()) pending_not_read = g.not_read_pending;
         std::set<uint64_t> seen;
         for (const auto& [owner, handle] : replaced) {
             LiveState::Change* change = nullptr;
@@ -8110,6 +8278,13 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
                 for (const LiveSlot& slot : field.slots) c.slots.push_back(slot.addr);
         std::sort(c.slots.begin(), c.slots.end());
         if (c.point != KILN_REGISTRY_LIVE_WORLD_LOAD) p->classic = "a call of another point than WorldLoad";  // its world-load note
+    }
+    if (!pending_not_read.empty()) {
+        std::vector<const registry::Batch*> batches;
+        for (const PlanCall& c : p->calls)
+            if (c.go && c.reply.accepted)
+                for (const registry::Batch& b : c.batches) batches.push_back(&b);
+        p->not_read_fields = collect_not_read_hits(pending_not_read, batches, p->result);
     }
     for (const auto& r : p->early) plan_keep_row(&p->out.refused, r);
     {
@@ -8283,6 +8458,7 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
         if (skipped) reply.skipped = skipped, reply.outcome = RegistryLiveOutcome::Skipped, reply.reason = "another writer's bytes were left unchanged during revert";
     }
     // registry.json: built off the world thread (registry_live_build_report), or by the tick's publish after kReportOwedMs
+    if (!p->not_read_fields.empty() && !g.not_read_pending.empty()) log_not_read_ready(p->not_read_fields);
     g.report_owed = true, g.report_owed_at = g_registry_now_ms();
     free_later(std::make_tuple(std::move(p), std::move(was), std::move(released)));
     return KILN_OK;
@@ -8298,6 +8474,7 @@ void registry_live_discard(uint64_t ticket) {
 }
 
 bool registry_live_build_report() {
+    if (content_held()) return false;  // never ahead of the load's own report, which waits for ready_now (the change's stays owed)
     return build_report_sliced(true, kTriggerReportOwed, 0, {});
 }
 
@@ -8330,7 +8507,7 @@ void registry_live_owner_gone(KilnOwner owner) {
     if (!owner) return;
     std::lock_guard lock(g_retiring_mu); g_retiring.insert(owner);
 }
-void registry_live_world_begin(uint32_t kind) {
+void registry_live_world_begin(uint32_t kind, bool packs_follow) {
     // the drift probe's suspects, once per world: read outside the store's lock (the hook map is another service's)
     std::function<std::vector<std::string>()> suspects;
     {
@@ -8352,32 +8529,9 @@ void registry_live_world_begin(uint32_t kind) {
     g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     g.report_trigger_logged.clear();
     if (ask) g.suspects = std::move(named);
-    // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
-    // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now.
-    // A data-only start's partial base already holds the registries its packs edit (e.g. storage), so adopt into it too.
-    if (g.in && (!g.in->prepare || g.in->partial_base) && g.in->adopt) {
-        if (g.in->front_end_gen) g.front_end_gen = g.in->front_end_gen();
-        if (g.in->adopt(g.in.get())) {
-            snapshot_stage();
-            g.prepared.reset();
-            index_base();
-        }
-        // spells-registry-builder (32.37): a definition whose base the partial base cannot name (an item clone of a game spell
-        // in a start whose packs edit no items) is no "no entry on this build": the whole base is prepared (which adopts again),
-        // so a mod's later alter of its own block or pack items finds them (More Spells' 50 refusals)
-        if (g.in->partial_base && g.in->adopt_unresolved > 0) {
-            const size_t unresolved = g.in->adopt_unresolved;
-            // the decode reads the archive (seconds on a cold cache): outside the store's lock, as every first use's (review4 NS1;
-            // a caller that holds the recursive lock keeps it); install_live_base adopts again over the whole base
-            const auto t0 = std::chrono::steady_clock::now();
-            lock.unlock();
-            const bool whole = ensure_live_base();
-            lock.lock();
-            LOGI("registry (live): %zu front-end definition(s) name a base outside this start's partial base: the whole base %s (%lld ms)",
-                 unresolved, whole ? "was read and they were adopted again" : "could not be read",
-                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-        }
-    }
+    // a partial base adopts at once, as ever: its adoption may read the whole base, which the packs' application would do under the lock
+    g.adopt_due = packs_follow && g.in && !g.in->partial_base && !replays_stand_ins();
+    if (!g.adopt_due) adopt_front_ends(&lock);
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();
@@ -8386,6 +8540,7 @@ void registry_live_world_begin(uint32_t kind) {
 void registry_live_world_stop() {
     std::lock_guard lock(store_mutex());
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
+    g.adopt_due = false;
     tool_wear_world_stop();  // G11b: kiln.items forgets the ended world's items.toolWear values
     action_speed_world_stop();  // attr-gear: kiln.combat forgets the ended world's items.attackSpeed values
     visibility_range_world_stop();  // 1.0: kiln.world.relevance forgets the ended world's creatures.visibilityRange values
@@ -8412,13 +8567,13 @@ void registry_live_world_stop() {
 }
 RegistryLiveStatus registry_live_status() {
     std::lock_guard lock(store_mutex());
-    RegistryLiveStatus status; status.world = g.world; status.world_kind = g.world_kind;
+    RegistryLiveStatus status; status.world = content_held() ? 0 : g.world; status.world_kind = g.world_kind;  // held: not ready yet
     for (const auto& [h, c] : g.changes) { if (!c.order) ++status.drafts; else if (!inactive_now(c)) ++status.active; }
     return status;
 }
 uint64_t registry_live_world() {
     std::lock_guard lock(store_mutex());
-    return g.world;
+    return content_held() ? 0 : g.world;  // as registry_live_status
 }
 std::vector<std::pair<uint32_t, std::string>> registry_live_change_refused(KilnOwner owner, uint64_t handle) {
     std::lock_guard lock(store_mutex());
@@ -8513,7 +8668,9 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& ra
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
     const auto mapping = g.in->regmap->mapping(reg_name, registry::generic_path(field), &why);
-    // Height has no boot writer. A qualified live reader sees the same resource composition used in reauthoring.
+    if (reg_name == "fog" && fog_height_field(field) && g_fog_live && !fog_height_record(*g.in->regmap, field))
+        return KILN_ERR_UNAVAILABLE;
+    // Height has no effective boot reader (weather overwrites it every frame). A qualified live reader sees the same resource composition used in reauthoring.
     if (mapping != rmap::Mapping::Mapped &&
         !(mapping == rmap::Mapping::Unproven && reg_name == "fog" && fog_height_readable(field)))
         return KILN_ERR_UNAVAILABLE;

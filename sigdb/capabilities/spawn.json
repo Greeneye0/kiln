@@ -44,20 +44,20 @@
           "kiln.types"
         ],
         "literals": [
-          "native/services/spawn/game.cpp:87 keen HashMap: occupancy bits +0x08, keys +0x28, count +0x54 (entity, template and component maps)",
-          "native/services/spawn/game.cpp:408 component type map capacity +0x10, values +0x40",
-          "native/services/spawn/game.cpp:323 entity map hash (0x45d9f3b mix, game function 0x650c50)",
-          "native/services/spawn/game.cpp:80 defaults when sigdb lacks the optional constants: record.parent 0x14, template.family 0x20, template.components 0x28, storage.kind 8",
-          "native/services/spawn/game.cpp:462 template name length at template.name + 8",
-          "native/services/spawn/spawn.cpp:855 game log line 'Switching state from LoadEcsScene to Run' = world running",
-          "native/services/spawn/spawn.cpp:233 without that line: running after 5900 / 2200 world steps"
+          "native/services/spawn/game.cpp#kMapBits keen HashMap: occupancy bits +0x08, keys +0x28, count +0x54 (entity, template and component maps)",
+          "native/services/spawn/game.cpp#seh_type_index component type map capacity +0x10, values +0x40",
+          "native/services/spawn/game.cpp#entity_hash entity map hash (0x45d9f3b mix, game function 0x650c50)",
+          "native/services/spawn/game.cpp#Offsets::rec_id defaults when sigdb lacks the optional constants: record.parent 0x14, template.family 0x20, template.components 0x28, storage.kind 8",
+          "native/services/spawn/game.cpp#seh_templates template name length at template.name + 8",
+          "native/services/spawn/spawn.cpp#on_game_log game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp#world_state without that line: running after 5900 / 2200 world steps"
         ]
       },
       "hooks": [
         {
           "symbol": "SimStep",
           "mode": "observe",
-          "at": "native/services/spawn/game.cpp:592"
+          "at": "native/services/spawn/game.cpp#init"
         }
       ],
       "writes": [
@@ -73,14 +73,14 @@
             "keen::ecs::DoNotSave@size"
           ],
           "literals": [
-            "native/services/spawn/game.h:27 keen::ecs::CurrentTransform written as 56 bytes: int64 32.32 fixed-point position, float quaternion, float scale",
-            "native/services/spawn/game.h:33 createEntity spawn component record 0x18 bytes {u32 hash, pad, data ptr, u64 size}",
-            "native/services/spawn/spawn.cpp:557 SpawnTime value int64 (8 bytes)",
-            "native/services/spawn/spawn.cpp:558 OverrideLevel value u32 (4 bytes)",
-            "native/services/spawn/spawn.cpp:559 DoNotSave value 1 byte",
-            "native/services/spawn/catalog_data.inc:3 shipped template catalog (GUID per name) used before the engine's list is read"
+            "native/services/spawn/game.h keen::ecs::CurrentTransform written as 56 bytes: int64 32.32 fixed-point position, float quaternion, float scale",
+            "native/services/spawn/game.h#WorldTransform createEntity spawn component record 0x18 bytes {u32 hash, pad, data ptr, u64 size}",
+            "native/services/spawn/spawn.cpp#do_spawn SpawnTime value int64 (8 bytes)",
+            "native/services/spawn/spawn.cpp#do_spawn OverrideLevel value u32 (4 bytes)",
+            "native/services/spawn/spawn.cpp#do_spawn DoNotSave value 1 byte",
+            "native/services/spawn/catalog_data.inc shipped template catalog (GUID per name) used before the engine's list is read"
           ],
-          "at": "native/services/spawn/spawn.cpp:517-587"
+          "at": "native/services/spawn/spawn.cpp#do_spawn"
         },
         {
           "what": "spawns a loose item pickup (Spawn.Item) with the build's pickup component filled from reflection (itemId, pickupAmount, level)",
@@ -101,9 +101,9 @@
             "keen::ecs::PickupItem.rarity"
           ],
           "literals": [
-            "native/services/spawn/spawn.cpp:55 generic pickup template GUID a56d2777-daf1-4164-90d4-b7b12749c723 (when the catalog lacks it)"
+            "native/services/spawn/spawn.cpp#kPickupGuid generic pickup template GUID a56d2777-daf1-4164-90d4-b7b12749c723 (when the catalog lacks it)"
           ],
-          "at": "native/services/spawn/spawn.cpp:1098-1126"
+          "at": "native/services/spawn/spawn.cpp#i_spawn_item"
         },
         {
           "what": "destroys an entity (Spawn.Destroy, CleanupTracked, Gate worldState destroy) through the game's DestroyEntity",
@@ -114,10 +114,10 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/spawn/game.cpp:646 DestroyEntity(storage, id, mode 1, skip_culled 0)",
-            "native/services/spawn/spawn.cpp:1136 ids 1..1023 refused as reserved"
+            "native/services/spawn/game.cpp#destroy DestroyEntity(storage, id, mode 1, skip_culled 0)",
+            "native/services/spawn/spawn.cpp#i_destroy ids 1..1023 refused as reserved"
           ],
-          "at": "native/services/spawn/game.cpp:135-136"
+          "at": "native/services/spawn/game.cpp#seh_copy_transform"
         }
       ],
       "api": [
@@ -134,11 +134,11 @@
         "Spawn.Inspect"
       ],
       "evidence": [
-        "native/services/spawn/game.cpp:554-592",
-        "native/services/spawn/spawn.cpp:517-587",
-        "native/services/spawn/spawn.cpp:1098-1144",
-        "native/services/spawn/pickup.h:95-108",
-        "native/services/spawn/spawn.cpp:1307-1349"
+        "native/services/spawn/game.cpp#init",
+        "native/services/spawn/spawn.cpp#do_spawn",
+        "native/services/spawn/spawn.cpp#i_spawn_item",
+        "native/services/spawn/pickup.h#component",
+        "native/services/spawn/spawn.cpp#i_cleanup"
       ],
       "confidence": "checked",
       "note": "The pickup component comes from reflection only (pickup.h): keen::ecs::PickupItem lost itemId on 27054986 and the engine refuses it as a spawn component there; DynamicRuntimePickupItem { PickupItemData data } is taken first. Kiln's own components' sizes are compiled in (no reflection check). The SimStep hook exists only with an old core without server_world. kiln.types is only needed for item pickups."
@@ -162,7 +162,7 @@
           "via": [
             "SpawnWrapper"
           ],
-          "at": "native/services/spawn/spawn.cpp:585-591"
+          "at": "native/services/spawn/spawn.cpp#do_spawn"
         }
       ],
       "api": [
@@ -171,9 +171,9 @@
         "SpawnComponent.Of"
       ],
       "evidence": [
-        "managed/services/Kiln.Spawn/SpawnCapabilities.cs:48-49",
-        "native/services/spawn/spawn.cpp:1916",
-        "native/services/spawn/spawn.cpp:524-530"
+        "managed/services/Kiln.Spawn/SpawnCapabilities.cs#Spawn.ReportCapabilities",
+        "native/services/spawn/spawn.cpp",
+        "native/services/spawn/spawn.cpp#do_spawn"
       ],
       "confidence": "checked",
       "note": "The row itself is static (kiln.spawn's t_capabilities says it takes components); the component layouts are the mod's, nothing in Kiln checks them against reflection."
@@ -210,25 +210,25 @@
           "items/storage.next_id"
         ],
         "literals": [
-          "native/services/spawn/game.cpp:195 NativeCtx impact_id +0x40 and program_id +0x54 match abilities/engine.h NativeCtx",
-          "native/services/spawn/spawn_owner.h:29 component hashes for owner resolution: ImpactHierarchy 0xCD3947E0, DespawnLink 0x7A10128F, OwnerRelationship 0xD7361788, WeaponReference 0xEC39B114, ImpactItemConfig 0x4006F1F8, SkillIdComponent 0x3337A09C"
+          "native/services/spawn/game.cpp#seh_impact_params NativeCtx impact_id +0x40 and program_id +0x54 match abilities/engine.h NativeCtx",
+          "native/services/spawn/spawn_owner.h#kCompImpactHierarchy component hashes for owner resolution: ImpactHierarchy 0xCD3947E0, DespawnLink 0x7A10128F, OwnerRelationship 0xD7361788, WeaponReference 0xEC39B114, ImpactItemConfig 0x4006F1F8, SkillIdComponent 0x3337A09C"
         ]
       },
       "hooks": [
         {
           "symbol": "spawn/ActorSpawnEntity",
           "mode": "observe",
-          "at": "native/services/spawn/game.cpp:532"
+          "at": "native/services/spawn/game.cpp#init_owner_hooks"
         },
         {
           "symbol": "abilities/SpawnFromImpact",
           "mode": "observe",
-          "at": "native/services/spawn/game.cpp:538"
+          "at": "native/services/spawn/game.cpp#init_owner_hooks"
         },
         {
           "symbol": "items/CommandCreateEntity",
           "mode": "observe",
-          "at": "native/services/spawn/game.cpp:544"
+          "at": "native/services/spawn/game.cpp#init_owner_hooks"
         }
       ],
       "api": [
@@ -237,9 +237,9 @@
         "EntitySpawnedByOwnerEvent"
       ],
       "evidence": [
-        "native/services/spawn/game.cpp:512-527",
-        "native/services/spawn/spawn.cpp:1914",
-        "native/services/spawn/tests/spawn_owner_sigdb_test.py:26-27"
+        "native/services/spawn/game.cpp#init_owner_hooks",
+        "native/services/spawn/spawn.cpp#t_capabilities",
+        "native/services/spawn/tests/spawn_owner_sigdb_test.py#FEATURE"
       ],
       "confidence": "checked",
       "note": "Observe-only spawn hooks recording parent -> child -> owner chains across actor sequences, thrown totems, projectiles, and Impact spawns; resolves ImpactHierarchy/DespawnLink/OwnerRelationship when present without mutating game state."
@@ -257,18 +257,18 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/spawn/spawn.cpp:855 game log line 'Switching state from LoadEcsScene to Run' = world running",
-          "native/services/spawn/spawn.cpp:233 without that line: running after 5900 / 2200 world steps"
+          "native/services/spawn/spawn.cpp#on_game_log game log line 'Switching state from LoadEcsScene to Run' = world running",
+          "native/services/spawn/spawn.cpp#world_state without that line: running after 5900 / 2200 world steps"
         ]
       },
       "api": [
         "Spawn.WorldRunning"
       ],
       "evidence": [
-        "managed/services/Kiln.Spawn/SpawnCapabilities.cs:50",
-        "managed/services/Kiln.Spawn/Spawn.cs:1053",
-        "native/services/spawn/spawn.cpp:227-235",
-        "native/services/spawn/spawn.cpp:854-859"
+        "managed/services/Kiln.Spawn/SpawnCapabilities.cs#Spawn.ReportCapabilities",
+        "managed/services/Kiln.Spawn/Spawn.cs#Spawn.WorldRunning",
+        "native/services/spawn/spawn.cpp#world_state",
+        "native/services/spawn/spawn.cpp#on_game_log"
       ],
       "confidence": "checked",
       "note": "A session row: the server world runs; it gates when kiln.spawn's writes may run, not which."

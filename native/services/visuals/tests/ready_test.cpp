@@ -61,6 +61,14 @@ bool copy_out(uintptr_t addr, const void* src, size_t n) {
     std::memcpy(reinterpret_cast<void*>(addr), src, n);
     return true;
 }
+bool run_guarded(void (*fn)(void*), void* ctx, Fault*) {
+    try {
+        fn(ctx);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
 }  // namespace kvis::seh
 
 namespace {

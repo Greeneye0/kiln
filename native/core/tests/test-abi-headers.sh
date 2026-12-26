@@ -106,7 +106,8 @@ printf '%s\n' "$ni_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-onl
 # kiln.render v9 (0.2.0-dev.32.28, outline-box-skip): KILN_RENDER_OUTLINE_NO_SHAPES is the next free outline flag bit (append
 # only: PULSE 1, THROUGH_WALLS 2, NO_SHAPES 4); no member is added, so the table stays 312 bytes and only the version says an
 # older core (which refuses unknown flags) is not talking. Members appended since without a version bump: scene surfaces at
-# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10) and character overlays at 384 (1.0). As C11 and C++20
+# 312 (0.2.0-dev.33.3), the held-weapon mesh glow at 352 (0.2.0-dev.33.10), character overlays at 384 (1.0), model colours at 424
+# (0.2.0-dev.33.28) and a mod's own pictures on render textures at 456 (1.0). As C11 and C++20
 render_probe='#include <stddef.h>
 #include "services/kiln_render.h"
 #ifdef __cplusplus
@@ -121,7 +122,8 @@ RENDER_ASSERT(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRen
 RENDER_ASSERT(offsetof(KilnRenderApi, glow_set) == 352 && offsetof(KilnRenderApi, glow_status) == 376, "the held-weapon mesh glow is appended at 352 (0.2.0-dev.33.10)");
 RENDER_ASSERT(offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, overlay_status) == 416, "character overlays are appended at 384 (1.0)");
 RENDER_ASSERT(sizeof(KilnRenderOverlayLayer) == 64 && offsetof(KilnRenderOverlayLayer, start_ms) == 48 && sizeof(KilnRenderOverlayStatus) == 192 && KILN_RENDER_OVERLAY_FADE == 1u, "overlay records");
-RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && sizeof(KilnRenderApi) == 456, "model colours are appended at 424 (0.2.0-dev.33.28): 456 bytes");'
+RENDER_ASSERT(offsetof(KilnRenderApi, model_colors_set) == 424 && offsetof(KilnRenderApi, model_colors_status) == 448 && offsetof(KilnRenderApi, model_colors_status) + sizeof(void*) == 456, "model colours are appended at 424 (0.2.0-dev.33.28)");
+RENDER_ASSERT(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, texture_reads) == 472 && sizeof(KilnRenderApi) == 480 && sizeof(KilnRenderTextureReads) == 24, "pictures of a mod on a texture are appended at 456 (1.0): 480 bytes");'
 printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c -; n=$((n + 1))
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)
@@ -183,7 +185,7 @@ cmp -s "$here/../abi/services/kiln_net.h" "$pub/services/kiln_net.h" ||
   { echo "abi headers: FAIL the SDK's kiln_net.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))
 check_view kiln_visuals.h '' \
-  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 160, "the SDK kiln.visuals table with portable model bounds, body shapes and creature models"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80 && offsetof(KilnVisualsApi, creature_attachments) == 88 && offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 && offsetof(KilnVisualsApi, body_shapes) == 128 && offsetof(KilnVisualsApi, creature_models) == 136 && offsetof(KilnVisualsApi, creature_model_state) == 144 && offsetof(KilnVisualsApi, model_guid) == 152 && sizeof(KilnVisualsModelBox) == 24 && sizeof(KilnVisualsBodyShape) == 16, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualsAttachment) == 232 && sizeof(KilnVisualsAttachmentList) == 24, "with the attachment records"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
+  'KILN_TEST_ASSERT(sizeof(KilnVisualsApi) == 184, "the SDK kiln.visuals table with portable model bounds, body shapes, creature models and placed parts"); KILN_TEST_ASSERT(offsetof(KilnVisualsApi, set) == 8 && offsetof(KilnVisualsApi, status) == 56 && offsetof(KilnVisualsApi, set_ex) == 64 && offsetof(KilnVisualsApi, get_effective_ex) == 80 && offsetof(KilnVisualsApi, creature_attachments) == 88 && offsetof(KilnVisualsApi, creature_drawables) == 96 && offsetof(KilnVisualsApi, hide_attachments) == 112 && offsetof(KilnVisualsApi, model_bounds) == 120 && offsetof(KilnVisualsApi, body_shapes) == 128 && offsetof(KilnVisualsApi, creature_models) == 136 && offsetof(KilnVisualsApi, creature_model_state) == 144 && offsetof(KilnVisualsApi, model_guid) == 152 && offsetof(KilnVisualsApi, placed_part_defs) == 160 && offsetof(KilnVisualsApi, placed_parts) == 168 && offsetof(KilnVisualsApi, placed_part_state) == 176 && sizeof(KilnVisualsModelBox) == 24 && sizeof(KilnVisualsBodyShape) == 16, "visuals table layout"); KILN_TEST_ASSERT(sizeof(KilnVisualsAttachment) == 232 && sizeof(KilnVisualsAttachmentList) == 24, "with the attachment records"); KILN_TEST_ASSERT(sizeof(KilnVisualsPlacedPartDef) == 56 && sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "with the records of placed parts"); KILN_TEST_ASSERT(sizeof(KilnVisualOverride) == 32 && sizeof(KilnVisualsStatus) == 148, "with their records");'
 cmp -s "$here/../abi/services/kiln_visuals.h" "$pub/services/kiln_visuals.h" ||
   { echo "abi headers: FAIL the SDK's kiln_visuals.h is not the core's (it has no kiln-internal block)" >&2; exit 1; }
 n=$((n + 1))

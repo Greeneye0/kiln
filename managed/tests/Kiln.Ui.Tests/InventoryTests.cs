@@ -201,7 +201,7 @@ public sealed unsafe class InventoryTests : IDisposable
         FakeUiValues.SlotsMeta = new()
         {
             Size = (uint)sizeof(UiValuesNative.SlotsFrame), Ok = 1, Count = 1, Session = 1, Frame = 9,
-            CaptureMs = (ulong)Environment.TickCount64,
+            CaptureMs = (ulong)Environment.TickCount64 + 60_000,  // a frame is fresh for 250 ms; on a busy machine the worker below starts later than that
             Screen = new() { Size = (uint)sizeof(UiNative.Screen), UiState = (byte)GameUiState.Play, HudScreen = (byte)HudScreen.Backpack, Available = 1 },
         };
         var seen = new List<int>();

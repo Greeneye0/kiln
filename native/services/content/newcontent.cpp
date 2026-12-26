@@ -4034,8 +4034,8 @@ void menu_sync(const WorldState& ws) {
 // recipes (g_menu) are put back so that they are redone on the new layout. UI thread (the lookup hook).
 // Since 0.2.0-dev.33.23 (kiln.craftmenu v2): a subcategory's tab is an index into the menu as it shows, the game's tabs
 // and then Kiln's placed tabs in add order, or a Kiln tab by its handle (set_add_to, and -1 when the workshop has a Kiln
-// tab at the call: its last); a Kiln tab gets as many lists as it has subcategories (its own unnamed list only when it has
-// recipes of its own or no others).
+// tab at the call: its last); a Kiln tab gets its own unnamed list, then one per subcategory (a mod sees the unnamed one only when it
+// has recipes of its own or there are no others; the game always gets it, cm_build).
 // Before, an index past the game's tabs (and -1 after a Kiln tab) landed in the game's last tab without a word.
 // A target that is not there is refused: at the call when the menu's configuration is up, else once in kiln.log (under
 // the adding mod's name) when the menu rebuilds; nothing lands elsewhere.
@@ -4121,7 +4121,7 @@ struct CmPlan {
     uint32_t ocount = 0;
     std::vector<const CmAdd*> tabs;               // the Kiln tabs placed, in add order: menu index ocount + j
     std::vector<std::vector<const CmAdd*>> sets;  // per tab of the menu (ocount + tabs): Kiln's subcategories, in add order
-    std::vector<bool> own;                        // per placed Kiln tab: it keeps its own unnamed list
+    std::vector<bool> own;                        // per placed Kiln tab: its own unnamed list is one a mod sees (cm_build writes it anyway)
     std::vector<CmRefusal> refused;               // the additions not shown
     KilnResult rc_of(const CmAdd* a) const {
         for (const CmRefusal& r : refused)
@@ -4209,6 +4209,20 @@ void cm_refusal(const CmAdd* a, const std::string& why) {
     cm_warn(a->owner, why);
 }
 
+// A station's own menu made of placed recipes keeps a tab's first list in front when no recipe is placed in it (menulayout.cpp,
+// placements_tree), so that the game heads the others by their names. The game shows nothing for it and has a place for it besides
+// max_sets: it is no list a mod sees (the tabs read, the lists per tab). 1 when `sets` starts with it, else 0. Any thread.
+void cm_guid(const std::string& key, uint8_t out[16]);
+uint32_t cm_kept_first(const BlobRef& sets) {
+    static const std::array<uint8_t, 16> kept = [] {
+        std::array<uint8_t, 16> g{};
+        cm_guid(ml::kKeptFirst, g.data());
+        return g;
+    }();
+    uint8_t id[16] = {};
+    return sets.count > 1 && rd(sets.data + CL.s_id, id, 16) && !std::memcmp(id, kept.data(), 16) ? 1 : 0;
+}
+
 // A workshop's tabs in the game's data, before Kiln's: where its tree header is, its 8 original bytes, and per tab its lists. The tree
 // header may show Kiln's copy (cm_build): g_cm_trees keeps the original. Any thread (g_cm_mu).
 struct CmOrig {
@@ -4254,7 +4268,10 @@ KilnResult cm_orig(uint32_t wid, uintptr_t cfg, CmOrig* o, uint32_t* max_groups 
     o->groups = ooff ? o->tree + static_cast<intptr_t>(ooff) : 0;
     if (!o->groups || !o->count || o->count > 256) return KILN_ERR_UNAVAILABLE;
     o->sets.resize(o->count);
-    for (uint32_t i = 0; i < o->count; ++i) o->sets[i] = blob_at(o->groups + i * uintptr_t(CL.gsize) + N.cat_subs).count;
+    for (uint32_t i = 0; i < o->count; ++i) {
+        const BlobRef subs = blob_at(o->groups + i * uintptr_t(CL.gsize) + N.cat_subs);
+        o->sets[i] = subs.count - cm_kept_first(subs);
+    }
     return KILN_OK;
 }
 
@@ -4479,11 +4496,12 @@ void cm_build(uintptr_t cfg) {
             std::memcpy(dst, groups + size_t(from) * gs, gs);  // the icon (and anything else) of tab `from`
             std::memcpy(dst + CL.g_id, a->id, 16);
             std::memcpy(dst + CL.g_label, a->label, 16);
-            // its lists: its own unnamed one (like the first one of the game's tabs) when it has recipes of its own or nothing else,
-            // then its subcategories in add order
+            // its lists: its own unnamed one, then its subcategories in add order. The game heads a tab's first list by its place, with the
+            // tab's label alone or "<tab> — Unassorted", never with the list's own label (client 27410447: walker 0xd787b0, headings
+            // 0xc08bf0), and draws nothing for a list without a recipe: so the unnamed one is first even when it is empty. It takes none
+            // of the menu's limit (plan.own): the game keeps a tab's first list apart from the max_sets it reserves for the others.
             const std::vector<const CmAdd*>& mine = plan.sets[i];
-            const uint32_t own = plan.own[j] ? 1u : 0u;
-            const uint32_t ns = own + static_cast<uint32_t>(mine.size());
+            const uint32_t ns = 1 + static_cast<uint32_t>(mine.size());
             auto* sets = static_cast<uint8_t*>(place.alloc(tree, size_t(ns) * ss));
             if (!sets) {
                 ok = false;
@@ -4491,9 +4509,10 @@ void cm_build(uintptr_t cfg) {
             }
             gd::note_moved_list(reinterpret_cast<uintptr_t>(sets), size_t(ns) * ss, coll);
             const uintptr_t S = reinterpret_cast<uintptr_t>(sets);
-            if (own) ok = kiln_set(sets, S, 0, a, true);
+            ok = kiln_set(sets, S, 0, a, true);
+            if (!plan.own[j]) kh.erase(S + N.sub_recipes);  // no list a mod sees (cm_describe's count); menu_sync skips the whole tab (kg)
             for (size_t k = 0; k < mine.size() && ok; ++k) {
-                ok = kiln_set(sets, S, own + static_cast<uint32_t>(k), mine[k], false);
+                ok = kiln_set(sets, S, 1 + static_cast<uint32_t>(k), mine[k], false);
                 if (ok) ++placed_sets;
             }
             if (ok) ok = cm_point(dst + N.cat_subs, G + i * uintptr_t(gs) + N.cat_subs, S, ns);
@@ -4817,7 +4836,7 @@ KilnResult KILN_CALL cm_tabs(uint32_t workshop, char* buf, size_t cap, size_t* o
         rd(g + CL.g_label, label, 16);
         json sets = json::array();
         const BlobRef os = blob_at(g + N.cat_subs);
-        for (uint32_t k = 0; k < os.count && k < 1024; ++k) {
+        for (uint32_t k = cm_kept_first(os); k < os.count && k < 1024; ++k) {
             uint8_t sid[16] = {}, sl[16] = {};
             rd(os.data + k * uintptr_t(CL.ssize) + CL.s_id, sid, 16);
             rd(os.data + k * uintptr_t(CL.ssize) + CL.s_label, sl, 16);

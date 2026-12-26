@@ -66,6 +66,8 @@
     <!-- the shared late-call check (Kiln 1.0; EmfLuaExportReadsTests) -->
     <Compile Include="../../Kiln.TestKit/Shared/LateCalls.cs" Link="Shared/LateCalls.cs" />
     <None Include="../../../schema/fixtures/staged/paths.json" Link="fixtures/staged-paths.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The model-memory warnings Kiln.Host writes; kiln-manage's Doctor test reads the same file. -->
+    <None Include="model_room_warnings.txt" Link="fixtures/model_room_warnings.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The pack acceptance job supplies a real rejected image. Never count that test without it. -->
   <PropertyGroup Condition="'$(KILN_LIBRARY_ACCEPTANCE)' == '1'">

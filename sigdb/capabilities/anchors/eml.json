@@ -1,9 +1,13 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "eml",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/eml.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/eml.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "crates/sfi/kiln-sfi/tests/support/fake_archive.rs:390-392": "\"eml.archive.metadata\",",
-    "native/core/src/services/boot_archive_eml.h:14-18": "// identity whose launch"
+    "crates/sfi/kiln-sfi/tests/support/fake_archive.rs": [
+      "\"eml.archive.metadata\","
+    ],
+    "native/core/src/services/boot_archive_eml.h": [
+      "// identity whose launch"
+    ]
   }
 }

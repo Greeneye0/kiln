@@ -240,14 +240,15 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   ids, id 0 = the player's own), `trees` (per workshop a BlobArray of **tabs** = `keen::FbUiCraftingRecipeGroup`
   0x38 B {groupId GUID, icon UiTexture, label LocaTagReference, sets}), each tab's **subcategories** =
   `keen::FbUiCraftingRecipeSet` 0x28 B {label, recipeSetId, entries: BlobArray<RecipeId>}; the first subcategory of a
-  tab has a zero label (no header). `maxRecipeGroupCount` 15 / `maxRecipeSetCount` 28 are exactly the largest counts
+  tab has a zero label in the data (the game never reads it, "What heads a list" below).
+  `maxRecipeGroupCount` 15 / `maxRecipeSetCount` 28 are exactly the largest counts
   in the data (workshop 0: 6 tabs). **[refl] [data]** Corrected 2026-11 (dev.28 RE) **[static]**: current builder
   reads max groups at bundle+0xf0a8 and group walker reserves sets from +0xf0ac; a separate 512-output bound also
   applies (current lookup section below). Kiln's additions must respect each bound.
 - **Headings "Tab — Subcategory" (client 27234833, 2026-12-10)** **[data]** (tools/kfc decode of FbUiBundle
   `46e14df6-…` and RecipeRegistryResource `5e57de0f-…`, compared with a player's screenshot; nothing disassembled). A
-  station's crafting menu lists its tabs' subcategories under headings `<tab label> — <subcategory label>`; a subcategory
-  with a zero label is headed with `locatags.crafting.categories.untaggedRecipeSet` (`FbUiLocaCraftingCategories` +0, en
+  station's crafting menu lists its tabs' subcategories under headings `<tab label> — <subcategory label>`; a tab's first
+  subcategory (zero label in the data) is headed with `locatags.crafting.categories.untaggedRecipeSet` (`FbUiLocaCraftingCategories` +0, en
   "Unassorted"). The screenshot (kiln-wave dev31/reports/archer-1210/category.png) is the Workbench (workshop 0x4da88f73)
   menu in data order, item for item: Essentials — Unassorted (Construction Hammer, Grappling Hook, Glider, Rake, Small
   Backpack, Camera), Essentials — Storage (Small Magic Chest, Small Chest), Essentials — Water utilities (7), Blocks —
@@ -258,6 +259,28 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   shared by many workshops; only 3 items get two different heading pairs (Lockpick, Archaic Lockpick, String). The game
   keeps no item -> group map: Kiln's `Content.ItemGroup(s)` builds it from this tree (docs/kiln/services/content.md "Item
   groups"). Scripts: kiln-wave dev32/out/small-apis-1210/groups/scripts.
+- **What heads a list (client 27410447, 2026-12-25)** **[dis]** (disassembled; nothing of it seen running). **A list's
+  place in its tab decides, not its label.** The category lookup (`content/CraftMenuCategories` `0xd74700` -> `0xd74510`)
+  fills each tab through `0xd787b0`: set 0 goes into its own slot at tab `+0x9850` (`0xd7888d`), sets 1.. into a growable
+  array at `+0x9828` that reserves `maxRecipeSetCount` (read at `0xd7465c`, configuration `+0xf684`). Set 0 is given the
+  **tab's** label (`0xd78a6c`..`0xd78a85`); its own label is not read. Its flag byte 0 says "first" and byte 1
+  (`+0x9851`) that the tab has further sets, empty ones counted (`0xd78cee`..`0xd78cf9`). Recipe id 0 (`0xd78958`) and ids
+  the registry lacks (`0xd78991`, `0xd78af2`) are skipped; 512 entries a tab (word `+0x9820`). The heading composer
+  `0xc08bf0` writes "<tab label> — " when a tab label is handed to it, then `untaggedRecipeSet` (bundle `+0xb700`) when
+  byte 1 is set, else the set's label (`0xc08d3a`, `0xc08d4e`); the directory column's row does the same (`0xc8c120`,
+  `0xc8c260`..`0xc8c27b`). The grid (`0xc87e20`, its headings through `0xc8b7d0`) hands the tab label over only when the
+  tab has further sets (`0xc884a7`, `0xc8879b`), so a first list that is alone is headed with the tab's name. A set
+  without a recipe gets no heading and takes no room: grid `0xc88464`, `0xc884fa`, `0xc8874a`, `0xc887ea`; directory
+  column `0xc88b20` (`0xc892f5`, `0xc8932a`); recipe list window (its section function
+  `0xbbf810` returns at once for a set without entries, `0xbbf839`, `0xbbf84b`). **How many lists:** the 28 of
+  `maxRecipeSetCount` are reserved for the sets after the first, so a tab with an empty set 0 and 28 more fills the
+  reserve exactly. The grow callback `0xb36800` is installed after the reserve (`0xd74699`): one more set makes the array
+  grow (check at `0xd788a7`), and when that allocation fails the set is skipped (`0xd788c8`, `0xd7891e`), never written
+  past the end. An empty set takes none of the 512 entries, which are counted per tab.
+  A station's menu and the player's own are the same builder (`0xb8a5c0`). So Kiln writes a mod tab's unnamed
+  list in front even when it is empty (`cm_build`), and keeps each tab's set 0 in a station's own menu made of placed
+  recipes (`placements_tree`), empty when no recipe of it is there. A `kiln.stationmenus` layout cannot head a tab's
+  first set (refused at parse).
 - **Factory screens (client 26430625, static analysis, 2026-11-17; nothing of it run)** **[dis]**. The HUD screen dispatcher is
   `0xbe87d0(type, mode)` on this build (PlayStateUi calls it with mode 3 at `0xc611bf`). Its switch on `type - 2`
   (`0xbe947b`, tables `0xbea0d8` / `0xbea0b4`) sends **25** (StationBasedCrafting, `0xbe956f`) and **27** (NpcCrafting,
@@ -281,7 +304,8 @@ of 5d9ef2f1. Helper: `kx.py` (copied from the NoClip research) over the exe as a
   appended; the tree header is pointed at the copy; labels are new LocaTagReference GUIDs whose tag ids content's loca
   hooks answer. Info panels next to the menu are Kiln overlay windows (they know station, workshop and selected
   recipe). **[dis] [rt]** v2 (0.2.0-dev.33.23): a Kiln tab's `sets` array holds one `FbUiCraftingRecipeSet` per
-  subcategory added to it (its own unnamed list first, left out when it has no recipes and at least one subcategory);
+  subcategory added to it (its own unnamed list first, empty when it has no recipes; `tabs` leaves an empty one out when
+  the tab has subcategories);
   subcategory indices count the game's tabs then Kiln's in add order, and an index the menu lacks is refused, no longer
   clamped to the game's last tab; `tabs` reads the result back. **[data]** (offline: menugroup_test.cpp `craft_tabs`)
 

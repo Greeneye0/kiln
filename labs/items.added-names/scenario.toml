@@ -1,0 +1,46 @@
+schema  = 1
+id      = "items.added-names"
+about   = "An added item answers with its own name and description at the first ask, and with the new ones right after a change"
+level   = "server"
+touches = ["managed/services/Kiln.Items/**", "managed/services/Kiln.Content/**", "native/services/content/**"]
+limit_s = 150
+
+[server]
+new  = true
+mods = ["names-pack", "names-probe"]
+rows = ["kiln.content", "content.items", "items.names"]
+
+# names-probe asks by itself: at the first moment an item is listed, once the world runs, after names-pack was renamed and
+# reloaded, and after names-pack was unloaded.
+[[step]]
+do = "probe"
+mod = "names-probe"
+within_s = 120
+
+[[fact]]
+id = "the first ask gives the item's own texts"
+expect = 'texts("first")'
+
+[[fact]]
+id = "the running world gives the same"
+expect = 'texts("world")'
+
+[[fact]]
+id = "after a reload with other names the next ask gives them"
+expect = 'texts("reloaded") and texts("reloaded-later")'
+
+[[fact]]
+id = "after the pack is gone its item is an orphan and keeps its last texts"
+expect = 'texts("removed") and texts("removed-later")'
+
+[[fact]]
+id = "the game's own item answers the same at every ask"
+expect = "same_item()"
+
+[[control]]
+id = "every first ask came before the world ran"
+expect = "asked_early()"
+
+[[control]]
+id = "the pack was reloaded and unloaded"
+expect = 'first(lines("names-probe", "RELOAD")).ok and first(lines("names-probe", "UNLOAD")).ok'

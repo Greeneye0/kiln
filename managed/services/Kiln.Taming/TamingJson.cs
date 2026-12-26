@@ -160,7 +160,9 @@ internal static class TamingJson
     /// <summary>The game's items by their items registry ids (docs/kiln/modding/registries/items.md): <c>game:&lt;name&gt;</c>
     /// (the debug name in lower case), <c>game:&lt;name&gt;~&lt;first 8 hex digits of its GUID&gt;</c>,
     /// <c>game:item_&lt;8 hex&gt;</c>, or an item id <c>0x&lt;hex&gt;</c>. A mod's items are named in C# by their ItemId.</summary>
-    internal static ItemId GameItems(string id, string path) => ResolveItem(id, path, Items.Lookup);
+    internal static ItemId GameItems(string id, string path) => ResolveItem(id, path, s => Items.All.Count > 0 ? Items.Lookup(s)
+        // no list yet: the item was not looked up at all
+        : throw Bad(path, $"ItemUnknown: the game's items are not read yet (a few seconds after a world starts), so \"{id}\" cannot be looked up; define it once Items.All has items"));
 
     internal static ItemId ResolveItem(string id, string path, Func<string, ItemInfo?> lookup)
     {

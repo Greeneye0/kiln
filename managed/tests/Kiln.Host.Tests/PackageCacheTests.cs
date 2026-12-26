@@ -282,6 +282,9 @@ public sealed class PackageCacheTests : ModsFixture
         Assert.False(Directory.Exists(old));
         Assert.Equal("saved", File.ReadAllText(state));
         Assert.Equal("two", next.Locale.GetIn("en", "greeting"));
-        Assert.Contains("one", first.Files.ReadText("locales/en.json"));
+        // the old version's folder is gone: a view kept past the reload says so, and never shows the new version's text
+        var gone = Assert.Throws<IOException>(() => first.Files.ReadText("locales/en.json"));
+        Assert.Contains("locales/en.json", gone.Message);
+        Assert.Contains("not loaded any more", gone.Message);
     }
 }

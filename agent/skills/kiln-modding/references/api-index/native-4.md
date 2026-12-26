@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 456 bytes
+### KilnRenderApi — 480 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -60,6 +60,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
+- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `1.0.0` — pixel upload (1.0, issue #440, appended at 456 without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.texture_set_png` @464 `1.0.0`
+- kiln_render.h `KilnRenderApi.texture_reads` @472 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -97,6 +100,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.schema_encode` @128 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
 - kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.33` — since 0.2.0-dev.32 (the Gate, lane G10).
+
+## services/kiln_resource_copies.h — service `kiln.resource_copies`
+### KilnResourceCopiesApi — 16 bytes
+- kiln_resource_copies.h `KilnResourceCopiesApi.state` @8 `1.0.0`
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 144 bytes
@@ -562,3 +569,23 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_ui.h `KilnCraftMenuApi.describe` @40 — JSON: per workshop the tabs and subcategories (labels as tag ids, recipe counts) and Kiln's additions
 - kiln_ui.h `KilnCraftMenuApi.set_add_to` @48 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.AddSubcategoryTo): set_add into the Kiln tab 'tab' (a...
 - kiln_ui.h `KilnCraftMenuApi.tabs` @56 `0.2.71` — v2 (since 0.2.0-dev.33.23; Kiln.Ui Ui.Crafting.Tabs): JSON of the tabs of 'workshop' (0 = the player's own...
+
+## services/kiln_ui_activity.h — service `kiln.ui.activity`
+### KilnUiActivityApi — 16 bytes
+- kiln_ui_activity.h `KilnUiActivityApi.read` @8 `1.0.0` — KILN_OK with *out filled (set out->size first); KILN_ERR_UNAVAILABLE where the game's screens cannot be...
+
+## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
+### KilnUiAmmoApi — 40 bytes
+- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
+- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
+
+## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
+### KilnUiBlocksApi — 56 bytes
+- kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.set_next_item_open` @16 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.item_state` @24 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_text_ex` @32 `0.2.17`
+- kiln_ui_blocks.h `KilnUiBlocksApi.input_flags` @40 `0.2.30` — appended in 0.2.0-dev.31.33 (header.size >= 48)
+- kiln_ui_blocks.h `KilnUiBlocksApi.button_ex` @48 `0.2.67` — appended in 0.2.0-dev.33.17 (header.size >= 56)

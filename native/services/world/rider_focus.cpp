@@ -4,8 +4,9 @@
 // area.cpp, whose hook on the same function is there only while a mod keeps an area loaded.
 //
 // world/ObserverList runs on the server after the step's programs and before the relevance that reads PlayerFocus, so
-// nothing overwrites the value before it counts. It is hooked at the first rider of the process; a step without one is
-// one atomic read (pairs::any). The component fields come from the running build's reflection (kiln.types, by name).
+// nothing overwrites the value before it counts. It is hooked at the first rider of the process, or at the server's start
+// when a mod boards riders (rider_hooks_wanted); a step without one is one atomic read (pairs::any). The component fields
+// come from the running build's reflection (kiln.types, by name).
 #include <atomic>
 #include <cstdint>
 
@@ -17,6 +18,7 @@
 #include "world_internal.h"
 
 namespace kw {
+bool rider_hooks_wanted();  // rider_recovery.cpp: a mod boards riders and one could be admitted
 namespace {
 
 namespace gf = kiln::gate::functions;
@@ -73,7 +75,7 @@ void on_observers(gf::world::observerList::BeforeEvent& event) {
 }
 
 void KILN_CALL pre(const KilnTickInfo*, void*) {
-    if (g_hooked || !pairs::any()) return;
+    if (g_hooked || !(pairs::any() || rider_hooks_wanted())) return;
     g_hooked = true;
     gf::Subscription hook = gf::world::observerList::before(g_owner, &on_observers, 0, 0, "kiln.world rider focus");
     if (hook)

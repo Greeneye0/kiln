@@ -3,8 +3,9 @@
 A mod can make the game's nights darker (or brighter) while torches, lanterns, spells and the HUD keep their own light. A server mod
 holds it for everyone or for one player; a client mod for its own player. Since 0.2.0-dev.33.34.
 
-**Experimental: not yet seen in a real game.** It was built by reading the game client's code. How dark a number looks, whether the
-stars and the moon's disc get darker, how a foggy night looks and whether the default exposure limit suits an ordinary night are open
+**Experimental.** Built by reading the game client's code. Seen in a real game on 2026-12-25 (Windows, a player's own world): the sky
+and the trees get darker, dusk and dawn stay smooth, a client mod's hold goes before the server's and gives way to it again. Still
+open: caves, a base with many torches, foggy nights, the stars and the moon's disc, one player's night beside another player's
 ([docs/re/night-light.md](../../re/night-light.md)).
 
 | Layer | Where |

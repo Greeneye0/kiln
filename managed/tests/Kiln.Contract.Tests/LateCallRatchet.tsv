@@ -169,6 +169,7 @@ Kiln.Items/GiveEquip.cs	1	0	0
 Kiln.Items/ItemCosts.cs	1	0	1
 Kiln.Items/ItemSockets.cs	0	0	1
 Kiln.Items/Items.cs	1	0	0
+Kiln.Items/Loot.cs	1	0	0
 Kiln.Items/Moves.cs	1	0	1
 Kiln.Items/PlayerStorage.cs	1	1	0
 Kiln.Items/PlayerStorageAmmo.cs	1	0	1

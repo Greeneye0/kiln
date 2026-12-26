@@ -176,6 +176,15 @@ fn resolved_workspace_is_independent_and_licence_clean() {
     );
 }
 
+/// The game's own data file, and ShroudForge's function that says whether a mod may write, have the same three letters in their names.
+fn names_the_crate(line: &str) -> bool {
+    let mut line = line.to_ascii_lowercase();
+    for other in ["enshrouded.kfc", "kfcruntimeecscanwrite"] {
+        line = line.replace(other, "");
+    }
+    line.contains(FORBIDDEN_CRATE)
+}
+
 fn check_sources(root: &Path) -> Vec<String> {
     let mut failures = Vec::new();
     for entry in fs::read_dir(root).unwrap() {
@@ -187,7 +196,7 @@ fn check_sources(root: &Path) -> Vec<String> {
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let source = fs::read_to_string(&path).unwrap();
             for (line, text) in source.lines().enumerate() {
-                if text.to_ascii_lowercase().contains(FORBIDDEN_CRATE) {
+                if names_the_crate(text) {
                     failures.push(format!(
                         "{}:{}: forbidden crate reference",
                         path.display(),
@@ -205,6 +214,21 @@ fn rust_sources_do_not_reference_the_forbidden_crate() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let failures = check_sources(workspace);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn guard_finds_the_crate_beside_names_that_only_look_like_it() {
+    for line in [
+        format!("use {FORBIDDEN_CRATE}_base::Guid;"),
+        format!("extern crate {FORBIDDEN_CRATE};"),
+        format!("open(\"enshrouded.kfc\", {FORBIDDEN_CRATE}::read)"),
+        format!("// {}Runtime", FORBIDDEN_CRATE.to_uppercase()),
+    ] {
+        assert!(names_the_crate(&line), "{line}");
+    }
+    for line in ["game.join(\"enshrouded.kfc\")", "// KfcRuntimeEcsCanWrite says no"] {
+        assert!(!names_the_crate(line), "{line}");
+    }
 }
 
 #[test]

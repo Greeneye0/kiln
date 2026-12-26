@@ -1,0 +1,11 @@
+{
+  "id": "lab-agent",
+  "name": "Lab agent: events, facts and fighting bots",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "LabAgent.dll",
+  "side": "server",
+  "clients": "none",
+  "incompatible": ["labbot-test"],
+  "description": "Lab servers only: everything labbot-test answers on labbot:control v1, and more. It writes what happens on the server to kiln/data/lab-agent/events.jsonl as it happens and answers a script that waits for an event, so no lab script sleeps. Its bots join as soon as the world runs, press the attack, skill and guard buttons as a player's game does, and hits are counted from the game's own hit records. Instead of labbot-test, never beside it."
+}

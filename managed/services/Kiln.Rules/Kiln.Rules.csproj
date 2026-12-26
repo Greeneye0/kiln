@@ -21,6 +21,7 @@
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Items/Kiln.Items.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Spawn/Kiln.Spawn.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Combat/Kiln.Combat.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Abilities/Kiln.Abilities.csproj" Private="false" />
     <ProjectReference Include="../Kiln.World/Kiln.World.csproj" Private="false" />
@@ -32,5 +33,6 @@
     <ProjectReference Include="../Kiln.Ui/Kiln.Ui.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Quests/Kiln.Quests.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Saves/Kiln.Saves.csproj" Private="false" />
+    <Compile Include="../Kiln.Creatures/ReflectedShape.cs" Link="ReflectedShape.cs" />
   </ItemGroup>
 </Project>

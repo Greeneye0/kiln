@@ -64,6 +64,7 @@ const KilnCapsApi* g_caps = nullptr;
 bool g_ready = false;        // on_ready ran and everything the broker needs is there
 std::string g_off = "kiln.creature_control has not started";
 uint64_t g_sim_ns = 0;
+bool g_abilities_ok = false;  // the layout guard matched Actor.currentAbilityMask and its flags
 std::atomic<uint64_t> g_stopped{0};  // the server world session that is being destroyed (STOPPING), 0 = none
 std::atomic<bool> g_program_checked{false};
 bool g_lifecycle_watched = false;
@@ -76,6 +77,16 @@ bool seh_read(const void* p, void* out, size_t n) {
     if (!p) return false;
     __try {
         std::memcpy(out, p, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_write(void* p, const void* in, size_t n) {
+    if (!p) return false;
+    __try {
+        std::memcpy(p, in, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -128,6 +139,25 @@ public:
             return false;
         }
         return true;
+    }
+
+    // What the creature's own AI step would give it (its features, as kiln.creatures reads them), ORed into the Actor the
+    // game reads while no action runs. The game copies it to NetworkActor, so players' games get it from the server.
+    uint32_t give_movement(KilnEntity e) override {
+        if (!g_abilities_ok || !W || !C || !C->inspect) return 0;
+        KilnCreatureInfo info{};
+        info.size = sizeof info;
+        if (C->inspect(e, &info) != KILN_OK) return 0;
+        uint32_t n = 0, mask = 0;
+        auto* a = static_cast<uint8_t*>(const_cast<void*>(W->component(e, h_actor, &n)));
+        const uint32_t off = g_layout.actor_abilities;
+        if (!a || n < off + 4 || !seh_read(a + off, &mask, 4)) return 0;
+        const uint32_t added = movement_abilities((info.flags & KILN_CREATURE_I_AI) != 0, info.features_template,
+                                                  info.features_enabled, info.features_disabled) &
+                               ~mask;
+        if (!added) return 0;
+        mask |= added;
+        return seh_write(a + off, &mask, 4) ? added : 0;
     }
 
     KilnResult ai_layer(KilnEntity e, bool off) override {
@@ -439,6 +469,10 @@ void KILN_CALL on_ready(void*) {
     sl.desired_velocity = g_layout.steering_desired_velocity;
     sl.velocity = g_layout.steering_velocity;
     g_broker->set_layout(sl);
+    g_abilities_ok = guard.abilities_ok;
+    if (!g_abilities_ok)
+        logf(KILN_LOG_WARN, "a creature taken over keeps what its AI left of moving and turning: layout guard: %s",
+             guard.abilities_why.c_str());
     // 2. kiln.world: entity reads, the program, write_other
     W = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1));
     if (!W || W->header.size < offsetof(KilnWorldApi, capabilities) + sizeof(W->capabilities) || !W->capabilities ||

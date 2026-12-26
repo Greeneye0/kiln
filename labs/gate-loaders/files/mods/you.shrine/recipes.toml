@@ -1,0 +1,9 @@
+#:schema ./recipes.schema.json
+# The tonic's recipe: a clone of a night potion's recipe, at the same
+# station, that makes the tonic.
+
+[[recipe]]
+id = "brew-tonic"
+# _Consumable_Potion_Health_T1_HoT, the item the night potion's recipe makes
+like = "83c1c8c5-4423-41ac-b6b2-4a0284489379"
+output = "tonic"

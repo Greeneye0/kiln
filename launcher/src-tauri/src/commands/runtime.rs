@@ -70,8 +70,9 @@ pub fn import_shipped(app: &AppHandle) {
         for g in crate::state::looked_at(games) {
             crate::watch::emit_status(&app, &g.id);
         }
-        #[cfg(feature = "self-update")]
-        crate::selfupdate::emit_if_started(&app);
+        if let Some(update) = crate::program::get().self_update {
+            update.emit_if_started(&app);
+        }
     });
 }
 

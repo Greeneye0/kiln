@@ -348,7 +348,7 @@ fn kiln_version_of(game_dir: &Path) -> String {
         .flatten()
         .map(|r| r.runtime.version)
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| crate::VERSION.to_string())
+        .unwrap_or_else(|| crate::version().to_string())
 }
 
 /// The native mods a compat `disable` rule switches off in the profile before the loader reads it (compat.cpp

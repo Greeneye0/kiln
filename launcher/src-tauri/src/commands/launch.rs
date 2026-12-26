@@ -433,7 +433,7 @@ pub(crate) async fn start_game(
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
         // the pass that updates mods by itself never holds up Play
-        #[cfg(feature = "self-update")]
+        #[cfg(feature = "mod-updates")]
         crate::commands::mod_updates::stop_automatic();
         // the start's own steps: the profile is checked now, Steam is asked when the opener runs
         track(&id, |t| t.begin("profile", now_ms()));
@@ -592,10 +592,9 @@ pub(crate) fn track(game_id: &str, f: impl FnOnce(&mut kiln_manage::start_progre
 }
 
 /// A start of this launcher is under way for some game and its process is not there yet (Play pressed, the cook, the
-/// warning before Play, Steam asked): the update's restart waits (crate::selfupdate::restart; a running game does not hold
-/// it). Such a start is given up by its deadlines (LauncherStart::keep_tracking), so this never holds for long.
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
-pub(crate) fn start_tracked() -> bool {
+/// warning before Play, Steam asked): the update's restart waits (kiln-launcher-update's restart; a running game does not
+/// hold it). Such a start is given up by its deadlines (LauncherStart::keep_tracking), so this never holds for long.
+pub fn start_tracked() -> bool {
     STARTS.lock().unwrap_or_else(|e| e.into_inner()).values().any(|t| !t.seen)
 }
 
@@ -663,7 +662,7 @@ pub(crate) fn refuse_pending(game_id: &str, now: i64) -> Result<(), Error> {
 
 /// This launcher is starting `game_id`: a start is pending ([`refuse_pending`]), so its mods may be read before its
 /// process can be seen (the installing of mod updates leaves such a game alone).
-#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
+#[cfg_attr(not(feature = "mod-updates"), allow(dead_code))]
 pub(crate) fn busy_starting(game_id: &str) -> bool {
     refuse_pending(game_id, now_ms()).is_err()
 }

@@ -63,6 +63,10 @@ restart. Stretched or repeated terrain textures have also been seen with the rin
 - **Refusal.** A failed or short write, a failed read-back or a mismatch is logged with the reason. The blob is then
   refused (`KILN_ERR_UNAVAILABLE`, which reaches C# as `KilnUnavailableException` naming `assets.content`) and is never
   listed. Kiln never reuses that offset. Registrations made before queue creation still depend on queue admission.
+- **The only copy (33.35).** With the content file in use, Kiln keeps no copy of a blob in memory once it has written it
+  and read it back. `blob_read` and a sound's hash check read the bytes back from the file, so a `blob_read` of a blob
+  Kiln serves is a read of the drive. A read the drive refuses is an error to that caller (`KILN_ERR_INTERNAL`), with a
+  line in kiln.log.
 - **Admission.** Kiln needs working content hooks and the game's `CloseHandle` import to track the lifetime of the
   queue. If either is missing or the file cannot be prepared, the earlier automatic rules apply.
   The disk capability stays pending until the game accepts its queue with one unbuffered overlapped reader opened
@@ -106,7 +110,8 @@ Proton uses the memory queue.
   the gamepad usage, IDs and both lengths again on the shared handle. It opens the controller without exclusivity, so it stays the game's DirectInput
   controller.
 - **What Kiln writes.** Only the rumble output report 0x02: flags 0x03 and 0x04, the two motor bytes, every other byte
-  zero. A controller whose motors Kiln never ran gets nothing, also not at the game's exit or after a crash (since 1.0.0).
+  zero. The report that stops the motors has no flags either: with them on, the controller ignores haptic audio.
+  A controller whose motors Kiln never ran gets nothing, also not at the game's exit or after a crash (since 1.0.0).
 - **What Kiln reads.** Only input report 0x01.
 - **Never opened or written:**
   - a DualSense over Bluetooth (report 0x31 would switch the controller's mode);
@@ -164,6 +169,9 @@ or touchpad click is held. Repeated identical reports and a finger resting on th
 
 A served slot sends the mixed strengths in one USB report. When an effect ends, a mod calls `PadRumble.Stop`
 or `StopAll`, or the mod unloads, the strongest remaining effects still apply. If none remain, Kiln sends zero.
+
+The controller stops its motors by itself about five seconds after a report. While an effect runs, Kiln sends the same
+report again once a second, so a long effect plays to its end.
 
 Losing window focus mutes the motors until focus returns. Kiln also requests zero when the window closes,
 when a controller changes slots or disconnects, and before cancelling the readers at shutdown. A physically
@@ -256,7 +264,8 @@ TSan covers the manager, and the Windows build compiles.
 
 **Still to be seen with a real controller on Windows:**
 
-- the motors turning at the report's strengths;
+- the motors turning at the report's strengths, and a rumble longer than five seconds playing to its end;
+- haptic audio still playing after a mod's rumble;
 - the click and X following a finger, edge to edge;
 - the Steam Input rule with Steam's overlay;
 - hotplug.

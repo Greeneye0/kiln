@@ -187,7 +187,7 @@ fn declared(manifest: &KilnManifest, kind: ModKind) -> Option<Declared> {
 }
 
 fn newer_helps(range: &VersionRange, has: &SemVersion) -> bool {
-    semver::update_helps(range, has, crate::VERSION, |v| range.satisfies_kiln(v))
+    semver::update_helps(range, has, crate::version(), |v| range.satisfies_kiln(v))
 }
 
 fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> Option<String> {

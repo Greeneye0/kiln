@@ -1,154 +1,310 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "combat",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/combat.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/combat.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Combat/ActionSpeedCaps.cs:8-20": "internal static unsafe",
-    "managed/services/Kiln.Combat/ActionSpeedCaps.cs:15": "public const string Prediction",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:12-13": "/// <summary>Kiln.Combat's own",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:15-17": "/// <summary>Kiln.Combat's session row:",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:38-39": "if (t == null) ServiceCaps",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:43-49": "var attributesReady =",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:50-58": "if (t != null && CombatNative.V7",
-    "managed/services/Kiln.Combat/CombatCapabilities.cs:82-92": "private static void ReportRevives",
-    "managed/services/Kiln.Combat/CostRegen.cs:230": "public static IDisposable OnCost",
-    "managed/services/Kiln.Combat/CostRegen.cs:276": "public static IDisposable OnRegen",
-    "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:18-52": "private static void Report",
-    "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs:61-73": "if (!client)",
-    "native/core/abi/services/kiln_action_speed.h:60": "#define KILN_ACTION_SPEED_SERVICE",
-    "native/core/abi/services/kiln_attributes.h:52-65": "typedef struct KilnAttributesApi",
-    "native/core/abi/services/kiln_combat.h:30": "#define KILN_COMBAT_SERVICE",
-    "native/core/abi/services/kiln_combat_cast.h:59": "#define KILN_COMBAT_CAST_SERVICE",
-    "native/core/abi/services/kiln_combat_hostility.h:35": "#define KILN_COMBAT_HOSTILITY_SERVICE",
-    "native/core/abi/services/kiln_combat_modattr.h:1-20": "/* SPDX-License-Identifier",
-    "native/core/abi/services/kiln_combat_release.h:75": "#define KILN_COMBAT_RELEASE_SERVICE",
-    "native/core/abi/services/kiln_combat_resources.h:51": "#define KILN_COMBAT_RESOURCES_SERVICE",
-    "native/core/abi/services/kiln_combat_shelter.h:59": "#define KILN_COMBAT_SHELTER_SERVICE",
-    "native/core/abi/services/kiln_villager_guard.h:42": "#define KILN_VILLAGER_GUARD_SERVICE",
-    "native/services/combat/action_speed.cpp:503-523": {"text": "KilnResult activate()", "offset": 1},
-    "native/services/combat/action_speed.cpp:510": "auto seq_sub = gf::combat",
-    "native/services/combat/action_speed.cpp:510-520": "auto seq_sub = gf::combat",
-    "native/services/combat/action_speed.cpp:515": "auto bind_sub = gf::",
-    "native/services/combat/action_speed.cpp:517": "? gf::combat::graphEval",
-    "native/services/combat/action_speed.cpp:522": "}\n}\nif (g_parts & KILN_SPEED_BOW) {",
-    "native/services/combat/action_speed.cpp:525": "auto bow_sub = gf::combat",
-    "native/services/combat/action_speed.cpp:541-571": {"text": "return g_seq_on || g_bow_on", "offset": 1},
-    "native/services/combat/action_speed.cpp:562": "auto writer_sub = gf",
-    "native/services/combat/action_speed.cpp:564": "? gf::combat::impactPrepareHelper",
-    "native/services/combat/action_speed.cpp:567": "? gf::combat::animGraphSlotsUpdate",
-    "native/services/combat/action_speed.cpp:570": "? gf::combat::sequenceEventCollider::tap_colliderCreate",
-    "native/services/combat/action_speed.cpp:573": "? gf::combat::sequenceEventCollider::tap_colliderMove",
-    "native/services/combat/action_speed.cpp:1051-1084": "bool creature_wraps(",
-    "native/services/combat/action_speed.cpp:1325-1330": "KilnResult KILN_CALL t_set_remote_creature_instances",
-    "native/services/combat/action_speed.cpp:1511-1525": "if (!feat(\"combat.melee_sampling",
-    "native/services/combat/action_speed.cpp:1542-1596": "void creatures_ready",
-    "native/services/combat/action_speed.cpp:1592-1596": "if (lifecycle && g_cserver_pre",
-    "native/services/combat/action_speed.cpp:1614-1628": "g_owner = owner;",
-    "native/services/combat/action_speed.cpp:1623-1624": "cst(\"speed/seq.modrm",
-    "native/services/combat/action_speed.cpp:1631-1636": {"text": "if (client) {", "offset": 1},
-    "native/services/combat/action_speed.cpp:1631-1639": {"text": "if (client) {", "offset": 1},
-    "native/services/combat/action_speed.cpp:1640-1646": "if (feat(\"combat.bow_timing",
-    "native/services/combat/cast.cpp:232": "ev.newState = decided",
-    "native/services/combat/cast.cpp:264": "ev.count = count;",
-    "native/services/combat/cast.cpp:276": "ev.cancel();",
-    "native/services/combat/cast.cpp:399": "gf::Subscription s = rsm",
-    "native/services/combat/cast.cpp:415": "gf::Subscription s = pay",
-    "native/services/combat/cast.cpp:430": "gf::Subscription s = asu",
-    "native/services/combat/cast.cpp:546": "bool resolve_refunds",
-    "native/services/combat/cast.cpp:598": "api->register_service",
-    "native/services/combat/cast_core.h:85": "constexpr int32_t kMaxCount",
-    "native/services/combat/cast_core.h:166-172": "std::memcpy(params + L.p_charge",
-    "native/services/combat/cast_core.h:189": "constexpr uint32_t kWaivers",
-    "native/services/combat/combat.cpp:880-894": "// reaction, knockback",
-    "native/services/combat/combat.cpp:970": "bool inline_before(uint8_t",
-    "native/services/combat/combat.cpp:1263-1305": "void hk_fall_check(const",
-    "native/services/combat/combat.cpp:1313-1318": "void hk_fall_store(gf",
-    "native/services/combat/combat.cpp:1324-1338": "void hk_regen(gf::combat",
-    "native/services/combat/combat.cpp:1337": "ev.regenPoints = 0; //",
-    "native/services/combat/combat.cpp:1341-1347": "void hk_attr(const gf",
-    "native/services/combat/combat.cpp:1527-1530": {"text": "static const char kBody", "offset": 2},
-    "native/services/combat/combat.cpp:2476": "// kiln.attributes: every",
-    "native/services/combat/combat.cpp:2582-2629": "KilnResult KILN_CALL t_restore_shroud_time_by",
-    "native/services/combat/combat.cpp:2625": "return attr_add_id(registry",
-    "native/services/combat/combat.cpp:2754-2775": "KilnResult attr_change_shroud",
-    "native/services/combat/combat.cpp:2765": "if (!attr_add_id(registry(), loaded",
-    "native/services/combat/combat.cpp:3217-3269": "// where one is missing",
-    "native/services/combat/combat.cpp:3647-3722": "KilnResult attrs_read_one",
-    "native/services/combat/combat.cpp:3796-3866": {"text": "void resolve() {", "offset": 1},
-    "native/services/combat/combat.cpp:3798-3804": "cst(\"combat/actor.state\",",
-    "native/services/combat/combat.cpp:3806-3830": "const bool singletons",
-    "native/services/combat/combat.cpp:3828-3840": "cst(\"combat/hit.health_change",
-    "native/services/combat/combat.cpp:3832-3834": "E.hits_count == E.hits_pool",
-    "native/services/combat/combat.cpp:3832-3840": "E.hits_count == E.hits_pool",
-    "native/services/combat/combat.cpp:3835-3838": "if (g_hits_ok) H.size",
-    "native/services/combat/combat.cpp:3840-3851": "// Falls, regeneration",
-    "native/services/combat/combat.cpp:3850": "if (g_falls_ok) {\nE.fall_frame = frame - 0x100; // a negative rbp displacement (disp8)",
-    "native/services/combat/combat.cpp:3854": "g_regen_ok = g_health_ok",
-    "native/services/combat/combat.cpp:3909": "gf::combat::fallDamageInfliction::tap_fallStore::modify",
-    "native/services/combat/combat.cpp:3914": "gf::combat::fallDamageInfliction::tap_fallCheck::observe",
-    "native/services/combat/combat.cpp:3925": "g_tap_subs.regen_add =",
-    "native/services/combat/combat.cpp:3932": "gf::combat::changeAttributeValue::tap_attrChangeRecord::observe",
-    "native/services/combat/combat.cpp:3953": "auto c_after = gf::combat",
-    "native/services/combat/combat.cpp:3960": "auto a_after = gf::combat",
-    "native/services/combat/combat.cpp:3964-3969": "LOGE(\"hooking applyHitToEntity",
-    "native/services/combat/combat.cpp:4074-4111": "LOGW(\"kiln.world refused program kiln_combat_deaths",
-    "native/services/combat/combat.cpp:4090-4126": "void register_revives",
-    "native/services/combat/combat.cpp:4134-4144": "g_inline_layout = kc::inlinehit::resolve(",
-    "native/services/combat/combat.cpp:4255-4262": "kc::hostility::boot(",
-    "native/services/combat/combat.cpp:4256": "// the villager guard: on",
-    "native/services/combat/combat.cpp:4264": "api->register_service(owner, KilnStr{KILN_ATTRIBUTES_SERVICE",
-    "native/services/combat/combat_internal.h:29-40": "// HitCandidate (keen",
-    "native/services/combat/combat_internal.h:34-40": "int64_t size = 0x150",
-    "native/services/combat/costregen.cpp:1-10": "// SPDX-License-Identifier",
-    "native/services/combat/costregen.cpp:168": "cost_link(d->fn, d->",
-    "native/services/combat/costregen.cpp:186": "if (regen_dispatch(d",
-    "native/services/combat/costregen.cpp:233": "gf::Subscription s = gf::combat::costReader",
-    "native/services/combat/costregen.cpp:251": "gf::Subscription s = gf::combat::regenRamp",
-    "native/services/combat/costregen.cpp:405": "report(kCostRow, sizeof",
-    "native/services/combat/costregen.cpp:407": "report(kRegenRow, sizeof",
-    "native/services/combat/creature_speed.h:701-750": "inline float authority_clock",
-    "native/services/combat/creature_speed.h:753-762": "inline bool current(",
-    "native/services/combat/creature_speed.h:775-796": "inline float presentation_clock",
-    "native/services/combat/creature_speed.h:805-817": "inline float graph_rate",
-    "native/services/combat/creature_speed.h:827-843": "inline void seq_clock_all",
-    "native/services/combat/creature_speed.h:846-888": "inline void graph_bind_all",
-    "native/services/combat/environment_damage.cpp:1": "// SPDX-License-Identifier",
-    "native/services/combat/environment_damage.cpp:165-170": "if (world->game_program_wrap",
-    "native/services/combat/hostility.cpp:1-10": "// SPDX-License-Identifier",
-    "native/services/combat/hostility.cpp:194": "void attach_all() {",
-    "native/services/combat/hostility.cpp:194-210": "void attach_all() {",
-    "native/services/combat/hostility.cpp:376-405": {"text": "void boot(const KilnApi* api, KilnOwner owner) {", "offset": 1},
-    "native/services/combat/hostility.cpp:385": "cst(\"combat/pvp.ctx_impact",
-    "native/services/combat/hostility.cpp:387": "F.var_offset >= 0 &&",
-    "native/services/combat/hostility.cpp:411-412": "g_natives = why.empty",
-    "native/services/combat/hostility_core.h:33": "constexpr uint16_t kExpectedEnemyMask",
-    "native/services/combat/inline_hit_layout.h:59": "inline bool check_members(",
-    "native/services/combat/inline_hit_layout.h:110": "inline Layout resolve(",
-    "native/services/combat/inline_hit_layout.h:170": "inline bool agrees(Layout",
-    "native/services/combat/inline_hit_layout.h:218": "inline void changed(",
-    "native/services/combat/modattr.cpp:1-5": "// SPDX-License-Identifier",
-    "native/services/combat/modattr_core.h:1-24": "// SPDX-License-Identifier",
-    "native/services/combat/release.cpp:179": "ev.count = count;",
-    "native/services/combat/release.cpp:260": "gf::Subscription s_spawn",
-    "native/services/combat/release.cpp:262": "gf::Subscription s_count",
-    "native/services/combat/release.cpp:312": "bool resolve() {",
-    "native/services/combat/release_core.h:288-300": "std::memcpy(v, params",
-    "native/services/combat/release_core.h:297-300": "if (!shot->consume) params",
-    "native/services/combat/sampler_bind.h:71-79": "const Want w[] = {{v",
-    "native/services/combat/shelter.cpp:1-20": "// SPDX-License-Identifier",
-    "native/services/combat/shelter.cpp:157-167": {"text": "std::string buffs;", "offset": 1},
-    "native/services/combat/shelter.cpp:550-580": "if (g_types && g_types",
-    "native/services/combat/shelter.cpp:563": "const bool feature =",
-    "native/services/combat/shelter.cpp:563-573": "const bool feature =",
-    "native/services/combat/shelter.cpp:569": "g_api->constant(ks(\"combat/shelter.applied",
-    "native/services/combat/shelter_core.h:268-269": "constexpr uint32_t kBuffArgTarget",
-    "native/services/combat/speed_core.h:1120": "\n// Site 10: rax = rbp + bow_params = the fresh WeaponParameters; r12 = the row accessor. The site builds them for every",
-    "native/services/combat/tests/environment_damage_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/combat/tests/inline_hit_dump_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/combat/tests/inline_hit_test.cpp:1": "// SPDX-License-Identifier",
-    "native/services/content/villagercombat.hpp:41": "constexpr char kGuardRow",
-    "native/services/content/villagercombat.hpp:41-44": "constexpr char kGuardRow",
-    "sigdb/symbols/server.d/combat-cast.json:1": "{\n\"format\": 1,",
-    "sigdb/symbols/server.d/combat-release.json:1": "{\n\"format\": 1,"
+    "managed/services/Kiln.Combat/ActionSpeedCaps.cs#SpeedCaps": [
+      "internal static unsafe"
+    ],
+    "managed/services/Kiln.Combat/ActionSpeedCaps.cs#SpeedCaps.Prediction": [
+      "public const string Prediction"
+    ],
+    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.Attributes": [
+      "/// <summary>Kiln.Combat's session row:"
+    ],
+    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.HoldFilter": [
+      "/// <summary>Kiln.Combat's own"
+    ],
+    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.Report": [
+      "if (t == null) ServiceCaps",
+      "var attributesReady =",
+      "if (t != null && CombatNative.V7"
+    ],
+    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportRevives": [
+      "private static void ReportRevives"
+    ],
+    "managed/services/Kiln.Combat/CostRegen.cs#Combat.OnCost": [
+      "public static IDisposable OnCost"
+    ],
+    "managed/services/Kiln.Combat/CostRegen.cs#Combat.OnRegen": [
+      "public static IDisposable OnRegen"
+    ],
+    "managed/services/Kiln.Combat/CreatureAttackSpeedCaps.cs#CreatureSpeedCaps.Report": [
+      "private static void Report",
+      "if (!client)"
+    ],
+    "native/core/abi/services/kiln_action_speed.h#KILN_ACTION_SPEED_SERVICE": [
+      "#define KILN_ACTION_SPEED_SERVICE"
+    ],
+    "native/core/abi/services/kiln_attributes.h#KilnAttributesApi": [
+      "typedef struct KilnAttributesApi"
+    ],
+    "native/core/abi/services/kiln_combat.h#KILN_COMBAT_SERVICE": [
+      "#define KILN_COMBAT_SERVICE"
+    ],
+    "native/core/abi/services/kiln_combat_cast.h#KILN_COMBAT_CAST_SERVICE": [
+      "#define KILN_COMBAT_CAST_SERVICE"
+    ],
+    "native/core/abi/services/kiln_combat_hostility.h#KILN_COMBAT_HOSTILITY_SERVICE": [
+      "#define KILN_COMBAT_HOSTILITY_SERVICE"
+    ],
+    "native/core/abi/services/kiln_combat_release.h#KILN_COMBAT_RELEASE_SERVICE": [
+      "#define KILN_COMBAT_RELEASE_SERVICE"
+    ],
+    "native/core/abi/services/kiln_combat_resources.h#KILN_COMBAT_RESOURCES_SERVICE": [
+      "#define KILN_COMBAT_RESOURCES_SERVICE"
+    ],
+    "native/core/abi/services/kiln_combat_shelter.h#KILN_COMBAT_SHELTER_SERVICE": [
+      "#define KILN_COMBAT_SHELTER_SERVICE"
+    ],
+    "native/core/abi/services/kiln_villager_guard.h#KILN_VILLAGER_GUARD_SERVICE": [
+      "#define KILN_VILLAGER_GUARD_SERVICE"
+    ],
+    "native/services/combat/action_speed.cpp#activate": [
+      "KilnResult activate()",
+      "auto seq_sub = gf::combat",
+      "auto bind_sub = gf::",
+      "? gf::combat::graphEval",
+      "}\n}\nif (g_parts & KILN_SPEED_BOW) {",
+      "auto bow_sub = gf::combat"
+    ],
+    "native/services/combat/action_speed.cpp#activate_sampler": [
+      "// ---- the sampler'",
+      "auto writer_sub = gf",
+      "? gf::combat::impactPrepareHelper",
+      "? gf::combat::animGraphSlotsUpdate",
+      "? gf::combat::sequenceEventCollider::tap_colliderCreate",
+      "? gf::combat::sequenceEventCollider::tap_colliderMove"
+    ],
+    "native/services/combat/action_speed.cpp#boot": [
+      "g_owner = owner;",
+      "cst(\"speed/seq.modrm",
+      "if (client) {",
+      "if (feat(\"combat.bow_timing"
+    ],
+    "native/services/combat/action_speed.cpp#boot_sampler": [
+      "if (!feat(\"combat.melee_sampling"
+    ],
+    "native/services/combat/action_speed.cpp#creature_wraps": [
+      "bool creature_wraps("
+    ],
+    "native/services/combat/action_speed.cpp#creatures_ready": [
+      "void creatures_ready",
+      "if (lifecycle && g_cserver_pre"
+    ],
+    "native/services/combat/action_speed.cpp#t_set_remote_creature_instances": [
+      "KilnResult KILN_CALL t_set_remote_creature_instances"
+    ],
+    "native/services/combat/cast.cpp#boot": [
+      "api->register_service"
+    ],
+    "native/services/combat/cast.cpp#install_phases": [
+      "gf::Subscription s = rsm"
+    ],
+    "native/services/combat/cast.cpp#install_refunds_locked": [
+      "gf::Subscription s = pay"
+    ],
+    "native/services/combat/cast.cpp#install_release": [
+      "gf::Subscription s = asu"
+    ],
+    "native/services/combat/cast.cpp#on_cost_pay": [
+      "ev.cancel();"
+    ],
+    "native/services/combat/cast.cpp#on_impact_count": [
+      "ev.count = count;"
+    ],
+    "native/services/combat/cast.cpp#on_state": [
+      "ev.newState = decided"
+    ],
+    "native/services/combat/cast.cpp#resolve_refunds": [
+      "bool resolve_refunds"
+    ],
+    "native/services/combat/cast_core.h#decide": [
+      "std::memcpy(params + L.p_charge"
+    ],
+    "native/services/combat/cast_core.h#kMaxCount": [
+      "constexpr int32_t kMaxCount"
+    ],
+    "native/services/combat/cast_core.h#kWaivers": [
+      "constexpr uint32_t kWaivers"
+    ],
+    "native/services/combat/combat.cpp#attr_change_shroud": [
+      "KilnResult attr_change_shroud",
+      "if (!attr_add_id(registry(), loaded"
+    ],
+    "native/services/combat/combat.cpp#attrs_read_one": [
+      "KilnResult attrs_read_one"
+    ],
+    "native/services/combat/combat.cpp#damage_impl": [
+      "// where one is missing"
+    ],
+    "native/services/combat/combat.cpp#g_pets": [
+      "// reaction, knockback"
+    ],
+    "native/services/combat/combat.cpp#hk_attr": [
+      "void hk_attr(const gf"
+    ],
+    "native/services/combat/combat.cpp#hk_fall_check": [
+      "void hk_fall_check(const"
+    ],
+    "native/services/combat/combat.cpp#hk_fall_store": [
+      "void hk_fall_store(gf"
+    ],
+    "native/services/combat/combat.cpp#hk_regen": [
+      "void hk_regen(gf::combat",
+      "ev.regenPoints = 0; //"
+    ],
+    "native/services/combat/combat.cpp#inline_before": [
+      "bool inline_before(uint8_t"
+    ],
+    "native/services/combat/combat.cpp#install_hooks": [
+      "auto c_after = gf::combat",
+      "auto a_after = gf::combat",
+      "LOGE(\"hooking applyHitToEntity"
+    ],
+    "native/services/combat/combat.cpp#kiln_plugin_main": [
+      "kc::hostility::boot(",
+      "// the villager guard: on",
+      "api->register_service(owner, KilnStr{KILN_ATTRIBUTES_SERVICE"
+    ],
+    "native/services/combat/combat.cpp#on_ready": [
+      "g_inline_layout = kc::inlinehit::resolve("
+    ],
+    "native/services/combat/combat.cpp#register_revives": [
+      "// The revives program",
+      "void register_revives"
+    ],
+    "native/services/combat/combat.cpp#resolve": [
+      "void resolve() {",
+      "cst(\"combat/actor.state\",",
+      "const bool singletons",
+      "cst(\"combat/hit.health_change",
+      "E.hits_count == E.hits_pool",
+      "if (g_hits_ok) H.size",
+      "// Falls, regeneration",
+      "if (g_falls_ok) {\nE.fall_frame = frame - 0x100; // a negative rbp displacement (disp8)",
+      "g_regen_ok = g_health_ok"
+    ],
+    "native/services/combat/combat.cpp#resolve_attributes": [
+      "// kiln.attributes: every"
+    ],
+    "native/services/combat/combat.cpp#sync_mid_hooks": [
+      "gf::combat::fallDamageInfliction::tap_fallStore::modify",
+      "gf::combat::fallDamageInfliction::tap_fallCheck::observe",
+      "g_tap_subs.regen_add =",
+      "gf::combat::changeAttributeValue::tap_attrChangeRecord::observe"
+    ],
+    "native/services/combat/combat.cpp#t_restore_shroud_time_by": [
+      "KilnResult KILN_CALL t_restore_shroud_time_by",
+      "return attr_add_id(registry"
+    ],
+    "native/services/combat/combat.cpp#villager_guard_arm": [
+      "static const char kBody"
+    ],
+    "native/services/combat/combat_internal.h#HitOffsets": [
+      "// HitCandidate (keen",
+      "int64_t size = 0x150"
+    ],
+    "native/services/combat/costregen.cpp#boot": [
+      "report(kCostRow, sizeof",
+      "report(kRegenRow, sizeof"
+    ],
+    "native/services/combat/costregen.cpp#install_cost": [
+      "gf::Subscription s = gf::combat::costReader"
+    ],
+    "native/services/combat/costregen.cpp#install_regen": [
+      "gf::Subscription s = gf::combat::regenRamp"
+    ],
+    "native/services/combat/costregen.cpp#on_cost": [
+      "cost_link(d->fn, d->"
+    ],
+    "native/services/combat/costregen.cpp#on_regen": [
+      "if (regen_dispatch(d"
+    ],
+    "native/services/combat/creature_speed.h#authority_clock": [
+      "inline float authority_clock"
+    ],
+    "native/services/combat/creature_speed.h#current": [
+      "inline bool current("
+    ],
+    "native/services/combat/creature_speed.h#graph_bind_all": [
+      "inline void graph_bind_all"
+    ],
+    "native/services/combat/creature_speed.h#graph_rate": [
+      "inline float graph_rate"
+    ],
+    "native/services/combat/creature_speed.h#presentation_clock": [
+      "inline float presentation_clock"
+    ],
+    "native/services/combat/creature_speed.h#seq_clock_all": [
+      "inline void seq_clock_all"
+    ],
+    "native/services/combat/environment_damage.cpp#tick": [
+      "if (world->game_program_wrap"
+    ],
+    "native/services/combat/hostility.cpp#attach_all": [
+      "void attach_all() {"
+    ],
+    "native/services/combat/hostility.cpp#boot": [
+      "void boot(const KilnApi* api, KilnOwner owner) {",
+      "cst(\"combat/pvp.ctx_impact",
+      "F.var_offset >= 0 &&",
+      "g_natives = why.empty"
+    ],
+    "native/services/combat/hostility_core.h#kExpectedEnemyMask": [
+      "constexpr uint16_t kExpectedEnemyMask"
+    ],
+    "native/services/combat/inline_hit_layout.h#agrees": [
+      "inline bool agrees(Layout"
+    ],
+    "native/services/combat/inline_hit_layout.h#changed": [
+      "inline void changed("
+    ],
+    "native/services/combat/inline_hit_layout.h#check_members": [
+      "inline bool check_members("
+    ],
+    "native/services/combat/inline_hit_layout.h#resolve": [
+      "inline Layout resolve("
+    ],
+    "native/services/combat/release.cpp#install_links": [
+      "gf::Subscription s_spawn",
+      "gf::Subscription s_count"
+    ],
+    "native/services/combat/release.cpp#on_count": [
+      "ev.count = count;"
+    ],
+    "native/services/combat/release.cpp#resolve": [
+      "bool resolve() {"
+    ],
+    "native/services/combat/release_core.h#spawn": [
+      "std::memcpy(v, params",
+      "if (!shot->consume) params"
+    ],
+    "native/services/combat/sampler_bind.h#layout_of": [
+      "const Want w[] = {{v"
+    ],
+    "native/services/combat/shelter.cpp#on_ready": [
+      "if (g_types && g_types",
+      "const bool feature =",
+      "g_api->constant(ks(\"combat/shelter.applied"
+    ],
+    "native/services/combat/shelter.cpp#report_row": [
+      "std::string buffs;"
+    ],
+    "native/services/combat/shelter_core.h#kBuffArgTarget": [
+      "constexpr uint32_t kBuffArgTarget"
+    ],
+    "native/services/combat/speed_core.h": [
+      "\n// Site 10: rax = rbp + bow_params = the fresh WeaponParameters; r12 = the row accessor. The site builds them for every"
+    ],
+    "native/services/content/villagercombat.hpp#kGuardRow": [
+      "constexpr char kGuardRow"
+    ],
+    "sigdb/symbols/server.d/combat-cast.json": [
+      "{\n\"format\": 1,"
+    ],
+    "sigdb/symbols/server.d/combat-release.json": [
+      "{\n\"format\": 1,"
+    ]
   }
 }

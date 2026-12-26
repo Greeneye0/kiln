@@ -1,0 +1,2 @@
+# Tests that measure time: the full check runs them alone, after the others (pipeline/checks/managed.toml). One a line.
+QueriesTests.DoorTests.A_door_check_stays_cheap_with_many_doors   # under 200 microseconds a check, by the clock

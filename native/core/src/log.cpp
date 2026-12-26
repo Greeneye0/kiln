@@ -28,7 +28,8 @@ struct Entry {
 constexpr size_t kMaxQueued = 20000;
 
 std::mutex g_mutex;
-std::condition_variable g_cv;
+std::condition_variable g_cv, g_written;
+bool g_writing = false;  // the writer has lines that are not in the file yet
 std::deque<Entry> g_queue;
 std::FILE* g_file = nullptr;
 std::atomic<int> g_level{KILN_LOG_INFO};
@@ -120,6 +121,7 @@ void writer_main() {
             std::unique_lock lock(g_mutex);
             g_cv.wait(lock, [] { return !g_queue.empty(); });
             batch.swap(g_queue);
+            g_writing = true;
         }
         for (const Entry& e : batch) {
             if (e.game)
@@ -129,6 +131,11 @@ void writer_main() {
         }
         batch.clear();
         if (g_file) std::fflush(g_file);
+        {
+            std::lock_guard lock(g_mutex);
+            g_writing = false;
+        }
+        g_written.notify_all();
     }
 }
 
@@ -192,6 +199,11 @@ void start() {
 void set_level(int level) { g_level.store(level); }
 
 int64_t current_line_time() { return t_line_ns; }
+
+bool settle(unsigned ms) {
+    std::unique_lock lock(g_mutex);
+    return g_written.wait_for(lock, std::chrono::milliseconds(ms), [] { return g_queue.empty() && !g_writing; });
+}
 
 void write(int level, std::string_view source, std::string_view text) {
     if (level <= g_level.load(std::memory_order_relaxed)) write_unfiltered(level, source, text);

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -697,6 +698,7 @@ struct ServedBlob {
     ContentHash hash;
     Bytes data;
     std::string what;
+    std::string mod{};  // the mod it was cooked for, the first one when mods share it; empty: Kiln's own
 };
 struct ServedResource {
     Guid guid;
@@ -855,6 +857,42 @@ std::vector<MaterialRecord> carry_merge(const std::vector<MaterialRecord>& now, 
 // The threads a cook takes on a machine with that many: all but two, which stay free for the rest, but never under four where there are
 // four (with two, a first build on a CPU of four took 1.6 times as long). 0 (not known): one.
 unsigned cook_threads(unsigned cores);
+// What a cook made from one of a mod's files (a particle texture, a particle shader), for a later cook of this process: define_json, which
+// defines the effects of a mod's data files again one by one, takes it from the boot build's while the file is the same, instead of
+// encoding the texture or verifying and linking the shader again. Facts only, no pixels and no module: the boot build serves those.
+struct FileRecord {
+    uint64_t size = 0;
+    int64_t time = 0;  // size and write time when it was read: while both stay, the file is not read again (0: not known)
+    ContentHash file;  // of its bytes: they decide when size or time differ
+    // a particle texture
+    Guid guid;
+    uint32_t width = 0, height = 0, levels = 0, ranges = 0;
+    // a particle shader: the module linked into Kiln's sprite, and what the cook said about it
+    ContentHash module;
+    std::string note;
+};
+struct FileRecords {
+    mutable std::mutex mu;
+    std::map<std::string, FileRecord> by_key;  // under mu
+    bool get(const std::string& key, FileRecord* out) const {
+        std::lock_guard lk(mu);
+        const auto it = by_key.find(key);
+        if (it == by_key.end()) return false;
+        *out = it->second;
+        return true;
+    }
+    void put(const std::string& key, FileRecord r) {
+        std::lock_guard lk(mu);
+        try {  // a record is a hint for later: losing it (out of memory) costs only that
+            by_key[key] = std::move(r);
+        } catch (...) {
+        }
+    }
+    void clear() {
+        std::lock_guard lk(mu);
+        by_key.clear();
+    }
+};
 struct CookOptions {
     GameCounts game;
     Capacity capacity;
@@ -906,6 +944,12 @@ struct CookOptions {
     // An empty callback means no client renderer (dedicated server or offline tool), so there is no model or sprite lookup.
     enum class ModelAnswer { Known, Unknown, Refused };
     std::function<ModelAnswer(const std::string& key, Guid* model, std::string* why)> model_of;
+    // The particle textures and shaders of mods' files (FileRecord), by mod, folder and file. kiln-vfx's boot build fills `record_files`,
+    // its definitions from code read `known_files`. A file taken from a record adds nothing to the result's blobs and resources (the boot
+    // build serves it); the report and the VFX are the same. Never `known_files` for a result that is served: size and write time miss a
+    // file replaced by one with both the same, which must not reach what the game draws. Not owned; null: every file is built.
+    FileRecords* record_files = nullptr;
+    const FileRecords* known_files = nullptr;
 };
 struct CookResult {
     std::vector<ServedBlob> blobs;
@@ -921,6 +965,8 @@ struct CookResult {
     uint32_t used_decals = 0;
     uint32_t materials_built = 0, materials_reused = 0;  // built from their textures; taken from a MaterialRecord
     uint32_t materials_carried = 0;                      // maps from the texture cache by a carried MaterialRecord
+    uint32_t textures_built = 0, textures_reused = 0;    // particle textures built (encoded or read from the cache); taken from a FileRecord
+    uint32_t shaders_linked = 0, shaders_reused = 0;     // the same for mods' particle shaders, verified and linked
     std::vector<std::string> carry_notes;                // why a material with a carried record was built in full
     uint64_t used_mesh_bytes = 0;
     // Kiln's surface module with every transparent material whose hook passed (link_surface_module); empty: none. Not served as a blob: the

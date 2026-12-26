@@ -45,6 +45,7 @@
 #include <string>
 #include <vector>
 
+#include "../core_version.h"
 #include "../hook_owner.h"
 #include "../log.h"
 #include "nlohmann/json.hpp"

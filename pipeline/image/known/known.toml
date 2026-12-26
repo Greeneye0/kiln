@@ -1,0 +1,21 @@
+# Written by image.py known --pin; not by hand. The outputs of the five known steps in the image of these contents.
+schema = 1
+contents = "7d08f41e0add430b2d764802321aed5e3b02c7314e8554fa71653aa0e392bcfa"
+
+[step.win-dll]
+"known.dll" = "3510ff56f8d3a841f88f508d038f7f1d0e603ae573cc7ce3a576dcd3396f9a6d"
+
+[step.rust-linux]
+"known-linux" = "e1e6ce22c605c947a15da9bd0a9ec45c693fbe494b16fe8cd762b13fc3eaa4e5"
+
+[step.rust-windows]
+"known_windows.dll" = "e5ee7e5897b571a699b4853815e014364b893b2cc5e432dcd5f88aa6cf6ac4ff"
+"known_windows.pdb" = "3db908a5051d78ef5cc6b38eb0bec84bacad35d496c21269e156f2676b5d9872"
+
+[step.dotnet-lib]
+"Known.deps.json" = "53024fe8d9259f04ccff9d84e1c8230b9632b4bbc4f47b587cb49c58be129cee"
+"Known.dll" = "782a4e6e456ad38653fa25159f8ae7612a83d667e2c36b78520d80c87923c821"
+"Known.pdb" = "c0d9225dd5ff662814cab1c24ec52405f297d091d2955b4824fa4a17435eff0a"
+
+[step.nsis-setup]
+"known-setup.exe" = "f1a0194e5ce48c51d4d1559a062a819107b1c6275545c4d5c5f95f9a365453a1"

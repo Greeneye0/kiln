@@ -655,7 +655,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
             side: Some(m.side),
         });
     }
-    let kiln = crate::state::read_boot(server_dir).ok().flatten().map(|b| b.kiln).unwrap_or_else(|| crate::VERSION.to_string());
+    let kiln = crate::state::read_boot(server_dir).ok().flatten().map(|b| b.kiln).unwrap_or_else(|| crate::version().to_string());
     let manifest = ModpackManifest {
         format: 1,
         name: name.trim().to_string(),
@@ -822,7 +822,7 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
         .timeout_connect(Some(std::time::Duration::from_secs(20)))
         .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
         .max_redirects(5)
-        .user_agent(format!("kiln-launcher/{}", crate::VERSION))
+        .user_agent(format!("kiln-launcher/{}", crate::version()))
         .build()
         .into();
     progress.report(None, &format!("connecting to {url}"));

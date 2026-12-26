@@ -1,0 +1,11 @@
+{
+  "id": "names-probe",
+  "name": "names probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "NamesProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Asks the names and descriptions of added items the moment they are listed, then renames names-pack, reloads it and unloads it."
+}

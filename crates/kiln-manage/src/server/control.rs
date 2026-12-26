@@ -632,7 +632,7 @@ fn sync_impl_with(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef
         if was_disabled {
             std::fs::write(tmp.join(DISABLED), b"")?;
         }
-        let m = SourceMarker { format: 1, library: r.clone(), synced: crate::util::now_rfc3339(), by: format!("kiln-launcher {}", crate::VERSION) };
+        let m = SourceMarker { format: 1, library: r.clone(), synced: crate::util::now_rfc3339(), by: format!("kiln-launcher {}", crate::version()) };
         crate::util::write_json_atomic(&tmp.join(MARKER), &m)?;
         let signature = if r.kind.is_engine() {
             let mut files = payload_files(&tmp, r.kind)?;

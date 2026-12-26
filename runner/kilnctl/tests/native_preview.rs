@@ -12,13 +12,21 @@ impl Drop for Scratch {
     fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
 }
 
+/// The version the program's main handed over (kiln_manage::buildinfo) is this tree's.
+#[test]
+fn kilnctl_says_this_builds_version() {
+    let out = Command::new(env!("CARGO_BIN_EXE_kilnctl")).arg("--version").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), format!("kilnctl {}", kiln_manage::version()));
+}
+
 #[test]
 fn unbound_profile_show_uses_cli_build_not_an_installed_games_receipt() {
     let t = Scratch(std::env::temp_dir().join(format!("kilnctl-native-preview-{}", std::process::id())));
     std::fs::create_dir_all(&t.0).unwrap();
     let dirs = DataDirs::at(t.0.join("data"));
     let mut refs: Vec<LibraryRef> = Vec::new();
-    for (id, floor) in [("current", format!(">={}", kiln_manage::VERSION)), ("future", ">=999.0.0-dev.1".into())] {
+    for (id, floor) in [("current", format!(">={}", kiln_manage::version())), ("future", ">=999.0.0-dev.1".into())] {
         let src = t.0.join(id);
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("native.json"), serde_json::to_string(&serde_json::json!({
@@ -57,6 +65,6 @@ fn unbound_profile_show_uses_cli_build_not_an_installed_games_receipt() {
     assert!(!current.contains("requires"), "{text}");
     let future = text.lines().find(|l| l.contains("native future ")).unwrap();
     assert!(future.contains(">=999.0.0-dev.1"), "{text}");
-    assert!(future.contains(kiln_manage::VERSION), "{text}");
+    assert!(future.contains(kiln_manage::version()), "{text}");
     assert!(!text.contains("installed runtime compatibility is unknown"), "unbound, not a receipt failure: {text}");
 }

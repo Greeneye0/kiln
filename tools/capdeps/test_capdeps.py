@@ -4,16 +4,16 @@ import contextlib
 import io
 import json
 import os
-import shutil
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import capdeps  # noqa: E402
+import scopes  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 
@@ -27,9 +27,13 @@ def write(root, rel, text):
 
 def entry(**kw):
     e = {"kind": "sigdb-feature", "sides": ["server"], "producer": "kiln.items", "class": 1, "confidence": "checked",
-         "evidence": ["native/services/items/items.cpp:2"]}
+         "evidence": ["native/services/items/items.cpp#g"]}
     e.update(kw)
     return e
+
+
+ITEMS_CPP = "native/services/items/items.cpp"
+ITEMS = ITEMS_CPP + "#g"
 
 
 class Fixture(unittest.TestCase):
@@ -72,7 +76,7 @@ class Fixture(unittest.TestCase):
             "items.equip_sets": entry(kind="service-row", inputs={"capabilities": ["kiln.items"]}),
         }
         self.not_rows = {"items.not_a_row": "a log key"}
-        self.anchors = {"native/services/items/items.cpp:2": "void g()"}  # None: no anchors file
+        self.anchors = {"native/services/items/items.cpp#g": ["void g()"]}  # None: no anchors file
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -85,7 +89,7 @@ class Fixture(unittest.TestCase):
             if os.path.isfile(p):
                 os.remove(p)
         else:
-            write(self.root, f"{capdeps.ANCHOR_DIR}/items.json", {"format": 1, "area": "items", "anchors": self.anchors})
+            write(self.root, f"{capdeps.ANCHOR_DIR}/items.json", {"format": 2, "area": "items", "anchors": self.anchors})
 
     def run_check(self, caps_json=(), write_files=True):
         if write_files:
@@ -111,7 +115,7 @@ class Clean(Fixture):
     def test_clean_manifest_passes_without_warnings(self):
         self.assertEqual(self.run_check(), 0, self.out)
         self.assertEqual(self.warns(), [])
-        self.assertIn("capdeps: OK: 7 entries (class 1: 4, 2: 1, 3: 0, 4: 2), 1 citations (1 anchored), 0 errors, "
+        self.assertIn("capdeps: OK: 7 entries (class 1: 4, 2: 1, 3: 0, 4: 2), 1 citations (1 snippets), 0 errors, "
                       "0 warnings", self.out)
 
 
@@ -343,32 +347,32 @@ class Classes(Fixture):
         self.manifest['items.write']['writes'] = [{'what': 'gate', 'engineProfile': ['notAProfileSection']}]
         self.assertError('engine profile section notAProfileSection')
 
-    def test_literals_cite_a_line(self):
+    def test_literals_cite_a_function(self):
         w = self.manifest["items.write"]["writes"][0]
-        w["literals"] = ["native/services/items/items.cpp:2 kSize = 0xb20"]
+        w["literals"] = [f"{ITEMS} kSize = 0xb20"]
         self.assertEqual(self.run_check(), 0, self.out)
-        w["literals"] = ["kSize = 0xb20"]
-        self.assertError('literal "kSize = 0xb20"')
-        w["literals"] = ["native/services/items/items.cpp:99 kSize"]
-        self.assertError("evidence native/services/items/items.cpp:99: the file has")
+        w["literals"] = ["0xb20"]
+        self.assertError('literal "0xb20"')
+        w["literals"] = ["native/services/items/nope.cpp#g kSize"]
+        self.assertError("evidence native/services/items/nope.cpp#g: no such file")
 
     def test_a_read_may_name_its_literals_too(self):
-        self.manifest["items.read"]["inputs"] = {"literals": ["native/services/items/items.cpp:2 out[0x24]"]}
+        self.manifest["items.read"]["inputs"] = {"literals": [f"{ITEMS} out[0x24]"]}
         self.assertEqual(self.run_check(), 0, self.out)
         self.manifest["items.read"]["inputs"] = {"literals": ["out[0x24]"]}
         self.assertError('literal "out[0x24]"')
 
 
 class Format(Fixture):
-    def test_evidence_must_be_a_real_line(self):
-        self.manifest["items.read"]["evidence"] = ["native/services/items/items.cpp:1-3"]
+    def test_evidence_names_a_function_of_a_real_file(self):
+        self.manifest["items.read"]["evidence"] = [ITEMS_CPP]  # a whole file
         self.assertEqual(self.run_check(), 0, self.out)
-        self.manifest["items.read"]["evidence"] = ["native/services/items/items.cpp:40"]
-        self.assertError("the file has")
-        self.manifest["items.read"]["evidence"] = ["native/services/items/nope.cpp:1"]
+        self.manifest["items.read"]["evidence"] = [f"{ITEMS_CPP}:2"]
+        self.assertError(f"{ITEMS_CPP}:2 names a line, and lines move: cite the function, type, key or heading")
+        self.manifest["items.read"]["evidence"] = ["native/services/items/nope.cpp#g"]
         self.assertError("no such file")
-        self.manifest["items.read"]["evidence"] = ["items.cpp"]
-        self.assertError('"<repo path>:<line>"')
+        self.manifest["items.read"]["evidence"] = ["see items.cpp"]
+        self.assertError('"<repo path>#<function, type, key or heading>"')
 
     def test_unknown_keys_and_bad_sides(self):
         self.manifest["items.read"]["optionalFeatures"] = []
@@ -403,283 +407,281 @@ class Cycles(Fixture):
         self.assertEqual(capdeps.find_cycle({"a": {"a"}}), ["a", "a"])
 
 
-ITEMS_CPP = ('// items\nvoid g() { caps->report(owner, ks("items.equip_sets"), 1, 0, ks("")); }\n'
-             'const char* k = "items.not_a_row";\n')
-ITEMS_CITE = "native/services/items/items.cpp"
+TEXT = ('// items\nvoid g() { caps->report(owner, ks("items.equip_sets"), 1, 0, ks("")); }\n'
+        'const char* k = "items.not_a_row";\n')
 
 
-class Anchors(Fixture):
-    """A citation's anchor is a snippet of the code it cites; the check fails a citation whose code moved away."""
+class Snippets(Fixture):
+    """A citation names a function; its snippets are the code it was written for, and must still be inside."""
 
     def read(self, rel):
         with open(os.path.join(self.root, rel), encoding="utf-8") as fh:
             return fh.read()
 
-    def move_items_cpp(self, lines, head="// pad\n"):
-        write(self.root, ITEMS_CITE, head * lines + ITEMS_CPP)
+    def code(self, text):
+        write(self.root, ITEMS_CPP, text)
 
-    def test_an_anchor_at_its_place_holds(self):
-        self.assertEqual(self.run_check(), 0, self.out)
-        self.assertEqual(self.warns(), [])
-        self.assertIn("1 citations (1 anchored)", self.out)
-
-    def test_code_moved_away_from_its_citation_is_an_error_naming_where_it_went(self):
-        # The 12-04 bug: a merge moved the code down; the cited line still exists, so the line check alone passed.
-        self.move_items_cpp(19)
-        self.anchors = None
-        self.assertEqual(self.run_check(), 0, self.out)  # without an anchor: only a warning, the old blind spot
-        self.anchors = {f"{ITEMS_CITE}:2": "void g()"}
-        self.assertError(f'evidence {ITEMS_CITE}:2 no longer holds the code it cites: its anchor "void g()" is on line '
-                         f'21 now, so the citation is {ITEMS_CITE}:21 (capdeps.py --fix rewrites it)')
-        self.assertTrue(any("items.base (and 6 more)" in e for e in self.errors()), self.out)  # once per citation
-
-    def test_a_move_shorter_than_the_cited_range_is_caught(self):
-        # RulesCapabilities.cs moved 19 lines under a 24-line citation: an anchor anywhere inside the range would pass.
-        write(self.root, "native/services/items/range.cpp",
-              "".join(f"int line_{i} = {i};\n" for i in range(1, 5)) + "bool range_function(int x) {\n" +
-              "".join(f"    step_{i}(x);\n" for i in range(22)) + "}\n")
-        self.manifest["items.read"]["evidence"] = ["native/services/items/range.cpp:5-28"]
-        self.anchors["native/services/items/range.cpp:5-28"] = "bool range_function"
-        self.assertEqual(self.run_check(), 0, self.out)
-        with open(os.path.join(self.root, "native/services/items/range.cpp"), encoding="utf-8") as fh:
-            text = fh.read()
-        write(self.root, "native/services/items/range.cpp", "// a\n// b\n// c\n" + text)
-        self.assertError('its anchor "bool range_function" is on line 8 now, so the citation is '
-                         'native/services/items/range.cpp:8-31')
-
-    def test_fix_moves_the_citation_and_its_anchor_and_nothing_else(self):
-        self.write_manifest()
-        before = self.read("sigdb/capabilities/items.json")
-        self.move_items_cpp(19)
-        with contextlib.redirect_stdout(io.StringIO()):
-            n = capdeps.fix(self.root, capdeps.source_cache(self.root))
-        self.assertEqual(n, 7)  # the seven entries' evidence
-        self.assertEqual(self.read("sigdb/capabilities/items.json"),
-                         before.replace(f'"{ITEMS_CITE}:2"', f'"{ITEMS_CITE}:21"'))
-        self.assertEqual(json.loads(self.read(f"{capdeps.ANCHOR_DIR}/items.json"))["anchors"],
-                         {f"{ITEMS_CITE}:21": "void g()"})
-        self.assertEqual(self.run_check(write_files=False), 0, self.out)
-        self.assertEqual(self.warns(), [])
-
-    def test_fix_moves_a_citation_past_the_shortened_files_end(self):
-        self.move_items_cpp(19)
-        for entry in self.manifest.values():
-            entry["evidence"] = [f"{ITEMS_CITE}:21"]
-        self.anchors = {f"{ITEMS_CITE}:21": "void g()"}
-        self.write_manifest()
-        write(self.root, ITEMS_CITE, ITEMS_CPP)
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(capdeps.fix(self.root, capdeps.source_cache(self.root)), 7)
-        self.assertEqual(self.run_check(write_files=False), 0, self.out)
-        self.assertEqual(self.warns(), [])
-
-    def test_an_anchor_in_no_line_or_in_several_is_an_error(self):
-        write(self.root, ITEMS_CITE, ITEMS_CPP.replace("void g()", "void h()"))
-        self.assertError(f'its anchor "void g()" is in no line of {ITEMS_CITE}: the cited code changed')
-        write(self.root, ITEMS_CITE, "// void g() was here\n" + "// pad\n" * 5 + ITEMS_CPP)
-        self.assertError('its anchor "void g()" is not on line 2 but on lines 1, 8')
-
-    def test_a_citation_with_no_anchor_and_an_anchor_with_no_citation_warn(self):
-        self.anchors = {f"{ITEMS_CITE}:3": "const char* k"}
-        self.assertEqual(self.run_check(), 0, self.out)
-        warned = " ".join(self.warns())
-        self.assertIn(f"evidence {ITEMS_CITE}:2 has no anchor: capdeps.py --anchor gives it one", warned)
-        self.assertIn(f"{ITEMS_CITE}:3: an anchor of a citation the manifest does not have", warned)
-
-    def test_a_manifest_without_anchors_still_passes(self):
-        # additive: a manifest of before anchors (no anchors file) is valid; its citations only warn
-        self.anchors = None
-        self.assertEqual(self.run_check(), 0, self.out)
-        self.assertTrue(self.warns() and all("has no anchor" in w for w in self.warns()), self.out)
-
-    def test_the_anchors_file_format(self):
-        cite = f"{ITEMS_CITE}:2"
-        for bad in (5, "", "void  g()", {"text": "void g()"}, {"text": "void g()", "offset": -1},
-                    {"text": "void g()", "offset": True}):
-            self.anchors = {cite: bad}
-            self.assertError(f'{cite}: an anchor is "<snippet>" or')
-        self.anchors = {cite: {"text": "void g()", "offset": 1}}
-        self.assertError(f"{cite}: offset 1 is past the cited lines")
-        self.anchors = {"items.cpp": "void g()"}
-        self.assertError('items.cpp: an anchor is "<snippet>" or')
-        self.anchors = {cite: "void g()"}
-        write(self.root, f"{capdeps.ANCHOR_DIR}/ghost.json", {"format": 1, "area": "ghost", "anchors": {}, "x": 1})
-        self.assertError("no manifest sigdb/capabilities/ghost.json")
-        self.assertError("unknown top-level keys ['x']")
-        write(self.root, f"{capdeps.ANCHOR_DIR}/ghost.json", {"format": 1, "area": "other", "anchors": {}})
-        self.assertError('"area" must be the file stem "ghost"')
-
-    def test_an_anchor_survives_reindenting(self):
-        write(self.root, ITEMS_CITE, ITEMS_CPP.replace("void g() {", "    void   g()   {"))
-        self.assertEqual(self.run_check(), 0, self.out)
-
-
-class Snippets(unittest.TestCase):
-    def test_the_first_cited_line_with_a_unique_prefix_names_the_citation(self):
-        src = capdeps.Source("}\n\nreturn true;\nreturn true;\n    bool unique_function_name(int x) {\nreturn true;\n")
-        self.assertEqual(src.anchor(1, 6), ("bool unique_function_name", 4))
-        self.assertEqual(src.anchor(5, 5), ("bool unique_function_name", 0))
-
-    def test_lines_no_snippet_of_their_own_can_name_take_the_lines_after_them(self):
-        src = capdeps.Source("}\nreturn true;\n}\nreturn true;\nint unique;\n")
-        self.assertEqual(src.anchor(3, 3), ("}\nreturn true;\nint unique;", 0))
-        self.assertTrue(src.holds(3, "}\nreturn true;\nint unique;"))
-        self.assertFalse(src.holds(1, "}\nreturn true;\nint unique;"))
-        self.assertEqual(src.lines_with("}\nreturn true;"), [1, 3])
-
-    def test_place(self):
-        src = capdeps.Source("a\nb\nint unique_name_here = 1;\nc\n")
-        self.assertEqual(capdeps.place(src, 3, 4, "int unique_name_here", 0), ("ok",))
-        self.assertEqual(capdeps.place(src, 1, 2, "int unique_name_here", 0), ("moved", 3, 4, 3))
-        self.assertEqual(capdeps.place(src, 1, 2, "int unique_name_here", 1), ("moved", 2, 3, 3))
-        self.assertEqual(capdeps.place(src, 1, 2, "nowhere", 0), ("gone",))
-        self.assertEqual(capdeps.place(src, 2, 3, "int unique_name_here", 1), ("ok",))
-        twins = capdeps.Source("int twin_name_here = 1;\nb\nint twin_name_here = 1;\n")
-        self.assertEqual(capdeps.place(twins, 2, 2, "int twin_name_here", 0), ("ambiguous", [1, 3]))
-        self.assertEqual(capdeps.place(src, 1, 2, "c", 0), ("ambiguous", [4]))  # moved, it would run past the end
-
-
-class Follow(unittest.TestCase):
-    """History.follow: where cited lines as written are in today's file."""
-
-    def follow(self, old, new, a, b):
-        return capdeps.History("/nonexistent").follow(("then", "k", capdeps.Source("\n".join(old) + "\n")), "f.cpp", a, b,
-                                                      capdeps.Source("\n".join(new) + "\n"))
-
-    FN = ["bool a() {", "    try {", "        return x;", "    } catch {", "        return false;", "    }", "}"]
-
-    def test_unchanged_lines_are_found_where_they_went(self):
-        self.assertEqual(self.follow(["// x"] + self.FN, ["// x", "// y", "// z"] + self.FN, 2, 8)[:2], (4, 10))
-
-    def test_of_cited_lines_the_file_has_twice_the_copy_nearest_their_place_is_taken(self):
-        old = ["// x"] + self.FN + ["", "// y"] + self.FN
-        new = ["// x", "// added"] + self.FN + ["", "// y"] + self.FN
-        self.assertEqual(self.follow(old, new, 2, 8)[:2], (3, 9))
-        self.assertEqual(self.follow(old, new, 11, 17)[:2], (12, 18))
-
-    def test_a_citation_against_the_working_tree_stays(self):
-        self.assertEqual(capdeps.History("/nonexistent").follow(None, "f.cpp", 3, 4, capdeps.Source("a\n")),
-                         (3, 4, None, None))
-
-    def test_cited_code_that_grew_keeps_its_new_lines(self):
-        new = self.FN[:3] + ["        note(1);", "        note(2);"] + self.FN[3:]
-        self.assertEqual(self.follow(self.FN, new, 1, 7)[:2], (1, 9))
-
-    def test_cited_lines_that_went_apart_keep_their_length_with_a_note(self):
-        new = ["int first_kept = 1;"] + [f"int other_{i};" for i in range(30)] + ["int second_kept = 2;"]
-        r = self.follow(["int first_kept = 1;", "int second_kept = 2;"], new, 1, 2)
-        self.assertEqual(r[:2], (1, 2))
-        self.assertIn("went apart (to 32)", r[3])
-
-    def test_rewritten_lines_cannot_be_followed(self):
-        self.assertIsNone(self.follow(["int a = 1;", "int b = 2;", "int c = 3;"], ["int a = 1;", "x(); y(); z();"], 2, 2))
-
-
-@unittest.skipUnless(shutil.which("git"), "needs git")
-class AnchorFromHistory(Fixture):
-    """--anchor follows each citation from the commit that wrote it, so it is safe after a merge moved the code."""
-
-    def git(self, *args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
-                        "-c", "init.defaultBranch=main", "-c", "core.hooksPath=/dev/null", *args],
-                       cwd=self.root, check=True, capture_output=True)
-
-    def commit(self, msg):
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", msg)
-
-    def anchor(self):
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            got = capdeps.anchor(self.root, capdeps.source_cache(self.root))
-        self.log = out.getvalue()
+    def fix(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = capdeps.fix(self.root, capdeps.source_cache(self.root))
+        self.out = buf.getvalue()
         return got
 
-    def manifest_now(self):
-        with open(os.path.join(self.root, "sigdb/capabilities/items.json"), encoding="utf-8") as fh:
-            return json.load(fh)["capabilities"]
+    def anchors_now(self):
+        return json.loads(self.read(f"{capdeps.ANCHOR_DIR}/items.json"))["anchors"]
+
+    def test_code_may_move_and_be_indented_anew(self):
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.assertEqual(self.warns(), [])
+        self.assertIn("1 citations (1 snippets)", self.out)
+        self.code("// pad\n" * 19 + TEXT.replace("void g() {", "    void   g()   {"))
+        self.assertEqual(self.run_check(), 0, self.out)
+        self.assertEqual(self.warns(), [])
+
+    def test_code_that_changed_is_an_error_until_someone_accepts_it(self):
+        self.anchors = {ITEMS: ["void g()", 'ks("items.equip_sets"), 1']}
+        self.code(TEXT.replace('"items.equip_sets"), 1', '"items.equip_sets"), 2'))
+        self.assertError(f'evidence {ITEMS}: the cited code changed, "ks(\\"items.equip_sets\\"), 1" is no longer in it. Look whether the entry')
+        self.assertTrue(any("items.base (and 6 more)" in e for e in self.errors()), self.out)  # once per citation
+        self.assertEqual(self.fix()[0], 0)  # --fix never decides that
+        self.assertEqual(self.run_check(write_files=False), 1, self.out)
+        self.assertEqual(capdeps.accept(self.root, capdeps.source_cache(self.root), [ITEMS, "a.cpp#b"]), ["a.cpp#b"])
+        self.assertEqual(self.anchors_now(), {ITEMS: ["void g()"]})
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+
+    def test_a_renamed_function_is_an_error_that_fix_follows(self):
+        self.anchors = {ITEMS: ['caps->report(owner, ks("items.equip_sets")']}
+        self.code(TEXT.replace("void g()", "void report_sets()"))
+        self.assertError(f"evidence {ITEMS}: {ITEMS_CPP} names nothing g; that code is in {ITEMS_CPP}#report_sets now (pipe fix capdeps")
+        before = self.read("sigdb/capabilities/items.json")
+        self.assertEqual(self.fix(), (1, 0, []))
+        self.assertEqual(self.read("sigdb/capabilities/items.json"), before.replace(f'"{ITEMS}"', f'"{ITEMS_CPP}#report_sets"'))
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+        self.assertEqual(self.warns(), [])
+
+    def test_code_that_went_to_another_function_of_the_file(self):
+        self.anchors = {ITEMS: ["the_cited_call(1, 2)"]}
+        self.code("void other() {\n    the_cited_call(1, 2);\n}\n" + TEXT)
+        self.assertError(f'the cited code changed, "the_cited_call(1, 2)" is no longer in it; that code is in {ITEMS_CPP}#other now')
+        self.fix()
+        self.assertEqual(set(self.anchors_now()), {f"{ITEMS_CPP}#other"})
+
+    def test_code_in_two_places_is_not_guessed(self):
+        self.anchors = {ITEMS: ["the_cited_call(1, 2)"]}
+        self.code("void a() {\n    the_cited_call(1, 2);\n}\nvoid b() {\n    the_cited_call(1, 2);\n}\n")
+        self.assertError(f"{ITEMS_CPP} names nothing g")
+        self.assertFalse(any("is in" in e for e in self.errors()), self.out)
+        self.assertEqual(self.fix()[0], 0)
+
+    def test_a_citation_without_a_snippet_and_snippets_without_a_citation(self):
+        self.anchors = {f"{ITEMS_CPP}#k": ["const char* k"]}
+        self.assertError(f"evidence {ITEMS} has no snippet of the code it means")
+        self.assertTrue(any(f"{ITEMS_CPP}#k: snippets of a citation the manifest does not have" in w for w in self.warns()), self.out)
+        self.assertEqual(self.fix(), (0, 1, []))
+        self.assertEqual(self.anchors_now(), {ITEMS: ["void g() { caps->report"]})
+
+    def test_the_anchors_file_format(self):
+        for bad in (5, "void g()", [], [""], ["void  g()"], [3]):
+            self.anchors = {ITEMS: bad}
+            self.assertError(f'{ITEMS}: "<file>#<name>": a list of snippets')
+        self.anchors = {ITEMS: ["void g()"]}
+        write(self.root, f"{capdeps.ANCHOR_DIR}/ghost.json", {"format": 2, "area": "ghost", "anchors": {}, "x": 1})
+        self.assertError("no manifest sigdb/capabilities/ghost.json")
+        self.assertError("unknown top-level keys ['x']")
+        write(self.root, f"{capdeps.ANCHOR_DIR}/ghost.json", {"format": 2, "area": "other", "anchors": {}})
+        self.assertError('"area" must be the file stem "ghost"')
+
+
+class FromLines(Snippets):
+    """--fix turns the citations of lines into names, the same on every branch."""
+    CODE = ("// SPDX-License-Identifier: MIT\n// what this is\n\n// Says hello.\nvoid hello(int a) {\n    first_call(a);\n    if (a) {\n"
+            "        second_call(a, 0x40);\n    }\n}\n\nstruct Row {\n    int size;\n    int count;\n};\nconstexpr int kLimit = 40;\n")
 
     def setUp(self):
         super().setUp()
-        # the repository is the test's alone: no GIT_* of the caller, no global or system git config (hooks, blame
-        # ignore lists), for these git calls and capdeps' own
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        patch = mock.patch.dict(os.environ, env, clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-        self.anchors = None
-        self.git("init", "-q")
+        write(self.root, "native/a.cpp", self.CODE)
 
-    def test_a_citation_follows_its_code_from_the_commit_that_wrote_it(self):
-        self.write_manifest()
-        self.commit("a: items.cpp:2 cites g()")
-        write(self.root, ITEMS_CITE, "// pad\n" * 5 + ITEMS_CPP)
-        self.commit("b: a merge moves g() down 5 lines; the manifest is not touched")
-        # c touches items.read's first evidence line (a comma) without changing its citation: it is still a's
-        self.manifest["items.read"]["evidence"] = [f"{ITEMS_CITE}:2", "native/core/src/services/caps.cpp:2"]
-        self.write_manifest()
-        self.commit("c: an evidence after it")
-        # not committed: items.base's line gets a comma (its citation is still a's: HEAD has it on that line) and a new
-        # citation, written against today's file, which stays as it is
-        self.manifest["items.base"]["evidence"] = [f"{ITEMS_CITE}:2", f"{ITEMS_CITE}:8"]
-        self.write_manifest()
-        anchored, rewritten, left, spread = self.anchor()
-        caps = self.manifest_now()
-        self.assertEqual(caps["items.read"]["evidence"], [f"{ITEMS_CITE}:7", "native/core/src/services/caps.cpp:2"])
-        self.assertEqual(caps["items.base"]["evidence"], [f"{ITEMS_CITE}:7", f"{ITEMS_CITE}:8"])
-        self.assertEqual(caps["items.write"]["evidence"], [f"{ITEMS_CITE}:7"])
-        self.assertEqual((rewritten, left, spread), (7, [], []))
-        self.assertEqual(anchored, 3)
-        got = json.loads(open(os.path.join(self.root, capdeps.ANCHOR_DIR, "items.json"), encoding="utf-8").read())
-        self.assertTrue(got["anchors"][f"{ITEMS_CITE}:7"].startswith("void g()"), got)
+    def old(self, anchors):
+        write(self.root, "sigdb/capabilities/items.json", {"format": 1, "area": "items", "capabilities": self.manifest})
+        write(self.root, "sigdb/capabilities/not-rows.json", {"format": 1, "notRows": self.not_rows})
+        write(self.root, f"{capdeps.ANCHOR_DIR}/items.json", {"format": 1, "area": "items", "anchors": {f"{ITEMS_CPP}:2": "void g()", **anchors}})
+
+    def cited(self, name):
+        return json.loads(self.read("sigdb/capabilities/items.json"))["capabilities"][name]
+
+    def lines(self, *cites):
+        for e in self.manifest.values():
+            e["evidence"] = [f"{ITEMS_CPP}:2"]
+        self.manifest["items.read"]["evidence"] = list(cites)
+
+    def test_lines_become_names_and_two_of_one_function_become_one(self):
+        self.lines("native/a.cpp:6", "native/a.cpp:7-8", "native/a.cpp:13", "native/a.cpp:12-15", "native/a.cpp:16", "native/a.cpp:1", "native/a.cpp:2")
+        self.old({"native/a.cpp:6": "first_call(a);", "native/a.cpp:7-8": {"text": "second_call(a, 0x40)", "offset": 1}})
+        self.assertEqual(self.run_check(write_files=False), 1)
+        self.assertIn("it is from the time of line citations", self.out)
+        self.assertEqual(self.fix(), (8, 0, []))
+        self.assertEqual(self.cited("items.read")["evidence"], ["native/a.cpp#hello", "native/a.cpp#Row::size", "native/a.cpp#Row",
+                                                                 "native/a.cpp#kLimit", "native/a.cpp"])
+        now = self.anchors_now()
+        self.assertEqual(now["native/a.cpp#hello"], ["first_call(a);", "second_call(a, 0x40)"])
+        self.assertEqual(now["native/a.cpp"], ["// what this is"])  # the first line says nothing
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
         self.assertEqual(self.warns(), [])
+        text = self.read("sigdb/capabilities/items.json"), self.read(f"{capdeps.ANCHOR_DIR}/items.json")
+        self.assertEqual(self.fix(), (0, 0, []))  # a second time changes nothing
+        self.assertEqual((self.read("sigdb/capabilities/items.json"), self.read(f"{capdeps.ANCHOR_DIR}/items.json")), text)
 
-    def test_an_unanchored_citation_follows_code_after_the_file_shrinks(self):
-        write(self.root, ITEMS_CITE, "// pad\n" * 19 + ITEMS_CPP)
-        for entry in self.manifest.values():
-            entry["evidence"] = [f"{ITEMS_CITE}:21"]
-        self.write_manifest()
-        self.commit("a: g() on line 21")
-        write(self.root, ITEMS_CITE, ITEMS_CPP)
-        self.commit("b: remove padding before g()")
-        anchored, rewritten, left, spread = self.anchor()
-        self.assertEqual((anchored, rewritten, left, spread), (1, 7, [], []))
-        self.assertEqual(self.manifest_now()["items.read"]["evidence"], [f"{ITEMS_CITE}:2"])
+    def test_a_line_whose_code_moved_is_found_by_its_old_snippet(self):
+        self.lines("native/a.cpp:2")
+        self.old({"native/a.cpp:2": "second_call(a, 0x40)"})
+        self.fix()
+        self.assertEqual(self.cited("items.read")["evidence"], ["native/a.cpp#hello"])
+
+    def test_a_line_whose_code_is_gone_is_left_and_nothing_of_the_file_is_lost(self):
+        self.lines("native/a.cpp:6", "native/a.cpp:5")
+        self.old({"native/a.cpp:6": "a_call_that_is_gone()"})
+        before = self.read(f"{capdeps.ANCHOR_DIR}/items.json"), self.read("sigdb/capabilities/items.json")
+        rewritten, _, left = self.fix()
+        self.assertEqual((rewritten, len(left)), (0, 1))
+        self.assertIn('native/a.cpp:6: its code "a_call_that_is_gone()" is nowhere in the file', left[0])
+        self.assertEqual((self.read(f"{capdeps.ANCHOR_DIR}/items.json"), self.read("sigdb/capabilities/items.json")), before)
+        self.lines("native/a.cpp:60")
+        self.old({})
+        self.assertIn("native/a.cpp:60: the file has 16 lines", self.fix()[2][0])
+
+    def test_an_old_snippet_that_reached_past_its_function_gets_one_inside(self):
+        self.lines("native/a.cpp:10-12")
+        self.old({"native/a.cpp:10-12": "}\n\nstruct Row {"})
+        self.fix()
+        self.assertEqual(self.anchors_now()["native/a.cpp#hello"], ["second_call(a, 0x40);"])
         self.assertEqual(self.run_check(write_files=False), 0, self.out)
-        self.assertEqual(self.warns(), [])
 
-    def test_a_manifest_committed_before_its_lanes_code_follows_the_lanes_code(self):
-        # chat_click.cpp, 12-02: a lane committed its manifest, then the code the citations had been written against
-        self.write_manifest()
-        self.commit("base")
-        self.git("checkout", "-q", "-b", "lane")
-        self.manifest["items.read"]["evidence"] = [f"{ITEMS_CITE}:7"]  # past the end of items.cpp as committed here
-        self.write_manifest()
-        self.commit("lane 1: manifest")
-        write(self.root, ITEMS_CITE, "// pad\n" * 5 + ITEMS_CPP)
-        self.commit("lane 2: the code, g() on line 7")
+    def test_a_range_over_several_things_is_named_after_what_holds_most_of_it(self):
+        def body(name, n):
+            return f"void {name}() {{\n" + "".join(f"    {name}_{i}();\n" for i in range(n)) + "}\n"
+        many = "constexpr int kFirst = 1;\n" + body("small", 1) + body("large", 12) + "".join(body(f"f{i}", 3) for i in range(12))  # 78 lines
+        write(self.root, "native/a.cpp", many)
+        methods = "".join(f"    void M{i}() {{\n        call_{i}();\n    }}\n" for i in range(20))
+        write(self.root, "managed/T.cs", "class Before { }\nclass Big {\n" + methods + "}\n" + "// after\n" * 100)
+        write(self.root, "regmap/x.json", json.dumps({"first": 1, "more": {str(i): i for i in range(30)}}, indent=2))
+        for cite, name in (("native/a.cpp:1-18", "native/a.cpp#large"),       # not kFirst, whose line is the first
+                           ("native/a.cpp:19-48", "native/a.cpp"),            # six functions of five lines: none of them
+                           ("native/a.cpp:10-65", "native/a.cpp"), ("regmap/x.json:1-34", "regmap/x.json"),  # the file
+                           ("managed/T.cs:3-20", "managed/T.cs#Big"), ("managed/T.cs:7", "managed/T.cs#Big.M1")):
+            with self.subTest(cite):
+                src = capdeps.source_cache(self.root)(cite.split(":")[0])
+                got, text = capdeps.from_line(src, capdeps.LINE_CITE.match(cite), None)
+                self.assertEqual(capdeps.cite(src.path, got), name)
+                self.assertTrue(src.inside(text, src.ranges(got)), text)
+
+    def git(self, *words, code=0):
+        r = subprocess.run(["git", "-C", self.root, "-c", "user.name=a", "-c", "user.email=a@example.org", "-c", "core.hooksPath=/dev/null",
+                            "-c", "commit.gpgsign=false", *words], capture_output=True, text=True)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+
+    def merged(self):
+        """A branch with line citations, and a main line that has names and moved the code: the merge stops in both files."""
+        self.lines("native/a.cpp:5")
+        self.old({"native/a.cpp:5": "void hello(int a)"})
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "lines")
+        self.git("checkout", "-qb", "work")
+        self.lines("native/a.cpp:5", "native/a.cpp:13")
+        self.old({"native/a.cpp:5": "void hello(int a)", "native/a.cpp:13": "int size;"})
+        self.git("commit", "-qam", "one more")
         self.git("checkout", "-q", "main")
-        self.git("merge", "-q", "--no-ff", "lane", "-m", "merge lane")
-        write(self.root, ITEMS_CITE, "// two\n// more\n" + "// pad\n" * 5 + ITEMS_CPP)
-        self.commit("after: g() on line 9")
-        anchored, rewritten, left, spread = self.anchor()
-        self.assertEqual(left, [])
-        self.assertEqual(self.manifest_now()["items.read"]["evidence"], [f"{ITEMS_CITE}:9"])
-        self.assertIn("(its lane, after", self.log)
+        self.assertEqual(self.fix()[2], [])
+        write(self.root, "native/a.cpp", self.CODE.replace("// Says hello.\n", "int first() {\n    return 1;\n}\n\n" * 3))
+        self.git("commit", "-qam", "names, and the code moved")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main", code=1)
+        return self.read("sigdb/capabilities/items.json")
 
-    def test_cited_lines_rewritten_since_are_left_unanchored(self):
+    def resolve(self):
+        self.lines("native/a.cpp#hello", "native/a.cpp:13")   # the branch's own line stays as it wrote it
+        for e in self.manifest.values():
+            e["evidence"] = [ITEMS if x == f"{ITEMS_CPP}:2" else x for x in e["evidence"]]
+        write(self.root, "sigdb/capabilities/items.json", {"format": 1, "area": "items", "capabilities": self.manifest})
+
+    def test_a_branch_may_convert_its_lines_after_the_merge_too(self):
+        self.assertIn("<<<<<<<", self.merged())
+        rewritten, _, left = self.fix()
+        self.assertEqual((rewritten, len(left)), (0, 1))
+        self.assertIn("items.json: not JSON", left[0])
+        self.assertIn("<<<<<<<", self.read(f"{capdeps.ANCHOR_DIR}/items.json"))   # and nothing is lost
+        self.resolve()
+        self.assertEqual(self.fix()[::2], (1, []))
+        self.assertEqual(self.cited("items.read")["evidence"], ["native/a.cpp#hello", "native/a.cpp#Row::size"])   # line 13 is another function now
+        self.assertEqual(self.anchors_now()["native/a.cpp#hello"], ["void hello(int a)"])
+        self.assertEqual(self.anchors_now()["native/a.cpp#Row::size"], ["int size;"])
+        self.assertEqual(self.run_check(write_files=False), 0, self.out)
+
+    def test_a_merge_where_one_side_changed_the_code_and_its_snippet(self):
+        def side(text, snippet):
+            write(self.root, ITEMS_CPP, text)
+            self.anchors = {ITEMS: [snippet]}
+            self.write_manifest()
+            self.git("commit", "-qam", snippet)
+        self.anchors = {ITEMS: ["void g()"]}
         self.write_manifest()
-        self.commit("a")
-        # (a line replaced by one line is taken for the same line edited: rewritten here means into two)
-        write(self.root, ITEMS_CITE, "// items\nint rewritten(float q);\nint entirely(float q);\n" +
-              ITEMS_CPP.split("\n", 2)[2])
-        self.commit("b")
-        anchored, rewritten, left, spread = self.anchor()
-        self.assertEqual(len(left), 7, left)
-        self.assertTrue(all("none of its lines as of" in x for x in left), left)
-        self.assertEqual(self.manifest_now()["items.read"]["evidence"], [f"{ITEMS_CITE}:2"])
-        self.assertFalse(os.path.isfile(os.path.join(self.root, capdeps.ANCHOR_DIR, "items.json")))
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("checkout", "-qb", "work")
+        side(TEXT.replace('"items.equip_sets"), 1', '"items.equip_sets"), 2'), 'ks("items.equip_sets"), 2')
+        self.git("checkout", "-q", "main")
+        side(TEXT, 'ks("items.equip_sets"), 1')
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main", code=1)
+        self.assertEqual(self.fix(), (0, 0, []))
+        self.assertEqual(self.anchors_now(), {ITEMS: ['ks("items.equip_sets"), 2']})
+        self.assertIn("only one side's snippets are still in it", self.out)
+        self.anchors = {ITEMS: ["void g()", "a_call_that_is_gone()"]}   # without a merge --fix never decides that
+        self.write_manifest()
+        self.git("commit", "-qam", "merged")
+        self.fix()
+        self.assertEqual(self.anchors_now(), {ITEMS: ["void g()", "a_call_that_is_gone()"]})
+
+    def test_a_merge_that_took_the_main_lines_snippets(self):
+        self.merged()
+        self.resolve()
+        self.git("checkout", "--theirs", f"{capdeps.ANCHOR_DIR}/items.json")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "merged")
+        self.assertEqual(self.fix()[::2], (1, []))
+        self.assertEqual(self.cited("items.read")["evidence"][1], "native/a.cpp#Row::size")
+
+    def test_an_anchors_file_nobody_can_read_is_never_written_over(self):
+        self.old({})
+        self.fix()
+        write(self.root, f"{capdeps.ANCHOR_DIR}/items.json", "<<<<<<< ours\n{}\n")
+        self.assertIn("anchors/items.json: not JSON", self.fix()[2][0])
+        with self.assertRaisesRegex(SystemExit, "put back the last good one"):
+            capdeps.accept(self.root, capdeps.source_cache(self.root), [ITEMS])
+        capdeps.accept(self.root, capdeps.source_cache(self.root), ["a.cpp#b"])   # no citation of this area
+        self.assertEqual(self.read(f"{capdeps.ANCHOR_DIR}/items.json"), "<<<<<<< ours\n{}\n")
+
+    def test_hooks_writes_and_literals_are_converted_too(self):
+        self.manifest["items.write"]["writes"][0].update(at="native/a.cpp:8", literals=["native/a.cpp:8 0x40 (a.cpp:8)"])
+        self.manifest["ui.frame"]["hooks"][0]["at"] = "native/a.cpp:5-10"
+        self.old({})
+        self.fix()
+        w = self.cited("items.write")["writes"][0]
+        self.assertEqual((w["at"], w["literals"]), ("native/a.cpp#hello", ["native/a.cpp#hello 0x40 (a.cpp:8)"]))
+        self.assertEqual(self.cited("ui.frame")["hooks"][0]["at"], "native/a.cpp#hello")
+
+
+class SourceText(unittest.TestCase):
+    def test_the_first_line_with_a_unique_beginning_is_the_snippet(self):
+        src = capdeps.Source("a.cpp", "}\n\nreturn true;\nreturn true;\n    bool unique_function_name(int x) {\nreturn true;\n")
+        self.assertEqual(src.anchor(1, 6), ("bool unique_function_name", 5))
+
+    def test_lines_no_snippet_of_their_own_can_name_take_the_lines_after_them(self):
+        src = capdeps.Source("a.cpp", "}\nreturn true;\n}\nreturn true;\nint unique;\n")
+        self.assertEqual(src.anchor(3, 3), ("}\nreturn true;\nint unique;", 3))
+        self.assertEqual(src.lines_with("}\nreturn true;"), [1, 3])
 
 
 class SchemaInSync(unittest.TestCase):
@@ -702,9 +704,12 @@ class SchemaInSync(unittest.TestCase):
         with open(os.path.join(REPO, "schema/capability-deps.schema.json"), encoding="utf-8") as fh:
             deps = json.load(fh)
         self.assertEqual(tuple(s["properties"]), capdeps.ANCHOR_KEYS)
-        self.assertEqual(s["properties"]["anchors"]["propertyNames"]["pattern"], deps["$defs"]["fileLine"]["pattern"])
-        obj = s["properties"]["anchors"]["additionalProperties"]["oneOf"][1]
-        self.assertEqual(set(obj["properties"]), {"text", "offset"})
+        self.assertEqual(s["properties"]["format"]["const"], 2)
+        self.assertEqual(s["properties"]["anchors"]["propertyNames"]["pattern"], deps["$defs"]["citation"]["pattern"])
+        for good in ("a/b.cpp", "a/b.cpp#A::b", "a/b.json#ui/x.y"):
+            self.assertTrue(re.search(deps["$defs"]["citation"]["pattern"], good) and capdeps.parse_cite(good), good)
+        for bad in ("a/b.cpp:3", "a/b.cpp:3-4", "a/b.cpp#a b", "a b", "a/b.cpp#"):
+            self.assertFalse(re.search(deps["$defs"]["citation"]["pattern"], bad) or capdeps.parse_cite(bad), bad)
 
 
 class Repository(unittest.TestCase):

@@ -117,7 +117,7 @@
     <!-- The service-name test reads every header under native/ of the tree the tests were built from. -->
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>KilnRepository</_Parameter1>
-      <_Parameter2>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..'))</_Parameter2>
+      <_Parameter2>$(KilnTestRepository)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
   <!-- mods.txt: the output assembly of each test mod, so a test finds its built folder under any artifacts path. -->

@@ -12,7 +12,8 @@ g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread -I"$h
 # the resource budget and the result-bearing definitions (ledger.cpp; package 17a S2): no game, files in a temporary folder
 g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined -pthread -I"$here/../../../core/abi" -I"$here/../../../third_party" \
     -DKILN_VFX_LEDGER_TEST "$here/test_ledger.cpp" "$here/../ledger.cpp" "$here/../pending_cleanup.cpp" -o "$out/test_ledger"
-"$out/test_ledger" "$out/ledger-files"
+# realpath: a pending file whose folder is reached through a link is left alone (pending_cleanup.cpp), and $KILN_OUT may be one
+"$out/test_ledger" "$(realpath "$out")/ledger-files"
 # the limits of a mod's blocks/generated/*.json (generated.h)
 g++ -std=c++20 -O0 -g0 -Wall -Wextra -fsanitize=address,undefined "$here/test_generated.cpp" -o "$out/test_generated"
 "$out/test_generated"

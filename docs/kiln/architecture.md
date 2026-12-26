@@ -174,7 +174,8 @@ consumers run under a structured-exception guard: a faulting subscriber is remov
   8, 4 or 2.5 GB through `DOTNET_GCRegionRange` before .NET starts and says so in `kiln.log` (`native/core/src/clr_gc.h`).
   An admin's cap: `DOTNET_GCHeapHardLimit` ([dedicated-servers.md](dedicated-servers.md#memory)).
   A mod package's bytes are kept outside the managed heap. `kiln.log` gets a `memory:` line, at most once in ten
-  minutes, when an out-of-memory error reaches Kiln or the machine's memory gets nearly full.
+  minutes, when an out-of-memory error reaches Kiln or the machine's memory gets nearly full, and since 0.2.0-dev.33.35 a line a
+  minute of the memory in use ([dedicated-servers.md](dedicated-servers.md#memory)).
 - Control folder `kiln/control/<name>.cmd` → `<name>.result.json`: `mods`, `load <folder>`, `unload <id>`,
   `refresh-metadata <id>` or `refresh-metadata --all` (re-read Installed Mods details on a worker),
   `reload <id>`, `reload-test <id> <n>` (one reload per step, then a leak check), `gc`, and since 0.2.0-dev.32 `gate show <ref>`

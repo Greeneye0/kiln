@@ -21,7 +21,7 @@
           "what": "the night drawn from the next picture on (the values the hooks of render.night_light and render.night_fog_glow read)",
           "via": [],
           "constants": [],
-          "at": "native/services/nightlight/nightlight.cpp:280"
+          "at": "native/services/nightlight/nightlight.cpp#kTable"
         }
       ],
       "api": [
@@ -29,8 +29,8 @@
         "NightLight"
       ],
       "evidence": [
-        "native/core/abi/services/kiln_nightlight.h:21",
-        "native/services/nightlight/nightlight.cpp:339"
+        "native/core/abi/services/kiln_nightlight.h#KILN_NIGHTLIGHT_SERVICE",
+        "native/services/nightlight/nightlight.cpp#kiln_plugin_main"
       ],
       "confidence": "guess",
       "note": "read from the game client's code, not yet seen in a real game; the service is there also where its levers are off (status.reason says why)"
@@ -49,7 +49,7 @@
         ]
       },
       "evidence": [
-        "managed/services/Kiln.Vfx/VfxCapabilities.cs:35"
+        "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.NightLightRelayRow"
       ],
       "confidence": "guess",
       "note": "the server's night light holds sent over Kiln's channel; a client draws them with render.night_light"
@@ -70,22 +70,22 @@
         {
           "symbol": "night/client.LightDone",
           "mode": "steer",
-          "at": "native/services/nightlight/nightlight.cpp:172"
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
         },
         {
           "symbol": "night/client.SkyLightDone",
           "mode": "steer",
-          "at": "native/services/nightlight/nightlight.cpp:173"
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
         },
         {
           "symbol": "night/client.EyeHistogram",
           "mode": "steer",
-          "at": "native/services/nightlight/nightlight.cpp:174"
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
         },
         {
           "symbol": "night/client.EyeDone",
           "mode": "steer",
-          "at": "native/services/nightlight/nightlight.cpp:175"
+          "at": "native/services/nightlight/nightlight.cpp#kSites"
         }
       ],
       "writes": [
@@ -99,7 +99,7 @@
             "night/light.clouds",
             "night/light.moon"
           ],
-          "at": "native/services/nightlight/night.h:166"
+          "at": "native/services/nightlight/night.h#on_light"
         },
         {
           "what": "the sky light in the light factors of the same picture",
@@ -109,7 +109,7 @@
           "constants": [
             "night/factors.sky"
           ],
-          "at": "native/services/nightlight/night.h:189"
+          "at": "native/services/nightlight/night.h#on_sky"
         },
         {
           "what": "the black bin of the automatic exposure's histogram",
@@ -119,7 +119,7 @@
           "constants": [
             "night/eye.bins"
           ],
-          "at": "native/services/nightlight/night.h:209"
+          "at": "native/services/nightlight/night.h#on_eye_histogram"
         },
         {
           "what": "the exposure the automatic exposure chose, limited, and its inverse",
@@ -131,7 +131,7 @@
             "night/eye.second",
             "night/eye.inverse"
           ],
-          "at": "native/services/nightlight/night.h:241"
+          "at": "native/services/nightlight/night.h#on_eye_done"
         }
       ],
       "api": [
@@ -139,9 +139,9 @@
         "NightLight.Hold"
       ],
       "evidence": [
-        "native/services/nightlight/night.h:146",
-        "native/services/nightlight/night.h:222",
-        "native/services/nightlight/nightlight.cpp:292"
+        "native/services/nightlight/night.h#on_light",
+        "native/services/nightlight/night.h#on_eye_done",
+        "native/services/nightlight/nightlight.cpp#part"
       ],
       "confidence": "guess",
       "note": "offsets read on the archived client builds from 26430625 to 27410447; on only where the running exe's build record qualifies render.night_light (KilnApi.feature(\"qualified/render.night_light\")); not yet seen in a real game"
@@ -163,7 +163,7 @@
         {
           "symbol": "night/client.FogGlowStored",
           "mode": "steer",
-          "at": "native/services/nightlight/nightlight.cpp:177"
+          "at": "native/services/nightlight/nightlight.cpp#kFogSite"
         }
       ],
       "writes": [
@@ -175,15 +175,15 @@
           "constants": [
             "night/fog.glow"
           ],
-          "at": "native/services/nightlight/night.h:256"
+          "at": "native/services/nightlight/night.h#on_fog_glow"
         }
       ],
       "api": [
         "NightLightOptions.FogGlow"
       ],
       "evidence": [
-        "native/services/nightlight/night.h:251",
-        "native/services/nightlight/nightlight.cpp:292"
+        "native/services/nightlight/night.h#on_fog_glow",
+        "native/services/nightlight/nightlight.cpp#part"
       ],
       "confidence": "guess",
       "note": "on only where the running exe's build record qualifies render.night_fog_glow; not yet seen in a real game"

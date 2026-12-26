@@ -55,6 +55,8 @@ public static partial class Items
     {
         if (count is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(count), count, "Items.GiveOrDrop: 1 to 65535");
         var given = await GiveAs(mod, target, item, count, gear, options & ~GiveOptions.AllOrNothing, null);
+        if (SkillPointItems.IsSkillPoint(item))
+            return new GiveOrDropResult(given, 0, EntityId.None, given.Ok ? null : (given.Message.Length > 0 ? given.Message : given.Reason));
         var rest = RestOf(given, count);
         if (rest == 0) return new GiveOrDropResult(given, 0, EntityId.None, null);
         if (rest < 0 || options.HasFlag(GiveOptions.DryRun))
@@ -67,10 +69,12 @@ public static partial class Items
 
     /// <summary>How many of a give's <paramref name="count"/> still have to drop: 0 when all were given, the rest when there
     /// was no room for them, -1 when the give failed for another reason (nothing drops then). Pure.</summary>
-    internal static int RestOf(ItemsResult given, int count) => given.Status switch
-    {
-        ItemsStatus.Done => 0,
-        ItemsStatus.Partial or ItemsStatus.NoRoom => Math.Max(0, count - Math.Max(0, given.Done)),
-        _ => -1,
-    };
+    internal static int RestOf(ItemsResult given, int count) => SkillPointItems.IsSkillPoint(given.Item)
+        ? (given.Status == ItemsStatus.Done ? 0 : -1)
+        : given.Status switch
+        {
+            ItemsStatus.Done => 0,
+            ItemsStatus.Partial or ItemsStatus.NoRoom => Math.Max(0, count - Math.Max(0, given.Done)),
+            _ => -1,
+        };
 }

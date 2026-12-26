@@ -1,65 +1,134 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "time",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/time.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/time.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/time.md:210": "## The weather at a place",
-    "managed/Kiln.Host/GameplayBuildDemand.cs:74-83": "internal static unsafe void DemandClientReads",
-    "managed/services/Kiln.Time/ClientTime.cs:144-162": "internal static void",
-    "managed/services/Kiln.Time/ClientWeather.cs:148-167": "internal static void",
-    "managed/services/Kiln.Time/TimeCapabilities.cs:28-36": "private static void Report",
-    "native/services/time/time.cpp:249-266": "struct WeatherTableOffsets",
-    "native/services/time/time.cpp:256": "constexpr int64_t kPhenGuid",
-    "native/services/time/time.cpp:263": "return o.phenomenon_stride",
-    "native/services/time/time.cpp:668-699": "const char* client_clock_of",
-    "native/services/time/time.cpp:931-934": "bool g_call_set_scale",
-    "native/services/time/time.cpp:933": "return static_cast<bool>(gf::time::setTimeScale",
-    "native/services/time/time.cpp:965-983": "void on_set_time_of_day_after",
-    "native/services/time/time.cpp:996-1026": "struct ScaleFrame {",
-    "native/services/time/time.cpp:1028-1072": "void on_set_scale_after",
-    "native/services/time/time.cpp:1042": "if (g_ws.load(std::memory_order_relaxed",
-    "native/services/time/time.cpp:1067-1085": "void sample_client_weather",
-    "native/services/time/time.cpp:1112-1138": "void on_send_server_info_before",
-    "native/services/time/time.cpp:1144": "struct OptTime {",
-    "native/services/time/time.cpp:1257-1328": "// One queued request",
-    "native/services/time/time.cpp:1270-1293": {"text": "if (op.r.flags & KILN_TIME_WEATHER_RELEASE", "offset": 1},
-    "native/services/time/time.cpp:1295": "at<int64_t>(L, 0) = INT64_MIN",
-    "native/services/time/time.cpp:1326-1342": {"text": "int rolled = 0;", "offset": 2},
-    "native/services/time/time.cpp:1333": "if (at<int64_t>(L, 0",
-    "native/services/time/time.cpp:1402-1432": "struct LayersFrame {",
-    "native/services/time/time.cpp:1594-1613": "KilnResult KILN_CALL get",
-    "native/services/time/time.cpp:1628-1683": "KilnResult apply_time_of_day",
-    "native/services/time/time.cpp:1643-1665": "const int64_t cycle =",
-    "native/services/time/time.cpp:1661-1665": "// What setTimeOfDay",
-    "native/services/time/time.cpp:1667": "g_call_set_tod(d, tod",
-    "native/services/time/time.cpp:1760-1781": "KilnResult set_scale_for",
-    "native/services/time/time.cpp:1821-1842": "KilnResult KILN_CALL reset_weather_by",
-    "native/services/time/time.cpp:1828": "if (n > 64) return KILN_ERR_INTERNAL",
-    "native/services/time/time.cpp:1841": "at<int64_t>(L, 0) = 0; //",
-    "native/services/time/time.cpp:1928-1954": "KilnResult gate_write_tod",
-    "native/services/time/time.cpp:1933-1939": "if (txn && w->bind ==",
-    "native/services/time/time.cpp:2238-2255": "void note_client_player",
-    "native/services/time/time.cpp:2259-2287": "void KILN_CALL on_client_post",
-    "native/services/time/time.cpp:2297-2301": "// Kiln.Host's (client_reads_internal",
-    "native/services/time/time.cpp:2332-2342": "const uintptr_t set_fn",
-    "native/services/time/time.cpp:2332-2441": "const uintptr_t set_fn",
-    "native/services/time/time.cpp:2346": "auto sub = gf::time::",
-    "native/services/time/time.cpp:2355-2369": "if (feat(\"time.weather",
-    "native/services/time/time.cpp:2359": "auto sub_a = gf::time::weatherUpdate::",
-    "native/services/time/time.cpp:2370-2387": "// v2: choosing the weather",
-    "native/services/time/time.cpp:2384": "auto sub_a = gf::time::weatherUpdateLayers",
-    "native/services/time/time.cpp:2396-2420": "if (feat(\"time.scale",
-    "native/services/time/time.cpp:2397": "auto sub_a = gf::time::setTimeScale",
-    "native/services/time/time.cpp:2410": "auto sub_a = gf::settings",
-    "native/services/time/time.cpp:2454-2455": "if (api->side() == KILN_SIDE_CLIENT",
-    "native/services/time/wind.cpp:77-107": "void on_layers_after",
-    "native/services/time/wind.cpp:139-157": "KilnResult sample_at",
-    "native/services/time/wind.cpp:183": "const KilnWindApi kTable",
-    "native/services/time/wind.cpp:204-232": "void start(const KilnApi",
-    "native/services/time/wind.cpp:232": "auto sub = gf::time::",
-    "native/services/time/wind.cpp:238": "if (api->register_service",
-    "native/services/time/wind_core.h:29": "constexpr int64_t kPageStride",
-    "native/services/time/wind_core.h:31": "constexpr int64_t kPageCount",
-    "native/services/time/wind_core.h:144-165": "inline bool read_cloud"
+    "docs/re/time.md#the-weather-at-a-place": [
+      "## The weather at a place"
+    ],
+    "managed/Kiln.Host/GameplayBuildDemand.cs#GameplayBuildDemand.DemandClientReads": [
+      "internal static unsafe void DemandClientReads"
+    ],
+    "managed/services/Kiln.Time/ClientTime.cs#ClientTime.Report": [
+      "internal static void"
+    ],
+    "managed/services/Kiln.Time/ClientWeather.cs#ClientWeather.Report": [
+      "internal static void"
+    ],
+    "managed/services/Kiln.Time/TimeCapabilities.cs#TimeCaps.Report": [
+      "private static void Report"
+    ],
+    "native/services/time/time.cpp": [
+      "void on_set_scale_after"
+    ],
+    "native/services/time/time.cpp#OptTime": [
+      "struct OptTime {"
+    ],
+    "native/services/time/time.cpp#apply_time_of_day": [
+      "KilnResult apply_time_of_day",
+      "const int64_t cycle =",
+      "// What setTimeOfDay",
+      "g_call_set_tod(d, tod"
+    ],
+    "native/services/time/time.cpp#client_clock_of": [
+      "const char* client_clock_of"
+    ],
+    "native/services/time/time.cpp#demand_reads": [
+      "// Kiln.Host's (client_reads_internal"
+    ],
+    "native/services/time/time.cpp#g_call_set_scale": [
+      "bool g_call_set_scale",
+      "return static_cast<bool>(gf::time::setTimeScale"
+    ],
+    "native/services/time/time.cpp#gate_write_tod": [
+      "KilnResult gate_write_tod",
+      "if (txn && w->bind =="
+    ],
+    "native/services/time/time.cpp#get": [
+      "KilnResult KILN_CALL get"
+    ],
+    "native/services/time/time.cpp#kPhenGuid": [
+      "// Fields of the two",
+      "constexpr int64_t kPhenGuid"
+    ],
+    "native/services/time/time.cpp#kiln_plugin_main": [
+      "const uintptr_t set_fn",
+      "auto sub = gf::time::",
+      "if (feat(\"time.weather",
+      "auto sub_a = gf::time::weatherUpdate::",
+      "// v2: choosing the weather",
+      "auto sub_a = gf::time::weatherUpdateLayers",
+      "if (feat(\"time.scale",
+      "auto sub_a = gf::time::setTimeScale",
+      "auto sub_a = gf::settings",
+      "if (api->side() == KILN_SIDE_CLIENT"
+    ],
+    "native/services/time/time.cpp#note_client_player": [
+      "void note_client_player"
+    ],
+    "native/services/time/time.cpp#on_client_post": [
+      "void KILN_CALL on_client_post"
+    ],
+    "native/services/time/time.cpp#on_send_server_info_after": [
+      "void on_send_server_info_after"
+    ],
+    "native/services/time/time.cpp#on_set_scale_before": [
+      "void on_set_scale_before"
+    ],
+    "native/services/time/time.cpp#on_set_time_of_day_after": [
+      "void on_set_time_of_day_after"
+    ],
+    "native/services/time/time.cpp#on_weather_layers_before": [
+      "void on_weather_layers_before"
+    ],
+    "native/services/time/time.cpp#on_weather_update_before": [
+      "if (g_ws.load(std::memory_order_relaxed"
+    ],
+    "native/services/time/time.cpp#reset_weather_by": [
+      "KilnResult KILN_CALL reset_weather_by",
+      "if (n > 64) return KILN_ERR_INTERNAL",
+      "at<int64_t>(L, 0) = 0; //"
+    ],
+    "native/services/time/time.cpp#roll_held": [
+      "int rolled = 0;",
+      "if (at<int64_t>(L, 0"
+    ],
+    "native/services/time/time.cpp#run_weather_op": [
+      "// One queued request",
+      "if (op.r.flags & KILN_TIME_WEATHER_RELEASE",
+      "at<int64_t>(L, 0) = INT64_MIN"
+    ],
+    "native/services/time/time.cpp#sample_client_weather": [
+      "void sample_client_weather"
+    ],
+    "native/services/time/time.cpp#set_scale_for": [
+      "KilnResult set_scale_for"
+    ],
+    "native/services/time/time.cpp#weather_layout_ok": [
+      "return o.phenomenon_stride"
+    ],
+    "native/services/time/wind.cpp#kTable": [
+      "const KilnWindApi kTable"
+    ],
+    "native/services/time/wind.cpp#on_layers_after": [
+      "void on_layers_after"
+    ],
+    "native/services/time/wind.cpp#sample_at": [
+      "KilnResult sample_at"
+    ],
+    "native/services/time/wind.cpp#start": [
+      "void start(const KilnApi",
+      "auto sub = gf::time::",
+      "if (api->register_service"
+    ],
+    "native/services/time/wind_core.h#kPageCount": [
+      "constexpr int64_t kPageCount"
+    ],
+    "native/services/time/wind_core.h#kPageStride": [
+      "constexpr int64_t kPageStride"
+    ],
+    "native/services/time/wind_core.h#read_cloud": [
+      "inline bool read_cloud"
+    ]
   }
 }

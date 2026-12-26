@@ -1,9 +1,13 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "flame",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/flame.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/flame.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Rules/CreativeFlame.cs:23": "public const string Service",
-    "native/plugins/flame/include/kiln_flame.h:5-14": "* Look it up in on_ready"
+    "managed/services/Kiln.Rules/CreativeFlame.cs#CreativeFlame.Service": [
+      "public const string Service"
+    ],
+    "native/plugins/flame/include/kiln_flame.h": [
+      "* Look it up in on_ready"
+    ]
   }
 }

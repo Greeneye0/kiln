@@ -16,28 +16,28 @@
           "client.local_player"
         ],
         "literals": [
-          "native/spikes/devbridge/src/menu_start.h:25-33 save states 2/3/4, storage 0/1, 10 world and 16 character slots, menu state 2, list loaded 3, Lobby mode 0",
-          "native/spikes/devbridge/src/menu_start.cpp:51 the name is a pointer followed by a u64 length at +8",
-          "native/spikes/devbridge/src/menu_start.cpp:209-223 pregame phase 0 enters, 1 handles a command and 2 exits",
-          "native/spikes/devbridge/src/menu_start.cpp:247-248 save list jobs use 1 for busy",
-          "native/spikes/devbridge/src/menu_start.cpp:305-307 valid play slot flag 1 and adventure 0"
+          "native/spikes/devbridge/src/menu_start.h save states 2/3/4, storage 0/1, 10 world and 16 character slots, menu state 2, list loaded 3, Lobby mode 0",
+          "native/spikes/devbridge/src/menu_start.cpp#MenuStart::read_name the name is a pointer followed by a u64 length at +8",
+          "native/spikes/devbridge/src/menu_start.cpp#MenuStart::on_menu_state pregame phase 0 enters, 1 handles a command and 2 exits",
+          "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_a_locked save list jobs use 1 for busy",
+          "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_b_locked valid play slot flag 1 and adventure 0"
         ]
       },
       "hooks": [
         {
           "symbol": "emf/UiFrame",
           "mode": "steer",
-          "at": "native/spikes/devbridge/src/game_menu.cpp:268"
+          "at": "native/spikes/devbridge/src/game_menu.cpp#game_menu_start"
         },
         {
           "symbol": "emf/PregameState",
           "mode": "observe",
-          "at": "native/spikes/devbridge/src/game_menu.cpp:267"
+          "at": "native/spikes/devbridge/src/game_menu.cpp#game_menu_start"
         },
         {
           "symbol": "emf/CharacterSelected",
           "mode": "steer",
-          "at": "native/spikes/devbridge/src/game_menu.cpp:266"
+          "at": "native/spikes/devbridge/src/game_menu.cpp#game_menu_start"
         }
       ],
       "writes": [
@@ -79,11 +79,11 @@
             "menu/cmd.delete_world"
           ],
           "literals": [
-            "native/spikes/devbridge/src/menu_start.h:75 one-based local slot in the low byte, storage byte 0",
-            "native/spikes/devbridge/src/game_seh.cpp:26 player index 0",
-            "native/spikes/devbridge/src/menu_start.cpp:321 Offline area 0"
+            "native/spikes/devbridge/src/menu_start.h#local_slot_id one-based local slot in the low byte, storage byte 0",
+            "native/spikes/devbridge/src/game_seh.cpp#call_post_character player index 0",
+            "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_b_locked Offline area 0"
           ],
-          "at": "native/spikes/devbridge/src/game_menu.cpp:216-239"
+          "at": "native/spikes/devbridge/src/game_menu.cpp#game_menu_start"
         },
         {
           "what": "Refuse Start by replacing the first byte of the character selection result",
@@ -102,10 +102,10 @@
             "menu/character.record_name"
           ],
           "literals": [
-            "native/spikes/devbridge/src/menu_start.h:31 No Character selected error 0x1F",
-            "native/spikes/devbridge/src/menu_start.cpp:416 result status at byte 0"
+            "native/spikes/devbridge/src/menu_start.h#kNoCharacterSelected No Character selected error 0x1F",
+            "native/spikes/devbridge/src/menu_start.cpp#MenuStart::guard result status at byte 0"
           ],
-          "at": "native/spikes/devbridge/src/game_menu.cpp:65-76"
+          "at": "native/spikes/devbridge/src/game_menu.cpp#hk_character_selected"
         }
       ],
       "api": [
@@ -113,13 +113,12 @@
         "state.character"
       ],
       "evidence": [
-        "native/spikes/devbridge/src/plugin.cpp:1022-1031",
-        "native/spikes/devbridge/src/game_menu.cpp:128-145",
-        "native/spikes/devbridge/src/game_menu.cpp:240-255",
-        "native/spikes/devbridge/src/menu_start.cpp:226-281",
-        "native/spikes/devbridge/src/menu_start.cpp:290-331",
-        "native/spikes/devbridge/src/menu_start.cpp:392-419",
-        "native/spikes/devbridge/src/menu_wire.cpp:61-73"
+        "native/spikes/devbridge/src/plugin.cpp#start_bridge",
+        "native/spikes/devbridge/src/game_menu.cpp#game_menu_start",
+        "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_a_locked",
+        "native/spikes/devbridge/src/menu_start.cpp#MenuStart::frame_b_locked",
+        "native/spikes/devbridge/src/menu_start.cpp#MenuStart::guard",
+        "native/spikes/devbridge/src/menu_wire.cpp#fill_menu_layout"
       ],
       "confidence": "checked",
       "note": "Optional developer bridge only. The client must pass the feature's exact build qualification, have a local player state source and pass the live poster checks. The selected character snapshot uses the same pregame hook."

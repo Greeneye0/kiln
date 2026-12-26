@@ -14,6 +14,8 @@ using LookupFn = void* (*)(const char* name, void* user);
 using DialectOwnerFn = KilnOwner(KILN_CALL*)(void);
 using OwnerGrantsFn = KilnResult(KILN_CALL*)(KilnOwner owner, uint32_t* grants);
 using LogFn = void (*)(int level, const char* text);
+// Installs a raw detour on `target` so calls enter `detour` and `*original` invokes the real function.
+using DetourFn = bool (*)(void* target, void* detour, void** original, void* user);
 
 struct Config {
     bool server = false;                    // the GameServer interfaces (a dedicated server), else the user's
@@ -34,6 +36,11 @@ enum class Presence { NoModule, MissingExport, Complete };
 // Once, on the boot thread, before the table is published: resolves every export the members use (never again, so no
 // member calls GetProcAddress or GetModuleHandle). Calls no Steam function. *missing: the first export not found.
 Presence init(const Config& config, const char** missing);
+
+// After init() returned Complete: detours SteamGameServer_Shutdown (server) or SteamAPI_Shutdown (client) through
+// `detour`, so the exit gate closes (waiting at most 2 s for calls already inside Steam) before Steam shuts down.
+// When the export is missing or `detour` is null/refused, logs one warning and keeps today's behaviour (on_exit_steam).
+bool watch_shutdown(DetourFn detour, void* user);
 
 // The kiln.net members (kiln_net.h, steam_*).
 KilnResult KILN_CALL st_status(KilnSteamMessagesStatus* out);

@@ -10813,6 +10813,13 @@
         "sequence": "Secuencias de acción: quedan {sequenceLeft} de {sequenceOf}.",
         "sequenceUsers": "Quién usa más secuencias de acción: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Faltan modelos: el juego no tenía sitio para ellos",
+        "text": "El juego guarda los modelos que ha cargado, los suyos y los de los mods, en un solo bloque de memoria gráfica. Fija su tamaño al arrancar según la memoria de la tarjeta gráfica (de 400 a 600 MB). No había sitio para un modelo, así que falta en el juego.",
+        "model": "El primero que quedó fuera: {model}.",
+        "mod": "Pertenece al mod {mod}.",
+        "models": "Modelos sin sitio hasta ahora: {models}."
+      },
       "effect-textures": {
         "title": "Efectos invisibles: no hay sitio para sus texturas",
         "text": "El juego guarda las texturas de todos los efectos en un solo bloque de memoria gráfica y no cupieron todas. Algunos efectos, del juego o de un mod, quedan invisibles.",
@@ -10909,7 +10916,8 @@
         "shroudforgeOffServer": "Quita la carpeta colocada manualmente para {mods} de mods/ en el servidor.\nAñade el mod con «Añadir mods» para que Kiln coloque su propia copia activada y reinicia el servidor."
       },
       "runtime-in-library": "Si alguna de esas DLL del runtime se añadió a un perfil, quítala primero del perfil.\nCierra Enshrouded, luego abre Configuración > Mods y perfiles > Biblioteca y haz clic en Limpiar para quitar las copias sin usar.",
-      "creature-room": "Para ver cuánto usa cada mod, un administrador escribe /kiln.templates en el chat.\nSi faltan criaturas de un mod o no reaccionan, desactiva o quita uno de los mods que más usan y vuelve a iniciar.",
+      "creature-room": "Para ver cuánto usa cada mod, un administrador escribe /kiln.templates en el chat.\nSi faltan criaturas de un mod o no reaccionan, actualiza Kiln y tus mods y vuelve a iniciar. Si sigue igual, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
+      "model-room": "Cierra el juego y vuelve a abrirlo: el bloque empieza vacío.\nPuede ayudar tener a tu alrededor menos monturas, criaturas y piezas de construcción distintas a la vez.\nActualiza tus mods: una versión más nueva puede usar modelos más pequeños.\nSi siguen faltando modelos, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "effect-textures": "Cierra el juego y vuelve a abrirlo. Lo que no cupo se carga de nuevo.\nActualiza tus mods: una versión más nueva puede usar texturas más pequeñas.\nSi los efectos siguen invisibles, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "effect-data": "Cierra el juego y vuelve a abrirlo.\nActualiza Kiln y tus mods.\nSi los efectos siguen invisibles, envía un informe de soporte desde Kiln para que veamos qué ocupa el sitio.",
       "missing-content": {

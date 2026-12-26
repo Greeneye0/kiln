@@ -1,0 +1,40 @@
+schema  = 1
+id      = "gate-start"
+about   = "A release starts on an empty server without a mod, and has everything the last release had"
+level   = "server"
+gate    = true
+touches = ["native/core/**", "native/proxy/**", "managed/Kiln.Host/**", "sigdb/capabilities/**", "sigdb/builds/**"]
+limit_s = 180
+
+[server]
+new  = true
+mods = []
+
+[[step]]
+do = "rows_at_rest"
+as = "this_rows"
+
+[[step]]
+do   = "restart"
+kiln = "last"
+new  = true
+
+[[step]]
+do = "rows_at_rest"
+as = "last_rows"
+
+[[fact]]
+id     = "Kiln knows the game's build and boots to its end"
+expect = "booted(1)"
+
+[[fact]]
+id     = "no capability of the last release is gone"
+expect = "rows_kept(this_rows, last_rows)"
+
+[[fact]]
+id     = "no error line that the last release does not write too"
+expect = "no_new_errors(1, 2)"
+
+[[control]]
+id     = "the last release boots here and tells its capabilities"
+expect = "booted(2) and last_rows.available > 100"

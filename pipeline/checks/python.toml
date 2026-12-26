@@ -1,0 +1,501 @@
+# Every Python test of the repository, one step per file. The file is started as a person starts it; pipeline/run/python-test.py
+# counts its tests and shows what was skipped and why.
+# python3.14: what packs with zstd (compression.zstd) or uses its syntax. Red ones stand in not-a-check.toml, with the fault.
+schema = 1
+
+[check.py-replinspect]
+discover = ["tools/replinspect/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/replinspect/*"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "tools"
+protects = "the live inspector's rules"
+why      = "the live inspector's rules: {name}"
+
+[check.py-capdeps]
+discover = ["tools/capdeps/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/capdeps/*", "sigdb/**", "native/**", "managed/**", "regmap/**", "schema/**", "crates/**", "docs/**", "mods/**",
+            "gpl/**", "tools/**", "launcher/src/**", "launcher/src-tauri/**", "templates/**", "runner/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 4
+owner    = "game data"
+protects = "the capability check itself"
+why      = "the capability check itself: {name}"
+
+[check.py-gate]
+discover = ["tools/gate/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/gate/*", "managed/**/*.cs", "sigdb/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 16
+owner    = "framework"
+protects = "the rules on game memory and game values"
+why      = "the rules on game memory and game values: {name}"
+
+[check.py-docker-server]
+discover = ["docker/server/tests/test_*.py"]
+run      = "pipeline/run/python-test.py --short-tmp {path}"
+src      = ["docker/server/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 12
+owner    = "server"
+protects = "the Docker server's start, updates and backups"
+why      = "the Docker server's start, updates and backups: {name}"
+
+[check.py-launcher-packaging]
+discover = ["launcher/src-tauri/nsis/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["launcher/src-tauri/linux/**", "launcher/src-tauri/nsis/**", "launcher/src-tauri/*.json"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "launcher"
+protects = "the installers' scripts"
+why      = "the installers' scripts: {name}"
+
+[check.py-lab-mods]
+discover = ["mods/tests/*/test_*.py", "mods/tests/*/*_test.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["mods/tests/**", "tools/nettest/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "labs"
+protects = "the scripts beside lab mods"
+why      = "the scripts beside lab mods: {name}"
+
+[check.py-animcook]
+discover = ["tools/animcook/tests/test_*.py"]
+run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["tools/animcook/**", "tools/kfc/**", "tools/modelcook/**", "docs/kiln/modding/**", "mods/samples/Paperwing/**",
+            "mods/tests/npc-motion-contract/**", "schema/*", "templates/kiln-body/**", "managed/tests/Kiln.Blocks.Tests/Fixtures/furniture/**"]
+needs    = ["python3.14", "git"]
+tier     = "full"
+class    = "pure"
+ram_gb   = 4
+limit_s  = 900
+est_s    = 20
+owner    = "cooks"
+protects = "the animation cook"
+why      = "the animation cook: {name}"
+
+[check.py-bootsnap]
+discover = ["tools/bootsnap/tests/test_*.py"]
+run      = "pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/bootsnap/**", "tools/kfc/**"]
+needs    = ["python3.14"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 3
+owner    = "cooks"
+protects = "the start snapshot"
+why      = "the start snapshot: {name}"
+
+[check.py-bufftags]
+discover = ["tools/bufftags/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/bufftags/**", "managed/services/Kiln.Abilities/BuffTags/*"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "game data"
+protects = "buff tags"
+why      = "buff tags: {name}"
+
+[check.py-client]
+discover = ["tools/client/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/client/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 30
+owner    = "labs"
+protects = "the test client's start and stop"
+why      = "the test client's start and stop: {name}"
+
+[check.py-client-checks]
+discover = ["tools/client-checks/test_*.py", "!tools/client-checks/test_one_verdict.py", "!tools/client-checks/test_report.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/client-checks/**", "mods/tests/**", "native/CMakeLists.txt", "native/core/gates/**"]
+needs    = ["cmake", "ninja"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 2
+owner    = "labs"
+protects = "the list of what a person looks at in the game"
+why      = "the plan of the checks in the game: {name}"
+
+[check.py-docs-site]
+discover = ["tools/docs-site/test_*.py"]
+run      = "pipeline/run/python-test.py --git {path}"
+src      = ["tools/docs-site/**", "agent/**", "docs/**", "managed/**", "mods/samples/**", "schema/**", "tools/release/**",
+            "tools/check.sh", "native/core/**", "regmap/**", "sigdb/**", "crates/**", "templates/**", "VERSION", "README.md"]
+needs    = ["git"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 18
+owner    = "docs"
+protects = "the site's build and its checks"
+why      = "the site's build and its checks: {name}"
+
+[check.py-engine]
+discover = ["tools/engine/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/engine/*", "tools/sigport/**", "native/services/engine/**", "sigdb/engine/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 3
+owner    = "game data"
+protects = "the engine profiles' generator"
+why      = "the engine profiles' generator: {name}"
+
+[check.py-gameart-cdn]
+discover = ["tools/gameart-cdn/test_*.py"]
+run      = "pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/gameart-cdn/**", "native/services/creatures/**", "services/asset-api/src/**"]
+needs    = ["python3.14"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 4
+owner    = "site"
+protects = "the picture packs"
+why      = "the picture packs: {name}"
+
+[check.py-gear-frontend]
+discover = ["tools/gear-frontend/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/gear-frontend/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "cooks"
+protects = "the gear front end"
+why      = "the gear front end: {name}"
+
+[check.py-impact]
+discover = ["tools/impact/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/impact/**", "tools/kfc/**", "managed/services/Kiln.Abilities/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "cooks"
+protects = "the impact compiler"
+why      = "the impact compiler: {name}"
+
+[check.py-kfc]
+discover = ["tools/kfc/tests/test_*.py", "!tools/kfc/tests/test_adding.py", "!tools/kfc/tests/test_skilltree_edits.py",
+            "!tools/kfc/tests/test_skilltree_slots.py", "!tools/kfc/tests/test_voxeltile_game.py"]
+run      = "pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/kfc/**", "tools/animcook/**", "tools/bootsnap/**", "tools/impact/**", "tools/modelcook/**", "tools/soundcook/**",
+            "tools/vfxcook/**", "managed/services/Kiln.Combat/**", "managed/services/Kiln.Vfx/**", "native/core/abi/**",
+            "native/services/quests/**", "native/third_party/nlohmann/**"]
+needs    = ["python3.14", "g++"]
+tier     = "full"
+class    = "pure"
+ram_gb   = 4
+limit_s  = 900
+est_s    = 20
+owner    = "cooks"
+protects = "reading and writing the game's content files"
+why      = "reading and writing the game's content files: {name}"
+
+[check.py-labbot]
+discover = ["tools/labbot/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/labbot/**", "tools/nettest/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 30
+owner    = "labs"
+protects = "the lab's player"
+why      = "the lab's player: {name}"
+
+[check.py-mock-admin]
+discover = ["tools/launcher/test_*.py", "!tools/launcher/test_one_library.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/launcher/**", "tools/docs-site/api_index.py", "sigdb/symbols/**", "schema/registry/**", "managed/**/PublicAPI.*.txt",
+            "managed/**/*.csproj", "crates/kiln-manage/src/usage_counts/mod.rs", "launcher/src-tauri/usage/names.json"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "launcher"
+protects = "the admin panel's stand-in server"
+why      = "the admin panel's stand-in server: {name}"
+
+[check.py-modelcook]
+discover = ["tools/modelcook/tests/test_*.py"]
+run      = "pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/modelcook/**", "tools/animcook/**", "tools/impact/**", "tools/kfc/**", "tools/soundcook/**", "docs/kiln/modding/models.md", "native/core/gates/**",
+            "schema/**"]
+needs    = ["python3.14"]
+tier     = "full"
+class    = "pure"
+ram_gb   = 4
+limit_s  = 900
+est_s    = 15
+owner    = "cooks"
+protects = "the model cook"
+why      = "the model cook: {name}"
+
+[check.py-nettest]
+discover = ["tools/nettest/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/nettest/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "labs"
+protects = "the network test client"
+why      = "the network test client: {name}"
+
+[check.py-packs]
+discover = ["tools/packs/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/packs/**", "tools/sigport/**", "regmap/**", "sigdb/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "game data"
+protects = "data packs for a game update"
+why      = "data packs for a game update: {name}"
+
+[check.py-pets-clearance]
+discover = ["tools/pets-clearance/test_*.py"]
+run      = "pipeline/run/python-test.py --git {path}"
+src      = ["tools/pets-clearance/**", "tools/lab/**"]
+needs    = ["git"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 3
+owner    = "labs"
+protects = "the pets' clearance measurement"
+why      = "the pets' clearance measurement: {name}"
+
+[check.py-priority-kit]
+discover = ["tools/priority-kit/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/priority-kit/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 7
+owner    = "tools"
+protects = "the priority kit players run"
+why      = "the priority kit players run: {name}"
+
+[check.py-readme]
+discover = ["tools/readme/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/readme/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "docs"
+protects = "the README's pictures"
+why      = "the README's pictures: {name}"
+
+[check.py-registry-compat]
+discover = ["tools/registry-compat/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/registry-compat/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "game data"
+protects = "comparing registries of two versions"
+why      = "comparing registries of two versions: {name}"
+
+[check.py-registrygen]
+discover = ["tools/registrygen/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/registrygen/**", "tools/bootsnap/**", "tools/impact/**", "tools/kfc/**", "docs/kiln/modding/**", "docs/re/*",
+            "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py",
+            "native/third_party/nlohmann/**", "tools/release/lib/*.py"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 19
+owner    = "game data"
+protects = "the registry generator and its checks"
+why      = "the registry generator and its checks: {name}"
+
+[check.py-release]
+discover = ["tools/release/test_*.py", "!tools/release/test_linux_release.py", "!tools/release/test_release_locks.py"]
+run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["*", "agent/**", "crates/**", "docs/kiln/**", "gpl/**", "launcher/src/**", "launcher/src-tauri/**", "licenses/**",
+            "managed/**", "mods/Kiln.Admin/**", "mods/samples/**", "native/CMakeLists.txt", "native/cmake/**", "native/core/**",
+            "native/plugins/**", "native/services/ui/**", "pipeline/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**", "tools/**"]
+needs    = ["python3.14", "git"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 25
+owner    = "release"
+protects = "the release tools"
+why      = "the release tools: {name}"
+
+# Opens rpm files with 7z, one of them packed with zstd: the 7z of many machines cannot. Say --has 7z-with-zstd where it can.
+[check.py-release-linux]
+discover = ["tools/release/test_linux_release.py"]
+run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["VERSION", "LICENSE", "tools/**", "launcher/src-tauri/**", "mods/samples/**", "schema/fixtures/save-backup/**"]
+needs    = ["python3.14", "git", "7z", "7z-with-zstd"]
+tier     = "nightly"
+class    = "pure"
+limit_s  = 900
+est_s    = 28
+owner    = "release"
+protects = "the Linux packages' check"
+why      = "the Linux packages' check: {name}"
+
+# Builds a one-file crate.
+[check.py-release-locks]
+discover = ["tools/release/test_release_locks.py"]
+run      = "pipeline/run/cargo.sh pipeline/run/python-test.py --python python3.14 --git {path}"
+src      = ["VERSION", "tools/release/**", "pipeline/run/python-test.py"]
+needs    = ["python3.14", "git", "cargo"]
+cache    = ["cargo"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 12
+owner    = "release"
+protects = "one release run at a time"
+why      = "one release run at a time: {name}"
+
+[check.py-sfi]
+discover = ["tools/sfi/test_*.py", "tools/sfi/abigen/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["VERSION", "agent/skills/kiln-modding/**", "crates/sfi/**", "gpl/**", "native/cmake/**", "native/plugins/**",
+            "native/core/abi/**", "tools/package/**", "tools/release/**", "tools/sfi/**"]
+needs    = ["clang"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 4
+owner    = "framework"
+protects = "the shared framework interface's tools"
+why      = "the shared framework interface's tools: {name}"
+
+[check.py-sigport]
+discover = ["tools/sigport/tests/test_*.py", "!tools/sigport/tests/test_gemforge.py", "!tools/sigport/tests/test_ui_text_layout.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/sigport/**", "docs/**", "managed/**", "native/**", "sigdb/**", "schema/**", "regmap/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 20
+owner    = "game data"
+protects = "carrying addresses to a new game build"
+why      = "carrying addresses to a new game build: {name}"
+
+[check.py-soundcook]
+discover = ["tools/soundcook/tests/test_*.py"]
+run      = "pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/soundcook/**", "tools/kfc/**", "mods/samples/SoundSample/**", "native/third_party/**"]
+needs    = ["python3.14", "g++"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 18
+owner    = "cooks"
+protects = "the sound cook"
+why      = "the sound cook: {name}"
+
+[check.py-status]
+discover = ["tools/status/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/status/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 1
+owner    = "release"
+protects = "the status feed"
+why      = "the status feed: {name}"
+
+[check.py-steam-watch]
+discover = ["tools/steam-watch/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/steam-watch/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 7
+owner    = "release"
+protects = "noticing a game update"
+why      = "noticing a game update: {name}"
+
+[check.py-surfacecook]
+discover = ["tools/surfacecook/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/surfacecook/**", "native/services/surfaces/**", "native/services/vfx/**", "native/services/worldtables/**",
+            "native/third_party/**", "native/core/abi/**"]
+needs    = ["g++", "cmake"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 40
+owner    = "cooks"
+protects = "the surface cook"
+why      = "the surface cook: {name}"
+
+[check.py-typegen]
+discover = ["tools/typegen/tests/test_*.py"]
+run      = "pipeline/run/python-test.py {path}"
+src      = ["tools/typegen/**", "managed/Kiln.Api/**", "managed/tests/Kiln.Players.Tests/**"]
+tier     = "full"
+class    = "pure"
+limit_s  = 900
+est_s    = 8
+owner    = "game data"
+protects = "the type generator"
+why      = "the type generator: {name}"
+
+# These build the effect cooker, with the compilers and the cache of the native suites.
+[check.py-vfxcook]
+discover = ["tools/vfxcook/tests/test_*.py"]
+run      = "pipeline/run/with-compilers.sh pipeline/run/python-test.py --python python3.14 {path}"
+src      = ["tools/vfxcook/**", "tools/kfc/**", "native/services/vfx/**", "native/third_party/**", "native/core/abi/**", "managed/services/Kiln.Vfx/**",
+            "mods/samples/**", "schema/**", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh", "pipeline/run/python-test.py"]
+needs    = ["python3.14", "g++-16", "cmake", "ninja"]
+env      = ["KILN_PLAIN_COMPILERS"]
+cache    = ["cc-tests"]
+tier     = "full"
+class    = "pure"
+cores    = 2
+ram_gb   = 4
+limit_s  = 900
+est_s    = 60
+owner    = "cooks"
+protects = "the effect cook"
+why      = "the effect cook: {name}"

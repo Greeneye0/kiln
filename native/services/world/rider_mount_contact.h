@@ -38,9 +38,10 @@ struct Config {
     int64_t submerge_slot = -1, submerge_depth = -1;
 };
 
-// Server tick thread, before the step's jobs, when somebody sits. The first call hooks the places of the push and of the
-// movement step; later ones do nothing. Each place counts for itself: one that stays unhooked is told once to `missing`,
-// with the capability rows that don't hold then, whether its signature wasn't found or the hook was refused.
+// Server tick thread, before the step's jobs, when somebody sits, or at the server's start when a mod boards riders. The
+// first call hooks the places of the push and of the movement step; later ones do nothing. Each place counts for itself:
+// one that stays unhooked is told once to `missing`, with the capability rows that don't hold then, whether its signature
+// wasn't found or the hook was refused.
 using Missing = void (*)(std::span<const char* const> rows, const char* text);
 void arm(KilnOwner owner, const Config& config, Missing missing);
 // Removes the hooks and forgets that arm ran. Only while no job runs (the host test).

@@ -100,7 +100,7 @@ is not written again after `ready`, `idle` or `failed`. boot.json is unchanged.
 | `services` | the tick hook, the in-core services, every service DLL's `kiln_plugin_main` | the service; service DLLs; parts `<name>: starting` |
 | `plugins` | every plugin's `kiln_plugin_main`, then every module's `on_ready` (label "Getting Kiln's services and plugins ready"; kiln-vfx builds the mods' materials and VFX here), the exit link | the module (kiln-vfx: how many of the mods' materials are ready, then the mod and effect it builds); modules with on_ready; parts `<name>: getting ready` |
 | `native` | native mods of phase boot, world armed | - |
-| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host` |
+| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host`; while a `[late]` DLL starts the label is `Loading <file>` and the detail `named in kiln/chain.ini [late]` (since 0.2.0-dev.33.36) |
 | `mods` | from the end of boot (state `loading`; label "Waiting for the game to load the mods") until Kiln.Host has loaded the managed mods (client: the game's first menu frame; server: the world's first step) | the mod; mods |
 | `content` | Kiln.Blocks compiles the loaded mods' `blocks/*.json` (materials are checked against kiln-vfx's boot build); none: it ends at once | `<mod>: <section> <block>`; data blocks |
 | `game` | Kiln is done; the game goes on loading | - |
@@ -1722,7 +1722,7 @@ release alternatives retain their existing dev-as-release rule; explicit numbere
 actual installed version (including a legacy bare `dev` stamp). A future floor still fails.
 
 - No `gameId` (`resolve_preview`, `resolve_preview_for`, `resolve_preview_in(..., None)`, and `kilnctl profile show`):
-  the explicitly unbound default remains `kiln_manage::VERSION`, the launcher's/CLI's build stamp, not any discovered
+  the explicitly unbound default remains `kiln_manage::version()`, the launcher's/CLI's build stamp, not any discovered
   game's version. A shipped numbered-dev stamp is therefore meaningful, but this is not an installed-runtime verdict.
 - Missing, unreadable, malformed, unsupported-format or unsafe-path receipts, and receipts with an unparseable runtime
   version: native resolution retains that same launcher-scoped default. When there are resolver-planned native

@@ -1,0 +1,2 @@
+# Tests that measure time: the full check runs them alone, after the others (pipeline/checks/managed.toml). One a line.
+Kiln.BlockTests.StatusControlsTests.Many_holders_cost_a_hit_a_death_and_a_prune_little   # 20,000 hits in under 250 ms

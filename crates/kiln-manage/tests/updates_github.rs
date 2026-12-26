@@ -192,7 +192,7 @@ fn assert_anonymous(r: &Recorded, secrets: &[String]) {
             assert!(!value.contains(s.as_str()), "header {name} holds {s}");
         }
     }
-    assert_eq!(r.header("user-agent"), Some(format!("kiln/{}", kiln_manage::VERSION).as_str()), "a generic User-Agent");
+    assert_eq!(r.header("user-agent"), Some(format!("kiln/{}", kiln_manage::version()).as_str()), "a generic User-Agent");
     assert!(r.header("authorization").is_none() && r.header("cookie").is_none());
     for s in secrets {
         assert!(!r.url.contains(s.as_str()), "{} holds {s}", r.url);

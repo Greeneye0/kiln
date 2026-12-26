@@ -187,9 +187,9 @@ mod pinned {
     const STAGE: &str = "runtime_download";
     const INSTALL_STAGE: &str = "runtime_install";
 
-    /// build.rs checked the pin when it put it here; an empty one is a build without a pin.
+    /// The program's build.rs checked the pin when it put it there; an empty one is a build without a pin.
     static PIN: LazyLock<Option<RuntimePin>> = LazyLock::new(|| {
-        let text = include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json"));
+        let text = pin_text();
         (!text.is_empty()).then(|| RuntimePin::parse(text).map_err(|e| launcher_log("runtime", &e.message)).ok()).flatten()
     });
 
@@ -199,7 +199,7 @@ mod pinned {
 
     /// For the selftest: a build made with a pin must be able to read it.
     pub fn pin_text() -> &'static str {
-        include_str!(concat!(env!("OUT_DIR"), "/kiln-runtime-pin.json"))
+        crate::program::get().runtime_pin
     }
 
     /// A bundle the launcher has, or the paired runtime while it is not downloaded.
@@ -524,7 +524,7 @@ mod tests {
 
     /// The small release every reader of the format is tested with (crates/kiln-manage/tests/runtime_fetch.rs).
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/kiln-manage/tests/fixtures/runtime-pack").join(name)).unwrap()
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/kiln-manage/tests/fixtures/runtime-pack").join(name)).unwrap()
     }
 
     fn pin() -> RuntimePin {

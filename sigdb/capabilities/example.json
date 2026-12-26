@@ -12,7 +12,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "native/core/abi/services/kiln_example.h:10"
+        "native/core/abi/services/kiln_example.h#KILN_EXAMPLE_SERVICE"
       ],
       "confidence": "checked",
       "note": "the example service: touches nothing of the game"

@@ -1,138 +1,363 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "blocks",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/blocks.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/blocks.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/kiln/services/caps.md:267": "| `blocks.affixes` |",
-    "docs/kiln/services/caps.md:268": "| `blocks.affixes.effects",
-    "docs/kiln/services/caps.md:508": "| `blocks.move_followups",
-    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-307": "private static ProgramBuilder ModifierProgram",
-    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:284-322": "private static ProgramBuilder ModifierProgram",
-    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:767-777": "private static (CapabilityState, CapabilityReason, string) RollsNow",
-    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:779-806": "private static (CapabilityState, CapabilityReason, string) EffectsNow",
-    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs:812-827": {"text": "_shownRolls = _shownEffects", "offset": 1},
-    "managed/services/Kiln.Blocks/Affixes/Affixes.cs:57": "internal const string",
-    "managed/services/Kiln.Blocks/Affixes/Affixes.cs:304-313": {"text": "public static IReadOnlyList<RolledAffix>?", "offset": 1},
-    "managed/services/Kiln.Blocks/BlockUi.Bindings.cs:20": "public const string Capability",
-    "managed/services/Kiln.Blocks/BlockUi.Commands.cs:12": "internal const string",
-    "managed/services/Kiln.Blocks/BlockUi.State.cs:8": "public const string StateCapability",
-    "managed/services/Kiln.Blocks/BlockUi.World.cs:32": "[ClientOnly, AnyThread, RequiresCapability(\"ui.blocks.world\")]\npublic static UiWorldReadResult ReadWorld()",
-    "managed/services/Kiln.Blocks/Blocks.Kinds.cs:15": "KindCapabilities.Require(KindCapabilities.Kinds",
-    "managed/services/Kiln.Blocks/Blocks.Kinds.cs:28": "KindCapabilities.Require(KindCapabilities.Compile);\nreturn KindCompiler.Compile(caller, KindOf(block), name, block);",
-    "managed/services/Kiln.Blocks/Blocks.Kinds.cs:47": "KindCapabilities.RequireApply",
-    "managed/services/Kiln.Blocks/Blocks.cs:46": "public static bool Available",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:10-19": "internal const string WeaponMoves",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:16-19": "internal static Row MovesRow",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-26": "/// Open on both sides",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:21-49": "/// Open on both sides",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:51-57": "_ => new Row(CapabilityState",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:54-60": "/// <summary>The row of chests",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:71-90": "if (Interlocked.Exchange",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:81-82": "catch (Exception e) when (e is InvalidOperationException or ArgumentException",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:92-99": "internal const string NpcBody",
-    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs:127-150": "internal static Row TravelRow",
-    "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs:36-48": "public enum BuiltInBlockProductKind",
-    "managed/services/Kiln.Blocks/Kinds/KindApply.cs:294-331": "private static void TryCommit",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:12-26": "internal const string",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:14-16": "internal static string",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:28-62": "(false, _) => new BlockCapabilities",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:40-62": "internal static void Ensure",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:56": "}\ncatch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)",
-    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs:77-81": "internal static void RequireApply",
-    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:1-20": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:98-130": "internal static void",
-    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs:116-130": "/// draw, a banner as",
-    "managed/services/Kiln.Blocks/Notices/Notices.cs:108": "public const string Capability",
-    "managed/services/Kiln.Blocks/Notices/Notices.cs:467-491": "/// <summary>The row",
-    "managed/services/Kiln.Blocks/Npc/RoutineJson.cs:109-144": "internal sealed class RoutineTaskConverter",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:72-87": "if (_restored == world",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:101-128": "/// <summary>Routines",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:146-169": "private static void BindNpc(",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:254-275": "// Retry only the rows",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:347-365": "private static int Apply",
-    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs:447-453": "if (!BlocksBridge.WorldDataReady",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:156-192": "public static void Follow",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:293-331": "public static void Step",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:348-385": "private static void TargetGone",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:396-452": "private static void Seat",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:455-461": "private static void SendBusy",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:464-517": "private static void Ready",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:519-552": "private static void RestorePlace",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:558-628": "public static void Observe",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:630-722": "private static void Work",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:727-762": "public static void Restored",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:768-801": "private static void Reach",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:961-974": "private static (double Minute, uint Counter)? GameClock",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:977-992": "private static (EntityRef",
-    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs:994-1023": "private static int? CountStock",
-    "managed/services/Kiln.Blocks/Npc/Routines.cs:64-93": {"text": "var rc = t->Assign(mod", "offset": 2},
-    "managed/services/Kiln.Blocks/Npc/Routines.cs:134-166": "internal static RoutineSnapshot",
-    "managed/services/Kiln.Blocks/ProgramBuilder.cs:121": "public int VSlot(string",
-    "managed/services/Kiln.Blocks/ProgramBuilder.cs:151": "if (!VfxSlots.TryNative",
-    "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs:11": "internal const string",
-    "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:161-175": "catch (Exception e) when (e is InvalidOperationException or ArgumentException",
-    "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs:184-206": "/// the clipboard (Client",
-    "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-22": "public const string Input",
-    "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs:11-28": "public const string Input",
-    "managed/services/Kiln.Blocks/Ui/UiCommandWire.cs:218-305": "try { client = Client",
-    "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs:333-359": "/// world.vitals and",
-    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:178-194": "internal void Ready(",
-    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs:210-241": "internal string? Against",
-    "managed/services/Kiln.Blocks/World/LootChestCore.cs:402": "public void Staging()",
-    "managed/services/Kiln.Blocks/World/LootChestCore.cs:445-463": "public bool Press(EntityId",
-    "managed/services/Kiln.Blocks/World/LootChestCore.cs:490": "private void Sync(Live",
-    "managed/services/Kiln.Blocks/World/LootChestCore.cs:595": "private void PumpFill",
-    "managed/services/Kiln.Blocks/World/LootChestCore.cs:656": "private void PumpDebit",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:39-50": "internal static LootChestRow Base",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:52": "internal static LootChestRow Locks",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:350": "public int Count(EntityId",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:354": "public Task<ItemsResult> Take",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:361": "return Items.Give(chest",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:366": "if (Items.TryGetResult",
-    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs:385": "Neutral(() => h = Gameplay",
-    "managed/services/Kiln.Blocks/World/LootChests.cs:46": "public const string Capability",
-    "managed/services/Kiln.Blocks/World/LootChests.cs:50": "public const string LocksCapability",
-    "managed/services/Kiln.Blocks/World/Places.cs:134-151": "public const string Capability",
-    "managed/services/Kiln.Blocks/World/Places.cs:137": "internal const uint GlobalChunkPart",
-    "managed/services/Kiln.Blocks/World/Places.cs:138": "\nprivate static readonly object Gate = new();\nprivate static PlaceTable? _table; // published once, whole (Volatile)",
-    "managed/services/Kiln.Blocks/World/Places.cs:339": "else if (PlaceTable.",
-    "managed/services/Kiln.Blocks/World/Places.cs:375-395": {"text": "if (table is not null) ServiceCaps", "offset": 2},
-    "managed/services/Kiln.Blocks/World/Places.cs:441-482": "internal static readonly uint ChunkType",
-    "managed/services/Kiln.Blocks/World/Places.cs:460": "internal const int EntitySize",
-    "managed/services/Kiln.Blocks/World/Places.cs:466": "[0xd11531d2] = (PlaceKind",
-    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:148": "public static bool Available",
-    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:298": "public static bool MayBuildAvailable",
-    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:427-449": "private static void Report",
-    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:468": "private static void ServerWorld",
-    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs:492": "internal static BaseBuildCheck",
-    "managed/services/Kiln.Blocks/World/UpgradeStations.cs:168-185": "/// <summary>The row",
-    "managed/services/Kiln.Blocks/World/UpgradeStations.cs:249": "try { task = Items.UpgradeRarity",
-    "managed/services/Kiln.Saves/InstanceCapabilities.cs:1-60": "// SPDX-License-Identifier",
-    "managed/services/Kiln.Saves/InstanceStore.cs:309": "internal const string Capability",
-    "managed/services/Kiln.Saves/InstanceSync.cs:805-837": "internal static void ReportCapability",
-    "managed/services/Kiln.Saves/InstanceSynced.cs:143": "internal const string",
-    "managed/services/Kiln.World/WorldConcurrent.cs:337-361": "public static ConcurrentRead<ConcurrentEntity",
-    "native/services/routines/engine.h:57": "enum : uint8_t { Start",
-    "native/services/routines/engine.h:59": "enum : uint8_t { WantsRoam",
-    "native/services/routines/hooks.cpp:395-409": "void Engine::on_worker_after",
-    "native/services/routines/hooks.cpp:568-584": "bool Engine::walk(void",
-    "native/services/routines/hooks.cpp:797-838": "void Engine::steer(void",
-    "native/services/routines/hooks.cpp:888": "game.mark_written(t,",
-    "native/services/routines/routines.cpp:338": "constexpr uint32_t kActiveSize",
-    "native/services/routines/routines.cpp:724-747": "bool decide_travel(std",
-    "native/services/routines/routines.cpp:750-787": "bool locate(uint32_t",
-    "native/services/routines/routines.cpp:827-866": "// Service subscriptions",
-    "native/services/routines/routines.cpp:936-939": "uint32_t KILN_CALL travel_flags() {",
-    "native/services/routines/routines.cpp:1073-1076": "KilnResult KILN_CALL settle_job",
-    "native/services/routines/routines.cpp:1148-1154": "// since 1.0: travel,",
-    "native/services/routines/state.cpp:55-60": "bool at_place(const float",
-    "native/services/routines/state.cpp:193-209": "KilnResult Book::settle_job",
-    "native/services/routines/state.cpp:228-274": "// A station may hand",
-    "native/services/routines/state.cpp:286-393": "// walk's own word (",
-    "native/services/routines/state.cpp:685-721": {"text": "due_ = settles_.size", "offset": 1},
-    "native/services/routines/state.cpp:856-887": "void Book::publish(uint64_t",
-    "native/services/routines/state.cpp:895-904": "// Assignments change",
-    "native/services/routines/state.cpp:1018-1042": "bool Book::work_current",
-    "native/services/routines/surface.h:13-40": "// The signatures can"
+    "docs/kiln/services/caps.md#rows-added-in-dev27-abilities-players-blocks-saves-world-and-assets": [
+      "| `blocks.affixes` |",
+      "| `blocks.affixes.effects"
+    ],
+    "docs/kiln/services/caps.md#rows-added-in-dev28": [
+      "| `blocks.move_followups"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.EffectsNow": [
+      "private static (CapabilityState, CapabilityReason, string) EffectsNow"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.ModifierProgram": [
+      "private static ProgramBuilder ModifierProgram"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.RefreshCapabilities": [
+      "_shownRolls = _shownEffects"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/AffixApplier.cs#AffixRuntime.RollsNow": [
+      "private static (CapabilityState, CapabilityReason, string) RollsNow"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.Capability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Blocks/Affixes/Affixes.cs#Affixes.SyncedItems": [
+      "/// <summary>Client: every"
+    ],
+    "managed/services/Kiln.Blocks/BlockUi.Bindings.cs#BlockUi.Bindings.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.Blocks/BlockUi.Commands.cs#BlockUi.ServerCommandCapability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Blocks/BlockUi.State.cs#BlockUi.StateCapability": [
+      "public const string StateCapability"
+    ],
+    "managed/services/Kiln.Blocks/BlockUi.World.cs#BlockUi.ReadWorld": [
+      "[ClientOnly, AnyThread, RequiresCapability(\"ui.blocks.world\")]\npublic static UiWorldReadResult ReadWorld()"
+    ],
+    "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Apply": [
+      "KindCapabilities.RequireApply"
+    ],
+    "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.Compile": [
+      "KindCapabilities.Require(KindCapabilities.Compile);\nreturn KindCompiler.Compile(caller, KindOf(block), name, block);"
+    ],
+    "managed/services/Kiln.Blocks/Blocks.Kinds.cs#Blocks.RegisterKind": [
+      "KindCapabilities.Require(KindCapabilities.Kinds"
+    ],
+    "managed/services/Kiln.Blocks/Blocks.cs#Blocks.Available": [
+      "public static bool Available"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities": [
+      "internal const string WeaponMoves",
+      "internal static Row TravelRow"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.Ensure": [
+      "if (Interlocked.Exchange",
+      "catch (Exception e) when (e is InvalidOperationException or ArgumentException"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FollowUpsRow": [
+      "/// Open on both sides"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.FurnitureRow": [
+      "_ => new Row(CapabilityState",
+      "/// <summary>The row of chests"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.MovesRow": [
+      "internal static Row MovesRow"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.NpcBodyRow": [
+      "internal static Row NpcBodyRow"
+    ],
+    "managed/services/Kiln.Blocks/Items/BlockCapabilities.cs#BlockCapabilities.RequireFollowUps": [
+      "/// <summary>Throws <see cref=\"KilnUnavailableException\"/> naming blocks"
+    ],
+    "managed/services/Kiln.Blocks/Kinds/BlockKinds.cs#BuiltInBlockProductKind": [
+      "public enum BuiltInBlockProductKind"
+    ],
+    "managed/services/Kiln.Blocks/Kinds/KindApply.cs#KindApply.TryCommit": [
+      "private static void TryCommit"
+    ],
+    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities": [
+      "internal const string",
+      "internal static string"
+    ],
+    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.Ensure": [
+      "/// <summary>Decides",
+      "internal static void Ensure",
+      "}\ncatch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)"
+    ],
+    "managed/services/Kiln.Blocks/Kinds/KindCapabilities.cs#KindCapabilities.RequireApply": [
+      "internal static void RequireApply"
+    ],
+    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal": [
+      "/// <summary>A notice"
+    ],
+    "managed/services/Kiln.Blocks/Notices/NoticeHud.cs#NoticeLocal.Show": [
+      "/// draw, a banner as"
+    ],
+    "managed/services/Kiln.Blocks/Notices/Notices.cs#Notices.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.Blocks/Notices/Notices.cs#ReportRow": [
+      "/// <summary>The row"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineJson.cs#RoutineTaskConverter.Read": [
+      "public override RoutineTask"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Apply": [
+      "private static int Apply"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.BindNpc": [
+      "private static void BindNpc("
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Book": [
+      "if (!BlocksBridge.WorldDataReady"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.Ensure": [
+      "if (_restored == world"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RemoveMismatch": [
+      "/// <summary>Routines"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineSaves.cs#RoutineSaves.RetryTravel": [
+      "// Retry only the rows"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver": [
+      "public static void Follow",
+      "private static void TargetGone",
+      "private static void Work",
+      "private static int? CountStock"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.CaptureEntity": [
+      "private static (EntityRef"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.GameClock": [
+      "private static (double Minute, uint Counter)? GameClock"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Observe": [
+      "public static void Observe"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Reach": [
+      "private static void Reach"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Ready": [
+      "private static void Ready"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Replay": [
+      "private static void Replay("
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.RestorePlace": [
+      "private static void RestorePlace"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Seat": [
+      "private static void Seat"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.SendBusy": [
+      "private static void SendBusy"
+    ],
+    "managed/services/Kiln.Blocks/Npc/RoutineTravelDriver.cs#RoutineTravelDriver.Step": [
+      "public static void Step"
+    ],
+    "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Inspect": [
+      "private static RoutineSnapshot? Inspect"
+    ],
+    "managed/services/Kiln.Blocks/Npc/Routines.cs#Routines.Remove": [
+      "/// <summary>Takes the"
+    ],
+    "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.Finish": [
+      "if (!VfxSlots.TryNative"
+    ],
+    "managed/services/Kiln.Blocks/ProgramBuilder.cs#ProgramBuilder.VSlot": [
+      "public int VSlot(string"
+    ],
+    "managed/services/Kiln.Blocks/ServerUi/ServerUi.cs#ServerUi.Capability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs#ServerUiChannel.ReportClientRows": [
+      "/// the clipboard (Client"
+    ],
+    "managed/services/Kiln.Blocks/ServerUi/ServerUiChannel.cs#ServerUiChannel.Start": [
+      "catch (Exception e) when (e is InvalidOperationException or ArgumentException"
+    ],
+    "managed/services/Kiln.Blocks/Ui/UiBlocksCaps.cs#UiBlocksCaps": [
+      "public const string Input"
+    ],
+    "managed/services/Kiln.Blocks/Ui/UiCommandWire.cs#UiCommandChannel.Start": [
+      "try { client = Client"
+    ],
+    "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps": [
+      "/// world.vitals and"
+    ],
+    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against": [
+      "internal string? Against"
+    ],
+    "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Ready": [
+      "internal void Ready("
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Press": [
+      "public bool Press(EntityId"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.PumpDebit": [
+      "private void PumpDebit"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.PumpFill": [
+      "private void PumpFill"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Staging": [
+      "public void Staging()"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestCore.cs#LootChestCore.Sync": [
+      "private void Sync(Live"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRows.Base": [
+      "internal static LootChestRow Base"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRows.Locks": [
+      "internal static LootChestRow Locks"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Count": [
+      "public int Count(EntityId"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Give": [
+      "return Items.Give(chest"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Protect": [
+      "Neutral(() => h = Gameplay"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.Take": [
+      "public Task<ItemsResult> Take"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChestRuntime.cs#LootChestRuntime.GameWorld.TryResult": [
+      "if (Items.TryGetResult"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChests.cs#LootChests.Capability": [
+      "public const string Capability"
+    ],
+    "managed/services/Kiln.Blocks/World/LootChests.cs#LootChests.LocksCapability": [
+      "public const string LocksCapability"
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.EntitySize": [
+      "internal const int EntitySize"
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#PlaceTable.Types": [
+      "/// <summary>The marker",
+      "[0xd11531d2] = (PlaceKind"
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#Places": [
+      "public const string Capability",
+      "\nprivate static readonly object Gate = new();\nprivate static PlaceTable? _table; // published once, whole (Volatile)"
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#Places.GlobalChunkPart": [
+      "internal const uint GlobalChunkPart"
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#Places.ReadOnce": [
+      "else if (PlaceTable."
+    ],
+    "managed/services/Kiln.Blocks/World/Places.cs#Places.ReportRow": [
+      "/// <summary>The row"
+    ],
+    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembers.Available": [
+      "public static bool Available"
+    ],
+    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.Check": [
+      "internal static BaseBuildCheck"
+    ],
+    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.Report": [
+      "private static void Report"
+    ],
+    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#BaseMembersCore.ServerWorld": [
+      "private static void ServerWorld"
+    ],
+    "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#Bases.MayBuildAvailable": [
+      "public static bool MayBuildAvailable"
+    ],
+    "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow": [
+      "/// <summary>Reports"
+    ],
+    "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.Run": [
+      "try { task = Items.UpgradeRarity"
+    ],
+    "managed/services/Kiln.Saves/InstanceCapabilities.cs#InstanceCapabilities.Now": [
+      "/// <summary>The row"
+    ],
+    "managed/services/Kiln.Saves/InstanceStore.cs#InstanceStore.Capability": [
+      "internal const string Capability"
+    ],
+    "managed/services/Kiln.Saves/InstanceSync.cs#InstanceSyncRuntime.ReportCapability": [
+      "internal static void ReportCapability"
+    ],
+    "managed/services/Kiln.Saves/InstanceSynced.cs#InstanceData.SyncCapability": [
+      "internal const string"
+    ],
+    "managed/services/Kiln.World/WorldConcurrent.cs#WorldConcurrent": [
+      "public static ConcurrentRead<ConcurrentEntity"
+    ],
+    "native/services/routines/engine.h#enum": [
+      "enum : uint8_t { Start",
+      "enum : uint8_t { WantsRoam"
+    ],
+    "native/services/routines/hooks.cpp#Engine::mark": [
+      "game.mark_written(t,"
+    ],
+    "native/services/routines/hooks.cpp#Engine::on_worker_after": [
+      "void Engine::on_worker_after"
+    ],
+    "native/services/routines/hooks.cpp#Engine::steer": [
+      "void Engine::steer(void"
+    ],
+    "native/services/routines/hooks.cpp#Engine::walk": [
+      "bool Engine::walk(void"
+    ],
+    "native/services/routines/routines.cpp#decide_travel": [
+      "bool decide_travel(std"
+    ],
+    "native/services/routines/routines.cpp#kActiveSize": [
+      "constexpr uint32_t kActiveSize"
+    ],
+    "native/services/routines/routines.cpp#locate": [
+      "bool locate(uint32_t"
+    ],
+    "native/services/routines/routines.cpp#on_pre": [
+      "void KILN_CALL on_pre"
+    ],
+    "native/services/routines/routines.cpp#on_ready": [
+      "// since 1.0: travel,"
+    ],
+    "native/services/routines/routines.cpp#settle_job": [
+      "KilnResult KILN_CALL settle_job"
+    ],
+    "native/services/routines/routines.cpp#travel_flags": [
+      "uint32_t KILN_CALL travel_flags() {"
+    ],
+    "native/services/routines/state.cpp#Book::commit": [
+      "due_ = settles_.size"
+    ],
+    "native/services/routines/state.cpp#Book::judge": [
+      "// walk's own word ("
+    ],
+    "native/services/routines/state.cpp#Book::places_for": [
+      "std::vector<Place> Book"
+    ],
+    "native/services/routines/state.cpp#Book::publish": [
+      "void Book::publish(uint64_t",
+      "// Assignments change"
+    ],
+    "native/services/routines/state.cpp#Book::settle_job": [
+      "KilnResult Book::settle_job"
+    ],
+    "native/services/routines/state.cpp#Book::work_current": [
+      "bool Book::work_current"
+    ],
+    "native/services/routines/state.cpp#at_place": [
+      "bool at_place(const float"
+    ],
+    "native/services/routines/surface.h": [
+      "// The signatures can"
+    ]
   }
 }

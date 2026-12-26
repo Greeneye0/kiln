@@ -1859,7 +1859,7 @@ internal static class NpcFiles
         }
         foreach (var (mod, doc) in work)
         {
-            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectory, "native", mod + ".blocks.json");
+            var file = Path.Combine(QuestsInternals.DataOwner.DataDirectoryPath, "native", mod + ".blocks.json");
             if (doc["npcs"] is JsonObject { Count: 0 })
             {
                 try { if (File.Exists(file)) File.Delete(file); }

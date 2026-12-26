@@ -374,6 +374,13 @@ bool device_fns_ok(const Device& d) {
     return true;
 }
 
+// What vk_video_memory asks (ui_memory_internal.h). Its own lock: any thread asks, and g_mu is held while a device is made.
+// Set where a device is described; cleared before its instance goes.
+std::mutex g_usage_mu;
+VkInstance g_usage_instance = VK_NULL_HANDLE;
+VkPhysicalDevice g_usage_physical = VK_NULL_HANDLE;
+PFN_vkGetPhysicalDeviceMemoryProperties2 g_usage_query = nullptr;
+
 // Lightweight physical-device reads once at device discovery; no loader/module scans and no device allocations.
 void describe_gpu(Device& d) {
     const auto gipa = R.gipa.load();
@@ -393,6 +400,10 @@ void describe_gpu(Device& d) {
                         break;
                     }
         }
+    }
+    if (d.memory_budget) {
+        std::lock_guard<std::mutex> lk(g_usage_mu);
+        g_usage_instance = d.instance, g_usage_physical = d.physical, g_usage_query = d.memory_budget;
     }
     if (!g_gpu_said && properties && memory) {
         g_gpu_said = true;
@@ -1222,6 +1233,10 @@ VkResult VKAPI_CALL hk_create_instance(const VkInstanceCreateInfo* ci, const VkA
 void VKAPI_CALL hk_destroy_instance(VkInstance inst, const VkAllocationCallbacks* a) {
     if (upscale::reentry::inside()) return R.destroy_instance.load()(inst, a);  // the backend's own (upscale_reentry.h)
     upscale_instance_destroyed(inst);
+    {
+        std::lock_guard<std::mutex> lk(g_usage_mu);  // a reader in the driver finishes first
+        if (g_usage_instance == inst) g_usage_instance = VK_NULL_HANDLE, g_usage_physical = VK_NULL_HANDLE, g_usage_query = nullptr;
+    }
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (g_instance == inst) g_instance = VK_NULL_HANDLE;
@@ -2447,6 +2462,18 @@ void vk_memory_check_start() {
              "graphics memory budget, and a card that is truly out of memory can stutter or crash the game; remove that setting "
              "to turn the check back on",
              forced == 0 ? "KILN_UI_MEMORY_CHECK=0" : "kiln.json ui.overlayMemoryCheck");
+}
+bool vk_video_memory(uint64_t* used, uint64_t* budget) {
+    std::lock_guard<std::mutex> lk(g_usage_mu);
+    if (!g_usage_query || !used || !budget) return false;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT b{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 m{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
+    m.pNext = &b;
+    g_usage_query(g_usage_physical, &m);
+    uint64_t u = 0, max = 0;
+    if (!vkmem::local_usage(m.memoryProperties, b, u, max)) return false;
+    *used = u, *budget = max;
+    return true;
 }
 bool vk_drawing() { return g_drawing.load(std::memory_order_relaxed); }
 VkDevice vk_swapchain_device() { return g_swap_device.load(); }

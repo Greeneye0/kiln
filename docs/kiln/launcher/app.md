@@ -1,7 +1,8 @@
 # Kiln Launcher app
 
-The desktop app in `launcher/`: React 18 + TypeScript + Vite (bun) in a Tauri 2 shell (`launcher/src-tauri`, crate
-`kiln-launcher`) on `crates/kiln-manage`. Contracts: [contracts.md](contracts.md) (formats, section 9 commands, section 10
+The desktop app in `launcher/`: React 18 + TypeScript + Vite (bun) in a Tauri 2 shell (`launcher/src-tauri`: the program
+`kiln-launcher`, a few lines, and its library `kiln-launcher-lib` in `src/`, the same for every build:
+[releasing.md](releasing.md), "The two builds") on `crates/kiln-manage`. Contracts: [contracts.md](contracts.md) (formats, section 9 commands, section 10
 events). Design system: [design-system.md](design-system.md).
 
 **A build with Nexus off** (`KILN_NEXUS_ENABLED=0`, `app_info.nexusEnabled` false): Catalog, Nexus account/settings and
@@ -239,7 +240,10 @@ text is about Kiln's own kind it says "Kiln mods".
   (`library_remove` past exactly the users `library_users` named; another profile that lists it is named in the
   confirmation and shows it as missing). One click with a plain confirmation; Settings "Type a mod's name to remove it"
   (off unless turned on) adds the typed name. Uninstalling Kiln, deleting a profile, a server or saves keep their own
-  typed confirmations. Refused while the game runs. **"Remove its settings too"** (0.2.0-dev.30): a
+  typed confirmations. Refused while the game runs. The same from the command line, as its two steps:
+  `kilnctl profile remove P kind:id`, then `kilnctl library remove kind:id` (`--force` goes past every user at
+  once and names them, where the dialog asks first; `--settings` is the checkbox below; [../kilnctl.md](../kilnctl.md)).
+  **"Remove its settings too"** (0.2.0-dev.30): a
   checkbox in the dialog, unchecked each time it opens, with a warning that some mods store progress in their settings
   files. Kiln backs up the files before removing them. Unchecked, the settings stay where Kiln keeps them, and adding the
   mod again brings them back (a removed mod's kept config files show in the Configs window as "Not installed", read-only, where they can be cleared: below). Checked, `library_remove` gets `settings: true`, and with the mod's last Library version
@@ -835,8 +839,9 @@ bun run test:schema                 # schema/tests/*.mjs (profile, closed-DLL an
 bun run test:smoke                  # Playwright, mock mode; screenshots to .out/launcher/shots/ (KILN_DEV_PORT: another port)
 bun run build:admin-ui              # the admin pages' package @kiln/admin-ui into packages/admin-ui/dist (admin-pages.md)
 bun x playwright test tests/catalog.spec.ts   # the catalog, desktop and Deck (?nexus=free|premium|nokey)
-CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher
-CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher --no-default-features   # the Nexus Mods build (no self-update)
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher-lib -p kiln-launcher-update   # the backend, the self-update
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher        # the direct program (its config, --selftest, --mcp)
+CARGO_TARGET_DIR=.out/launcher/cargo cargo test -p kiln-launcher --no-default-features --features sfi   # the Nexus Mods program
 tools/launcher/fetch-editor-assets.sh   # dev: local editor game assets for the vite dev server (gitignored)
 ```
 Test runs against game copies: `KILN_DATA_DIR=<scratch>` and `KILN_STEAM_ROOTS=<fake Steam root>` keep the app away
@@ -887,7 +892,7 @@ manually. Sources, channels, versions, keys and the release steps: [releasing.md
 `src/components/UpdateSettings.tsx`.
 
 The Nexus Mods build has none of it ([releasing.md](releasing.md), "The two builds"): built without the cargo feature
-`self-update` (no updater plugin, no `selfupdate/`, no feeds) and with `src-tauri/tauri.nexus.conf.json` (no updater
+`self-update` (it links no updater plugin, no `selfupdate/`, no feeds) and with `src-tauri/tauri.nexus.conf.json` (no updater
 key); `app_info.distribution` is "nexus" and the `update_*` commands answer `disabled`. The UI reads the distribution
 (`useDistribution()`, `src/api/distribution.ts`): no header word or notice, no update feed, no Settings > Updates
 controls, no Check now; Settings > Updates and About show "New versions: Nexus Mods", Deck Settings a "New versions"
@@ -1254,7 +1259,7 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   once and into `launcher.log` when it opens (`flush_early_log`; a start that restarts or quits before that leaves them
   on stderr only; a start waiting for another launcher writes them at once, see "Kiln Launcher is already running"). The support report's summary.txt has a `Launcher:` line with the mode and a `Launcher DMA-BUF:` line (the decision,
   why, the sticky marker's sentence); `app_info.render.dmabuf` has the same for the UI.
-- **Tests**: `cargo test -p kiln-launcher render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
+- **Tests**: `cargo test -p kiln-launcher-lib render::`, `bun test unit/started.test.ts`. Debug and QA (`dev-eval`) builds
   only: `KILN_LAUNCHER_TEST_WITHHOLD_READY=gpu|software|all` ignores `app_started` in that mode, so the fallback can be
   watched on a machine that renders (on a private Xvfb display); `KILN_LAUNCHER_TEST_EXIT_AFTER_WINDOW=dmabuf|all` ends
   the process 2 s after the window was made without exit handlers (`dmabuf`: only a start that uses the DMA-BUF
@@ -1326,10 +1331,10 @@ only SIGTERM ended it).
   (no bar), now for the same 5 minutes as a Kiln start (it was 2), so Play is not offered while the backend would
   refuse it. The update's restart waits for a Vanilla start too, as the window's notice already did (the browser
   mock's too: `mockStartTracked`).
-- **Tests**: `cargo test -p kiln-launcher --lib webproc` (the retry window, the close decisions, the line, `/proc`
+- **Tests**: `cargo test -p kiln-launcher-lib --lib webproc` (the retry window, the close decisions, the line, `/proc`
   parsing); `bun test unit/close-guard.test.ts unit/startProgress.test.ts unit/update-apply.test.ts` (the answer before
   any question, the unsaved report, the seeded wait and its mode, the refusal told apart, Later);
-  `cargo test -p kiln-launcher --lib guard_tests` (the hold of either kind and when it ends, launch_begin's second
+  `cargo test -p kiln-launcher-lib --lib guard_tests` (the hold of either kind and when it ends, launch_begin's second
   check, `game_running` first); `bun test unit/vanilla-guard-mock.test.ts` (the mock's restart waits for a Vanilla
   start); Playwright
   `tests/vanilla-guard.spec.ts` (a reload during a Vanilla start's wait for Steam shows the wait, not Play; a refused
@@ -1400,7 +1405,7 @@ helps there, and up to 31.13 the watchdog's restarts (and their sticky markers) 
   stack, the verdict and the next step), and one per choice (what was seen, the player's choice and, for the fix, what
   was moved where and how `fc-cache -r` went). The hint's text goes to stderr and `message:` lines as every message's.
 - **Not on Windows or macOS**: `fonthang` is Linux only; the watchdog and the messages already were.
-- **Tests**: `cargo test -p kiln-launcher --lib fonthang` (the decision table on fake `/proc` trees, the parsers, the
+- **Tests**: `cargo test -p kiln-launcher-lib --lib fonthang` (the decision table on fake `/proc` trees, the parsers, the
   XDG folder as fontconfig reads it, the hint once per chain of starts, what each answer leads to, the fix against a
   temp HOME with a stand-in for `fc-cache` (also through a symlink), fc-cache failing or hanging, the hint's words); `--
   --ignored live_processes_follow_the_rules` runs the rules on real processes of the test's own (python3 spinning in
@@ -1546,7 +1551,7 @@ later), so Ubuntu 22.04 needs another file or none; it lets the launcher and the
 their own (Wine, Proton, the game) create user namespaces again, as they could before 24.04; it covers only
 `/usr/bin/kiln-launcher`, never the AppImage.
 
-**Tests**: `cargo test -p kiln-launcher sandbox::` (the decision with flags, the variable and the marker, nothing set
+**Tests**: `cargo test -p kiln-launcher-lib sandbox::` (the decision with flags, the variable and the marker, nothing set
 without a choice, the player's own variable, WebKit's rules by version, the bwrap path in a real libwebkit2gtk and in
 `KILN_TEST_WEBKIT_LIB`, the probe against fake bwraps (works, fails, missing, silent, hangs), the marker, the messages'
 words, the report's finding, the restart's arguments), `render::` (the restart a click asks for),
@@ -1723,7 +1728,7 @@ Taskbars, docks and app menus show the launcher with Kiln's icon (`launcher/src-
   the NSIS setup's and uninstaller's icon, and the Start menu and desktop shortcuts' (they point at the exe). The
   shortcuts carry the AppUserModelID `io.frostdev.kiln.launcher` (Tauri's NSIS template); main.rs gives the process
   the same one, so a pinned shortcut and the running window are one taskbar button.
-- **Tests**: `cargo test -p kiln-launcher --lib desktop::` (a temporary home: the entry, moving, someone else's entry,
+- **Tests**: `cargo test -p kiln-launcher-lib --lib desktop::` (a temporary home: the entry, moving, someone else's entry,
   removal, system folders refused; integrators: `DESKTOPINTEGRATION`, Gear Lever's entry through a linked home,
   another AppImage's entry, someone else's file kept, the XDG folders; the bundle's icon sizes; icon.ico's sizes).
   `bun test unit/settings-model.test.ts` covers the Settings line.
@@ -1787,7 +1792,7 @@ extension); notifications need `notify-send` or `gdbus`, not a tray.
   host (GNOME without the AppIndicator extension) or without the appindicator library has no tray, a Linux without
   notify-send and gdbus has no notifications, macOS neither. Then the row says why and its switch is off; closing quits as
   before and nothing is shown.
-- **Tests**: `cargo test -p kiln-launcher --lib tray:: notify::` (which systems have a tray, when a close hides, each event
+- **Tests**: `cargo test -p kiln-launcher-lib --lib tray:: notify::` (which systems have a tray, when a close hides, each event
   once, out of sight, the burst limit, the toast's constant script and escaped XML, the markup escaping, the waiting
   processes' limit, room and exit, the menu's words against en.json), `cargo test -p kiln-manage
   --lib launcher_peers` (the tray mark, a crashed launcher's mark), `bun test unit/tray-notify.test.ts
@@ -1814,6 +1819,7 @@ JSONC edits (comments kept, range refused); zstd round trip; where the runtime c
 and is this launcher's; nothing is downloaded); play-once render/decide/expiry; Z: path translation
 (not on Windows); on Windows profile activation with native paths in folders with spaces and non-ASCII names
 (profile.json, chain.ini [profile], UTF-8) and the process lookup by image path (+ the registry's Steam roots, listed).
+`versions`: the launcher's own version (what the self-update compares) and Kiln's; a release build fails when they differ.
 Exit 0 when every check passes; the JSON report lists each check with its detail. Release builds are GUI programs on
 Windows: `--selftest` attaches to the console it was started from, so `kiln-launcher.exe --selftest --out r.json` prints
 there too (cmd does not wait for GUI programs; `start /wait` does).

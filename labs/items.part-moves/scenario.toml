@@ -1,0 +1,68 @@
+schema  = 1
+id      = "items.part-moves"
+about   = "300 of a stack of 600 moves in one call, and nothing is doubled or gone, also after a save and a restart"
+level   = "server"
+touches = ["managed/services/Kiln.Items/**", "native/services/items/**"]
+limit_s = 400
+
+[server]
+new  = true
+mods = ["labbot-test", "part-moves"]
+rows = ["kiln.labbot", "labbot.join", "kiln.items", "items.read", "items.move", "items.transaction", "saves.request"]
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+# eleven moves between Ada and a chest. Everything both hold is written down right before, right after and half a second after each
+[[step]]
+who  = "Ada"
+do   = "command"
+line = "pm make"
+
+[[step]]
+do = "probe"
+mod = "part-moves"
+within_s = 180
+
+[[step]]
+do = "restart"
+
+[[step]]
+who  = "Ada"
+do   = "command"
+line = "pm look"
+
+[[step]]
+do = "probe"
+mod = "part-moves"
+within_s = 60
+
+[[fact]]
+id = "each move does what it should, and every item's sum stays"
+expect = "moves()"
+
+[[fact]]
+id = "after the save both hold what they held"
+expect = "looks_the_same()"
+
+[[fact]]
+id = "after a restart the chest holds what it held"
+expect = "chest_after_restart()"
+
+[[fact]]
+id = "the restart loaded that world, from the asked save or a later one"
+expect = 'world(2).id == world(1).id and world(2).revision >= first(lines("part-moves", "SAVED", 1)).revision'
+
+[[fact]]
+id = "Kiln logged no error about items"
+expect = "item_errors() == 0"
+
+[[control]]
+id = "both got their stacks as planned"
+expect = "given()"
+
+[[control]]
+id = "the world was saved"
+expect = 'first(lines("part-moves", "SAVED", 1)).ok'

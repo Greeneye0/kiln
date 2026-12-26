@@ -362,34 +362,32 @@ fn winpath(_t: &Path) -> R {
 
 // ---------------------------------------------------------------- runner
 
-/// The self-update's fixed parts: the sources are https and in order, and this binary knows what it was bundled as
-/// (Tauri patches the bundle type into each package's binary; the AppImage and NSIS builds update in place).
-#[cfg(feature = "self-update")]
-fn self_update(_: &Path) -> R {
-    use crate::selfupdate::feed::{self, Channel};
-    let s = feed::release_sources();
-    let names: Vec<&str> = s.iter().map(|s| s.name.as_str()).collect();
-    if names != ["frostdev.io", "GitHub"] {
-        return Err(format!("sources {names:?}"));
-    }
-    for src in &s {
-        for ch in [Channel::Stable, Channel::Dev] {
-            if !src.url(ch).starts_with("https://") {
-                return Err(format!("{}: not https", src.url(ch)));
-            }
-        }
-    }
-    let bundle = tauri::utils::platform::bundle_type().map(|b| format!("{b:?}")).unwrap_or_else(|| "none (not a bundle)".into());
-    Ok(format!("distribution direct; sources frostdev.io, GitHub (https); bundled as {bundle}"))
+/// The program has its version twice, each from a build step of its own: Tauri's (a release's `--version`: what the
+/// self-update compares and About shows) and Kiln's (`kiln_stamp::version!()`: the tree's VERSION). In a release they are
+/// the same number. A launcher whose Tauri version was left behind would offer itself the same update after every restart.
+fn versions(_: &Path) -> R {
+    versions_agree(&crate::context().package_info().version.to_string(), kiln_manage::version(), option_env!("KILN_RELEASE_BUILD").is_some())
 }
 
-/// The Nexus Mods build: no self-update compiled in (crate::distribution); the update commands report it disabled.
-#[cfg(not(feature = "self-update"))]
+/// `release` false: a development build, whose launcher keeps the crate's version.
+fn versions_agree(launcher: &str, kiln: &str, release: bool) -> R {
+    ensure(!release || launcher == kiln, format!("the launcher says it is {launcher}, its Kiln is {kiln}: a release has one version"))?;
+    Ok(format!("launcher {launcher}, Kiln {kiln}"))
+}
+
+/// The self-update's fixed parts (its crate looks at them: the sources are https and in order), and this binary knows
+/// what it was bundled as (Tauri patches the bundle type into each package's binary; the AppImage and NSIS builds update
+/// in place). The Nexus Mods build: no self-update linked (crate::distribution); the update commands report it disabled.
 fn self_update(_: &Path) -> R {
-    use crate::distribution::{Distribution, CURRENT, NEXUS_PAGE};
-    ensure(CURRENT == Distribution::Nexus, format!("distribution {}", CURRENT.as_str()))?;
+    use crate::distribution::{NEXUS_PAGE, build_marker, current};
+    // the marker is the program's word, the distribution comes from what it links: they must say the same
+    let expected = format!(":{}:self-update={}", current().as_str(), u8::from(current().self_updates()));
+    ensure(build_marker().ends_with(&expected), format!("distribution {}, but the program's marker is {:?}", current().as_str(), build_marker()))?;
     let bundle = tauri::utils::platform::bundle_type().map(|b| format!("{b:?}")).unwrap_or_else(|| "none (not a bundle)".into());
-    Ok(format!("distribution nexus: no self-update in this build, new versions on {NEXUS_PAGE}; bundled as {bundle}"))
+    match crate::program::get().self_update {
+        Some(update) => update.selftest().map(|sources| format!("distribution direct; {sources}; bundled as {bundle}")),
+        None => Ok(format!("distribution nexus: no self-update in this build, new versions on {NEXUS_PAGE}; bundled as {bundle}")),
+    }
 }
 
 /// Where Kiln's runtime comes from: the pin a direct release was built with can be read (src/pair.rs), and is this
@@ -441,6 +439,11 @@ pub fn run(args: &[String]) -> i32 {
     run("kiln_json", &kiln_json);
     run("zstd", &zstd);
     run("play_once", &play_once);
+    // The library's own test (lib.rs) has no app, so no Tauri version to compare: tests/selftest.rs runs this check on the
+    // real program.
+    if cfg!(not(test)) {
+        run("versions", &versions);
+    }
     run("self_update", &self_update);
     run("runtime_source", &runtime_source);
     run("nexus_oauth", &nexus_oauth);
@@ -456,8 +459,8 @@ pub fn run(args: &[String]) -> i32 {
         format: 1,
         ok: failed == 0,
         launcher: env!("CARGO_PKG_VERSION"),
-        kiln: kiln_manage::VERSION,
-        distribution: crate::distribution::CURRENT.as_str(),
+        kiln: kiln_manage::version(),
+        distribution: crate::distribution::current().as_str(),
         build_marker: crate::distribution::build_marker(),
         runtime_marker: crate::distribution::runtime_marker(),
         release_build: option_env!("KILN_RELEASE_BUILD").is_some(),
@@ -477,10 +480,26 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     }
-    println!("distribution: {}", crate::distribution::CURRENT.as_str());
+    println!("distribution: {}", crate::distribution::current().as_str());
     println!("{}", if failed == 0 { "selftest: ok" } else { "selftest: FAILED" });
     if !keep {
         let _ = fs::remove_dir_all(&t);
     }
     if failed == 0 { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_release_whose_two_versions_differ_fails() {
+        assert_eq!(versions_agree("0.2.0-dev.33.35", "0.2.0-dev.33.35", true).unwrap(), "launcher 0.2.0-dev.33.35, Kiln 0.2.0-dev.33.35");
+        // either one left behind, or a launcher that was built without `--version`
+        for (launcher, kiln) in [("0.2.0-dev.33.34", "0.2.0-dev.33.35"), ("0.2.0-dev.33.35", "0.2.0-dev.33.34"), ("0.2.0-dev", "0.2.0-dev.33.35")] {
+            let said = versions_agree(launcher, kiln, true).unwrap_err();
+            assert!(said.contains(launcher) && said.contains(kiln), "{said}");
+        }
+        assert!(versions_agree("0.2.0-dev", "0.2.0-dev.33.35", false).is_ok(), "a development build");
+    }
 }

@@ -2165,7 +2165,7 @@ goes when that mod unloads (Kiln.Abilities drops it, and the native service drop
 **Pressure.** `Abilities.Impacts.WatchPressure(percent, rearmBelow)` → `ImpactPressureWatch` (`Percent`, `RearmBelow`,
 event `Crossed`, `Dispose()`): `ImpactPoolPressureEvent` (`Pool`, `Threshold`) when the pool's bytes in use reach the
 threshold, once per crossing; it fires again after the usage fell below `rearmBelow` (default 5 points under the
-threshold). Kiln reads the pool every 12 steps (about 0.5 s on a dedicated server) while a watch exists. The watch goes
+threshold). Kiln reads the pool every 12 steps (0.2 s with players, 0.5 s on an empty server) while a watch exists. The watch goes
 with its mod.
 
 **Costs.** With no track the createImpactInstance detour and the Pre are as before. With tracks: each new instance a track

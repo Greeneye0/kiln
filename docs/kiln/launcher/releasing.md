@@ -14,7 +14,7 @@ the same runtime and notices. It carries its runtime and never downloads one:
 |---|---|---|
 | Where | frostdev.io, GitHub Releases | Nexus Mods only (`nexus.py`); never GitHub or frostdev.io |
 | Cargo feature `self-update` (default) | on | off (`--no-default-features`) |
-| `tauri-plugin-updater`, `src/selfupdate/` | compiled in | not compiled in |
+| `tauri-plugin-updater`, `src/selfupdate/` (crate `kiln-launcher-update`) | linked | not linked |
 | Update feeds (frostdev.io, GitHub `updates-dev` / `latest`) | in the binary | not in the binary |
 | Kiln's runtime (feature `runtime-fetch`, default; [bundle.md](bundle.md#the-runtime-a-direct-launcher-downloads)) | not in the app: the release's pin is, and that runtime is downloaded when a player installs Kiln | in the app; no pin, no address and no download code |
 | Updater key (`plugins.updater` in the config) | `tauri.conf.json` | removed by `tauri.nexus.conf.json` (`"updater": null`) |
@@ -25,13 +25,24 @@ the same runtime and notices. It carries its runtime and never downloads one:
 | Game-start count (0.2.0-dev.32.3: one `GET https://frostdev.io/kiln/game-start/<channel>`, agent `kiln-launcher`, per game start; [app.md](app.md), "What the launcher sends") | yes | yes, the same request (nothing in it tells the builds apart; not an update feed: no `/kiln/updates/`, no updater agent) |
 | UI | the Update word and notice, Settings > Updates, About's Check now, Deck Settings' Launcher updates | none of it: Settings, About and Deck Settings show one line, "New versions: Nexus Mods", a link to the Kiln page (opened in the browser, nothing fetched) |
 
-- **The switch:** `launcher/src-tauri/Cargo.toml` feature `self-update` (`default`); `src/distribution.rs` turns it into
-  the distribution (`direct` with it, `nexus` without). `tools/launcher/build-linux.sh --nexus` and
+- **The switch:** `launcher/src-tauri/Cargo.toml` feature `self-update` (`default`) of the program `kiln-launcher`:
+  `src/main.rs` and `src/this_program.rs`, a few lines. With it the program links the crate `kiln-launcher-update`
+  (`src/selfupdate/`) and hands it to the launcher's library; `src/distribution.rs` turns that into the distribution
+  (`direct` with it, `nexus` without). `tools/launcher/build-linux.sh --nexus` and
   `build-windows.sh --nexus` build without it and without `runtime-fetch` (`tauri build ... -- --no-default-features`) and merge
   `src-tauri/tauri.nexus.conf.json` last; their files go to `$KILN_OUT/bundles/{linux,windows}-nexus/`.
   Plain Cargo builds without `self-update` also remove `plugins.updater` and disable updater artifacts in
   `build.rs`, including any updater config supplied through `TAURI_CONFIG`. Building the Nexus overlay with
   `self-update` enabled is refused. Packaging wrappers clear old bundle output before each build.
+- **One library for both** (`src/`, package `kiln-launcher-lib`): the same build in both programs and for every version. It
+  has no feature for the self-update and knows it only as a trait (`src/program.rs`, `SelfUpdate`) that the program may
+  fill in; the version, the channel, the beta number and the commit come from the program too. For now it still has the
+  features `mod-updates` and `runtime-fetch`, which the program's `self-update` and `runtime-fetch` turn on, so it is built
+  once per kind of program until those two are crates of their own. So the Nexus Mods program
+  cannot hold a line of the self-update: nothing links it. Another capability that only one build may have goes the same
+  way: a trait in `src/program.rs`, a crate of its own, an optional dependency of the program.
+  `python3 -I tools/launcher/test_one_library.py` checks that both programs ask Cargo for the same build of the library and
+  that only the direct one has the self-update.
 - **Nothing else updates the launcher:** the only code that downloads or replaces the launcher is `src/selfupdate/`.
   The direct build's runtime download (`kiln_manage::runtime_fetch`) fetches the runtime it was built with, never the
   launcher.
@@ -285,7 +296,7 @@ From dev.29 onward, Clean up and ordinary removal count saved pre-beta profiles 
 | `<game>/kiln/config/compat-rules.json` (rules the player wrote) | the player | a `before` rule (new in dev.29) is reported as an error and skipped; the rules Kiln ships come with its runtime | no |
 | World saves and Kiln's data beside them | the game, mods | the game's: a world played with a test build may not load the same way on the release (the dialogs say so); the Saves page keeps backups | no |
 
-Tests: `launcher/src-tauri/src/snapshot/tests.rs` (`cargo test -p kiln-launcher snapshot`): a data folder in dev.28's
+Tests: `launcher/src-tauri/src/snapshot/tests.rs` (`cargo test -p kiln-launcher-lib snapshot`): a data folder in dev.28's
 formats, a test build's own writes (settings, a profile save, a new profile, kept versions, a mod), dev.28's settings
 reader and channel rule on the result, a second test build keeping the first copy, the restore byte for byte with
 what the beta added left in place, a new copy after a switch back, no copy for a release build or an empty folder,
@@ -422,7 +433,7 @@ later launcher builds include the appended notices; the initial deb/rpm and runt
 (`kiln/THIRD-PARTY-NOTICES.txt` in the runtime). For the AppImage with the complete notices the direct Linux launcher is
 packed again, not compiled again: the notices are a file beside the program (`tools/launcher/build-linux.sh
 --bundle-only`; `KILN_LAUNCHER_COMPILE_ONCE=0` compiles it a second time, as before, and so does a run that has no program
-it can pack; test:
+it can pack; `build-windows.sh` has the same option; test:
 `python3 -I tools/release/test_launcher_once.py`).
 
 The checks (all run; the script fails at the end if one failed): SHA256SUMS; the updater signatures against the
@@ -449,7 +460,8 @@ and their screens out of the Nexus build, which `build-linux.sh` and `build-wind
 `kilnctl bundle verify`; the runtime's download (`runtime-pack check`, and `runtimepack.py check` without Kiln's code: the pin
 names the folder's two files and where they are published, and the `.tar.zst` gives the zip back byte for byte); the server pack (`serverpack.py check`: only the server components, no .exe file, each file the runtime's
 bytes at its manifest path, safe names, sorted, one time, and a second build byte-identical) and the systemd units
-(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine; every Linux ELF file (the
+(the source's bytes); `kilnctl`/`kiln --version`, the Windows builds under Wine (both, and every `--selftest` report, must
+name this release: the version is linked into each program's main, so a stale one shows here); every Linux ELF file (the
 AppImage unpacked with unsquashfs, the deb's and rpm's files, kilnctl, kiln, and nested zip/tar/compressed archives) needing no
 glibc requirement above 2.35 (`objdump -p` version references, including ABI markers; definitions do not count;
 `release.py glibc`, see "Linux builds"); kilnctl, kiln and the
@@ -459,6 +471,66 @@ window on Xvfb, a screenshot in `<work>/checks/start-ubuntu22/screen.png`, and t
 kiln-mod` from the packed templates, built against the packed SDK from the folder (a scratch NuGet cache); the vsix's
 files; the Authenticode signatures (when signed); and a scan inside every file and archive (AppImage, deb, rpm,
 setup, zips, nupkgs, vsix, tarball) for game data, home paths, keys, the key's password, credentials and tokens.
+
+**The checks side by side.** With `KILN_PIPE_STAGES=checks` the stage `checks` runs them as steps of `tools/pipe` (its README; the
+steps are in `pipeline/checks/release.toml`), each as soon as the machine has room for it, instead of one after another; without the
+word nothing changes. The lines in the log are the same, plus two: every Rust program (also the launcher's, in each of its builds) was
+built with the Rust that its own part pins, and ShroudForge's pinned commit is public and named by the runtime, the source archive and
+the notices. The scan is stricter than the old one: it opens archives by their content, at any depth, and one that it cannot open is a
+FAIL. What each check printed is in `<work>/release.log`, indented; the engine's files are in `<work>/pipe`. The clean Ubuntu 22.04 is an
+image with its packages in it (`linux-build/start-image.sh`, built once per machine), so a release installs nothing. Builds that are no
+ordinary release (`--worktree`, `--beta`, `--skip-windows`, unsigned, another feed address, sources that are not the commit's) take
+the old way by themselves and say why. So does every 1.0 build for now: the steps don't check yet the runtime that its direct
+launchers download, nor the pin of it in them. With the word `files` too (`KILN_PIPE_STAGES="checks files"`) a check begins as soon as the stage
+that makes its files is done, beside the build ("Files that come early" below).
+
+A FAIL line ends with the word for what is no plain red: `[INFRA]` (the machine or the network), `[UNSURE]` (red and then green, or it
+could not decide), `[NOT RUN]`, `[BROKEN]`. Each of them stops the release like a red check. `--resume` runs the checks again: after
+`[INFRA]` or an engine that was cut off only the open ones, else all. To look into a run, and to let an `[UNSURE]` pass that you have looked at
+(nothing else can be accepted, and only for these very files; its PASS line then says who and why):
+
+```
+export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/runs
+tools/pipe/pipe status                                           # or: pipe log STEP
+tools/pipe/pipe accept STEP --reason "what you saw"              # then release.sh ... --resume
+```
+
+**The labs on real servers.** With the word `gate` too (`KILN_PIPE_STAGES="checks files gate"`) the release's own files have to pass the labs
+`labs/gate-*` (`labs/README.md`, "The gate of a release"; the steps are in `pipeline/checks/gate.toml`): servers with this Kiln, one per lab,
+side by side. With `files` they begin when the runtime is finished, beside the rest of the build, and get their processor time before it. Their
+lines follow the checks' lines and stop the release in the same way. They run the game, mods and the last release's programs, so only on a machine that has no
+key: `release.sh` refuses the word anywhere else. A red lab is played on the last released Kiln as well: `FAIL` means that one does it right.
+`[INFRA]` means that both are red, so it is the machine or the lab: `pipe run release-gate --input release=DIR` on another machine tells. `[UNSURE]` needs
+somebody's word, as above, with the gate's own journals (below).
+
+The labs play on the newest build of the game that this Kiln has a record of. A machine without it takes it from `KILN_LAB_GAME`, else from Steam, and Steam has only its
+present one. So around a game update: the first release for the new build is held against a last release that does not know it. What that one says there proves nothing,
+`gate-start` says `UNVERIFIED (policy any)` and is `[UNSURE]`; look at the lab's log and accept it. A release that does not know the new build yet needs a folder with the old one in
+`KILN_LAB_GAME`.
+
+```
+export PIPE_STORE=<work>/pipe/store PIPE_RUNS=<work>/pipe/gate-runs
+tools/pipe/pipe accept 'gate-lab/labs/gate-start/scenario.toml' --reason "what you saw"
+```
+
+The gate also updates the last release to this one (`gate-self-update*`): the last released launcher, on a clean Ubuntu without a network, finds the staged
+manifests at their real addresses (a server in the container answers for frostdev.io and github.com), gets the word "Update" and does the rest by
+itself, up to its Kiln in the game; once more with frostdev.io away; `kilnctl` puts this runtime over the last one in a server's folder, on Linux and under Wine; and this setup
+installs over the last one under Wine. The launcher's window on Windows is not looked at: Wine has no WebView2. These begin when the files they read are finished, the launcher's when the whole
+folder is. The container is a third kept image (`linux-build/start-image.sh --update`).
+
+What a lab that was not green left behind is in `<work>/checks/gate/` (after a build on a rented machine in `<work>/remote/gate/`): `gate-start/`, a red try of
+it that was followed by a green one in `gate-start/red-1/`, and in `early/` what the run beside the build left when the labs were played again on the finished folder. The machine gets the game's
+server by itself, from Steam or from the folder that `KILN_LAB_GAME` names there. **After a release** `pipeline/run/last-release.py --set <release folder>` makes it the one that the
+next is held against; until that is committed, the line "the last release that a new one is held against is the newest one" is red.
+
+The same on any finished release folder, without a build:
+
+```
+tools/pipe/pipe run release-checks --input release=DIR           # KILN_NEXUS_ENABLED as in the build; --only check-scan: one of them
+tools/pipe/pipe run release-gate --input release=DIR             # the labs on real servers
+tools/pipe/pipe log check-scan-rest                              # what it printed
+```
 
 Release builds keep build paths out of the binaries (`--remap-path-prefix` for Rust, `-ffile-prefix-map` and
 `/pdbaltpath` for the native DLLs, `ContinuousIntegrationBuild` for .NET, `KILN_RELEASE_BUILD` for the "tree this
@@ -731,7 +803,9 @@ package of `KILN_API_BASELINE` with its release's README.txt, SHA256SUMS and man
 REV is the checkout's HEAD, or a commit under it when only `tools/release/` and this page changed since. The folder is
 `DIR.unchecked` until every check on the PC has passed, so a folder at `--out` is whole and good; `<work>/remote/result` says how
 the run ended (`rc=0 ...`). remote-verify.sh only reads: run it before publishing. `KILN_REMOTE_HOLD=FILE` makes a file for the
-length of the build, for tools that start jobs on the machine by themselves and look for it.
+length of the build, for tools that start jobs on the machine by themselves and look for it. `KILN_PIPE_STAGES` goes along: with `checks`
+(above, "The checks side by side") the PC sends the two images of the start test too, with `files` the files come and are checked here
+while the build runs ("Files that come early" below).
 
 - **No key leaves the PC.** release.sh there has none; `authenticode.sh sign` and the updater step put a request into a
   folder (`lib/sign-relay.sh`), and `lib/sign_relay.py` on the PC fetches the file, checks it, signs it and sends it
@@ -746,6 +820,9 @@ length of the build, for tools that start jobs on the machine by themselves and 
   anything, and checks and signs its own copy. What it cannot judge is the code inside Kiln's own files: they are what the
   machine built, so nobody else may have access to it. A
   runtime with a **new** DLL or program needs its path named: `KILN_REMOTE_SIGN_NEW="kiln/plugins/x/kiln-x.dll"`.
+  `remote-build.sh` looks before anything is sent: a native service or plugin, a managed service or a game build's
+  `Kiln.Game` that the last release's runtime does not have stops it at once, with the setting to give. A new file that
+  `tools/package/stage.sh` takes by its own name (the loaders' and helpers') is still found only at signing.
 - **Other people's files are signed once per version of theirs** ("Keys" above): the machine asks for Python's files and the
   NSIS plugins together, once per run, and the PC answers with its kept ones when it has them. The PC takes no signed file
   from the machine, and sends a kept one only when it is the asked file but for its signature. The machine's own copies are
@@ -767,6 +844,37 @@ length of the build, for tools that start jobs on the machine by themselves and 
 
 Tests: `python3 -I tools/release/test_remote_release.py` (what the relay signs and refuses, a test build's names, a request's
 whole way, no signature beside another job, the options, what is sent of the releases before, and that an old, changed or partly fetched folder is not taken).
+
+### Files that come early
+`KILN_PIPE_STAGES` with the word `files` (`"checks files"` for a release; the default is neither). The result is the same folder, checked by
+the same checks with the same lines; only the waiting at the end is gone. Leave the word out to go back, also for a `--resume`: what
+an earlier run gave out does no harm and what it fetched is used.
+
+- **On the machine that builds** (`lib/early-files.sh`): when a stage is stamped, or taken from the run before, its files are copied to
+  `<work>/early/release` under their final names, and then listed. Copies, because a later stage may write into its own file again. The
+  finished folder is compared with what was given out: another file there is no early file any more.
+- **The checks there** (with `checks`) are one run of `tools/pipe` beside the build. `deps = ["stage:runtime"]` in `pipeline/checks/release.toml` says
+  which stages a check needs; one without it waits for the whole folder, and one that names too few is found by
+  `tools/pipe/tests/test_release_switch.py`. Until the last stage they have half the cores at the lowest priority.
+- **On the PC** (`lib/remote-early.sh`, `lib/early_files.py`): each file comes when it is listed, over a connection beside the one of the
+  signing. It has its name in `<out>.unchecked` only once its SHA-256 is the listed one; until then it lies in `<out>.unchecked.arriving`,
+  where a transfer that was cut goes on. The checks of `pipeline/checks/pc.toml` run on it then, at the lowest priority; systemd holds all of
+  them together to 4 cores (`KILN_REMOTE_CHECK_CORES`) and 8 GB. The final comparison with the folder that the build stamped stays as it was.
+- **An early answer counts only for the folder that is published:** on both sides the finished folder must be, file for file and byte for byte,
+  the one that the last stage listed. Otherwise the checks run again on the finished folder, and the log names the file.
+- **The updater signatures** are made over the copy that is here already, when it is the file that the machine asks for. What comes from the
+  machine instead must have the asked SHA-256 too.
+- **While a game runs** the files come with 2500 KB/s (`KILN_REMOTE_GAME_KBPS`), the signing goes on, and the checks stand still: they run in
+  scopes named `kiln-build-*`, which the game watcher freezes. Time in which a step stood still does not count for its limit. The same holds when
+  files and checks come after the build because something went wrong.
+- **It never ends a release.** When something does not work out (a full disk, a machine that does not answer for ten minutes, an engine that
+  crashed or was stopped, a check that could not decide), the log says what it was, and the files and checks come after the build as they do
+  without the word. A red check is no such thing: it was red twice, the second time without the build beside it, and it is red.
+- **`--resume`** gives the finished stages out at once. What is here already is not fetched again, and a check that passed on the same files is
+  not run again, on either side; the search for the PC's secrets runs again when the secrets are other ones. What was red runs again.
+
+`<work>/remote/early.log` says when each stage came, `<work>/remote/early/checks.txt` what the checks here did; on the machine it is
+`<work>/early/checks.txt`. Tests: `python3 -I tools/release/test_early_files.py`.
 
 ## Linux builds (the Ubuntu 22.04 container)
 Every Linux ELF file of a release (the launcher's AppImage, deb and rpm, `kilnctl`, `kiln`) is compiled and bundled
@@ -833,7 +941,8 @@ cannot be inspected or exceeds the nesting limit (32). Source, Windows and updat
   `--version` on the bare image, unpacks the AppImage with `--appimage-extract`, lists the libraries it expects from
   the system (X11, xcb, EGL/GLX, gbm, drm, wayland-client, fontconfig, freetype, harfbuzz, fribidi, expat: what every
   desktop has and AppImages leave out), installs a minimal desktop (Xvfb, Mesa, fontconfig, a font, dbus), runs
-  `--selftest` as a normal user (`--distribution nexus` selects the Nexus AppImage and checks its report), then the
+  `--selftest` as a normal user (`--distribution nexus` selects the Nexus AppImage and checks its report; the version the
+  report must name is the one of `runtime/kiln-runtime-<version>.zip`, or `--kiln-version`), then the
   launcher itself on the Xvfb display, and saves a screenshot (`screen.png`),
   the window tree and the launcher's log in `--out` (default `./start-test-<distro>`). The release is mounted read-only;
   `--out` must be empty and outside it and is never recursively deleted. All results belong to the caller (mode 700
@@ -916,6 +1025,21 @@ Each release:
    run, GET calls only; release.sh runs it at the end when the key is there), then add `--publish` to upload. It
    uploads the Nexus build (nexus/), never the direct one. When an upload fails half way (a storage error), run it
    again with `--only` naming the kinds that are still missing: a kind that went up must not be uploaded twice.
+
+### Publishing with `pipe`
+
+`pipe` (`tools/pipe/README.md`, "A release") does steps 4, 5 and 7 as steps that look first, do only what is missing and are read back, so each command can be
+started again after a break. What a person decides about a release is one file beside its notes, `docs/kiln/release-notes/$V.toml`
+(`tools/release/release.example.toml`); hosts, folders and logins are in a private file that `KILN_RELEASE_PRIVATE` names (`tools/release/private.example.toml`).
+
+1. `tools/pipe/pipe plan release:$V` before the build: is the data in order, what would be done, what can nobody take back.
+2. After the build: `pipe run server-image --input release=DIR` makes the image folder, and `pipe run publish-ask --input release=DIR` asks every service once and changes nothing.
+3. `pipe run release:$V --input release=DIR --input image=DIR --input symbols=DIR`: the checks, the receipt, and everything that nobody is offered yet. It ends with the `go` command.
+4. `pipe go $V --receipt ID` publishes exactly the files of that receipt. `pipe status $V` says how far it is and what is open.
+5. `pipe hold $V --reason "..."` stops it until `--lift`, as long as no channel names the release. `pipe undo $V` takes it back and says what can't be taken back.
+
+The steps that publish start only through these commands: `pipe run publish`, or one of its steps by name, is refused, since nobody would have said go or signed off.
+Publish one release with `publish.sh` or with `pipe`, not with both. `publish.sh` stays as it is until a release went out with `pipe`.
 
 ### The roadmap
 Every release, minor patches (0.2.0-dev.29.N) and majors (0.2.0-dev.30) alike, moves on
@@ -1227,6 +1351,9 @@ publishing status.
 - The first release creates the files (`POST /mod-files`); later releases add versions (`POST /mod-files/{id}/versions`).
   The file ids are kept in `~/.config/kiln-release/nexus-state.json`; without it, a file of the same name on the page
   is reused. The changelog goes to `POST /mods/{id}/changelogs` (the release notes). A version is uploaded once.
+  What a run has put up is kept there too: when it broke off, run the same command again, and it goes on where it stopped.
+  If the answer to a `POST` was lost, the page's number of versions tells whether it landed. A page that does not show it
+  yet is asked again after ten minutes, and a number that fits neither stops the run for a person to look.
 - The main files carry `update_mod_version`, so the page's version field (it says "1.0" until the first upload)
   becomes the release version. The API can't set that field on its own.
 - `--sync-description` compares the page's description with `docs/kiln/launcher/nexus-description.bbcode` (the site
@@ -1254,11 +1381,12 @@ publishing status.
   generated throwaway public keys (no release credentials, sockets or Docker daemon).
 
 ## Testing the self-update
-- The Nexus build: `cargo test -p kiln-launcher --no-default-features` (no selfupdate module; the `update_*` commands
-  answer `disabled` and refuse to install), `bun x playwright test tests/nexus.spec.ts` (browser mock `?dist=nexus`:
+- The Nexus build: `cargo test -p kiln-launcher-lib` (the library alone is the Nexus build: no self-update; the `update_*`
+  commands answer `disabled` and refuse to install), `cargo test -p kiln-launcher --no-default-features` (the program: no
+  updater key in its config, `--selftest` says `nexus`), `bun x playwright test tests/nexus.spec.ts` (browser mock `?dist=nexus`:
   no update word, notice, settings or Check now in the desktop and Deck UI, no `update_*` call, the "New versions:
   Nexus Mods" link in Settings, About and Deck Settings; the direct build unchanged), and the release checks above.
-- `cargo test -p kiln-launcher selfupdate`: source order and fallback, manifest parsing, versions and channels, bad and
+- `cargo test -p kiln-launcher-update`: source order and fallback, manifest parsing, versions and channels, bad and
   wrong-version signatures, sha256, install kinds (.deb is manual), against local HTTP servers with the real updater
   plugin on a mock app and a throwaway key (`selfupdate/testdata/`).
 - `bun x playwright test tests/update.spec.ts` (launcher/, browser mock): the notice, skip, a .deb install, the game

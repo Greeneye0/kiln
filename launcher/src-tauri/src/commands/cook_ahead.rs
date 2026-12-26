@@ -157,17 +157,16 @@ pub fn shutdown() {
 }
 
 /// [`shutdown`] for an end without the exit event: the AppImage's restart (exec: crate::render) and the update's Windows
-/// installer, which ends this process and replaces the Python a tool may be running on (crate::selfupdate::restart).
+/// installer, which ends this process and replaces the Python a tool may be running on (kiln-launcher-update's restart).
 /// Dropped when the launcher stayed after all: cooks may run again.
 #[must_use]
-#[cfg_attr(not(any(target_os = "linux", feature = "self-update")), allow(dead_code))]
-pub(crate) fn leaving() -> Leaving {
+pub fn leaving() -> Leaving {
     shutdown();
     Leaving(())
 }
 
 /// [`leaving`]'s guard.
-pub(crate) struct Leaving(#[allow(dead_code)] ());
+pub struct Leaving(#[allow(dead_code)] ());
 
 impl Drop for Leaving {
     fn drop(&mut self) {
@@ -680,7 +679,7 @@ print('ok: 1 file(s)')
         let serial = crate::folder::test_serial();
         let root = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "cook-world").unwrap();
         let repo = root.path().join("repo");
-        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::VERSION));
+        put(repo.join("VERSION"), &format!("{}\n", kiln_manage::version()));
         put(repo.join("tools/modelcook/modelcook.py"), STAND_IN);
         for script in ["tools/impact/impact.py", "tools/soundcook/soundcook.py", "tools/animcook/animcook.py", "tools/kfc/kfc/__init__.py"] {
             put(repo.join(script), "");

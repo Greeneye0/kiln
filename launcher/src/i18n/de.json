@@ -10813,6 +10813,13 @@
         "sequence": "Aktionssequenzen: {sequenceLeft} von {sequenceOf} frei.",
         "sequenceUsers": "Die meisten Aktionssequenzen belegen: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Modelle fehlen: Im Spiel war kein Platz für sie",
+        "text": "Das Spiel hält die geladenen Modelle, eigene und die der Mods, in einem einzigen Block Grafikspeicher. Wie groß er ist, legt es beim Start nach dem Speicher der Grafikkarte fest (400 bis 600 MB). Für ein Modell war kein Platz, deshalb fehlt es im Spiel.",
+        "model": "Als erstes fehlte: {model}.",
+        "mod": "Es gehört zum Mod {mod}.",
+        "models": "Modelle ohne Platz bisher: {models}."
+      },
       "effect-textures": {
         "title": "Effekte unsichtbar: kein Platz für ihre Texturen",
         "text": "Das Spiel hält die Texturen aller Effekte in einem einzigen Block Grafikspeicher, und nicht alle haben hineingepasst. Manche Effekte, vom Spiel oder von einem Mod, bleiben unsichtbar.",
@@ -10909,7 +10916,8 @@
         "shroudforgeOffServer": "Entferne den manuell abgelegten Ordner für {mods} aus mods/ auf dem Server.\nFüge die Mod über „Mods hinzufügen“ hinzu, damit Kiln eine eigene eingeschaltete Kopie ablegt, und starte den Server neu."
       },
       "runtime-in-library": "Falls einige dieser Laufzeit-DLLs einem Profil hinzugefügt wurden, entferne sie zuerst aus dem Profil.\nSchließe Enshrouded, öffne dann Einstellungen > Mods & Profile > Bibliothek und klicke auf Aufräumen, um ungenutzte Kopien zu entfernen.",
-      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, deaktiviere oder entferne einen der Mods, die am meisten belegen, und starte neu.",
+      "creature-room": "Was jeder Mod belegt, sieht ein Admin, wenn er /kiln.templates in den Chat eingibt.\nFehlen Kreaturen eines Mods oder reagieren sie nicht, aktualisiere Kiln und deine Mods und starte neu. Bleibt es so, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
+      "model-room": "Beende das Spiel und starte es neu: Der Block ist dann wieder leer.\nEs kann helfen, weniger verschiedene Reittiere, Kreaturen und Bauteile gleichzeitig um dich zu haben.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Modelle.\nFehlen weiter Modelle, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-textures": "Beende das Spiel und starte es neu. Was keinen Platz hatte, wird neu geladen.\nAktualisiere deine Mods: Eine neuere Version nutzt vielleicht kleinere Texturen.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "effect-data": "Beende das Spiel und starte es neu.\nAktualisiere Kiln und deine Mods.\nBleiben Effekte unsichtbar, sende einen Supportbericht aus Kiln, damit wir sehen, was den Platz belegt.",
       "missing-content": {

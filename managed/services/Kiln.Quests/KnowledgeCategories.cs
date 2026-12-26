@@ -145,7 +145,9 @@ public static unsafe partial class Knowledge
     /// <paramref name="timeout"/> (default 10 minutes; a server's world can take that long to load) with the report of then.
     /// Any thread; completion does not marshal back to the tick thread. A timeout ends only this wait, not the shared read;
     /// there is no cancellation token. The read (including Partial or Off) is retained for this process, not reset on world
-    /// changes; restart after a game update or changes to the source data. Since 0.2.0-dev.32.13.</summary>
+    /// changes; restart after a game update or changes to the source data. A server that stops before the read ended ends it:
+    /// this completes then with the state still <see cref="KnowledgeCategoryState.Reading"/>, and a later ask (another world of
+    /// a player's own) reads again. Since 0.2.0-dev.32.13.</summary>
     public static Task<KnowledgeCategoryReport> WhenCategorized(TimeSpan? timeout = null)
     {
         KnowledgeCategoryIndex.EnsureStarted();
@@ -220,25 +222,47 @@ internal static class KnowledgeCategoryIndex
         return e.TryGetValue(id, out var x) ? (x.Category, x.ViaQuery, x.Reason) : (KnowledgeCategory.Unknown, KnowledgeCategory.Unknown, _unknown);
     }
 
-    /// <summary>Starts the read once (any thread); cheap afterwards.</summary>
+    /// <summary>Starts the read once (any thread); cheap afterwards. Nothing starts while the server stops.</summary>
     public static void EnsureStarted()
     {
         if (_thread is not null) return;
         lock (Lock)
         {
             if (_thread is not null) return;
+            var end = GameReads.UntilServerStop();
+            if (Lifecycle.Phase == ServerPhase.Stopping) return;
             _report = Waiting("starting");
-            _thread = new Thread(Run) { IsBackground = true, Name = "kiln knowledge categories", Priority = ThreadPriority.BelowNormal };
+            _thread = new Thread(() => Run(end)) { IsBackground = true, Name = "kiln knowledge categories", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
+        }
+    }
+
+    /// <summary>The server stopped and the read was told to end (<see cref="GameReads"/>): waits for the one in flight, and
+    /// answers those awaiting it with what there is (nothing). The next ask reads again.</summary>
+    internal static void Stopped(long until)
+    {
+        lock (Lock)
+        {
+            if (_thread is not { } thread || _done.Task.IsCompleted) return;
+            GameReads.WaitFor(thread, until, "knowledge categories");
+            if (_done.Task.IsCompleted) return;   // it had read them all
+            var done = _done;
+            _thread = null;   // before the new _done: WhenDone reads them the other way round
+            _done = new TaskCompletionSource<KnowledgeCategoryReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _report = Waiting("not read: the server stopped first; the next ask reads them");
+            ReportRow();
+            done.TrySetResult(_report);
         }
     }
 
     public static async Task<KnowledgeCategoryReport> WhenDone(TimeSpan timeout)
     {
+        var done = _done;
+        if (_thread is null) return _report;   // nothing reads (the server is stopping): there is nothing to wait for
         try
         {
             // WaitAsync disposes its timeout timer when the shared read wins (including an already completed read).
-            return await _done.Task.WaitAsync(timeout).ConfigureAwait(false);
+            return await done.Task.WaitAsync(timeout).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -293,21 +317,27 @@ internal static class KnowledgeCategoryIndex
         finally { _done.TrySetResult(r); }
     }
 
-    private static void Run()
+    private static void Run(CancellationToken end)
     {
+        GameReads.EndsWith(end);
         var sw = Stopwatch.StartNew();
         try
         {
             var inputs = Inputs ?? new KnowledgeCategorySources();
             var build = new KnowledgeCategoryBuilder();
             var sources = new List<KnowledgeCategorySource>();
-            void Step(string what) => _report = Waiting(what);
+            void Step(string what)
+            {
+                GameReads.ThrowIfEnded();
+                _report = Waiting(what);
+            }
             inputs.Read(build, sources, Step);
             Step("waiting for a world's knowledge objects");
             var until = DateTime.UtcNow + ObjectsWait;
             IReadOnlyList<(uint Id, KnowledgeObjectFlags Flags)>? world, player;
             while (!inputs.Objects(out world, out player, out var why))
             {
+                GameReads.ThrowIfEnded();   // "off" is kept for the process: never for a world that closes
                 if (why is not null)
                 {
                     Finish(new KnowledgeCategoryReport(KnowledgeCategoryState.Off, why, 0, 0, Empty, Empty, sources, sw.Elapsed.TotalSeconds));
@@ -319,8 +349,9 @@ internal static class KnowledgeCategoryIndex
                         $"no world's knowledge objects within {ObjectsWait.TotalMinutes:0} minutes", 0, 0, Empty, Empty, sources, sw.Elapsed.TotalSeconds));
                     return;
                 }
-                Thread.Sleep(500);
+                GameReads.Pause(500);
             }
+            GameReads.ThrowIfEnded();
             var missing = sources.Where(s => !s.Read).ToList();
             var read = string.Join(", ", sources.Where(s => s.Read).Select(s => s.Name));
             var unknown = "no source Kiln reads names it (read: " + (read.Length > 0 ? read : "none") + ")" +
@@ -335,6 +366,10 @@ internal static class KnowledgeCategoryIndex
             QuestsInternals.Info($"knowledge categories: {report}");
             foreach (var s in sources) QuestsInternals.Info($"knowledge categories: source {s}");
             Finish(report);
+        }
+        catch (Exception) when (end.IsCancellationRequested)
+        {
+            QuestsInternals.Info("knowledge categories: the server is stopping, so their read ended early");
         }
         catch (Exception e)
         {

@@ -42,8 +42,9 @@ namespace act = kiln::gate::actions;
 inline constexpr const char* kSteps[] = {"press", "hold", "release", "select", "selectAmmo"};  // KILN_GAME_STEP_PRESS + i
 inline constexpr uint32_t kStepCount = sizeof kSteps / sizeof *kSteps;
 static_assert(KILN_GAME_STEP_PRESS + kStepCount - 1 == KILN_GAME_STEP_SELECT_AMMO, "one name per step");
-inline constexpr const char* kActions[] = {"primaryAttack", "secondaryAttack", "block", "dodge", "jump",
-                                           "interact",      "sneak",           "sprint", "special",     "glide"};  // KILN_GAME_ACTION_*
+inline constexpr const char* kActions[] = {"primaryAttack", "secondaryAttack", "block",  "dodge",   "jump",
+                                           "interact",      "sneak",           "sprint", "special", "glide",
+                                           "secondaryButton"};  // KILN_GAME_ACTION_*
 static_assert(sizeof kActions / sizeof *kActions == KILN_GAME_ACTION_COUNT, "one name per action");
 
 struct Request {

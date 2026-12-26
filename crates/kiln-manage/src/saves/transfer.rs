@@ -1137,7 +1137,7 @@ pub fn export_transfer_in(
             source_os: std::env::consts::OS.to_string(),
             source_platform: install.platform,
             source_game_id: install.id.clone(),
-            kiln_version: Some(crate::VERSION.to_string()),
+            kiln_version: Some(crate::version().to_string()),
             profile: active_profile_meta(dirs, install),
             files: entries.len() as u32,
             bytes: total_bytes,

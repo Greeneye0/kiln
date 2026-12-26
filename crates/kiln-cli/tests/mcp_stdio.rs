@@ -78,6 +78,8 @@ fn stdio_round_trip() {
     let r = &init["result"];
     assert_eq!(r["protocolVersion"], "2025-06-18", "{init}");
     assert_eq!(r["serverInfo"]["name"], "kiln");
+    // the version the program's main handed over (kiln_manage::buildinfo)
+    assert_eq!(r["serverInfo"]["version"], kiln_manage::version());
     assert!(r["serverInfo"]["title"].as_str().unwrap().contains("0.2.0-dev.31.30"), "{init}");
     assert!(r["capabilities"]["tools"].is_object() && r["capabilities"]["prompts"].is_object() && r["capabilities"]["resources"].is_object(), "{init}");
     assert!(r["instructions"].as_str().unwrap().contains("kiln_build"), "local instructions name the project tools");

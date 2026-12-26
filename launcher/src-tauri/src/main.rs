@@ -1,6 +1,8 @@
 // Kiln Launcher.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod this_program;
+
 /// Release builds are GUI programs on Windows (no console): `--selftest` attaches to the console it was started from
 /// (cmd, PowerShell), so its report is visible there. Output redirected to a file or pipe is left alone.
 #[cfg(windows)]
@@ -51,6 +53,8 @@ fn mcp_argument(args: &[String]) -> bool {
 }
 
 fn main() {
+    // What this program is, Kiln's version with it, before anything can ask (kiln_launcher_lib::program)
+    let program = kiln_launcher_lib::program::set(this_program::this_program());
     // `<launcher> --cook-clips`: hidden compiled skeletal clip cooker for animcook. Checked on raw OS strings before
     // `args()` (never panics on non-UTF-8 argv[0]), before single-instance locking, update checks, or any window.
     let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -149,12 +153,57 @@ fn main() {
     kiln_launcher_lib::sandbox::prepare(&args);
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::render::watch();
-    kiln_launcher_lib::run()
+    kiln_launcher_lib::run(program)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every way in (a window, a link, `--mcp`, `--selftest`, a helper) starts here, so nothing may come before it.
+    #[test]
+    fn main_says_what_this_program_is_before_anything_else() {
+        let main = include_str!("main.rs").split("\nfn main() {\n").nth(1).unwrap();
+        let first = main.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).unwrap();
+        assert_eq!(first, "let program = kiln_launcher_lib::program::set(this_program::this_program());");
+    }
+
+    #[test]
+    fn the_feature_is_the_distribution() {
+        let p = this_program::this_program();
+        assert_eq!(p.self_update.is_some(), cfg!(feature = "self-update"));
+        assert_eq!(p.distribution_marker, if cfg!(feature = "self-update") { "KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1" }
+            else { "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0" });
+        // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)
+        assert!(kiln_launcher_lib::distribution::runtime_marker().ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
+        assert!(cfg!(feature = "self-update") || !cfg!(feature = "runtime-fetch"));
+        // the tests are built without a channel, a beta number and a runtime pin
+        assert_eq!((p.channel, p.beta, p.base_release, p.runtime_pin), ("", "", "", ""));
+    }
+
+    // test = true: no second copy of the macOS Info.plist section (this_program's context already embeds it; two copies of the
+    // `_EMBED_INFO_PLIST` symbol in this test binary do not link on macOS). The config is the same.
+    fn context() -> tauri::Context {
+        tauri::generate_context!(test = true)
+    }
+
+    #[test]
+    fn embedded_updater_config_matches_the_feature() {
+        let context = context();
+        assert_eq!(context.config().plugins.0.contains_key("updater"), cfg!(feature = "self-update"));
+        #[cfg(feature = "self-update")]
+        assert!(context.config().plugins.0["updater"].get("pubkey").is_some());
+    }
+
+    #[test]
+    fn main_window_config_defers_creation_with_expected_defaults() {
+        let context = context();
+        let cfg = context.config().app.windows.iter().find(|w| w.label == "main").expect("main window config");
+        assert!(!cfg.create, "main window creation must be deferred to setup to avoid a default-size flash");
+        let bounds = kiln_launcher_lib::window::bounds_from_config(cfg);
+        assert_eq!((bounds.default_width, bounds.default_height, bounds.min_width, bounds.min_height), (1280, 800, 1024, 640));
+    }
+
     fn args(tail: &[&str]) -> Vec<String> { std::iter::once("kiln").chain(tail.iter().copied()).map(str::to_string).collect() }
     #[test]
     fn nxm_invocations_cannot_inject_launcher_options() {

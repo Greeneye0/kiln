@@ -128,6 +128,7 @@ public sealed partial class LabBotTestMod : Mod
         }
         catch (KilnUnavailableException e) { state = "off: " + e.Message; }
         Log.Info($"labbot-test: control channel labbot:control v1 open; LabBots {state}; capability {Capabilities.Get(LabBots.Capability)}");
+        MoreOnLoad();
     }
 
     // kiln.net judges a bot a client without Kiln (it sends no Kiln frame) and refuses it where the lab's mods state
@@ -199,12 +200,23 @@ public sealed partial class LabBotTestMod : Mod
                 "component" => ComponentOf(rq),
                 "destroy" => DestroyEntity(rq),
                 "standin" => StandIn(rq, sender),
-                _ => Error($"unknown op '{op}'"),
+                _ => OtherOp(op, rq, sender, seq),
             };
         });
         if (res.ContainsKey("pending")) return;  // the op answers when it ends
         res["seq"] = seq;
         Send(sender, res);
+    }
+
+    // mods/tests/lab-agent compiles these files too and has more: ops, and what it starts in OnLoad
+    partial void MoreOps(string op, JsonObject rq, NetPeer sender, long seq, ref JsonObject? answer);
+    partial void MoreOnLoad();
+
+    private JsonObject OtherOp(string op, JsonObject rq, NetPeer sender, long seq)
+    {
+        JsonObject? answer = null;
+        MoreOps(op, rq, sender, seq, ref answer);
+        return answer ?? Error($"unknown op '{op}'");
     }
 
     private void Send(NetPeer peer, JsonObject o)

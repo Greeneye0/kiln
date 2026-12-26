@@ -165,6 +165,44 @@ game's own way (lab p2: a dog took the bot's bait and pursued it), but only in s
 x, y, z)` (transient), `lab.near(x, y, z, radius, component="PickupItem")`, `lab.component(entity, "DynamicWildlife")`
 (bytes, or None), `lab.destroy(entity)`; the names are the game's, for test scripts only.
 
+### The lab agent: events instead of waiting, and bots that fight
+
+`mods/tests/lab-agent` is labbot-test and more: load it **in place of** labbot-test (both together are refused). It writes
+what happens to `kiln/data/lab-agent/events.jsonl`, one JSON line per event with the server step and the UTC time, and
+answers a script's question for an event the moment it is there. `tools/labbot/labagent.py` is its script side; everything
+of `labbot.py` works on it too.
+
+```python
+import sys; sys.path.insert(0, "<worktree>/tools/labbot"); import labagent
+lab = labagent.Agent(lab_port)
+alder = lab.bot_called("Alder")              # it joined by itself; or lab.spawn("Alder")
+alder.free()                                 # its first scene is over: it can use items and fight
+alder.arm("Weapon_T1_1H_Sword_01")           # given and in hand; a shield, arrows, a spell or armour go to their slots
+foe = lab.spawn_entity("Enemy_Vukah_Melee", x, y, z)
+alder.swing(foe, times=3)                    # three blows one after the other: their swing.done events
+lab.wait("hit.done", count=3, target=foe)    # they took health; NotSeen says what came instead
+alder.block(True, target=foe)                # the guard is up, kept towards the foe; block(False) lowers it
+lab.health(foe); lab.chest(chest); lab.save()  # facts, without any other mod
+```
+
+- A wait counts everything since the script's last deed (`swing`, `block`, `arm`, `mark`), so an event that came before the
+  question is not missed and one from before the deed is not taken. `since=0` counts from the server's start.
+- `swing(kind="heavy")` holds the button and `kind="special"` presses the weapon's skill. With a bow or staff in hand the
+  bot aims, draws and shoots; `weapon="RangedWeapon"` uses the one in the ranged slot (`arm(bow, slot="RangedWeapon")`).
+  The bot has to stand in reach.
+- For what no event tells, such as another mod's own state: `lab.until(lambda: bot.command("mymod state"), good, within=20)`
+  asks again after every two server steps. `lab.settle(n)` lets the server make `n` steps.
+- Bots that join by themselves, before a script asks: `kiln/data/lab-agent/bots.json`, `[{"name": "Alder"}, ...]`, four at
+  most. A new character's first scene takes 17.7 s, so they are ready when the script comes.
+- Another mod adds an event of its own with `Mods.Send("lab-agent", "event", ...)` (`mods/tests/hit-listener` does). Its step
+  is the one the message arrived in, up to one after it happened.
+- The agent keeps the last 18,000 events or more for questions and answers with 500 at most; `events.jsonl` has them all.
+- Events, their fields and how a button becomes a blow: the heads of `AgentMod.cs`, `AgentBots.cs` and `FightOps.cs`;
+  `docs/re/labbot.md`, "Blows and guards".
+
+From a shell: `python3 -I tools/labbot/labagent.py --port <labPort> events [NAME] | wait NAME [SECONDS]`. Tests without a
+server: `python3 -I tools/labbot/test_labagent.py`; the mod's own logic: `LabAgentTests` in `Kiln.Network.Tests`.
+
 From a shell: `python3 -I tools/labbot/labbot.py --port <labPort> status|list|players|spawn NAME|info ID|wait ID|say ID
 TEXT|command ID LINE|move ID X Y Z|position ID|character ID|give ID ITEM [COUNT]|inventory ID|use ID ITEM [X Y Z]|buffs
 ID|leave ID [--drop]` (JSON out; exit 1 = the server answered an error, 2 = no answer).

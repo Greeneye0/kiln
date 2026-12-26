@@ -507,10 +507,6 @@ class CliRowTests(unittest.TestCase):
         self.assertEqual(r["components"], ["Faction", "?"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SkinTests(unittest.TestCase):
     def test_skin_stream_and_skeleton(self):
         # two vertices: joint indices go through skinningMap, weights are u8 / 255
@@ -535,3 +531,7 @@ class SkinTests(unittest.TestCase):
         for i in range(4):
             for j in range(4):
                 self.assertAlmostEqual(ident[i][j], 1.0 if i == j else 0.0, places=6)
+
+
+if __name__ == "__main__":
+    unittest.main()

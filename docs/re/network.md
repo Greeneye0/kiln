@@ -185,6 +185,55 @@ Read for the owner's server stall of 2026-12-01 (dev32 out/server-stall/REPORT.m
   `native/services/net/tests/health_test.cpp`; definitions and the exact-build check:
   `tools/sigport/tests/test_net_health.py`. Not reproduced with real clients (no client launches).
 
+## The store for received messages (client 26430625 to 27410447) **[static] [log]**
+
+A session keeps messages it received but the main thread has not read yet in a heap of its own. The app's creation step
+makes the session once with a config that holds three heap sizes, and the session init (`0xa6f960` on 27410447) makes the
+heaps from them in its parent `Game_ClientPermanent` (210 MiB, flags 0: what does not fit goes to the engine's fallback
+heap).
+
+| Heap | Config | Client | Dedicated server |
+|---|---|---|---|
+| `SessionMessageSendAllocator` | +0x18 | 8 MiB | 25 MiB |
+| `SessionMessageReceiveAllocator` | +0x20 | **1 MiB** | **50 MiB** |
+| `SessionMessageMetaAllocator` | +0x28 | 16 MiB | 25 MiB |
+
+A small message takes its size plus 0x38 bytes. A full heap gives `[session] Drop received message! Out of Memory`
+(client `0xa79f30`), the packet stays unacknowledged, and the sender repeats its reliable messages after 0.5 s. Behind it
+sit two limits a bigger heap does not move: 4,096 waiting messages per channel (`Failed to store received message on
+channel`, the packet is acknowledged) and 64 ticks of world updates. Players' logs: joins that held the main thread for 2
+to 7 s filled 1 MiB after 1.2 to 2.8 s (at about 0.75 MiB/s); all of them joined.
+With the larger heap the channel limit is the first one met, and there a reliable message is lost for good where the full
+heap would have made the sender repeat it. That needs over 4,096 waiting messages on one reliable channel. The game's line does
+not name the channel; by the sizes refused in those four joins under 5 % came again as a repeat, some 260 a second at most, so
+a reliable channel should stay below it for longer than any wait seen **[guess]**.
+
+kiln.net makes a client's session with 8 MiB (sigdb `net.receive_store`, `native/services/net/receive_store_hook.cpp`): a
+function hook on the create (`0xa6f5a0` on 27410447, one caller, the config at r8) that writes the config's +0x20 for the
+length of the call and puts it back. Not a patch of the constant: the size is read as the app passes it, so a size another
+mod set stays, and the bytes such a mod patches are untouched. Only when it reads exactly 1 MiB, and only while the parent
+heap keeps at least 4 MiB after the three heaps (its name, used bytes and capacity: sigdb `net.receive_store_room` and
+`build.json`'s TLSF constants; a heap that cannot be read does not stop it). The server's 50 MiB is left alone.
+
+How full the parent is **[log] [dump]**: the session's thread object lies in the session (+0x5178), so the game's own line
+`Started thread 0x... (Session)` tells where in the heap the session went: 169.15 to 171.87 MiB from its start in 117
+players' logs (95 of them on 27410447), all but 0.1 MiB of it in use (`VoxelDataContentLoader` alone is 150 MiB, made
+before). A crash dump of a running game (27234833) has 194.24 of 210 MiB in use in 328 allocations, the session's 25 MiB
+among them: about 0.1 MiB is taken after the session. So 38 to 41 MiB are free when the hook runs, and 6 to 9 MiB stay free
+with 8 MiB. What does not fit goes to the engine's `Fallback` heap (512 MiB, `GF_Fallback` in the log; its blocks are freed
+there too, `0x8c6280`), and the game says so when it ends (`TlsfAllocator '...' used max ... bytes fallback memory`): in none
+of the 74 logs that end with the session's destruction. The session is made once per game start and destroyed when the
+game ends, never between two worlds (`[app] start creation step Session` once in every log), and its heaps are then given
+back to the parent (`0xa719d0`, `0x8c5d10`). It keeps the pool made with the size, not the size elsewhere; the lists of
+waiting messages are linked through the messages themselves. A hosted world uses the same session: what its joined players
+send is in this store, the host's own messages to its world stay in the send heap (`0xa86fc0`, flag 0x10 at message +0x30).
+
+Switch: `config/network.json` `"receiveStore": false` or `KILN_NET_RECEIVE_STORE=0`. At the game's drop line (or the one for
+a part of a large message, `Failed to allocate target message for oversize messsage`) kiln.net says once per world how long
+the main thread had stood still and the longest Kiln step in that time. Tests:
+`tests/receive_store_test.cpp`, `tests/receive_store_hook_test.cpp`, `tests/receive_store_sigdb_test.py`. Not seen in a
+running game.
+
 ## Kiln's mod channel (design from the evidence)
 
 - **Channel**: game channel 12 on **machine** sockets in both directions. Channel 12 is the only game channel that

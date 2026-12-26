@@ -517,7 +517,7 @@ fn unload(live: &crate::admin::client::AdminClient, id: &str) -> Result<Vec<Stri
 }
 
 fn by() -> String {
-    format!("kiln-launcher {}", crate::VERSION)
+    format!("kiln-launcher {}", crate::version())
 }
 
 /// A staged change's version, for the player's sentence.

@@ -10811,6 +10811,13 @@
         "sequence": "Sequenze di azioni: {sequenceLeft} libere su {sequenceOf}.",
         "sequenceUsers": "Usano più sequenze di azioni: {sequenceUsers}."
       },
+      "model-room": {
+        "title": "Mancano dei modelli: il gioco non aveva spazio per loro",
+        "text": "Il gioco tiene i modelli che ha caricato, i suoi e quelli delle mod, in un unico blocco di memoria grafica. Ne decide la dimensione all’avvio in base alla memoria della scheda grafica (da 400 a 600 MB). Non c’era spazio per un modello, quindi nel gioco manca.",
+        "model": "Il primo rimasto fuori: {model}.",
+        "mod": "Appartiene alla mod {mod}.",
+        "models": "Modelli rimasti senza spazio finora: {models}."
+      },
       "effect-textures": {
         "title": "Effetti invisibili: non c’è spazio per le loro texture",
         "text": "Il gioco tiene le texture di tutti gli effetti in un unico blocco di memoria grafica, e non ci sono state tutte. Alcuni effetti, del gioco o di una mod, restano invisibili.",
@@ -10907,7 +10914,8 @@
         "shroudforgeOffServer": "Rimuovi la cartella manuale di {mods} da mods/ sul server.\nAggiungi la mod con «Aggiungi mod» così Kiln installerà la propria copia attiva, quindi riavvia il server."
       },
       "runtime-in-library": "Se alcune di queste DLL di runtime sono state aggiunte a un profilo, rimuovile prima dal profilo.\nChiudi Enshrouded, poi apri Impostazioni > Mod e profili > Libreria e fai clic su Pulisci per rimuovere le copie inutilizzate.",
-      "creature-room": "Per vedere quanto usa ogni mod, un amministratore scrive /kiln.templates nella chat.\nSe delle creature di una mod mancano o non reagiscono, disattiva o rimuovi una delle mod che ne usano di più, poi riavvia.",
+      "creature-room": "Per vedere quanto usa ogni mod, un amministratore scrive /kiln.templates nella chat.\nSe delle creature di una mod mancano o non reagiscono, aggiorna Kiln e le tue mod, poi riavvia. Se continua, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
+      "model-room": "Chiudi il gioco e riavvialo: il blocco riparte vuoto.\nPuò aiutare avere intorno meno cavalcature, creature e pezzi da costruzione diversi allo stesso tempo.\nAggiorna le tue mod: una versione più recente può usare modelli più piccoli.\nSe continuano a mancare dei modelli, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "effect-textures": "Chiudi il gioco e riavvialo. Ciò che non ci stava viene caricato di nuovo.\nAggiorna le tue mod: una versione più recente può usare texture più piccole.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "effect-data": "Chiudi il gioco e riavvialo.\nAggiorna Kiln e le tue mod.\nSe gli effetti restano invisibili, invia un rapporto di supporto da Kiln così vediamo cosa occupa lo spazio.",
       "missing-content": {

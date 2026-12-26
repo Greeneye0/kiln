@@ -7,7 +7,7 @@ import { doctorSteps, doctorWords } from "../src/pages/doctor/words";
 import { fmtTime } from "../src/ui/format";
 import { doctorCanUndo, type DoctorCheck, type DoctorRecord } from "../src/api/commands";
 
-const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "embervale-toolkit", "emf-lua-host"];
+const CHECKS: DoctorCheck[] = ["game-data", "outside-loader", "chain-missing", "kiln-files", "unlisted-mods", "kiln-update", "steam-system32", "incomplete-emf-mods", "startup-loader", "community-libraries", "mixed-components", "mod-cook", "runtime-in-library", "voxel-store", "creature-room", "effect-textures", "effect-data", "model-room", "embervale-toolkit", "emf-lua-host"];
 
 describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
@@ -46,6 +46,12 @@ describe("Kiln Doctor", () => {
       expect(cooked.title).toBe(table["doctor.finding.mod-cook.title"]);
       expect(cooked.text).toContain("kiln-storage-terminal");
       expect(cooked.text).not.toContain("{");
+      const room = doctorWords((key, ...values) => fill(table[key], values, tag),
+        { id: "model-room-full", check: "model-room", level: "warning", title: "", text: "",
+          args: { model: "cave_wyrm_body", mod: "Big Mod", models: "3" } });
+      expect(room.title, name).toBe(table["doctor.finding.model-room.title"]);
+      for (const part of ["cave_wyrm_body", "Big Mod", "3"]) expect(room.text, name).toContain(part);
+      expect(room.text, name).not.toContain("{");
       const mixed = doctorWords((key, ...values) => fill(table[key], values, tag),
         { id: "game-data-not-steam", check: "game-data", level: "problem", title: "", text: "", args: {
           reason: "mixed", file: "enshrouded.kfc_resources", backupFile: "enshrouded.kfc_resources.bak",

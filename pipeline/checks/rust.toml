@@ -1,0 +1,150 @@
+# Rust: first the tests of the release's own steps (pipeline/steps.toml, [target.programs]), then the checks. The checks' packages and build
+# folders are object caches; pipeline/run/cargo.sh sets them.
+schema = 1
+
+[check.rust-step-tests]
+discover = "pipeline/run/tests/rust_*.py"
+run      = "pipeline/run/runtime-tests.sh {name}"
+src      = ["pipeline/run/tests/rust_*.py", "pipeline/run/*.sh", "pipeline/run/rust-stubs.py", "pipeline/run/bun-packages.py", "pipeline/run/fetch.py",
+            "pipeline/run/unpack.py", "pipeline/steps.toml", "crates/kiln-manage/build.rs", "launcher/src-tauri/tauri.conf.json",
+            "launcher/src-tauri/**/Cargo.toml", "crates/**/Cargo.toml", "gpl/**/Cargo.toml", "runner/**/Cargo.toml", "pipeline/checks/rust.toml",
+            "tools/launcher/shipped-runtime.sh", "tools/pipe/**"]
+needs    = ["git"]
+cores    = 1
+ram_gb   = 1
+tier     = "merge"
+class    = "pure"
+limit_s  = 120
+est_s    = 5
+owner    = "pipeline"
+protects = "that no release gets a Rust program with an old version, source, crate, feature, compiler or embedded file, and that no Rust test is left out without a word"
+why      = "the steps and the checks of the Rust programs: {name}"
+
+[check.crates-alone]
+run      = "pipeline/run/cargo-each.sh check --locked -- '-p kiln-manage --lib' '-p kiln-manage --features runtime-pack --example runtime-pack' '-p kilnctl'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**", "launcher/src/data/**",
+            "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**", "mods/Kiln.Admin/**",
+            "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**", "native/services/content/tests/**",
+            "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
+            "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
+            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs", "pipeline/run/cargo.sh"]
+needs    = ["cargo"]
+cache    = ["cargo"]
+cores    = 8
+ram_gb   = 6
+limit_s  = 900
+est_s    = 60
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that each program of the release compiles on its own features"
+why      = "kiln-manage without features and with runtime-pack, and kilnctl"
+
+[check.one-library]
+run      = "pipeline/run/cargo.sh pipeline/run/python-test.py tools/launcher/test_one_library.py"
+src      = ["Cargo.toml", "Cargo.lock", "crates/**", "launcher/src-tauri/**", "runner/kilnctl/**", "tools/launcher/shipped-runtime.sh",
+            "tools/launcher/test_one_library.py", "pipeline/run/python-test.py"]
+needs    = ["cargo"]
+cache    = ["cargo"]
+limit_s  = 300
+est_s    = 5
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "that both programs of the launcher use one build of its library"
+why      = "the launcher's library is one build for the direct and the Nexus Mods program"
+
+[check.rust-tests]
+# Tier nightly: red with every feature on (kiln-manage and kiln-cli), and not yet known which tests. The report names them.
+# the last one: two tests of what kiln-manage says without a feature (the command line ships without sfi-scan)
+run      = "pipeline/run/rust-tests.sh test --locked --no-fail-fast -- '-p kiln-manage --all-features' '-p kilnctl' '-p kiln-cli' '-p kiln-stamp' '-p kiln-manage --lib -- without_the_feature needs_the_feature'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "README.md", ".github/workflows/nuget-publish.yml", "agent/**", "crates/**", "docker/**",
+            "docs/**", "launcher/**", "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**", "sigdb/**", "templates/**",
+            "tests/fixtures/**", "tools/**", "pipeline/run/cargo.sh", "pipeline/run/cargo-each.sh", "pipeline/run/launcher.sh"]
+covers   = ["crates/kiln-manage/**/tests/*.rs", "crates/kiln-cli/tests/*.rs", "crates/kiln-stamp/tests/*.rs", "runner/kilnctl/tests/*.rs"]
+needs    = ["cargo", "python3.14", "bun", "node"]
+cache    = ["cargo", "bun"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 600
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "kiln-manage, kilnctl and the command line, and that the linter and the JSON schemas agree"
+why      = "the Rust tests of kiln-manage, kilnctl, kiln-cli and kiln-stamp"
+
+[check.rust-launcher]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '-p kiln-launcher' '-p kiln-launcher-lib --features sfi,mod-updates,runtime-fetch' '-p kiln-launcher-update'"
+src      = ["Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/**", "crates/**", "launcher/**", "managed/**", "mods/**", "native/**", "runner/**",
+            "schema/**", "templates/**", "tools/**", "pipeline/run/cargo.sh"]
+covers   = ["launcher/src-tauri/tests/*.rs"]
+needs    = ["cargo", "pkg-config"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 16
+limit_s  = 2700
+est_s    = 600
+tier     = "full"
+class    = "pure"
+owner    = "launcher"
+protects = "the launcher's own half in Rust"
+why      = "the Rust tests of the launcher"
+
+[check.rust-sfi]
+# Tier nightly: a race between two tests of runtime_02 is mended, but the whole step was not run again since.
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path crates/sfi/Cargo.toml --workspace'"
+src      = ["VERSION", "LICENSE", "crates/**", "native/core/abi/**", "native/plugins/**", "native/services/**", "schema/**", "tools/sfi/**", "gpl/**",
+            "mods/tests/**",
+            "pipeline/run/cargo.sh"]
+covers   = ["crates/sfi/*/tests/*.rs"]
+needs    = ["cargo", "clang"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 240
+tier     = "nightly"
+class    = "pure"
+owner    = "framework"
+protects = "the shared framework interface"
+why      = "the Rust tests of crates/sfi"
+
+[check.rust-eml]
+run      = "pipeline/run/cargo-each.sh test --locked --no-fail-fast -- '--manifest-path gpl/kiln-eml/Cargo.toml --workspace'"
+src      = ["VERSION", "LICENSE", "gpl/**", "crates/sfi/**", "native/core/src/*.h", "native/core/abi/**", "native/plugins/**",
+            "native/services/**", "schema/**", "tools/**",
+            "pipeline/run/cargo.sh"]
+covers   = ["gpl/kiln-eml/eml/*/tests/*.rs", "gpl/kiln-eml/kiln-eml/tests/*.rs"]
+needs    = ["cargo", "clang"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 240
+tier     = "full"
+class    = "pure"
+owner    = "engines"
+protects = "Lua mods"
+why      = "the Rust tests of gpl/kiln-eml"
+
+[check.relay-reports]
+run      = "pipeline/run/relay-reports.sh"
+src      = ["report-relay:relay/zipcheck.mjs", "Cargo.toml", "Cargo.lock", "VERSION", "LICENSE", "agent/skills/**", "crates/**", "launcher/src-tauri/**",
+            "launcher/src/data/**", "launcher/src/i18n/**", "managed/Kiln.Host/*", "managed/Kiln.Sdk/**", "managed/services/Kiln.Visuals/Data/**",
+            "mods/Kiln.Admin/**", "mods/samples/Community/**", "native/core/gates/**", "native/plugins/emf/tests/**",
+            "native/services/content/tests/**", "native/services/vfx/**", "runner/**", "schema/**", "templates/**", "tools/winres/**", "tools/package/admin.json",
+            "native/core/src/profile.h", "launcher/src/api/commands.ts", "launcher/src/assets/mod-icons/default-*.png",
+            "launcher/unit/fixtures/partial-mode/*.json", "tools/vscode/scripts/fetch-netcoredbg.mjs",
+            "pipeline/run/cargo.sh"]
+needs    = ["cargo", "node"]
+cache    = ["cargo"]
+cores    = 16
+ram_gb   = 8
+limit_s  = 1800
+est_s    = 180
+tier     = "nightly"
+class    = "pure"
+owner    = "launcher"
+protects = "that a player's report arrives"
+why      = "the relay's zip check takes a real report"

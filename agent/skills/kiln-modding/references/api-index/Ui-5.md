@@ -1,5 +1,82 @@
 # Ui (Kiln.Ui): part 5 of 6
 
+## UiEase `1.0.0` — An easing curve of Kiln's game look (`UiTokens.Ease`).
+enum: Standard, Close, Linear, Press
+
+## UiFace `1.0.0` — A face of the game's UI font (Harmonique Display).
+enum: Regular, Bold, Italic, BoldItalic
+
+## UiFont — A font for `UiDraw.Font` (kiln.ui v4).
+enum: Default, Game, GameBold, GameItalic `1.0.0`, GameBoldItalic `1.0.0`
+
+## UiFontFile `0.2.8` — A mod's font (`Ui.LoadFont`) for its own windows: `using (ui.ModFont(font)) ...` or a theme's `UiThemeSpec.Font`.
+- `Bytes { get; } -> int` — The size of its file in bytes.
+- `Dispose() -> void` — Frees the font.
+
+## UiGameArt `1.0.0` — One of the game's UI textures, read from the player's own game files at run time (`UiGameLook.Art`, `UiGameLook.ArtAt`).
+- `Border { get; } -> (float Left, float Top, float Right, float Bottom)` — The configuration's nine-slice border, left, top, right and bottom, as fractions of the texture; all 0 for a plain...
+- `Height { get; } -> int` — Its height in pixels (when ready).
+- `Image { get; } -> UiImage?` — The picture as an image, for every place that takes one: a list row's or a card's icon (`UiRowContent.Icon`...
+- `Path { get; } -> string` — The field of the game's UI configuration it comes from.
+- `State { get; } -> UiArtState` — Whether it draws now.
+- `Width { get; } -> int` — Its width in pixels (when ready).
+
+## UiGameLook `1.0.0` — The foundation of Kiln's game-look UI: tokens, the one UI scale, the game's UI art and sounds.
+- `static Art(UiArt art) -> UiGameArt?` — A piece of the game's UI art by Kiln's name.
+- `static ArtAt(string path) -> UiGameArt?` — Any texture field of the game's UI configuration by its path, a UiTexture or a UiNineSliceTexture...
+- `static ArtPaths(string? prefix = null) -> IReadOnlyList<string>` — The dotted paths of the game's UI configuration's texture fields this build declares: the names `UiGameLook.ArtAt`...
+- `static Available { get; } -> bool` — Whether kiln.ui.theme is here (a game client whose overlay draws, with this Kiln's kiln.ui).
+- `static PadGlyph(UiPadFamily family, UiPadButton button) -> UiGameArt?` — The game's own picture of a controller button for a family: what its hint bars show.
+- `static PlaySound(UiSound sound) -> bool` — Plays one of the game's own UI sounds on its Ui scene (the player's UI volume applies).
+- `static Preload() -> void` — Starts reading the game's UI configuration, Kiln's art and sounds now (a menu's first open), so the first frames...
+- `static Scale { get; } -> UiScaleInfo` — The one UI scale: the game's own pixels per UI unit times the player's Kiln size.
+- `static Tokens { get; } -> UiTokens` — The tokens in effect (any thread; inside a draw callback with its `UiDraw.TokenOverride`).
+
+## UiGlyphFamily `1.0.0` — A family of controller glyphs (`UiWidgetInput.Glyphs`).
+enum: Auto, Xbox, PlayStation, Switch
+
+## UiHint `1.0.0` — One entry of a hint bar (`UiDraw.HintBar`): "A Select", "B Back".
+- `UiHint()`
+- `UiHint(UiHintAction Action, string Label, string? Key = null, bool Disabled = false)`
+- `Action { get; init; } -> UiHintAction` — The action whose key cap or controller glyph is drawn.
+- `Deconstruct(out UiHintAction Action, out string Label, out string? Key, out bool Disabled) -> void`
+- `Disabled { get; init; } -> bool` — Shown dimmed: the action is not available now.
+- `Equals(UiHint other) -> bool`
+- `Key { get; init; } -> string?` — The keyboard legend: "+" separates key caps ("Ctrl+F" draws [Ctrl][F]), and an arrow (U+2190 to U+2193) is drawn as...
+- `Label { get; init; } -> string` — The words after it; null or empty: this hint belongs to the next one in the bar ([Q][E] Sections).
+- `static operator !=(UiHint left, UiHint right) -> bool`
+- `static operator ==(UiHint left, UiHint right) -> bool`
+
+## UiHintAction `1.0.0` — What a key cap or controller glyph stands for (`UiDraw.KeyHint`, `UiHint`).
+enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Move, Scroll, Menu, View
+
+## UiImage — A PNG image for Kiln windows (`UiDraw.Image`); Dispose frees it (also when the owning mod unloads).
+- `Dispose() -> void` — Frees the image.
+- `Height { get; } -> int` — The image's height in pixels.
+- `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
+- `Width { get; } -> int` — The image's width in pixels.
+
+## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
+enum: KeyboardMouse, Gamepad
+
+## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
+- `UiItem()`
+- `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`
+- `Activated { get; init; } -> bool` — It became active this frame.
+- `Active { get; init; } -> bool` — It is held: the mouse is down on it, or a text field is being edited.
+- `Clicked { get; init; } -> bool` — The left button went down over it this frame.
+- `Deactivated { get; init; } -> bool` — It stopped being active this frame.
+- `Edited { get; init; } -> bool` — Its value changed this frame.
+- `Focused { get; init; } -> bool` — It has the gamepad or keyboard navigation focus.
+- `Height { get; } -> float` — The widget's height in pixels.
+- `Hovered { get; init; } -> bool` — The mouse is over it.
+- `MaxX { get; init; } -> float` — The widget's right edge.
+- `MaxY { get; init; } -> float` — The widget's bottom edge.
+- `MinX { get; init; } -> float` — The widget's left edge.
+- `MinY { get; init; } -> float` — The widget's top edge.
+- `Visible { get; init; } -> bool` — It is not clipped away.
+- `Width { get; } -> float` — The widget's width in pixels.
+
 ## UiItemDetailLine `0.2.14` — A constructed game text line, in display order.
 - `UiItemDetailLine(string Text, float? Value)`
 - `Text { get; init; } -> string` — The line's text, in the language at capture time.
@@ -461,37 +538,3 @@ enum: WindowPadding, FramePadding, ItemSpacing, ItemInnerSpacing, FrameRounding,
 - `Changed { get; init; } -> bool` — True on every read in the frame the table first answers this sort - the player clicked a header, or this is the...
 - `Column { get; init; } -> int` — The sorted column's index, in the `UiTableColumn` order the table was begun with.
 - `Direction { get; init; } -> UiSortDirection` — Which way the column sorts.
-
-## UiText — A text in several languages: Kiln shows the one for the game's text language (exact key like "pt-br", then the primary language "pt", then "en", then "*").
-- `UiText(IReadOnlyDictionary<string, string> texts)` — A text per language: the keys are language keys ("en", "pt-br") or `*` for any language.
-- `UiText(string text)` — A text that is the same in every language.
-- `For(string languageKey) -> string` — The text for a game language key ("de-de", "en-us"; see `GameLanguage`).
-- `static implicit operator UiText(string text) -> UiText` — A plain string as a text for every language.
-- `Languages { get; } -> IReadOnlyCollection<string>` — The languages given ("en", "de", "*", ...).
-- `static Of(params (string Language, string Text)[] texts) -> UiText` — `UiText.Of(("en", "Mods"), ("de", "Mods"), ("fr", "Mods"))`.
-
-## UiTextFieldFlags `0.2.17` — How `UiDraw.TextField` behaves.
-enum: None, EnterReturns, ReadOnly, Multiline, Password `0.2.30`
-
-## UiTheme `0.2.8` — A mod's theme (`Themes.Define`): give it to your windows (`UiWindowOptions.Theme`, `UiScreenOptions.Theme`, `CraftingPanelOptions.Theme`) or use it inside your own...
-- `Base { get; } -> UiStyle` — What it starts from (`UiStyle.Game` or `UiStyle.Kiln`).
-- `DisplayName { get; } -> UiText` — Its name in Kiln's Look list.
-- `Dispose() -> void` — Removes the theme (its windows fall back to the player's look; a player who picked it sees the game's look until it...
-- `Id { get; } -> string` — `<mod id>:<name>`: what kiln.json's `ui.theme` names when the player picks it.
-- `IsDisposed { get; } -> bool` — Removed (disposed, or its mod unloaded).
-- `Name { get; } -> string` — The name given to `Themes.Define`.
-- `OfferedToPlayer { get; } -> bool` — Listed in Kiln's Look setting (`UiThemeSpec.OfferToPlayer`), on a game client whose overlay draws.
-
-## UiThemeRole `0.2.8` — A colour role of a look (`UiPalette`, `UiThemeSpec.Roles`).
-enum: Text, TextMuted, WindowBackground, PanelBackground, FrameBackground, Border, Accent, Button, Header, Attention, Warning, Ok
-
-## UiThemeSpec `0.2.8` — A theme's definition (`Themes.Define`).
-- `Background { get; init; } -> float?` — The windows' background opacity, 0..1 (null: the base's).
-- `Base { get; init; } -> UiStyle` — What it starts from: `UiStyle.Game` (the game's look, default) or `UiStyle.Kiln`.
-- `Colors { get; init; } -> Dictionary<UiColorSlot, Color>` — Single colours (with alpha), set after the roles.
-- `Font { get; init; } -> UiFontFile?` — Its windows' text (`Ui.LoadFont`; null: the base's font, the game's for the game look).
-- `Name { get; init; } -> UiText?` — Its name in Kiln's Look list (per language); null: the name given to `Themes.Define`.
-- `OfferToPlayer { get; init; } -> bool` — Lists it in Kiln's Look setting, where the player may pick it for all of Kiln's UI.
-- `Roles { get; init; } -> Dictionary<UiThemeRole, Color>` — Colours by role over the base's (the alpha is ignored: `UiThemeSpec.Background` is the windows' opacity).
-- `Rounding { get; init; } -> float?` — Every corner (windows, frames, panels, pop-ups, grabs, tabs), pixels at scale 1 (null: the base's).
-- `Vars { get; init; } -> Dictionary<UiStyleVar, (float X, float Y)>` — Spacings and sizes in pixels at UI scale 1 (Kiln applies the scale); the `Align` ones 0..1.

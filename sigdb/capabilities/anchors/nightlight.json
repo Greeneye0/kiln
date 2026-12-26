@@ -1,25 +1,49 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "nightlight",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/nightlight.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/nightlight.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "managed/services/Kiln.Vfx/VfxCapabilities.cs:35": "public const string NightLightRelayRow",
-    "native/core/abi/services/kiln_nightlight.h:21": "#define KILN_NIGHTLIGHT_SERVICE",
-    "native/services/nightlight/night.h:146": "Result on_light(Mem&",
-    "native/services/nightlight/night.h:166": "if (!m.write(block + o.light_active",
-    "native/services/nightlight/night.h:189": "if (scale(c, frame->",
-    "native/services/nightlight/night.h:209": "return m.write(eye +",
-    "native/services/nightlight/night.h:222": "Result on_eye_done(Mem",
-    "native/services/nightlight/night.h:241": "if (!m.write(eye + o",
-    "native/services/nightlight/night.h:251": "Result on_fog_glow(Mem",
-    "native/services/nightlight/night.h:256": "if (scale(c, night, strength",
-    "native/services/nightlight/nightlight.cpp:172": "{\"night/client.LightDone",
-    "native/services/nightlight/nightlight.cpp:173": "{\"night/client.SkyLightDone",
-    "native/services/nightlight/nightlight.cpp:174": "{\"night/client.EyeHistogram",
-    "native/services/nightlight/nightlight.cpp:175": "{\"night/client.EyeDone",
-    "native/services/nightlight/nightlight.cpp:177": "constexpr Site kFogSite",
-    "native/services/nightlight/nightlight.cpp:280": "const KilnNightLightApi",
-    "native/services/nightlight/nightlight.cpp:292": "const std::string name",
-    "native/services/nightlight/nightlight.cpp:339": "return api->register_service"
+    "managed/services/Kiln.Vfx/VfxCapabilities.cs#VfxCaps.NightLightRelayRow": [
+      "public const string NightLightRelayRow"
+    ],
+    "native/core/abi/services/kiln_nightlight.h#KILN_NIGHTLIGHT_SERVICE": [
+      "#define KILN_NIGHTLIGHT_SERVICE"
+    ],
+    "native/services/nightlight/night.h#on_eye_done": [
+      "Result on_eye_done(Mem",
+      "if (!m.write(eye + o"
+    ],
+    "native/services/nightlight/night.h#on_eye_histogram": [
+      "return m.write(eye +"
+    ],
+    "native/services/nightlight/night.h#on_fog_glow": [
+      "Result on_fog_glow(Mem",
+      "if (scale(c, night, strength"
+    ],
+    "native/services/nightlight/night.h#on_light": [
+      "Result on_light(Mem&",
+      "if (!m.write(block + o.light_active"
+    ],
+    "native/services/nightlight/night.h#on_sky": [
+      "if (scale(c, frame->"
+    ],
+    "native/services/nightlight/nightlight.cpp#kFogSite": [
+      "constexpr Site kFogSite"
+    ],
+    "native/services/nightlight/nightlight.cpp#kSites": [
+      "{\"night/client.LightDone",
+      "{\"night/client.SkyLightDone",
+      "{\"night/client.EyeHistogram",
+      "{\"night/client.EyeDone"
+    ],
+    "native/services/nightlight/nightlight.cpp#kTable": [
+      "const KilnNightLightApi"
+    ],
+    "native/services/nightlight/nightlight.cpp#kiln_plugin_main": [
+      "return api->register_service"
+    ],
+    "native/services/nightlight/nightlight.cpp#part": [
+      "const std::string name"
+    ]
   }
 }

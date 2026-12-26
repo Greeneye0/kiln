@@ -906,7 +906,7 @@ mod tests {
     /// End to end through the kernel: a uinput pad (xpad-like, a test vendor id, no Guide button) pressed while the real
     /// reader runs. Opt-in: it creates a system-wide input device for a few seconds, so it needs /dev/uinput access and
     /// should not run while a game has focus.
-    ///   cargo test -p kiln-launcher deck::gamepad::tests::uinput_pad_end_to_end -- --ignored
+    ///   cargo test -p kiln-launcher-lib deck::gamepad::tests::uinput_pad_end_to_end -- --ignored
     #[test]
     #[ignore]
     #[cfg(target_os = "linux")]

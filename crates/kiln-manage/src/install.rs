@@ -2334,7 +2334,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             install_id: install_id.clone(),
             installed: old.as_ref().map(|o| o.installed.clone()).unwrap_or_else(|| rfc3339(now)),
             updated: old.as_ref().map(|_| rfc3339(now)),
-            installer: Some(options.installer.clone().unwrap_or_else(|| format!("kiln-manage {}", crate::VERSION))),
+            installer: Some(options.installer.clone().unwrap_or_else(|| format!("kiln-manage {}", crate::version()))),
             runtime: ReceiptRuntime {
                 version: manifest.version.clone(),
                 sha256: bundle_sha.map(str::to_string),

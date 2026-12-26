@@ -1,0 +1,103 @@
+# Files that look like a check and that no entry runs, each with the reason. When an entry comes to run one, the completeness
+# check asks to remove its line here.
+schema = 1
+
+[files]
+# A lab: a server with the game's files.
+"mods/tests/*/*.sh" = "a lab run, or a part of one: needs the game's server"
+"mods/tests/*/*.py" = "a lab run, or a part of one: needs the game's server"
+"mods/tests/*/fixtures/*" = "a lab run, or a part of one: needs the game's server"
+"mods/tests/*/native/build.sh" = "builds the native half of a mod for a lab run"
+"native/plugins/*/tests/lab.sh" = "a lab run: needs the game's server"
+"native/plugins/set/tests/lab/*.py" = "a part of a lab run: reads its log, or the game's executable"
+"native/core/tests/test-caps-lab.sh" = "a lab run: needs the game's server"
+"native/core/tests/test-unload-lab.sh" = "a lab run: needs the game's server"
+"tools/vscode/test/integration/lab.it.ts" = "a lab run: the editor extension against a real server"
+
+# The game's executables or data files, which are not in this repository. Run by hand after a game update.
+"native/**/*_sigdb_test.py" = "checks nothing without copies of the game's executables; those that do run in native-sigdb"
+"native/plugins/shroudlink/tests/shroudlink_fields_types_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/assets/tests/texture_layout_parity_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/assets/tests/water_texture_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/quests/tests/quest_layout_types_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/tools/tests/ammo_builds_test.py" = "reads copies of the game's executables, given on its command line"
+"native/services/tools/tests/test-tool-content.sh" = "reads the game's executable and archive"
+"native/services/tools/tests/test-tool-itemdata.sh" = "needs data taken out of the game's archive first"
+"native/services/worldtables/tests/terrain_roundtrip.py" = "needs the reflection data of the game's executable"
+"tools/animcook/tests/game_*_check.py" = "compares with the installed game's clips and graphs"
+"tools/modelcook/tests/game_*_check.py" = "compares with the installed game's models"
+"tools/modelcook/tests/*_render.py" = "draws a model of the installed game for a person to look at"
+"tools/animcook/samples/clip_override.py" = "its --check names a joint to change, and it reads the game's archive"
+"tools/impact/impact/cli.py" = "its --check compares with the game's executable"
+"tools/kfc/creature_points.py" = "its --check compares with the game's archive"
+"tools/kfc/station_models.py" = "its --check compares with the game's archive"
+"tools/kfc/tests/test_skilltree_edits.py" = "reads the game's archive, given in KILN_GAME"
+"tools/kfc/tests/test_skilltree_slots.py" = "reads the game's archive, given in KILN_GAME"
+"tools/kfc/tests/test_voxeltile_game.py" = "reads the game's archive, given in KILN_TERRAIN_GAME"
+"tools/sigport/tests/test_gemforge.py" = "reads a copy of the game's executable, given in KILN_GEMFORGE_EXE"
+"tools/sigport/tests/test_ui_text_layout.py" = "reads a copy of the game's executable, given in KILN_CHECKED_CLIENT_EXE"
+"tools/ui-preview/game_glyphs.py" = "its --check compares with the game's archive"
+
+# DLLs under Wine, or Windows itself. They run after a native build, by hand until the labs' list has them.
+"native/core/tests/test-sfi-stamp.sh" = "needs Wine and a staged runtime"
+"native/core/tests/sfi_startup/run.py" = "needs Wine and the built DLLs"
+"native/plugins/*/tests/run.py" = "needs Wine and the built DLLs"
+"native/plugins/dllmod/tests/run_host.sh" = "needs Wine and the built test programs"
+"native/plugins/dllmod/tests/run_plugin.py" = "needs Wine and the built DLLs"
+"native/plugins/emf/lua/tests/run-wine.sh" = "needs Wine and the built test programs"
+"crates/sfi/kiln-sfi/tests/wine/run.py" = "needs Wine and the built DLLs"
+"mods/tests/gate-priority-test/tests/wine.sh" = "needs Wine and the built test programs"
+"native/plugins/greeneye/tests/chain.sh" = "needs Wine and the built test programs"
+"native/plugins/shroudforge/tests/adapter-wine.sh" = "needs Wine and the Windows SDK"
+"native/plugins/shroudforge/tests/launch.py" = "needs Wine and the built DLLs"
+"native/plugins/shroudforge/tests/real_keys.py" = "needs Wine and the staged ShroudForge"
+"native/services/*/tests/wine.sh" = "needs Wine and the built test programs"
+"native/services/net/tests/steam_lease_run.sh" = "needs Wine and the built test programs"
+"native/services/items/tests/windows_runtime_test.sh" = "needs Windows itself, with its SDK"
+
+# Another program or another repository.
+"native/services/screen/tests/test_gpu.py" = "needs a graphics chip"
+"native/services/vfx/shaders/test/test_gpu.py" = "needs a graphics chip"
+"native/services/vfx/shaders/test/test_layouts.py" = "bindings_test.sh runs it, with the cook that it builds"
+"native/services/screen/tests/build.sh" = "builds the runner of test_gpu.py, which needs a graphics chip"
+"native/services/ui/tests/fog_patch_gpu.py" = "needs a graphics chip and the installed game"
+"tools/vfxcook/tests/material_gpu.py" = "needs a graphics chip and the installed game"
+"tools/vfxcook/tests/decal_gpu.py" = "needs a graphics chip and the installed game"
+"tools/vfxcook/tests/grid_gpu.py" = "needs a graphics chip and the installed game"
+"native/services/ui/tests/overlay_gpu_test.py" = "needs a graphics chip and the installed game"
+"tools/gameart-cdn/gameart_cdn.py" = "its --check asks the bucket which pictures are there"
+"launcher/tests/char3d/webkit/run.sh" = "needs a graphics chip, WebKitGTK and the picture data of the game"
+"native/plugins/shroudforge/tests/review_test.py" = "needs a checkout of the ShroudForge fork beside this repository"
+"native/plugins/shroudlink/client-bridge/test_prepare.py" = "needs the original source of the upstream mod, given on its command line"
+"launcher/src-tauri/linux/test_icon_lookup.py" = "needs GTK 4, its Python bindings and the Adwaita icons"
+"tools/animcook/tests/run_blender_check.py" = "needs the program Blender"
+"tools/modelcook/tests/run_blender_check.py" = "needs the program Blender"
+"tools/vscode/test/integration/extension.it.ts" = "downloads VS Code and opens its window: npm run test:integration"
+
+# Not a check: it writes test data, which somebody commits.
+"managed/tests/Kiln.Game.Tests/Fixtures/stamp/mkstamp.py" = "writes made-up test data"
+"native/services/items/tests/storage_client_types.py" = "writes test data out of a type dump of the game"
+"native/services/visuals/tests/data/make_bone_rows.py" = "writes test data that a native and a C# test read"
+"tools/sigport/tests/make_vectors.py" = "writes test data with an assembler and the core's own answers"
+"tools/typegen/tests/mkfixture.py" = "writes made-up test data"
+
+"native/services/content/tests/gate_writes_cost_test.sh" = "prints what writes cost, for a person: registry_live_test.sh checks the counts"
+
+# Breaks each check of the code alone and wants a red test each time. By hand, after a change of that code.
+"mods/tests/gate-priority-test/tests/mutate.py" = "a mutation run: many builds, by hand"
+"native/services/world/tests/mutate_writes.py" = "a mutation run: half an hour of builds, by hand"
+
+# Could run without a game, and nobody starts them. Each is to get an entry, or to go.
+"managed/tests/LibraryFixtures/**" = "no entry yet: an acceptance run for mod libraries that packs mods with dotnet and builds the command line tools"
+"native/services/items/tests/storage-host.sh" = "no entry yet: a host suite that wants its output folder as an argument"
+
+# .NET projects beside a mod, outside the one managed build.
+"mods/samples/SampleTests/SampleTests.csproj" = "a sample for mod authors: its tests run inside the game"
+"native/plugins/shroudlink/tests/nearby/Nearby.Tests.csproj" = "tests a bridge that the managed build does not build yet"
+
+# Red today, on the commit this list was written for. Each is a fault to repair: then take the line out here and let its entry find it.
+"native/spikes/sehprobe/recovery_test.py" = "red: it cuts hk_itemupdate out of newcontent.cpp, and that function has gone"
+"tools/client-checks/test_one_verdict.py" = "red: 14 client checks still ask the player to go on"
+"tools/client-checks/test_report.py" = "red: two pairs of client checks share an order number, and one id has another form"
+"tools/kfc/tests/test_adding.py" = "red: two modules of the cook tools (cook/region.py is one) use sum() without kfc.adding's"
+"tools/sfi/conformance/startup/test_compare.py" = "red: the recorded transcripts name an older shared interface"

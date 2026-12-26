@@ -253,7 +253,7 @@ fn resolve(dirs: &DataDirs, profile: &Profile, mode: Mode,
     registry::declarations(dirs, profile, staged, &candidates)?;
     let target = Target::offline(candidates.iter().filter_map(|c| c.manifest.as_ref()));
     let mut env = Environment {
-        kiln: crate::VERSION.into(), api: target.api.clone(), loaded: vec![], unavailable_features,
+        kiln: crate::version().into(), api: target.api.clone(), loaded: vec![], unavailable_features,
         side: if mode == Mode::Server { RunSide::Server } else { RunSide::Client }, hosting: false,
     };
     let mut order = Vec::new();

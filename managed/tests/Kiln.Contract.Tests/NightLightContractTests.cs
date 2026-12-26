@@ -117,6 +117,47 @@ public sealed unsafe class NightLightContractTests : FakeTableTest
         Assert.Equal((false, "", "The game's night"), (none.Held, none.HeldBy, none.DisplayName));
     }
 
+    /// <summary>Seen in a real game (2026-12-25): a hold from a System.Threading.Timer had no mod. It was called Kiln's, would have
+    /// outlived the mod, and was one with every other mod's hold made that way.</summary>
+    [Fact]
+    public void A_hold_from_a_mods_own_thread_is_the_mods()
+    {
+        void OnThreadOf(ModContext mod, Action work)
+        {
+            // as a timer or a task made in a mod's handler runs: the flow is the mod's, CurrentMod is empty
+            Exception? failed = null;
+            var before = ModAttribution.Enter(mod);
+            Backend.TickThread = false;  // as a timer's thread in the game (unless told, the fake says every thread ticks)
+            try
+            {
+                var t = new Thread(() => { try { work(); } catch (Exception e) { failed = e; } });
+                t.Start();
+                t.Join();
+            }
+            finally
+            {
+                Backend.TickThread = true;
+                ModAttribution.Restore(before);
+            }
+            if (failed is not null) throw failed;
+        }
+
+        NightLightRelay.LocalState = static () => (true, EntityId.None);
+        OnThreadOf(_other, () => ClientNightLight.Hold(0.25f));
+        Assert.Equal(("second", "Second Mod"), (ClientNightLight.State.HeldBy, ClientNightLight.State.DisplayName));
+        OnThreadOf(_other, () => Assert.Equal(0.25f, ClientNightLight.State.OwnHold!.Moon));
+        OnThreadOf(Mod, () => ClientNightLight.Hold(0.5f));  // beside it, not in its place
+        OnThreadOf(Mod, ClientNightLight.Release);
+        Assert.Equal((0.25f, "second"), (ClientNightLight.State.Moon, ClientNightLight.State.HeldBy));
+
+        OnThreadOf(_other, () => NightLight.Hold(0.1f));
+        Assert.Equal((0.1f, "second"), (NightLight.State.Moon, NightLight.State.HeldBy));
+        OnThreadOf(_other, () => Assert.Equal(0.1f, NightLight.State.OwnHold!.Moon));
+        _other.Retire();
+        Assert.False(NightLight.State.Held);
+        Assert.True(Set[^1].GameNight);
+    }
+
     [Fact]
     public void A_host_draws_its_servers_holds_and_a_players_own_goes_before_everyones()
     {

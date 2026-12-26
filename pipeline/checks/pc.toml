@@ -1,0 +1,110 @@
+# The checks on a release that a rented machine built, on the PC that started it (tools/release/remote-build.sh, KILN_PIPE_STAGES with the word
+# files): each file is looked at as soon as it is here. `why` is the text of the PASS/FAIL line that remote-build.sh prints without the word too.
+# release = the folder as it arrives, relay = what this PC signed (signed.jsonl) and the updater key's public half (updater.pub).
+schema = 1
+
+[target.pc-checks]
+why   = "what a release from a rented machine must pass on the PC that started it"
+steps = ["check-sums", "pc-signed", "pc-updater", "pc-authenticode", "pc-scan", "pc-scan-api", "pc-scan-samples", "pc-scan-rest"]
+
+[check.pc-signed]
+run     = "pipeline/run/pc-signed.sh"
+src     = ["tools/release/lib/sign_relay.py", "tools/release/lib/pe_equiv.py", "relay:signed.jsonl", "release:**", "!release:sdk/api/**"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1.5
+limit_s = 300
+est_s   = 15
+owner   = "release"
+protects = "that our signature stands only on what this release built"
+why     = "every signed file is one this run signed"
+
+[check.pc-updater]
+run     = "pipeline/run/pc-updater.sh"
+src     = ["pipeline/run/runtime-version.sh", "tools/release/lib/release.py", "relay:updater.pub", "release:runtime/kiln-runtime-*.zip",
+           "release:linux/*.AppImage", "release:linux/*.AppImage.sig", "release:windows/*-setup.exe", "release:windows/*-setup.exe.sig"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 2
+owner   = "release"
+protects = "that a launcher takes an update only from us"
+why     = "updater signatures verify against the launcher's key"
+
+# Left out of a build with keys made for a test. What is inside the setups and the runtime zip was looked at where they were built.
+[check.pc-authenticode]
+discover = ["release:runtime/kilnctl.exe", "release:sdk/kiln.exe", "release:**/*-setup.exe"]
+name    = "path"
+run     = "pipeline/run/pc-authenticode.sh {path}"
+src     = ["tools/release/authenticode.sh", "tools/release/authenticode-root.pem", "tools/release/lib/signed-once.sh"]
+needs   = ["osslsigncode"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 60
+est_s   = 2
+owner   = "release"
+protects = "that Windows shows who made our programs"
+why     = "Authenticode signatures verify"
+
+# The release's real secrets are on this PC alone, so only here a file can be searched for them. The same parts as check-scan in release.toml.
+[check.pc-scan]
+discover = ["release:**/*.AppImage", "release:**/*.deb", "release:**/*-setup.exe", "release:runtime/*.zip", "release:source/**"]
+name    = "path"
+run     = "pipeline/run/pc-scan.sh {path}"
+src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py"]
+needs   = ["unsquashfs", "7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1.5
+limit_s = 600
+est_s   = 35
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
+why     = "no secret of this PC in any file or archive"
+
+[check.pc-scan-api]
+run     = "pipeline/run/pc-scan.sh sdk/api"
+src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py", "release:sdk/api/**"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 600
+est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
+why     = "no secret of this PC in any file or archive"
+
+[check.pc-scan-samples]
+run     = "pipeline/run/pc-scan.sh samples"
+src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py", "release:samples/**"]
+deps    = ["stage:samples"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 300
+est_s   = 6
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
+why     = "no secret of this PC in any file or archive"
+
+[check.pc-scan-rest]
+run     = "pipeline/run/pc-scan.sh rest"
+src     = ["pipeline/run/check-scan.sh", "tools/release/lib/release.py", "release:**", "!release:**/*.AppImage", "!release:**/*.deb",
+           "!release:**/*-setup.exe", "!release:runtime/*.zip", "!release:source/**", "!release:sdk/api/**", "!release:samples/**"]
+needs   = ["7z"]
+env     = ["KILN_BUILD_HOME", "KILN_SECRET_FILES", "KILN_SECRET_SET"]
+tier    = "release"
+class   = "release"
+ram_gb  = 1
+limit_s = 600
+est_s   = 20
+owner   = "release"
+protects = "that nobody gets a file with a key, a password or a path of ours in it"
+why     = "no secret of this PC in any file or archive"

@@ -67,11 +67,10 @@
         "SlopeConfig.slopeDefinition.steepFloorAngle"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "restart",
       "backend": "boot",
-      "state": "unproven",
-      "reason": "no game code reads this angle on this build, so an edit of it would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); steepFloorAngle (+0) has no reader in either exe: every pi/180 conversion of both exes was listed with its member (S 60 + 74 sites, C 69 + 124), +4, +8 and +0xc of the slope config appear, +0 never; the steep checks use a fixed 45 degrees (S 0x1c5d10, 0x1c5d40)"
+      "clientNeeds": true,
+      "evidence": "docs/re/players.md, the movement registry: 14 programs read SlopeConfig as the entity's own component and none writes it, so a character takes the template's angles when it is made (each join; a character file keeps no component data, docs/re/characters.md 1); steepFloorAngle (+0) is read by the grounded mover (S 0x1d7a60 at 0x1d85a9..0x1d85ba / C 0x43a360 at 0x43aea9..0x43aeba on 27410843/27410447), which averages (slidingAngle + steepFloorAngle) * 0.5 * pi/180; a player's game predicts its own character with the same programs"
     },
     "slope.sliding": {
       "paths": [
@@ -108,55 +107,45 @@
         "Locomotion.slideConfig.downhillAccelerationFactor"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe (rechecked on 27410843/27410447; LocomotionSlideConfig at Locomotion +0x58); the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
     },
     "slide.downhillAcceleration": {
       "paths": [
         "Locomotion.slideConfig.downhillAcceleration"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe (rechecked on 27410843/27410447; LocomotionSlideConfig at Locomotion +0x58); the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
     },
     "slide.lateralAcceleration": {
       "paths": [
         "Locomotion.slideConfig.lateralAcceleration"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe (rechecked on 27410843/27410447; LocomotionSlideConfig at Locomotion +0x58); the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
     },
     "slide.uphillAcceleration": {
       "paths": [
         "Locomotion.slideConfig.uphillAcceleration"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe (rechecked on 27410843/27410447; LocomotionSlideConfig at Locomotion +0x58); the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
     },
     "slide.maxUphillSpeed": {
       "paths": [
         "Locomotion.slideConfig.maxUphillSpeed"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "never",
       "backend": "live",
-      "state": "unproven",
-      "reason": "no game code reads the slide values on this build, so an edit of them would change nothing",
-      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe; the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
+      "evidence": "docs/re/players.md, the movement registry: no reader of Locomotion.slideConfig (+0x58..+0x68) in either exe (rechecked on 27410843/27410447; LocomotionSlideConfig at Locomotion +0x58); the sliding mover (S 0x1d3260 / C 0x4339a0) accelerates with fixed numbers and never reads the iterator's Locomotion slot, every float read at those offsets in the locomotion code is another struct's"
     }
   }
 }

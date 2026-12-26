@@ -12,9 +12,8 @@
       "class": 3,
       "confidence": "guess",
       "evidence": [
-        "sigdb/symbols/server.d/decisions.json:181",
-        "native/services/gameplay/hooks.cpp:839",
-        "native/services/gameplay/hooks.cpp:850"
+        "sigdb/symbols/server.d/decisions.json#events.build",
+        "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "note": "No code asks feature(\"events.build\") (grep of native/ and managed/ at cb12eff7): it is a declaration of chapter 07's build events. Its symbols are the ones kiln.gameplay hooks to steer (gameplay.build, gameplay.terraform: return false / the impact error result) and kiln.rules detours TerraformImpact, so 3 by what its symbols are used for; the row itself gates nothing today."
     },
@@ -46,16 +45,16 @@
             "gameplay/pi.altar.base",
             "gameplay/pi.altar.type"
           ],
-          "at": "native/services/gameplay/protect.cpp:429"
+          "at": "native/services/gameplay/protect.cpp#scan_one"
         }
       ],
       "api": [
         "AltarActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:878-881",
-        "native/services/gameplay/protect.cpp:487-510",
-        "native/services/gameplay/protect_core.h:178"
+        "native/services/gameplay/protect.cpp#protect_resolve",
+        "native/services/gameplay/protect.cpp#altar_judge",
+        "native/services/gameplay/protect_core.h#consume"
       ],
       "confidence": "checked"
     },
@@ -71,7 +70,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:58"
+          "at": "native/services/gameplay/hammer.cpp#install_link"
         }
       ],
       "writes": [
@@ -85,7 +84,7 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:47"
+          "at": "native/services/gameplay/hammer.cpp#on_material"
         }
       ],
       "api": [
@@ -93,9 +92,9 @@
         "HammerMaterials.Available"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/gameplay-hammer.json:5-45",
-        "native/services/gameplay/hammer.cpp:39-48",
-        "native/services/gameplay/hammer.cpp:161-170"
+        "sigdb/symbols/server.d/gameplay-hammer.json",
+        "native/services/gameplay/hammer.cpp#on_material",
+        "native/services/gameplay/hammer.cpp#hammer_register"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16. The site, the prologue's rsi = op (nothing writes rsi between it and the site) and the item offset on all 7 pinned builds (tools/sigport/tests/test_gameplay_hammer.py)"
@@ -112,37 +111,37 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:839"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDone",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDoneFalse",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:842"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:844"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:846"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -162,9 +161,9 @@
             "world/job.storage"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:323 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp#on_prop_body PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:195"
+          "at": "native/services/gameplay/hooks.cpp#build_before"
         }
       ],
       "api": [
@@ -172,9 +171,9 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:585-598",
-        "native/services/gameplay/hooks.cpp:115-342",
-        "native/services/gameplay/hooks.cpp:836-853"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/hooks.cpp",
+        "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "confidence": "checked",
       "note": "DismantleBlock, DismantleBlock2 and PickUpProp have no symbol entry in sigdb (only the feature's list and the @gameplay/Dismantle.calls capture name them), so they are hook sites here and not in via: a port cannot prove them by name yet. Steering hook only: the refusal is a return value, no game memory is written. The PlaceProp position read at desc+0x10 is a compiled-in offset on the steer path (listed in the write's literals). PlaceProp is hooked from inside since 0.2.0-dev.32.12 (gameplay/PlacePropBody, gameplay/PlacePropDone, gameplay/PlacePropDoneFalse), not at its entry, which Building Tools compares (sigdb/foreign/building-tools.json PropPlaceCall)."
@@ -191,37 +190,37 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:839"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDone",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDoneFalse",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:842"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:844"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:846"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -241,9 +240,9 @@
             "world/job.storage"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:323 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp#on_prop_body PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:195"
+          "at": "native/services/gameplay/hooks.cpp#build_before"
         }
       ],
       "inputs": {
@@ -259,9 +258,9 @@
         "BuildEvent"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:36-47",
-        "native/services/gameplay/hooks.cpp:836-853",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:385"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/hooks.cpp#hooks_install",
+        "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection"
       ],
       "confidence": "checked",
       "note": "The session row of the build hook group (state of the on-demand install)."
@@ -300,16 +299,16 @@
             "gameplay/pi.upgrade.version",
             "gameplay/pi.upgrade.storage"
           ],
-          "at": "native/services/gameplay/protect.cpp:429"
+          "at": "native/services/gameplay/protect.cpp#scan_one"
         }
       ],
       "api": [
         "ContainerActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:871-877",
-        "native/services/gameplay/protect.cpp:476-484",
-        "native/services/gameplay/protect.cpp:440-458"
+        "native/services/gameplay/protect.cpp#protect_resolve",
+        "native/services/gameplay/protect.cpp#ops_pre",
+        "native/services/gameplay/protect.cpp#op_judge"
       ],
       "confidence": "checked"
     },
@@ -325,22 +324,22 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:848"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "inputs": {
         "literals": [
-          "native/services/gameplay/hooks.cpp:503 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
-          "native/services/gameplay/hooks.cpp:506 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+          "native/services/gameplay/hooks.cpp#read_recipe RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp#read_recipe RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
         ]
       },
       "api": [
         "ItemCraftedEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:576",
-        "native/services/gameplay/hooks.cpp:555-596",
-        "native/services/gameplay/hooks.cpp:848"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/hooks.cpp#on_craft_after",
+        "native/services/gameplay/hooks.cpp#hooks_install"
       ],
       "confidence": "checked",
       "note": "The detour calls the original with the same arguments and returns its result. Around the call it tells kiln-items (kiln_stations_set_craft_context, hooks.cpp:249-260) which station crafts, so kiln.stations' crafting sources exclude it: Kiln state only, kiln.items' payment rows carry that write."
@@ -357,7 +356,7 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:848"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "inputs": {
@@ -369,17 +368,17 @@
           "kiln.hooks"
         ],
         "literals": [
-          "native/services/gameplay/hooks.cpp:503 RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
-          "native/services/gameplay/hooks.cpp:506 RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
+          "native/services/gameplay/hooks.cpp#read_recipe RecipeInfo +0x10 = recipe id (read for ItemCraftedEvent)",
+          "native/services/gameplay/hooks.cpp#read_recipe RecipeInfo +0x30 outputs BlobArray {i32 rel; u32 count}, 24-byte items with id +0x10 and count +0x14 (read)"
         ]
       },
       "api": [
         "ItemCraftedEvent"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:36-47",
-        "native/services/gameplay/hooks.cpp:555-596",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:748"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/hooks.cpp#on_craft_after",
+        "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.HookRows"
       ],
       "confidence": "checked",
       "note": "Session row of the craft hook group: an observe detour (see gameplay.craft for the kiln-items station context it sets)."
@@ -396,15 +395,15 @@
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:848"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "api": [
         "ItemCraftedEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:577-584",
-        "native/services/gameplay/craft_phase.h:31-39"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/craft_phase.h#craft_reported"
       ],
       "confidence": "checked",
       "note": "Reads the craft context's flags byte (craft.flags_frame - craft.ctx_frame) to report an automated station's cycle once; decides only whether an event is posted."
@@ -425,7 +424,7 @@
           "world.storage"
         ],
         "literals": [
-          "native/services/gameplay/intercept.cpp:479 Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots, read for the event)"
+          "native/services/gameplay/intercept.cpp#discard_event Inventory component = 8 x {u32 item; u32 count; u32 item entity} (12-byte slots, read for the event)"
         ]
       },
       "writes": [
@@ -445,17 +444,17 @@
             "gameplay/pi.item.slot"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:458 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2 (pick the action to cancel)"
+            "native/services/gameplay/intercept.cpp InventoryActionType::Destroy = 4, ItemActionType::Trash = 2 (pick the action to cancel)"
           ],
-          "at": "native/services/gameplay/intercept.cpp:486"
+          "at": "native/services/gameplay/intercept.cpp#discard_event"
         }
       ],
       "api": [
         "ItemTossEvent"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:620-626",
-        "native/services/gameplay/intercept.cpp:458-545"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/intercept.cpp#discard_event"
       ],
       "confidence": "checked"
     },
@@ -471,12 +470,12 @@
         {
           "symbol": "spawn/CreateEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:239"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:240"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         }
       ],
       "writes": [
@@ -485,7 +484,7 @@
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/entities.cpp:290"
+          "at": "native/services/gameplay/entities.cpp#entities_post"
         }
       ],
       "inputs": {
@@ -493,8 +492,8 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/gameplay/entities.cpp:37 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
-          "native/services/gameplay/entities.cpp:35 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+          "native/services/gameplay/entities.cpp#kMapBits entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp#Offs::entity_map entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
         ]
       },
       "api": [
@@ -503,9 +502,9 @@
         "Gameplay.WatchEntities"
       ],
       "evidence": [
-        "native/services/gameplay/entities.cpp:219-248",
-        "native/services/gameplay/entities.cpp:140-181",
-        "native/services/gameplay/entities.cpp:286-292"
+        "native/services/gameplay/entities.cpp#entities_install",
+        "native/services/gameplay/entities.cpp#on_destroy_before",
+        "native/services/gameplay/entities.cpp#entities_post"
       ],
       "confidence": "checked",
       "note": "The detours only record (they call the original unchanged); the row is 3 because a canceled join destroys the entity in Post through kiln.spawn."
@@ -522,12 +521,12 @@
         {
           "symbol": "spawn/CreateEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:239"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:240"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         }
       ],
       "writes": [
@@ -536,7 +535,7 @@
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/entities.cpp:290"
+          "at": "native/services/gameplay/entities.cpp#entities_post"
         }
       ],
       "inputs": {
@@ -548,8 +547,8 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/gameplay/entities.cpp:37 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
-          "native/services/gameplay/entities.cpp:35 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+          "native/services/gameplay/entities.cpp#kMapBits entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp#Offs::entity_map entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
         ]
       },
       "api": [
@@ -557,10 +556,10 @@
         "EntityJoinLevelEvent"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:36-47",
-        "native/services/gameplay/entities.cpp:238-240",
-        "native/services/gameplay/entities.cpp:286-292",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:556"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/entities.cpp#entities_install",
+        "native/services/gameplay/entities.cpp#entities_post",
+        "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.WatchEntities"
       ],
       "confidence": "checked",
       "note": "Session row of the entity hook group."
@@ -577,12 +576,12 @@
         {
           "symbol": "spawn/CreateEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:239"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:240"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         }
       ],
       "writes": [
@@ -591,7 +590,7 @@
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/entities.cpp:290"
+          "at": "native/services/gameplay/entities.cpp#entities_post"
         }
       ],
       "inputs": {
@@ -603,8 +602,8 @@
           "kiln.spawn"
         ],
         "literals": [
-          "native/services/gameplay/entities.cpp:37 entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
-          "native/services/gameplay/entities.cpp:35 entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
+          "native/services/gameplay/entities.cpp#kMapBits entity map +0x08 bits, +0x28 keys, +0x54 count (read)",
+          "native/services/gameplay/entities.cpp#Offs::entity_map entity record +0x10 id, +0x14 parent defaults when spawn/record.id or record.parent is missing (read)"
         ]
       },
       "api": [
@@ -612,9 +611,9 @@
         "Gameplay.WatchEntities"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:44-46",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:22",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:72"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.EntityEvents",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportCapabilities"
       ],
       "confidence": "checked",
       "note": "Static alias of the entity hook group (available while resolved, unavailable when the group is refused); managed reports it only with an old native table."
@@ -640,7 +639,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:127"
+          "at": "native/services/gameplay/grapple.cpp#install_link"
         }
       ],
       "writes": [
@@ -654,7 +653,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:108"
+          "at": "native/services/gameplay/grapple.cpp#on_pull_check"
         }
       ],
       "api": [
@@ -663,9 +662,9 @@
         "Kiln.GrappleTargets.Available"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:268-309",
-        "managed/services/Kiln.Gameplay/GrappleNet.cs:230-278",
-        "managed/services/Kiln.Gameplay/GrappleNative.cs:118-137"
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs#GrappleTargets.Decide",
+        "managed/services/Kiln.Gameplay/GrappleNet.cs#GrappleHandshake",
+        "managed/services/Kiln.Gameplay/GrappleNative.cs#GrappleNative.Dispatch"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.33.3: reported by Kiln.Gameplay (available: kiln.client present and kiln.gameplay.grapple ready or linked; unavailable: symbol-missing, faulted when the link could not go in, service-older without the table). A subscriber is asked only where the peer matches its registration (channel kiln:grapple v1): the authority verifies each remote connection against the live kiln.players slot before acknowledging the declaration and checks the session each step. The host acknowledges its own player locally. A joined client waits for a matching reply"
@@ -687,8 +686,8 @@
         "Kiln.GrappleCandidate.FlyingEnemy"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GrappleTargets.cs:300",
-        "native/services/gameplay/grapple.cpp:100"
+        "managed/services/Kiln.Gameplay/GrappleTargets.cs#GrappleTargets.Decide",
+        "native/services/gameplay/grapple.cpp#on_pull_check"
       ],
       "confidence": "checked",
       "note": "FlyingEnemy = (the root has both of the program's first two other templates, Enemy01BehaviorState and Flying): the one fact the game's rule reads; only the symmetric 'both' is used because which of the two is first is inferred from name order"
@@ -705,7 +704,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:127"
+          "at": "native/services/gameplay/grapple.cpp#install_link"
         }
       ],
       "writes": [
@@ -719,7 +718,7 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:108"
+          "at": "native/services/gameplay/grapple.cpp#on_pull_check"
         }
       ],
       "api": [
@@ -727,9 +726,9 @@
         "GrappleTargets.Available"
       ],
       "evidence": [
-        "sigdb/symbols/server.d/grapple.json:6-61",
-        "native/services/gameplay/tests/grapple_sigdb_test.py:118-217",
-        "native/services/gameplay/grapple.cpp:83-108"
+        "sigdb/symbols/server.d/grapple.json",
+        "native/services/gameplay/tests/grapple_sigdb_test.py#side_check",
+        "native/services/gameplay/grapple.cpp#on_pull_check"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.33.3. The selector of player_update_hookshot_targeting (server 0xb07d0 / client 0x2c68d0 on 27235125 / 27234833, the same bytes: server.d is shared); grapple_sigdb_test.py checks the sites, that nothing writes edi, r13 or rbp between the ids and the site, the context slot, and the predicate's answers for every type and fact on both exes"
@@ -746,7 +745,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:58"
+          "at": "native/services/gameplay/hammer.cpp#install_link"
         }
       ],
       "writes": [
@@ -760,7 +759,7 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:47"
+          "at": "native/services/gameplay/hammer.cpp#on_material"
         }
       ],
       "inputs": {
@@ -778,9 +777,9 @@
         "Kiln.HammerMaterials.Available"
       ],
       "evidence": [
-        "native/services/gameplay/hammer.cpp:83-99",
-        "native/services/gameplay/hammer.cpp:161-192",
-        "native/services/gameplay/hammer_core.cpp:95-120"
+        "native/services/gameplay/hammer.cpp#publish_row",
+        "native/services/gameplay/hammer.cpp#hammer_register",
+        "native/services/gameplay/hammer_core.cpp#set"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16: reported by kiln-gameplay (available: ready, hooked at the first set, or hooked; unavailable: symbol-missing, or faulted when the link could not go in). The link is installed at the first set of the process."
@@ -811,7 +810,7 @@
             "gameplay/pi.altar.version",
             "gameplay/pi.item.version"
           ],
-          "at": "native/services/gameplay/protect.cpp:748-790"
+          "at": "native/services/gameplay/protect.cpp#t_held_decide"
         }
       ],
       "api": [
@@ -821,10 +820,10 @@
         "ItemTossEvent"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:52",
-        "managed/services/Kiln.Gameplay/ProtectHolds.cs:100-128",
-        "native/services/gameplay/protect.cpp:646-714",
-        "native/services/gameplay/held_layout.h:56-96"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.HeldInputs",
+        "managed/services/Kiln.Gameplay/ProtectHolds.cs#ProtectHolds.WhyNot",
+        "native/services/gameplay/protect.cpp#held_look",
+        "native/services/gameplay/held_layout.h#held_field"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.18: one named ClientActionFilters filter per input held_input reports READY; unavailable when Kiln.Players is missing or cannot hold an action alone, when kiln.types and sigdb disagree on an action's place in PlayerInput or held_decide could not judge a held action (faulted), or with an older kiln-gameplay.dll. Host test: native/services/gameplay/tests/held_test.cpp."
@@ -845,7 +844,7 @@
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:279"
+          "at": "native/services/gameplay/hooks.cpp#on_pick_up_before"
         }
       ],
       "writes": [
@@ -861,7 +860,7 @@
             "gameplay/scpi.upgrade",
             "gameplay/scpi.altar"
           ],
-          "at": "native/services/gameplay/protect_core.h:178"
+          "at": "native/services/gameplay/protect_core.h#consume"
         },
         {
           "what": "a protected object refuses a craft (station field zeroed) or an interaction/loot (record rewritten to DeclinedInteraction) in the pending-event buffer",
@@ -871,14 +870,14 @@
             "gameplay/record.size"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:103 CraftRecipeEvent record +8+0xC station = 0",
-            "native/services/gameplay/intercept.cpp:63 DeclinedInteraction record {hash; ...; guest +8, host +0xC, offer +0x10}"
+            "native/services/gameplay/intercept.cpp#on_record CraftRecipeEvent record +8+0xC station = 0",
+            "native/services/gameplay/intercept.cpp#decline DeclinedInteraction record {hash; ...; guest +8, host +0xC, offer +0x10}"
           ],
-          "at": "native/services/gameplay/intercept.cpp:103"
+          "at": "native/services/gameplay/intercept.cpp#on_record"
         },
         {
           "what": "a protected prop refuses its pick-up (PickUpProp returns false without running)",
-          "at": "native/services/gameplay/hooks.cpp:279"
+          "at": "native/services/gameplay/hooks.cpp#on_pick_up_before"
         }
       ],
       "api": [
@@ -886,10 +885,10 @@
         "Gameplay.ProtectedObjects"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:105",
-        "native/services/gameplay/protect.cpp:808-825",
-        "native/services/gameplay/hooks.cpp:279-289",
-        "native/services/gameplay/intercept.cpp:97-105"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect",
+        "native/services/gameplay/protect.cpp#t_status",
+        "native/services/gameplay/hooks.cpp#on_pick_up_before",
+        "native/services/gameplay/intercept.cpp#on_record"
       ],
       "confidence": "checked",
       "note": "Reported from kiln.gameplay.protect's status (Objects); the object checks run inside kiln.gameplay's intercept, build hooks and protect_pre."
@@ -903,7 +902,7 @@
       "class": 1,
       "game": false,
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:97-98"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect"
       ],
       "confidence": "checked",
       "note": "Always reported unavailable (reserved: the client prompt is not built in this version); touches nothing."
@@ -918,13 +917,13 @@
       "class": 1,
       "inputs": {
         "literals": [
-          "native/services/gameplay/intercept.cpp:237 event queue = 0x48-byte entries: +0x14 stride, +0x18 count, +0x30 pages, +0x40 first page; 0x800-byte pages (read)"
+          "native/services/gameplay/intercept.cpp#read_queue event queue = 0x48-byte entries: +0x14 stride, +0x18 count, +0x30 pages, +0x40 first page; 0x800-byte pages (read)"
         ]
       },
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:567-571",
-        "native/services/gameplay/intercept.cpp:220-259",
-        "native/services/gameplay/intercept.cpp:265-283"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/intercept.cpp#read_queue",
+        "native/services/gameplay/intercept.cpp#declined_check"
       ],
       "confidence": "checked",
       "note": "Only the DeclinedInteraction delivery check reads it (a diagnostic log line, at most 20 times); nothing is written or steered."
@@ -942,7 +941,7 @@
         "Gameplay.WorkshopRecipes"
       ],
       "evidence": [
-        "native/services/gameplay/recipes.cpp:121-157"
+        "native/services/gameplay/recipes.cpp#recipe"
       ],
       "confidence": "checked",
       "note": "Calls the game's RecipeFind and reads the recipe registry (gameplay/recipes.*) under SEH; a workshop's list with the sizes in content/RecipeFinishLoading's running code, when they fit together, else the build record's."
@@ -959,7 +958,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:852"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -969,21 +968,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:651"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:672"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:900"
+          "at": "native/services/gameplay/hooks.cpp#hooks_post"
         }
       ],
       "inputs": {
@@ -997,9 +996,9 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:618-619",
-        "native/services/gameplay/hooks.cpp:630-692",
-        "native/services/gameplay/hooks.cpp:899-900"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/hooks.cpp#on_spawn_before",
+        "native/services/gameplay/hooks.cpp#hooks_post"
       ],
       "confidence": "checked"
     },
@@ -1015,7 +1014,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:852"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -1025,21 +1024,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:651"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:672"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:900"
+          "at": "native/services/gameplay/hooks.cpp#hooks_post"
         }
       ],
       "inputs": {
@@ -1056,9 +1055,9 @@
         "Gameplay.Protect"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:36-47",
-        "native/services/gameplay/hooks.cpp:630-692",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/hooks.cpp#on_spawn_before",
+        "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection"
       ],
       "confidence": "checked",
       "note": "Session row of the natural-spawn hook group."
@@ -1075,7 +1074,7 @@
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:852"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -1085,21 +1084,21 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:651"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:672"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:900"
+          "at": "native/services/gameplay/hooks.cpp#hooks_post"
         }
       ],
       "inputs": {
@@ -1115,9 +1114,9 @@
         "Gameplay.ReplaceNaturalSpawns"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:44-46",
-        "native/services/gameplay/hooks.cpp:776-793",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:75-79"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/hooks.cpp#hooks_spawn_replace",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportCapabilities"
       ],
       "confidence": "checked",
       "note": "Static alias of the spawn hook group."
@@ -1134,7 +1133,7 @@
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:850"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         }
       ],
       "writes": [
@@ -1149,11 +1148,11 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:464 result +0 = 0x18 (the impact error code)",
-            "native/services/gameplay/hooks.cpp:465 result +4 = u32 0",
-            "native/services/gameplay/hooks.cpp:466 result +8 = u8 0"
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +8 = u8 0"
           ],
-          "at": "native/services/gameplay/hooks.cpp:464"
+          "at": "native/services/gameplay/hooks.cpp#on_terraform_before"
         }
       ],
       "inputs": {
@@ -1169,9 +1168,9 @@
         "BuildEvent"
       ],
       "evidence": [
-        "native/services/gameplay/demand_hooks.cpp:36-47",
-        "native/services/gameplay/hooks.cpp:416-469",
-        "managed/services/Kiln.Gameplay/Gameplay.cs:370"
+        "native/services/gameplay/demand_hooks.cpp#publish",
+        "native/services/gameplay/hooks.cpp#on_terraform_before",
+        "managed/services/Kiln.Gameplay/Gameplay.cs#Gameplay.CheckBuildProtection"
       ],
       "confidence": "checked",
       "note": "Session row of the terraform hook group. Class 4: a denial writes the impact result struct at compiled-in offsets (+0 code 0x18, +4, +8)."
@@ -1205,7 +1204,7 @@
             "gameplay/impact.hier_root",
             "gameplay/impact.hier_perm"
           ],
-          "at": "native/services/gameplay/hooks.cpp:464"
+          "at": "native/services/gameplay/hooks.cpp#on_terraform_before"
         }
       ],
       "api": [
@@ -1216,8 +1215,8 @@
         "Explosions.Explode"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:605-614",
-        "native/services/gameplay/hooks.cpp:428-471"
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/hooks.cpp#on_terraform_before"
       ],
       "note": "Since 0.2.0-dev.32.37. Off: unowned terraforming passes Kiln's zones as before (terra_owner.h Owner::Unknown)."
     },
@@ -1255,19 +1254,19 @@
             "gameplay/pi.transfer.flags"
           ],
           "literals": [
-            "native/services/gameplay/protect_core.h:197 InventoryActionType::Destroy = 4 (picks the destroy path)",
-            "native/services/gameplay/protect_core.h:198 TransferItemToInventoryFlags Gift 0x01, RefillStacks 0x02, MoveAll 0x04, ToActionbar 0x08, ToBackpack 0x10 (pick the path)"
+            "native/services/gameplay/protect_core.h#kTransferTypeDestroy InventoryActionType::Destroy = 4 (picks the destroy path)",
+            "native/services/gameplay/protect_core.h#kTransferGift TransferItemToInventoryFlags Gift 0x01, RefillStacks 0x02, MoveAll 0x04, ToActionbar 0x08, ToBackpack 0x10 (pick the path)"
           ],
-          "at": "native/services/gameplay/protect.cpp:429"
+          "at": "native/services/gameplay/protect.cpp#scan_one"
         }
       ],
       "api": [
         "ContainerTransferEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:865-870",
-        "native/services/gameplay/protect.cpp:306-375",
-        "native/services/gameplay/protect_core.h:197-211"
+        "native/services/gameplay/protect.cpp#kind_of",
+        "native/services/gameplay/protect.cpp#transfer_judge",
+        "native/services/gameplay/protect_core.h#transfer_path"
       ],
       "confidence": "checked"
     },
@@ -1289,7 +1288,7 @@
       "writes": [
         {
           "what": "zones flagged KILN_GAMEPLAY_ZONE_SMALLEST_WINS decide by size: only the smallest that holds a position (ties: the newer) denies or lifts the actions any such zone denies",
-          "at": "native/services/gameplay/zones.cpp:116-129"
+          "at": "native/services/gameplay/zones.cpp#zone_check"
         }
       ],
       "api": [
@@ -1297,10 +1296,10 @@
         "ZoneOverlap"
       ],
       "evidence": [
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:47",
-        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs:104",
-        "native/services/gameplay/protect.cpp:602",
-        "managed/services/Kiln.Gameplay/Protection.cs:447-448"
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.Caps.ZoneOverlap",
+        "managed/services/Kiln.Gameplay/GameplayCapabilities.cs#Gameplay.ReportProtect",
+        "native/services/gameplay/protect.cpp#t_host_denies",
+        "managed/services/Kiln.Gameplay/Protection.cs#Gameplay.CheckZoneParts"
       ],
       "note": "Reported from kiln.gameplay.protect's status (ranked_zones); the decision runs inside kiln.gameplay's zone_check, which the building, terraform and intercept checks already call. Zones without the flag are unchanged."
     },
@@ -1339,62 +1338,62 @@
         {
           "symbol": "gameplay/PlaceBlueprint",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:839"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropBody",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDone",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PlacePropDoneFalse",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:838"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:842"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/DismantleBlock2",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:844"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/PickUpProp",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:846"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/TerraformImpact",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:850"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/CraftRecipe",
           "mode": "observe",
-          "at": "native/services/gameplay/hooks.cpp:848"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "gameplay/QueueSpawn",
           "mode": "steer",
-          "at": "native/services/gameplay/hooks.cpp:852"
+          "at": "native/services/gameplay/hooks.cpp#hooks_install"
         },
         {
           "symbol": "spawn/CreateEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:239"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         },
         {
           "symbol": "spawn/DestroyEntity",
           "mode": "observe",
-          "at": "native/services/gameplay/entities.cpp:240"
+          "at": "native/services/gameplay/entities.cpp#entities_install"
         }
       ],
       "writes": [
@@ -1414,9 +1413,9 @@
             "world/job.storage"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:323 PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
+            "native/services/gameplay/hooks.cpp#on_prop_body PlaceProp descriptor +0x10 = the prop position (float[3]) the zone check reads"
           ],
-          "at": "native/services/gameplay/hooks.cpp:195"
+          "at": "native/services/gameplay/hooks.cpp#build_before"
         },
         {
           "what": "refuses a terraforming impact inside a denying zone: writes the impact's own missing-argument result into the caller's result struct and returns without running the function",
@@ -1429,11 +1428,11 @@
             "gameplay/impact.arg_stride"
           ],
           "literals": [
-            "native/services/gameplay/hooks.cpp:464 result +0 = 0x18 (the impact error code)",
-            "native/services/gameplay/hooks.cpp:465 result +4 = u32 0",
-            "native/services/gameplay/hooks.cpp:466 result +8 = u8 0"
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +0 = 0x18 (the impact error code)",
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +4 = u32 0",
+            "native/services/gameplay/hooks.cpp#on_terraform_before result +8 = u8 0"
           ],
-          "at": "native/services/gameplay/hooks.cpp:464"
+          "at": "native/services/gameplay/hooks.cpp#on_terraform_before"
         },
         {
           "what": "a random spawner's spawn inside a denying zone reports no entity (*out = 0) without calling QueueSpawn",
@@ -1441,28 +1440,28 @@
             "gameplay/QueueSpawn",
             "gameplay/RandomSpawnerSpawnRet"
           ],
-          "at": "native/services/gameplay/hooks.cpp:651"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a spawn_replace rule swaps the template GUID passed to QueueSpawn",
           "via": [
             "gameplay/QueueSpawn"
           ],
-          "at": "native/services/gameplay/hooks.cpp:672"
+          "at": "native/services/gameplay/hooks.cpp#on_spawn_before"
         },
         {
           "what": "a canceled NaturalSpawnEvent destroys the spawned entity through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/hooks.cpp:900"
+          "at": "native/services/gameplay/hooks.cpp#hooks_post"
         },
         {
           "what": "a canceled EntityJoinLevelEvent (not a player) destroys the new entity again through kiln.spawn",
           "via": [
             "spawn/DestroyEntity"
           ],
-          "at": "native/services/gameplay/entities.cpp:290"
+          "at": "native/services/gameplay/entities.cpp#entities_post"
         },
         {
           "what": "a canceled craft request zeroes the station of its pending CraftRecipeEvent record; a canceled interaction or loot rewrites its record into DeclinedInteraction",
@@ -1475,9 +1474,9 @@
             "world.storage"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:61 pending record header remains compiled (payload +8, hash +0, program +4); payload fields now come from event_layout.h"
+            "native/services/gameplay/intercept.cpp#decline pending record header remains compiled (payload +8, hash +0, program +4); payload fields now come from event_layout.h"
           ],
-          "at": "native/services/gameplay/intercept.cpp:103",
+          "at": "native/services/gameplay/intercept.cpp#on_record",
           "layouts": [
             "keen::ecs::CraftRecipeEvent@size",
             "keen::ecs::CraftRecipeEvent.craftingOperatorId",
@@ -1510,16 +1509,16 @@
             "gameplay/teleport.target_entity"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:411 Teleport +0 = target position (3 x i64 fixed point)"
+            "native/services/gameplay/intercept.cpp#teleport_pre Teleport +0 = target position (3 x i64 fixed point)"
           ],
-          "at": "native/services/gameplay/intercept.cpp:403"
+          "at": "native/services/gameplay/intercept.cpp#teleport_pre"
         },
         {
           "what": "inject: emits CraftRecipeEvent / AcceptOfferedInteractionEvent / LootInteractionEvent records through the game's emitter from kiln.gameplay's own program",
           "via": [
             "gameplay/EmitEvent"
           ],
-          "at": "native/services/gameplay/program.cpp:95",
+          "at": "native/services/gameplay/program.cpp#emit_one",
           "layouts": [
             "keen::ecs::GameEvent.timeStamp",
             "keen::ecs::CraftRecipeEvent@size",
@@ -1541,7 +1540,7 @@
         },
         {
           "what": "component_change: adds or removes an interaction offer's run-time components through kiln.world's queue",
-          "at": "native/services/gameplay/program.cpp:121"
+          "at": "native/services/gameplay/program.cpp#each"
         },
         {
           "what": "discards: consumed-input store (see gameplay.discard)",
@@ -1553,9 +1552,9 @@
             "gameplay/scpi.item"
           ],
           "literals": [
-            "native/services/gameplay/intercept.cpp:458 InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
+            "native/services/gameplay/intercept.cpp InventoryActionType::Destroy = 4, ItemActionType::Trash = 2"
           ],
-          "at": "native/services/gameplay/intercept.cpp:486"
+          "at": "native/services/gameplay/intercept.cpp#discard_event"
         },
         {
           "what": "zones that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the zone's allowed mask, so the refusals above let that player build, break, terraform and spawn there: a read that chooses a write path",
@@ -1565,7 +1564,7 @@
             "players/info.handle",
             "players/info.max_index"
           ],
-          "at": "native/services/gameplay/zones.cpp:47"
+          "at": "native/services/gameplay/zones.cpp#mask_for"
         }
       ],
       "api": [
@@ -1576,11 +1575,11 @@
         "Gameplay.WatchTeleports"
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:416-435",
-        "native/services/gameplay/gameplay.cpp:543-620",
-        "native/services/gameplay/intercept.cpp:97-105",
-        "native/services/gameplay/intercept.cpp:401-412",
-        "native/services/gameplay/program.cpp:92-106"
+        "native/services/gameplay/gameplay.cpp#kTable",
+        "native/services/gameplay/gameplay.cpp#resolve",
+        "native/services/gameplay/intercept.cpp#on_record",
+        "native/services/gameplay/intercept.cpp#teleport_pre",
+        "native/services/gameplay/program.cpp#emit_one"
       ],
       "confidence": "checked",
       "note": "The table lets every caller in: subscribe (cancels steer the hooks and the pending-event walk), zones, inject, watch (teleports), component_change, spawn_replace. The sigdb features it serves (gameplay.build, .craft, .terraform, ...) are not inputs: the table registers when any of them resolves, and gameplay.terraform (rules.json) names kiln.gameplay as its input. inject also calls gameplay/JobProgramId and gameplay/JobEventBuffer, which have no symbol entry in sigdb. Highest class: compiled-in record offsets on the intercept, teleport, inject and terraform write paths. Since 0.2.0-dev.32.16 event_layout.h resolves each pending-event payload independently. A missing payload field never changes the service-wide intercept/emit feature; only its own operation refuses. Timestamp is emitter-only, and only for an event that derives from GameEvent."
@@ -1606,7 +1605,7 @@
         {
           "symbol": "gameplay/GrapplePullSite",
           "mode": "steer",
-          "at": "native/services/gameplay/grapple.cpp:127"
+          "at": "native/services/gameplay/grapple.cpp#install_link"
         }
       ],
       "writes": [
@@ -1618,15 +1617,15 @@
           "constants": [
             "gameplay/grapple.ctx"
           ],
-          "at": "native/services/gameplay/grapple.cpp:108"
+          "at": "native/services/gameplay/grapple.cpp#on_pull_check"
         }
       ],
       "api": [
         "Kiln.GrappleTargets"
       ],
       "evidence": [
-        "native/services/gameplay/grapple.cpp:189-223",
-        "native/core/abi/services/kiln_grapple.h:80-91"
+        "native/services/gameplay/grapple.cpp#grapple_register",
+        "native/core/abi/services/kiln_grapple.h#KilnGameplayGrappleApi"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.33.3; three members (set_decider, clear, status); the first decider installs the link (kiln.hooks checked mid). The registry holds an ordered list and removes a faulting native decider"
@@ -1648,7 +1647,7 @@
         {
           "symbol": "gameplay/PlaceBlueprintMaterial",
           "mode": "steer",
-          "at": "native/services/gameplay/hammer.cpp:58"
+          "at": "native/services/gameplay/hammer.cpp#install_link"
         }
       ],
       "writes": [
@@ -1661,14 +1660,14 @@
             "gameplay/op.player",
             "gameplay/blueprint.material_id"
           ],
-          "at": "native/services/gameplay/hammer.cpp:47"
+          "at": "native/services/gameplay/hammer.cpp#on_material"
         }
       ],
       "api": [
         "Kiln.HammerMaterials"
       ],
       "evidence": [
-        "native/services/gameplay/hammer.cpp:137-155"
+        "native/services/gameplay/hammer.cpp#kTable"
       ],
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16; four members (set, clear, get, status); set checks gameplay.hammer_material's link and refuses while it is off"
@@ -1700,8 +1699,8 @@
           "items.transfer"
         ],
         "literals": [
-          "native/services/gameplay/protect_core.h:22 ComfortCategory.Bed = 1 (host kind)",
-          "native/services/gameplay/protect_core.h:23 InventoryFlags isPlayer 0x01, isNpc 0x02 (host kind)"
+          "native/services/gameplay/protect_core.h#kComfortBed ComfortCategory.Bed = 1 (host kind)",
+          "native/services/gameplay/protect_core.h#kInventoryIsPlayer InventoryFlags isPlayer 0x01, isNpc 0x02 (host kind)"
         ]
       },
       "writes": [
@@ -1718,14 +1717,14 @@
             "gameplay/scpi.altar"
           ],
           "literals": [
-            "native/services/gameplay/protect_core.h:197 InventoryActionType::Destroy = 4",
-            "native/services/gameplay/protect_core.h:198 TransferItemToInventoryFlags bits"
+            "native/services/gameplay/protect_core.h#kTransferTypeDestroy InventoryActionType::Destroy = 4",
+            "native/services/gameplay/protect_core.h#kTransferGift TransferItemToInventoryFlags bits"
           ],
-          "at": "native/services/gameplay/protect_core.h:178"
+          "at": "native/services/gameplay/protect_core.h#consume"
         },
         {
           "what": "refuses the game's area deposit into a protected container through kiln.items' transfer handler (host->cancel inside the game's quick stack)",
-          "at": "native/services/gameplay/protect.cpp:159"
+          "at": "native/services/gameplay/protect.cpp#on_items_transfer"
         },
         {
           "what": "protected objects that allow admins: the game's admin bit (players.admin, through kiln.players) puts a player in the object's allowed mask, so the refusals above let that player move items, use the container or the altar: a read that chooses a write path",
@@ -1735,7 +1734,7 @@
             "players/info.handle",
             "players/info.max_index"
           ],
-          "at": "native/services/gameplay/protect_core.h:86"
+          "at": "native/services/gameplay/protect_core.h#mask_for"
         }
       ],
       "api": [
@@ -1747,9 +1746,9 @@
         "AltarActionEvent"
       ],
       "evidence": [
-        "native/services/gameplay/protect.cpp:841-897",
-        "native/services/gameplay/protect.cpp:145-162",
-        "native/services/gameplay/protect_core.h:163-178"
+        "native/services/gameplay/protect.cpp#protect_resolve",
+        "native/services/gameplay/protect.cpp#on_items_transfer",
+        "native/services/gameplay/protect_core.h#pending"
       ],
       "confidence": "checked"
     }

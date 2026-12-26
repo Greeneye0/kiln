@@ -1,0 +1,7 @@
+# What these tests read of the repository, besides their own build folder (pipeline/checks/managed.toml).
+schema = 1
+reads = [
+    "managed/services/Kiln.Sigs/Sigs.g.cs",
+    "sigdb/symbols/server.d/*.json",
+    "sigdb/symbols/server.json",
+]

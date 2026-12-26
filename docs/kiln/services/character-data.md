@@ -160,14 +160,13 @@ On a supported build, missing `world.entity_incarnation` coverage returns `Owned
 Keep the record on either refusal. Once both checks pass, Kiln returns the existing live body if it
 has one or checks the proposed site before spawning.
 
-Placement accepts full clearance. Where the build's collider registration is unqualified
-(`ColliderRegistrationUnverified`), it also accepts *registered-collider clearance*: the voxel samples, the whole voxel
-volume and the entity-origin check passed, and the engine's overlap found no registered collider in the body's box
-while the touched cells stayed loaded. That is less than full clearance: a shape from a neighbouring scene part that is
-not loaded, or one the engine has not registered yet in this step, can be missed
-([why](../../re/collider-registration.md)). Any collider contact, an unloaded cell, an exhausted budget or an
-unverified lifetime still declines the site. The server log lists each record and site admitted this way. This
-applies only to owned body restore, never to rider placement or recovery.
+Placement accepts full clearance. Since 0.2.0-dev.33.36, `Queries.CheckBodyPlacement` returns a full-clearance
+candidate with advisory reason `RegisteredCollidersOnly` once the voxel samples, the whole voxel volume and the
+entity-origin check pass and the engine's overlap finds no registered collider in the body's box while the touched
+cells stay loaded. That is still registered-only physics: a shape from a neighbouring scene part that is not loaded,
+or one the engine has not registered yet in this step, can be missed ([why](../../re/collider-registration.md)).
+`OwnedEntityRecords.Restore` also keeps the legacy `ColliderRegistrationUnverified` fallback for older native builds.
+Any collider contact, an unloaded cell, an exhausted budget or an unverified lifetime still declines the site.
 When placement is pending, retry on a later step with the current record. A declined site leaves the saved record
 available for another location.
 
@@ -188,7 +187,7 @@ Channel `kiln:character` v1 (not required: a client without it just doesn't take
 3. **The newest revision wins.** Client newer: its copy replaces the server's, after the checks below. Equal or older: the server's copy stays, and the client gets what it lacks.
 4. At each world save (autosave every 30 s, a player leaving, `Saves.Request`, shutdown), the server diffs the character's carried data against what the client has. A change makes a new
    revision and a `CharUpdate`. The client merges it into the file (keys the update doesn't name stay), keeps the previous file as `.prev`, and answers `CharAck`. What isn't acknowledged goes again at the next save.
-5. Leaving: the game saves when a player leaves and its client waits for its character (`docs/re/characters.md` section 4), so the update arrives in that window. A last push runs when the session closes. Player storage captured with the leave save (or a closing hosted world's final save) commits after the session closed: for up to two minutes Kiln still sends that storage pair alone (a hosted player's sidecar is written directly), never progress.
+5. Leaving: the game saves when a player leaves and its client waits for its character (`docs/re/characters.md` section 4), so the update arrives in that window. A last push runs when the session closes. Player storage captured with the leave save (or a closing hosted world's final save) commits after the session closed: for up to two minutes Kiln still sends that storage pair alone (a hosted player's sidecar is written directly), never progress. The player's game may already be closing when the last update arrives. So at a joined player's next join the server looks for the storage of the last update it sent in their copy. An update that is not in it stops counting (the revision goes back by one), so a copy that never got it is newer after they play elsewhere, and kiln.log says `its copy does not show that one` when the two hold different storage.
 
 - **In a hosted game** this machine's player has no messages: the same code reads and writes the sidecar directly. Other players who joined that game use the channel.
 - **Vanilla clients** never get a hello. Their data stays on the server, per character, at revision 0. If they later come with a Kiln client that has a newer file, the file wins.

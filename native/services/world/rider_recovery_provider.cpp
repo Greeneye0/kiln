@@ -8,6 +8,7 @@
 #include "rider_identity.h"
 #include "attachment_core.h"
 #include "attachment_rider.h"
+#include "kiln_world_rides_internal.h"
 #include "rider_airborne.h"
 #include "rider_carry_settings.h"
 #include "rider_fall_internal.h"
@@ -20,6 +21,7 @@
 #include "wraps.h"
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -129,6 +131,7 @@ constexpr char kLabAdmissionMarker[] = "rider-mortal-admission-lab";
 bool lab_marker = false;     // read once, when kiln.world starts
 bool player_carry = true;    // read once, when kiln.world starts (kiln.json riding.playerCarry)
 bool guard_primed = false;   // this server world's stock teleport guard is installed
+std::atomic<bool> riders_expected{false};  // a mod boards riders (kiln.internal.world.rides, from Kiln.Host)
 
 bool lab_available() {
     const auto* bots = attachments::lab_bots(g_api);
@@ -639,6 +642,11 @@ constexpr RiderRecoveryDestinationsApi api{
     &seat, &live, &qualified, &can_place, &place, &settled, &placement_refused, &standing_here, &forget, &on_ground, &look,
 };
 
+void KILN_CALL expect_riders() { riders_expected.store(true, std::memory_order_release); }
+
+constexpr KilnWorldRidesInternalApi rides_api{
+    {sizeof(KilnWorldRidesInternalApi), KILN_WORLD_RIDES_INTERNAL_VERSION}, &expect_riders};
+
 }  // namespace
 
 void rider_recovery_provider_ready() {
@@ -656,6 +664,8 @@ void rider_recovery_provider_ready() {
     guard_primed = false;
     if (g_api->register_service(g_owner, kstr(kRiderRecoveryDestinationsService), &api) != KILN_OK)
         KW_W("rider recovery: the destinations provider could not register");
+    if (g_api->register_service(g_owner, kstr(KILN_WORLD_RIDES_INTERNAL_SERVICE), &rides_api) != KILN_OK)
+        KW_W("rider recovery: the rides table could not register: a ride's hooks go in when its first rider sits");
 }
 
 // The server world stopped: its stock teleport guard ended with it.
@@ -685,6 +695,9 @@ bool rider_recovery_lab_admission() { return lab_marker; }
 
 // Player carry as kiln.world started (kiln.json riding.playerCarry, on by default).
 bool rider_recovery_player_carry() { return player_carry; }
+
+// Kiln.Host said that an admitted mod boards riders.
+bool rider_recovery_riders_expected() { return riders_expected.load(std::memory_order_acquire); }
 
 // This server world's stock teleport guard answered ready in a Pre with an admission source open.
 bool rider_recovery_guard_primed() { return guard_primed; }

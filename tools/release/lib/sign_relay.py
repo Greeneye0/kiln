@@ -4,6 +4,9 @@
 
   sign_relay.py serve CONFIG.json     answers the machine's requests (lib/sign-relay.sh) until the build job ends
   sign_relay.py audit FOLDER LOG      every signed PE file in the finished folder is one that this relay signed
+  sign_relay.py new-files TREE LAST_RUNTIME_ZIP [NAME...]
+                                      before the build: a program the tree puts into the runtime that the last release's did
+                                      not have, and that no NAME allows, is said here (exit 1) with the setting to give
 
 The keys are used here only and never sent. What is signed is a closed list, by the file's path on the machine:
   - Kiln's own files: soundcook's helper, kilnctl.exe, kiln.exe, the DLLs and programs the last release's runtime has at
@@ -14,10 +17,12 @@ The keys are used here only and never sent. What is signed is a closed list, by 
 Each file is signed a fixed number of times per run, a runtime file once whatever stage folder it is in. The names are judged
 before a byte is fetched, and what is checked and signed is the copy here. A file has to be a PE file. The updater key signs two
 files, once each per run, whose names this side makes itself (a test build's have VERSION-beta.N and are signed for
-VERSION+beta.N): an AppImage, and a setup only when it is byte for byte a setup that this run signed. Nothing is signed while another job runs on the machine: serve holds every slot of it (jobs that run
+VERSION+beta.N): an AppImage, and a setup only when it is byte for byte a setup that this run signed. A file that came early
+(CONFIG's "early", lib/early_files.py) is not fetched again when it is the one the machine asks for, by its SHA-256. Nothing
+is signed while another job runs on the machine: serve holds every slot of it (jobs that run
 there are waited for, never stopped). Everything signed is a line in the log.
 serve ends with 0; with 3 when it refused something (the build cannot be good then); with 1 when it had to give up."""
-import collections, fcntl, hashlib, io, json, os, re, shlex, shutil, struct, subprocess, sys, tarfile, time, zipfile
+import collections, fcntl, glob, hashlib, io, json, os, re, shlex, shutil, struct, subprocess, sys, tarfile, time, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pe_equiv
 
@@ -52,6 +57,51 @@ def content(b):
 def runtime_names(zip_path):
     with zipfile.ZipFile(zip_path) as z:
         return {n for n in z.namelist() if n.lower().endswith((".dll", ".exe")) and not n.startswith("kiln/dotnet/")}
+
+
+def planned_runtime(tree):
+    """The programs that a list in the tree puts into the runtime zip, by their paths there. The lists are the packing's own
+    (tools/package/stage.sh: every native service and plugin folder with a CMakeLists.txt, every managed service;
+    tools/typegen/build-game.sh: Kiln.Game once for each verified game build). The zip's other programs are a fixed set."""
+    def text(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def lists(*parts):
+        return [(os.path.basename(os.path.dirname(p)), p) for p in glob.glob(os.path.join(glob.escape(tree), *parts))]
+
+    names = set()
+    for folder, p in lists("native", "services", "*", "CMakeLists.txt"):
+        if folder != "labbot":  # lab servers only: stage.sh leaves it out
+            m = re.search(r"^\s*kiln_service\(\s*([\w-]+)", text(p), re.M)  # (creature_control builds kiln-creature-control.dll)
+            names.add(f"kiln/services/kiln-{m[1] if m else folder}.dll")
+    names |= {f"kiln/plugins/kiln-{folder}.dll" for folder, p in lists("native", "plugins", "*", "CMakeLists.txt")
+              if "Builds no plugin" not in text(p)}
+    if os.path.isfile(os.path.join(tree, "native", "plugins", "emf", "lua", "CMakeLists.txt")):
+        names.add("kiln/plugins/emf-lua/lua.dll")
+    for _, p in lists("managed", "services", "*", "*.csproj"):
+        m = re.search(r"<AssemblyName>([^<]+)</AssemblyName>", text(p))
+        names.add(f"kiln/host/{m[1] if m else os.path.basename(p)[:-7]}.dll")
+    for side, p in lists("sigdb", "types", "*", "*.json"):
+        exe = os.path.basename(p)[:-5]
+        record = os.path.join(tree, "sigdb", "builds", side, exe + ".json")
+        if side not in ("server", "client") or not re.fullmatch("[0-9a-f]{64}", exe) or not os.path.isfile(record):
+            continue
+        dump = json.loads(text(p))
+        if (dump.get("schema"), dump.get("side"), dump.get("exe_sha256")) == (2, side, exe) and json.loads(text(record)).get("verified") is True:
+            names.add(f"kiln/host/game/{side}-{exe[:12]}/Kiln.Game.dll")
+    return names
+
+
+def new_files(tree, last_runtime, allowed):
+    """What to say before a build whose runtime will hold a program the signing would refuse, or ''."""
+    missing = sorted(planned_runtime(tree) - runtime_names(last_runtime) - set(allowed))
+    if not missing:
+        return ""
+    return (f"the runtime will hold {len(missing)} program file(s) that the last release's did not have ({last_runtime}):\n"
+            + "".join(f"  {n}\n" for n in missing)
+            + "The signing refuses them in the middle of the build. If they belong there, run the same command with\n"
+            + f'  KILN_REMOTE_SIGN_NEW="{" ".join(sorted(set(allowed) | set(missing)))}"')
 
 
 class Policy:
@@ -324,7 +374,7 @@ class Relay:
     def judge(self, i, d):
         """(kind, names, why not). What is signed is in d/files/N or d/sig then."""
         req = f"{self.c['relay']}/req/{i}"
-        self.m.fetch(req, ["kind", "paths"], d, 1 << 20)
+        self.m.fetch(req, ["kind", "paths", "sha256"], d, 1 << 20)
         kind = open(os.path.join(d, "kind")).read().strip()
         paths = open(os.path.join(d, "paths")).read().split("\n")[:-1]
         names = [os.path.basename(p) for p in paths]
@@ -379,9 +429,24 @@ class Relay:
 
     def updater_sign(self, d, p, sub):
         c, name = self.c, os.path.basename(p)
-        self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
-        local = os.path.join(d, name)
-        data = open(local, "rb").read()
+        local, here = os.path.join(d, name), os.path.join(c["out"], sub, name)
+        data, asked = b"", ""
+        if os.path.isfile(os.path.join(d, "sha256")):
+            asked = open(os.path.join(d, "sha256")).read().strip()
+        if not re.fullmatch("[0-9a-f]{64}", asked):
+            return f"{p}: asked for without its sha256"
+        if c.get("early") and os.path.isfile(here):
+            data = open(here, "rb").read()
+            if asked == sha(data):
+                with open(local, "wb") as f:   # what is signed is this copy, whatever happens to the file meanwhile
+                    f.write(data)
+            else:
+                data = b""
+        if not data:
+            self.m.fetch(os.path.dirname(p), [name], d, PE_MAX)
+            data = open(local, "rb").read()
+            if asked != sha(data):
+                return f"{p}: not the file any more that was asked for"
         why = self.pol.check_updater(sub, p, data)
         if why:
             return why
@@ -392,6 +457,8 @@ class Relay:
             return f"{p}: the updater key did not sign it"
         self.record(path=p, updater=sha(data))
         os.rename(local + ".sig", os.path.join(d, "sig"))
+        if c.get("early"):   # the folder is lib/early_files.py's then
+            return ""
         keep = os.path.join(c["out"], sub)  # the folder's fetch then finds these big files here
         os.makedirs(keep, exist_ok=True)
         shutil.move(local, os.path.join(keep, name))
@@ -460,4 +527,6 @@ if __name__ == "__main__":
         sys.exit(serve(sys.argv[2]))
     if len(sys.argv) == 4 and sys.argv[1] == "audit":
         sys.exit(audit(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) >= 4 and sys.argv[1] == "new-files":
+        sys.exit(new_files(sys.argv[2], sys.argv[3], sys.argv[4:]) or 0)
     sys.exit(__doc__)

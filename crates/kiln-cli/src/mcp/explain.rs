@@ -170,13 +170,13 @@ pub fn explain(text: &str) -> Explained {
     if let Some(words) = &st.world_writes_off {
         add(&mut f, "world-writes-off", "problem",
             format!("Kiln's own world write program did not start, so World.Write is off in this start ({}); mods that change entities through it do nothing", quote(words, &r)),
-            Some("if world-programs-full is listed too, take out a mod that registers world programs; a newer Kiln keeps a slot for this program"));
+            Some("if world-programs-full is listed too, update Kiln (a newer one keeps a slot for this program) and the mods that register world programs"));
     }
     if !st.world_programs_refused.is_empty() {
         add(&mut f, "world-programs-full", "warning",
             format!("kiln.world's 64 program slots were full, so these programs were refused and the parts of their mods that use them do not run: {}",
                 quote(&st.world_programs_refused.join(", "), &r)),
-            Some("put several systems or event types into one program, or take out a mod that registers many (docs: modding/limits.md)"));
+            Some("put several systems or event types into one program (docs: modding/limits.md); a player updates Kiln and the mods"));
     }
     let mut loaded = vec![];
     let mut errors_by_mod: std::collections::BTreeMap<String, (usize, String)> = Default::default();

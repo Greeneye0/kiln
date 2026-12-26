@@ -95,10 +95,29 @@ clear the family.
 | `Sprint` (since 0.2.0-dev.33.4, `KILN_GAME_ACTION_SPRINT` 7) | `Sprint` | - | sprint (the key as held; character flight is faster while it is held) |
 | `Special` (since 0.2.0-dev.33.18, `KILN_GAME_ACTION_SPECIAL` 8) | `SpecialAbility` | `SpecialAbility_Tap`, `_Hold` | the held weapon's special |
 | `Glide` (since 1.0, `KILN_GAME_ACTION_GLIDE` 9) | `Glider` | - | open or close the glider (the jump key, in the air) |
+| `SecondaryButton` (since 1.0, `KILN_GAME_ACTION_SECONDARY_BUTTON` 10), keyboard and mouse | `Block` | - | right mouse, whatever is in the hand |
+| `SecondaryButton`, controller | `RangedCombatArm` | - | the aim trigger, whatever is in the hand |
 
 `Jump` and `Glide` are two inputs of the game that one key drives: with the game's own bindings the jump key gives both at
 once, so [tap or hold](#tap-or-hold-since-10) can tell them apart. `Glide`'s bit is named, not numbered; on a build
 without it `Glide` is never held, and a request that names it is refused (`KILN_ERR_UNAVAILABLE`).
+
+**One button to aim with (since 1.0).** `SecondaryAttack` and `Block` are the game's aim and block; a mod that aims
+something of its own wants one button on every device. `SecondaryButton` is the right mouse button with keyboard and
+mouse (the input of the `Block` binding: a player who moved Block moved this too) and the aim trigger on a controller,
+decided at each sample by the device, the same with a sword, a bow, a wand, a tool or an empty hand. Read it like any
+action (`IsHeld`, `IsHeldInGame`, `WasPressed`, the sample's edges). Reading takes nothing from the game: the item still
+blocks or aims. To keep it from the game, release it or hold it released (`ToolInput`'s `HoldActions`), which takes that
+input only. A play or a press of it presses that input, and the item does with it what it does with the real button. A
+player who set block or aim to toggle still reads as the button is pressed here: the toggle is applied after the sample.
+A server reads a player's as `PlayerInputButtons.SecondaryButton` ([player
+state](player-state.md#server-input-samples)).
+
+One limit: it reads the game's input, not the finger. A press the game has used up counts as up until the next press, and
+cancelling a running action uses up both `Block` and the aim. By default the right mouse button is also the game's cancel,
+so a right click that cancels something ends `SecondaryButton` while the button is still down, on the client and on the
+server. The input itself does not depend on the item, riding or gliding. Read from the game's code, not yet seen in a
+running game.
 
 **The aim (since 0.2.0-dev.33.22, kiln#359).** The game has two aim inputs, and the right mouse button is not
 `RangedCombatArm`: with keyboard and mouse it writes `Block`, and the game aims the bow, staff or wand in hand by that bit
@@ -192,6 +211,13 @@ table member is `hold` (below). What a hold can keep:
   and from the update's read; 0x5a4 on client 26430625, 0x5ac on 27054636 and later) and is checked against the build's
   reflection at the first use. Without it, or when the check fails, only this hold is refused (row
   `client.actionbar_hold`); game input itself stays on.
+- **The action bar's page** (since 1.0.0, same flag). The game's swap to the other bar (Alt by default) does not go
+  through that field. From the first action-bar hold on, Kiln answers the action-bar update's question about the swap with
+  "no" while a hold asks, whatever the binding. A swap key that was down during the hold stays without effect until it is
+  let go, so letting go after the hold's end does not swap; the next press is the player's. Sigdb
+  `client.actionbar_page`, row `client.actionbar_page_hold`. Where that row is off the hold still keeps the selected
+  slot and only the page can change. `GameAction` has no entry for the swap: the game keeps it outside the input bits a
+  mod reads ([docs/re](../../re/game-input.md#the-action-bars-page-since-100)).
 
 Holds count toward the 64 subscriptions. On a closed gate (a game menu, Kiln's UI, no focus) nothing is held. **Not checked
 in a real game yet** (read-only sigdb tests on the four clients and host tests cover it).
@@ -443,5 +469,7 @@ hold_ms, tap_gap_ms}; 0 `hold_ms` is 250, both at most 10000; `decided` gets `KI
 | `client.game_input` | a game client with kiln.client.game_input and both features: "ready ... hooked at the first use", then "hooked". Unavailable: `wrong-side`, `policy` (safe idle), `service-missing`, `symbol-missing` (the reason names what is missing), `faulted` (the first use's install failed) |
 | `client.actionbar_input` | sigdb feature (since 0.2.0-dev.32.16): the action bar's selection input in `ClientPlayerInput`, captured from the input sample's fill and the action-bar update's read (both must agree) |
 | `client.actionbar_hold` | `client.game_input` and `client.actionbar_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.32.16): "proven ... checked at the first use", then "checked and held". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only the action-bar hold is refused then. Since 0.2.0-dev.33.18 a play's `SelectSlot` / `StepSlot` needs it too (`Unsupported` where it is off) |
+| `client.actionbar_page` | sigdb feature (since 1.0.0): the action-bar update's question about the page swap, and where the input mapper keeps whether the swap's binding is down |
+| `client.actionbar_page_hold` | `client.actionbar_hold` and `client.actionbar_page` (since 1.0.0): "proven on this build; it is hooked at the first action-bar hold", then "is hooked". Off: an action-bar hold still keeps the selected slot and the text says that the page can still change |
 | `client.movement_input` | sigdb feature (since 0.2.0-dev.33.18): the movement stick in `ClientPlayerInputData`, captured from the input sample's two stores (clients 27054636 and later; not 26430625) |
 | `client.game_input_stick` | `client.game_input` and `client.movement_input`, the offset checked against the reflection at the first use (since 0.2.0-dev.33.18): "proven ... checked against the reflection at the first use", then "checked and written by plays". Unavailable: as `client.game_input`, or `symbol-missing` with the feature's or the check's reason; only a play's direction is refused then (`Unsupported`) |

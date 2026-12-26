@@ -1,0 +1,33 @@
+# One release's data: everything a person decides about it, in docs/kiln/release-notes/VERSION.toml beside its notes (VERSION.md, first
+# line "# Kiln VERSION"). `pipe plan release:VERSION` checks both; the publish steps read nothing about a release from anywhere else.
+schema   = 1
+version  = "0.2.0-dev.33.34"
+api      = "0.2.79"
+channels = ["dev", "beta"]            # stable, dev, beta: which channels name this release. A test build (1.0.0-beta.2): exactly ["beta"]
+headline = "One line for the launcher's Play page"     # at most 160 characters
+summary  = "A sentence for the status feed"            # may be left out: then the first line of the manifest's notes
+must_say = ["a sentence that must be in the notes"]    # may be left out: promises to somebody, checked word for word
+hold     = ""                         # a reason stops `pipe run` before it sends anything out, and every `pipe go`, until the channel manifests are out
+# test_keys = {authenticode = "-----BEGIN CERTIFICATE-----…", updater = "…"}     # only for a build that tries the pipeline: what its made-up keys sign with. It can never go out
+# unchecked = "why"                   # only for a release that goes out without a green `pipe check --full`, or `pipe check --base` the one before, of its commit
+# sign_off = []                       # instead of the tables below, when the release waits for nobody
+
+[nexus]
+banner = "What the box at the top of the Nexus page says about this release."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]     # which files get a new version; [] leaves the page alone
+
+[build]                               # what `pipe run release` compiles into the programs; a release that release.sh builds needs no such table
+nexus_client   = "kiln-example"       # the launcher's public registration with Nexus Mods: no secret, every launcher carries it.
+nexus_redirect = "http://127.0.0.1:1/example"          # Instead of both: nexus = "off"
+# after        = "0.2.0-dev.33.33"    # only for a test build (…-beta.N): the release that it follows
+
+[[sign_off]]                          # what a person must have written before "go": a file in the release's private folder.
+name     = "the labs on these files"  # `pipe plan` shows each one as there or open, long before anything is built
+file     = "hold-check.txt"
+must_say = ["OK by", "{commit}"]      # {commit}: the first 10 digits of the commit that was built, so an OK for an older build does not count
+
+[[accept]]                            # an exception: one thing that one check found in one file. Never a pattern. `pipe accept STEP --release VERSION` writes it
+check   = "check-glibc-rest"
+file    = "linux/some.so"
+finding = "the words of the check, in one line"       # other words, or the same words a second time, are not covered
+reason  = "why this may be so"

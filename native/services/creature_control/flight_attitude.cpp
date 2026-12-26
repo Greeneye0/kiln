@@ -19,6 +19,10 @@ constexpr KilnStr kTransform{"CurrentTransform", 16};
 // Per 1/60 s: 90 degrees a second, which a rider sees as levelling out. The engine takes a nose back four times as fast, so
 // the stage goes on from the angles Kiln wrote last, not from what it finds.
 constexpr double kLevelStep = 1.5 * 3.14159265358979323846 / 180;
+// Without an order a body keeps its last nose and roll for one step, and for 0.1 s of short ones, before it levels out. A
+// lease that goes back to its older one (a ride's end) loses the orders of one step: a rider seated away from the feet was
+// carried up to 0.6 m into the ground in it.
+constexpr uint32_t kHold = 6;  // clocks of 1/60 s
 constexpr double kUpright = 1e-4;  // radians
 
 struct Body {
@@ -26,6 +30,7 @@ struct Body {
     bool live = false;     // the same body is still there in this step
     bool ordered = false;  // this step writes `order`
     bool tilted = false;   // Kiln wrote a tilt, and the body isn't upright yet
+    uint32_t idle = 0;     // clocks that passed without an order before this step
     float order[4]{};
     double nose = 0, roll = 0;  // of what was written last, radians
     uint64_t written = 0;       // the step of that write
@@ -36,6 +41,7 @@ const KilnWorldApi* world = nullptr;
 uint32_t transform_hash = 0;
 bool can_write = false;
 uint64_t epoch = 0, step = 0;
+uint32_t clocks = 0;  // of this step
 double level_by = 0;
 KilnHandle wrap = 0;
 int32_t transform_slot = -1;
@@ -101,7 +107,7 @@ uint32_t KILN_CALL turn_one(uint64_t* iter, uint32_t, KilnEntity entity, void* u
         const Angles a = angles_of(q);
         body.nose = a.nose, body.roll = a.roll;
     } else {
-        body.nose = towards_upright(body.nose), body.roll = towards_upright(body.roll);
+        if (body.idle >= kHold) body.nose = towards_upright(body.nose), body.roll = towards_upright(body.roll);
         compose({angles_of(q).heading, body.nose, body.roll}, q);
     }
     body.tilted = std::abs(body.nose) > kUpright || std::abs(body.roll) > kUpright;
@@ -163,7 +169,9 @@ void attitude_pre(uint64_t next_epoch, const KilnTickInfo* tick, const KilnWorld
         epoch = next_epoch;
     }
     step = tick ? tick->step : 0;
-    level_by = tick ? std::min<uint32_t>(tick->clock_delta, 12) * kLevelStep : 0;
+    const uint32_t passed = clocks;
+    clocks = tick ? std::min<uint32_t>(tick->clock_delta, 12) : 0;
+    level_by = clocks * kLevelStep;
     for (auto it = bodies.begin(); it != bodies.end();) {
         Body& body = it->second;
         uint32_t incarnation = 0;
@@ -172,6 +180,7 @@ void attitude_pre(uint64_t next_epoch, const KilnTickInfo* tick, const KilnWorld
             it = bodies.erase(it);
             continue;
         }
+        body.idle = body.ordered ? 0 : std::min(body.idle + passed, kHold);
         body.ordered = false;
         body.live = rc == KILN_OK;  // unknown: kept, not written
         ++it;
@@ -236,6 +245,7 @@ void attitude_reset_for_test() {
     transform_hash = 0;
     can_write = wanted = refused = false;
     epoch = step = 0;
+    clocks = 0;
     level_by = 0;
     wrap = 0;
     transform_slot = -1;

@@ -6,6 +6,7 @@
 #include "services/kiln_hooks.h"
 #include "ui.h"
 #include "hud_panels.h"
+#include "native_pass.h"
 
 namespace kui {
 
@@ -25,6 +26,7 @@ void KILN_CALL owner_retiring(KilnOwner retiring, void*) {
     game_owner_retired(retiring);
     render_owner_retired(retiring);
     wheel_owner_retired(retiring);
+    native_pass_owner_retired(retiring);
     outline_clear(retiring);  // kiln.render's outlines (the Gate learns of the owner's end itself)
     // The managed registry can be busy with another registration. Disable the owner's callbacks first,
     // then call the process-lifetime provider without holding any native subscription locks.

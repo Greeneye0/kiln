@@ -11,8 +11,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.d/rider-fall.json:5",
-        "docs/re/rider-fall.md:26"
+        "sigdb/symbols/server.d/rider-fall.json#features",
+        "docs/re/rider-fall.md#server-world-rider-fall-protection"
       ],
       "confidence": "checked",
       "note": "The core composes this feature on both sides. The exact profile must qualify on the machine running the server world. The live attachment guard reports readiness under world.rider_fall."
@@ -49,7 +49,7 @@
             "keen::ecs::Velocity@size",
             "keen::ecs::Velocity.velocity"
           ],
-          "at": "native/services/world/rider_fall.cpp:147-153"
+          "at": "native/services/world/rider_fall.cpp#reset"
         },
         {
           "what": "Settles a positive percentage before native fall damage infliction for the armed rider's current record and step only",
@@ -63,12 +63,12 @@
           "layouts": [
             "keen::ecs::DynamicFallDamage.detectedFallDamagePercentage"
           ],
-          "at": "native/services/combat/combat.cpp:1277-1282"
+          "at": "native/services/combat/combat.cpp#hk_fall_check"
         }
       ],
       "evidence": [
-        "native/services/world/rider_fall_internal.h:11",
-        "native/services/world/tests/rider_fall_test.cpp:17-26"
+        "native/services/world/rider_fall_internal.h#KilnRiderFallApi",
+        "native/services/world/tests/rider_fall_test.cpp#test_book_fall_holds"
       ],
       "confidence": "checked",
       "note": "A trusted engine layer, independent of mod ownership. Mortal attachment also requires a bounded recovery provider."
@@ -89,11 +89,11 @@
       "writes": [
         {
           "what": "See world.rider_fall; acquire and release the core-owned guard",
-          "at": "native/services/world/rider_fall.cpp:162"
+          "at": "native/services/world/rider_fall.cpp#begin"
         }
       ],
       "evidence": [
-        "native/services/world/rider_fall_internal.h:11"
+        "native/services/world/rider_fall_internal.h#KilnRiderFallApi"
       ],
       "confidence": "checked",
       "note": "Private service table. Only the qualified server world can acquire protection."
@@ -112,8 +112,8 @@
         ]
       },
       "evidence": [
-        "native/services/world/rider_fall_internal.h:28-34",
-        "native/services/combat/tests/rider_fall_test.cpp:72-81"
+        "native/services/world/rider_fall_internal.h#KilnRiderFallCombatApi",
+        "native/services/combat/tests/rider_fall_test.cpp#main"
       ],
       "confidence": "checked",
       "note": "Private readiness and activation callbacks. Admission fails if either fall tap is unavailable.",
@@ -124,7 +124,7 @@
             "combat/FallCheck",
             "combat/FallStore"
           ],
-          "at": "native/services/combat/combat.cpp:4233-4236"
+          "at": "native/services/combat/combat.cpp#kiln_plugin_main"
         }
       ]
     }

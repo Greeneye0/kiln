@@ -796,14 +796,16 @@ def check_stale(root, files):
     for f in list(files) + (xml_doc_sources(root) if rules else []):
         path = rel(root, f)
         cs = f.suffix == ".cs"
+        here = [r for r in rules if fnmatch.fnmatch(path, r[3])]
+        if not here:
+            continue
         for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if cs and not line.lstrip().startswith("///"):
                 continue
-            for _, rx, text, glob, true in rules:
-                if fnmatch.fnmatch(path, glob):
-                    m = rx.search(line)
-                    if m:
-                        out.append(Finding("stale", path, n, text, f"says `{m.group(0)}`: {true}"))
+            for _, rx, text, _, true in here:
+                m = rx.search(line)
+                if m:
+                    out.append(Finding("stale", path, n, text, f"says `{m.group(0)}`: {true}"))
     return out
 
 

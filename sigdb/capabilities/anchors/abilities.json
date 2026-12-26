@@ -1,76 +1,172 @@
 {
-  "format": 1,
+  "format": 2,
   "area": "abilities",
-  "comment": "Written by tools/capdeps/capdeps.py --anchor. Each citation of sigdb/capabilities/abilities.json -> a snippet of the code it cites (on its first line; with an offset: that many lines below it). sigdb/capabilities/README.md, Anchors.",
+  "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/abilities.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
-    "docs/re/abilities.md:1177-1188": "**applyBuff [dis].**",
-    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:27-30": "/// <summary>Managed, session:",
-    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:36-39": "/// <summary>Managed, static (since 0.2.0-dev.29): synchronous",
-    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:41-44": "/// <summary>Managed, static (since 0.2.0-dev.29): handlers",
-    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs:46-53": "/// <summary>Managed, session (",
-    "managed/services/Kiln.Abilities/CombatPreview.cs:332": "internal const string HitCapability",
-    "managed/services/Kiln.Abilities/CombatPreview.cs:498-499": "HitCodeWhy = Capabilities",
-    "managed/services/Kiln.Abilities/CombatPreview.cs:500-501": "CastCodeWhy = Capabilities",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:284": "if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable; //",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs:319": "if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable;\nreturn cfg;",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:29-46": "internal static string? ExactProgram",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:50-60": "/// <see cref=\"ExplosionCore",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:62-70": "internal static string? ExactInput",
-    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs:72-119": "internal static string? CarrierInput",
-    "managed/services/Kiln.Abilities/Explosions/Explosions.cs:198-220": "internal static int?",
-    "managed/services/Kiln.Abilities/Explosions/Explosions.cs:298-314": "// FromKiln includes",
-    "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp:85-89": "hit: ecall getTransform",
-    "managed/services/Kiln.Abilities/Gems/GemCaps.cs:10": "public const string Read",
-    "managed/services/Kiln.Abilities/Gems/GemCaps.cs:13": "public const string Triggers",
-    "managed/services/Kiln.Abilities/Gems/GemCaps.cs:49-60": "/// <summary>The <c>gems.read",
-    "managed/services/Kiln.Abilities/Gems/GemCaps.cs:70-80": "/// <summary>The <c>gems.triggers",
-    "managed/services/Kiln.Abilities/Gems/GemRegistry.cs:329": "public const string Row",
-    "managed/services/Kiln.Abilities/Gems/GemSources.cs:143": "public const string SourcesCapability",
-    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:198": "public string? Strike",
-    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:217-225": "public bool WriteDrops",
-    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:234-249": "public string? Hit(EntityId",
-    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs:302-322": "internal static (CapabilityState",
-    "managed/services/Kiln.Abilities/Harvest/Harvesting.cs:175": "public const string Capability",
-    "native/core/abi/services/kiln_abilities.h:28": "#define KILN_ABILITIES_SERVICE",
-    "native/core/src/tick.cpp:292-294": "if (!sigdb::feature(\"impact",
-    "native/services/abilities/abilities.cpp:905-922": "void on_register_after",
-    "native/services/abilities/abilities.cpp:935-954": "void on_create_after",
-    "native/services/abilities/abilities.cpp:1020-1046": "void on_run_before(gf",
-    "native/services/abilities/abilities.cpp:1026": "if (read_bytes(reinterpret_cast",
-    "native/services/abilities/abilities.cpp:1118-1130": "int64_t g_pin_off = -",
-    "native/services/abilities/abilities.cpp:1120-1130": "void lab_unpin() {",
-    "native/services/abilities/abilities.cpp:1204-1205": "const bool known = g_world_storage",
-    "native/services/abilities/abilities.cpp:3352": "// ActorSequenceResource",
-    "native/services/abilities/abilities.cpp:3452-3496": "void holds_pre(uintptr_t world) {",
-    "native/services/abilities/abilities.cpp:3508-3529": "if ((trigger != KILN_SEQUENCE_TRIGGER_EXTERNAL",
-    "native/services/abilities/abilities.cpp:3515-3519": "if (!ai || size < static_cast",
-    "native/services/abilities/abilities.cpp:3918": "void buff_item_caps() {",
-    "native/services/abilities/abilities.cpp:4197-4202": "E.input_none = input_none",
-    "native/services/abilities/abilities.cpp:4255-4330": {"text": "{ // the ECS bridge'", "offset": 1},
-    "native/services/abilities/abilities.cpp:4256-4262": "{ // the ECS bridge'",
-    "native/services/abilities/abilities.cpp:4275-4280": "E.prog_count = cst(\"",
-    "native/services/abilities/abilities.cpp:4285-4295": "std::string off;",
-    "native/services/abilities/abilities.cpp:4288": "auto sub = gf::abilities",
-    "native/services/abilities/abilities.cpp:4294-4297": "if (feat(\"abilities.programs",
-    "native/services/abilities/abilities.cpp:4298-4308": "if (feat(\"abilities.instances",
-    "native/services/abilities/abilities.cpp:4304": "\"abilities/CreateInstance\");",
-    "native/services/abilities/abilities.cpp:4305": "\"abilities/RunImpact\");",
-    "native/services/abilities/abilities.cpp:4318-4324": "if (feat(\"abilities.sequences",
-    "native/services/abilities/abilities.cpp:4326-4332": "if (g_have_natives) {",
-    "native/services/abilities/abilities.cpp:4329": "add_kiln_native(owner, \"kiln.Log",
-    "native/services/abilities/buff_item.h:1": "// SPDX-License-Identifier",
-    "native/services/abilities/impact_watch.cpp:565": "if (!kiln::gate::functions",
-    "native/services/abilities/impact_watch.cpp:730": "if (schedule_end(w.sys, r",
-    "native/services/abilities/impact_watch.cpp:1214-1233": "g_is_vanilla = is_vanilla",
-    "native/services/abilities/impact_watch.cpp:1235-1248": "// since 0.2.0-dev.31.33 (kiln#116): the game",
-    "native/services/abilities/impact_watch.cpp:1237": "if (c_comp_instance !=",
-    "native/services/abilities/impact_watch.cpp:1296-1311": "KilnResult KILN_CALL t_impact_pool",
-    "native/services/abilities/impact_watch.cpp:1355-1371": "KilnResult KILN_CALL t_impact_release",
-    "native/services/abilities/tests/buff_item_test.cpp:1": "// SPDX-License-Identifier",
-    "sigdb/symbols/server.d/combat-preview.json:113": "\"combat.preview_hit\":",
-    "sigdb/symbols/server.d/combat-preview.json:129": "\"combat.preview_cast",
-    "sigdb/symbols/server.d/emf.json:39": "\"emf.attributes\": {\"",
-    "tools/impact/data/natives.json:5298": "\"ItemId\"\n],\n\"dir\": \"in\",\n\"evidence\": {\n\"own\": {},\n\"from\": {",
-    "tools/impact/tests/test_explosion_program.py:283-332": "def test_unset_keeps_the_complete_base_call_encoding"
+    "docs/re/abilities.md#13-who-applies-a-buff-applybuff-its-source-and-the-shelter-dev32shelter-buffs-server-f0d824be-build-26430253-client-5d9ef2f1-build-26430625-dis-data": [
+      "**applyBuff [dis].**"
+    ],
+    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.Buffs": [
+      "/// <summary>Managed, session:"
+    ],
+    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesAttach": [
+      "/// <summary>Managed, static (since 0.2.0-dev.29): handlers"
+    ],
+    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesEcs": [
+      "/// <summary>Managed, session ("
+    ],
+    "managed/services/Kiln.Abilities/AbilitiesCapabilities.cs#AbilitiesCaps.NativesSync": [
+      "/// <summary>Managed, static (since 0.2.0-dev.29): synchronous"
+    ],
+    "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.HitCapability": [
+      "internal const string HitCapability"
+    ],
+    "managed/services/Kiln.Abilities/CombatPreview.cs#CombatPreview.PreviewCore": [
+      "HitCodeWhy = Capabilities",
+      "CastCodeWhy = Capabilities"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs#ExplosionCore.CarrierConfigs": [
+      "if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable; //"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionCore.cs#ExplosionCore.ProgramConfigs": [
+      "if (s.Blockable is { } blockable) cfg[CanBeBlockedKey] = blockable;\nreturn cfg;"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard": [
+      "internal static string? CarrierInput"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.CarrierProgram": [
+      "/// <see cref=\"ExplosionCore"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.ExactInput": [
+      "internal static string? ExactInput"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/ExplosionGuard.cs#ExplosionGuard.ExactProgram": [
+      "internal static string? ExactProgram"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionProgram.VerifyBytes": [
+      "// FromKiln includes"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/Explosions.cs#ExplosionWorld.GuardInput": [
+      "public string? GuardInput"
+    ],
+    "managed/services/Kiln.Abilities/Explosions/programs/explosion_guard.kimp": [
+      "hit: ecall getTransform"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.DecideRead": [
+      "/// <summary>The <c>gems.read"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.DecideTriggers": [
+      "/// <summary>The <c>gems.triggers"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.Read": [
+      "public const string Read"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemCaps.cs#GemsCaps.Triggers": [
+      "public const string Triggers"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemRegistry.cs#GemRegistry.Row": [
+      "public const string Row"
+    ],
+    "managed/services/Kiln.Abilities/Gems/GemSources.cs#Gems.SourcesCapability": [
+      "public const string SourcesCapability"
+    ],
+    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#HarvestCaps.Decide": [
+      "internal static (CapabilityState"
+    ],
+    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.Hit": [
+      "public string? Hit(EntityId"
+    ],
+    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.Strike": [
+      "public string? Strike"
+    ],
+    "managed/services/Kiln.Abilities/Harvest/HarvestTargets.cs#KilnHarvestWorld.WriteDrops": [
+      "public bool WriteDrops"
+    ],
+    "managed/services/Kiln.Abilities/Harvest/Harvesting.cs#Harvesting.Capability": [
+      "public const string Capability"
+    ],
+    "native/core/abi/services/kiln_abilities.h#KILN_ABILITIES_SERVICE": [
+      "#define KILN_ABILITIES_SERVICE"
+    ],
+    "native/core/src/tick.cpp#read_impact_pool": [
+      "if (!sigdb::feature(\"impact"
+    ],
+    "native/services/abilities/abilities.cpp#buff_item_caps": [
+      "void buff_item_caps() {"
+    ],
+    "native/services/abilities/abilities.cpp#ecs_serial_now": [
+      "const bool known = g_world_storage"
+    ],
+    "native/services/abilities/abilities.cpp#holds_pre": [
+      "void holds_pre(uintptr_t world) {"
+    ],
+    "native/services/abilities/abilities.cpp#kiln_plugin_main": [
+      "{ // the ECS bridge'",
+      "E.prog_count = cst(\"",
+      "std::string off;",
+      "auto sub = gf::abilities",
+      "if (feat(\"abilities.programs",
+      "if (feat(\"abilities.instances",
+      "\"abilities/CreateInstance\");",
+      "\"abilities/RunImpact\");",
+      "if (feat(\"abilities.sequences",
+      "if (g_have_natives) {",
+      "add_kiln_native(owner, \"kiln.Log"
+    ],
+    "native/services/abilities/abilities.cpp#lab_unpin": [
+      "void lab_unpin() {"
+    ],
+    "native/services/abilities/abilities.cpp#on_create_after": [
+      "void on_create_after"
+    ],
+    "native/services/abilities/abilities.cpp#on_ready": [
+      "E.input_none = input_none"
+    ],
+    "native/services/abilities/abilities.cpp#on_register_after": [
+      "void on_register_after"
+    ],
+    "native/services/abilities/abilities.cpp#on_run_before": [
+      "void on_run_before(gf",
+      "if (read_bytes(reinterpret_cast"
+    ],
+    "native/services/abilities/abilities.cpp#parse_holds": [
+      "// ActorSequenceResource"
+    ],
+    "native/services/abilities/abilities.cpp#t_sequence_play": [
+      "if ((trigger != KILN_SEQUENCE_TRIGGER_EXTERNAL",
+      "if (!ai || size < static_cast"
+    ],
+    "native/services/abilities/impact_watch.cpp#init": [
+      "g_is_vanilla = is_vanilla",
+      "// since 0.2.0-dev.31.33 (kiln#116): the game",
+      "if (c_comp_instance !="
+    ],
+    "native/services/abilities/impact_watch.cpp#schedule_end": [
+      "if (!kiln::gate::functions"
+    ],
+    "native/services/abilities/impact_watch.cpp#t_impact_pool": [
+      "KilnResult KILN_CALL t_impact_pool"
+    ],
+    "native/services/abilities/impact_watch.cpp#t_impact_release": [
+      "KilnResult KILN_CALL t_impact_release"
+    ],
+    "native/services/abilities/impact_watch.cpp#watch_check": [
+      "if (schedule_end(w.sys, r"
+    ],
+    "sigdb/symbols/server.d/combat-preview.json#combat.preview_cast": [
+      "\"combat.preview_cast"
+    ],
+    "sigdb/symbols/server.d/combat-preview.json#combat.preview_hit": [
+      "\"combat.preview_hit\":"
+    ],
+    "sigdb/symbols/server.d/emf.json#emf.attributes": [
+      "\"emf.attributes\": {\""
+    ],
+    "tools/impact/data/natives.json#natives": [
+      "\"ItemId\"\n],\n\"dir\": \"in\",\n\"evidence\": {\n\"own\": {},\n\"from\": {"
+    ],
+    "tools/impact/tests/test_explosion_program.py#ExplosionGuard": [
+      "def test_unset_keeps_the_complete_base_call_encoding"
+    ]
   }
 }

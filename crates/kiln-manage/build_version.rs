@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// What a build of this tree calls itself: one function, included by build.rs (`#[path]`) and by tests/contracts.rs, which
-// runs it on the cases of tools/release/testdata/effective-version.json (the same table checks tools/release/version.sh
-// build, native/cmake/kiln_version.cmake and managed/KilnVersion.props: tools/release/test_version.py).
+// What a build of this tree calls itself: one rule, included (`#[path]`) by crates/kiln-stamp, which puts it into each
+// program, by src/buildinfo.rs and by tests/contracts.rs, which runs it on the cases of
+// tools/release/testdata/effective-version.json (the same table checks tools/release/version.sh build,
+// native/cmake/kiln_version.cmake and managed/KilnVersion.props: tools/release/test_version.py).
 //
 // A release export's VERSION is the release's own (0.2.0-dev.32.37, 0.2.0) and stays as it is. A tree's committed VERSION is
 // the working version (0.2.0-dev: a pre-release whose last identifier is not a number), which sorts below every release, so
@@ -48,6 +49,15 @@ pub fn effective(version_file: &str, versions_page: &str) -> String {
 /// after a stable release until the line is updated: no warning.) The same words as tools/release/version.sh build.
 pub fn warning(version_file: &str, versions_page: &str) -> Option<String> {
     resolve(version_file, versions_page).1
+}
+
+/// What a program carries: [`effective`], when VERSION is the crates' own X.Y.Z (the workspace's version mirrors it).
+/// `crate_version` otherwise: no VERSION file, no version in it, or another X.Y.Z.
+pub fn stamp(version_file: &str, versions_page: &str, crate_version: &str) -> String {
+    let base = |v: &str| v.split(['-', '+']).next().unwrap_or("").to_owned();
+    let v = effective(version_file, versions_page);
+    let own = version_file.lines().next().unwrap_or("").trim();
+    if !v.is_empty() && !v.contains(char::is_whitespace) && base(own) == base(crate_version) { v } else { crate_version.to_owned() }
 }
 
 fn resolve(version_file: &str, versions_page: &str) -> (String, Option<String>) {

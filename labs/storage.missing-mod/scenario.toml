@@ -1,0 +1,104 @@
+schema  = 1
+id      = "storage.missing-mod"
+about   = "A mod's placed chest and its items through starts with and without the mod: only a start without it that saves can lose them"
+level   = "server"
+touches = ["managed/services/Kiln.Content/**", "managed/services/Kiln.Items/**", "native/services/saves/**", "native/services/content/**"]
+limit_s = 900
+
+[server]
+new    = true
+mods   = ["loss-chest", "loss-probe"]
+rows   = ["kiln.items", "kiln.saves", "items.read", "items.transaction", "build.write", "spawn.create", "saves.request"]
+config = { "kiln/data/loss-probe/task.txt" = "place\n" }
+
+# 1: with the mod. A base, the mod's chest and the game's own small chest beside it, both filled, saved
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 120
+
+# 2: without the mod. Look, save, look
+[[step]]
+do = "restart"
+without = ["loss-chest"]
+config = { "kiln/data/loss-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 60
+
+# 3: with the mod again
+[[step]]
+do = "restart"
+
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 60
+
+# 4: the world as start 1 left it, with the mod: a plain restart. It shows that the mod's chest comes back at all
+[[step]]
+do = "restart"
+back_to = 1
+config = { "kiln/data/loss-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 60
+
+# 5: the world of start 1 without the mod, ended before the first autosave
+[[step]]
+do = "restart"
+back_to = 1
+without = ["loss-chest"]
+config = { "kiln/data/loss-probe/task.txt" = "look-only\n" }
+
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 25
+
+# 6: with the mod again
+[[step]]
+do = "restart"
+end = "kill"
+config = { "kiln/data/loss-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "loss-probe"
+within_s = 60
+
+[[fact]]
+id = "after a plain restart the mod's chest is there with its items"
+expect = 'chest("mod", 4) == "full"'
+
+[[fact]]
+id = "a start without the mod that saves nothing takes nothing away"
+expect = 'chest("mod", 6) == "full"'
+
+[[fact]]
+id = "after a start without the mod that saved, the chest is whole or gone, never half"
+expect = 'chest("mod", 3) in ["full", "gone"]'
+
+[[control]]
+id = "the mod's chest was placed and filled"
+expect = 'chest("mod", 1) == "full"'
+
+[[control]]
+id = "the game's own chest keeps its items through all six starts"
+expect = "game_chest()"
+
+[[control]]
+id = "the starts without the mod did not know its chest, the others did"
+expect = "known_as_meant()"
+
+[[control]]
+id = "each start loaded the meant world"
+expect = "worlds_as_meant()"
+
+[[control]]
+id = "start 5 saved nothing"
+expect = "len(saved(5)) == 0"

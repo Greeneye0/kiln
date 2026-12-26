@@ -12,8 +12,9 @@ ck_display() { # starts Xvfb on a free display; prints the display number
   echo "$n $!"
 }
 
-# A --selftest report must match the distribution and Nexus capability/registration requested by this release.
-ck_report() { # report.json distribution
+# A --selftest report must match the version, the distribution and the Nexus capability/registration of this release. The
+# version: a program holds it in its main only (kiln_stamp::version!()), so one that was linked for another number shows here.
+ck_report() { # report.json distribution version
   python3 -c 'import json,os,re,sys
 flag = os.environ.get("KILN_NEXUS_ENABLED")
 if flag not in (None, "1", "0"):
@@ -29,6 +30,7 @@ if enabled:
         sys.exit("Enabled release requires valid expected Nexus OAuth public registration.")
 r = json.load(open(sys.argv[1]))
 print("\n".join(("PASS " if c["ok"] else "FAIL ") + c["name"] + ": " + c["detail"] for c in r["checks"]))
+print("Kiln:", r.get("kiln"), "(expected " + sys.argv[3] + ")")
 print("distribution:", r.get("distribution"), "(expected " + sys.argv[2] + ")")
 oauth = r.get("nexusOAuth")
 if not isinstance(oauth, dict):
@@ -43,7 +45,8 @@ marker = "KILN-LAUNCHER-DISTRIBUTION:" + sys.argv[2] + ":self-update=" + ("1" if
 sys.exit(0 if r["ok"] is True and all(c["ok"] is True for c in r["checks"])
     and sys.argv[2] in ("direct", "nexus") and r.get("distribution") == sys.argv[2] and r.get("buildMarker") == marker
     and r.get("runtimeMarker") == "KILN-LAUNCHER-RUNTIME:" + ("fetch" if sys.argv[2] == "direct" else "carried")
-    and r.get("releaseBuild") is True and valid_oauth else 1)' "$1" "$2"
+    and sys.argv[3] != "" and r.get("kiln") == sys.argv[3]
+    and r.get("releaseBuild") is True and valid_oauth else 1)' "$1" "$2" "${3?ck_report: which version?}"
 }
 
 check_appimage() { # [AppImage folder-name distribution]: default the direct build
@@ -58,7 +61,7 @@ check_appimage() { # [AppImage folder-name distribution]: default the direct bui
   code=$?
   set -e
   kill "$xvfb" 2>/dev/null || true
-  ck_report "$ck/$name/selftest.json" "$dist" && ((code == 0))
+  ck_report "$ck/$name/selftest.json" "$dist" "$version" && ((code == 0))
 }
 
 ck_pfx=wine-pfx
@@ -74,9 +77,9 @@ check_nsis() { # [setup prefix-name distribution]: default the direct build in $
   sleep 1
   mkdir -p "$ck/$ck_pfx" "$ck/wine-home"
   ck_wine wineboot -i >/dev/null 2>&1
-  # tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it)
-  ck_wine reg add 'HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' \
-    /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1
+  # tell the installer WebView2 is there, so it downloads nothing (the selftest does not use it). It looks under HKLM first and then here; under
+  # HKLM the key would sit where a 32-bit reg (Ubuntu's Wine) and the 32-bit setup do not agree
+  ck_wine reg add 'HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' /v pv /t REG_SZ /d 120.0.0.0 /f >/dev/null 2>&1
   ck_wine "$setup_exe" /S
   env WINEPREFIX="$ck/$ck_pfx" wineserver -w
   exe=$(find "$ck/$ck_pfx/drive_c" -iname kiln-launcher.exe -path '*Kiln*' | head -1)
@@ -90,7 +93,7 @@ check_nsis() { # [setup prefix-name distribution]: default the direct build in $
   env WINEPREFIX="$ck/$ck_pfx" wineserver -w
   kill "$xvfb" 2>/dev/null || true
   ck_pfx=wine-pfx
-  ck_report "$report" "$dist" && ((code == 0))
+  ck_report "$report" "$dist" "$version" && ((code == 0))
 }
 
 # The Nexus Mods build has none of the self-update: no update feed, no updater key, no updater plugin in its AppImage
@@ -132,7 +135,7 @@ check_wine_cli() {
   env WINEPREFIX="$ck/wine-pfx" wineserver -w
   kill "$xvfb" 2>/dev/null || true
   echo "kilnctl.exe: $v1; kiln.exe: $v2"
-  [[ $v1 == kilnctl* && $v2 == kiln* ]]
+  [[ $v1 == "kilnctl $version" && $v2 == "kiln $version" ]]
 }
 
 check_rpm() {
@@ -190,18 +193,21 @@ w.writeframes(b"".join(struct.pack("<hh", int(12000 * math.sin(i / 20)), int(120
   env -u KILN_REPO -u KILN_GAME -u KILN_PYTHON KILN_DATA_DIR="$d/data" KILN_OUT="$d/out" "$out/sdk/kiln" cook "$d/mod" --game "$d/client" --check
 }
 
+# Both say this release's version (until 33.34 `kiln --version` printed its crate's, 0.2.0-dev). That kiln was built for this
+# release shows in check_library_check too: it takes a companion of its own version only.
 check_cli_versions() {
   local a b
   a=$("$out/runtime/kilnctl" --version) || return
   b=$("$out/sdk/kiln" --version) || return
   echo "kilnctl: $a; kiln: $b"
-  [[ $a == 'kilnctl '* && $b == 'kiln '* ]]
+  [[ $a == "kilnctl $version" && $b == "kiln $version" ]]
 }
 
 check_start_ubuntu() { # the Linux files on a clean Ubuntu 22.04 (start-test.sh: a throwaway container, needs network)
   local dist=${1:-direct} suffix=""
   [[ $dist == direct ]] || suffix=-nexus
-  "$here/linux-build/start-test.sh" "$out" --distro ubuntu22 --distribution "$dist" --out "$ck/start-ubuntu22$suffix" --wait 5
+  "$here/linux-build/start-test.sh" "$out" --distro ubuntu22 --distribution "$dist" --kiln-version "$version" \
+    --out "$ck/start-ubuntu22$suffix" --wait 5
 }
 
 # The tripwire tests of a build with Nexus off return at once in a build with Nexus on, so a plain cargo test checks
@@ -287,8 +293,9 @@ check_vsix() {
   grep -q 'extension/package.json' <<<"$listing" && grep -q 'extension/dist/extension.js' <<<"$listing"
 }
 
+# Every one of our programs is looked at: in the folder, in the setups, in the runtime zip. One that cannot be unpacked is red.
 check_authenticode() {
-  local d; d=$(mktemp -d -p "$ck")
+  local d f; d=$(mktemp -d -p "$ck") || return
   local files=("$out/runtime/kilnctl.exe" "$out/sdk/kiln.exe")
   if [[ -d $out/sdk/library-check ]]; then
     mapfile -t lc_signed < <(find "$out/sdk/library-check" -maxdepth 1 -type f \( -iname '*.dll' -o -iname '*.exe' \) | sort)
@@ -296,11 +303,14 @@ check_authenticode() {
   fi
   [[ -n $setup ]] && files+=("$out/windows/$S")
   [[ -n $nexus_setup ]] && files+=("$out/nexus/windows/$S")
-  (cd "$d" && 7z x -y "$out/windows/$S" >/dev/null 2>&1) || true
-  [[ -n $nexus_setup ]] && { (mkdir -p "$d/nexus" && cd "$d/nexus" && 7z x -y "$out/nexus/windows/$S" >/dev/null 2>&1) || true; }
+  for f in ${setup:+windows} ${nexus_setup:+nexus/windows}; do
+    { mkdir -p "$d/$f" && 7z x -y "-o$d/$f" "$out/$f/$S" >"$d/7z.txt" 2>&1 && [[ -f $d/$f/kiln-launcher.exe ]]; } ||
+      { tail -5 "$d/7z.txt"; echo "no kiln-launcher.exe came out of the setup in $f/: not all of it can be checked"; return 1; }
+  done
   mapfile -t inner < <(find "$d" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -iname '*webview*' | sort)
-  (cd "$d" && mkdir rt && cd rt && unzip -q "$out/runtime/kiln-runtime-$version.zip")
+  unzip -q "$out/runtime/kiln-runtime-$version.zip" -d "$d/rt" || return
   mapfile -t rt < <(find "$d/rt" -type f \( -iname '*.dll' -o -iname '*.exe' \) -not -path '*/kiln/dotnet/*' | sort)
+  ((${#rt[@]})) || { echo "no program in the runtime zip: nothing of it was checked"; return 1; }
   "$here/authenticode.sh" verify "${files[@]}" "${inner[@]}" "${rt[@]}"
 }
 
@@ -445,4 +455,6 @@ run_checks() {
     python3 "$lib/release.py" scan "$out" --tmp "$ck" --secret-file "$key.password" --secret-file "$key" \
     --secret-file "${KILN_AUTHENTICODE_ENV:-$HOME/.config/kiln-release/authenticode.env}" \
     --secret-file "$HOME/.config/kiln-release/nexus.env"
+  check "another loader's walk through the import tables of Kiln's .NET DLLs ends in the DLL, at any load address" \
+    python3 -I "$src/tools/package/import_tables.py" "$out/runtime/kiln-runtime-$version.zip"
 }

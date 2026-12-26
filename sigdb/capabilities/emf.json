@@ -17,11 +17,11 @@
             "combat/AttrAdd",
             "combat/AttrFind"
           ],
-          "at": "native/services/abilities/abilities.cpp:4312-4316"
+          "at": "native/services/abilities/abilities.cpp#kiln_plugin_main"
         }
       ],
       "evidence": [
-        "native/services/abilities/abilities.cpp:4312-4316"
+        "native/services/abilities/abilities.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "attributes read and added through the game's AttrFind/AttrAdd"
@@ -37,14 +37,14 @@
       "writes": [
         {
           "what": "an NPC commanded (go home, reset, follow) or a NoiseEvent emitted (Creatures.MakeNoise)",
-          "at": "native/services/creatures/creatures.cpp:137-143"
+          "at": "native/services/creatures/creatures.cpp#resolve"
         }
       ],
       "api": [
         "Creatures.MakeNoise"
       ],
       "evidence": [
-        "native/services/creatures/creatures.cpp:137-143"
+        "native/services/creatures/creatures.cpp#resolve"
       ],
       "confidence": "guess",
       "note": "NPC commands and noise events issued through the game's command/event programs"
@@ -60,7 +60,7 @@
         {
           "symbol": "emf/ClientOutboxFlush",
           "mode": "steer",
-          "at": "native/plugins/emf/src/api_net_client.cpp:209"
+          "at": "native/plugins/emf/src/api_net_client.cpp#net_client_install"
         }
       ],
       "writes": [
@@ -74,12 +74,12 @@
           "constants": [
             "emf/gc.chat"
           ],
-          "at": "native/plugins/emf/src/api_net_client.cpp:182-203"
+          "at": "native/plugins/emf/src/api_net_client.cpp#net_client_install"
         }
       ],
       "evidence": [
-        "native/plugins/emf/src/api_net_client.cpp:175-208",
-        "sigdb/symbols/client.d/emf-net.json:56"
+        "native/plugins/emf/src/api_net_client.cpp#net_client_install",
+        "sigdb/symbols/client.d/emf-net.json#emf.net_client"
       ],
       "confidence": "guess",
       "note": "needs the feature's measured-build qualification (qualified/emf.net_client, sigdb data): an unlisted build keeps it off whatever its proof level; the links' bodies were not read"
@@ -95,12 +95,12 @@
       "writes": [
         {
           "what": "a component change canceled before it replicates",
-          "at": "native/services/decisions/component_changes.cpp:391-424"
+          "at": "native/services/decisions/component_changes.cpp#ready"
         }
       ],
       "evidence": [
-        "native/services/decisions/component_changes.cpp:170",
-        "native/services/decisions/component_changes.cpp:391-424"
+        "native/services/decisions/component_changes.cpp#stop",
+        "native/services/decisions/component_changes.cpp#ready"
       ],
       "confidence": "guess",
       "note": "replicated component changes seen and cancelable (dev28-07 cancelable events)"
@@ -116,11 +116,11 @@
       "writes": [
         {
           "what": "an event record emitted into the per-job buffer",
-          "at": "native/services/gameplay/gameplay.cpp:572"
+          "at": "native/services/gameplay/gameplay.cpp#resolve"
         }
       ],
       "evidence": [
-        "native/services/gameplay/gameplay.cpp:569-575"
+        "native/services/gameplay/gameplay.cpp#resolve"
       ],
       "confidence": "guess",
       "note": "ECS events emitted into the job's event buffer"
@@ -139,9 +139,9 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:451",
-        "native/plugins/emf/src/settings.cpp:843",
-        "managed/services/Kiln.Ui/EmfSettingsService.cs:60"
+        "native/plugins/emf/src/plugin.cpp#kiln_plugin_main",
+        "native/plugins/emf/src/settings.cpp#hosting_here",
+        "managed/services/Kiln.Ui/EmfSettingsService.cs#EmfSettingsNative.Find"
       ],
       "confidence": "checked",
       "note": "Private menu service for kiln-emf's own settings. On a client the core session reports a live local host for server-side edits. Client-only settings remain available without a world."
@@ -159,8 +159,8 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:463",
-        "native/plugins/emf/src/canvas_host.cpp:381"
+        "native/plugins/emf/src/plugin.cpp#kiln_plugin_main",
+        "native/plugins/emf/src/canvas_host.cpp#g_service"
       ],
       "confidence": "checked",
       "note": "Private service for kiln-emf's canvases (canvas_set / canvas_draw): Kiln.Ui draws their rectangles, circles, lines, triangles, text, pictures, fog and markers; a MAP command is drawn by the game through kiln.map's canvases, which kiln-emf creates and keeps itself."
@@ -178,8 +178,8 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:454",
-        "native/plugins/emf/src/api_game.cpp:1581"
+        "native/plugins/emf/src/plugin.cpp#kiln_plugin_main",
+        "native/plugins/emf/src/api_game.cpp#g_hud_service"
       ],
       "confidence": "checked",
       "note": "Private service for kiln-emf's hud_set lines: Kiln.Ui draws them in its line boxes and kiln-emf draws none itself while Kiln.Ui holds the claim."
@@ -197,8 +197,8 @@
         ]
       },
       "evidence": [
-        "native/plugins/emf/src/plugin.cpp:465",
-        "native/plugins/emf/src/api_windows.cpp:852"
+        "native/plugins/emf/src/plugin.cpp#kiln_plugin_main",
+        "native/plugins/emf/src/api_windows.cpp#window_service"
       ],
       "confidence": "checked",
       "note": "Private service for a mod window that asked for the game's look (emf.window with look = \"game\"): Kiln.Ui draws it as a game screen with a list and a detail pane and sends the player's clicks, confirmed text and close back; kiln-emf draws the window itself, the plain way, while Kiln.Ui holds no claim."
@@ -217,13 +217,13 @@
           "via": [
             "AddLogListener"
           ],
-          "at": "native/core/src/log.cpp:220-225"
+          "at": "native/core/src/log.cpp#install_game_listener"
         }
       ],
       "evidence": [
-        "native/core/src/boot.cpp:1160-1164",
-        "native/core/src/log.cpp:220-225",
-        "native/core/src/api.cpp:194-197"
+        "native/core/src/boot.cpp#boot",
+        "native/core/src/log.cpp#install_game_listener",
+        "native/core/src/api.cpp#api_post"
       ],
       "confidence": "checked",
       "note": "AddLogListener is no read: it writes Kiln's callback into the game's listener list through the game's own function (no layout of Kiln's; the call shape rests on that function's bytes). The listener itself only records, but the registration is a write into the game: class 3."
@@ -237,8 +237,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "sigdb/symbols/server.json:231",
-        "sigdb/symbols/client.json:243"
+        "sigdb/symbols/server.json#log.write",
+        "sigdb/symbols/client.json#log.write"
       ],
       "confidence": "checked",
       "note": "the game's log write function, named for EMF; no Kiln code calls it"
@@ -254,11 +254,11 @@
       "writes": [
         {
           "what": "an entity created",
-          "at": "native/services/spawn/spawn.cpp:1959"
+          "at": "native/services/spawn/spawn.cpp#kiln_plugin_main"
         }
       ],
       "evidence": [
-        "native/services/spawn/spawn.cpp:1959"
+        "native/services/spawn/spawn.cpp#kiln_plugin_main"
       ],
       "confidence": "checked",
       "note": "entities spawned through the game's create path"
@@ -290,7 +290,7 @@
             "world.storage",
             "world.jobs"
           ],
-          "at": "native/core/src/tick.cpp:856-858"
+          "at": "native/core/src/tick.cpp#server_step"
         },
         {
           "what": "the same wait in the WorldDestroy detour before a server or client world's STOPPING (world.lifecycle installs that detour)",
@@ -298,16 +298,16 @@
             "WaitWorldJobs",
             "WorldDestroy"
           ],
-          "at": "native/core/src/tick.cpp:1085-1091"
+          "at": "native/core/src/tick.cpp#hk_world_destroy"
         }
       ],
       "evidence": [
-        "native/core/src/tick.cpp:1137-1141",
-        "native/core/src/tick.cpp:839-856",
-        "native/core/src/tick.cpp:1079-1094",
-        "sigdb/symbols/server.json:38-47",
-        "native/services/saves/saves.cpp:1370",
-        "native/services/decisions/decisions.cpp:614"
+        "native/core/src/tick.cpp#install",
+        "native/core/src/tick.cpp#server_step",
+        "native/core/src/tick.cpp#hk_world_destroy",
+        "sigdb/symbols/server.json#WaitWorldJobs",
+        "native/services/saves/saves.cpp#kiln_plugin_main",
+        "native/services/decisions/decisions.cpp#on_ready"
       ],
       "confidence": "checked",
       "note": "Not a read: Kiln calls the game's task-group wait at points where the game itself does not (each step's Post, a world's stop), so the step's control flow changes and a task that never finishes would hang the world's thread there (the watchdog only logs). kiln.saves calls the same function, kiln.window_clock's windows and kiln.decisions need it."
@@ -322,11 +322,11 @@
       "writes": [
         {
           "what": "the tools UI's brush families extended",
-          "at": "native/services/tools/hooks/presentation.cpp:444-453"
+          "at": "native/services/tools/hooks/presentation.cpp#report_caps"
         }
       ],
       "evidence": [
-        "native/services/tools/hooks/presentation.cpp:444-453"
+        "native/services/tools/hooks/presentation.cpp#report_caps"
       ],
       "confidence": "guess",
       "note": "brush families shown in the tools' presentation"
@@ -340,8 +340,8 @@
       "producer": "core",
       "class": 1,
       "evidence": [
-        "native/services/world/world.cpp:83",
-        "native/services/queries/queries.cpp:337"
+        "native/services/world/world.cpp#resolve",
+        "native/services/queries/queries.cpp#entities_listed"
       ],
       "confidence": "checked",
       "note": "entities iterated (IterNext, CurrentEntityId): reads"

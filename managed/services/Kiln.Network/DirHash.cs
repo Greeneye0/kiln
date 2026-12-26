@@ -69,6 +69,12 @@ public static class DirHash
         {
             if (key.AsSpan().SequenceEqual(previous)) throw new DirHashException($"{name}: two names are equal after NFC normalization");
             previous = key;
+            if (files.Recorded is { } recorded)  // the package's own sizes and digests: nothing is read for its identity
+            {
+                var entry = recorded(name);
+                AppendRecord(h, key, entry.Size, entry.Sha256);
+                continue;
+            }
             using var stream = files.Open(name);
             long size = 0;
             int n;

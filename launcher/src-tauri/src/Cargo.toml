@@ -1,0 +1,91 @@
+# The launcher: everything but what one program or one release has of its own (../Cargo.toml, main.rs). It must stay the
+# same build for the direct and the Nexus Mods program and for every version: no feature that only one of them turns on, no
+# version, channel or commit read while it compiles. The program says those at its start (program.rs).
+[package]
+name = "kiln-launcher-lib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Kiln Launcher's backend as a library: the same build in every launcher program"
+build = "build.rs"
+autobins = false
+
+[lib]
+name = "kiln_launcher_lib"
+path = "lib.rs"
+crate-type = ["rlib"]
+
+[features]
+# Two capabilities only some programs have, features of this library until each is a crate of its own (a trait in
+# program.rs, as the self-update). The direct program turns both on, so the library is built once per kind of program.
+# Updating installed mods (commands/mod_updates, kiln_manage::updates::apply).
+mod-updates = ["kiln-manage/mod-updates"]
+# Downloading the Kiln runtime the launcher is paired with (pair.rs, kiln_manage::runtime_fetch).
+runtime-fetch = ["mod-updates", "kiln-manage/runtime-fetch"]
+# QA builds only: the KILN_DEV_EVAL_DIR hook (always on in debug builds). Never in shipped bundles.
+dev-eval = []
+# QA builds only: KILN_CRUCIBLE_DEV may point Crucible at a local service and add its signing key (always on in debug
+# builds; commands/crucible.rs). Never in shipped bundles.
+crucible-dev = []
+# Kiln mode (Kiln's interpreter for ShroudForge-format mods): kiln-manage's sfi-scan; kiln-mode activations run the archive
+# inspector installed with each game's Kiln (lib.rs run(); kiln_manage::profile::sfi::use_installed_inspector), and
+# Play shows the warnings before a start (commands/sfi.rs). On by default, in the direct and the Nexus Mods builds;
+# whether a game runs it is kiln.json's choice and the core's gate list (native/core/gates/sfi.json).
+sfi = ["kiln-manage/sfi-scan"]
+
+[build-dependencies]
+# ../windows/manifest.rs: the Windows application manifest in the test binary (the version tauri-build uses)
+embed-resource = "3"
+
+[dependencies]
+kiln-manage = { path = "../../../crates/kiln-manage", features = ["full", "web-panel", "rented", "datapack-links", "control-client"] }
+# tray-icon: the tray icon and "Keep running in the tray when closed" (tray.rs; Linux loads libayatana-appindicator3
+# at run time, the AppImage and the deb bring it, tray.rs checks it loads before making the icon)
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-dialog = "2.8"
+serde = { version = "1", features = ["derive"] }
+# raw_value: the update status is handed on as it was written (src/program.rs); Tauri turns the feature on too
+serde_json = { version = "1", features = ["raw_value"] }
+# Deck UI (deck/browse.rs): a zip's file list before the library unpacks it (the same zip kiln-manage builds)
+zip = { version = "9", default-features = false }
+# commands/crucible.rs crucible_clipboard: "Got a code?" reads the clipboard here, not through navigator.clipboard
+# (WebView2 asks the player for clipboard access on every read); text only (no image-data)
+arboard = { version = "3.7", default-features = false }
+# mcp (0.2.0-dev.32.35): "Let AI assistants manage Kiln", the launcher's MCP server on 127.0.0.1: the same rmcp crate
+# and version as `kiln mcp` (crates/kiln-cli), its Streamable HTTP service behind hyper (no web framework), on the
+# tokio runtime Tauri already runs. Every crate here is in the workspace already (kiln-cli).
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+hyper = { version = "1", features = ["server", "http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "service", "http1", "client", "client-legacy", "client-proxy", "client-proxy-system"] }
+http-body-util = "0.1"
+bytes = "1"
+# One build of this library for both programs: Cargo compiles a crate once for each set of features its dependencies have,
+# and the self-update's own dependencies turn on more of the crates above than the library needs. So the library asks for
+# the same (futures-channel's and rustix' defaults, "io" and hyper's "client" features); nothing of it is used, so nothing
+# of it is in the program. tools/launcher/test_one_library.py compares both programs.
+futures-channel = "0.3"
+
+# Deck UI (deck/gamepad.rs): the native gamepad reader (pure Rust evdev; no libudev)
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+# render.rs: the webview's hardware acceleration policy and WebKitGTK's version (the crate and version wry uses);
+# sandbox.rs: whether the web context runs WebKit's sandbox (2.26 API)
+webkit2gtk = { version = "2.0.2", features = ["v2_26"] }
+# dialog.rs: the launcher's own messages (GTK 3's MessageDialog; the crate and version tao and wry use)
+gtk = "0.18"
+
+# the same as futures-channel above
+rustix = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+kiln-manage = { path = "../../../crates/kiln-manage", features = ["test-version"] }
+# the commands' tests use a mock app
+tauri = { version = "2.12", features = ["test"] }
+# deck/browse tests: a real .7z in the file browser (the same crate and version kiln-manage reads them with)
+sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress"] }

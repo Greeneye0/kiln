@@ -140,8 +140,9 @@ await Time.ReleaseWeather(2);                             // this mod's hold alo
 **The game has no wind.** Every player's picture shows one fixed breeze (the same direction at 4 m/s in every place,
 height, weather and hour), and the server has no wind code at all. Nothing here changes what a player sees. What the
 server does have is the drift of the cloud layer and the weather at a place. Kiln reads both, and works out a number of
-its own from them. Capability `time.wind`; evidence: [docs/re/wind.md](../../re/wind.md). **Not yet seen in a real
-game**: these reads rest on the game's code and data, and nobody has compared them with the sky yet.
+its own from them. Capability `time.wind`; evidence: [docs/re/wind.md](../../re/wind.md). These reads
+rest on the game's code and data. In a real game on 2026-12-25 they fitted a clear sky and a rain coming in; snow and
+blizzard have not been compared yet.
 
 ```csharp
 if (Time.WindAvailable)

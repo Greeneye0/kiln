@@ -40,6 +40,15 @@ Pets, mounts and vehicles share the broker's AI and steering transitions.
   restore. An irreversible Vehicle change followed by cancellation retires the body.
 - A body that is not ready for gameplay (no player near it, a dead body) never becomes Active: `BodyNotReady` after 5 s.
   Only Kiln.Pets' base leases wait on while nobody is near, Pending, with the body held ([pets.md](pets.md)).
+- **Moving and turning come back** (since 0.2.0-dev.33.36; not yet seen in a real game). The creature's AI writes what
+  the body may do (`Actor.currentAbilityMask`) every step, and a strike takes turning away while it lasts. Switching
+  the AI off in the middle of a fight left that value standing: the creature took input and did not turn until the AI
+  had it again. Once an input lease is Active and no action runs, Kiln gives back `CanMove` and `CanRotate`, each only
+  for a creature whose features (`Move`, `Rotate`) allow it. The game's wildlife has another brain, which takes turning
+  away while the animal stands: it gets `CanRotate`. A body the broker took no brain from keeps its mask as it is.
+  While an action runs (a stun too) the game goes by the action's own mask, and that is left alone.
+  An AI that the game itself switches on in the middle of a lease (an animal that turns into an enemy when it is hit)
+  writes the mask again; once it is off, the two come back again.
 
 ## Bodies and keys
 A body is bound before it is leased: `bind_body(owner, entity, baseline_kind, retire_on_fatal = 1)` gives the key
@@ -258,6 +267,13 @@ no engine clip and no waiting for an action; velocity orders count from that ste
 ten steps, it is `Grounded` again. Both also start [out of deep water](ride-seats.md#out-of-deep-water), which `StartFlight` doesn't. `TakeOff(authority)` without options is a lift into hover flight with the creature's own
 limits. A second flight from the ground may use another mode.
 
+**The creature's own limits**, for a `TakeOff` or `StartFlight` without a profile, are its run speed (the climb that speed,
+4 m/s at most) and its flying acceleration times the movement profile's multiplier. The run speed is the creature's own:
+since 0.2.0-dev.33.35 a change made with `SpeedFactor` ([creatures](creatures.md)) does not count, so a creature a mod
+holds, slows or speeds up takes off with its usual limits and keeps them when the change ends in the air. For a faster or
+slower flight pass `FlightTakeOff.Profile`, or the profile argument of `StartFlight`. The same helps a creature whose run
+speed reads below 0.5 m/s all the same (its own is that low, or something else holds it), which answers `UnsupportedBody`.
+
 **A lease of yours that is still Pending**, because nobody is near the creature for example, gets one answer from every
 flight call of 0.2.0-dev.33.28: `NotReady` (`Pending` from `CheckLanding` and `Land`), and from `ReadFlight` with `Step` 0. Ask again
 with its Active snapshot. `StartFlight`, `DriveFlight`, `InspectFlight` and `LandFlight` say `NoAuthority` there, as before.
@@ -445,7 +461,10 @@ upright, facing `Look`. `FlightReading.Attitude` is the rotation the body has, o
   `Pivot` it is their distance from that point.
 - **Kiln levels the body again by itself,** by at most 90 degrees a second, in the air and on the ground: when an order comes
   without an attitude, from the touchdown on, and also after the lease, the ride or the mod has ended. For another speed, give
-  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It goes back the
+  your own `Attitude` in each step until the body is level; from the touchdown on Kiln's speed always counts. It starts 0.1 s
+  (at least one whole step) after the last order that counted, so a step whose order is lost, such as the one in which a
+  ride hands the body back to your own lease, doesn't move the body (since 0.2.0-dev.33.36; before, it levelled at once and
+  took a rider seated away from the feet with it, into the ground at worst). It goes back the
   shorter way: a roll whose orders stop before half of it is over is taken back, not finished. Order it to the end.
 - A tilt needs a body in the air. On a game version where Kiln can't write it the order still counts and the body flies
   level.

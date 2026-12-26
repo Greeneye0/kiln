@@ -197,7 +197,7 @@ added a binding no Kiln module uses, turned every mod particle off on clients 27
 { "format": 1, "mod": "frost-fx", "dir": "<the mod's folder>", "vfx": { "frost_burst": { } }, "materials": { "frost_steel": { } } }
 ```
 
-It validates and builds them, textures included, without serving them. Mod code runs after the game has enumerated VFX and listed the textures of every material, so a block the game doesn't
+It validates and builds them, textures included, without serving them. Since 0.2.0-dev.33.35, a particle texture or particle shader that the build at the start already made is not built again while its file is unchanged (the same size and write time, else the same bytes): the report is the same, and what the game draws always comes from the build at the start, which reads every file. Not yet seen in a real game. Mod code runs after the game has enumerated VFX and listed the textures of every material, so a block the game doesn't
 already have, unchanged, is kept in `kiln/data/vfx/pending/<id>/` and is there from the next start.
 
 The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when something is wrong, or `KILN_ERR_BUFFER_TOO_SMALL`, with the full length in

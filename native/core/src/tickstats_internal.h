@@ -16,10 +16,10 @@
  * Any thread for add/remove; never call them from inside fn.
  *
  * kiln.internal.tickstats.host v1 (since 0.2.0-dev.32.17) / v2 (append-only, since 0.2.0-dev.33.11) / v3 (append-only,
- * since 0.2.0-dev.33.28): the managed host's
- * one table here, resolved through the managed host's KilnApi (api_service_managed_host) and, since 0.2.0-dev.32.25, the
- * services' one (kiln.content's Pre parts, services/content/pre_parts.h; kiln.build's voxel save, services/build/voxel_save.cpp);
- * nobody publishes the name, the plugins' view never resolves it.
+ * since 0.2.0-dev.33.28) / v4 (append-only, since 0.2.0-dev.33.35) / v5 (append-only, since 0.2.0-dev.33.36): the
+ * managed host's one table here, resolved through the managed host's KilnApi (api_service_managed_host) and, since
+ * 0.2.0-dev.32.25, the services' one (kiln.content's Pre parts, services/content/pre_parts.h; kiln.build's voxel save,
+ * services/build/voxel_save.cpp); nobody publishes the name, the plugins' view never resolves it.
  *  - note_slow(name, len, ms): Kiln.Host's slowest handler of this step (a Kiln service tick handler, a queued event, a
  *    part of its own step or a mod's Pre; PreTiming.cs) or a slow native service part (e.g. kiln.content's Pre or
  *    kiln.build's voxel save), called on the world's thread when that handler or part took at least 50 ms. During a
@@ -42,8 +42,16 @@
  *    gap between two server-world steps of the last minute with how long ago it was (paused gaps left out). Kiln.Host's watch for a local player that fell out of the
  *    game's prediction reads it (PredictionWatch.cs). The server world's thread only (KILN_ERR_WRONG_THREAD elsewhere);
  *    it reads Kiln's own counters, no game memory.
+ *  - slow_within(age_ms, out, cap, ms_out) (v4): the longest note_slow this thread made that ended within the last age_ms
+ *    (its name into out, returns the bytes written; 0: none). Any thread, its own notes only (tick_recent.h): kiln.net asks on
+ *    the game's main thread which step held it while its store for received messages ran full.
  *  - note_gc(ms) (v3): the process's .NET garbage collection pauses since the host's Pre of the step running on this
  *    thread began; the step keeps the largest it was told and, when it is the window's worst, tick-stats.jsonl says it as worst.gcMs.
+ *  - note_step_top(name, len, ms) (v5): the managed host's slowest handler of the current step (even below 50 ms), used
+ *    for the hosted server step ring behind prediction_corrections without altering tick-stats.jsonl's 50 ms hostSlow mark.
+ *  - prediction_corrections(out) (v5): takes and resets the hosted world's local-player rollback corrections over 0.25 m
+ *    since the last call (count, largest distance, longest server step in the 500 ms before that correction, and whose
+ *    handler took most of it). Server world's thread only (KILN_ERR_WRONG_THREAD elsewhere).
  */
 #pragma once
 #include <cstddef>
@@ -66,7 +74,7 @@ typedef struct KilnTickStatsInternalApi {
 } KilnTickStatsInternalApi;
 
 #define KILN_TICKSTATS_HOST_SERVICE "kiln.internal.tickstats.host"
-#define KILN_TICKSTATS_HOST_VERSION 3u
+#define KILN_TICKSTATS_HOST_VERSION 5u
 
 typedef struct KilnPredictionState {
     uint32_t size;     /* set by the caller: sizeof(KilnPredictionState) */
@@ -78,6 +86,18 @@ typedef struct KilnPredictionState {
     float gap_age_ms;   /* how long ago that gap ended */
 } KilnPredictionState;
 
+typedef struct KilnPredictionCorrections {
+    uint32_t size;        /* set by the caller: sizeof(KilnPredictionCorrections) */
+    uint32_t count;       /* rollback corrections > 0.25 m since the last call */
+    float max_m;          /* largest correction distance (metres) */
+    float server_step_ms; /* longest server step (Pre + step + Post, ms) in the 500 ms before max_m */
+    float server_gap_ms;  /* longest non-paused server step interval (ms) in the 500 ms before max_m */
+    float handler_ms;     /* time (ms) of the handler that took most of server_step_ms */
+    uint32_t handler_len; /* UTF-8 bytes in handler (excluding NUL), 0 when none */
+    uint32_t reserved;    /* 0 */
+    char handler[64];     /* NUL-terminated UTF-8 name of that handler */
+} KilnPredictionCorrections;
+
 typedef struct KilnTickStatsHostApi {
     KilnServiceHeader header; /* { sizeof(KilnTickStatsHostApi), KILN_TICKSTATS_HOST_VERSION } */
     void(KILN_CALL* note_slow)(const char* name, size_t len, float ms);
@@ -87,19 +107,29 @@ typedef struct KilnTickStatsHostApi {
     size_t(KILN_CALL* last_slow)(char* out, size_t cap, float* ms_out);
     KilnResult(KILN_CALL* prediction_state)(KilnPredictionState* out);
     void(KILN_CALL* note_gc)(float ms);
+    size_t(KILN_CALL* slow_within)(float age_ms, char* out, size_t cap, float* ms_out);
+    void(KILN_CALL* note_step_top)(const char* name, size_t len, float ms);
+    KilnResult(KILN_CALL* prediction_corrections)(KilnPredictionCorrections* out);
 } KilnTickStatsHostApi;
 
 }  // extern "C"
 
-static_assert(sizeof(KilnTickStatsHostApi) == 64 && offsetof(KilnTickStatsHostApi, note_slow) == 8 &&
+static_assert(sizeof(KilnTickStatsHostApi) == 88 && offsetof(KilnTickStatsHostApi, note_slow) == 8 &&
                   offsetof(KilnTickStatsHostApi, enter_hold) == 16 && offsetof(KilnTickStatsHostApi, leave_hold) == 24 &&
                   offsetof(KilnTickStatsHostApi, current_hold) == 32 && offsetof(KilnTickStatsHostApi, last_slow) == 40 &&
-                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56,
-              "kiln.internal.tickstats.host v3 (append-only over v1/v2; Kiln.Host's TickStatsHostApi binds this layout)");
+                  offsetof(KilnTickStatsHostApi, prediction_state) == 48 && offsetof(KilnTickStatsHostApi, note_gc) == 56 &&
+                  offsetof(KilnTickStatsHostApi, slow_within) == 64 && offsetof(KilnTickStatsHostApi, note_step_top) == 72 &&
+                  offsetof(KilnTickStatsHostApi, prediction_corrections) == 80,
+              "kiln.internal.tickstats.host v5 (append-only over v1-v4)");
 static_assert(sizeof(KilnPredictionState) == 56 && offsetof(KilnPredictionState, server_steps) == 8 &&
                   offsetof(KilnPredictionState, rollbacks) == 32 && offsetof(KilnPredictionState, prediction_ns) == 40 &&
                   offsetof(KilnPredictionState, gap_max_ms) == 48,
               "KilnPredictionState (Kiln.Host's PredictionStateNative binds this layout)");
+static_assert(sizeof(KilnPredictionCorrections) == 96 && offsetof(KilnPredictionCorrections, count) == 4 &&
+                  offsetof(KilnPredictionCorrections, max_m) == 8 && offsetof(KilnPredictionCorrections, server_step_ms) == 12 &&
+                  offsetof(KilnPredictionCorrections, server_gap_ms) == 16 && offsetof(KilnPredictionCorrections, handler_ms) == 20 &&
+                  offsetof(KilnPredictionCorrections, handler_len) == 24 && offsetof(KilnPredictionCorrections, handler) == 32,
+              "KilnPredictionCorrections (Kiln.Host's PredictionCorrectionsNative binds this layout)");
 static_assert(sizeof(KilnTickStatsInternalApi) == 24 && offsetof(KilnTickStatsInternalApi, add_section) == 8 &&
                   offsetof(KilnTickStatsInternalApi, remove_section) == 16,
               "kiln.internal.tickstats v1 (Kiln-internal; checked with the build stamp, not an ABI promise)");

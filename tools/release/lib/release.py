@@ -33,6 +33,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from datetime import datetime, timezone
 
@@ -357,6 +358,10 @@ BAD_NAMES = [
     (re.compile(r"(?i)(^|[/!])devbridge-(pipe|plugin)-test\.(exe|pdb)$"), "a kiln-devbridge test program (a developer tool, never shipped)"),
     (re.compile(r"(?i)(^|[/!])labbot-test/"), "the labbot-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])LabBotTest\.(dll|pdb)$"), "the labbot-test mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])lab-agent/"), "the lab-agent mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])LabAgent\.(dll|pdb)$"), "the lab-agent mod's assembly (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])hit-listener/"), "the hit-listener mod (lab servers only)"),
+    (re.compile(r"(?i)(^|[/!])HitListener\.(dll|pdb)$"), "the hit-listener mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])tools-test/"), "the tools-test mod (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])ToolsTest\.(dll|pdb)$"), "the tools-test mod's assembly (lab servers only)"),
     (re.compile(r"(?i)(^|[/!])aitarget-lab/"), "the aitarget-lab mod (lab servers only)"),
@@ -378,7 +383,8 @@ BAD_NAMES = [
 # source folders like every other test mod: source nobody runs, so the folder rules do not apply inside it. Built
 # parts (kiln-labbot.dll/.pdb, LabBotTest.dll/.pdb, ToolsTest.dll/.pdb) are refused there too.
 SOURCE_ARCHIVE = re.compile(r"^source/[^/!]+-src\.tar\.gz!")
-SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
+SOURCE_ALLOWED = {"the labbot-test mod (lab servers only)", "the lab-agent mod (lab servers only)", "the hit-listener mod (lab servers only)",
+                  "the tools-test mod (lab servers only)", "the aitarget-lab mod (lab servers only)",
                   "the damage-lab mod (lab servers only)",
                   "the atkspeed-test mod (lab servers only)", "the modattr-lab mod (lab servers only)",
                   "the carried-lab-test mod (lab servers only)", "the routines-travel-test mod (lab servers only)",
@@ -418,8 +424,12 @@ BAD_BYTES = [
 ]
 
 
+# in an env file beside the login to a registry, and no secret: the address everybody pulls the server image from, as the docs name it
+PUBLIC_NAMES = {b"REGISTRY_HOST", b"REGISTRY_REPO"}
+
+
 def secrets_from_files(paths):
-    """Literal secrets (the updater key's password, credential values) to look for, never printed."""
+    """Literal secrets (the updater key's password, credential values) to look for, never printed. All but PUBLIC_NAMES."""
     out = []
     for p in paths:
         p = os.path.expanduser(p)
@@ -427,11 +437,17 @@ def secrets_from_files(paths):
             continue
         with open(p, "rb") as f:
             text = f.read()
-        if p.endswith(".env"):
+        if p.endswith(".toml"):
+            try:
+                out.extend(v for v in _texts(tomllib.loads(text.decode())) if len(v) >= 8)
+            except ValueError:
+                sys.exit(f"{p} is no TOML that can be read, so nothing can be looked for")
+        elif p.endswith(".env"):
             for line in text.splitlines():
                 if b"=" in line and not line.lstrip().startswith(b"#"):
-                    v = line.split(b"=", 1)[1].strip().strip(b"\"'")
-                    if len(v) >= 8:
+                    k, v = line.split(b"=", 1)
+                    v = v.strip().strip(b"\"'")
+                    if len(v) >= 8 and not PUBLIC_NAMES.intersection(k.split()[-1:]):
                         out.append(v)
         else:
             v = text.strip()
@@ -443,6 +459,13 @@ def secrets_from_files(paths):
     return out
 
 
+def _texts(v):
+    """Every text in what a TOML file holds."""
+    if isinstance(v, str):
+        return [v.strip().encode()]
+    return [t for x in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else ()) for t in _texts(x)]
+
+
 def _is_b64(v):
     try:
         base64.b64decode(v, validate=True)
@@ -452,9 +475,12 @@ def _is_b64(v):
 
 
 class Scanner:
-    def __init__(self, literals, tmp):
+    """strict: an archive is judged by what it holds, not by its name, and one that cannot be looked into is a problem and never silence."""
+
+    def __init__(self, literals, tmp, strict=False):
         self.literals = literals
         self.tmp = tmp
+        self.strict = strict
         self.problems = []
         self.files = 0
         self.archives = 0
@@ -492,14 +518,19 @@ class Scanner:
         data = open(path, "rb").read()
         self.scan_name(where, data)
         self.scan_bytes(where, data)
-        if depth > 4:
+        if depth > 4 and not self.strict:
             return
         kind = archive_kind(path, data)
+        if self.strict:
+            kind = kind or packed_kind(path, data)
+            if kind and depth > 8:
+                self.bad(where, f"a {kind} archive inside more than 8 others: not looked into")
+                return
         if kind:
             self.archives += 1
             d = tempfile.mkdtemp(dir=self.tmp)
             try:
-                extract(kind, path, d)
+                GlibcScan.extract(kind, path, d)
             except Exception as e:  # noqa: BLE001
                 self.bad(where, f"cannot open the {kind} archive to check it: {e}")
                 return
@@ -529,6 +560,21 @@ def archive_kind(path, data):
     if data[:2] == b"MZ" and b"Nullsoft" in data[:1 << 20] and n.endswith(".exe"):
         return "nsis"
     return None
+
+
+# 7z, cab, rar, lz4, squashfs, a Windows installer (.msi), a Mac package
+PACKED = (b"7z\xbc\xaf\x27\x1c", b"MSCF\0\0\0\0", b"Rar!\x1a\x07", b"\x04\x22\x4d\x18", b"hsqs", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", b"xar!")
+
+
+def packed_kind(path, data):
+    """What archive_kind leaves out or to the file's name: a tar, or something compressed, that 7z opens or fails on. None for a program."""
+    if data[:4] == b"\x7fELF" or data[:2] == b"MZ":
+        return None
+    if data[:2] == b"\x1f\x8b" and data[2:3] != b"\x08" or data[:3] == b"BZh" and data[4:10] != b"1AY&SY":
+        return None  # it only begins like gzip or bzip2
+    if data.startswith(PACKED) or data[-512:-508] == b"koly":  # the last: a Mac disk image
+        return "packed"
+    return GlibcScan.archive(path, data[:512])
 
 
 def extract(kind, path, dest):
@@ -583,8 +629,14 @@ def extract(kind, path, dest):
                 raise ValueError("unrecognized RPM payload; expected compressed cpio")
             sub = os.path.join(dest, f"payload-{level}")
             os.mkdir(sub)
-            subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            if head.startswith(b"\x28\xb5\x2f\xfd"):   # 7z reads zstd since 24.01 only
+                if not shutil.which("zstd"):
+                    raise ValueError("this rpm is packed with zstd: the program zstd is needed to open it")
+                with open(os.path.join(sub, "payload"), "wb") as f:
+                    subprocess.run(["zstd", "-q", "-d", "-c", "--", payload], check=True, stdout=f, stderr=subprocess.PIPE)
+            else:
+                subprocess.run(["7z", "x", "-y", f"-o{sub}", "--", payload], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             os.remove(payload)
             if cpio:
                 break
@@ -603,9 +655,9 @@ def extract(kind, path, dest):
 def cmd_scan(a):
     literals = secrets_from_files(a.secret_file)
     tmp = tempfile.mkdtemp(prefix="kiln-scan-", dir=a.tmp)
-    s = Scanner(literals, tmp)
+    s = Scanner(literals, tmp, a.strict)
     try:
-        for rel in release_files(a.dir):
+        for rel in a.files or release_files(a.dir):
             s.scan_file(os.path.join(a.dir, rel), rel)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1105,7 +1157,10 @@ def main():
     d.set_defaults(fn=cmd_deb)
     c = sub.add_parser("scan")
     c.add_argument("dir")
+    c.add_argument("files", nargs="*", help="only these files (paths inside dir)")
     c.add_argument("--secret-file", action="append", default=[])
+    c.add_argument("--strict", action="store_true", help="also open what is an archive only by its content (tar, gz, xz, 7z, cab, msi), at any "
+                                                         "depth, and fail on one that cannot be opened")
     c.add_argument("--tmp")
     c.set_defaults(fn=cmd_scan)
     o = sub.add_parser("offset")

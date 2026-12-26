@@ -15,8 +15,13 @@ internal sealed unsafe class PackageMemory : SafeBuffer
         SetHandle((nint)NativeMemory.Alloc((nuint)length));
         Initialize((ulong)length);
         Length = length;
+        Interlocked.Add(ref _held, length);
         if (length > 0) GC.AddMemoryPressure(length);
     }
+
+    private static long _held;
+    /// <summary>The bytes of every package snapshot not yet freed, for the memory line.</summary>
+    internal static long Held => Interlocked.Read(ref _held);
 
     public int Length { get; }
     /// <summary>Tests: the native memory is back.</summary>
@@ -29,6 +34,7 @@ internal sealed unsafe class PackageMemory : SafeBuffer
     protected override bool ReleaseHandle()
     {
         NativeMemory.Free((void*)handle);
+        Interlocked.Add(ref _held, -Length);
         if (Length > 0) GC.RemoveMemoryPressure(Length);
         Freed = true;
         return true;

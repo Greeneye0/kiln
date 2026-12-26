@@ -1,0 +1,11 @@
+{
+  "id": "gate-keeper",
+  "name": "gate keeper (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateKeeper.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only, for the release gate. Puts items into a chest of the world and into a player's extra storage, and says at any time what is there. It judges nothing."
+}

@@ -185,6 +185,7 @@ bool start_with(const Platform& p, bool enabled, bool managed_ready, std::string
 
 #include "clr.h"
 #include "config.h"
+#include "core_version.h"
 #include "image.h"
 #include "log.h"
 #include "tick.h"

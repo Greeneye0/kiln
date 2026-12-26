@@ -184,10 +184,11 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_mod_values.h `KilnModValuesApi.unsubscribe` @64 `0.2.17` — Any thread.
 
 ## services/kiln_model_ref.h — service `kiln.internal.model_ref`
-### KilnModelRefApi — 32 bytes
+### KilnModelRefApi — 40 bytes
 - kiln_model_ref.h `KilnModelRefApi.resolve` @8 `0.2.61`
 - kiln_model_ref.h `KilnModelRefApi.generation` @16 `0.2.61` — Any thread.
 - kiln_model_ref.h `KilnModelRefApi.status` @24 `0.2.61`
+- kiln_model_ref.h `KilnModelRefApi.describe` @32 `0.2.79` — Since 0.2.0-dev.33.35.
 
 ## services/kiln_native_image.h — service `kiln.ui.native_image`
 ### KilnNativeImageApi — 72 bytes

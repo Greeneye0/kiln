@@ -407,7 +407,7 @@ fn creator(t: &Tmp) -> (DataDirs, String) {
 /// release.
 #[test]
 fn a_packs_kiln_range_takes_the_betas_of_its_release() {
-    let own = crate::semver::SemVersion::parse(crate::VERSION).unwrap().release().to_string();
+    let own = crate::semver::SemVersion::parse(crate::version()).unwrap().release().to_string();
     let fit = |range: Option<&str>| {
         let mut index = serde_json::json!({"format": 2, "kind": "pack", "id": "night", "name": "Night", "version": "1.0.0", "mods": []});
         if let Some(range) = range {
@@ -415,8 +415,8 @@ fn a_packs_kiln_range_takes_the_betas_of_its_release() {
         }
         kiln_fit(&serde_json::from_value(index).unwrap())
     };
-    assert_eq!(fit(Some(&format!(">={own}"))), KilnFit { needs: Some(format!(">={own}")), ok: true }, "this is Kiln {}", crate::VERSION);
-    assert!(fit(None).ok && fit(Some(crate::VERSION)).ok && !fit(Some(">=999")).ok && !fit(Some("<0.1")).ok);
+    assert_eq!(fit(Some(&format!(">={own}"))), KilnFit { needs: Some(format!(">={own}")), ok: true }, "this is Kiln {}", crate::version());
+    assert!(fit(None).ok && fit(Some(crate::version())).ok && !fit(Some(">=999")).ok && !fit(Some("<0.1")).ok);
     for (range, kiln, ok) in [
         (">=1.0", "1.0.0-beta.1", true),
         ("^1", "1.0.0-beta.1", true),
@@ -1342,7 +1342,7 @@ fn the_creator_opening_their_own_pack_is_offered_their_own_profile() {
     assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, "This pack needs Kiln >=999. Update Kiln first."));
     assert_eq!(crate::profile::get(&a, &pid).unwrap(), was);
     assert_eq!(std::fs::read_dir(up.backup.parent().unwrap()).unwrap().count(), copies);
-    range(format!(">={}", crate::VERSION).into());
+    range(format!(">={}", crate::version()).into());
     // only a version of this pack, only into its own Studio source
     let other = DataDirs::at(t.0.join("other"));
     let op = crate::profile::create(&other, "Ember run", None).unwrap();
@@ -1477,7 +1477,7 @@ fn an_update_that_needs_a_newer_kiln_leaves_the_pack_as_it_is() {
     assert_eq!(serde_json::to_value(update_plan(&b, &cb, &pid, &mut NoProgress).unwrap()).unwrap()["plan"]["kiln"], fit);
 
     // the same version for this Kiln goes in
-    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::VERSION).into();
+    fake.s.lock().unwrap().versions.get_mut(&vid).unwrap().2["kiln"] = format!(">={}", crate::version()).into();
     assert_eq!(update(&b, &cb, &req, &mut NoProgress).unwrap().instance.version, "1.0.1");
 }
 

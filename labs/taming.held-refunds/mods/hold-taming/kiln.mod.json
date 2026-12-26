@@ -1,0 +1,11 @@
+{
+  "id": "hold-taming",
+  "name": "hold taming (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "HoldTaming.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: a two-meal taming that gives the meals back on failure and holds them while their owner is away."
+}

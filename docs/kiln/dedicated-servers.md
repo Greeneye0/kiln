@@ -195,6 +195,14 @@ The process then exits with a code that says so; restarting gives the same stop,
 - Kiln's own tools never restart on it: `kilnctl run` passes the status on and starts nothing again, `kilnctl start`
   waits for the world and reports the failed start, and the Kiln Launcher restarts a server only when you press Restart.
 
+### A stop that hangs after the save
+
+On Linux a server now and then hangs at the very end of its shutdown, after its world was saved. Since 0.2.0-dev.33.35
+`kilnctl`, the server image and the Kiln Launcher look whether this stop's save is complete on disk (this needs Kiln in the
+server). If it is, they end the game once it has written nothing for 30 s, say "the world is saved", and report a clean stop
+(exit status 0). If it can't be proven they wait the full time and warn, as before. What counts as proof:
+[kilnctl.md](kilnctl.md#a-stop-that-hangs).
+
 ### Restarts from an admin tool
 
 Since 0.2.0-dev.30.9 an admin tool (Kilnwarden, through Kiln.Admin's `server_restart`) can restart the server: a
@@ -257,6 +265,26 @@ the machine's memory gets nearly full. To cap it anyway, start the server with t
 `DOTNET_GCHeapHardLimit`, a number of bytes in hexadecimal (`0x100000000` is 4 GB); too low a cap makes saves of mod
 data fail. In a container with a memory limit, Wine shows .NET the whole machine's memory, not the container's limit, so
 the `memory:` line does not know about it: give the container room for the game and its mods, or set the cap.
+
+Since 0.2.0-dev.33.35 `kiln.log` also says what is in use: when the server starts, once its mods are loaded and then once
+a minute; on a client also in the menu and when a world starts (not yet seen in a real game):
+
+```
+memory use: process 10.0 GB (peak 10.4 GB, committed 14.1 GB), .NET 160 MB, Kiln 1.3 GB (packages 0 MB, cooked files 1.2 GB, effects 140 MB), RAM free 5.9 GB of 31.2 GB, commit free 20.1 GB
+```
+
+The process is its working set, now and at its highest; committed is what Windows has promised it in RAM and page file,
+and commit free what Windows can still promise. .NET is Kiln's managed code and every mod's, as of its last collection
+(left out before the first). Kiln's packages are mod packages it holds while it reads and unpacks them, close to 0 in
+play; cooked files and effects are the files it serves to the game, as far as it keeps them in memory. A client adds the card's memory the process uses and
+its budget, the game's own total from its log, and the models and textures the game had no room for. A value that cannot
+be read is left out: under Wine there is no commit, and a dedicated server has no video memory. Once per start, when the
+mods are loaded, `memory by mod, largest first:` names what Kiln holds for each mod. The support report shows the latest line, and holds
+the file below.
+
+`kiln/state/memory.json` keeps the peaks of the latest session that wrote it, in bytes, without a mod's name:
+`{"format":1,"side":"server","started":…,"updated":…,"peaks":{"process":…,"commit":…,"dotnet":…,"kiln":…,"video":…,"gameVideo":…},"ramTotal":…,"videoBudget":…}`
+(a value never read is left out; times are UTC).
 
 .NET also reserves 16 GB of address space, which takes no memory; the mods' memory can grow to that. On a server with a
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or

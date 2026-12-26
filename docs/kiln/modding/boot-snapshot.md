@@ -161,8 +161,8 @@ Since 0.2.0-dev.33.34. When there is no snapshot of the running game build (a re
 match its checksums, kiln.boot reads what a mod asks for straight from the game's files: the executable's type
 reflection and the game's archive (the `.kfc.bak` pair where a loader patched the files). Nothing is written, nothing is
 prepared at start, and nothing is read until a mod asks; the start waits for the reads, as it waits for all of `OnBoot`.
-A player's game does the same as a server. **Not yet seen in a real game**: the reader's answers were compared with the
-snapshot's, outside the game.
+A player's game does the same as a server. Seen on a real Windows server on 2026-12-25 (the same definitions and the same
+boot content with and without the snapshot), not yet in a player's game.
 
 - **The answers are the snapshot's**: the same names, values, enum and flag names and lists, in the same order. Compared
   with what Kiln's own snapshot reader answers, on one build of the dedicated server (every item, template, skill node and

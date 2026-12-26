@@ -138,6 +138,13 @@ class Lab:
 
     def call(self, op, timeout=None, **args):
         """One request; the reply's JSON. Raises LabBotError when it is not ok."""
+        rep = self.ask(op, timeout, **args)
+        if not rep.get("ok"):
+            raise LabBotError(f"{op}: {rep.get('error')}")
+        return rep
+
+    def ask(self, op, timeout=None, **args):
+        """One request; the reply's JSON, also when it is not ok. Raises NoAnswer when none came."""
         for key in ("target", "entity"):
             if isinstance(fixture := args.get(key), Fixture):
                 args[key], args["serial"] = fixture
@@ -165,8 +172,6 @@ class Lab:
                 # else: the reply to an earlier request that gave up waiting: dropped
             self.peer.messages = keep
             if rep is not None:
-                if not rep.get("ok"):
-                    raise LabBotError(f"{op}: {rep.get('error')}")
                 return rep
             self.peer.pump(0.05)
         raise NoAnswer(f"{op}: no reply in {timeout or self.timeout:.0f} s")

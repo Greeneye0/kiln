@@ -1,0 +1,10 @@
+{
+  "id": "gate-shroudforge-fault",
+  "name": "gate ShroudForge with a mistake (lab only)",
+  "version": "1.0.0",
+  "description": "Lab only: fails a second after the world runs, beside a mod that works.",
+  "authors": ["Kiln contributors"],
+  "license": "MIT",
+  "dependencies": [],
+  "capabilities": ["runtime"]
+}

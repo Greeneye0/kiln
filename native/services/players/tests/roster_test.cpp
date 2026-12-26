@@ -9,7 +9,7 @@
 using kiln::players::LogTracker;
 #include "roster.inc"
 
-static std::vector<KilnPlayerEvent> scan(uint64_t step, uint32_t peer, uint64_t account) {
+static std::vector<KilnPlayerEvent> scan(uint64_t step, uint32_t peer, uint64_t account, uint64_t steam = 0) {
     std::array<uint32_t, LogTracker::kSlots> peers{};
     peers[0] = peer;
     std::vector<KilnPlayer> now(1);
@@ -21,6 +21,8 @@ static std::vector<KilnPlayerEvent> scan(uint64_t step, uint32_t peer, uint64_t 
     player.name[0] = 'A';
     player.name_len = 1;
     player.account_id = account;
+    player.steam_id = steam;
+    if (steam) player.flags |= KILN_PLAYER_HAS_STEAM_ID;
     const bool layout_ok = true;
 #include "roster_diff.inc"
     return fired;
@@ -40,4 +42,16 @@ int main() {
     assert(reconnected.size() == 2 && reconnected[0].kind == KILN_PLAYER_LEFT && reconnected[0].player.joined_step == 4);
     assert(reconnected[1].kind == KILN_PLAYER_JOINED && reconnected[1].player.joined_step == 6);
     assert(g_snapshot.front().joined_step == 6);
+    // The log frees its slot a moment before the record goes: the player leaves with the Steam id they had (kiln#465).
+    const auto known = scan(7, 256, 8, 41);
+    assert(known.size() == 2 && known[0].player.steam_id == 0 && known[1].player.steam_id == 41);
+    assert(scan(8, 256, 8).empty() && g_snapshot.front().steam_id == 41);
+    assert(g_snapshot.front().flags & KILN_PLAYER_HAS_STEAM_ID);
+    const auto next = scan(9, 320, 9, 42);
+    assert(next.size() == 2 && next[0].kind == KILN_PLAYER_LEFT && next[0].player.steam_id == 41);
+    assert(next[1].kind == KILN_PLAYER_JOINED && next[1].player.steam_id == 42);
+    // A Steam id that comes a moment after the join is kept as well, and never goes over to the next session.
+    assert(scan(10, 384, 10).size() == 2 && g_snapshot.front().steam_id == 0);
+    assert(scan(11, 384, 10, 43).empty() && scan(12, 384, 10).empty() && g_snapshot.front().steam_id == 43);
+    assert(scan(13, 448, 11).size() == 2 && g_snapshot.front().steam_id == 0);
 }

@@ -1,11 +1,12 @@
 //! Where this build of the launcher is distributed, which decides whether it updates itself:
-//! - `direct` (frostdev.io, GitHub Releases): the self-update (crate::selfupdate) is compiled in.
+//! - `direct` (frostdev.io, GitHub Releases): the program links the self-update (crate kiln-launcher-update).
 //! - `nexus` (Nexus Mods): no self-update at all. Nexus Mods does not allow programs that update themselves, so this
 //!   build has no updater plugin, no update feeds and no updater key (tauri.nexus.conf.json removes it from the
 //!   config); the `update_*` commands report updates as disabled and never touch the network. New versions come
 //!   from the Kiln page on Nexus Mods ([`NEXUS_PAGE`]), which the UI only links to.
 //!
-//! The cargo feature `self-update` (on by default) is the switch: on = direct, off (`--no-default-features`) = nexus.
+//! The program's cargo feature `self-update` (on by default) is the switch: on = direct, off (`--no-default-features`) =
+//! nexus. This library is the same in both: it asks whether the program brought a self-update (crate::program).
 //! tools/release/release.sh builds both (docs/kiln/launcher/releasing.md, "The two builds").
 
 use serde::{Deserialize, Serialize};
@@ -19,17 +20,15 @@ pub enum Distribution {
     Nexus,
 }
 
-/// This build's distribution.
-pub const CURRENT: Distribution = if cfg!(feature = "self-update") { Distribution::Direct } else { Distribution::Nexus };
+/// This program's distribution.
+pub fn current() -> Distribution {
+    if crate::program::get().self_update.is_some() { Distribution::Direct } else { Distribution::Nexus }
+}
 
 // The release scanner requires this positive identity in every launcher executable. Black-box the reference so
 // optimizers and stripping cannot fold away the marker used by the headless selftest.
 pub fn build_marker() -> &'static str {
-    #[cfg(feature = "self-update")]
-    const MARKER: &str = "KILN-LAUNCHER-DISTRIBUTION:direct:self-update=1";
-    #[cfg(not(feature = "self-update"))]
-    const MARKER: &str = "KILN-LAUNCHER-DISTRIBUTION:nexus:self-update=0";
-    std::hint::black_box(MARKER)
+    std::hint::black_box(crate::program::get().distribution_marker)
 }
 
 /// Where this build's Kiln runtime comes from, black-boxed like [`build_marker`] so the release scanner can read it in
@@ -42,10 +41,11 @@ pub fn runtime_marker() -> &'static str {
     std::hint::black_box(MARKER)
 }
 
-/// (dev.29) This launcher's beta number when it is a test build (build.rs bakes `KILN_LAUNCHER_BETA`; only with the beta
-/// channel), else None. In every build: a Nexus build is never a test build (they go to frostdev.io and GitHub only).
+/// (dev.29) This launcher's beta number when it is a test build (the program's build.rs bakes `KILN_LAUNCHER_BETA`; only
+/// with the beta channel), else None. In every build: a Nexus build is never a test build (they go to frostdev.io and
+/// GitHub only).
 pub fn beta() -> Option<u32> {
-    env!("KILN_LAUNCHER_BUILD_BETA").parse().ok().filter(|n| *n > 0)
+    crate::program::get().beta()
 }
 
 /// The Kiln page on Nexus Mods: where a Nexus build's new versions are (opened in the browser; nothing is fetched).
@@ -67,7 +67,7 @@ impl Distribution {
 
 impl Default for Distribution {
     fn default() -> Self {
-        CURRENT
+        current()
     }
 }
 
@@ -76,13 +76,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_feature_is_the_distribution() {
-        assert_eq!(CURRENT.self_updates(), cfg!(feature = "self-update"));
-        assert!(build_marker().contains(&format!(":{}:self-update={}", CURRENT.as_str(), u8::from(CURRENT.self_updates()))));
-        // only a direct build downloads its runtime (Cargo.toml: runtime-fetch brings self-update)
+    fn without_a_self_update_it_is_the_nexus_build() {
+        // the direct program and both markers: the program's own tests (main.rs)
+        assert_eq!(current(), Distribution::Nexus);
+        assert_eq!(Distribution::default(), current());
+        assert!(!current().self_updates() && Distribution::Direct.self_updates());
+        assert!(build_marker().ends_with(":nexus:self-update=0"));
         assert!(runtime_marker().ends_with(if cfg!(feature = "runtime-fetch") { ":fetch" } else { ":carried" }));
-        assert!(CURRENT == Distribution::Direct || !cfg!(feature = "runtime-fetch"));
-        assert_eq!(CURRENT.as_str(), if cfg!(feature = "self-update") { "direct" } else { "nexus" });
+        assert_eq!((Distribution::Nexus.as_str(), Distribution::Direct.as_str()), ("nexus", "direct"));
         assert_eq!(serde_json::to_value(Distribution::Nexus).unwrap(), "nexus");
         assert_eq!(serde_json::to_value(Distribution::Direct).unwrap(), "direct");
         assert!(NEXUS_PAGE.starts_with("https://www.nexusmods.com/"));

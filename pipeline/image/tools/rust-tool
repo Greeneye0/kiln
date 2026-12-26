@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# cargo, rustc and rustdoc of this image. Kiln is built with more than one Rust, so there is no default:
+#   1. a rust-toolchain.toml in this folder or above it decides, as with rustup;
+#   2. else the part that KILN_RUST names (pipeline/image/lock.toml, [[rust.part]]).
+# What cargo starts itself keeps cargo's version. RUSTUP_TOOLCHAIN from outside counts for nothing: it would win over a
+# rust-toolchain.toml, and that is how a release once shipped a part from the wrong compiler.
+name=${0##*/} parts=/etc/kiln-image/rust-parts.txt
+if [ -z "$KILN_RUST_PICKED" ]; then
+  d=$PWD from=
+  while :; do
+    if [ -f "$d/rust-toolchain.toml" ]; then
+      from=$d/rust-toolchain.toml
+      KILN_RUST_PICKED=$(sed -n "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$from")
+      break
+    fi
+    [ -n "$d" ] || break
+    d=${d%/*}
+  done
+  if [ -z "$from" ]; then
+    [ -n "$KILN_RUST" ] || { echo "$name: which Rust? No rust-toolchain.toml in $PWD or above it, and KILN_RUST names no part. Parts:" >&2; sed 's/^/  /' "$parts" >&2; exit 2; }
+    from="part $KILN_RUST"
+    KILN_RUST_PICKED=$(sed -n "s/^$KILN_RUST \([^ ]*\) .*/\1/p" "$parts")
+    [ -n "$KILN_RUST_PICKED" ] || { echo "$name: KILN_RUST=$KILN_RUST is no part of this image. Parts:" >&2; sed 's/^/  /' "$parts" >&2; exit 2; }
+  fi
+  export KILN_RUST_PICKED
+fi
+for t in "$RUSTUP_HOME/toolchains/$KILN_RUST_PICKED"-*; do
+  [ -x "$t/bin/$name" ] || { echo "$name: ${from:-cargo} wants Rust $KILN_RUST_PICKED, which this image does not have. Add it to pipeline/image/lock.toml and build the image again (pipeline/image/README.md)" >&2; exit 2; }
+done
+RUSTUP_TOOLCHAIN=$KILN_RUST_PICKED exec "/opt/cargo/bin/$name" "$@"

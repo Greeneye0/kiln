@@ -2,7 +2,8 @@
   <!-- Helper of tools/release/apicompat.sh (built on demand into $KILN_OUT, never shipped): reads the findings that
        Microsoft.DotNet.ApiCompat.Tool writes as a suppression file, drops the ones on [Experimental] API of the baseline,
        and prints one readable line per finding. Compiles against the Roslyn assemblies inside the ApiCompat tool
-       package (KilnRoslynDir), so it needs no package of its own. -->
+       package (KilnRoslynDir). Without that folder, in the full check's one managed build, it takes the Roslyn package of
+       Kiln.Analyzers/tools/ApiScan. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -11,13 +12,17 @@
     <LangVersion>latest</LangVersion>
     <RollForward>Major</RollForward>
     <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(KilnRoslynDir)' == ''">
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KilnRoslynDir)' != ''">
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(KilnRoslynDir)/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(KilnRoslynDir)/Microsoft.CodeAnalysis.CSharp.dll" />
   </ItemGroup>
   <Target Name="_KilnCheckRoslyn" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="'$(KilnRoslynDir)' == '' or !Exists('$(KilnRoslynDir)/Microsoft.CodeAnalysis.dll')"
+    <Error Condition="'$(KilnRoslynDir)' != '' and !Exists('$(KilnRoslynDir)/Microsoft.CodeAnalysis.dll')"
            Text="KilnRoslynDir must point at the codeanalysis folder of Microsoft.DotNet.ApiCompat.Tool (tools/release/apicompat.sh sets it)" />
   </Target>
 </Project>

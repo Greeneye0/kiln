@@ -1,0 +1,191 @@
+# The rules on the sources, one entry each (they were the first stages of tools/check.sh). They need no build.
+# pipeline/run/rule.py runs the rule script: its exit 1 is a finding, everything else means the rule could not run.
+schema = 1
+
+[check.catalogue]
+run      = "pipeline/run/rule.py --find ': ' tools/pipe/complete.py ."
+src      = ["pipeline/**", "tools/pipe/*.py", "**/*.py", "**/*.sh", "**/*.mjs", "**/*.js", "**/*.ts", "**/*.tsx", "**/*Tests.csproj",
+            "managed/tests/*/*.csproj", "**/tests/*.rs", "!**/third_party/**"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "pipeline"
+protects = "that a new test runs somewhere"
+why      = "no file that looks like a test, and no tool with --check, is without an entry"
+
+# A rule that looks for files by a pattern, or skips what it cannot find, is green about files that its entry forgot. This runs each
+# with the whole repository and compares what it opens.
+[check.rule-views]
+run      = "pipeline/run/rule.py --find ': ' tools/pipe/views.py ."
+src      = ["**/*", "!native/third_party/**", "!third_party/shroudforge"]   # no rule looks into the submodule; fork-pins reads its commit
+tier     = "full"
+class    = "pure"
+cores    = 4
+ram_gb   = 6
+est_s    = 25
+owner    = "pipeline"
+protects = "that a rule sees in pipe what it sees in the repository"
+why      = "no rule script opens a file that its entry does not name"
+
+[check.api-record]
+run      = "pipeline/run/rule.py --find '^  ' tools/release/api-gate.sh record --worktree"
+# the three files outside managed/ hold the record of the final 0.x mod API (tools/release/lib/apigate.py)
+src      = ["managed/**", "tools/release/api-gate.sh", "tools/release/lib/*.py", "crates/kiln-manage/src/profile.rs",
+            "crates/kiln-manage/src/semver.rs", "schema/fixtures/semver/api-requirement.json"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "framework"
+protects = "the public API that mods are built against"
+why      = "the API record is sound (PublicAPI.Shipped.txt, PublicAPI.Unshipped.txt)"
+
+[check.sigdb-records]
+run      = "pipeline/run/rule.py --warn '^  warning: qualification ' tools/sigport/build_record.py check"
+src      = ["sigdb/**", "tools/sigport/**", "native/**", "managed/**", "docs/kiln/**", "agent/**", "regmap/**", "schema/**", "crates/**",
+            "launcher/src/**", "launcher/src-tauri/**", "mods/**", "templates/**", "runner/**", "gpl/**"]
+tier     = "edit"
+class    = "pure"
+est_s    = 2
+owner    = "game data"
+protects = "that a feature is not called good on a game build nobody checked"
+why      = "every build record lists each declared name with a level"
+
+[check.registry-schemas]
+# registry-check.sh holds the registry freeze against the last release's sources: a step has no release tags
+run      = "pipeline/run/rule.py pipeline/run/registry-check.sh"
+deps     = ["fetch-last-source"]
+fix      = "pipeline/run/generate.py tools/registrygen/registrygen.py"
+fixes    = ["docs/kiln/modding/registries/*.md", "docs/re/game-functions.md", "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs",
+            "managed/services/Kiln.Gate/Generated/*.gen.cs", "managed/services/Kiln.Hooks/Generated/*.gen.cs",
+            "managed/services/Kiln.Registry/Generated/*.cs", "native/core/abi/game_functions.g.h", "native/core/abi/game_functions/*.g.h",
+            "native/core/src/gate*_schema.g.h", "native/services/content/registry/schema.g.h", "schema/registry-section.schema.json"]
+src      = ["schema/**", "sigdb/**", "regmap/**", "native/core/**", "native/services/content/**", "managed/services/Kiln.Registry/**",
+            "managed/services/Kiln.Gate/**", "managed/services/Kiln.Hooks/**", "managed/Kiln.Analyzers/**", "managed/**/PublicAPI.*.txt",
+            "docs/kiln/modding/**",
+            "docs/re/game-functions.md", "tools/registrygen/**", "tools/impact/data/configs.json", "pipeline/run/registry-check.sh",
+            "tools/release/lib/*.py"]
+tier     = "edit"
+class    = "pure"
+est_s    = 2
+owner    = "game data"
+protects = "the registry API and its pages"
+why      = "the registry schemas are sound, and the files made from them are current"
+
+[check.registry-regmap]
+run      = "pipeline/run/rule.py --message '^regmap_check: (?!.* rows resolved, )' --find '^regmap_check: (?!.* rows resolved, )' tools/registrygen/regmap_check.py"
+src      = ["schema/**", "sigdb/**", "regmap/**", "tools/registrygen/**", "managed/**/PublicAPI.*.txt"]
+tier     = "edit"
+class    = "pure"
+cores    = 4
+ram_gb   = 3
+est_s    = 5
+owner    = "game data"
+protects = "that a registry field reaches the game's record on every supported build"
+why      = "regmap routes every registry row, and the record digests are right"
+
+[check.registry-views]
+run      = "pipeline/run/rule.py tools/registrygen/views_check.py --root ."
+src      = ["regmap/**", "tools/registrygen/**"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "game data"
+protects = "the live views of registries"
+why      = "the view alias table is sound"
+
+[check.registry-equip-bonus]
+run      = "pipeline/run/rule.py tools/typegen/equip_bonus.py --check"
+fix      = "pipeline/run/generate.py tools/typegen/equip_bonus.py"
+fixes    = ["managed/services/Kiln.Blocks/Items/EquipBonus.g.cs", "native/services/content/registry/gear_rows.g.h", "schema/kiln-blocks.schema.json"]
+src      = ["managed/services/Kiln.Blocks/Items/EquipBonus.g.cs", "native/services/content/registry/gear_rows.g.h",
+            "schema/kiln-blocks.schema.json", "tools/typegen/*"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "game data"
+protects = "gear bonuses"
+why      = "the gear bonus table's outputs are current"
+
+[check.bundle-components]
+run      = "pipeline/run/python-test.py tools/release/test_stage_bundle.py"
+src      = ["tools/release/**", "tools/package/**", "tools/sigport/sides.py", "regmap/**", "sigdb/**", "schema/**", "crates/kiln-manage/src/**", "native/CMakeLists.txt",
+            "native/plugins/*/CMakeLists.txt", "native/services/*/CMakeLists.txt", "native/core/abi/*.h", "native/core/src/profile.h",
+            "managed/Kiln.Api/Mods.cs", "mods/Kiln.Admin/kiln.mod.json", "agent/skills/kiln-modding/references/versions.md",
+            "tools/deploy-server.sh", "VERSION"]
+tier     = "edit"
+class    = "pure"
+est_s    = 2
+owner    = "release"
+protects = "that an installation is complete"
+why      = "stage.sh: one component per bundle path, every side's regmap and sigdb complete, every component declared"
+
+[check.docs-drift]
+run      = "pipeline/run/rule.py tools/docs-site/drift.py"
+src      = ["agent/**", "crates/**", "docs/**", "gpl/**", "launcher/**", "managed/**", "mods/**", "native/**", "regmap/**", "runner/**", "schema/**",
+            "sigdb/**", "templates/**", "tools/**", "docker/**", "*", "!native/third_party/**"]
+tier     = "edit"
+class    = "pure"
+est_s    = 6
+owner    = "docs"
+protects = "that the pages name what exists"
+why      = "names, versions, facts, map and stale: the docs and the skill match the code"
+
+[check.docs-snippets]
+run      = "pipeline/run/rule.py tools/docs-site/snippets.py --check"
+fix      = "pipeline/run/generate.py tools/docs-site/snippets.py"
+fixes    = ["managed/tests/Kiln.DocSnippets.Tests/Generated/*.snippets.cs"]
+src      = ["agent/**/*.md", "docs/kiln/**/*.md", "managed/tests/Kiln.DocSnippets.Tests/**", "tools/docs-site/*"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "docs"
+protects = "that the examples compile"
+why      = "the docs' C# snippets and Generated/ agree (managed-check compiles them)"
+
+[check.game-access]
+run      = "pipeline/run/rule.py --find '^gate-check: FAIL' tools/gate/gate_check.py"
+src      = ["native/**/*.cpp", "native/**/*.h", "native/**/*.hpp", "native/**/*.c", "sigdb/symbols/**", "tools/gate/*", "managed/services/Kiln.Gate/**",
+            "schema/**", "crates/kiln-manage/src/manifest.rs", "docs/kiln/modding/manifest.md", "managed/Kiln.Host/GateGeneration.cs",
+            "native/services/content/tests/gate_generation_cases.json"]   # four of the six places of the Gate's switch API
+tier     = "edit"
+class    = "pure"
+cores    = 4
+est_s    = 5
+owner    = "framework"
+protects = "that game memory is touched in one place"
+why      = "no native source reads or writes game memory outside the Gate"
+
+[check.game-values]
+run      = "pipeline/run/rule.py --find '^game-values: FAIL ' --warn '^game-values: (WARN |stale allowlist row)' tools/gate/game_values.py"
+src      = ["native/**", "managed/**", "mods/**", "sigdb/types/**", "tools/gate/*", "!native/third_party/**"]
+env      = ["KILN_GAME_VALUES_WARN"]
+tier     = "edit"
+class    = "pure"
+cores    = 4
+est_s    = 5
+owner    = "framework"
+protects = "that a game update does not leave an old number in the code"
+why      = "no game value is compiled in: each comes from the build's data, or is exempt with a reason"
+
+[check.capdeps]
+run      = "pipeline/run/rule.py --find '^capdeps: ERROR' --warn '^capdeps: WARN' tools/capdeps/capdeps.py"
+fix      = "pipeline/run/generate.py tools/capdeps/capdeps.py --fix"
+fixes    = ["sigdb/capabilities/*.json", "sigdb/capabilities/anchors/*.json"]
+src      = ["sigdb/**", "tools/capdeps/*", "native/**", "managed/**", "regmap/**", "schema/**", "crates/**", "docs/**", "mods/**", "gpl/**", "tools/**",
+            "launcher/src/**", "launcher/src-tauri/**", "templates/**", "runner/**"]
+tier     = "full"
+class    = "pure"
+est_s    = 9
+owner    = "game data"
+protects = "that a capability says what it rests on in the game"
+why      = "the capability manifest names code that is there (sigdb/capabilities)"
+
+[check.terrain-docs]
+run      = "pipeline/run/rule.py --find '^FAIL' bash managed/tests/Kiln.Terrain.Tests/doc-contract.sh"
+src      = ["managed/tests/Kiln.Terrain.Tests/doc-contract.sh", "docs/kiln/services/terrain.md", "docs/kiln/services/caps.md", "docs/kiln/modding/limits.md"]
+tier     = "edit"
+class    = "pure"
+est_s    = 1
+owner    = "docs"
+protects = "that a mod author knows when terrain is written over and when it is not"
+why      = "the terrain pages say what adoption, the 25% rule and the shared budget do"
