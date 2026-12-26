@@ -486,7 +486,9 @@ fn windows_forms_through_the_whole_check() {
     // a drive root gets a Kiln subfolder; `\\?\` is taken off; spaces and non-ASCII letters pass
     assert_eq!(target(r"D:\"), r"D:\Kiln");
     assert_eq!(target(r"\\?\D:\"), r"D:\Kiln");
-    assert_eq!(target(r"\\?\E:\Games"), r"E:\Games");
+    // (a folder no PC has: the check looks at the disk, and a non-empty E:\Games, which many have, gets the subfolder)
+    let absent = format!(r"E:\Games {} absent", std::process::id());
+    assert_eq!(target(&format!(r"\\?\{absent}")), absent);
     assert_eq!(target(r"E:\Spiele Ordner\Jörg Müller\データ"), r"E:\Spiele Ordner\Jörg Müller\データ");
     // what the game reads may be 259 characters long; a longer path is refused, never an error of the check
     let n = df::WINDOWS_MAX_PATH - 3 - 1 - rel.len();
