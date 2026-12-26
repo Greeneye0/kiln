@@ -188,6 +188,16 @@ public sealed class CharacterBonesTests : IDisposable
     }
 
     [Fact]
+    public void The_next_player_with_the_same_entity_has_none_of_the_last_ones_turns()
+    {
+        // a turn this PC set on a player who left stayed on the id: the next player in the slot had their head turned
+        Assert.True(CharacterBones.Set(P, "j17_Head", BoneTurn.Euler(0, 90, 0)));
+        Assert.Single(CharacterBones.Of(P, "j17_Head"));
+        BoneRuntime.Gone(P);
+        Assert.Empty(CharacterBones.Of(P, "j17_Head"));
+    }
+
+    [Fact]
     public void Turns_have_Of_and_Clear_and_apply_in_the_order_of_the_mod_ids()
     {
         Frill();
