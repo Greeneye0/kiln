@@ -84,6 +84,9 @@ void after_present() {}
 
 namespace kui::scene {  // scene surfaces (0.2.0-dev.33.3): none in this harness (draw, hk_present, hk_destroy_device call them)
 bool due() { return false; }
+bool probes_due() { return false; }
+bool record_probes(const kui::faces::Frame&) { return false; }
+void probes_submitted(uint64_t, bool) {}
 bool plan(const kui::faces::Frame&) { return false; }
 bool prepare(const kui::faces::Frame&) { return false; }
 bool samples_depth() { return false; }
