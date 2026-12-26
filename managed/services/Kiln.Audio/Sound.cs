@@ -788,7 +788,8 @@ internal static unsafe class Lengths
         lock (Lock) return Unheard.ContainsKey(h.Value);
     }
 
-    /// <summary>Tests: another table counts its handles from the start again, so no number keeps its old end.</summary>
+    /// <summary>Tests: another table counts its handles from the start again, so no number keeps its old end, and nothing
+    /// looks for kiln.audio in the background until the next sound is watched.</summary>
     internal static void ForgetForTests()
     {
         lock (Lock)
@@ -796,6 +797,8 @@ internal static unsafe class Lengths
             Live.Clear();
             Ended.Clear();
             Unheard.Clear();
+            _timer?.Dispose();
+            _timer = null;
         }
     }
 
