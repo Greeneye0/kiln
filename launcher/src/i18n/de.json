@@ -11598,6 +11598,7 @@
       "changed": "Deine Mods haben sich inzwischen geändert.",
       "gone": "Das Profil oder die neue Version ist weg.",
       "disk": "Kiln konnte seine Dateien nicht schreiben. Prüfe, ob die Festplatte voll ist.",
+      "space": "Kiln braucht {needed} freien Speicherplatz, aber nur {free} sind frei.",
       "canceled": "Du hast abgebrochen.",
       "unknown": "Wurde nicht installiert.",
       "stops": "{other} würde nicht mehr laufen. Es wurde nichts geändert."

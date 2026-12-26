@@ -609,7 +609,7 @@ fn special_oversized_deep_and_non_utf8_sources_are_refused_before_import() {
     let dirs = DataDirs::at(t.0.join("data"));
     let g = game(&t.0);
     let huge = t.0.join("huge.dll");
-    std::fs::File::create(&huge).unwrap().set_len(quick::MAX_IMPORT_FILE + 1).unwrap();
+    std::fs::File::create(&huge).unwrap().set_len((512 << 20) + 1).unwrap();
     assert_eq!(quick::add_with(&dirs, &g, &[huge], false, &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
     let deep = t.0.join("deep");
     let mut leaf = deep.clone();

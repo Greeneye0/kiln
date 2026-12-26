@@ -133,6 +133,7 @@ pub mod library;
 pub mod outside_mods;
 pub mod addons;
 pub mod mod_package;
+mod mod_size;
 pub mod manifest;
 pub mod community_libraries;
 #[cfg(feature = "zip")]
