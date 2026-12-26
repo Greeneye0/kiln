@@ -18986,7 +18986,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "7e832442e8a255bfd059dd9e2b089511d6f43c0d510ad99d129b4eb540cbac2c",
+    "src/layout.rs": "8d5f6a9e76932cd8470b4e56ecd5c4fd463a616d708e0f95dd12bba97300186a",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19148,7 +19148,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "92e70506990cf973a5a9208bc078ecefa4715786b96f28c3ef92940c9c469dc1"
+    "src/services/mod.rs": "34916400ecc96ce6309d4d75c88d7c4748e06e7858fc0871bce1194aaa2764a5"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
