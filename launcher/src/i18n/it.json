@@ -1,4 +1,8 @@
 {
+  "processCheck": {
+    "question": "Kiln non può controllare quali programmi sono in esecuzione. Per proteggere i file, chiudi Enshrouded e i server su questo computer. Sono chiusi?",
+    "confirm": "Sì, continua"
+  },
   "companions": {
     "off": "Il supporto GreenEye è disattivato in Runtime",
     "missing": "Manca kiln-greeneye.dll",

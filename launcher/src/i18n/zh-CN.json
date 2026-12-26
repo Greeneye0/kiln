@@ -1,4 +1,8 @@
 {
+  "processCheck": {
+    "question": "Kiln 无法检查哪些程序正在运行。为保护文件，请关闭 Enshrouded 和这台电脑上的所有服务器。都已关闭吗？",
+    "confirm": "是，继续"
+  },
   "companions": {
     "off": "运行时中已关闭 GreenEye 支持",
     "missing": "缺少 kiln-greeneye.dll",

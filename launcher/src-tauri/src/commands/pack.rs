@@ -91,7 +91,7 @@ pub async fn pack_update(app: AppHandle, request: pack::UpdateRequest) -> Result
 
 /// Whether a game's process runs (the update's "the game holds the profile" check).
 pub(crate) fn game_runs(g: &kiln_manage::game::GameInstall) -> Result<bool, Error> {
-    Ok(kiln_manage::proc::find_game(g)?.is_some())
+    Ok(kiln_manage::proc::check_game(g)?.is_some())
 }
 
 /// The launcher log's line for an update.

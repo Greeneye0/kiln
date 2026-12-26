@@ -1,4 +1,8 @@
 {
+  "processCheck": {
+    "question": "Kiln ne peut pas vérifier quels programmes sont en cours d’exécution. Pour protéger vos fichiers, fermez Enshrouded et les serveurs de cet ordinateur. Sont-ils fermés ?",
+    "confirm": "Oui, continuer"
+  },
   "companions": {
     "off": "La prise en charge de GreenEye est désactivée dans Runtime",
     "missing": "kiln-greeneye.dll est introuvable",

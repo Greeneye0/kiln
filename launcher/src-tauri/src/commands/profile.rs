@@ -200,7 +200,7 @@ fn reapply_with(d: &kiln_manage::paths::DataDirs, g: &kiln_manage::game::GameIns
     };
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    if kiln_manage::proc::find_game(g).ok().flatten().is_some() {
+    if kiln_manage::proc::check_game(g).map_or_else(|e| kiln_manage::proc::table_unavailable(&e) || e.code == kiln_manage::ErrorCode::Canceled, |p| p.is_some()) {
         return Some(None);
     }
     let before = profile::read_game_profile(&g.path).ok().flatten().map(|f| f.generation);

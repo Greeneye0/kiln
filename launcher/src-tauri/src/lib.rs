@@ -20,6 +20,7 @@ pub mod deck;
 #[cfg(target_os = "linux")]
 pub mod dialog;
 pub mod dialog_folder;
+mod process_check;
 /// The window's app id and icon on Linux, the AppImage's app menu entry.
 pub mod desktop;
 pub mod distribution;
@@ -115,6 +116,7 @@ pub fn run(program: &'static program::Program) {
         .manage(commands::app::restart_env())
         .register_uri_scheme_protocol("kiln-asset", |_ctx, req| assets::serve(req.uri().path()))
         .setup(|app| {
+            process_check::setup(app.handle());
             // the release version the relay hears, as About shows it (commands/community.rs)
             commands::community::set_version(app.handle());
             // the Python a cook runs on, told before anything can wake the background cook

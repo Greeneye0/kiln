@@ -1,4 +1,8 @@
 {
+  "processCheck": {
+    "question": "Kiln nie może sprawdzić, które programy są uruchomione. Aby chronić pliki, zamknij Enshrouded i wszystkie serwery na tym komputerze. Czy są już zamknięte?",
+    "confirm": "Tak, kontynuuj"
+  },
   "companions": {
     "off": "Obsługa GreenEye jest wyłączona w Środowisku",
     "missing": "Brakuje pliku kiln-greeneye.dll",

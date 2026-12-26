@@ -1,4 +1,8 @@
 {
+  "processCheck": {
+    "question": "O Kiln não consegue verificar quais programas estão em execução. Para proteger seus arquivos, feche o Enshrouded e os servidores neste computador. Já fechou tudo?",
+    "confirm": "Sim, continuar"
+  },
   "companions": {
     "off": "O suporte ao GreenEye está desativado em Ambiente de execução",
     "missing": "Falta o arquivo kiln-greeneye.dll",

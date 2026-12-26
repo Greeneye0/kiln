@@ -3,6 +3,15 @@
 The formats, flows, names and module boundaries the launcher, kilnctl and the runtime share. Admin transport:
 [admin-protocol.md](admin-protocol.md).
 
+Since 1.0, a process lookup can find a program, find no match, or return
+`consent_required` with `detail.kind` equal to `processTableUnavailable`. The last
+answer means this system has no supported reader or Linux could not list processes.
+For changes that require a closed game, the launcher's worker asks the player in a
+native dialog. The `kiln://process-check-words` event supplies the translated wording.
+Only the native confirmation applies to the current operation. Read-only status checks
+never grant permission. A running game or a Windows access error still blocks changes.
+See [kilnctl](../kilnctl.md) for the command-line flag.
+
 Adding optional fields, new commands, new error codes or new enum values at the end is fine; every reader must
 ignore unknown keys. Anything else is a format change: update every reader with it.
 

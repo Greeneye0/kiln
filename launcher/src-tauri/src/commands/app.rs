@@ -445,7 +445,8 @@ pub fn spawn_task_to(
         let _writing = (!alone).then(crate::state::writing);
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if !alone && let Some(e) = crate::snapshot::startup::refusal() { return Err(e); }
-            work(&mut p)
+            if p.task.kind == "mod_updates_auto" { work(&mut p) }
+            else { crate::process_check::interactive(|| work(&mut p)) }
         }))
             .unwrap_or_else(|_| Err(Error::new(ErrorCode::Internal, "the task panicked (a bug; see launcher.log)")));
         drop(_writing);

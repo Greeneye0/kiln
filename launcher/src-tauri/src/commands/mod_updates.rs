@@ -56,14 +56,23 @@ mod imp {
 
     static NEWS: Mutex<News> = Mutex::new(News { notes: Vec::new(), applied: Vec::new() });
 
+    // Reading the update list or a plan grants no permission to change files.
+    // An unknown state is checked again when putting the update in or undoing it.
+    fn for_preview(g: &GameInstall) -> kiln_manage::Result<bool> {
+        match kiln_manage::proc::find_game(g) {
+            Err(e) if kiln_manage::proc::table_unavailable(&e) => Ok(true),
+            result => Ok(result?.is_some() || crate::commands::launch::busy_starting(&g.id)),
+        }
+    }
+
     /// The game runs, or this launcher is starting it: its mods are read before its process can be seen.
     fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
-        Ok(kiln_manage::proc::find_game(g)?.is_some() || crate::commands::launch::busy_starting(&g.id))
+        Ok(kiln_manage::proc::check_game(g)?.is_some() || crate::commands::launch::busy_starting(&g.id))
     }
 
     /// The process alone: Play's own first step, taken inside the start it belongs to.
     fn process_runs(g: &GameInstall) -> kiln_manage::Result<bool> {
-        Ok(kiln_manage::proc::find_game(g)?.is_some())
+        Ok(kiln_manage::proc::check_game(g)?.is_some())
     }
 
     /// Calls `f` with everything the engine cannot find out by itself. `game_id`: the game on screen.
@@ -210,7 +219,7 @@ mod imp {
         blocking(move || {
             let dirs = dirs()?;
             let statuses = statuses()?;
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| match server_of(&profile) {
+            with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| match server_of(&profile) {
                 Some(server) => servers::rows(&dirs, ctx, server, &statuses),
                 None => rows(&dirs, ctx, &profile, &statuses),
             })
@@ -236,7 +245,7 @@ mod imp {
         blocking(move || {
             let dirs = dirs()?;
             let statuses = statuses()?;
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
+            with_ctx(&dirs, game_id.as_deref(), &for_preview, |ctx| {
                 if let Some(server) = server_of(&profile) {
                     return servers::plan(&dirs, ctx, server, statuses, mods.as_deref(), &confirmed);
                 }
@@ -479,7 +488,7 @@ mod imp {
     }
 
     pub(super) async fn server_preview(game_id: Option<String>, server: String, history: u64) -> Result<Value, Error> {
-        blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| servers::preview(ctx, &server, history))).await
+        blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &for_preview, |ctx| servers::preview(ctx, &server, history))).await
     }
 
     pub(super) async fn server_back(game_id: Option<String>, server: String, history: u64, settings: Option<SettingsChoice>) -> Result<Value, Error> {
