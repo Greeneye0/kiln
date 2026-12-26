@@ -9,17 +9,29 @@ namespace Kiln;
 /// <summary>Progress of the local outline. Drawn means the last frame submitted the faces, which can still be occluded. Since 1.0.</summary>
 public enum LocalSilhouetteState
 {
+    /// <summary>No mod asks for an outline.</summary>
     Inactive,
+    /// <summary>The player is in a menu or on a loading screen.</summary>
     NotInPlay,
+    /// <summary>The player can be seen, so there is nothing to outline.</summary>
     NotInvisible,
+    /// <summary>This version of the game doesn't give the player's pose.</summary>
     PoseUnavailable,
+    /// <summary>No recent pose of the player yet.</summary>
     WaitingForPose,
+    /// <summary>The player's models are still loading.</summary>
     WaitingForModels,
+    /// <summary>None of the player's models could be read.</summary>
     NoModels,
+    /// <summary>The camera isn't known in this frame.</summary>
     NoCamera,
+    /// <summary>The player is outside the picture.</summary>
     OutOfView,
+    /// <summary>The outline is ready and waits for the next frame.</summary>
     WaitingForDraw,
+    /// <summary>The last frame drew the outline. Something can still stand in front of it.</summary>
     Drawn,
+    /// <summary>The graphics card or the renderer couldn't draw it.</summary>
     RendererUnavailable,
 }
 

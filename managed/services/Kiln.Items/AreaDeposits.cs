@@ -13,32 +13,59 @@ public sealed class DepositTarget
     public int BaseIndex { get; }
     /// <summary>The station, or None for a base index.</summary>
     public EntityId Station { get; }
+    /// <summary>The base with this index, zero or higher.</summary>
     public static DepositTarget ForBase(int index) => index >= 0 ? new(index, default) : throw new ArgumentOutOfRangeException(nameof(index));
+    /// <summary>The base this Quick Stack Station stands in.</summary>
     public static DepositTarget ForStation(EntityId station) => !station.IsNone ? new(-1, station) : throw new ArgumentException("no station", nameof(station));
 }
 
 /// <summary>Limit a deposit to the first MaxChests eligible chests. Zero (the default) means the whole base. Since 1.0.0.</summary>
 public sealed class DepositOptions
 {
+    /// <summary>The most chests to try. Zero means every chest in the base.</summary>
     public int MaxChests { get; init; }
 }
 
 /// <summary>Committed (possibly zero items), rolled back, or unable to run in the player's own pass. Since 1.0.0.</summary>
-public enum DepositOutcome { Done = 1, Refused = 2, NotRun = 3 }
+public enum DepositOutcome
+{
+    /// <summary>The game stored what fit, which can be nothing.</summary>
+    Done = 1,
+    /// <summary>The game took the whole deposit back. Nothing moved.</summary>
+    Refused = 2,
+    /// <summary>The deposit never started, for example because the player left. Nothing moved.</summary>
+    NotRun = 3,
+}
 
 /// <summary>Why this amount moved or stayed. NoRoom also covers stacks the game would not store. Since 1.0.0.</summary>
-public enum DepositReason { Moved, Kept, NoMatch, NoRoom, Protected }
+public enum DepositReason
+{
+    /// <summary>Stored in the chest.</summary>
+    Moved,
+    /// <summary>A mod keeps this slot or this amount in the bags.</summary>
+    Kept,
+    /// <summary>None of the chests tried already holds this item.</summary>
+    NoMatch,
+    /// <summary>The matching chests are full, or the game wouldn't store the stack.</summary>
+    NoRoom,
+    /// <summary>A mod stopped the transfer into a matching chest.</summary>
+    Protected,
+}
 
 /// <summary>One item at one destination, or an amount left in the bags with its reason. Since 1.0.0.</summary>
 public sealed class DepositEntry
 {
     internal DepositEntry(AreaDepositNative.Row r) =>
         (Item, Chest, Count, Reason) = (new(r.Item), new(r.Chest), r.Count, (DepositReason)r.Reason);
+    /// <summary>The item.</summary>
     public ItemId Item { get; }
+    /// <summary>The item's name for players. Never null.</summary>
     public string DisplayName => ItemNames.Of(Item).Name;
     /// <summary>None means this amount stayed with the player.</summary>
     public EntityId Chest { get; }
+    /// <summary>How many of the item moved or stayed.</summary>
     public ulong Count { get; }
+    /// <summary>Why this amount moved or stayed.</summary>
     public DepositReason Reason { get; }
 }
 
@@ -46,7 +73,9 @@ public sealed class DepositEntry
 public sealed class AreaDepositResult
 {
     internal AreaDepositResult(DepositOutcome outcome, DepositEntry[] rows) => (Outcome, Entries) = (outcome, Array.AsReadOnly(rows));
+    /// <summary>Whether the deposit was made.</summary>
     public DepositOutcome Outcome { get; }
+    /// <summary>What moved and what stayed. Empty unless the outcome is Done.</summary>
     public IReadOnlyList<DepositEntry> Entries { get; }
 }
 
@@ -56,8 +85,11 @@ public sealed class AreaDepositedEvent : KilnEvent, IEntityEvent
 {
     internal AreaDepositedEvent(EntityId player, DepositTarget target, AreaDepositResult result) =>
         (Player, Target, Result) = (player, target, result);
+    /// <summary>The player whose bags were stacked.</summary>
     public EntityId Player { get; }
+    /// <summary>The base the deposit went to.</summary>
     public DepositTarget Target { get; }
+    /// <summary>What moved and what stayed.</summary>
     public AreaDepositResult Result { get; }
     public bool Involves(EntityId entity) => !entity.IsNone &&
         (entity == Player || entity == Target.Station || Result.Entries.Any(e => e.Chest == entity));
