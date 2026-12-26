@@ -208,7 +208,9 @@ void creature_one(const Run& run, uint64_t* iter, KilnEntity e) {
             for (uint32_t i = 0; i < h->count; ++i) {
                 const uint32_t id = h->numbers[i].id;
                 const float start = travel(h->numbers[i].start, now);
-                const bool put = put_one(input + layout.places, layout, ids.progress_of(id), progress(start, now), plays);
+                const auto* clock = ids.clock_for(id);
+                if (!clock) continue;
+                const bool put = put_one(input + layout.places, layout, clock->progress, progress(start, now, clock->part), plays);
                 if (put) creature->sent.add(id, start);
                 wrote |= put;
                 if (!put && plays) dropped.fetch_add(1, std::memory_order_relaxed);
@@ -487,10 +489,15 @@ const Type* array(const TypeDb& db, const Type* t, std::string_view path, size_t
 
 bool Ids::has(uint32_t id) const { return id && std::binary_search(own.begin(), own.end(), id); }
 
+const Timed* Ids::clock_for(uint32_t start) const {
+    if (!(filter >> (start & 63) & 1)) return nullptr;
+    const auto it = std::lower_bound(timed.begin(), timed.end(), start, [](const Timed& t, uint32_t key) { return t.start < key; });
+    return it != timed.end() && it->start == start ? &*it : nullptr;
+}
+
 uint32_t Ids::progress_of(uint32_t start) const {
-    if (!(filter >> (start & 63) & 1)) return 0;
-    const auto it = std::lower_bound(timed.begin(), timed.end(), Timed{start, 0});
-    return it != timed.end() && it->start == start ? it->progress : 0;
+    const auto* t = clock_for(start);
+    return t ? t->progress : 0;
 }
 
 namespace {
@@ -511,11 +518,11 @@ float travel(int64_t start, int64_t at) {
     return std::bit_cast<float>(kSmallest + static_cast<uint32_t>(floor_mod(begins, kRound)));
 }
 
-float progress(float travelling, int64_t at) {
+float progress(float travelling, int64_t at, const ClipPart& part) {
     const uint32_t bits = std::bit_cast<uint32_t>(travelling);
-    if (at <= 0 || bits < kSmallest || bits - kSmallest >= kRound) return 0;
+    if (at <= 0 || bits < kSmallest || bits - kSmallest >= kRound) return part.second(0);
     const int64_t gone = floor_mod(at - static_cast<int64_t>(bits - kSmallest) * kMilli, kRound * kMilli);
-    return gone > (kRound - kDay - kDay / 2) * kMilli ? 0.0f : static_cast<float>(static_cast<double>(gone) * 1e-9);  // up to a day ahead
+    return part.second(gone > (kRound - kDay - kDay / 2) * kMilli ? 0.0 : double(gone) / 1e9);  // up to a day ahead
 }
 
 void Sent::add(uint32_t id, float value) {
@@ -614,7 +621,7 @@ void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids
         const bool fades = k >= l.request_count;  // the numbers of the pose that plays go first
         if (!of.has(id) || (load_at<int64_t>(request + l.request_end) != kNoEnd) != fades) continue;
         const auto value = load_at<float>(request + l.request_value);
-        const uint32_t timed = of.progress_of(id);
+        const auto* timed = of.clock_for(id);
         size_t to = l.place_count, spare = l.place_count;
         for (size_t i = 0; i < l.place_count; ++i) {
             const uint32_t there = load_at<uint32_t>(places + i * l.place_size + l.place_id);
@@ -630,8 +637,8 @@ void put_in(uint8_t* places, const uint8_t* requests, const Layout& l, const Ids
             *lost += !fades;
             continue;
         }
-        store_at(places + to * l.place_size + l.place_id, timed ? timed : id);
-        store_at(places + to * l.place_size + l.place_value, timed ? progress(value, at) : value);
+        store_at(places + to * l.place_size + l.place_id, timed ? timed->progress : id);
+        store_at(places + to * l.place_size + l.place_value, timed ? progress(value, at, timed->part) : value);
         if (timed && sent) sent->add(id, value);
     }
 }
@@ -681,10 +688,10 @@ void count_up(uint8_t* places, const Layout& l, const Ids& of, int64_t at) {
         uint8_t* place = places + i * l.place_size;
         const uint32_t id = load_at<uint32_t>(place + l.place_id);
         if (!id) return;
-        const uint32_t timed = of.progress_of(id);
+        const auto* timed = of.clock_for(id);
         if (!timed) continue;
-        store_at(place + l.place_id, timed);
-        store_at(place + l.place_value, progress(load_at<float>(place + l.place_value), at));
+        store_at(place + l.place_id, timed->progress);
+        store_at(place + l.place_value, progress(load_at<float>(place + l.place_value), at, timed->part));
     }
 }
 

@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "blob.h"
+#include "clip_part.h"
 #include "kiln_api.h"
 #include "services/kiln_playeranim.h"
 
@@ -57,6 +58,7 @@ namespace kpa::numbers {
 // A state on the server's clock: the number that travels, and the one its clip reads (states.h's start_id and progress_id).
 struct Timed {
     uint32_t start, progress;
+    ClipPart part{};
     auto operator<=>(const Timed&) const = default;
 };
 // The numbers a merged graph's poses read. Fixed before the first world.
@@ -67,6 +69,7 @@ struct Ids {
     std::vector<Timed> timed;        // every start time, a player's and a creature's, sorted
     uint64_t filter = 0;             // by a start's lowest bits, for the stage that looks at every entity's places; use() sets it
     bool has(uint32_t id) const;     // a player's
+    const Timed* clock_for(uint32_t start) const;
     uint32_t progress_of(uint32_t start) const;  // 0 for any other number
 };
 
@@ -75,8 +78,8 @@ struct Ids {
 // then, and one that loops for three weeks jumps once a day.
 constexpr int64_t kMilli = 1'000'000, kRound = 0x7f000000, kDay = 86'400'000;  // nanoseconds; milliseconds
 float travel(int64_t start, int64_t now);
-// The seconds since then, to the nanosecond; 0 before it and without a clock.
-float progress(float travelling, int64_t now);
+// Seconds in the clip. Before the start or without a clock, use its first picture (From for a part).
+float progress(float travelling, int64_t now, const ClipPart& part = {});
 
 // Where the game keeps the requests in an Actor and the float places in a graph's input: the server's, the one that is sent, the client's.
 struct Layout {
