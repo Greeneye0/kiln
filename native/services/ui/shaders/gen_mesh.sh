@@ -8,6 +8,10 @@ for stage in vert frag; do
     glslc --target-env=vulkan1.1 -O -o "$t/$stage.spv" "mesh.$stage"
     spirv-val --target-env vulkan1.1 "$t/$stage.spv"
 done
+for mode in TEST_DEPTH WRITE_DEPTH MOTION; do
+    glslc --target-env=vulkan1.1 -O -D"$mode" -o "$t/$mode.spv" mesh.frag
+    spirv-val --target-env vulkan1.1 "$t/$mode.spv"
+done
 emit() {
     echo "inline constexpr uint32_t $1[] = {"
     od -An -v -t x4 -w16 "$t/$2.spv" | sed -E 's/ +/ 0x/g; s/^ //; s/ /, /g; s/$/,/; s/^/    /'
@@ -21,6 +25,9 @@ emit() {
     echo "namespace kui::mesh {"
     emit kVertex vert
     emit kFragment frag
+    emit kTestDepth TEST_DEPTH
+    emit kWriteDepth WRITE_DEPTH
+    emit kMotion MOTION
     echo "}"
 } > "$t/mesh_spv.h"
 if [[ ${1:-} == --check ]]; then
