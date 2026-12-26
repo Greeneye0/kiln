@@ -78,12 +78,32 @@ public sealed partial class KilnHarness
             }, "the client world's step");
     }
 
-    // A hosting client's main thread runs it and the caller waits (inline when already there).
-    private void OnMain(Action work, string subject) => _main!.Invoke(() =>
+    // A hosting client's main thread runs it and the caller waits (inline when already there). From the tick thread (the
+    // client world's step inside the server step) the caller holds the world gate while it waits: the main thread's work
+    // is then the step's own, and its world reads take the gate's place (MainActsForTick) instead of waiting for it.
+    private void OnMain(Action work, string subject)
     {
-        work();
-        return 0;
-    }, subject);
+        var forTick = TickThread.IsCurrent;
+        if (forTick) _mainActsForTick = true;
+        try
+        {
+            _main!.Invoke(() =>
+            {
+                work();
+                return 0;
+            }, subject);
+        }
+        finally
+        {
+            if (forTick) _mainActsForTick = false;
+        }
+    }
+
+    private volatile bool _mainActsForTick;
+
+    /// <summary>The calling thread is a hosting client's main thread running work the tick thread waits for while it holds
+    /// the world gate: the world is the caller's alone (workers wait at the gate, the tick thread waits for this work).</summary>
+    internal bool MainActsForTick => _mainActsForTick && _main?.IsCurrent == true;
 
     /// <summary>
     /// Runs <paramref name="work"/> on the game client's main thread, where the client world steps (#82): a task started
