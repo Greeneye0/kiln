@@ -46,7 +46,7 @@ gf::Subscription& tap() {
     return *t;
 }
 
-const KilnGateFunctionsApi* functions() {
+const KilnGateFunctionsApi* triggers_gf_api() noexcept {
     if (const auto* f = gf::bound()) return f;
     return g_api && g_api->service ? gf::bind_from(g_api) : nullptr;
 }
@@ -67,7 +67,7 @@ void on_picked(const Tap::Event& e) {
 // Call under g_mu. False: this game build does not have the place for the tap, or the installation failed.
 bool install_tap() {
     if (tap().ok()) return true;
-    const auto* f = functions();
+    const auto* f = triggers_gf_api();
     if (!f || !g_api->feature(str("ui.pad_triggers.game")) || !Tap::is_resolved(f) ||
         g_api->constant(str("triggers/settings.strength"), &g_setting_offset) != KILN_OK)
         return false;
