@@ -67,6 +67,14 @@ internal interface IJournalItems
 
     /// <summary>Completes on the next tick (tick thread).</summary>
     Task NextTick();
+
+    /// <summary>The spawn serial the entity has now (<see cref="EntityRef.Serial"/>; tick thread): 0 when it is gone or has
+    /// none known.</summary>
+    ulong Serial(EntityId entity) => 0;
+
+    /// <summary>Whether the id still belongs to the spawn of <paramref name="serial"/> (<see cref="EntityRef.IsAlive"/>;
+    /// tick thread): true when that cannot be told.</summary>
+    bool IsCurrent(EntityId entity, ulong serial) => true;
 }
 
 internal static class JournalItems
@@ -158,6 +166,10 @@ internal static class JournalItems
             return new(why, null);
         }
         InventoryContents now;
+        // The put-back prop, as it is now: once it is gone or its id is another entity's, or the world ended, the wait ends
+        // (an endless timeout never would, and whatever later had the id with an inventory got the stacks).
+        var session = Lifecycle.ServerSession;
+        var serial = io.Serial(container);
         while (true)
         {
             InventoryContents? read;
@@ -166,6 +178,11 @@ internal static class JournalItems
             {
                 why.Add($"the items of {name} could not be put back ({e.Message})");
                 return new(why, null);
+            }
+            if (session != Lifecycle.ServerSession || serial != 0 && !io.IsCurrent(container, serial))
+            {
+                if (items.Stacks.Count > 0) why.Add($"{name} was gone before its inventory was set up, so its items were not put back");
+                return new(why, items.Stacks.Count == 0 ? "" : null);
             }
             if (read is { Initialized: true }) { now = read; break; }
             if (DateTime.UtcNow >= until)
@@ -280,6 +297,18 @@ internal static class JournalItems
 internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
+
+    public ulong Serial(EntityId entity)
+    {
+        try { return EntityRef.Of(entity).Serial; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return 0; }
+    }
+
+    public bool IsCurrent(EntityId entity, ulong serial)
+    {
+        try { return new EntityRef(entity, serial).IsAlive; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return true; }
+    }
 
     // The template's InventorySetup (the component the game keeps an inventory's setup in), as kiln.gamedata has it.
     public bool? HoldsItems(Guid template)
