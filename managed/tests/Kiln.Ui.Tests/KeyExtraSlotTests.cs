@@ -77,6 +77,24 @@ public sealed unsafe class KeyExtraSlotTests : IDisposable
     private static string[] Keys(KeyBinding b) => b.Assignments.Select(s => s.Key.ToString()).ToArray();
     private static JsonNode File() => JsonNode.Parse(System.IO.File.ReadAllText(KeyBindings.FilePath!))!;
 
+    // ---- the file ----
+    // keybinds.json there but unreadable at start (a hand edit's typo, or the file locked by a scan or a sync for a moment):
+    // the defaults are used, and the first change wrote the defaults and that change over the player's file, every other
+    // binding, controller button and second key lost.
+    [Fact]
+    public void A_keybinds_file_that_could_not_be_read_is_not_written_over_by_a_change()
+    {
+        const string broken = """{"bindings":{"t.kept":"F9","t.changed":"F4" """;
+        System.IO.File.WriteAllText(KeyBindings.FilePath!, broken);
+        ForgetSaved();
+        var kept = Register("t.kept", "F8");
+        var changed = Register("t.changed", "F2");
+        Assert.Equal("F8", Keys(kept)[0]);
+        Assert.True(KeyBindings.Rebind(changed.Id, "F6"));
+        KeyBindings.Save();
+        Assert.Equal(broken, System.IO.File.ReadAllText(KeyBindings.FilePath!));
+    }
+
     // ---- the slots ----
 
     [Fact]
