@@ -161,7 +161,7 @@ internal sealed class ServerCookTransaction : IDisposable
         File.Delete(_journal);
     }
 
-    internal void Recover()
+    internal void Recover(Action? invalidate = null)
     {
         RequirePlain(_game, _journal);
         if (File.Exists(_journal))
@@ -183,6 +183,7 @@ internal sealed class ServerCookTransaction : IDisposable
                 }
                 else if (!File.Exists(staged) && File.Exists(live)) File.Move(live, staged);
             }
+            invalidate?.Invoke();
             File.Delete(_journal);
         }
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);

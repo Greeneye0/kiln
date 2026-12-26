@@ -126,7 +126,13 @@ internal static unsafe class ServerCookPreflight
                 if (transaction.Pending)
                 {
                     locks.Acquire(folder);
-                    transaction.Recover();
+                    // A stop after writing cooked.json but before deleting pending.json leaves a
+                    // success record for the new tree. It must never certify the restored old bytes.
+                    transaction.Recover(() => ServerCookHash.RecordCookedMod(gameDir, m.Id, new()
+                    {
+                        GameBuild = gameBuild, Ok = false, Error = "interrupted server cook",
+                    }));
+                    cookedState.Mods.Remove(m.Id);
                 }
                 var kilnDep = m.Dependencies.FirstOrDefault(d => d.Id == Manifest.KilnId)?.Range.Text;
                 var shipsCooked = c.Package is not null &&

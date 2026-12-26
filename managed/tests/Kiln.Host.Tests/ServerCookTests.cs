@@ -1079,6 +1079,42 @@ public sealed class ServerCookTests : IDisposable
         Assert.False(File.Exists(ServerCookHash.StateFile(game)));
     }
 
+    [Fact]
+    public void Interrupted_Success_Record_Never_Certifies_Rolled_Back_Bytes()
+    {
+        var (game, _, mods, data, config, state) = MakeServer("rollback-stamp");
+        var mod = WriteMod(mods, "rollback");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"impact"}""");
+        var pending = Path.Combine(state, "server-cook", ServerCookTransaction.Key(mod));
+        var backup = Directory.CreateDirectory(Path.Combine(pending, "before", "assets", "cooked")).FullName;
+        File.WriteAllText(Path.Combine(backup, "old.bin"), "old");
+        Directory.CreateDirectory(Path.Combine(pending, "mod", "assets"));
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        const string receipt = "abcdefabcdefabcdefabcdef.json";
+        var previous = Directory.CreateDirectory(Path.Combine(pending, "before", "receipts")).FullName;
+        File.WriteAllText(Path.Combine(previous, receipt), JsonSerializer.Serialize(new {
+            format = 1, mod, tool = "impact", recipe = "assets/cook.json", files = new Dictionary<string,string> {
+                ["cooked/old.bin"] = ServerCookHash.Sha256Hex("old"u8) }
+        }));
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "new.bin"), "new");
+        File.WriteAllText(Path.Combine(receipts, receipt), "new receipt");
+        ServerCookHash.RecordCookedMod(game, "rollback", new() { Ok = true, Files = true,
+            GameBuild = ServerCookHash.GameBuild(game), Identity = ServerCookHash.ModIdentity(mod) });
+        File.WriteAllText(Path.Combine(pending, "pending.json"), """
+            [{"Name":"assets/cooked","HadOriginal":true},{"Name":"receipts/abcdefabcdefabcdefabcdef.json","HadOriginal":true}]
+            """);
+        for (int restart = 0; restart < 2; restart++)
+        {
+            var host = new TestHost();
+            using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+            var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log,
+                new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
+            Assert.Equal("old", File.ReadAllText(Path.Combine(assets, "cooked", "old.bin")));
+            Assert.Equal("rollback", Assert.Single(result.FailedCooks).Key);
+        }
+    }
+
     private static string? FindSystemPython()
     {
         foreach (var p in EnumerateSystemPythons()) return p;
