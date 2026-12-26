@@ -31,6 +31,21 @@ public sealed class RenderTextureFakeTests
         Assert.Equal(2ul, kiln.As(mod, one.Read).Generation);
         Assert.Equal(1ul, kiln.As(mod, two.Read).Generation);
         Assert.True(kiln.As(mod, two.Read).Drawn);
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity, depth: MeshDepth.Test)));
+        Assert.False(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            stage: MeshStage.BeforeAA, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Update(vertices, [0, 1, 2], Matrix4x4.Identity,
+            priority: -5, stage: MeshStage.Auto, depth: MeshDepth.TestAndWrite, motion: true)));
+        Assert.True(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(4, 1, 0), cut: true)));
+        Assert.False(kiln.As(mod, () => two.Move(Matrix4x4.CreateTranslation(float.NaN, 1, 0))));
+        kiln.Step();
+        var moved = kiln.As(mod, two.Read);
+        Assert.Equal(3ul, moved.Generation);
+        Assert.Equal(MeshStage.Auto, moved.Requested);
+        Assert.Equal(MeshStage.BeforeWater, moved.Effective);
+        Assert.Equal(MeshDepth.TestAndWrite, moved.EffectiveDepth);
+        Assert.Equal(-5, moved.Priority);
+        Assert.True(moved.MotionRequested);
         kiln.As(mod, one.Dispose);
         kiln.As(mod, one.Dispose);
         Assert.Equal(0ul, kiln.As(mod, one.Read).Generation);

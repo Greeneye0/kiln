@@ -11,7 +11,8 @@ Client only. These features complement [render textures](render-textures.md).
 
 - **Owned models (since 1.0).** [Render.DrawMesh](../modding/scene-textures-and-surfaces.md) places indexed
   triangles in the game frame. Each instance owns its own RGBA8 or PNG picture. Replacing it with
-  `SceneMesh.Update` leaves other instances and game materials alone.
+  `SceneMesh.Update` leaves other instances and game materials alone. Choose an
+  early stage for wall occlusion or opaque depth and motion.
 
 Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
 rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
@@ -259,6 +260,22 @@ the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
 failure skips that frame. A graph close releases the last private references
 through the game's deferred GPU queue. The overlay and the native UI registry
 have no part in this draw.
+
+Set `stage` to one stage bit, or zero for Auto. Depth is off (0), tested (1),
+or tested with an opaque write (2). Motion needs a depth test. A move-only
+request updates the pose and keeps the same image. Compare requested and
+effective stage and depth, half depth, motion and the reason on each read.
+Auto takes the first compatible early stage, ending with AA. Choose
+completed colour explicitly and turn depth off for that stage. A colour draw consumes
+the frame even if a later contribution fails.
+
+Before AA the scene still uses its jittered projection and pre-exposure.
+Only a matched primary view, viewport and single-sample image qualify.
+Reverse-Z rejects fragments below the sampled value. Opaque writes use a
+separate depth attachment pass with greater-or-equal testing. Half depth
+needs the original water call to return and a matching second effects call.
+Motion uses previous minus current UV. A cut, resize, new model, missing
+consecutive pose or a gap of at least 200 ms leaves motion untouched.
 
 A Vulkan test exercised the stock shaders and replacement on a private image.
 The game, visible HUD ordering and upscaler combinations still need observation.

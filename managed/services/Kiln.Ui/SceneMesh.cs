@@ -29,8 +29,29 @@ public enum MeshStage
 {
     /// <summary>The requested contribution was absent.</summary>
     None = 0,
+    /// <summary>Before the game downsamples depth for water and effects.</summary>
+    BeforeWater = 1,
+    /// <summary>Before the first compatible effects pass.</summary>
+    BeforeEffects = 2,
+    /// <summary>Immediately before glow.</summary>
+    BeforeGlow = 4,
+    /// <summary>In the jittered frame before anti-aliasing.</summary>
+    BeforeAA = 8,
+    /// <summary>Use the first available early stage. Never falls through to AfterScene.</summary>
+    Auto = 32,
     /// <summary>After scene colour and anti-aliasing, before the HUD. Ignores walls.</summary>
     AfterScene = 16
+}
+
+/// <summary>How a mesh interacts with scene depth. Since 1.0.</summary>
+public enum MeshDepth
+{
+    /// <summary>Ignore scene depth. Required for AfterScene.</summary>
+    Off = 0,
+    /// <summary>Hide fragments behind closer scene geometry.</summary>
+    Test = 1,
+    /// <summary>Test, then write depth for opaque fragments so later passes also see this model.</summary>
+    TestAndWrite = 2
 }
 
 /// <summary>A snapshot of one retained model in the calling mod's scene. Since 1.0.</summary>
@@ -41,7 +62,13 @@ public sealed class MeshReading
     {
         Generation = r.Generation;
         Frame = r.Frame;
-        Requested = (MeshStage)r.Requested;
+        Requested = r.Requested == 0 ? MeshStage.Auto : (MeshStage)r.Requested;
+        Depth = (MeshDepth)r.Depth;
+        EffectiveDepth = (MeshDepth)r.EffectiveDepth;
+        HalfDepth = r.HalfDepth != 0;
+        Motion = r.Motion != 0;
+        MotionRequested = r.MotionRequested != 0;
+        Priority = r.Priority;
         Effective = (MeshStage)r.Effective;
         Drawn = r.Drawn != 0;
         Detail = RenderNative.Text(r.Detail, 128);
@@ -56,7 +83,19 @@ public sealed class MeshReading
     public MeshStage Effective { get; }
     /// <summary>True after recording the triangles. They may be outside the camera view.</summary>
     public bool Drawn { get; }
-    /// <summary>Why the triangles were skipped or the request ended. Empty on success.</summary>
+    /// <summary>Requested interaction with scene depth.</summary>
+    public MeshDepth Depth { get; }
+    /// <summary>The depth operation that actually ran.</summary>
+    public MeshDepth EffectiveDepth { get; }
+    /// <summary>Whether the second effects pass also received opaque half-resolution depth.</summary>
+    public bool HalfDepth { get; }
+    /// <summary>Whether motion was requested.</summary>
+    public bool MotionRequested { get; }
+    /// <summary>Whether this frame received motion from a continuous previous pose.</summary>
+    public bool Motion { get; }
+    /// <summary>Lower priorities draw first within the same stage.</summary>
+    public int Priority { get; }
+    /// <summary>Why the triangles or a contribution were skipped or the request ended. Empty on success.</summary>
     public string Detail { get; }
 }
 
@@ -93,12 +132,33 @@ public sealed unsafe class SceneMesh : IDisposable
     /// <param name="picture">A PNG file, tightly packed sRGB RGBA8 pixels or empty for white.</param>
     /// <param name="width">Pixel width for RGBA8, zero otherwise.</param>
     /// <param name="height">Pixel height for RGBA8, zero otherwise.</param>
+    /// <param name="stage">A strict stage or Auto for the earliest compatible placement.</param>
+    /// <param name="depth">Use Test or TestAndWrite at an early stage for occlusion.</param>
+    /// <param name="motion">Write opaque motion with a matching depth test and continuous pose.</param>
     /// <param name="priority">Lower values draw first.</param>
     [AnyThread]
     public bool Update(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform,
-        ReadOnlySpan<byte> picture = default, int width = 0, int height = 0, int priority = 0) =>
+        ReadOnlySpan<byte> picture = default, int width = 0, int height = 0, int priority = 0,
+        MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) =>
         _handle != 0 && UiModCalls.TryOwner("SceneMesh.Update", out var mod) && UiModCalls.OwnerId(mod) == _owner &&
-        Write(_owner, _handle, vertices, indices, transform, picture, width, height, priority, out _) == _handle;
+        Write(_owner, _handle, vertices, indices, transform, picture, width, height, priority, stage, depth, motion, out _) == _handle;
+
+    /// <summary>Changes the pose while keeping the uploaded picture, geometry and stage.</summary>
+    /// <param name="transform">The new model-to-world matrix in metres.</param>
+    /// <param name="cut">True for a teleport or camera cut. Suppresses motion across the change.</param>
+    [AnyThread]
+    public bool Move(Matrix4x4 transform, bool cut = false)
+    {
+        if (_handle == 0 || !UiModCalls.TryOwner("SceneMesh.Move", out var mod) || UiModCalls.OwnerId(mod) != _owner)
+            return false;
+        foreach (float f in MemoryMarshal.Cast<Matrix4x4, float>(new ReadOnlySpan<Matrix4x4>(in transform)))
+            if (!float.IsFinite(f)) return false;
+        var table = RenderNative.TM;
+        RenderNative.Mesh d = new() { Size = (uint)sizeof(RenderNative.Mesh), Transform = transform,
+            Move = 1, Cut = cut ? 1u : 0u };
+        ulong result = 0;
+        return table != null && table->MeshDraw(_owner, _handle, &d, &result) == 0 && result == _handle;
+    }
 
     /// <summary>Removes the draw. Safe to call again.</summary>
     [AnyThread]
@@ -110,9 +170,16 @@ public sealed unsafe class SceneMesh : IDisposable
     }
 
     internal static ulong Write(ulong owner, ulong handle, ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices,
-        Matrix4x4 transform, ReadOnlySpan<byte> picture, int width, int height, int priority, out string detail)
+        Matrix4x4 transform, ReadOnlySpan<byte> picture, int width, int height, int priority,
+        MeshStage stage, MeshDepth depth, bool motion, out string detail)
     {
         detail = "Expected finite vertices, complete indexed triangles and a valid PNG or RGBA8 picture.";
+        if (stage == MeshStage.None || !Enum.IsDefined(stage) || !Enum.IsDefined(depth) ||
+            (stage == MeshStage.AfterScene && depth != MeshDepth.Off) || (motion && depth == MeshDepth.Off))
+        {
+            detail = "Choose an early stage for depth and a depth test for motion.";
+            return 0;
+        }
         if (vertices.IsEmpty || indices.IsEmpty || indices.Length % 3 != 0 ||
             ((width != 0 || height != 0) && (width is < 1 or > 4096 || height is < 1 or > 4096 ||
              picture.Length != width * height * 4))) return 0;
@@ -128,7 +195,8 @@ public sealed unsafe class SceneMesh : IDisposable
         {
             RenderNative.Mesh d = new()
             {
-                Size = (uint)sizeof(RenderNative.Mesh), Stage = (uint)MeshStage.AfterScene, Priority = priority,
+                Size = (uint)sizeof(RenderNative.Mesh), Stage = stage == MeshStage.Auto ? 0u : (uint)stage,
+                Depth = (uint)depth, Motion = motion ? 1u : 0u, Priority = priority,
                 Png = !picture.IsEmpty && width == 0 ? 1u : 0u, Transform = transform, Vertices = v, Indices = i,
                 VertexCount = (uint)vertices.Length, IndexCount = (uint)indices.Length, Picture = p,
                 Bytes = (nuint)picture.Length, Width = (uint)width, Height = (uint)height
@@ -144,7 +212,7 @@ public sealed unsafe class SceneMesh : IDisposable
 
 public static partial class Render
 {
-    /// <summary>Draws an indexed, unlit model after the scene and before the HUD. Kiln copies every input.
+    /// <summary>Draws an indexed model inside the player's frame before the HUD. Kiln copies every input.
     /// Read the returned handle for progress or failure. Client only. Since 1.0.</summary>
     /// <param name="vertices">Local positions, UVs and colours.</param>
     /// <param name="indices">One zero-based index per triangle corner.</param>
@@ -152,16 +220,20 @@ public static partial class Render
     /// <param name="picture">A PNG file, tightly packed sRGB RGBA8 pixels or empty for white.</param>
     /// <param name="width">Pixel width for RGBA8, zero otherwise.</param>
     /// <param name="height">Pixel height for RGBA8, zero otherwise.</param>
+    /// <param name="stage">A strict stage or Auto for the earliest compatible placement.</param>
+    /// <param name="depth">Use Test or TestAndWrite at an early stage for occlusion.</param>
+    /// <param name="motion">Write opaque motion with a matching depth test and continuous pose.</param>
     /// <param name="priority">Lower values draw first. Equal priorities follow creation order.</param>
     /// <param name="displayName">Name of this model for the mod's tools.</param>
     [AnyThread]
     public static SceneMesh DrawMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform,
-        ReadOnlySpan<byte> picture = default, int width = 0, int height = 0, int priority = 0, string? displayName = null)
+        ReadOnlySpan<byte> picture = default, int width = 0, int height = 0, int priority = 0, string? displayName = null,
+        MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false)
     {
         string name = string.IsNullOrWhiteSpace(displayName) ? "Scene mesh" : displayName;
         if (!UiModCalls.TryOwner("Render.DrawMesh", out var mod)) return new(0, 0, name, UiModCalls.Unloaded);
         var owner = UiModCalls.OwnerId(mod);
-        var handle = SceneMesh.Write(owner, 0, vertices, indices, transform, picture, width, height, priority, out var detail);
+        var handle = SceneMesh.Write(owner, 0, vertices, indices, transform, picture, width, height, priority, stage, depth, motion, out var detail);
         return new(owner, handle, name, detail);
     }
 }

@@ -272,8 +272,8 @@ public sealed unsafe class RenderTextureTests : IDisposable
     public void SceneMeshHasAnIndependentTailAndAnInertLateHandle()
     {
         Assert.Equal(36, sizeof(MeshVertex));
-        Assert.Equal(128, sizeof(RenderNative.Mesh));
-        Assert.Equal(160, sizeof(RenderNative.MeshResult));
+        Assert.Equal(144, sizeof(RenderNative.Mesh));
+        Assert.Equal(184, sizeof(RenderNative.MeshResult));
         Assert.Equal(528, sizeof(RenderNative.TableMeshes));
         Assert.Equal(512, Marshal.OffsetOf<RenderNative.TableMeshes>(nameof(RenderNative.TableMeshes.MeshDraw)).ToInt32());
         Assert.True(RenderNative.TM == null);

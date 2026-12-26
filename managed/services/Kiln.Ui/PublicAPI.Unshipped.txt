@@ -2523,6 +2523,22 @@ Kiln.MeshVertex.Uv.get -> System.Numerics.Vector2
 Kiln.MeshVertex.Tint.get -> System.Numerics.Vector4
 Kiln.MeshStage
 Kiln.MeshStage.None = 0 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeWater = 1 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeEffects = 2 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeGlow = 4 -> Kiln.MeshStage
+Kiln.MeshStage.BeforeAA = 8 -> Kiln.MeshStage
+Kiln.MeshStage.Auto = 32 -> Kiln.MeshStage
+Kiln.MeshDepth
+Kiln.MeshDepth.Off = 0 -> Kiln.MeshDepth
+Kiln.MeshDepth.Test = 1 -> Kiln.MeshDepth
+Kiln.MeshDepth.TestAndWrite = 2 -> Kiln.MeshDepth
+Kiln.MeshReading.Depth.get -> Kiln.MeshDepth
+Kiln.MeshReading.EffectiveDepth.get -> Kiln.MeshDepth
+Kiln.MeshReading.HalfDepth.get -> bool
+Kiln.MeshReading.MotionRequested.get -> bool
+Kiln.MeshReading.Motion.get -> bool
+Kiln.MeshReading.Priority.get -> int
+Kiln.SceneMesh.Move(System.Numerics.Matrix4x4 transform, bool cut = false) -> bool
 Kiln.MeshStage.AfterScene = 16 -> Kiln.MeshStage
 Kiln.MeshReading
 Kiln.MeshReading.Generation.get -> ulong
@@ -2535,8 +2551,8 @@ Kiln.SceneMesh
 Kiln.SceneMesh.DisplayName.get -> string!
 Kiln.SceneMesh.Dispose() -> void
 Kiln.SceneMesh.Read() -> Kiln.MeshReading!
-Kiln.SceneMesh.Update(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0) -> bool
-static Kiln.Render.DrawMesh(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null) -> Kiln.SceneMesh!
+Kiln.SceneMesh.Update(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, Kiln.MeshStage stage = Kiln.MeshStage.AfterScene, Kiln.MeshDepth depth = Kiln.MeshDepth.Off, bool motion = false) -> bool
+static Kiln.Render.DrawMesh(System.ReadOnlySpan<Kiln.MeshVertex> vertices, System.ReadOnlySpan<uint> indices, System.Numerics.Matrix4x4 transform, System.ReadOnlySpan<byte> picture = default(System.ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null, Kiln.MeshStage stage = Kiln.MeshStage.AfterScene, Kiln.MeshDepth depth = Kiln.MeshDepth.Off, bool motion = false) -> Kiln.SceneMesh!
 Kiln.PlayMenuEntry
 Kiln.PlayMenuEntry.Active.get -> bool
 Kiln.PlayMenuEntry.Description.get -> string!

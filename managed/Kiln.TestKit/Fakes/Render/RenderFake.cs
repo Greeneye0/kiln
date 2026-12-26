@@ -27,7 +27,8 @@ internal sealed class RenderFakeState
 
     public readonly object Lock = new();
     public readonly List<Req> All = [];
-    public readonly Dictionary<ulong, (ulong Owner, ulong Revision, ulong Submitted)> Meshes = [];
+    public readonly Dictionary<ulong, (ulong Owner, ulong Revision, ulong Submitted,
+        uint Stage, uint Depth, uint Motion, int Priority)> Meshes = [];
     public readonly HashSet<uint> GameHighlights = [];
     public readonly HashSet<uint> NoModel = [];
     public uint Setting;  // 0 game-first, 1 mods-first, 2 off
@@ -139,13 +140,19 @@ internal sealed unsafe class RenderFake : IKitFake
             lock (st.Lock)
             {
                 ulong revision = 1;
+                var stage = d->Stage;
+                var depth = d->Depth;
+                var motion = d->Motion;
+                var priority = d->Priority;
                 if (id == 0) id = st.NextHandle++;
                 else
                 {
                     if (!st.Meshes.TryGetValue(id, out var old) || old.Owner != owner) return FakeTables.NotFound;
                     revision = old.Revision + 1;
+                    if (d->Move != 0)
+                        (stage, depth, motion, priority) = (old.Stage, old.Depth, old.Motion, old.Priority);
                 }
-                st.Meshes[id] = (owner, revision, st.Steps);
+                st.Meshes[id] = (owner, revision, st.Steps, stage, depth, motion, priority);
                 *result = id;
                 return FakeTables.Ok;
             }
@@ -164,11 +171,15 @@ internal sealed unsafe class RenderFake : IKitFake
                 if (!st.Meshes.TryGetValue(id, out var model) || model.Owner != owner) return FakeTables.NotFound;
                 if (result == null) { st.Meshes.Remove(id); return FakeTables.Ok; }
                 if (result->Size < sizeof(RenderNative.MeshResult)) return FakeTables.InvalidArgument;
-                result->Requested = (uint)MeshStage.AfterScene;
+                result->Requested = model.Stage;
+                result->Depth = model.Depth;
+                result->MotionRequested = model.Motion;
+                result->Priority = model.Priority;
                 result->Generation = model.Revision;
                 if (st.Steps > model.Submitted)
                 {
-                    result->Effective = result->Requested;
+                    result->Effective = model.Stage == 0 ? (uint)MeshStage.BeforeWater : model.Stage;
+                    result->EffectiveDepth = model.Depth;
                     result->Frame = st.Steps;
                     result->Drawn = 1;
                 }

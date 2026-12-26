@@ -181,9 +181,11 @@ static MeshVertex[] Flag() => [
     new(Vector3.UnitX, Vector2.UnitX, Vector4.One),
     new(-Vector3.UnitY, Vector2.UnitY, Vector4.One)];
 public SceneMesh FlagAt(Vector3 point, byte[] png) =>
-    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png, displayName: "Flag");
+    Render.DrawMesh(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), png,
+        displayName: "Flag", stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
 public bool Repaint(SceneMesh flag, Vector3 point) =>
-    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1);
+    flag.Update(Flag(), [0, 1, 2], Matrix4x4.CreateTranslation(point), [255, 128, 0, 255], 1, 1,
+        stage: MeshStage.BeforeAA, depth: MeshDepth.Test);
 ```
 
 Call `FlagAt` twice and pass just the first handle to `Repaint`. Only its picture
@@ -197,6 +199,21 @@ outside the camera. The GPU test checked one triangle and two pictures. More
 triangles can take more upload space and defer a frame. Kiln warns above 131,072
 triangles, 16 models for one mod or 64 overall. Those are warning levels. A draw
 still needs room for every triangle in one upload chunk.
+
+Use `MeshStage.BeforeAA` with `MeshDepth.Test` to hide the flag behind walls.
+The other strict stages are `BeforeWater`, `BeforeEffects` and `BeforeGlow`.
+They need exposure from the preceding frame, so allow one frame to warm up.
+`Auto` takes the first compatible early stage, including BeforeAA. It never falls
+back to `AfterScene`, the default, which ignores walls and requires `MeshDepth.Off`.
+An update replaces all options. Use `flag.Move(matrix)` to change just the pose.
+
+`TestAndWrite` also writes the depth of opaque pixels for later effects.
+With a depth test, `motion: true` requests motion vectors for opaque pixels.
+Call `Move(matrix, cut: true)` on a teleport or camera cut. Missing history,
+a resize, a sharp camera change or a gap of 200 ms skips motion. Check
+`Read().Effective`, `EffectiveDepth`, `HalfDepth`, `Motion` and `Detail` separately.
+Half depth applies only before the second effects pass. Missing contributions
+leave the model's colour in place.
 
 This is local to each client. Either side can run an older Kiln. A dedicated server
 or a client without the mesh calls returns an inert handle and sends nothing.

@@ -534,6 +534,7 @@ internal static unsafe class RenderNative
         public byte* Picture;
         public nuint Bytes;
         public uint Width, Height;
+        public uint Depth, Motion, Move, Cut;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -542,6 +543,9 @@ internal static unsafe class RenderNative
         public uint Size, Requested, Effective, Drawn;
         public ulong Generation, Frame;
         public fixed byte Detail[128];
+        public uint Depth, EffectiveDepth, HalfDepth, Motion;
+        public int Priority;
+        public uint MotionRequested;
     }
 
     [StructLayout(LayoutKind.Sequential)]
