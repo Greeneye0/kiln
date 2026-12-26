@@ -656,7 +656,7 @@ public static unsafe partial class GameTree
             var text = new SkillsNative.NativeText { Ptr = p, Len = (nuint)bytes.Length };
             report = SkillsNative.Text((b, c, l) => t->Define(owner, text, (byte*)b, c, (nuint*)l), out rc);
         }
-        if (mod is not null && Watched.Add(mod)) SkillsInternals.OnRetiring(mod, () => { Watched.Remove(mod); t->UndefineOwner(OwnerOf(mod)); });
+        if (mod is not null && Watch(mod)) SkillsInternals.OnRetiring(mod, () => { Unwatch(mod); t->UndefineOwner(OwnerOf(mod)); });
         var list = new List<GameNodeInfo>();
         if (JsonNode.Parse(report) is JsonObject r && r["nodes"] is JsonArray a)
             foreach (var n in a)
@@ -672,6 +672,23 @@ public static unsafe partial class GameTree
     }
 
     private static readonly HashSet<ModContext> Watched = new();
+
+    /// <summary>True the first time for <paramref name="mod"/>: its unload is to be watched. Define and Edit run on any thread,
+    /// and an unload changes the set too: under its lock.</summary>
+    internal static bool Watch(ModContext mod)
+    {
+        lock (Watched) return Watched.Add(mod);
+    }
+
+    internal static void Unwatch(ModContext mod)
+    {
+        lock (Watched) Watched.Remove(mod);
+    }
+
+    internal static int WatchedCount
+    {
+        get { lock (Watched) return Watched.Count; }
+    }
 
     private static ulong OwnerOf(ModContext mod) => SkillsInternals.OwnerOf(mod);
 
