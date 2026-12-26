@@ -245,8 +245,8 @@ pub struct Bundle {
     /// tools/docs-site/wiki.json: assembly -> [(slug, title)]
     pub wiki_pages: HashMap<String, Vec<(String, String)>>,
     pub skill_md: String,
-    /// The zip as read, for the hosted server's `data.zip` (None for a folder).
-    pub zip: Option<std::sync::Arc<Vec<u8>>>,
+    /// The zip as read, for the hosted server's `data.zip` (None for a folder); each download shares these bytes.
+    pub zip: Option<bytes::Bytes>,
 }
 
 fn utf8(b: &[u8]) -> String {
@@ -258,7 +258,7 @@ impl Bundle {
         let files = read_files(path)?;
         let mut b = Bundle::from_files(&files)?;
         if !path.is_dir() {
-            b.zip = Some(std::sync::Arc::new(std::fs::read(path)?));
+            b.zip = Some(bytes::Bytes::from(std::fs::read(path)?));
         }
         Ok(b)
     }
