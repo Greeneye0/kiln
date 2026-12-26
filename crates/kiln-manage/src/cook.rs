@@ -92,6 +92,8 @@ pub struct CookOptions {
     /// An animation or body block that fails is left out and the rest is cooked (`KILN_COOK_LEAVE_OUT` for the cook
     /// tools): a player's cooks, the launcher's and the background one. An author's cook fails on it.
     pub leave_out: bool,
+    /// Ignore the local per-model cache (`KILN_MODEL_CACHE=0`) for `kiln cook --no-cache`.
+    pub no_cache: bool,
 }
 
 /// Why a strict [`cook_folder`] stopped: `code` is `kiln cook`'s error code.
@@ -1111,6 +1113,9 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
         }
         let mut cmd = with_replaced(with_receipt(tools.command(&tool).expect("the tool's script was found above")), replaced);
         cmd = with_leave_out(cmd, opts.leave_out);
+        if opts.no_cache {
+            cmd.env("KILN_MODEL_CACHE", "0");
+        }
         match &opts.game {
             Some(g) => {
                 cmd.arg("--game").arg(g);
@@ -1214,6 +1219,9 @@ fn cook_steps(tools: &CookTools, dir: &Path, opts: &CookOptions, replaced: Optio
                     results.push(entry(Some(true), Some(false), None, None));
                 } else if let Some(game) = &opts.game {
                     let mut cmd = with_leave_out(with_replaced(with_receipt(tools.script_command(script)), replaced), opts.leave_out);
+                    if opts.no_cache {
+                        cmd.env("KILN_MODEL_CACHE", "0");
+                    }
                     cmd.arg("--game").arg(game).arg("looks").arg(dir).arg("--update-manifest");
                     // a model's GUID follows from the mod's id: a project whose kiln.mod.json is made by the build says it
                     if let Some(id) = opts.mod_id.as_deref().filter(|id| !id.is_empty() && !dir.join("kiln.mod.json").is_file()) {

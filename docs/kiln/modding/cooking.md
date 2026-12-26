@@ -97,7 +97,7 @@ what it says.
   again (so is a package's folder whose earlier cooked files could not be put back after a failed cook).
   "Cook again" in a mod's menu (the Deck: Y on its row) cooks one mod whenever you want. Details:
   [../launcher/app.md](../launcher/app.md), "Cooking mods".
-- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force]`
+- **`kiln cook`**, for an author and a server operator: `kiln cook [mod folder] [--game DIR] [--check] [--force] [--no-cache]`
   cooks every recipe whose own check says it is needed, every recipe no receipt of that game lists yet (files
   cooked before receipts existed are cooked again once, so the game knows them), and every recipe cooked by another
   Kiln or cook-tool version; `--force`: every recipe, after a game update. It records what it wrote in the game folder it read (`--game`, `$KILN_GAME`, else the installed client), if
@@ -125,6 +125,12 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
 - **One mesh is made once.** Looks of one mesh (the same glTF files, `"skeleton"`, `"attach"`, `"base"`, `"bounds"`,
   `"pixelSizes"`, `"globalScale"` and physics) read, bind and build it once. A further coat takes a small fraction of
   the first.
+- **Unchanged models are kept in a local cache across cooks.** A cook can reuse a model when its sources,
+  materials, options, skeleton, platform, tools and game build still match. It prints how many it reused.
+  The cache usually lives in `%LOCALAPPDATA%\Kiln\model-cache` on Windows or `~/.cache/kiln/model-cache` on Linux.
+  When set, `KILN_DATA_DIR` or `KILN_OUT` takes precedence. Set `KILN_MODEL_CACHE` to choose a folder or
+  `KILN_MODEL_CACHE_MB` to change the 1024 MiB limit. Older entries are removed first.
+  Use `kiln cook --force --no-cache` to cook every step from scratch, or set `KILN_MODEL_CACHE=0` to disable the cache.
 - **Different meshes are made side by side**, by helper processes. Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
