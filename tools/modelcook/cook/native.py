@@ -131,7 +131,7 @@ class Batches:
             wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH)
             count = 1 + len(pl.take_more(wanted - 1, force_play=True)) if wanted > 1 else 1
             batch = []
-            size = 0
+            size = vertices = indices = 0
             while self.todo and len(batch) < count:
                 mesh = next(iter(self.todo))
                 files, kw = self.todo[mesh]
@@ -143,11 +143,13 @@ class Batches:
                     if not batch:
                         return
                     break
-                if size + len(job.data) > MAX_INPUT:
+                if size + len(job.data) > MAX_INPUT or vertices + job.vertices > MAX_VERTICES or indices + job.indices > MAX_INDICES:
                     break
                 del self.todo[mesh]
                 batch.append(job)
                 size += len(job.data)
+                vertices += job.vertices
+                indices += job.indices
             if not batch:
                 return
             try:
@@ -333,13 +335,14 @@ class Request:
             if rest:
                 self.warnings += skin._check_rest(doc, self.target, rest)
         self.errors = get("3d")
-        total, agree, away = get("III")
-        if at != len(data) or away > agree or agree > total:
+        total, agree = get("II")
+        if at != len(data) or agree > total:
             raise ValueError
         w = agree / total if total else None
         first = self.docs[0]["primitives"]
-        self.lod0 = (w, w if w is None or w < validate.AWAY else away / total,
-                     sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
+        # Only a model above the warning threshold needs the much larger twin-face check.
+        self.lod0 = None if w is not None and w >= validate.AWAY else (
+            w, w, sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
         return self
 
     def distances(self, meshes):

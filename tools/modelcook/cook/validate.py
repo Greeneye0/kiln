@@ -390,7 +390,7 @@ def validate(kfc, types, data, blob, against=None, gltf_docs=None, target=None, 
     if kfc is not None:
         mth = types.get("keen::RenderMaterialResource")["hash"]
         checks["materials_exist_in_game"] = all(x["material"] in own_materials or kfc.has(ResourceKey(x["material"], mth, 0)) for x in d["materials"])
-    w, away, vertices, triangles = packed.lod0 if packed else memo.once("lod0", lambda: _lod0(m))
+    w, away, vertices, triangles = packed.lod0 if packed and packed.lod0 else memo.once("lod0", lambda: _lod0(m))
     # A transparent surface's meshes (vertex format "P") carry no normals to hold the winding to, and its pipeline culls nothing.
     lod0 = d["lods"][0] if d["lods"] else {"meshOffset": 0, "meshCount": len(d["meshes"])}
     all_half = all(ms["vertexFormat"] == "P" for ms in d["meshes"][lod0["meshOffset"]:lod0["meshOffset"] + lod0["meshCount"]])

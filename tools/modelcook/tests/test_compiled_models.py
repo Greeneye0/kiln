@@ -191,3 +191,28 @@ class Compiled(M.Base):
                 self.assertEqual(len(other.take_more(3)), 3)
             finally:
                 other.close()
+
+    @skipUnless(os.name == "posix", "uses executable script fixtures")
+    def test_killed_mid_batch_discards_even_the_first_reply(self):
+        from cook import native
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+            reference = self.cook(jobs=1)
+        exe = self.root / "cutoff"
+        exe.write_text(f"#!{sys.executable}\n" + """
+import hashlib, os, signal, struct, sys
+data = sys.stdin.buffer.read()
+count, = struct.unpack_from('<I', data, 4)
+out = sys.stdout.buffer
+out.write(b'KMR1' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
+out.flush()
+if count > 1:
+    out.write(struct.pack('<I', 1024) + b'partial')
+    out.flush()
+os.kill(os.getpid(), signal.SIGKILL)
+""")
+        exe.chmod(0o700)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(exe)), \
+                mock.patch.object(native.places.Places, "take_more", return_value=[-1, -2]), \
+                mock.patch.object(native.Request, "unpack") as unpack:
+            self.assertEqual(self.cook(jobs=3), reference)
+            unpack.assert_not_called()

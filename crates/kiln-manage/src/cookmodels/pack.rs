@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Pack planar PNTCT and skin streams. Read them back against the source, using
 //! the f32 scale and offset that the reflected RenderModel stores.
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
-use super::geometry::{V, add, bounds, complete, cross, dot, points, sphere, sub};
+use super::geometry::{V, bounds, complete, cross, dot, points, sphere, sub};
 use super::input::{Model, Part};
 use crate::cookclips::num::py_sum;
 
@@ -108,22 +108,12 @@ fn decoded(raw: &[u8], i: usize, n: usize, off: V, scale: V) -> (V, V, [f64; 2])
     (pos, normal, [unpack_half(uv), unpack_half(&uv[2..])])
 }
 
-type Face = [[u64; 3]; 3];
-
-fn turned(a: V, b: V, c: V) -> Face {
-    let key = |p: V| p.map(|v| if v == 0. { 0 } else { v.to_bits() });
-    let (x, y, z) = (key(a), key(b), key(c));
-    [x, y, z].min([y, z, x]).min([z, x, y])
-}
-
 struct Checks {
     pos: f64,
     normal: f64,
     uv: f64,
     total: u32,
     agree: u32,
-    front: HashSet<Face>,
-    backs: Vec<Face>,
 }
 
 impl Checks {
@@ -177,9 +167,6 @@ impl Checks {
                 self.total += 1;
                 if dot(face, ns) > 0. {
                     self.agree += 1;
-                    self.backs.push(turned(a, c, b));
-                } else {
-                    self.front.insert(turned(a, b, c));
                 }
             }
         }
@@ -214,11 +201,11 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
     for &j in &palette {
         out.extend(j.to_le_bytes());
     }
-    let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0, front: HashSet::new(), backs: Vec::new() };
-    for p in &mut model.parts {
-        complete(p);
-        let (lo, hi) = bounds(vertices(p))?;
-        let (center, radius) = sphere(lo, hi, vertices(p));
+    let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0 };
+    for mut p in model.parts.drain(..) {
+        complete(&mut p);
+        let (lo, hi) = bounds(vertices(&p))?;
+        let (center, radius) = sphere(lo, hi, vertices(&p));
         doubles(&mut out, &center);
         doubles(&mut out, &[radius]);
         out.extend((p.slots.len() as u32).to_le_bytes());
@@ -226,18 +213,17 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
             out.extend((s as u32).to_le_bytes());
         }
         let start = out.len();
-        streams(p, off, scale, &palette, &mut out)?;
-        let deltas = checks.check(p, &out[start..], off, scale, &palette, &model.joints)?;
+        streams(&p, off, scale, &palette, &mut out)?;
+        let deltas = checks.check(&p, &out[start..], off, scale, &palette, &model.joints)?;
         out.extend(deltas);
         // Python's ** and math.dist use host-specific rounding. Leave the two
         // scalar reductions there, even for meshes made by this program.
-        for pos in vertices(p) {
+        for pos in vertices(&p) {
             doubles(&mut out, &pos);
         }
     }
     doubles(&mut out, &[checks.pos, checks.normal, checks.uv]);
-    let away = checks.backs.iter().filter(|f| !checks.front.contains(*f)).count() as u32;
-    for v in [checks.total, checks.agree, away] {
+    for v in [checks.total, checks.agree] {
         out.extend(v.to_le_bytes());
     }
     Some(out)
