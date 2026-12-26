@@ -166,6 +166,23 @@ public sealed class LoaderTests : ModsFixture
     }
 
     [Fact]
+    public void Load_refuses_a_folder_next_to_kiln_mods_whose_name_starts_the_same()
+    {
+        // kiln/mods-old shares kiln/mods's spelling up to its end: the check must end at a separator
+        var old = Directory.CreateDirectory(Path.Combine(Root, "mods-old", "oldmod")).FullName;
+        File.WriteAllText(Path.Combine(old, Manifest.FileName), """{"id":"oldmod","version":"1.0.0","apiVersion":"0.2"}""");
+        Directory.CreateDirectory(Path.Combine(old, "content"));
+        File.WriteAllText(Path.Combine(old, "content", "skills.json"), """{"format":1}""");
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var r = mods.Execute(ModOperation.Load, Path.Combine("..", "mods-old", "oldmod"));
+        Assert.False(r.Ok, r.Message);
+        Assert.Equal("load takes a folder name inside kiln/mods", r.Message);
+        Assert.Null(Kiln.Mods.Get("oldmod"));
+    }
+
+    [Fact]
     public void Reload_of_an_unknown_id_loads_its_folder()
     {
         var host = new FakeHost();

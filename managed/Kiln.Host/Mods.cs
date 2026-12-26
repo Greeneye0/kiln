@@ -2527,7 +2527,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Load:
             {
                 var dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(_modsDirectory, arg));
-                if (!dir.StartsWith(System.IO.Path.GetFullPath(_modsDirectory), StringComparison.Ordinal))
+                // up to a separator: kiln/mods-old starts with the same letters as kiln/mods
+                var root = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(_modsDirectory)) + System.IO.Path.DirectorySeparatorChar;
+                if (!dir.StartsWith(root, StringComparison.Ordinal))
                     return new ModOperationResult(false, "load takes a folder name inside kiln/mods", []);
                 var ok = TryLoad(dir, out var error, out var affected);
                 return new ModOperationResult(ok, ok ? $"loaded {string.Join(", ", affected)}" : error, affected);
