@@ -18,6 +18,7 @@ cooked/audio.json (the index Kiln.Audio reads) and the cook report.
 
 A step whose "tool" (or the file's default "tool") is another cooker is left to that cooker (tools/modelcook).
 """
+import collections
 import concurrent.futures
 import hashlib
 import json
@@ -409,16 +410,39 @@ def _cook_pcm(job, native, cross_check):
     seed = P.fnv1a64("sound:" + job["name"])
     if native is not None:
         pcm_b, qoa, stats = native.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
-        pcm = P.from_bytes(pcm_b)
+        pcm = P.samples(pcm_b)
         encoder = "kiln-soundcook"
     else:
         pcm, stats = P.cook(job["src"], o["channels"], o["gain"], o["normalize"], o["start"], o["end"], seed)
         qoa = S.encode_qoa(P.split(pcm, stats["channels"]))
+        pcm = P.samples(pcm)
         encoder = "tools/kfc (Python)"
     cross = None
     if cross_check and native is not None:
         cross = S.encode_qoa(P.split(pcm, stats["channels"])) == qoa
     return pcm, qoa, stats, encoder, cross
+
+
+def _cooked(jobs, native, cross_check):
+    """(job, its samples) for each job in order, cooked side by side (one after the other without the native helper).
+    Only as many are under way as there are workers and nothing here keeps a job's samples: a mod's music does not lie in
+    memory all at once."""
+    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
+    todo, under_way = iter(jobs), collections.deque()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        try:
+            for j in jobs:
+                while len(under_way) < workers and (n := next(todo, None)) is not None:
+                    under_way.append(ex.submit(_cook_pcm, n, native, cross_check))
+                try:
+                    pcm, j["qoa"], j["stats"], j["encoder"], j["cross"] = under_way.popleft().result()
+                except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
+                    raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
+                yield j, pcm
+                del pcm
+        finally:
+            for f in under_way:
+                f.cancel()
 
 
 def run(path, game=None, native=None, update_manifest=False, cross_check=False, log=print):
@@ -559,27 +583,19 @@ def run(path, game=None, native=None, update_manifest=False, cross_check=False, 
             rec["voiceovers"].append(name)
 
     # 2. decode, resample, encode every source (native helper in parallel, or the Python path)
+    # 3. sound resources: each as soon as it is cooked
     jobs = list(sounds.values())
-    workers = max(1, min(8, os.cpu_count() or 1)) if native is not None else 1
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {j["name"]: ex.submit(_cook_pcm, j, native, cross_check) for j in jobs}
-        for j in jobs:
-            try:
-                j["pcm"], j["qoa"], j["stats"], j["encoder"], j["cross"] = futs[j["name"]].result()
-            except Exception as e:  # noqa: BLE001  (native or Python decode error: say which step)
-                raise RecipeError(f"step {j['step']} sound {j['name']} ({j['src_rel']}): {e}")
-
-    # 3. sound resources
     sub = c.out / SUBDIR
     files, skipped_files = {}, set()
     reports = {}
-    for j in jobs:
+    for j, pcm in _cooked(jobs, native, cross_check):
         frames, ch = j["stats"]["frames"], j["stats"]["channels"]
         if ch not in R.CHANNEL_CONFIG:
             raise RecipeError(f"step {j['step']} sound {j['name']}: {ch} channels (the game plays 1, 2, 4, 6, 8)")
         desc, blob = R.sound_desc(frames, ch, j["qoa"], j["debugName"])
         data = R.encode(t, R.SOUND, desc)
-        checks, warns, info, _ = V.sound(t, data, blob, j["pcm"], frames, ch, j["stats"], native)
+        checks, warns, info, _ = V.sound(t, data, blob, pcm, frames, ch, j["stats"], native)
+        del pcm
         if j["opts"].get("warnings"):
             warns = list(j["opts"]["warnings"]) + warns
         if j["cross"] is not None:
