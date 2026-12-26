@@ -3,6 +3,11 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:?set KILN_OUT}/gameplay-host-test
 mkdir -p "$out"
+g++ -std=c++20 -Wall -Wextra -Werror -fsanitize=address,undefined "$here/offer_reach_test.cpp" -o "$out/offer_reach_test"
+"$out/offer_reach_test"
+if python3 -I -c 'import capstone' 2>/dev/null; then
+    python3 -I "$here/offer_reach_sigdb_test.py" --if-present
+fi
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined \
     -I"$here/../../../core/abi" "$here/component_change_test.cpp" -o "$out/component_change_test"
 "$out/component_change_test"
