@@ -388,8 +388,8 @@ pub(crate) struct Reader {
 
 #[cfg(feature = "zip")]
 impl Reader {
-    /// The most read from one package in all: far more than its data and models are, and an end for one that inflates to
-    /// a thousand times its size.
+    /// The editor and artwork previews can retain several entries in memory. Keep their cumulative read budget
+    /// independent of the package size. Installation, copying and cooking do not use this reader.
     const MAX_READ: u64 = 1 << 30;
 
     /// `stop`: as [`archive_until`] asks it.
@@ -1073,7 +1073,7 @@ pub(crate) fn audit_release<R: std::io::Read + std::io::Seek>(zip: &mut zip::Zip
     let package = temp.path().join("audit.kiln");
     let mut member = zip.by_index(0).map_err(zip_error)?;
     let declared = member.size();
-    if declared > policy::MAX_ZIP_BYTES { return Err(policy::Refusal::new("too-large", None, "the packaged mod is too large to publish").into()); }
+    if declared > policy::MAX_ZIP_BYTES { return Err(policy::Refusal::new("too-large", None, policy::ASSET_LIMIT).into()); }
     let size = std::io::copy(&mut member.by_ref().take(declared.saturating_add(1)), &mut std::fs::File::create(&package)?)?;
     if size != declared { return Err(Error::invalid(".kiln release member size mismatch")); }
     let _mod = stage(&package, temp.path())?; // requires the managed kiln.mod.json too: no native .kiln packages
