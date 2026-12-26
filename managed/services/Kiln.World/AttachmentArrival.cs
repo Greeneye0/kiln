@@ -12,9 +12,11 @@ public enum AttachmentCurve
 
 /// <summary>Draw the child coming from its last picture. The server applies the whole offset immediately. Since 1.0.</summary>
 /// <param name="Over">How long the way takes on each screen. Must be positive.</param>
-/// <param name="MaxDistance">Beyond this distance to the seat in metres, sit at once. Finite and nonnegative.</param>
+/// <param name="MaxDistance">Beyond this distance to the seat in metres, sit at once. Finite and nonnegative. The way on a
+/// player's own screen is longer than the one on the server: they have gone on for a whole round trip, and the parent is drawn
+/// a little behind. The default of 16 holds for a reach of 4.5 m, a fall at 20 m/s, a parent at 24 m/s and 150 ms each way.</param>
 /// <param name="Curve">How the position and shortest turn approach the seat.</param>
-public readonly record struct AttachmentEase(TimeSpan Over, float MaxDistance = 6, AttachmentCurve Curve = AttachmentCurve.EaseOut)
+public readonly record struct AttachmentEase(TimeSpan Over, float MaxDistance = 16, AttachmentCurve Curve = AttachmentCurve.EaseOut)
 {
     internal bool Valid => Over > TimeSpan.Zero && float.IsFinite(MaxDistance) && MaxDistance >= 0 &&
         Curve is AttachmentCurve.Even or AttachmentCurve.EaseOut;

@@ -57,7 +57,7 @@ internal sealed class OfferGeometry(BodyBlock body, NpcCompiler.Graph graph, Jso
             if (graph.Joints is { } names && graph.JointRest is { } rest)
                 for (var i = 0; i < Math.Min(names.Count, rest.Count); i++)
                     if (names[i] == name)
-                        return Point(root + Vector3.Transform(rest[i].Pos * frame.Scale, frame.Rotation));
+                        return Point(root + Vector3.Transform(rest[i].Pos * frame.Scale, frame.Rotation)) with { AtRest = true };
             return null;
         }
         if (_useParts && groups != null && parts.Count != 0 && Envelope(frame, parts, groups, transform) is { } skin)

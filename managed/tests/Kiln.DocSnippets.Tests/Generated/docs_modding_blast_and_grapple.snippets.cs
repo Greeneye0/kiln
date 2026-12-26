@@ -14,10 +14,23 @@ public static class FlyingSeat
                 _ = RideSeats.Board(seat, change.Player);
         }, new GrappleAnchorOptions
         {
-            From = OfferOrigin.Joint("Belly"),
-            Offset = new(0, -.4f, 0),
-            Lifetime = TimeSpan.FromSeconds(6)
+            Slot = seat.Slot,
+            Offset = seat.Offset.Position,
+            Lifetime = TimeSpan.FromSeconds(8)
         });
+}
+#line default
+}
+
+namespace DocSnippets.docs_modding_blast_and_grapple_8
+{
+#line 145 "docs/kiln/modding/blast-and-grapple.md"
+public static class Ropes
+{
+    public static void Draw(Action<EntityId, WorldPosition> rope)   // in every frame, on a player's game
+    {
+        foreach (var line in GrappleLines.All) rope(line.Player, line.Point);
+    }
 }
 #line default
 }

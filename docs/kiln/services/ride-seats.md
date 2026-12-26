@@ -640,4 +640,5 @@ This works with a root and with a root that follows a `RideSlot`. A server point
 `RideSeats.Inspect(ride).EaseIn` gives the request. Its `Arrival` gives the rider's last report, including `Easing`,
 `Progress` from 0 to 1 and `State`. A joined player's answer arrives late and in tenths. For the picture here, even
 as a spectator, call `Attachments.ScreenArrival(falling)`. See [the curves and fallbacks](attachments.md#easing-in).
+Beyond `MaxDistance`, 16 m by default, the rider sits at once. [How to choose it](attachments.md#easing-in) for a fast creature.
 Nobody has checked a catch, the camera or held items in a running game yet.
