@@ -3,6 +3,16 @@
 ## AmmoKinds `0.2.16` — Kinds of ammunition: the game's lists of what a weapon or tool in hand uses (an arrow, a spell, bait, a building material), for `StorageFilter.Ammunition` (Arrow and...
 enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71`, BuildingMaterial `0.2.71`, RoofMaterial `0.2.71`, OvergrowthMaterial `0.2.71`
 
+## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
+enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
+
+## ChestAccessCheck `1.0.0` — A server tick's answer about one chest.
+- `Allowed { get; } -> bool` — True only when all requested checks passed.
+- `Answer { get; } -> ChestAccessAnswer` — The answer to test in code.
+- `Chest { get; } -> EntityRef` — On success the storage owner for `Items.MoveChestItem`, otherwise `EntityRef.None`.
+- `DisplayName { get; } -> string` — The answer in words.
+- `Reason { get; } -> string` — The reason in words.
+
 ## ClientEquip `0.2.52` — One queued client equip (`ClientItems.Equip`).
 - `Cancel() -> bool` — Cancels the equip while it is still queued.
 - `From { get; } -> SlotId` — The source slot asked to equip.

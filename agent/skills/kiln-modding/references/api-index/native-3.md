@@ -20,6 +20,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
 - kiln_items_inventory_kinds.h `KilnItemsInventoryKindsApi.find` @8 `0.2.17`
+### KilnItemsChestApi — 24 bytes
+- kiln_items_inventory_kinds.h `KilnItemsChestApi.check_chest` @16 `1.0.0`
 
 ## services/kiln_items_layout.h — service `kiln.items.layout`
 ### KilnItemsLayoutApiV1 — 32 bytes
@@ -323,7 +325,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_player_action_holds.h `KilnPlayerActionHoldsApi.acquire_ex` @40 `1.0.0` — Appended in 1.0 (check header.size >= 48): acquire with KILN_PLAYER_HOLD_FLAG_* (e.g. cut already-running...
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
-### KilnPlayerAnimApi — 216 bytes
+### KilnPlayerAnimApi — 224 bytes
 - kiln_playeranim.h `KilnPlayerAnimApi.state` @8 `0.2.1` — KILN_PA_*
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_hash` @16 `0.2.1` — 16 hex digits: the first 8 bytes of SHA-256 over the served graph's bytes.
 - kiln_playeranim.h `KilnPlayerAnimApi.game_state` @24 `0.2.1` — name: "State", "Machine/State", or "0x" plus eight hex digits (entry id).
@@ -350,6 +352,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_info` @192 `0.2.78` — any animation graph (appended in 0.2.0-dev.33.33; check header.size before calling) ---- Any thread. guid...
 - kiln_playeranim.h `KilnPlayerAnimApi.graph_enters` @200 `0.2.78` — Any thread. *out = 1 when the served graph enters a state on this state-input id (the FNV-1a-32 of the...
 - kiln_playeranim.h `KilnPlayerAnimApi.villager_legacy_hash` @208 `1.0.0` — Since 1.0.
+- kiln_playeranim.h `KilnPlayerAnimApi.villager_crafter_hash` @216 `1.0.0` — Since 1.0.
 
 ## services/kiln_players.h — service `kiln.players`
 ### KilnPlayersApi — 120 bytes
