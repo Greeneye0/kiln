@@ -187,7 +187,10 @@ internal sealed class BuildTerrainBackend(ModContext mod, TerrainWorkBudget budg
         EventSubscription? sub = null;
         sub = Events.On<WorldSavedEvent>(e =>
         {
-            if (!e.Success || e.WorldId is null || _session != Lifecycle.ServerSession) return;
+            // a wait of a world that ended before its first save: that save never comes, and the wait would run at every
+            // later save until its mod unloads
+            if (_session != Lifecycle.ServerSession) { sub?.Dispose(); return; }
+            if (!e.Success || e.WorldId is null) return;
             sub?.Dispose();
             action(e.WorldId, e.Revision);
         });
