@@ -18,7 +18,7 @@ from sigdb_check import Resolver
 parts = root / "sigdb/symbols/client.d"
 mesh = json.loads((parts / "mesh-recording.json").read_text())
 preview = json.loads((parts / "character-preview.json").read_text())
-assert set(mesh["constants"]) == set(mesh["features"]["render.mesh_device"]["constants"])
+assert set(mesh["constants"]) == set().union(*(v["constants"] for v in mesh["features"].values()))
 for entry in ("MeshBuffer", "MeshPipelineCreate", "MeshLayoutCreate", "GraphClose", "MeshObjectRelease"):
     assert "render/" + entry in mesh["features"]["render.mesh_device"]["symbols"]
 
@@ -26,10 +26,10 @@ for exe in map(Path, sys.argv[1:]):
     image = Image(exe)
     found, values, features = Resolver(image, copy.deepcopy(mesh)).run()
     if "server" in exe.name.lower() or str(exe) == os.getenv("KILN_SERVER_EXE"):
-        assert not features["render.mesh_device"]
+        assert not any(features.values())
         print(exe.parent.name, "no mesh recorder")
         continue
-    assert features["render.mesh_device"], (exe, [k for k, m in found.items() if not m["ok"]])
+    assert all(features.values()), (exe, [k for k, m in found.items() if not m["ok"]])
     p, constants, _ = Resolver(image, copy.deepcopy(preview)).run()
     vtable = p["preview/VulkanBackendVtable"]["rva"]
     assert vtable
