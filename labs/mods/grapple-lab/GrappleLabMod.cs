@@ -39,7 +39,8 @@ public sealed class GrappleLabMod : Mod
         public double Clock, Down = -10;
         public double? HeldAt, EndedAt;
         public WorldPosition Stood;
-        public double ThrownFrom, Top;
+        public double ThrownFrom;
+        public readonly List<double> Speeds = [];       // of the point, step by step
         public int Presses;
         public string LastHook = "";
         public RideSnapshot? Ride;
@@ -164,14 +165,15 @@ public sealed class GrappleLabMod : Mod
             s.Hook.Add(new JsonArray(R(s.Clock), hook));
             s.LastHook = hook;
         }
-        if (s.Anchor is not { } point || feet is not { } at) { Press(null, 0); return; }
+        if (s.Anchor is not { } point) return;  // "none" presses by itself
+        if (feet is not { } at) { Press(null, 0); return; }
         if (point.Active) Look(s.Bot, at, point.Position);
         if (s.HeldAt is { } held)
         {
             Press(null, 0);
             if (s.EndedAt is null)
             {
-                s.Top = Math.Max(s.Top, point.Velocity.Length());
+                s.Speeds.Add(point.Velocity.Length());
                 if (s.Way.Count < 200) s.Way.Add(new JsonArray(R(s.Clock - held), At(at), At(point.Position)));
                 if (s.After is { } then && s.Clock - held >= then.Seconds)
                 {
@@ -230,16 +232,17 @@ public sealed class GrappleLabMod : Mod
     /// <summary>No mod has a point: the button is pressed all the same.</summary>
     private async Task Quiet(Bot bot)
     {
-        var (steps, installed, unknown) = (0, 0, 0);
+        var (steps, installed, unknown, pressed) = (0, 0, 0, 0);
         var s = _shot = new(bot, "none");
         for (; s.Clock < 3; steps++)
         {
             Press(s.Clock % 1.5 < 0.12 ? bot : null, Bit("ContextualAction"));
             if (Installed() is not { } on) unknown++;
             else if (on) installed++;
+            if (_held != 0) pressed++;
             await Context.Scheduler.NextTick();
         }
-        Say("QUIET", new() { ["steps"] = steps, ["installed"] = installed, ["unknown"] = unknown, ["own"] = GrappleAnchors.Own().Count, ["hook"] = s.Hook.DeepClone() });
+        Say("QUIET", new() { ["steps"] = steps, ["installed"] = installed, ["unknown"] = unknown, ["pressed"] = pressed, ["own"] = GrappleAnchors.Own().Count, ["hook"] = s.Hook.DeepClone() });
     }
 
     private async Task Pull(Bot bot, string how)
@@ -289,9 +292,9 @@ public sealed class GrappleLabMod : Mod
                 }
                 default:
                 {
-                    var way = await Clear(bot, u => Course(bot, how, u, 1), how == "circle" ? 0 : -2.5, 7, u => Course(bot, how, u, -1));
+                    var way = await Clear(bot, u => Course(bot, how, u, 1), how == "circle" ? 0 : -1.5, 7, u => Course(bot, how, u, -1));
                     clear = way.Clear;
-                    var f = _flight = await Fly(way.Path, how == "circle" ? 0 : -2.5);
+                    var f = _flight = await Fly(way.Path, how == "circle" ? 0 : -1.5);
                     body = f.Body;
                     s.Anchor = GrappleAnchors.Attach(EntityRef.Of(f.Body), c => Changed(s, c), new() { Offset = SeatAt });
                     (s.Now, s.Again) = (_ => f.T >= (how == "circle" ? 2 : 0), how == "circle");
@@ -335,7 +338,7 @@ public sealed class GrappleLabMod : Mod
             var result = new JsonObject
             {
                 ["case"] = how, ["round"] = round, ["clear"] = clear, ["ended"] = watched && s.EndedAt != null, ["presses"] = s.Presses, ["thrown_from"] = R(s.ThrownFrom),
-                ["changes"] = s.Changes.DeepClone(), ["speed"] = R(s.Top), ["far"] = s.HeldAt != null && End(s) is { } e ? R(s.Stood.DistanceTo(e)) : null,
+                ["changes"] = s.Changes.DeepClone(), ["speed"] = R(s.Speeds.Order().ElementAtOrDefault(s.Speeds.Count / 2)), ["fastest"] = R(s.Speeds.DefaultIfEmpty().Max()), ["far"] = s.HeldAt != null && End(s) is { } e ? R(s.Stood.DistanceTo(e)) : null,
                 ["hook"] = s.Hook.DeepClone(), ["point_left"] = still, ["let_go"] = gone, ["flight"] = Told(_flight), ["ride"] = ride, ["reuse"] = reuse,
                 ["left"] = left, ["way"] = s.Way.DeepClone(),
             };

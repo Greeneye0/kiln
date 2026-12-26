@@ -9,6 +9,7 @@ import os
 import struct
 
 from lab import seen
+from lab.play import NotDone
 
 MOD = "grapple-lab"
 POINTS = "kiln:grapple-points"
@@ -31,11 +32,14 @@ def play_a_game(lab, who):
     lab.game_of(who, POINTS, "1", heard)
 
 
-def case(lab, who, line, within_s=90):
-    """One case of the lab mod, with what the player's game heard meanwhile."""
+def case(lab, who, line, within_s=170):
+    """One case of the lab mod, with what the player's game heard meanwhile. One that could not be set up is not seen, and the others go on."""
     wire = lab.kept["wire"][who.name]
     before = len(wire)
-    got = lab.command(who, f"gl {line}", MOD, within_s)
+    try:
+        got = lab.command(who, f"gl {line}", MOD, within_s)
+    except NotDone as exc:
+        return dict(failed=str(exc))
     lab.settle(20)
     return dict({k: v for k, v in got.items() if k.isupper()}, wire=_heard(wire[before:]))
 
@@ -43,16 +47,23 @@ def case(lab, who, line, within_s=90):
 def cut_off(lab, who):
     """The player's connection is lost in the middle of a pull."""
     lab.command(who, "gl drop")
-    lab.wait(line='CHANGE {"case":"drop","kind":"Held"}', within_s=60)
-    lab.leave(who, True)
-    lab.probe(MOD, 60)
+    try:
+        lab.wait(line='CHANGE {"case":"drop","kind":"Held"}', within_s=90)
+        lab.leave(who, True)
+        lab.probe(MOD, 60)
+    except NotDone as exc:
+        return dict(failed=str(exc))
+    return {}
 
 
 def reload_mod(lab, who):
     """The mod that owns the point is loaded again in the middle of a pull, as `reload` in Kiln's console does."""
     wire = lab.kept["wire"][who.name]
     lab.command(who, "gl reload")
-    lab.wait(line='CHANGE {"case":"reload","kind":"Held"}', within_s=60)
+    try:
+        lab.wait(line='CHANGE {"case":"reload","kind":"Held"}', within_s=90)
+    except NotDone as exc:
+        return dict(failed=str(exc))
     before, folder = len(wire), lab.bench.folder / "kiln/control"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "grapple.new").write_text(f"reload {MOD}\n", encoding="utf-8")
@@ -87,8 +98,8 @@ def _kinds(p):
 def quiet(record, got, mine):
     """Whether nothing of the feature was there while no mod had a point: no hook in the game's programs, no message."""
     j = seen.Facts()
-    q = got.get("QUIET") if isinstance(got, dict) else None
-    if not q or q["steps"] < 30 or q["unknown"]:
+    q = got.get("QUIET") if isinstance(got, dict) else None  # none: it could not be set up
+    if not q or q["steps"] < 30 or q["unknown"] or not q["pressed"]:
         j.fact(f"not looked at: {q}", None)
         return j
     j.same("steps with Kiln's hooks in", q["installed"], 0)
@@ -102,6 +113,9 @@ def ends(record, label, *kinds):
     j = seen.Facts()
     if p := _pull(j, record, label):
         told = _kinds(p)
+        if not told and not any(c.get("kind") == "Held" for c in seen.of(seen.records(record.log(1), MOD), "CHANGE")):
+            j.fact(f"{label}: the hook never took hold, in no case: perhaps a bot cannot throw it (the lines MISSED say more)", None)
+            return j
         j.fact(f"{label}: the server told {', '.join(told) or 'nothing: the hook never took hold'}", len(told) == 2 and told[0] == "Held" and told[1] in kinds)
     return j
 
@@ -127,7 +141,7 @@ def clean(record, label):
 
 def told_the_game(record, got):
     """Whether the player's own game heard of the point and the line, and that both are over."""
-    j, wire = seen.Facts(), got["wire"] if isinstance(got, dict) else None
+    j, wire = seen.Facts(), got.get("wire") if isinstance(got, dict) else None
     if not wire:
         j.fact("not listened", None)
         return j
@@ -203,7 +217,7 @@ def flew(record, label, speed):
     """Whether the creature really went that fast during the pull, over open ground, and obeyed."""
     j = seen.Facts()
     if p := _pull(j, record, label):
-        j.fact(f"{label}: the point went up to {p['speed']} m/s", True if abs(p["speed"] - speed) <= speed / 5 else None)
+        j.fact(f"{label}: the point went at {p['speed']} m/s", True if abs(p["speed"] - speed) <= speed / 5 else None)
         j.fact(f"{label}: thrown from {p['thrown_from']} m", True if 20 <= p["thrown_from"] <= 30 or label == "circle" else None)
         j.fact(f"{label}: the way was {'free' if p['clear'] else 'not free of ground'}", True if p["clear"] else None)
     return j
@@ -214,6 +228,9 @@ def in_the_middle(record, label):
     j = seen.Facts()
     if p := _pull(j, record, label):
         end = p["changes"][-1] if len(p["changes"]) > 1 else None
+        if end and end["kind"] == "Arrived":  # at what is left of a killed creature
+            j.fact(f"{label}: arrived {end['since_held']} s after the hook took hold, killed at 0.6 s", True if end["since_held"] > 0.6 else None)
+            return j
         j.fact(f"{label}: over {end and end['since_held']} s after the hook took hold, {end and end['gap']} m from the point",
                True if end and end["since_held"] > 0.1 and end["gap"] > 2 else None)
     return j

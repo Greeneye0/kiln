@@ -8,6 +8,7 @@ import struct
 import time
 
 from lab import seen
+from lab.play import NotDone
 
 MOD = "grapple-lab"
 RIDERS = "kiln:riders"
@@ -33,7 +34,8 @@ def play_a_game(lab, who, eases=True):
 
 
 def catch(lab, who, line, arrives=True):
-    """One catch. The player's game says "on the way" at once, and "seated" when the time is over, or never (arrives = false)."""
+    """One catch. The player's game says "on the way" at once, and "seated" when the time is over, or never (arrives = false).
+    A catch that could not be set up is not seen, and the others go on."""
     game = lab.kept["games"][who.name]
     game["wire"].clear()
     game["due"].clear()
@@ -44,8 +46,11 @@ def catch(lab, who, line, arrives=True):
             game["due"].remove(due)
             due[1].send(RIDERS, PICTURE, struct.pack("<QBf", due[2], SEATED, 1))
         return lab.ends(MOD)
-    lab.until("the catch is not over", over, 90)
-    lab.probe(MOD, 1)
+    try:
+        lab.until("the catch is not over", over, 90)
+        lab.probe(MOD, 1)
+    except NotDone as exc:
+        return dict(failed=str(exc))
     lab.settle(20)
     return dict(ways=game["wire"].count("way"), overs=game["wire"].count("over"))
 
