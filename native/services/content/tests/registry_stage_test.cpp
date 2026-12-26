@@ -6475,7 +6475,7 @@ int main(int argc, char** argv) {
         {"declared_live_load_order", [&] { declared_live_load_order(dir); }},
         {"declared_registries", [&] { declared_registries(dir); }},
         {"review_declared_after_the_stage", [&] { review_declared_after_the_stage(dir); }},
-        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }}};
+        {"indexed_list_and_map_reads", [&] { indexed_list_and_map_reads(dir); }},
         {"unread_field_logged_once", [&] { unread_field_logged_once(dir); }}};
     // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
     const char* only = std::getenv("KILN_TEST_ONLY");
