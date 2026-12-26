@@ -17,6 +17,7 @@ public sealed unsafe class FakeAudio : IDisposable
     private readonly Dictionary<ulong, SoundLoadState> _loads = [];
     private readonly N.Table* _previous;
 
+    /// <summary>The name of this fake in messages.</summary>
     public string DisplayName => "Test audio";
     /// <summary>The next group's cue to refuse. Clear it to admit every layer.</summary>
     public SoundId Refused { get; set; }
@@ -24,6 +25,7 @@ public sealed unsafe class FakeAudio : IDisposable
     public SoundId Missing { get; set; }
     /// <summary>Layers sent in the last start, in order.</summary>
     public IReadOnlyList<SoundId> LastGroup { get; private set; } = [];
+    /// <summary>How long the last group could wait for its sounds to load.</summary>
     public TimeSpan LastWait { get; private set; }
 
     /// <summary>Install the table until disposal. Use inside the lifetime of your KilnHarness.</summary>
@@ -43,6 +45,7 @@ public sealed unsafe class FakeAudio : IDisposable
             foreach (var id in _holds.Where(p => !p.Value.Menu).Select(p => p.Key).ToArray()) _holds.Remove(id);
     }
 
+    /// <summary>Put the previous audio table back and forget all holds.</summary>
     public void Dispose()
     {
         if (!ReferenceEquals(this, _live)) return;
