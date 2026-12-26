@@ -28,7 +28,9 @@ public static partial class Ui
     /// <para>A mod with shield logic of its own sets the value to show with <see cref="Set"/>: display only, it changes no
     /// damage. On a server (dedicated or host) the values go to every Kiln client; on a joined client they show on that
     /// client only. Values are kept per mod and entity, an entity shows the sum of every mod's and every status's, in the
-    /// colour of the largest. A mod's values go when it clears them, unloads or changes worlds.</para>
+    /// colour of the largest. A mod's values go when it clears them, unloads or changes worlds, and a player's when the
+    /// player leaves: not when a creature dies or despawns, so clear those. At most <see cref="MaxEntities"/> entities keep
+    /// one of your mod's shields at a time; a shield past that shows nothing (said once in the log).</para>
     /// <para>Drawing needs a game client whose bars Kiln measured (<see cref="Available"/>, <see cref="OverheadAvailable"/>;
     /// an unknown game build draws none). The game's values are changed only while the game draws a bar and put back right
     /// after.</para>
@@ -124,6 +126,9 @@ internal static unsafe class ShieldBarsRuntime
     private static readonly object Lock = new();
     // Lock: source -> entity -> value. A mod's source is "mod:<id>:<owner>", a status's "status:<tag>".
     private static readonly Dictionary<string, Dictionary<uint, Entry>> Sources = new(StringComparer.Ordinal);
+
+    // Sources whose MaxEntities a shield did not fit into, told in the log once (until the source is cleared).
+    private static readonly HashSet<string> FullTold = new(StringComparer.Ordinal);
     private static readonly Dictionary<uint, (int Amount, uint Rgba)> Remote = new();   // a joined client: its server's
     private static readonly Dictionary<uint, (int Amount, uint Rgba)> Sent = new();     // a server: what its clients have
     private static readonly Dictionary<uint, (int Amount, uint Rgba)> Pushed = new();   // a client: what kiln-core draws
@@ -195,6 +200,14 @@ internal static unsafe class ShieldBarsRuntime
     internal static void SetSource(string source, ModContext? owner, uint entity, int amount, uint rgba)
     {
         if (entity == 0) return;
+        if (SetSourceLocked(source, owner, entity, amount, rgba))
+            UiEngine.Log(LogLevel.Warn, $"shields of {source}: {MaxEntities} entities have one, the most kept, so this one and later ones " +
+                "show nothing; Ui.ShieldBars.Clear the shields of creatures that died or despawned");
+    }
+
+    // True: the shield did not fit, the first time for this source.
+    private static bool SetSourceLocked(string source, ModContext? owner, uint entity, int amount, uint rgba)
+    {
         lock (Lock)
         {
             if (amount <= 0)
@@ -204,7 +217,7 @@ internal static unsafe class ShieldBarsRuntime
                     if (had.Count == 0) Sources.Remove(source);
                     Changed();
                 }
-                return;
+                return false;
             }
             // Retirement can run between the public call's first alive check and this write.
             if (new EntityId(entity).IsPlayer && _left is not { Active: true })
@@ -228,23 +241,27 @@ internal static unsafe class ShieldBarsRuntime
             if (!Sources.TryGetValue(source, out var map)) Sources[source] = map = new Dictionary<uint, Entry>();
             if (map.TryGetValue(entity, out var e))
             {
-                if (e.Amount == amount && e.Rgba == rgba) return;
+                if (e.Amount == amount && e.Rgba == rgba) return false;
                 e.Amount = amount;
                 e.Rgba = rgba;
             }
             else
             {
-                if (map.Count >= MaxEntities) return;
+                if (map.Count >= MaxEntities) return FullTold.Add(source);
                 map[entity] = new Entry { Amount = amount, Rgba = rgba };
             }
             Changed();
+            return false;
         }
     }
 
     internal static void RemoveSource(string source)
     {
         lock (Lock)
+        {
+            FullTold.Remove(source);
             if (Sources.Remove(source)) Changed();
+        }
     }
 
     /// <summary>The player left. Clear all local sources before the slot is used again. Death keeps them.</summary>
@@ -623,6 +640,7 @@ internal static unsafe class ShieldBarsRuntime
         lock (Lock)
         {
             Sources.Clear();
+            FullTold.Clear();
             Remote.Clear();
             Sent.Clear();
             Pushed.Clear();
