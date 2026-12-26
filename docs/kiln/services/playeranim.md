@@ -148,7 +148,7 @@ elsewhere (a client, another thread, before the world runs, inside a world progr
 so. Any mod's sequence can be read, both sides, any thread.
 
 Each actor has one action-sequence winner. Higher priority interrupts a lower request, and equal priority preserves
-the first live request. Native actions have priority over playback requests. A sequence can complete or end when its
+the first live request. Native actions have priority over playback requests. A request waits for them, also when the game begins one in the very step in which yours was to start. A sequence can complete or end when its
 actor is replaced, dies, or takes a different native action. To stop early, call `ActorAnimations.Release(lease)`
 on the server tick. Unloading the requesting mod releases its requests.
 

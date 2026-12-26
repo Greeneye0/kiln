@@ -188,7 +188,8 @@ public static unsafe partial class ActorAnimations
     }
 
     /// <summary>Requests this mod's declared animation on the actor. A higher priority interrupts a lower one;
-    /// equal priorities keep the earliest live request. Native actions keep precedence: a request waits while one runs or a
+    /// equal priorities keep the earliest live request. Native actions keep precedence: a request waits while one runs, also one that
+    /// begins in the same step before the sequence was ever shown, or while a
     /// ranged weapon is not put away, <see cref="AnimationLease.Reason"/> says so, and a looping action of the game's holds it
     /// for as long as it loops. A creature on the ground stands still while the
     /// sequence plays; for a clip on one that keeps moving use <see cref="OverrideLocomotionStates"/>.
@@ -400,7 +401,7 @@ public static unsafe partial class ActorAnimations
             {
                 if (frame.Pending.Id != 0)
                 {
-                    Yield(active.Request, AnimationPlaybackStatus.Interrupted);
+                    WaitOn(active.Request);  // an action of the game's comes first
                     layers.Sequence = new(droppedPrevReq, active.PreviousTicket, clock) { Seen = true };
                 }
                 else
@@ -413,13 +414,15 @@ public static unsafe partial class ActorAnimations
 
             layers.Sequence = null;
             var elapsed = unchecked(clock - active.Clock);
-            var terminal = !active.Seen
-                ? (frame.Playing != 0 || frame.Pending.Id != 0
-                    ? AnimationPlaybackStatus.Interrupted
-                    : AnimationPlaybackStatus.Unavailable)
-                : elapsed + 1 >= active.Request.Duration ? AnimationPlaybackStatus.Completed
-                : AnimationPlaybackStatus.Interrupted;
-            Yield(active.Request, terminal);
+            var forestalled = !active.Seen && (frame.Playing != 0 || frame.Pending.Id != 0);
+            // The game began an action of its own in the step in which this one was queued: it was never shown, so it goes on
+            // waiting like one asked while that action ran. Past its own length it may have run unseen (steps without a read).
+            if (forestalled && elapsed < active.Request.Duration) WaitOn(active.Request);
+            else
+                Yield(active.Request, forestalled ? AnimationPlaybackStatus.Interrupted
+                    : !active.Seen ? AnimationPlaybackStatus.Unavailable
+                    : elapsed + 1 >= active.Request.Duration ? AnimationPlaybackStatus.Completed
+                    : AnimationPlaybackStatus.Interrupted);
         }
 
         var next = Winner(layers, sequence: true);
@@ -432,6 +435,11 @@ public static unsafe partial class ActorAnimations
             rc = table->SequenceChange(&target, next.Sequence, &idle, &queued);
         if (rc == 0) layers.Sequence = new(next, queued, clock);
         else if (rc != 105 && !Retry(rc)) End(next, AnimationPlaybackStatus.Unavailable);
+    }
+
+    private static void WaitOn(Request request)
+    {
+        if (Requests.ContainsKey(request.Lease)) request.Lease.Status = AnimationPlaybackStatus.Waiting;
     }
 
     private static void Yield(Request request, AnimationPlaybackStatus result)
