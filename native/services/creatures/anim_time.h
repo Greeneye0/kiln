@@ -265,8 +265,8 @@ struct Walk {
         if (!std::isfinite(duration) || duration >= kMaxSeconds || !std::isfinite(time)) return unreadable("clip length");
         if (duration <= 0) return answer(KILN_CLIP_TIME_NO_CLIP);  // one still picture: nothing to be far into
         float share = time / duration;
-        // A clip placed by a number can stand anywhere; any other is wrapped or held at its end. Below 0 (a speed that runs
-        // it back) the game's own reader says 0.
+        // The game wraps a clip or holds it at its end, one placed by a number too (it stores the number first and wraps it
+        // then, so between the two a pinned clip can stand anywhere). Below 0 (a speed that runs it back) its own reader says 0.
         if (share > 1.0f + kShareSlack && !pin) return unreadable("clip time");
         Answer a = answer(KILN_CLIP_TIME_KNOWN);
         a.share = share < 0 ? 0.0f : share > 1 ? 1.0f : share;

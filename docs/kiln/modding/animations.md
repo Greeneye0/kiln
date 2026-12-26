@@ -958,7 +958,8 @@ graph was being played), `Unreadable` (named once in kiln.log), `Unavailable` (t
 server). Nothing is watched or kept before or after a call. A call walks the creature's graph down to the clip, a hundred
 or so small reads (more for a deep graph), and is made to be asked every step.
 
-Read in the game's code on the server and on the player's side, not yet tried in the game.
+Read in the game's code on the server and on the player's side. Kiln's answer was compared with the game's own function on
+2,656 made-up graph states and was the same every time. Not yet tried in the running game.
 
 ## One of the game's graphs with states of your own
 

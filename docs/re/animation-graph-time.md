@@ -2,7 +2,8 @@
 
 Read for "where in its clip a creature is, 0 to 1" (`ActorAnimations.TimeOf` and `ScreenTimeOf`, since 1.0). Addresses are
 S (server) / C (client). The functions named here were compared instruction by instruction and are the same on both sides, so the
-offsets are too. Older builds were not read. Nothing here was run, except where it says so.
+offsets are too. Older builds were not read. No game was started for this. The game's own function
+was run outside it ("Not settled", point 2).
 
 ## Both sides play the graph
 
@@ -85,7 +86,8 @@ C `0x92d9b6`).
 | `StateMachine` | `+8`: node id of the current state, **the target as soon as a transition begins**. Eight transitions from `+0xc`, 0x28 bytes each: from `+0`, to `+4`, duration `+0xc`, elapsed `+0x10`, order `+0x25` (0: free) |
 
 - **A clip** adds speed × delta. At its end it wraps when it loops, else it is held there. It loops by `loopMode` (definition
-  `+0x8e`: 0 as `loop` at `+8`, 1 yes, 2 no) or the instance's force loop. With a `progressionPin` (`+0x94`) the pin's value is the time.
+  `+0x8e`: 0 as `loop` at `+8`, 1 yes, 2 no) or the instance's force loop. With a `progressionPin` (`+0x94`) the pin's value is the time: the game
+  stores it as it is and then wraps or holds it like any other (S `0x773090`).
 - **Speed** below 0 is clamped to 0. Only a speed mapped from a number could be negative; the time then falls below 0, and the
   game's reader clamps it.
 - **A blend** loops by `loopMode` (definition `+0x1c`) and `loop` (`+0x94`) alone, not by the force loop. It adds speed × delta over the mixed length (S `0x75bac0` / C `0x923a00`): lower × (1 - weight) + upper × weight. Items are
@@ -131,7 +133,9 @@ handle, the graph's bytes by the GUID its template names, and guarded reads.
 ## Not settled
 
 1. The same offsets on older builds: the sigdb test says per build whether the read is on.
-2. Kiln's copy of the walk against the game's function, on graphs that run: a harness for it is written and not yet run.
+2. Kiln's copy of the walk was compared with the game's own function outside a running game (client 27410447): 2,656
+   questions in 21 cases, the same answer every time. The function clamps its answer to 0..1, so this says nothing about a
+   pin past the end. Not compared on graphs a running game plays.
 3. The read in a client's world has not run on a client. By the code it is the same there: the entity map's find is the same
    function (S `0x6541d0` / C `0x8500e0`), and `client_update_animation_graph_2` takes the graph's GUID from the same
    template component (docs/re/character-editor-body.md 4.3).
