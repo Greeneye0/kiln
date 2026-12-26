@@ -1507,6 +1507,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.GameCompass.Available=ui.game_compass", // [CapabilityGuard("ui.game_compass")]
         "P:Kiln.Ui.GameHints.Available=ui.game_hints", // [CapabilityGuard("ui.game_hints")]
         "P:Kiln.Ui.GameHud.PartsAvailable=ui.game_hud_parts", // [CapabilityGuard("ui.game_hud_parts")]
+        "P:Kiln.Ui.GameHud.PlayDisplayAvailable=ui.game_hud_play_hide", // [CapabilityGuard("ui.game_hud_play_hide")]
         "P:Kiln.Ui.GameHud.ScaleAvailable=ui.game_hud_scale", // [CapabilityGuard("ui.game_hud_scale")]
         "P:Kiln.Ui.ItemIconsAvailable=kiln.assets", // via Kiln.ResourceStore.HasTextureRgba
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]
