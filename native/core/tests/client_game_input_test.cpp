@@ -44,7 +44,8 @@ constexpr uint64_t B(int n) { return uint64_t{1} << n; }
 constexpr uint32_t A(int a) { return 1u << a; }
 enum { P = KILN_GAME_ACTION_PRIMARY_ATTACK, S = KILN_GAME_ACTION_SECONDARY_ATTACK, BL = KILN_GAME_ACTION_BLOCK,
        DO = KILN_GAME_ACTION_DODGE, JU = KILN_GAME_ACTION_JUMP, IN = KILN_GAME_ACTION_INTERACT,
-       SN = KILN_GAME_ACTION_SNEAK, SPR = KILN_GAME_ACTION_SPRINT, SP = KILN_GAME_ACTION_SPECIAL };
+       SN = KILN_GAME_ACTION_SNEAK, SPR = KILN_GAME_ACTION_SPRINT, SP = KILN_GAME_ACTION_SPECIAL,
+       SB = KILN_GAME_ACTION_SECONDARY_BUTTON };
 
 gi::Layout layout() {
     gi::Layout l{};
@@ -230,8 +231,9 @@ void test_bits() {
     check(gi::decode(l, B(53)) == A(SPR) && gi::apply(l, 0, A(SPR), 0) == B(53) &&
               gi::apply(l, B(53) | B(55), 0, A(SPR)) == B(55) && gi::apply(l, B(53), A(SN), 0) == (B(53) | B(55)),
           "sprint: down and family are Sprint (53), nothing else; sneak and sprint press and release apart");
-    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_SPECIAL == 8 && KILN_GAME_ACTION_COUNT == 9,
-          "sprint (7) and special (8) are appended, the count follows");
+    check(KILN_GAME_ACTION_SPRINT == 7 && KILN_GAME_ACTION_SPECIAL == 8 &&
+              KILN_GAME_ACTION_SECONDARY_BUTTON == 10 && KILN_GAME_ACTION_COUNT == 11,
+          "sprint (7), special (8) and the second button (10) are appended, the count follows");
     gi::Bits bad = kBits;
     bad.jump = 64;
     gi::Layout x{};
@@ -2292,10 +2294,12 @@ void test_first_step_threads() {
 constexpr uint32_t kToggles = 0x598, kMode = 0x5a1;  // client 26430625's toggleConfig and inputMode (as layout()'s others)
 constexpr uint64_t kArm = B(50), kBlock = B(30), kCancel = B(13);
 gi::Install aim_installer(gi::Layout* l, const char**) {
+    gi::Bits b = play_bits();
+    b.toggles = kToggles;
+    b.input_mode = kMode;
+    b.keyboard_mouse = 0;
     *l = play_layout();
-    l->toggles = kToggles;
-    l->input_mode = kMode;
-    l->keyboard_mouse = 0;
+    gi::make_layout(b, l);
     return gi::Install::Bound;
 }
 // The game around it: it writes the player's toggle setting and the device with every sample, and the simulation turns
@@ -2555,14 +2559,14 @@ void test_aim_read() {
     aim.sample();
     aim.sample(kBlock | kCancel);  // the right mouse button by default
     KilnGameInputSample s = newest();
-    check(s.held == (A(S) | A(BL)) && s.pressed == (A(S) | A(BL)) && s.digital == (kBlock | kCancel),
-          "aim: the right mouse button with a staff is the secondary attack (and Block's input)", hex(s.held));
+    check(s.held == (A(S) | A(BL) | A(SB)) && s.pressed == (A(S) | A(BL) | A(SB)) && s.digital == (kBlock | kCancel),
+          "aim: the right mouse button with a staff is the secondary attack (and Block's input, and the button)", hex(s.held));
     aim.sample(kArm);
     s = newest();
     check(s.held == A(S) && s.pressed == 0, "aim: the game's other aim key is too, and going over to it is no new press");
     g_game->hold(100);
     aim.sample(kBlock | kCancel);
-    check(newest().held == A(BL), "aim: with a sword the right mouse button blocks");
+    check(newest().held == (A(BL) | A(SB)), "aim: with a sword the right mouse button blocks");
     g_game->hold(400);
     aim.mode = 1;
     aim.sample(kBlock);
@@ -2784,6 +2788,116 @@ void test_aim_names() {
     fake_types::use(fake_types::kOld);
 }
 
+// ---- since 0.2.0-dev.33.37: the right mouse button and the pad's aim trigger as themselves ----
+void test_second_button_read() {
+    struct Case {
+        uint32_t item;
+        const char* text;
+    };
+    const Case items[] = {{100, "a sword"}, {200, "a tool"}, {300, "a bow"}, {400, "a staff"}, {500, "a wand"}, {0, "nothing"}};
+    for (const Case& c : items) {
+        bound_aim();
+        Aim aim;
+        g_game->hold(c.item);
+        aim.sample();
+        aim.sample(kBlock | kCancel);  // the right mouse button by default
+        const KilnGameInputSample right = newest();
+        aim.sample(kArm);  // Q with keyboard and mouse: another key of the game's aim, not this button
+        const KilnGameInputSample key = newest();
+        aim.mode = 1;
+        aim.sample(kArm);  // the pad's trigger
+        const KilnGameInputSample trigger = newest();
+        aim.sample(kBlock);  // the pad's block button is not it
+        const KilnGameInputSample guard = newest();
+        check((right.held & A(SB)) && (right.pressed & A(SB)) && !(key.held & A(SB)) && (trigger.held & A(SB)) &&
+                  (trigger.pressed & A(SB)) && !(guard.held & A(SB)),
+              (std::string("second button read, ") + c.text + " in hand: the right mouse button, or the pad's trigger").c_str(),
+              hex(right.held) + " " + hex(key.held) + " " + hex(trigger.held) + " " + hex(guard.held));
+    }
+    bound_aim();
+    Aim aim;
+    aim.sample();
+    aim.sample(kBlock);
+    check(g_game->digital() == kBlock, "second button read: the game keeps it", hex(g_game->digital()));
+    check(gi::decode(layout(), kBlock | kArm) == (A(S) | A(BL)), "second button: no bits without the record's inputMode");
+}
+
+void test_second_button_write() {
+    for (const uint8_t mode : {uint8_t{0}, uint8_t{1}})
+        for (const uint32_t item : {100u, 400u}) {
+            const std::string what = std::string("second button, ") + (mode ? "a pad" : "keyboard") +
+                                     (item == 100 ? ", a sword: " : ", a staff: ");
+            const uint64_t want = mode ? kArm : kBlock;
+            bound_aim();
+            Aim aim;
+            aim.mode = mode;
+            aim.setting = kArm | kBlock;  // the aim keys set to toggle: the play's press is as held as it is played
+            g_game->hold(item);
+            aim.sample();
+            const KilnHandle play = new_play();
+            queue(play, step_of(KILN_GAME_STEP_HOLD, SB));
+            aim.sample();
+            aim.sample();
+            check(g_game->digital() == want && !(aim.toggles() & want), (what + "a hold presses its input, held").c_str(),
+                  hex(g_game->digital()));
+            queue(play, step_of(KILN_GAME_STEP_RELEASE, SB));
+            for (int i = 0; i < 20; ++i) aim.sample();
+            check(g_game->digital() == 0 && !aim.aiming() && aim.toggles() == aim.setting && g_done.results.size() == 2 &&
+                      g_done.results[0].status == KILN_GAME_RESULT_ACCEPTED &&
+                      g_done.results[1].status == KILN_GAME_RESULT_ACCEPTED,
+                  (what + "the release ends it").c_str());
+            gi::unsubscribe(play);
+            // a mod holds it back: only this device's input
+            KilnGameInputHold hold{sizeof(KilnGameInputHold), 0, A(SB), 0};
+            KilnHandle h = 0;
+            aim.setting = 0;
+            gi::hold(client(), kOwner, &hold, &h);
+            aim.sample(kBlock | kArm);
+            check(g_game->digital() == (mode ? kBlock : kArm), (what + "a hold that releases it takes its input only").c_str(),
+                  hex(g_game->digital()));
+            gi::unsubscribe(h);
+            Seen seen;
+            seen.press = A(SB);
+            gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+            aim.sample();
+            check(g_game->digital() == want, (what + "a subscriber's press").c_str(), hex(g_game->digital()));
+            gi::unsubscribe(h);
+        }
+    // a build without the input mode's field has no such action
+    bound_play();
+    visit();
+    const KilnHandle old = new_play();
+    KilnGameInputResult now{};
+    check(queue(old, step_of(KILN_GAME_STEP_PRESS, SB), 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "second button: a build without the input mode's field: UNSUPPORTED at once", result_text(now));
+    gi::unsubscribe(old);
+}
+
+// 9 has no name on this version: nothing holds it, nothing it is asked to do reaches the game.
+void test_empty_action() {
+    constexpr uint32_t kEmpty = 9;
+    bound_aim();
+    Aim aim;
+    aim.sample();
+    aim.sample(~uint64_t{0});
+    check(!(newest().held & A(kEmpty)) && !(newest().pressed & A(kEmpty)), "empty action: never held", hex(newest().held));
+    aim.sample();
+    const KilnHandle play = new_play();
+    KilnGameInputResult now{};
+    check(queue(play, step_of(KILN_GAME_STEP_PRESS, kEmpty), 0, &now) == KILN_OK && now.reason == KILN_GAME_REFUSED_UNSUPPORTED,
+          "empty action: a play refuses it: UNSUPPORTED at once", result_text(now));
+    gi::unsubscribe(play);
+    KilnGameInputHold hold{sizeof(KilnGameInputHold), 0, A(kEmpty), 0};
+    KilnHandle h = 0;
+    check(gi::hold(client(), kOwner, &hold, &h) == KILN_ERR_INVALID_ARGUMENT, "empty action: no hold of it");
+    Seen seen;
+    seen.press = A(kEmpty);
+    gi::subscribe(client(), kOwner, &on_sample, &seen, &h);
+    aim.sample(kBlock);
+    check(g_game->digital() == kBlock, "empty action: a subscriber's press of it changes nothing", hex(g_game->digital()));
+    gi::unsubscribe(h);
+}
+
 int main() {
     test_bits();
     names_per_build();
@@ -2829,6 +2943,9 @@ int main() {
     test_aim_toggle_player();
     test_aim_two();
     test_aim_names();
+    test_second_button_read();
+    test_second_button_write();
+    test_empty_action();
     test_step_register();
     test_threads();
     std::printf("%d passed, %d failed\n", passed, failed);
