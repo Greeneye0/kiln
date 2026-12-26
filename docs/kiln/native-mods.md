@@ -227,8 +227,11 @@ size. Private allocations, kept blocks and disk copies cost extra. Restart the p
 Bracket every callback and any worker access to generation state with `kiln::NativeLease lease(ctx);`
 or `enter(ctx->token)` and `leave()`. Pair every enter with leave on the same thread, **even when enter
 returns false**. When refused, skip the mod's work and forward a detour to the next function. Old snapshots
-can still call you. Nested leases share the lock on one thread up to 64 levels. Never hold a lease while
-waiting for a swap. With reload off the token, enter, leave and safe point are null.
+can still call you. A thread already inside a lease can enter the same generation again while Kiln closes
+admission. Nested calls share the lock up to 64 levels. Another generation or a job on another thread
+cannot borrow that lease. During closure the job gets false immediately. Signal completion even on refusal
+so a caller waiting for the job can continue. Never hold a lease while waiting for a swap. With reload off
+the token, enter, leave and safe point are null.
 
 `keep(key, size, &ptr, &actual)` allocates zeroed process-lifetime memory shared by UTF-8 key. Prefix keys
 with your mod id. The first positive size wins. Size zero queries the block and returns `KILN_ERR_NOT_FOUND`

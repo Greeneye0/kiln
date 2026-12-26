@@ -141,7 +141,9 @@ struct ModStatus {
 
 class Engine {
 public:
-    using LeaseStack = hot_core::ThreadLeases<ModRecord, Generation, 64u>;
+    // Key the thread's admitted entries by token. The outer lease pins that
+    // generation, not every past or future generation of the same mod.
+    using LeaseStack = hot_core::ThreadLeases<Generation, Generation, 64u>;
 
     explicit Engine(const Env& env = {}) : env_(env) {
         prev_engine_ = current_engine_slot().exchange(this, std::memory_order_acq_rel);
@@ -168,17 +170,20 @@ public:
     // ---- C ABI callbacks handed to mods via KilnNativeContext tail ----
     static bool KILN_CALL c_enter(void* token) noexcept {
         auto* gen = static_cast<Generation*>(token);
-        ModRecord* mod = gen ? gen->mod : nullptr;
         auto& leases = thread_leases();
+        const bool nested = gen && leases.holds(gen);
         // A stream of rejected calls must not keep taking the shared lock while the
         // reloader tries to drain it. Recheck under the gate if admission looked open:
         // it can close between this read and lock_shared. Only opt-in mods enter here.
-        if (mod && mod->active.load(std::memory_order_acquire) != gen) mod = nullptr;
+        if (!nested && gen && (!gen->mod || gen->mod->active.load(std::memory_order_acquire) != gen))
+            gen = nullptr;
         const bool entered = leases.enter(
-            gen, mod,
-            [](ModRecord& m) noexcept { m.gate.lock_shared(); },
-            [](const ModRecord& m) noexcept { return m.active.load(std::memory_order_acquire); });
-        if (mod && !entered && !leases.overflow) {
+            gen, gen,
+            [](Generation& g) noexcept { g.mod->gate.lock_shared(); },
+            [nested](Generation& g) noexcept {
+                return nested ? &g : g.mod->active.load(std::memory_order_acquire);
+            });
+        if (gen && !entered && !leases.overflow) {
             // Lost the race. Keep the paired leave but drop the gate before forwarding.
             c_leave();
             leases.stack[leases.depth++] = nullptr;
@@ -187,7 +192,7 @@ public:
     }
 
     static void KILN_CALL c_leave(void) noexcept {
-        thread_leases().leave([](ModRecord& m) noexcept { m.gate.unlock_shared(); });
+        thread_leases().leave([](Generation& g) noexcept { g.mod->gate.unlock_shared(); });
     }
 
     static void KILN_CALL c_safe_point(void) noexcept {
