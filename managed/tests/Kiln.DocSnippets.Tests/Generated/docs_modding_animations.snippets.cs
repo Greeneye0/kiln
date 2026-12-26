@@ -215,7 +215,7 @@ namespace DocSnippets.docs_modding_animations_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 954 "docs/kiln/modding/animations.md"
+#line 957 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -238,7 +238,7 @@ public AnimationLease? Throw(EntityId creature)
 
 namespace DocSnippets.docs_modding_animations_8
 {
-#line 1200 "docs/kiln/modding/animations.md"
+#line 1203 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
