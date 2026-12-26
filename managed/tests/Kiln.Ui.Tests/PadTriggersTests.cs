@@ -16,6 +16,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
     private static readonly HashSet<ulong> Listeners = [];
     private static int _playResult, _stateResult, _listenResult, _readResult;
     private static UiNative.TriggerState _state;
+    private static UiNative.Trigger _last;
     private static ulong _handle;
     private static nint _uiTick;
     private static Action? _whileListening;
@@ -48,6 +49,7 @@ public sealed unsafe class PadTriggersTests : IDisposable
         _input->GameTriggerListen = &Listen;
         _input->GameTriggerUnlisten = &Unlisten;
         _input->GameTriggerRead = &Read;
+        _input->TriggerGet = &Get;
         UiNative.SetInputForTests(_input);
     }
 
@@ -84,8 +86,21 @@ public sealed unsafe class PadTriggersTests : IDisposable
         lock (Calls)
             Calls.Add($"play owner {owner} size {t->Size} controller {t->Controller:x} trigger {t->Which} effect {t->Effect} " +
                       $"zones {t->Start}-{t->End} strength {t->Strength} hz {t->Hz} ms {t->DurationMs}");
-        if (_playResult == 0) *h = ++_handle;
+        if (_playResult == 0)
+        {
+            _last = *t;
+            if (_last.Controller == UiNative.PadActive) _last.Controller = 2;
+            *h = ++_handle;
+        }
         return _playResult;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Get(ulong handle, UiNative.Trigger* value)
+    {
+        if (value->Size != sizeof(UiNative.Trigger) || handle != _handle) return 2;
+        *value = _last;
+        return 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -170,6 +185,21 @@ public sealed unsafe class PadTriggersTests : IDisposable
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.GameTrigger>(nameof(UiNative.GameTrigger.Setting)));
         Assert.Equal(152, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TriggerPlay)));
         Assert.Equal(184, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.GameTriggerListen)));
+    }
+
+    [Fact]
+    public void Read_back_the_resolved_slot_and_each_effect_in_the_units_of_Set()
+    {
+        foreach (var expected in new[] { Any, PadTriggerEffect.Weapon(3, 6, 4), PadTriggerEffect.Vibration(7, 5, 255) })
+        {
+            var h = PadTriggers.Set(PadRumble.ActiveController, PadTrigger.R2, expected, TimeSpan.FromTicks(1));
+            Assert.True(PadTriggers.TryGet(h, out var slot, out var which, out var effect, out var duration));
+            Assert.Equal((2, PadTrigger.R2, expected, TimeSpan.FromMilliseconds(1)), (slot, which, effect, duration));
+        }
+        Assert.False(PadTriggers.TryGet(default, out _, out _, out _, out _));
+        Assert.False(PadTriggers.TryGet(new TriggerHandle(17), out _, out _, out _, out _));
+        _input->Header.Size = 208;
+        Assert.False(PadTriggers.TryGet(new TriggerHandle(_handle), out _, out _, out _, out _));
     }
 
     [Fact]

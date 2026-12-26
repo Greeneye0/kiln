@@ -19,6 +19,15 @@ static int g_fails = 0, g_checks = 0;
 
 static const Bytes kPush = *resistance(0, 1), kWeapon = *weapon(2, 5, 4), kShake = *vibration(0, 2, 30);
 
+static uint64_t play(Mix& mix, uint64_t owner, uint32_t slot, Side side, const Bytes& bytes, uint64_t now, uint32_t duration) {
+    KilnUiTrigger request{};
+    request.size = sizeof request;
+    request.controller = slot;
+    request.trigger = static_cast<uint32_t>(side);
+    request.duration_ms = duration;
+    return mix.play(owner, request, bytes, now, 1);
+}
+
 // The bytes, worked out by hand.
 static void bytes() {
     CHECK(off() == (Bytes{0x05}));
@@ -51,11 +60,11 @@ static void refused_values() {
 // The newest effect plays. When it ends or is stopped, the one before it plays again. Each trigger is separate.
 static void newest_plays() {
     Mix m;
-    m.play(1, 0, Side::R2, kPush, 1000, 0);
+    play(m, 1, 0, Side::R2, kPush, 1000, 0);
     CHECK(m.effect(0, Side::R2, 1000) == kPush);
     CHECK(!m.effect(0, Side::L2, 1000) && !m.effect(1, Side::R2, 1000));
-    m.play(2, 0, Side::R2, kWeapon, 1000, 100);
-    const uint64_t h = m.play(1, 0, Side::R2, kShake, 1010, 0);
+    play(m, 2, 0, Side::R2, kWeapon, 1000, 100);
+    const uint64_t h = play(m, 1, 0, Side::R2, kShake, 1010, 0);
     CHECK(m.effect(0, Side::R2, 1010) == kShake && m.count(0, 1010) == 3);
     CHECK(m.stop(h) && !m.stop(h) && !m.stop(0));
     CHECK(m.effect(0, Side::R2, 1099) == kWeapon);
@@ -65,23 +74,23 @@ static void newest_plays() {
 // Stopping an older effect does not change the effect that plays, and the stopped effect does not play later.
 static void stop_covered() {
     Mix m;
-    const uint64_t covered = m.play(1, 0, Side::R2, kPush, 0, 0);
-    m.play(2, 0, Side::R2, kShake, 0, 0);
-    const uint64_t top = m.play(3, 0, Side::R2, kWeapon, 0, 100);
+    const uint64_t covered = play(m, 1, 0, Side::R2, kPush, 0, 0);
+    play(m, 2, 0, Side::R2, kShake, 0, 0);
+    const uint64_t top = play(m, 3, 0, Side::R2, kWeapon, 0, 100);
     CHECK(covered && top && covered != top);
     CHECK(m.stop(covered) && m.effect(0, Side::R2, 99) == kWeapon);
     CHECK(m.stop_owner(2) == 1 && m.effect(0, Side::R2, 99) == kWeapon);
     CHECK(!m.effect(0, Side::R2, 100));
     m.expire(100);
-    const uint64_t next = m.play(1, 0, Side::R2, kPush, 100, 0);
+    const uint64_t next = play(m, 1, 0, Side::R2, kPush, 100, 0);
     CHECK(next != covered && next != top);  // a handle is never used again
 }
 
 // An effect that ended while a newer one covered it does not come back.
 static void covered_effect_ends() {
     Mix m;
-    m.play(1, 0, Side::L2, kPush, 0, 50);
-    m.play(1, 0, Side::L2, kWeapon, 0, 100);
+    play(m, 1, 0, Side::L2, kPush, 0, 50);
+    play(m, 1, 0, Side::L2, kWeapon, 0, 100);
     CHECK(m.effect(0, Side::L2, 99) == kWeapon);
     CHECK(!m.effect(0, Side::L2, 100));
 }
@@ -90,11 +99,12 @@ static void covered_effect_ends() {
 static void end_times() {
     Mix m;
     CHECK(m.next_end() == 0);
-    const uint64_t until_stopped = m.play(1, 0, Side::L2, kPush, 1000, 0);
+    const uint64_t until_stopped = play(m, 1, 0, Side::L2, kPush, 1000, 0);
     CHECK(m.next_end() == 0);
-    const uint64_t late = m.play(1, 0, Side::R2, kPush, 1000, 200);
-    const uint64_t soon = m.play(1, 1, Side::R2, kPush, 1000, 67);
+    const uint64_t late = play(m, 1, 0, Side::R2, kPush, 1000, 200);
+    const uint64_t soon = play(m, 1, 1, Side::R2, kPush, 1000, 67);
     CHECK(m.next_end() == 1067);
+    CHECK(m.get(soon, 1066) && m.get(soon, 1066)->controller == 1 && !m.get(soon, 1067));
     m.expire(1066);
     CHECK(m.next_end() == 1067);
     m.expire(1067);
@@ -106,12 +116,12 @@ static void end_times() {
 // stop_owner ends the effects of one mod, and those of another mod play again. Owner 0 ends all effects.
 static void owners() {
     Mix m;
-    m.play(1, 0, Side::R2, kPush, 0, 0);
-    m.play(2, 0, Side::R2, kWeapon, 0, 0);
-    m.play(2, 3, Side::L2, kShake, 0, 0);
+    play(m, 1, 0, Side::R2, kPush, 0, 0);
+    play(m, 2, 0, Side::R2, kWeapon, 0, 0);
+    play(m, 2, 3, Side::L2, kShake, 0, 0);
     CHECK(m.stop_owner(2) == 2 && m.stop_owner(2) == 0);
     CHECK(m.effect(0, Side::R2, 0) == kPush && !m.effect(3, Side::L2, 0));
-    m.play(3, 1, Side::L2, kShake, 0, 0);
+    play(m, 3, 1, Side::L2, kShake, 0, 0);
     CHECK(m.stop_owner(0) == 2 && !m.effect(0, Side::R2, 0) && !m.effect(1, Side::L2, 0));
 }
 

@@ -113,6 +113,7 @@ internal sealed unsafe class UiInputFake : IKitFake
             t->ShareList = &ShareList;
             t->ShareMovement = &ShareMovement;
             t->TriggerPlay = &TriggerPlay;
+            t->TriggerGet = &TriggerGet;
             t->TriggerStop = &TriggerStop;
             t->TriggerStopOwner = &TriggerStopOwner;
             t->TriggerStateFn = &TriggerStateOf;
@@ -667,6 +668,10 @@ internal sealed unsafe class UiInputFake : IKitFake
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int TriggerStop(ulong handle) => FakeTables.NotFound;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int TriggerGet(ulong handle, UiNative.Trigger* request) =>
+        request == null || request->Size < (uint)sizeof(UiNative.Trigger) ? FakeTables.InvalidArgument : FakeTables.NotFound;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint TriggerStopOwner(ulong owner) => 0;

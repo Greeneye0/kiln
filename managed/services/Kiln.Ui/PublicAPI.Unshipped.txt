@@ -2157,3 +2157,14 @@ static Kiln.TriggerHandle.operator ==(Kiln.TriggerHandle left, Kiln.TriggerHandl
 ~override Kiln.PadTriggerState.ToString() -> string
 ~override Kiln.TriggerHandle.Equals(object obj) -> bool
 ~override Kiln.TriggerHandle.ToString() -> string
+Kiln.PadTriggerEffect.End.get -> int
+Kiln.PadTriggerEffect.Hz.get -> int
+Kiln.PadTriggerEffect.Kind.get -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffect.Start.get -> int
+Kiln.PadTriggerEffect.Strength.get -> int
+Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.None = 0 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Resistance = 1 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Vibration = 3 -> Kiln.PadTriggerEffectKind
+Kiln.PadTriggerEffectKind.Weapon = 2 -> Kiln.PadTriggerEffectKind
+static Kiln.PadTriggers.TryGet(Kiln.TriggerHandle handle, out int controller, out Kiln.PadTrigger trigger, out Kiln.PadTriggerEffect effect, out System.TimeSpan duration) -> bool

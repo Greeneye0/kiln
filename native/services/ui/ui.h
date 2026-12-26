@@ -406,6 +406,7 @@ KilnResult rumble_set_game(uint32_t on, float strength);
 uint32_t rumble_game(float* strength);
 // kiln_ui_input.h trigger_play .. (kiln#401): a wired DualSense's adaptive triggers, sent with the motors. Any thread.
 KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out);
+KilnResult trigger_get(KilnHandle handle, KilnUiTrigger* out);
 KilnResult trigger_stop(KilnHandle h);
 uint32_t trigger_stop_owner(KilnOwner owner);
 KilnResult trigger_state(uint32_t controller, KilnUiTriggerState* out);

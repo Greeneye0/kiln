@@ -130,7 +130,8 @@ public sealed unsafe class PadRumbleTests : IDisposable
         Assert.Equal(40, sizeof(UiNative.RumbleState));  // 0.2.0-dev.33.3 appended backend and slot (kiln#271)
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Sets)));
         Assert.Equal((int)UiNative.RumbleStateV1Size, (int)Marshal.OffsetOf<UiNative.RumbleState>(nameof(UiNative.RumbleState.Backend)));
-        Assert.Equal((int)UiNative.InputTriggerSize, sizeof(UiNative.InputTable));
+        Assert.Equal((int)UiNative.InputTriggerGetSize, sizeof(UiNative.InputTable));
+        Assert.Equal((int)UiNative.InputTriggerSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TriggerGet)));
         Assert.Equal((int)UiNative.InputTouchSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.ShareTake)));
         Assert.Equal((int)UiNative.InputShareSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TriggerPlay)));
         Assert.Equal((int)UiNative.InputRumbleSize, (int)Marshal.OffsetOf<UiNative.InputTable>(nameof(UiNative.InputTable.TouchStatusFn)));

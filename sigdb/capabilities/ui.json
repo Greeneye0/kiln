@@ -3487,10 +3487,12 @@
       },
       "api": [
         "kiln.ui.input trigger_play",
+        "kiln.ui.input trigger_get",
         "kiln.ui.input trigger_state"
       ],
       "evidence": [
         "native/services/ui/rumble.cpp#trigger_play",
+        "native/services/ui/rumble.cpp#trigger_get",
         "native/services/ui/rumble.cpp#trigger_state"
       ],
       "confidence": "checked",

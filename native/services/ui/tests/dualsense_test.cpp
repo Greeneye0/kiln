@@ -141,7 +141,8 @@ static_assert(sizeof(KilnUiTouchSample) == 56 && offsetof(KilnUiTouchSample, seq
                   offsetof(KilnUiTouchSample, clicked) == 24 && offsetof(KilnUiTouchSample, flags) == 28 &&
                   offsetof(KilnUiTouchSample, contact) == 32,
               "KilnUiTouchSample");
-static_assert(sizeof(KilnUiInputApi) == sizeof(KilnServiceHeader) + 25 * sizeof(void*) &&
+static_assert(sizeof(KilnUiInputApi) == sizeof(KilnServiceHeader) + 26 * sizeof(void*) &&
+                  offsetof(KilnUiInputApi, trigger_get) == sizeof(KilnServiceHeader) + 25 * sizeof(void*) &&
                   offsetof(KilnUiInputApi, touch_status) == sizeof(KilnServiceHeader) + 11 * sizeof(void*) &&
                   offsetof(KilnUiInputApi, share_take) == sizeof(KilnServiceHeader) + 13 * sizeof(void*) &&
                   offsetof(KilnUiInputApi, trigger_play) == sizeof(KilnServiceHeader) + 18 * sizeof(void*) &&
@@ -1552,8 +1553,14 @@ int main() {
         e.effect = KILN_UI_TRIGGER_RESISTANCE;
         e.start = 0, e.strength = 8;
         CHECK(kui::trigger_play(34, &e, &b) == KILN_OK && r2_is(w.back(), kStiff));
+        KilnUiTrigger read{};
+        CHECK(kui::trigger_get(a, &read) == KILN_ERR_INVALID_ARGUMENT);
+        read.size = sizeof read;
+        CHECK(kui::trigger_get(a, &read) == KILN_OK && read.effect == KILN_UI_TRIGGER_WEAPON &&
+              read.start == 2 && read.end == 5 && read.strength == 4 && read.trigger == KILN_UI_TRIGGER_R2 && !read.duration_ms);
         t.ports["public"]->write_result = 31;
         kui::rumble_owner_retired(34);
+        CHECK(kui::trigger_get(b, &read) == KILN_ERR_NOT_FOUND);
         t.ports["public"]->write_result = 0;
         CHECK(kui::next_change_locked(100) > 100 && kui::next_change_locked(100) <= 1100);
         kui::pass();
@@ -1566,8 +1573,10 @@ int main() {
         CHECK(kui::rumble_play(35, &motor, &b) == KILN_OK);
         e.controller = 1;
         CHECK(kui::trigger_play(33, &e, &b) == KILN_OK);
+        CHECK(kui::trigger_get(b, &read) == KILN_OK && read.controller == 1 && read.strength == 8);
         ++kui::generation;
         kui::dualsense_world_changed(kui::generation);
+        CHECK(kui::trigger_get(b, &read) == KILN_ERR_NOT_FOUND);
         CHECK(r2_is(w.back(), off()) && w.back()[3] == 255);
         CHECK(kui::trigger_state(0, &s) == KILN_OK && !s.effects && !s.playing && kui::trigger_stop(a) == KILN_ERR_NOT_FOUND);
         CHECK(kui::trigger_state(1, &s) == KILN_OK && !s.effects && kui::trigger_stop(b) == KILN_ERR_NOT_FOUND);

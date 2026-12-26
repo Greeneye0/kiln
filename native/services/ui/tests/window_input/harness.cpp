@@ -3287,6 +3287,7 @@ void pad_rumble() {
     pull.strength = 9;
     check(t->trigger_play(11, &pull, &h) == KILN_ERR_INVALID_ARGUMENT, "triggers: strength 9 refused");
     check(t->trigger_stop(1) == KILN_ERR_NOT_FOUND && t->trigger_stop_owner(11) == 0, "triggers: nothing to stop");
+    check(t->trigger_get(1, &pull) == KILN_ERR_NOT_FOUND, "triggers: no active effect to read");
     KilnUiTriggerState pulled{};
     pulled.size = sizeof pulled;
     check(t->trigger_state(0, &pulled) == KILN_ERR_UNAVAILABLE && pulled.effects == 0 && pulled.playing == 0 &&

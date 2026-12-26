@@ -340,10 +340,23 @@ KilnResult trigger_play(KilnOwner owner, const KilnUiTrigger* t, KilnHandle* out
         // The mod can unload during the calls above. Its effects are removed under this lock, so check here.
         if (owner_gone(owner)) return KILN_ERR_REVOKED;
         if (!served || g_exited) return KILN_ERR_UNAVAILABLE;
-        *out = g_trigger_mix.play(owner, c, static_cast<trigger::Side>(t->trigger), *bytes, GetTickCount64(), t->duration_ms,
-                                  own_world_generation());
+        KilnUiTrigger request = *t;
+        request.size = sizeof request;
+        request.controller = c;
+        if (request.effect != KILN_UI_TRIGGER_WEAPON) request.end = 0;
+        if (request.effect != KILN_UI_TRIGGER_VIBRATION) request.hz = 0;
+        *out = g_trigger_mix.play(owner, request, *bytes, GetTickCount64(), own_world_generation());
     }
     kick();
+    return KILN_OK;
+}
+
+KilnResult trigger_get(KilnHandle handle, KilnUiTrigger* out) {
+    if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(g_mu);
+    const auto* request = g_trigger_mix.get(handle, GetTickCount64());
+    if (!request) return KILN_ERR_NOT_FOUND;
+    *out = *request;
     return KILN_OK;
 }
 

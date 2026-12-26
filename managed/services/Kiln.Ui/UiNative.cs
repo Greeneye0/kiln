@@ -258,6 +258,7 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<ulong, ulong*, int> GameTriggerListen;
         public delegate* unmanaged[Cdecl]<ulong, int> GameTriggerUnlisten;
         public delegate* unmanaged[Cdecl]<ulong, GameTrigger*, uint, uint, uint*, int> GameTriggerRead;
+        public delegate* unmanaged[Cdecl]<ulong, Trigger*, int> TriggerGet;
     }
 
     /// <summary>kiln.ui.input with the share slots (1.0, through share_movement).</summary>
@@ -310,6 +311,7 @@ internal static unsafe class UiNative
 
     /// <summary>kiln.ui.input with the adaptive trigger slots (1.0.0, through game_trigger_read).</summary>
     internal const uint InputTriggerSize = 208;
+    internal const uint InputTriggerGetSize = 216;
 
     /// <summary>The lookup's view of kiln.ui.input: its v1 slots only, so an older Kiln's smaller table is still taken
     /// (Services.Get refuses a table smaller than the type asked for).</summary>

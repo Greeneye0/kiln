@@ -61,7 +61,7 @@
  *
  * Adaptive triggers (trigger_play .. trigger_state, since 1.0.0; kiln#401): effects on L2 and R2 of a wired DualSense
  * (below). Other controllers have none. A trigger plays its newest effect; when that ends, the newest of the remaining
- * effects plays. The effects of an owner end when it retires. The triggers are released on focus loss, window destruction
+ * effects plays. Effects end when the owner retires or the client world changes. The triggers are released on focus loss, window destruction
  * and shutdown, and while the controller is left to Steam. An effect that has not ended then plays again. Any thread.
  * game_trigger_read reports the effect that the game requests for bows, spells and fishing (ui.pad_triggers.game). It needs
  * no DualSense. On PC the game does not play these effects, and gives no strength or speed for them; Kiln does not play them
@@ -281,7 +281,7 @@ enum { KILN_UI_TRIGGER_L2 = 0u, KILN_UI_TRIGGER_R2 = 1u };
 /* KilnUiTrigger.effect (since 1.0.0). The pull has 10 zones, 0 (released) to 9 (fully pulled). */
 enum {
     KILN_UI_TRIGGER_RESISTANCE = 1u, /* pushes back from zone `start` on */
-    KILN_UI_TRIGGER_WEAPON = 2u,     /* pushes back from zone `start` (2..7) to zone `end` (start+1..8), then gives way */
+    KILN_UI_TRIGGER_WEAPON = 2u,     /* pushes back from start to end, then gives way. Outside zones 2..8 Kiln warns once. */
     KILN_UI_TRIGGER_VIBRATION = 3u,  /* vibrates from zone `start` on */
 };
 
@@ -291,8 +291,8 @@ typedef struct KilnUiTrigger {
     uint32_t controller;    /* 0..3, or KILN_UI_PAD_ACTIVE (0 when no controller moved yet) */
     uint32_t trigger;       /* KILN_UI_TRIGGER_L2 or KILN_UI_TRIGGER_R2 */
     uint32_t effect;        /* KILN_UI_TRIGGER_RESISTANCE, _WEAPON or _VIBRATION */
-    uint32_t start;         /* the zone it starts in, 0..9 (WEAPON: 2..7) */
-    uint32_t end;           /* WEAPON: the zone it ends in; the others do not read it */
+    uint32_t start;         /* the zone it starts in, 0..9 (WEAPON: 0..8) */
+    uint32_t end;           /* WEAPON: start+1..9. The others do not read it. */
     uint32_t strength;      /* 1..8 */
     uint32_t hz;            /* VIBRATION: vibrations per second, 1..255; the others do not read it */
     uint32_t duration_ms;   /* how long; 0: until trigger_stop */
@@ -505,6 +505,9 @@ typedef struct KilnUiInputApi {
      * item_size is too small. Any thread. */
     KilnResult(KILN_CALL* game_trigger_read)(uint64_t after, KilnUiGameTrigger* out, uint32_t item_size, uint32_t cap,
                                              uint32_t* written);
+    /* Reads a live request, including one waiting behind another effect or for a controller. Set out->size first.
+     * Returns the resolved slot and original duration. NOT_FOUND after the effect ends. Any thread. Since 1.0.0. */
+    KilnResult(KILN_CALL* trigger_get)(KilnHandle handle, KilnUiTrigger* out);
 } KilnUiInputApi;
 
 #ifdef __cplusplus

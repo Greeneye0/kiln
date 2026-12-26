@@ -14,6 +14,8 @@
 #include <optional>
 #include <vector>
 
+#include "../../core/abi/services/kiln_ui_input.h"
+
 namespace kui::trigger {
 
 inline constexpr uint32_t kZones = 10, kStrengths = 8, kMaxHz = 255;
@@ -74,8 +76,7 @@ inline std::optional<Bytes> vibration(uint32_t start, uint32_t strength, uint32_
 struct Effect {
     uint64_t handle = 0;
     uint64_t owner = 0;
-    uint32_t controller = 0;
-    Side side = Side::L2;
+    KilnUiTrigger request{};
     Bytes bytes{};
     uint64_t end_ms = 0;  // 0: until stopped
     uint32_t world = 0;
@@ -87,10 +88,16 @@ struct Effect {
 class Mix {
 public:
     // Adds an effect and returns its handle, which is never 0 and never reused. `duration_ms` 0: plays until stopped.
-    uint64_t play(uint64_t owner, uint32_t controller, Side side, const Bytes& bytes, uint64_t now, uint32_t duration_ms,
-                  uint32_t world = 0) {
-        effects_.push_back({++last_handle_, owner, controller, side, bytes, duration_ms ? now + duration_ms : 0, world});
+    uint64_t play(uint64_t owner, const KilnUiTrigger& request, const Bytes& bytes, uint64_t now, uint32_t world) {
+        const auto duration = request.duration_ms;
+        effects_.push_back({++last_handle_, owner, request, bytes, duration ? now + duration : 0, world});
         return last_handle_;
+    }
+
+    const KilnUiTrigger* get(uint64_t handle, uint64_t now) const {
+        for (const auto& e : effects_)
+            if (e.handle == handle && !e.ended(now)) return &e.request;
+        return nullptr;
     }
 
     // False: the handle has no effect, or the effect was already removed.
@@ -116,7 +123,7 @@ public:
     // The newest effect on this trigger that has not ended. nullopt: the trigger must be released.
     std::optional<Bytes> effect(uint32_t controller, Side side, uint64_t now) const {
         for (auto e = effects_.rbegin(); e != effects_.rend(); ++e)
-            if (e->controller == controller && e->side == side && !e->ended(now)) return e->bytes;
+            if (e->request.controller == controller && e->request.trigger == static_cast<uint32_t>(side) && !e->ended(now)) return e->bytes;
         return std::nullopt;
     }
 
@@ -127,7 +134,7 @@ public:
     // The number of effects on both triggers of a controller, including those that wait behind a newer one.
     uint32_t count(uint32_t controller, uint64_t now) const {
         return static_cast<uint32_t>(std::count_if(effects_.begin(), effects_.end(),
-                                                   [&](const Effect& e) { return e.controller == controller && !e.ended(now); }));
+                                                   [&](const Effect& e) { return e.request.controller == controller && !e.ended(now); }));
     }
 
     // The nearest end time of an effect. 0: all effects play until stopped. Call expire() first: an ended effect still counts.

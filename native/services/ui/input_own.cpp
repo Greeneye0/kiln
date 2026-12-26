@@ -25,7 +25,8 @@ static_assert(own::kKeys == KILN_UI_OWN_KEYS && own::kMouse == KILN_UI_OWN_MOUSE
                   own::kPad == KILN_UI_OWN_PAD && own::kRepeat == KILN_UI_OWNED_REPEAT && own::kEnd == KILN_UI_OWNED_END,
               "input_own.h's numbers are kiln_ui_input.h's");
 static_assert(sizeof(KilnUiOwnedInput) == 64 && offsetof(KilnUiOwnedInput, x) == 40 && sizeof(KilnUiPadState) == 88 &&
-                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 208 && offsetof(KilnUiInputApi, share_take) == 112 &&
+                  offsetof(KilnUiPadState, polls) == 72 && sizeof(KilnUiInputApi) == 216 && offsetof(KilnUiInputApi, share_take) == 112 &&
+                  offsetof(KilnUiInputApi, trigger_get) == 208 &&
                   offsetof(KilnUiInputApi, trigger_play) == 152 && sizeof(KilnUiTrigger) == 36 && sizeof(KilnUiTriggerState) == 24 &&
                   offsetof(KilnUiInputApi, game_trigger_listen) == 184 && sizeof(KilnUiGameTrigger) == 32 &&
                   offsetof(KilnUiInputApi, touch_status) == 96 && sizeof(KilnUiRumble) == 24 &&
@@ -383,6 +384,7 @@ KilnResult KILN_CALL t_share_list(KilnUiShareInfo* out, uint32_t item_size, uint
 // kiln#401: adaptive triggers (rumble.cpp), and the effect the game requests (game_triggers.cpp)
 KilnResult KILN_CALL t_trigger_play(KilnOwner o, const KilnUiTrigger* t, KilnHandle* out) { return trigger_play(o, t, out); }
 KilnResult KILN_CALL t_trigger_stop(KilnHandle h) { return trigger_stop(h); }
+KilnResult KILN_CALL t_trigger_get(KilnHandle h, KilnUiTrigger* out) { return trigger_get(h, out); }
 uint32_t KILN_CALL t_trigger_stop_owner(KilnOwner o) { return trigger_stop_owner(o); }
 KilnResult KILN_CALL t_trigger_state(uint32_t controller, KilnUiTriggerState* out) { return trigger_state(controller, out); }
 KilnResult KILN_CALL t_game_trigger_listen(KilnOwner o, KilnHandle* out) { return game_trigger_listen(o, out); }
@@ -396,7 +398,7 @@ const KilnUiInputApi kInputTable = {
     &t_rumble_play, &t_rumble_stop, &t_rumble_stop_owner, &t_rumble_state, &t_set_game_rumble, &t_game_rumble,
     &t_touch_status, &t_touch_read, &t_share_take, &t_share_set, &t_share_end, &t_share_list, &t_share_movement,
     &t_trigger_play, &t_trigger_stop, &t_trigger_stop_owner, &t_trigger_state,
-    &t_game_trigger_listen, &t_game_trigger_unlisten, &t_game_trigger_read,
+    &t_game_trigger_listen, &t_game_trigger_unlisten, &t_game_trigger_read, &t_trigger_get,
 };
 }  // namespace
 

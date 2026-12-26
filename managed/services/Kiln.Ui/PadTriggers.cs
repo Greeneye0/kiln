@@ -18,16 +18,34 @@ public enum PadTrigger
     R2 = 1,
 }
 
+/// <summary>The kind of effect on an adaptive trigger. Since 1.0.0.</summary>
+public enum PadTriggerEffectKind
+{
+    /// <summary>No effect.</summary>
+    None = 0,
+    /// <summary>Pushes back from the start zone on.</summary>
+    Resistance = 1,
+    /// <summary>Pushes back between two zones and then gives way.</summary>
+    Weapon = 2,
+    /// <summary>Vibrates from the start zone on.</summary>
+    Vibration = 3,
+}
+
 /// <summary>An effect for <see cref="PadTriggers.Set"/>. Make one with <see cref="Resistance"/>, <see cref="Weapon"/> or
 /// <see cref="Vibration"/>. The travel of a trigger has 10 zones, 0 (released) to 9 (fully pulled), and an effect has 8
 /// strengths, 1 to 8. <see cref="PadTriggers.Set"/> refuses the default value. Since 1.0.0.</summary>
 public readonly record struct PadTriggerEffect
 {
-    internal uint Kind { get; private init; }
-    internal uint Start { get; private init; }
-    internal uint End { get; private init; }
-    internal uint Strength { get; private init; }
-    internal uint Hz { get; private init; }
+    /// <summary>The effect chosen by the mod.</summary>
+    public PadTriggerEffectKind Kind { get; private init; }
+    /// <summary>First zone of the effect, 0 to 9.</summary>
+    public int Start { get; private init; }
+    /// <summary>Last zone of a weapon effect, or 0 for the other kinds.</summary>
+    public int End { get; private init; }
+    /// <summary>The strength of the effect, 1 to 8.</summary>
+    public int Strength { get; private init; }
+    /// <summary>Vibrations per second, or 0 for the other kinds.</summary>
+    public int Hz { get; private init; }
 
     /// <summary>The trigger pushes back from zone <paramref name="start"/> on.</summary>
     /// <param name="start">0 to 9.</param>
@@ -35,7 +53,7 @@ public readonly record struct PadTriggerEffect
     /// <exception cref="ArgumentOutOfRangeException">A value is outside its range.</exception>
     public static PadTriggerEffect Resistance(int start, int strength) => new()
     {
-        Kind = UiNative.TriggerResistance,
+        Kind = PadTriggerEffectKind.Resistance,
         Start = InRange(start, 0, 9, nameof(start)),
         Strength = InRange(strength, 1, 8, nameof(strength)),
     };
@@ -50,7 +68,7 @@ public readonly record struct PadTriggerEffect
     /// <exception cref="ArgumentOutOfRangeException">A value is outside its range.</exception>
     public static PadTriggerEffect Weapon(int start, int end, int strength) => new()
     {
-        Kind = UiNative.TriggerWeapon,
+        Kind = PadTriggerEffectKind.Weapon,
         Start = InRange(start, 0, 8, nameof(start)),
         End = InRange(end, start + 1, 9, nameof(end)),
         Strength = InRange(strength, 1, 8, nameof(strength)),
@@ -63,7 +81,7 @@ public readonly record struct PadTriggerEffect
     /// <exception cref="ArgumentOutOfRangeException">A value is outside its range.</exception>
     public static PadTriggerEffect Vibration(int start, int strength, int hz) => new()
     {
-        Kind = UiNative.TriggerVibration,
+        Kind = PadTriggerEffectKind.Vibration,
         Start = InRange(start, 0, 9, nameof(start)),
         Strength = InRange(strength, 1, 8, nameof(strength)),
         Hz = InRange(hz, 1, 255, nameof(hz)),
@@ -72,17 +90,17 @@ public readonly record struct PadTriggerEffect
     /// <summary>The effect as text, for example "resistance from zone 2, strength 5".</summary>
     public override string ToString() => Kind switch
     {
-        UiNative.TriggerResistance => $"resistance from zone {Start}, strength {Strength}",
-        UiNative.TriggerWeapon => $"weapon from zone {Start} to {End}, strength {Strength}",
-        UiNative.TriggerVibration => $"vibration from zone {Start}, strength {Strength}, {Hz} Hz",
+        PadTriggerEffectKind.Resistance => $"resistance from zone {Start}, strength {Strength}",
+        PadTriggerEffectKind.Weapon => $"weapon from zone {Start} to {End}, strength {Strength}",
+        PadTriggerEffectKind.Vibration => $"vibration from zone {Start}, strength {Strength}, {Hz} Hz",
         _ => "no effect",
     };
 
-    private static uint InRange(int value, int least, int most, string name)
+    private static int InRange(int value, int least, int most, string name)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(value, least, name);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, most, name);
-        return (uint)value;
+        return value;
     }
 }
 
@@ -257,11 +275,11 @@ public static unsafe class PadTriggers
             Size = (uint)sizeof(UiNative.Trigger),
             Controller = controller == PadRumble.ActiveController ? UiNative.PadActive : (uint)controller,
             Which = (uint)trigger,
-            Effect = effect.Kind,
-            Start = effect.Start,
-            End = effect.End,
-            Strength = effect.Strength,
-            Hz = effect.Hz,
+            Effect = (uint)effect.Kind,
+            Start = (uint)effect.Start,
+            End = (uint)effect.End,
+            Strength = (uint)effect.Strength,
+            Hz = (uint)effect.Hz,
             DurationMs = PadRumble.Milliseconds(duration),
         };
         var calling = Assembly.GetCallingAssembly();
@@ -279,6 +297,34 @@ public static unsafe class PadTriggers
             return default;
         }
         return new TriggerHandle(handle);
+    }
+
+    /// <summary>Reads back a live effect, even while another effect plays or the controller is unplugged. Returns the
+    /// resolved controller slot and the original duration in whole milliseconds. Returns false after the effect ends or
+    /// when this Kiln cannot read it. Any thread. Since 1.0.0.</summary>
+    public static bool TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration)
+    {
+        controller = default;
+        trigger = default;
+        effect = default;
+        duration = default;
+        if (!handle.IsValid) return false;
+        var input = UiNative.Input;
+        if (input == null || input->Header.Size < UiNative.InputTriggerGetSize || input->TriggerGet == null) return false;
+        var t = new UiNative.Trigger { Size = (uint)sizeof(UiNative.Trigger) };
+        if (input->TriggerGet(handle.Value, &t) != UiNative.Ok) return false;
+        effect = t.Effect switch
+        {
+            UiNative.TriggerResistance => PadTriggerEffect.Resistance((int)t.Start, (int)t.Strength),
+            UiNative.TriggerWeapon => PadTriggerEffect.Weapon((int)t.Start, (int)t.End, (int)t.Strength),
+            UiNative.TriggerVibration => PadTriggerEffect.Vibration((int)t.Start, (int)t.Strength, (int)t.Hz),
+            _ => default,
+        };
+        if (effect.Kind == PadTriggerEffectKind.None) return false;
+        controller = (int)t.Controller;
+        trigger = (PadTrigger)t.Which;
+        duration = TimeSpan.FromMilliseconds(t.DurationMs);
+        return true;
     }
 
     /// <summary>Ends an effect. The trigger then plays the newest of its remaining effects, or is released. Returns false when
