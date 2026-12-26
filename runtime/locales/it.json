@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Controlla le correnti d’aria durante la planata",
+    "steps": "Giocatore {0} · La corrente d’aria era diversa in {1} passaggi."
+  },
   "commands": {
     "mods": "Mod",
     "all": "Tutti",

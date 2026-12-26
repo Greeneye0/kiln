@@ -332,6 +332,10 @@ void ready(const KilnApi* api, KilnOwner owner) {
 
 uint32_t KILN_CALL fields() { return g_fields.load(std::memory_order_acquire); }
 
+uint32_t KILN_CALL movement_clock(uint32_t entity, uint32_t connection, uint64_t step, uint32_t clock) {
+    return g_history.movement_clock(entity, connection, step, clock);
+}
+
 KilnResult KILN_CALL session(KilnEntity entity, KilnPlayerInputSession* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     *out = {};

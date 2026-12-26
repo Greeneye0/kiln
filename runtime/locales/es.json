@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Comprobar las corrientes de aire al planear",
+    "steps": "Jugador {0} · La corriente de aire fue distinta en {1} pasos."
+  },
   "toolspage": {
     "community_functions": "Funciones de la comunidad · hooks activos",
     "function_off": "No disponible"

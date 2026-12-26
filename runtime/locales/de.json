@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Aufwinde beim Gleiten prüfen",
+    "steps": "Spieler {0} · Abweichende Luftströmung in {1} Schritten."
+  },
   "toolspage": {
     "community_functions": "Community-Funktionen · aktive Hooks",
     "function_off": "Nicht verfügbar"

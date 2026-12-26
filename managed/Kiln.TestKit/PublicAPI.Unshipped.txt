@@ -11,3 +11,4 @@ Kiln.TestKit.FakeAudio.Missing.get -> Kiln.SoundId
 Kiln.TestKit.FakeAudio.Missing.set -> void
 Kiln.TestKit.FakeAudio.Refused.get -> Kiln.SoundId
 Kiln.TestKit.FakeAudio.Refused.set -> void
+Kiln.TestKit.KilnHarness.AirStep(Kiln.EntityId player, uint clock, Kiln.WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false, int ticks = 1) -> Kiln.AirReading!

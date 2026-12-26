@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Check glider air currents",
+    "steps": "Player {0} · Air currents differed on {1} steps."
+  },
   "commands": {
     "mods": "Mods",
     "all": "All",

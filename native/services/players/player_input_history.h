@@ -22,6 +22,16 @@ public:
 
     void clear() { slots_ = {}; }
 
+    // Read-only during movement jobs. InputApply has finished, the next writer runs only after the
+    // world's job barrier. Do not keep reusing the last packet's clock on steps with held input.
+    uint32_t movement_clock(uint32_t entity, uint32_t connection, uint64_t step, uint32_t clock) const {
+        if (!entity || entity > slots_.size() || !connection) return clock;
+        const auto& slot = slots_[entity - 1];
+        return slot.session.connection == connection && slot.sample.sample_step == step &&
+                       slot.sample.source == KILN_PLAYER_INPUT_REPLICATED && clock - slot.packet_clock <= MaxAgeTicks
+                   ? slot.packet_clock : clock;
+    }
+
     void observe(const KilnPlayerInputSession& session, uint32_t source, uint64_t step, uint32_t clock, uint32_t packet_clock,
                  const InputValues& values) {
         if (!valid(session) || !step || clock - packet_clock > MaxAgeTicks) return;
