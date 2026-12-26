@@ -60,7 +60,7 @@ def _exchange(exe, batch, play):
     def send():
         try:
             with proc.stdin as stream:
-                stream.write(b"KMM1" + WORD.pack(len(batch)))
+                stream.write(b"KMM2" + WORD.pack(len(batch)))
                 for job in batch:
                     stream.write(struct.pack("<III", len(job.data), job.vertices, job.indices))
                     stream.write(job.data)
@@ -70,7 +70,7 @@ def _exchange(exe, batch, play):
     def receive():
         try:
             with proc.stdout as stream:
-                if _read(stream, 4) != b"KMR1":
+                if _read(stream, 4) != b"KMR2":
                     raise ValueError
                 for job in batch:
                     n, = WORD.unpack(_read(stream, 4))
@@ -306,7 +306,7 @@ class Request:
             raise ValueError
         prim.update(n=n, ni=ni)
         out.extend(struct.pack("<III", li, n, ni))
-        self.limit += 128 + n * 80 + ni * 2
+        self.limit += 256 + n * 120 + ni * 2
         if sk is not None:
             if self.target is None or self.joint is not None:
                 raise ValueError
@@ -347,7 +347,6 @@ class Request:
         _attribute(out, raw, buffers, p.get("indices"), ni, (5121, 5123, 5125), (1,))
 
     def unpack(self, data):
-        from . import validate
         view = memoryview(data)
         at = 0
 
@@ -377,7 +376,6 @@ class Request:
         if self.smap != sorted(set(self.smap)) or (nj and self.smap[-1] >= len(self.target)):
             raise ValueError
         self.warnings = []
-        self.radius = 0.
         for doc in self.docs:
             rest = {}
             for p in doc["primitives"]:
@@ -405,32 +403,38 @@ class Request:
                 p["vb"] = bytes(take(24 * n))
                 p["sb"] = bytes(take(8 * n)) if nj else b""
                 p["ib"] = bytes(take(2 * p["ni"]))
-                if nj:
-                    p["deltas"] = bytes(take(24 * n))
-                self.radius = max(self.radius, max((x ** 2 + y ** 2 + z ** 2) ** .5 for x, y, z in struct.iter_unpack("<3d", take(24 * n))))
             if rest:
                 self.warnings += skin._check_rest(doc, self.target, rest)
         self.errors = get("3d")
-        total, agree = get("II")
-        if at != len(data) or agree > total:
+        total, agree, away = get("III")
+        if agree > total or away > total:
+            raise ValueError
+        rc, = get("I")
+        if rc == 0:
+            raise ValueError
+        self.radius = max((x ** 2 + y ** 2 + z ** 2) ** .5 for x, y, z in struct.iter_unpack("<3d", take(24 * rc)))
+        if nj:
+            def pick_quantile():
+                local_rank, uniq = get("II")
+                if uniq == 0:
+                    raise ValueError
+                items = [(math.dist((x, y, z), (0., 0., 0.)), cnt)
+                         for cnt, x, y, z in struct.iter_unpack("<I3d", take(28 * uniq))]
+                items.sort(key=lambda it: it[0])
+                acc = 0
+                for d, cnt in items:
+                    acc += cnt
+                    if acc > local_rank:
+                        return d
+                raise ValueError
+            self._distance_report = {"median": pick_quantile(), "p95": pick_quantile(), "max": pick_quantile()}
+        if at != len(data):
             raise ValueError
         w = agree / total if total else None
+        away_frac = away / total if total else None
         first = self.docs[0]["primitives"]
-        # Only a model above the warning threshold needs the much larger twin-face check.
-        self.lod0 = None if w is not None and w >= validate.AWAY else (
-            w, w, sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
+        self.lod0 = (w, away_frac, sum(p["n"] for p in first), sum(p["ni"] // 3 for p in first))
         return self
 
     def distances(self, meshes):
-        if hasattr(self, "_distance_report"):
-            return self._distance_report
-        seen, dist = set(), []
-        for p, desc in zip((p for doc in self.docs for p in doc["primitives"]), meshes):
-            offset = desc["vertexDataByteOffset"]
-            data = p.pop("deltas")
-            if offset not in seen:
-                seen.add(offset)
-                dist.extend(math.dist(delta, (0., 0., 0.)) for delta in struct.iter_unpack("<3d", data))
-        dist.sort()
-        self._distance_report = {"median": dist[len(dist) // 2], "p95": dist[int(len(dist) * .95)], "max": dist[-1]}
         return self._distance_report
