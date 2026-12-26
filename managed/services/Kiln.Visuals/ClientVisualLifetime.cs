@@ -57,7 +57,7 @@ internal static unsafe partial class VisualsRuntime
             Targets.Remove(entity);
             if (Targets.Count != 0) return;
             _watchingTargets = false;
-            if (_targetTrack != 0) ReplNetNative.Remove(_targetTrack);
+            if (_targetTrack != 0) RemoveTargetTrack();
             _targetTrack = 0;
             _trackRefused = false;
         }
@@ -67,6 +67,21 @@ internal static unsafe partial class VisualsRuntime
     {
         if (_targetTrack != 0 || _trackRefused) return;
         if (_targetOwner == 0) _targetOwner = Backend.Current.OwnerCreate("kiln.visuals.targets");
+        try { SubscribeTargetTrack(); }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or MissingMethodException)
+        {
+            _trackRefused = true;
+            _host.Log(LogLevel.Warn, $"Client entity tracking unavailable, checking local visuals in world storage: {e.Message}");
+        }
+    }
+
+    // Keep the optional assembly out of the JIT of WatchLocalVisual, including its idle and server paths.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RemoveTargetTrack() => ReplNetNative.Remove(_targetTrack);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SubscribeTargetTrack()
+    {
         ulong handle = 0;
         var rc = (ReplNetNative.Capabilities() & ReplNetNative.CapClientTrack) == 0
             ? ReplNative.Unavailable
