@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Numerics;
 using System.Runtime.InteropServices;
-using Shape = Kiln.OfferReach.Shape;
+using ReachShape = Kiln.OfferReach.Shape;
 
 namespace Kiln;
 
@@ -12,28 +12,28 @@ internal static unsafe class OfferReachSync
     internal const string Name = "kiln:offer-reach";
     private const int BatchSize = 96;
     private static NetChannel? _channel;
-    private static readonly Dictionary<NetPeer, Shape[]> Sent = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<NetPeer, ReachShape[]> Sent = new(ReferenceEqualityComparer.Instance);
     private static readonly Inbox Incoming = new();
     private static uint _sequence, _step;
     internal static bool Installed { get; private set; }
     internal static bool Sending => Sent.Count > 0 || Installed;
-    internal static Func<Shape[], bool, bool>? ApplyForTests;
+    internal static Func<ReachShape[], bool, bool>? ApplyForTests;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Table
     {
         public ServiceHeader Header;
-        public delegate* unmanaged[Cdecl]<Shape*, uint, byte, int> Publish;
+        public delegate* unmanaged[Cdecl]<ReachShape*, uint, byte, int> Publish;
     }
 
-    internal static bool Apply(Shape[] shapes, bool server)
+    internal static bool Apply(ReachShape[] shapes, bool server)
     {
         bool ok;
         if (ApplyForTests is { } test) ok = test(shapes, server);
         else
         {
             var api = (Table*)Backend.Current.Service("kiln.internal.offer_reach", 1);
-            fixed (Shape* data = shapes)
+            fixed (ReachShape* data = shapes)
                 ok = api != null && api->Header.Size >= sizeof(Table) && api->Publish != null &&
                     api->Publish(data, (uint)shapes.Length, server ? (byte)1 : (byte)0) == 0;
         }
@@ -60,7 +60,7 @@ internal static unsafe class OfferReachSync
         }
     }
 
-    internal sealed record Batch(uint Sequence, uint Offset, bool Last, Shape[] Rows)
+    internal sealed record Batch(uint Sequence, uint Offset, bool Last, ReachShape[] Rows)
     {
         internal void Encode(NetWriter w)
         {
@@ -82,7 +82,7 @@ internal static unsafe class OfferReachSync
             var (seq, offset, last, count) = (r.UInt32(), r.UInt32(), r.Byte(), r.Byte());
             if (last > 1 || count > BatchSize || (last == 0 && count != BatchSize))
                 throw new NetFormatException("Invalid offer reach batch.");
-            var rows = new Shape[count];
+            var rows = new ReachShape[count];
             for (var i = 0; i < count; i++)
                 rows[i] = new(r.UInt32(), r.UInt32(), r.Double(),
                     new(Read(ref r), Read(ref r), Read(ref r), new(r.Single(), r.Single(), r.Single(), r.Single())));
@@ -97,7 +97,7 @@ internal static unsafe class OfferReachSync
     {
         private object? _source;
         private uint _sequence;
-        private readonly List<Shape> _rows = [];
+        private readonly List<ReachShape> _rows = [];
         internal bool Clear()
         {
             if (_source == null) return false;
@@ -106,7 +106,7 @@ internal static unsafe class OfferReachSync
             return true;
         }
 
-        internal Shape[]? Accept(object peer, Batch batch)
+        internal ReachShape[]? Accept(object peer, Batch batch)
         {
             if (batch.Offset == 0)
             {
@@ -146,7 +146,7 @@ internal static unsafe class OfferReachSync
         _step = 0;
     }
 
-    internal static void Send(Dictionary<uint, Shape> active)
+    internal static void Send(Dictionary<uint, ReachShape> active)
     {
         if (_channel is not { } channel || (active.Count == 0 && Sent.Count == 0)) return;
         // Cap moving-body traffic. Always send removals, and replay for a new link
@@ -159,7 +159,7 @@ internal static unsafe class OfferReachSync
         {
             if (peer.IsServer || peer.State != NetPeerState.Ready || !peer.HasChannel(Name)) continue;
             var here = peer.Player.IsPlayer ? World.Position(peer.Player)?.ToVector3() : null;
-            Shape[] rows = here is { } at
+            ReachShape[] rows = here is { } at
                 ? active.Values.Where(s => Vector3.DistanceSquared(s.Pose.Root, at) <= 64 * 64).ToArray() : [];
             if (!Sent.TryGetValue(peer, out var previous) && rows.Length == 0) continue;
             if (_step % 60 != 1 && rows.AsSpan().SequenceEqual(previous)) continue;
