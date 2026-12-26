@@ -111,13 +111,33 @@ public static partial class Players
             if (_spawnPointsScanned is { } last && now - last < (force ? 1000 : 5000)) return;
             _spawnPointsScanned = now;
         }
+        var found = new List<(uint Id, uint Scene, RespawnKind Kind, WorldPosition At)>();
         foreach (var e in World.Find("PlayerSpawnPoint"))
         {
             if (!World.TryRead<byte>(e, "PlayerSpawnPoint", out var target) || World.Position(e) is not { } at) continue;
             if (!SpawnTypes.TryFrom(target, out var kind, out _)) continue;  // a spawn type this build names otherwise
             var scene = World.TryRead<uint>(e, "StoredSceneId", out var id) ? id : 0;
-            lock (RespawnGate) SpawnPoints[e.Value] = (scene, kind, at);
+            found.Add((e.Value, scene, kind, at));
         }
+        lock (RespawnGate) MergeSpawnPoints(SpawnPoints, found, id => World.Exists(new EntityId(id)));
+    }
+
+    /// <summary>A pass's spawn points into the known ones. Kept: the ones not found whose entity is gone (an unloaded area:
+    /// found again by scene id). Dropped: an id that exists but is no spawn point now (another entity has it), and an
+    /// older entry of a scene found under another id. Pure.</summary>
+    internal static void MergeSpawnPoints(Dictionary<uint, (uint Scene, RespawnKind Kind, WorldPosition At)> known,
+        IReadOnlyList<(uint Id, uint Scene, RespawnKind Kind, WorldPosition At)> found, Func<uint, bool> exists)
+    {
+        var seen = new HashSet<uint>();
+        foreach (var f in found)
+        {
+            seen.Add(f.Id);
+            if (f.Scene != 0)
+                foreach (var old in known.Where(kv => kv.Key != f.Id && kv.Value.Scene == f.Scene).Select(kv => kv.Key).ToList())
+                    known.Remove(old);
+            known[f.Id] = (f.Scene, f.Kind, f.At);
+        }
+        foreach (var id in known.Keys.Where(id => !seen.Contains(id) && exists(id)).ToList()) known.Remove(id);
     }
 
     /// <summary>The respawn point for a scene id among the spawn points known: the one with that id, or for 0 the start
