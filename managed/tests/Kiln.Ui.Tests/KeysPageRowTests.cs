@@ -450,7 +450,8 @@ public sealed partial class KeysPageClashTests
     [InlineData(1920, 1080)]
     public void Five_buttons_never_crowd_out_the_clash_controls(int w, int h) => Clashing((page, a, b) =>
     {
-        Assert.True(KeyBindings.Rebind(a.Id, "Pad:Y"));
+        Assert.True(KeyBindings.Rebind(a.Id, "F8"));
+        Assert.True(KeyBindings.Rebind(b.Id, "F8"));
         page.RefreshForTests();
         Look(page, a);
         Calls.Clear();
