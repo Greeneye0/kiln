@@ -61,6 +61,8 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     public BuildEditKind Kind { get; } = kind;
     public string Label = "";
     public DateTimeOffset At = DateTimeOffset.UtcNow;
+    // the server world it was made in: the journal lasts one (Journal.SameWorld)
+    public readonly long Session = Lifecycle.ServerSession;
     public readonly List<(CellBox Box, Voxel[] Before, Voxel[] After)> Cells = new();
     public readonly List<EntityId> Placed = new();
     public readonly Dictionary<EntityId, PlacedProp> PlacedState = new();
@@ -194,9 +196,25 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
 
 internal static class Journal
 {
-    private static readonly List<JournalEntry> Entries = new(), Redos = new();
-    private static readonly Dictionary<string, BuildHistoryDepth> Depths = new();
-    private static readonly Dictionary<string, long> Revisions = new();
+    private static readonly List<JournalEntry> _entries = new(), _redos = new();
+    private static readonly Dictionary<string, BuildHistoryDepth> _depths = new();
+    private static readonly Dictionary<string, long> _revisions = new();
+    private static long _session = long.MinValue;
+
+    // The journal lasts one server world: every use goes through these, and the first one in another world (a host that
+    // left world A and loaded world B in the same process) starts it empty, so nothing of A is listed or undone in B.
+    private static List<JournalEntry> Entries { get { SameWorld(); return _entries; } }
+    private static List<JournalEntry> Redos { get { SameWorld(); return _redos; } }
+    private static Dictionary<string, BuildHistoryDepth> Depths { get { SameWorld(); return _depths; } }
+    private static Dictionary<string, long> Revisions { get { SameWorld(); return _revisions; } }
+
+    internal static void SameWorld()
+    {
+        var session = Lifecycle.ServerSession;
+        if (session == _session) return;
+        if (_session != long.MinValue) Clear();
+        _session = session;
+    }
     private static long _next = 1;
     public static string OwnerOf(BuildOptions o) => o.Actor.IsNone ? Build.Caller : $"player:{o.Actor.Value}";
     public static JournalEntry Begin(BuildEditKind kind, BuildOptions o, bool composeChangesOnly = false)
@@ -214,6 +232,7 @@ internal static class Journal
     public static long Commit(JournalEntry e, string label)
     {
         e.Id = _next++; e.Label = label;
+        if (e.Session != Lifecycle.ServerSession) return e.Id;  // begun in the last world: its journal is gone
         Edited(e.Owner);
         Entries.Add(e); Trim(e.Owner);
         return e.Id;
@@ -281,6 +300,7 @@ internal static class Journal
         (redo ? Redos : Entries).LastOrDefault(e => ids.Contains(e.Id) && (owner is null || e.Owner == owner));
     public static void Reversed(JournalEntry e, JournalEntry inverse, bool redo, long revision)
     {
+        if (e.Session != Lifecycle.ServerSession) return;  // an entry of the last world: its journal is gone
         (redo ? Redos : Entries).Remove(e);
         if (inverse.HasContent && (redo || Revision(e.Owner) == revision))
         {
@@ -289,7 +309,7 @@ internal static class Journal
             Trim(e.Owner);
         }
     }
-    public static void Clear() { Entries.Clear(); Redos.Clear(); Depths.Clear(); Revisions.Clear(); JournalStates.Clear(); }
+    public static void Clear() { _entries.Clear(); _redos.Clear(); _depths.Clear(); _revisions.Clear(); JournalStates.Clear(); }
 }
 
 // Shared by undo/redo and job rollback. Each cell slice is a compare-and-write on the tick thread; no mod callback
