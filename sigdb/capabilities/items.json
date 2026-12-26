@@ -3508,6 +3508,38 @@
       ],
       "confidence": "checked"
     },
+    "items.deposit": {
+      "kind": "sigdb-feature",
+      "sides": ["client", "server"],
+      "producer": "kiln.items",
+      "class": 3,
+      "inputs": {
+        "symbols": [
+          "items/AreaDepositTriggerSystem", "items/AreaDepositTriggerSystem.DepositEventsCall",
+          "items/AreaDepositTriggerSystem.StationPropCall", "items/DepositPassSite", "items/DepositIterator",
+          "items/DepositRecord", "items/DepositCopy", "items/AreaDeposit", "items/QuickStack",
+          "world/CurrentEntityId", "items/JobStorage"
+        ]
+      },
+      "hooks": [
+        {"symbol": "items/DepositPassSite", "mode": "observe", "at": "native/services/items/deposit.cpp#capture"},
+        {"symbol": "items/AreaDepositTriggerSystem.DepositEventsCall", "mode": "steer", "at": "native/services/items/deposit.cpp#collect"},
+        {"symbol": "items/AreaDepositTriggerSystem.StationPropCall", "mode": "steer", "at": "native/services/items/deposit.cpp#prop"},
+        {"symbol": "items/AreaDeposit", "mode": "steer", "at": "native/services/items/deposit.cpp#on_area"},
+        {"symbol": "items/InventoryCommit", "mode": "observe", "at": "native/services/items/deposit.cpp#after_commit"},
+        {"symbol": "items/InventoryRollback", "mode": "observe", "at": "native/services/items/deposit.cpp#after_rollback"}
+      ],
+      "writes": [
+        {
+          "what": "One tagged event in the player's empty list. Quick stack to eligible storage through the same transaction.",
+          "via": ["items/AreaDepositTriggerSystem.DepositEventsCall", "items/QuickStack"],
+          "at": "native/services/items/deposit.cpp#run"
+        }
+      ],
+      "api": ["kiln.items", "Kiln.Items.DepositArea"],
+      "evidence": ["native/services/items/tests/deposit_sigdb_test.py", "native/services/items/tests/move_test.cpp"],
+      "confidence": "checked"
+    },
     "items.transfer": {
       "kind": "sigdb-feature",
       "sides": [

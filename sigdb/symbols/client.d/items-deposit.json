@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The area deposit pass uses r15 as the iterator and rcx as the exact output vector of the following collectEvents. The event and payload checks describe the record we append. Based on Greeneye0's Quick Deposit, MIT.",
+  "symbols": {
+    "items/DepositIterator": {
+      "find": [
+        {
+          "scope": { "symbol": "items/AreaDepositTriggerSystem", "size": 1524 },
+          "pattern": "48 8D 54 24 40 4C 8B F9 E8 ?? ?? ?? ?? 41 B8 A8 00 00 00"
+        }
+      ]
+    },
+    "items/DepositPassSite": {
+      "find": [
+        {
+          "scope": { "symbol": "items/AreaDepositTriggerSystem", "size": 1524 },
+          "pattern": "48 8D 8D 00 01 00 00 48 89 44 24 20 4C 89 AD 20 01 00 00 4C 89 AD 08 01 00 00 48 C7 85 10 01 00 00 10 00 00 00 44 88 AD 04 74 00 00 E8",
+          "offset": 7
+        }
+      ]
+    },
+    "items/DepositRecord": {
+      "find": [
+        {
+          "scope": { "symbol": "items/AreaDepositTriggerSystem", "size": 1524 },
+          "pattern": "81 39 84 3F 05 BE 0F 85 ?? ?? ?? ?? 48 63 41 04 85 C0 75 07 BE 60 00 00 00 EB 07 48 8D 70 64 48 03 F1"
+        }
+      ]
+    },
+    "items/DepositCopy": {
+      "find": [
+        {
+          "scope": { "symbol": "items/AreaDepositTriggerSystem", "size": 1524 },
+          "pattern": "0F 10 06 44 8B 85 ?? ?? ?? ?? 48 8D 85 ?? ?? ?? ?? 44 8B CB 48 89 44 24 20 48 8D 95 ?? ?? ?? ?? 0F 29 85 ?? ?? ?? ?? 48 8D 4C 24 30 E8 ?? ?? ?? ?? 48 8D 8D ?? ?? ?? ?? 44 38 6C 24 30 75 07 E8 ?? ?? ?? ?? EB 05 E8"
+        }
+      ]
+    }
+  },
+  "features": {
+    "items.deposit": {
+      "symbols": [
+        "items/AreaDepositTriggerSystem",
+        "items/AreaDepositTriggerSystem.DepositEventsCall",
+        "items/AreaDepositTriggerSystem.StationPropCall",
+        "items/DepositPassSite",
+        "items/DepositIterator",
+        "items/DepositRecord",
+        "items/DepositCopy",
+        "items/AreaDeposit",
+        "items/QuickStack",
+        "world/CurrentEntityId",
+        "items/JobStorage"
+      ]
+    }
+  }
+}

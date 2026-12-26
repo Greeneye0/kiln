@@ -801,6 +801,17 @@ uint32_t KILN_CALL xfer_kept_amount(KilnEntity source, KilnItemId item, uint32_t
     return kept_amount(*snapshot(), source, item, kind ? kind : KILN_TRANSFER_ANY);
 }
 
+bool xfer_slot_protected(KilnEntity source, KilnItemId item, KilnSlotId slot) {
+    if (!g_active.load(std::memory_order_acquire)) return false;
+    const auto rules = snapshot();
+    for (const auto& r : rules->views) {
+        if (r.kinds && !(r.kinds & KILN_TRANSFER_QUICK_STACK)) continue;
+        if ((r.type == KILN_TRANSFER_KEEP_SLOT && r.slot == slot) ||
+            (r.type == KILN_TRANSFER_KEEP_ITEM && r.item == item && (!r.entity || r.entity == source))) return true;
+    }
+    return false;
+}
+
 KilnResult xfer_add_rule(KilnOwner owner, const KilnItemsTransferRule* rule, uint64_t* handle) {
     if (!rule_ok(rule) || !handle) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);

@@ -66,7 +66,7 @@ public sealed unsafe class TransferRulesTests : IDisposable
     public TransferRulesTests()
     {
         _previous = _fields.Select(f => f.GetValue(null)).ToArray();
-        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(ItemsNative.WithKeptAmount));
+        _t = (ItemsNative.TableV3*)NativeMemory.AllocZeroed((nuint)sizeof(AreaDepositNative.Table));
         _t->V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ItemsNative.TableV3), Version = 3 };
         _t->Move = &Move;
         _t->GetStatus2 = &Status2;
@@ -84,6 +84,87 @@ public sealed unsafe class TransferRulesTests : IDisposable
         Kiln.Backend.Current = _was;
         for (var i = 0; i < _fields.Length; i++) _fields[i].SetValue(null, _previous[i]);
         NativeMemory.Free(_t);
+    }
+
+    private static bool _ready;
+    private static int _asked;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Targets(uint player, int index, uint station, uint* outIds, uint capacity, uint* n)
+    {
+        *n = 1;
+        if (capacity == 0) return ItemsNative.BufferTooSmall;
+        *outIds = 5000;
+        return ItemsNative.Ok;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Area(ulong owner, uint player, int index, uint station, uint maxChests, ulong* ticket)
+    {
+        _asked++;
+        *ticket = 1;
+        return player == 2 && index == -1 && station == 4001 && maxChests == 3 ? ItemsNative.Ok : ItemsNative.NotFound;
+    }
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int Take(ulong ticket, uint* state, AreaDepositNative.Row* rows, uint capacity, uint* n)
+    {
+        if (!_ready) return ItemsNative.Ok;
+        *state = 1;
+        *n = 2;
+        if (capacity < *n) return ItemsNative.BufferTooSmall;
+        rows[0] = new() { Item = 111, Count = 7, Chest = 5000 };
+        rows[1] = new() { Item = 111, Count = 4, Reason = 1 };
+        return ItemsNative.Ok;
+    }
+    private sealed class Cleanup(Action onDispose) : IDisposable { public void Dispose() => onDispose(); }
+
+    [Fact]
+    public void Deposit_reads_before_writing_and_posts_one_receipt_after_commit()
+    {
+        Assert.Equal(560, sizeof(AreaDepositNative.Table));
+        Assert.Equal(24, sizeof(AreaDepositNative.Row));
+        Assert.False(Items.DepositAreaAvailable);
+        var table = (AreaDepositNative.Table*)_t;
+        _t->V2.V1.Header = new() { Size = (uint)sizeof(AreaDepositNative.Table), Version = 9 };
+        table->Targets = &Targets;
+        table->Area = &Area;
+        table->Take = &Take;
+        Kiln.Backend.Current = new Backend("items.deposit");
+        var old = Items.AddDepositTick;
+        Action<ulong>? tick = null;
+        _ready = false;
+        _asked = 0;
+        Items.AddDepositTick = (_, fn) => { tick = fn; return new Cleanup(() => tick = null); };
+        try
+        {
+            var player = new EntityId(2);
+            var station = new EntityId(4001);
+            var target = DepositTarget.ForStation(station);
+            Assert.Equal(0, DepositTarget.ForBase(0).BaseIndex);
+            Assert.Throws<ArgumentException>(() => DepositTarget.ForStation(default));
+            Assert.Equal(Chest, Assert.Single(Items.DepositTargets(player, target)));
+            Assert.Equal(0, _asked);
+            Assert.Null(tick);
+            List<AreaDepositedEvent> seen = [];
+            using var sub = Events.On<AreaDepositedEvent>(seen.Add);
+            var task = Items.DepositArea(player, target, new() { MaxChests = 3 });
+            Assert.Equal(1, _asked);
+            tick!(1);
+            Assert.False(task.IsCompleted);
+            Assert.Empty(seen);
+            _ready = true;
+            tick!(2);
+            Assert.Null(tick);
+            var result = task.GetAwaiter().GetResult();
+            var ev = Assert.Single(seen);
+            Assert.Same(result, ev.Result);
+            Assert.True(ev.Involves(player) && ev.Involves(Chest) && ev.Involves(station));
+            Assert.False(ev.Involves(default));
+            Assert.Equal(DepositOutcome.Done, result.Outcome);
+            Assert.Equal(7UL, result.Entries[0].Count);
+            Assert.Equal(Chest, result.Entries[0].Chest);
+            Assert.Equal(DepositReason.Kept, result.Entries[1].Reason);
+            Assert.Equal(4UL, result.Entries[1].Count);
+        }
+        finally { Items.AddDepositTick = old; }
     }
 
     [Fact]

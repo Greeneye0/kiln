@@ -337,6 +337,27 @@
       "if (!cost || !ticket",
       "if (is_stack(c.kind)"
     ],
+    "native/services/items/deposit.cpp#after_commit": [
+      "void after_commit(gf"
+    ],
+    "native/services/items/deposit.cpp#after_rollback": [
+      "void after_rollback("
+    ],
+    "native/services/items/deposit.cpp#capture": [
+      "void capture(KilnRegisters"
+    ],
+    "native/services/items/deposit.cpp#collect": [
+      "void collect(void* out"
+    ],
+    "native/services/items/deposit.cpp#on_area": [
+      "void on_area(gf::items"
+    ],
+    "native/services/items/deposit.cpp#prop": [
+      "void* prop(void* program"
+    ],
+    "native/services/items/deposit.cpp#run": [
+      "bool run(Request& j,"
+    ],
     "native/services/items/dye_sources_logic.h#view_bytes": [
       "constexpr size_t view_bytes"
     ],

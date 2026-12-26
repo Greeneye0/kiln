@@ -569,6 +569,14 @@ public sealed unsafe class ItemsLateCallTests : IDisposable
     // ---- transfer rules ----
 
     [Fact]
+    public void A_late_area_deposit_does_not_queue_a_request()
+    {
+        Late(Mod("late-deposit", 129), () =>
+            Items.DepositArea(Can, DepositTarget.ForBase(0)).GetAwaiter().GetResult().Outcome.ToString(),
+            "NotRun", "NotRun", tickOnly: false);
+    }
+
+    [Fact]
     public void A_late_transfer_rule_is_an_inert_rule_and_no_native_rule()
     {
         ulong owner = 130;

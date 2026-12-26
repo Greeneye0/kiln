@@ -5303,7 +5303,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, item) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, got_count) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnSalvageResult, got) == 16);
-    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 536);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnDepositRow>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_items::KilnDepositRow>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnDepositRow, item) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnDepositRow, chest) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnDepositRow, count) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnDepositRow, reason) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnDepositRow, reserved) == 20);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 560);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, give) == 8);
@@ -5372,6 +5379,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage) == 512);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, salvage_take) == 520);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, transfer_kept_amount) == 528);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, deposit_targets) == 536);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, deposit_area) == 544);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, deposit_take) == 552);
     assert!(core::mem::size_of::<crate::services::kiln_items_client::KilnItemsClientMove>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_items_client::KilnItemsClientMove>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items_client::KilnItemsClientMove, size) == 0);

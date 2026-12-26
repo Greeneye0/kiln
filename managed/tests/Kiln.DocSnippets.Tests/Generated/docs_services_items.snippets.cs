@@ -16,10 +16,39 @@ namespace DocSnippets.docs_services_items_23
         public async Task Run()
         {
 #line 2308 "docs/kiln/services/items.md"
+if (!Capabilities.Is("items.transfer")) return;
+if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
 uint minimum = Items.Transfers.KeptAmount(wood, player);
 var moved = await Items.QuickStack(player, chest);
 Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_items_24
+{
+    using static DocSnippets.docs_services_items_24.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId player => default!;
+        public static EntityId station => default!;
+        public static ItemId wood => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 2327 "docs/kiln/services/items.md"
+if (!Capabilities.Is("items.deposit")) return;
+if (!Capabilities.Is("items.transfer")) return;
+var target = DepositTarget.ForStation(station);
+if (!Items.DepositAreaAvailable || Items.DepositTargets(player, target).Count == 0) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+var result = await Items.DepositArea(player, target, new DepositOptions { MaxChests = 0 });
+foreach (var row in result.Entries)
+    Log.Info($"{row.Count} {row.DisplayName} {row.Reason} {row.Chest}");
 #line default
         }
     }

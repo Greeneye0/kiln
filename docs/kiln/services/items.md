@@ -2305,6 +2305,8 @@ Equipment and action bars do not count. Quick stack includes a station's area de
 individual stack moves. A silent move bypasses rules. Sorting does not change the total.
 
 ```csharp
+if (!Capabilities.Is("items.transfer")) return;
+if (!Capabilities.Is("items.move")) return;
 using var keep = Items.Transfers.KeepAmount(wood, 10, player);
 uint minimum = Items.Transfers.KeptAmount(wood, player);
 var moved = await Items.QuickStack(player, chest);
@@ -2314,8 +2316,38 @@ Log.Info($"Kept at least {minimum} if available. Move result {moved.Status}.");
 The read reports amount rules only. Leave out the player to read rules that apply to everyone. Disposing a rule or
 unloading its mod releases that rule. An older server without amount rules returns zero and refuses to register one.
 
+## Deposit into a base
+
+Since 1.0.0, a server mod can quick-stack a player's bags into the chests of the base they stand in.
+Choose `DepositTarget.ForBase(index)` or name a Quick Stack Station there. Both cover the entire base.
+The player needs inventory access. Only storage that accepts deposits participates. The game tries matching
+items in base storage order. `MaxChests` limits the number tried. Zero means all of them.
+
+```csharp
+if (!Capabilities.Is("items.deposit")) return;
+if (!Capabilities.Is("items.transfer")) return;
+var target = DepositTarget.ForStation(station);
+if (!Items.DepositAreaAvailable || Items.DepositTargets(player, target).Count == 0) return;
+using var keep = Items.Transfers.KeepAmount(wood, 10, player);
+var result = await Items.DepositArea(player, target, new DepositOptions { MaxChests = 0 });
+foreach (var row in result.Entries)
+    Log.Info($"{row.Count} {row.DisplayName} {row.Reason} {row.Chest}");
+```
+
+Ask on the server tick. Only one request per player can wait. An invalid location or missing rights gives
+`ArgumentException`. A missing capability (`items.deposit`), an older Kiln or a second pending request gives
+`KilnUnavailableException`. A player's own station use gets priority. After five seconds without a suitable
+pass the result is `NotRun`. A failed transaction gives `Refused` with no committed amounts.
+
+After a commit, `AreaDepositedEvent` and the task give the same result. Each moved amount names its chest.
+A row with no chest stayed in the bags because of a minimum, no matching stack, a canceled transfer, or
+no room in an eligible stack. `Done` can mean nothing fit. A joined player without Kiln sees the game's
+ordinary inventory changes. The receipt is for server mods.
+
 ## Read it back
 
 What a mod sets here, it can read back by the same key (API contract, section 5; since 0.2.0-dev.33.23):
+
+- `Items.DepositArea(player, target)` → `Items.DepositTargets(player, target)` and the committed amounts on the task.
 
 - `Items.SetBuffDuration(item, seconds)` → `Items.GearOf(item)?.BuffDuration` (new): the stamped seconds, or null for the default (`GearOf` is null when the item is gone).

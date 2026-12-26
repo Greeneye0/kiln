@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
     static_assert(offsetof(KilnItemsApi, read_marked) == 400 && offsetof(KilnItemsApi, perk_slots_read) == 408 &&
                   offsetof(KilnItemsApi, perk_slots_write) == 416 && offsetof(KilnItemsApi, item_configs_read) == 424 &&
                   offsetof(KilnItemsApi, item_configs_write) == 432 && offsetof(KilnItemsApi, loot_status) == 440 &&
-                  sizeof(KilnItemsApi) == 536);
+                  sizeof(KilnItemsApi) == 560);
     check(items->header.version == 9 && items->header.size == 528 && items->read_marked,
           "the production table preserves v9 and read_marked at 400");
     check(items->item_configs_read && items->item_configs_write &&
