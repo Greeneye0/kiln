@@ -589,7 +589,7 @@ est_s   = 4
 [step.publish-tidy]
 run     = "pipeline/run/publish-tidy.sh"
 verify  = "pipeline/run/publish-tidy.sh --verify"
-why     = "old files are archived and pinned runtimes stay on the web server"
+why     = "old releases are off the web server's disk, in the archive"
 kind    = "effect"
 src     = ["pipeline/run/publish-lib.sh", "tools/pipe/release.py", "tools/pipe/formats.py", "receipt:receipt.json"]
 deps    = ["publish-manifests", "publish-feed"]

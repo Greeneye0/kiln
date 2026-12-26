@@ -50,14 +50,6 @@ remote() { # a command there; no answer from ssh itself is not an answer of the 
   ((rc != 255)) || no_answer "the web server does not answer (ssh): see the log, then start the same command again"
   return "$rc"
 }
-tidy_commands() {
-  # An old server might silently accept an extra option after --delete. Replace the operation itself.
-  need host.tidy host.tidy_left
-  [[ $P_host_tidy == *" --delete" && $P_host_tidy_left == *" --list" ]] ||
-    refuse "host.tidy and host.tidy_left must end in --delete and --list for the runtime-preserving archive helper"
-  P_host_tidy=${P_host_tidy}-unpinned
-  P_host_tidy_left=${P_host_tidy_left}-unpinned
-}
 upload() { rsync -a --chmod=D755,F644 -e "ssh ${ssh_options[*]}" ${P_host_rsync[@]+"${P_host_rsync[@]}"} "$@"; }
 web() { curl -fsS --connect-timeout 15 --max-time 60 "$P_host_web/$1?$(date +%s%N)"; }
 web_or_none() { # the same; nothing when the server says that there is no such file

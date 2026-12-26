@@ -149,7 +149,7 @@ class Hold(Prepared):
     def test_undo_while_go_runs(self):
         """A step after the manifests takes long; undo does not wait for it."""
         w = self.world(self.ready)
-        w.private(host__tidy="sleep 60; : --delete")
+        w.private(host__tidy="sleep 60")
         out = {}
         t = threading.Thread(target=lambda: out.update(go=w.go(want=None)))
         t.start()

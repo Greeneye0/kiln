@@ -470,8 +470,8 @@ pipe run release:VERSION --input release=DIR --input image=DIR --input symbols=D
 2. **`pipe go VERSION --receipt ID`** publishes exactly those files. Another build has another receipt, so an old "go" can't publish it. First the ground is compared
    with the receipt (the files themselves, Kiln's main, both sites, the live page, the release's channels, the day); then folder, GitHub, the channel manifests (public from here), and everything else side by side.
    Before the first channel moves, both runtime downloads must answer at their full size on both hosts. The draft and published GitHub
-   release must hold their receipt digests. The host archive commands end in `--delete` and `--list`. The pipeline requests
-   `--delete-unpinned` and `--list-unpinned` so that the host keeps paired runtimes even after a channel has moved on.
+   release must hold their receipt digests. An installed launcher asks for its runtime at the address of its own release, however old that is:
+   what `host.tidy` moves away must go on answering there, whole and by ranges (on frostdev.io the web server reads it from the archive).
    Without `--receipt` it only takes a patch, and only when the private file has `standing_go = "patches"`.
 3. **Finished** is a release when every step of `[target.publish]` was read back. Anything that was left out, red or forgotten is `open` in `pipe status VERSION`.
 

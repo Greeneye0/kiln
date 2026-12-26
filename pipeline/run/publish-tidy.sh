@@ -2,8 +2,7 @@
 # Old releases move from the web server's disk to the archive.
 # NOT TRIED against the real web server yet: the two commands of the private file, host.tidy and host.tidy_left (publish-ask asks the second one).
 . pipeline/run/publish-lib.sh
-need host.name
-tidy_commands
+need host.name host.tidy host.tidy_left
 look() {
   local left
   left=$(remote "$P_host_tidy_left")
