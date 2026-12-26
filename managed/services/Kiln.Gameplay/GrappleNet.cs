@@ -314,10 +314,11 @@ internal static class GrappleNet
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException) { return 0; }
     }
 
-    // Compare the Pre roster to the live record as in players/action_holds.cpp player_machine.
+    // Compare the Pre roster to the live record as in players/action_holds.cpp player_machine. A lab peer that stands in
+    // for a bot's game (Network.LabStandIn) has an id of its own, and no player while it stands in for nobody.
     internal static ulong Assignment(NetPeer peer, Player player, PlayerSlotRaw? slot) =>
         player.InGame && player.Entity.IsPlayer && peer.Player == player.Entity && player.Handle != 0 &&
-        slot is { State: 3 } live && live.Peer == peer.Id && live.Entity == player.Entity.Value &&
+        slot is { State: 3 } live && (live.Peer == peer.Id || peer.IsLab) && live.Entity == player.Entity.Value &&
         live.Handle == player.Handle && live.AccountId == player.AccountId ? PlayerIdentity.SessionValue(player) : 0;
 
     public static void Start()
