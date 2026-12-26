@@ -12,7 +12,9 @@
 //! - opens the file anew with full sharing (read, write and delete on Windows), so the game's writer can append to,
 //!   rename or delete it at any time; the handle is closed at the end of the pass;
 //! - starts over from byte 0 (an empty state) when the file's identity changed (rotated or re-created), it got
-//!   shorter, or its first bytes are not the ones seen before (rewritten in place);
+//!   shorter, or its first bytes or the last bytes before where it stopped are not the ones seen before (rewritten in
+//!   place: a log written again with the same first line and past the old end between two passes is told by the
+//!   latter);
 //! - reads at most [`PASS_BYTES`] new bytes and feeds the complete lines to ShroudForge's line state machine
 //!   ([`LogAuth`]); the unfinished last line is counted as ShroudForge's `std::getline` would count it, without
 //!   being kept;
@@ -40,6 +42,8 @@ pub const LINE_BYTES: usize = 64 << 10;
 pub const INTERVAL: Duration = Duration::from_millis(500);
 /// The bytes compared at the file's start to notice a rewrite in place.
 const HEAD_BYTES: usize = 64;
+/// The bytes just before the offset kept to tell a rewrite in place with the same first bytes.
+const TAIL_BYTES: usize = 64;
 
 /// `<game>/logs/enshrouded_server.log`: the only file the follower reads.
 pub fn server_log(game: &Path) -> PathBuf {
@@ -111,6 +115,8 @@ pub struct Follower {
     id: Option<FileId>,
     head: Vec<u8>,
     offset: u64,
+    /// The last bytes read (at most [`TAIL_BYTES`]), the ones just before `offset`.
+    tail: Vec<u8>,
     state: LogAuth,
     /// The bytes after the last line break (at most [`LINE_BYTES`]).
     partial: Vec<u8>,
@@ -129,6 +135,7 @@ impl Follower {
             id: None,
             head: Vec::new(),
             offset: 0,
+            tail: Vec::new(),
             state: LogAuth::default(),
             partial: Vec::new(),
             skipping: false,
@@ -151,6 +158,7 @@ impl Follower {
         self.id = None;
         self.head.clear();
         self.offset = 0;
+        self.tail.clear();
         self.state = LogAuth::default();
         self.partial.clear();
         self.skipping = false;
@@ -197,7 +205,13 @@ impl Follower {
         let mut head = vec![0u8; HEAD_BYTES.min(size as usize)];
         file.read_exact(&mut head).ok()?;
         let same_head = head.len() >= self.head.len() && head[..self.head.len()] == self.head[..];
-        if self.id.is_none() || id != self.id || size < self.offset || !same_head {
+        let same_tail = size < self.offset || self.tail.is_empty() || {
+            let mut at = vec![0u8; self.tail.len()];
+            file.seek(SeekFrom::Start(self.offset - self.tail.len() as u64)).ok()?;
+            file.read_exact(&mut at).ok()?;
+            at == self.tail
+        };
+        if self.id.is_none() || id != self.id || size < self.offset || !same_head || !same_tail {
             self.reset();
             self.rescans += 1;
             self.id = id;
@@ -210,6 +224,14 @@ impl Follower {
         file.seek(SeekFrom::Start(self.offset)).ok()?;
         file.take(want as u64).read_to_end(&mut bytes).ok()?;
         self.offset += bytes.len() as u64;
+        if bytes.len() >= TAIL_BYTES {
+            self.tail.clear();
+            self.tail.extend_from_slice(&bytes[bytes.len() - TAIL_BYTES..]);
+        } else {
+            self.tail.extend_from_slice(&bytes);
+            let over = self.tail.len().saturating_sub(TAIL_BYTES);
+            self.tail.drain(..over);
+        }
         self.feed(&bytes);
         Some(self.offset >= size)
     }

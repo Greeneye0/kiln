@@ -18,6 +18,10 @@ fn the_log_follower_starts_over_when_the_log_is_replaced() {
     bodies::the_log_follower_starts_over_when_the_log_is_replaced()
 }
 #[test]
+fn the_log_follower_starts_over_when_the_log_is_rewritten_with_the_same_start() {
+    bodies::the_log_follower_starts_over_when_the_log_is_rewritten_with_the_same_start()
+}
+#[test]
 fn the_health_check_follows_shroudforge() {
     bodies::the_health_check_follows_shroudforge()
 }
