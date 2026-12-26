@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Check glider air currents",
+    "steps": "Player {0} · Air currents differed on {1} steps."
+  },
   "equipment_manager": {
     "no_answer": "The server didn't answer. Try again.",
     "loading": "Loading your equipment…",

@@ -147,6 +147,9 @@ public static partial class Coverage
             "neither, so AltarClasses.UncountedAvailable is false and AltarClasses.Room() answers not Available with the reason, " +
             "without throwing (off the tick thread it says to call it there). Kiln.Rules.Tests drive the room's rules on a fake game",
             "kiln.rules.base_count");
+        Row("Air currents (Kiln.Rules, since 1.0)", CoverageKind.RecordingFake,
+            "KilnHarness.AirStep samples server and prediction at a chosen input clock. No game collision or network.",
+            AirCurrents.Capability);
         Row("Glider turning and diving (Kiln.Rules, since 1.0)", CoverageKind.Unavailable,
             "PlayerRules presets with GlideTurn round-trip offline. The harness has no glider input hooks, so Rules.Status() " +
             "returns null. Kiln.Rules.Tests cover merging and client support.",

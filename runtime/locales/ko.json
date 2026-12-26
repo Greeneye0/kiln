@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "활공 중 기류 확인",
+    "steps": "플레이어 {0} · 기류가 달랐던 단계 수는 {1}입니다."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "우클릭하면 해제됩니다.",
     "more_slots": "추가 칸: {0}",

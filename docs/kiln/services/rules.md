@@ -1,5 +1,7 @@
 # Kiln.Rules: what players may do, and what it costs them
 
+See [Air currents](air-currents.md) for columns that lift an open glider in flight.
+
 Per-player rules for things the game decides itself: where a player may fly and build, what building costs, how fast
 tools dig, and what never runs out (health, stamina, mana, water). Mods apply **rule sets** to a scope (one player,
 everyone, an area) for a while or until they stop them; Kiln combines every rule set that applies to a player and

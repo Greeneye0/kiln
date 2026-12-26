@@ -70,6 +70,7 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [registry.md](registry.md) | kiln.registry / kiln.registry.live: Kiln-owned data fields, staged edits and explicit live changes with compare-before-write/revert |
 | [ride-seats.md](ride-seats.md) | RideSeats coordinates one driver, a guarded attachment, and operator exit |
 | [rules.md](rules.md) | Kiln.Rules: what players may do, and what it costs them |
+| [air-currents.md](air-currents.md) | Kiln.Rules air currents for open gliders (since 1.0) |
 | [rule-zones.md](rule-zones.md) | Rule zones and altar classes (Kiln.Rules): areas with switchable rules (no building, no terraforming, no glider, no respawn here, visitors only), exemptions by group, the smallest zone deciding, kept with the world; a Flame Altar's class gating fast travel to it (since 0.2.0-dev.32.16) |
 | [saves.md](saves.md) | kiln.saves: save events and persistent mod data |
 | [screen.md](screen.md) | kiln.screen / ScreenEffects: full-screen effects |

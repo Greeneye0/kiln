@@ -1,4 +1,8 @@
 {
+  "air_current": {
+    "help": "Comprobar las corrientes de aire al planear",
+    "steps": "Jugador {0} · La corriente de aire fue distinta en {1} pasos."
+  },
   "equipment_manager": {
     "right_click_to_unequip": "Haz clic derecho para quitarlo.",
     "more_slots": "Más espacios: {0}",

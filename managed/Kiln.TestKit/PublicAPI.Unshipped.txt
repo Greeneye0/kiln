@@ -41,3 +41,4 @@ override Kiln.TestKit.FakeRenderTexture.ToString() -> string!
 static Kiln.TestKit.FakeRenderTexture.operator !=(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
 static Kiln.TestKit.FakeRenderTexture.operator ==(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
 Kiln.TestKit.HarnessInput.SetGameTrigger(Kiln.GameTriggerEffect effect, bool enabled = true) -> void
+Kiln.TestKit.KilnHarness.AirStep(Kiln.EntityId player, uint clock, Kiln.WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false) -> Kiln.AirReading!
