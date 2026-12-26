@@ -994,3 +994,16 @@ fn real_steam_read_only_smoke() {
         println!("  saves {}", saves::list(&g).map(|v| v.len()).unwrap_or(0));
     }
 }
+
+/// macOS keeps Steam in `~/Library/Application Support/Steam`, and a prefix under its `steamapps/compatdata/<id>/pfx`
+/// as Proton does, so the root carries the game and its prefix the same way the Linux ones do.
+#[cfg(unix)]
+#[test]
+fn roots_find_the_macos_steam_folder() {
+    let home = tmp("macroots");
+    let root = home.join("Library/Application Support/Steam");
+    fs::create_dir_all(root.join("steamapps")).unwrap();
+    let got = steam::roots_at(&home);
+    assert_eq!(got.iter().map(|r| (r.path.clone(), r.flavor)).collect::<Vec<_>>(), vec![(root, SteamFlavor::Native)]);
+    let _ = fs::remove_dir_all(&home);
+}
