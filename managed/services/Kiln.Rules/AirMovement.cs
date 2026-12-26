@@ -31,8 +31,6 @@ internal static unsafe partial class AirRuntime
     private static bool StagesReady(bool both) =>
         _server?.State == WrapState.Active && (!both || _prediction?.State == WrapState.Active);
 
-    private static bool StagesFailed(bool both) => _serverFailed || both && _predictionFailed;
-
     private static void EnsureStages(bool server, bool prediction)
     {
         if (server) Attach(ref _server, ref _serverFailed, WorldKind.Server);

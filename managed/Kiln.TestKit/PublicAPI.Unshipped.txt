@@ -60,7 +60,7 @@ Kiln.TestKit.HarnessRangedWeapons.Reads.get -> int
 Kiln.TestKit.HarnessRangedWeapons.Remove(Kiln.EntityId player) -> void
 Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon weapon, ulong occupant = 1, uint travel = 0) -> void
 Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!
-Kiln.TestKit.KilnHarness.AirStep(Kiln.EntityId player, uint clock, Kiln.WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false) -> Kiln.AirReading!
+Kiln.TestKit.KilnHarness.AirStep(Kiln.EntityId player, uint clock, Kiln.WorldPosition position, bool gliding = true, bool seated = false, bool dead = false, bool confirmed = true, bool prediction = false, int ticks = 1) -> Kiln.AirReading!
 Kiln.TestKit.HarnessGrapple.Body(Kiln.EntityRef body, Kiln.WorldPosition at, string? joint = null) -> void
 Kiln.TestKit.HarnessGrapple.Hold(Kiln.GrappleAnchor! anchor, Kiln.EntityId player, Kiln.WorldPosition feet) -> bool
 Kiln.TestKit.HarnessGrapple.Pull(Kiln.EntityId player, Kiln.WorldPosition feet, Kiln.GrappleChangeKind? end = null) -> void
