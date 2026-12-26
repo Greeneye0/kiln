@@ -478,7 +478,8 @@ impl Game {
             } else {
                 format!("{} cooked", o.cooked.len())
             };
-            o.task.report(Some(1.0), &said);
+            // end_task sets 100% on Done. A single mod still has no percentage while Running.
+            o.task.report((o.cooked.len() > 1).then_some(1.0), &said);
         }
         let value = to_value(Said { game_id: &self.id, mods: &o.cooked, joined: o.joined });
         close_task(o.task, out.and(value));
