@@ -83,7 +83,7 @@ std::string not_active_reason(const Loaded& m) {
 ModContext* g_ctx = nullptr;
 std::mutex g_mu;  // g_mods, g_seen (the loop thread writes, write_status reads)
 std::vector<std::unique_ptr<Loaded>> g_mods;
-std::set<std::wstring> g_seen;           // DLL paths already handled (loaded, or refused for this file stamp)
+std::set<std::wstring> g_seen;           // DLL paths handled for this start (loaded, faulted, skipped, another loader's)
 std::map<std::wstring, std::string> g_refused;  // path -> reason, for the status file
 std::string g_stepped_aside;
 std::string g_idle;  // why this start has nothing to load (under g_mu: on_ready writes it, write_status reads it)
@@ -398,19 +398,38 @@ Present present_in_process(const fs::path& dll) {
     return {};
 }
 
+// A DLL's size and last write time: a DLL that was refused or failed to load without a fault is tried again only when
+// these change (or at the next start), not on every pass of the loop.
+struct FileStamp {
+    uint64_t size = 0, written = 0;
+    bool operator==(const FileStamp&) const = default;
+};
+FileStamp file_stamp(const fs::path& dll) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(dll.c_str(), GetFileExInfoStandard, &a)) return {};
+    return {(static_cast<uint64_t>(a.nFileSizeHigh) << 32) | a.nFileSizeLow,
+            (static_cast<uint64_t>(a.ftLastWriteTime.dwHighDateTime) << 32) | a.ftLastWriteTime.dwLowDateTime};
+}
+std::map<std::wstring, FileStamp> g_failed;  // DLL path -> its stamp when it was refused or failed to load (under g_mu)
+
 // Loads and registers new DLLs (Shroudtopia's CheckAndLoadDlls + LoadAndRegisterMod).
 void check_and_load() {
     for (const auto& c : scan()) {
         std::wstring key = c.dll.lexically_normal().wstring();
         std::transform(key.begin(), key.end(), key.begin(), [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        const FileStamp stamp = file_stamp(c.dll);
         {
             std::lock_guard lock(g_mu);
             if (g_seen.count(key)) continue;
+            // refused or failed before and not changed since: not read, loaded or logged again on every pass
+            if (const auto it = g_failed.find(key); it != g_failed.end() && it->second == stamp) continue;
+            g_failed.erase(key);
         }
         kcompat::CheckedDll checked;
         if (!checked.open(c.root, c.dll, "CreateModInstance")) {
             std::lock_guard lock(g_mu);
             g_refused[key] = checked.error + " (the DLL was not loaded)";
+            g_failed[key] = stamp;
             continue;
         }
         DWORD code = 0;
@@ -447,6 +466,10 @@ void check_and_load() {
             if (code) {
                 g_seen.insert(key);  // do not repeatedly enter a faulting DllMain
                 g_refused[key] = "LoadLibraryExW faulted (" + fault_text(code) + ")";
+            } else {  // a missing dependency (error 126) and the like: tried again when the file changes
+                g_refused[key] = "LoadLibraryExW failed (error " + std::to_string(err) +
+                                 "); tried again when the DLL changes, or at the next start";
+                g_failed[key] = stamp;
             }
             continue;
         }
