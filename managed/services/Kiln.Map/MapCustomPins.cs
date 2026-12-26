@@ -53,6 +53,14 @@ public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerI
 }
 
 /// <summary>A registered custom map pin kind (<see cref="MapCustomPins.Kinds"/>). Since 1.0.</summary>
+/// <param name="ModId">The mod that registered the kind.</param>
+/// <param name="Id">The kind's id within that mod.</param>
+/// <param name="DisplayName">Player-facing name shown in menus and the pin window.</param>
+/// <param name="FallbackIcon">The game map icon used where the custom picture is not.</param>
+/// <param name="DefaultRgba">Colour (0xRRGGBBAA) a new pin of this kind starts with.</param>
+/// <param name="ShowOnCompass">Whether a new pin of this kind shows on Kiln's compass strip.</param>
+/// <param name="ShowInWorld">Whether a new pin of this kind shows as a world label.</param>
+/// <param name="HasCustomIcon">Whether the mod supplied its own picture for the open map.</param>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinKind(string ModId, string Id, string DisplayName, MarkerIcon FallbackIcon,
     uint DefaultRgba, bool ShowOnCompass, bool ShowInWorld, bool HasCustomIcon)
@@ -64,6 +72,16 @@ public sealed record MapCustomPinKind(string ModId, string Id, string DisplayNam
 /// <summary>One player-editable custom map pin stored per character by Kiln (<see cref="MapCustomPins.Pins"/>).
 /// Survives mod removal with its saved <see cref="KindDisplayName"/>, <see cref="FallbackIcon"/> and
 /// <see cref="Note"/>. Since 1.0.</summary>
+/// <param name="Id">The pin's own id, unchanged for as long as the pin exists.</param>
+/// <param name="ModId">The mod that registered the pin's kind. That mod may be gone.</param>
+/// <param name="KindId">The kind's id within that mod.</param>
+/// <param name="KindDisplayName">The kind's player-facing name, saved with the pin.</param>
+/// <param name="FallbackIcon">The game map icon, saved with the pin: what it is drawn with while its kind is not registered.</param>
+/// <param name="Position">Where the pin stands in the world.</param>
+/// <param name="Note">The player's note; empty when there is none.</param>
+/// <param name="Rgba">The pin's colour (0xRRGGBBAA).</param>
+/// <param name="ShowOnCompass">Whether this pin shows on Kiln's compass strip.</param>
+/// <param name="ShowInWorld">Whether this pin shows as a world label.</param>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPin(string Id, string ModId, string KindId, string KindDisplayName,
     MarkerIcon FallbackIcon, WorldPosition Position, string Note, uint Rgba,
