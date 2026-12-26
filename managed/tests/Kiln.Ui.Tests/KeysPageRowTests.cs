@@ -461,6 +461,41 @@ public sealed partial class KeysPageClashTests
         Assert.Contains("cell " + CapTarget(b), Calls);
     });
 
+    [Theory]
+    [InlineData("en", "Mouse mode")]
+    [InlineData("de", "Mausmodus")]
+    public void Hud_mouse_subtitle_leaves_room_for_the_clash_and_the_other_actions_cap(string language, string subtitle)
+    {
+        KilnText.Directory = Path.Combine(RepoRoot(), "runtime", "locales");
+        KilnText.Configure(language);
+        using var hud = HudMouseKey.Register();
+        var other = Register("journal.open", "F2", language == "de" ? "Notizen öffnen" : "Open notes", "Journal");
+        var page = new PageKeys();
+        WithRows(page, () =>
+        {
+            page.SearchForTests("HUD");
+            _letters = true;
+            _focusSelectableId = ListCell(hud);
+            foreach (var (w, h) in new[] { (1280, 800), (1920, 1080), (3440, 1440) })
+            foreach (var scale in new[] { 1f, 1.25f, 1.5f })
+            foreach (var text in new[] { 1f, 1.2f, 1.4f })
+            {
+                Calls.Clear();
+                var drawn = DrawPageAt(page, w, h, scale, text, 0, navVisible: true).Texts;
+                var layout = ShellLayout.Compute(w, h, scale, UiGameLook.Tokens);
+                var panel = SystemSplit.Of(layout.Content, layout.Scale).Info;
+                var line = Assert.Single(drawn, t => t.X < panel.X && t.Text == subtitle);
+                var shared = Assert.Single(drawn, t => t.X < panel.X && t.ColorToken == UiToken.Ember && t.Y == line.Y);
+                Assert.True(shared.X > line.X + subtitle.Length * 16 * 0.6f * text * _scale);
+                Assert.Contains("Journal", shared.Text);
+                var heading = Assert.Single(drawn, t => t.X >= panel.X && t.Text == subtitle && t.Size == 19);
+                Assert.True(heading.Y + 19 * text * _scale < ButtonPlaces.Min(b => b.Y));
+                Assert.Contains("cell " + NameTarget(other), Calls);
+                Assert.Contains("cell " + CapTarget(other), Calls);
+            }
+        });
+    }
+
     // ImGui restores the current item's child on submission, cancelling any focus request in another child that
     // came before it. Keep the name focused on the return frame, as in the preview (the move lands one frame later).
     [Theory]
