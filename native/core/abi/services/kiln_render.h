@@ -266,7 +266,7 @@ typedef struct KilnRenderShapeStatus {
  * all of its; every texture also ends when the client world it was made in stops or another starts. An ended texture's
  * GPU image is destroyed once no overlay frame in flight uses it. Ended handles answer texture_info (state ENDED) until
  * the owner's next texture_clear.
- * Limits: 16 live textures and 128 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 1.0 nothing is
+ * Limits: 16 live textures and 256 MiB per owner, 64 textures and 512 MiB in all are what was tested. Since 1.0 nothing is
  * refused past them: Kiln writes one warning a mod in its log. What still refuses: a side over 4096, a graphics card with
  * no memory left, and kiln.ui's 960 overlay images.
  * Budget: per overlay frame at most 4 captures and 8,294,400 destination pixels (one 3840x2160 picture; the oldest waiting

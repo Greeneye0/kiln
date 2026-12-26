@@ -1278,7 +1278,7 @@ void warn_budget(KilnOwner owner, uint32_t over) {
     };
     add(krtex::kOverOwnerCount, "more than 16 live textures");
     add(krtex::kOverTotalCount, "more than 64 with the other mods'");
-    add(krtex::kOverOwnerBytes, "more than 128 MiB");
+    add(krtex::kOverOwnerBytes, "more than 256 MiB");
     add(krtex::kOverTotalBytes, "more than 512 MiB with the other mods'");
     kui::logf(KILN_LOG_WARN, "render textures: %s is past what was tested (%s). They keep working; each takes graphics memory, so "
                              "dispose the ones that no longer show", id, what.c_str());

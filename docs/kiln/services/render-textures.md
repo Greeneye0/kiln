@@ -190,9 +190,16 @@ wait on the CPU.
   keep it waiting for more than about a second.
 - A repeating capture at most every 16 ms; captures that do not fit wait for the next frame (`TextureStats.Deferred`).
 - A mod's own pictures (since 1.0) stand in the same row and count the same: one of the 4, and the pixels of the picture.
-- Tested with 16 textures and 128 MiB a mod, and 64 textures and 512 MiB in all, read-back and waiting pictures included.
+- Tested with 16 textures and 256 MiB a mod, and 64 textures and 512 MiB in all, read-back and waiting pictures included.
   Past that Kiln writes one warning a mod in its log and goes on (since 1.0; it refused before). What still refuses: a
   side over 4096, a graphics card with no memory left, and kiln.ui's 960 overlay images.
+
+The warning counts the picture you asked for. An empty texture costs no pixels. Three 2048 × 2048 pictures with
+mipmaps take about 64 MiB together. Replacing a picture with the same number of levels keeps two images so the old
+one can still draw. Read-back adds a copy of the base level. World captures use two RGBA8 images and presented
+captures use one image in the display format (up to eight bytes per pixel). For the actual allocations, including
+temporary upload buffers, read `MemoryBytes`. The Vulkan test drew and read back 256 MiB per mod for two mods,
+replaced one picture and released both sets on a GeForce RTX 3080 Ti.
 
 A frame with a capture or a set picture due is drawn by the overlay even when nothing else shows; between captures a
 texture costs nothing per frame beyond its draws.
