@@ -54,6 +54,12 @@ void no_consumer() {
 #include <string>
 #include <array>
 #include "../frame_stages.cpp"
+namespace kui::mesh {
+void visit(const stages::Frame&, const stages::Stage&) {}
+void retire(KilnOwner) {}
+void invalidate(uint32_t) {}
+void shutdown() {}
+}
 namespace test {
 using namespace kui::stages;
 namespace r = kiln::gate::functions::render;

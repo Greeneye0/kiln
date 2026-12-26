@@ -136,6 +136,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/mesh_recorder_test.sh"
+bash "$here/mesh_draw_test.sh"
 python3 -I "$here/mesh_recording_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
 # kiln.ui.native_image (native_images_core.h, kiln#184; Kiln-internal): the core under ASan/UBSan and TSan, then its game
 # sites on the measured client copies (read as files, never launched; the shape only without them)

@@ -69,6 +69,7 @@ struct Model {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
     std::shared_ptr<const Pixels> pixels;
+    std::shared_ptr<const uint64_t> picture;
     bool valid() const {
         if (!transform.valid() || vertices.empty() || indices.empty() || indices.size() % 3 ||
             indices.size() > UINT32_MAX || indices.size() > SIZE_MAX / sizeof(Vertex) ||
@@ -87,7 +88,22 @@ struct Draw {
     uint64_t owner{}, id{}, revision{};
     int32_t priority{};
     std::shared_ptr<const Model> model;
-    std::atomic<bool> live{true};
+    mutable std::atomic<bool> live{true};
+    mutable std::mutex status;
+    mutable uint64_t frame{};
+    mutable const char* detail{"Waiting for a primary scene."};
+    mutable uint32_t effective{};
+    mutable uint32_t warned{};
+    bool publish(uint64_t number, uint32_t stage, const char* why, uint32_t cause = 0) const {
+        std::lock_guard lock(status);
+        if (!live || (number && frame == number && effective)) return false;
+        const bool report = cause && !(warned & cause);
+        detail = why;
+        effective = stage;
+        frame = number;
+        warned |= cause;
+        return report;
+    }
     Draw(uint64_t o, uint64_t h, uint64_t gen, int32_t p, std::shared_ptr<const Model> m)
         : owner(o), id(h), revision(gen), priority(p), model(std::move(m)) {}
 };
@@ -108,6 +124,34 @@ class Queue {
     }
 public:
     bool active() const { return bool(snapshot()); }
+    struct Usage { size_t owner{}, total{}; };
+    Usage usage(uint64_t owner) const {
+        Usage u{};
+        if (auto p = snapshot()) for (const auto& d : *p) if (d->live) {
+            ++u.total;
+            if (d->owner == owner) ++u.owner;
+        }
+        return u;
+    }
+    std::shared_ptr<Draw> find(uint64_t owner, uint64_t id) const {
+        if (auto p = snapshot()) for (const auto& d : *p)
+            if (d->live && d->owner == owner && d->id == id) return d;
+        return {};
+    }
+    bool keep(uint64_t id, uint64_t revision) const {
+        if (!id) return active(); // the shared stock pipeline
+        if (auto p = snapshot()) for (const auto& d : *p)
+            if (d->live && d->id == id && d->revision == revision) return true;
+        return false;
+    }
+    void clear() {
+        std::shared_ptr<const List> old;
+        {
+            std::lock_guard guard(mu);
+            old = std::move(list);
+            if (old) for (const auto& d : *old) d->live = false;
+        }
+    }
     uint64_t submit(uint64_t owner, std::shared_ptr<const Model> model, int32_t priority, uint64_t id = 0) {
         if (!owner || !model || !model->valid()) return 0;
         for (;;) {
@@ -295,7 +339,10 @@ template<class Graphics>
 Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& prog, Objects& o) {
     if (prog.vertex.empty() || prog.fragment.empty()) return Reason::pipeline;
     o.graphics = t.graphics; o.backend = t.backend; o.graph = t.graph; o.format = t.format;
-    o.key = draw.id; o.revision = draw.revision;
+    // Borrowed images have their own completion clock and never live in this cache.
+    // Their descriptors change per draw. All draws using the stock program can share
+    // one layout and pipeline for this backend, graph and colour format.
+    if (!draw.model->picture) { o.key = draw.id; o.revision = draw.revision; }
     constexpr Entry entries[]{{0,3,2}}; // samplerless sampled image, addressed in integer texels
     o.bindings = g.bindings(std::span{entries});
     if (!o.bindings) return Reason::pipeline;
@@ -309,10 +356,12 @@ Reason create(Graphics& g, const Draw& draw, const Target& t, const Program& pro
     if (!o.vertices || g.stride(o.vertices) != sizeof(Vertex)) return Reason::pipeline;
     o.pipeline = g.pipeline(description(o, prog));
     if (!o.pipeline) return Reason::pipeline;
-    o.image = g.image(draw.model->pixels.get());
-    if (!o.image || o.image.graph != t.graph || o.image == t.colour) {
-        if (o.image == t.colour || o.image.graph != t.graph) o.image = {}; // never give away somebody else's image
-        return Reason::image;
+    if (!draw.model->picture) {
+        o.image = g.image(draw.model->pixels.get());
+        if (!o.image || o.image.graph != t.graph || o.image == t.colour) {
+            if (o.image == t.colour || o.image.graph != t.graph) o.image = {};
+            return Reason::image;
+        }
     }
     // Texture allocation may have scheduled a copy. Even a later failed draw must keep it alive.
     o.last = t.number;
@@ -357,11 +406,12 @@ public:
         if (!t.camera.view.valid() || !t.camera.projection.valid()) return Reason::target;
         const uint64_t bytes = model.indices.size() * sizeof(Vertex);
         auto it = std::find_if(resources.begin(), resources.end(), [&](const Objects& o) {
-            return o.key == draw.id && o.revision == draw.revision && same(t,o) && o.format == t.format;
+            const bool match = model.picture ? !o.key : (o.key == draw.id && o.revision == draw.revision);
+            return match && same(t,o) && o.format == t.format;
         });
         constexpr uint64_t room = sizeof(Packet) + 8;
         const bool make = it == resources.end();
-        if (!g.space().room(bytes, make ? 2 : 1)) return Reason::space;
+        if (!g.space().room(bytes, make && !model.picture ? 2 : 1)) return Reason::space;
         if (!g.preflight(room)) return Reason::command;
         std::vector<Vertex> projected;
         try { projected.resize(model.vertices.size()); }
@@ -381,7 +431,8 @@ public:
         }
         auto& o = *it;
         if (!g.current(t)) return Reason::device;
-        if (o.image == t.colour) return Reason::target;
+        const Image picture = g.sample(o.image);
+        if (!picture || picture.graph != t.graph || picture == t.colour) return Reason::target;
         if (g.stride(o.vertices) != sizeof(Vertex)) return Reason::pipeline;
         const auto available = g.space();
         if (!available.room(bytes, 1)) return Reason::space;
@@ -397,7 +448,7 @@ public:
             std::memcpy(dst, &projected[idx], sizeof(Vertex));
             dst += sizeof(Vertex);
         }
-        const auto set = g.descriptor(o.bindings, o.image);
+        const auto set = g.descriptor(o.bindings, picture);
         if (!set) return Reason::binding;
         Packet p{};
         p.pipeline.pipeline = o.pipeline;
@@ -407,7 +458,7 @@ public:
         if (!g.current(t)) return Reason::device;
         if (!draw.live) return Reason::dead;
         o.last = std::max(o.last, t.number);
-        if (!g.declare(o.image)) return Reason::binding;
+        if (!g.declare(picture)) return Reason::binding;
         if (!g.begin(t.colour)) return Reason::pass;
         struct End { Graphics& g; ~End() { g.end(); } } end{g};
         if (!g.flush()) return Reason::pass;

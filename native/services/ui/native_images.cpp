@@ -390,6 +390,8 @@ bool graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t f
 }
 
 bool busy() { return g_on.load(std::memory_order_relaxed) && g_core.busy(); }
+bool graph_pending() { return g_core.graph_pending(); }
+void graph_close(uintptr_t graph) { g_core.graph_close(graph); }
 
 void frame(uintptr_t app) {
     if (!busy()) return;

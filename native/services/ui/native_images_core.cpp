@@ -123,7 +123,7 @@ void Core::retire_locked(uint64_t image, bool drop) {
     if (it == images_.end()) return;
     Image& img = it->second;
     img.pool = 0, img.key = 0;
-    img.drop = drop;
+    img.drop = drop || img.graph_only;
     set_state_locked(image, img, St::retired);
 }
 
@@ -249,6 +249,32 @@ KilnResult Core::picture_update(KilnOwner owner, KilnHandle pool, const uint8_t*
 KilnResult Core::picture_release(KilnOwner owner, KilnHandle pool) {
     if (!picture_read(owner, pool)) return KILN_ERR_NOT_FOUND;
     return pool_destroy(pool);
+}
+
+bool Core::graph_pending() const {
+    std::lock_guard lk(mu_);
+    for (const auto& entry : images_) if (entry.second.graph_only) return true;
+    return false;
+}
+
+// The engine has quiesced the graph and is about to release its twelve own references.
+// Do not wait for the next pump or depend on a closing mod to dispose its last frame.
+void Core::graph_close(uintptr_t graph) {
+    for (;;) {
+        ImageRef ref{};
+        {
+            std::lock_guard lk(mu_);
+            if (!graph || graph != owner_) return;
+            auto it = std::find_if(images_.begin(),images_.end(),[](const auto& e) { return e.second.graph_only; });
+            if (it == images_.end()) { update_busy(); return; }
+            auto& img = it->second;
+            if (auto p = pools_.find(img.pool); p != pools_.end()) p->second.keys.erase(img.key);
+            ref = img.ref;
+            set_state_locked(it->first,img,St::ready);
+            images_.erase(it);
+        }
+        if (ref.lo == graph) e_.release(graph,&ref);
+    }
 }
 
 ImageRef Core::graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame) {
@@ -633,7 +659,7 @@ void Core::promote_locked(uint64_t next) {
         k->image = id;
         k->incoming = 0;
         // a UI frame may draw it from now on: counted as a use, so a fresh image is never the first victim
-        img.last_use = std::max(img.last_use, next + kUiLead);
+        img.last_use = std::max(img.last_use, next + (img.graph_only ? 0 : kUiLead));
         set_state_locked(id, img, St::ready);
         if (old) retire_locked(old);
     }
@@ -663,7 +689,7 @@ uint64_t Core::victim_locked(uint64_t completed, bool need_ids) const {
     bool best_idle = false;
     uint64_t best_use = 0;
     for (const auto& [id, img] : images_) {
-        if (img.st != St::ready || img.pins || completed < img.last_use || img.owner != owner_) continue;
+        if (img.st != St::ready || img.pins || completed < img.last_use || img.owner != owner_ || img.graph_only) continue;
         if (need_ids && img.ids.empty()) continue;
         auto pit = pools_.find(img.pool);
         const bool idle = pit != pools_.end() && pit->second.idle;
@@ -744,6 +770,7 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
             Image& img = images_[j.image];
             img.ref = j.ref, img.owner = owner_, img.w = j.copy.w, img.h = j.copy.h;
             img.st = St::uploading;
+            img.graph_only = j.graph_only;
             alloc_ok = true;
         }
         if (j.deferred) {
@@ -813,7 +840,7 @@ void Core::commit_locked(std::vector<Job>& jobs, uint64_t next, uint64_t complet
     Job& first = *failed.front();
     Pool* p = nullptr;
     Key* k = nullptr;
-    if (again && v.w == first.copy.w && v.h == first.copy.h && key_live_locked(first, &p, &k)) {
+    if (again && !first.graph_only && v.w == first.copy.w && v.h == first.copy.h && key_live_locked(first, &p, &k)) {
         // same size: reused in place, uploaded in this render frame still
         set_state_locked(victim, v, St::uploading);
         Job j;
@@ -908,7 +935,7 @@ void Core::pump(const Frame& f) {
                 if (k.uploading) continue;  // one copy per key in flight
                 Job j;
                 j.graph_only = p.graph_only;
-                j.image = take_free_locked(k.copy.w, k.copy.h);
+                if (!j.graph_only) j.image = take_free_locked(k.copy.w, k.copy.h);
                 if (!j.image && hold) continue;
                 if (j.image) j.ref = images_.at(j.image).ref;
                 j.pool = ph, j.key = key, j.gen = k.gen;

@@ -94,8 +94,8 @@
     }
   },
   "declared": {
-    "symbols": 3221,
-    "constants": 3163,
+    "symbols": 3223,
+    "constants": 3164,
     "features": 630
   },
   "features": {
@@ -4072,6 +4072,7 @@
     "mesh/scope.heap": "0x40",
     "mesh/state.projection": "0x10c0",
     "mesh/state.view": "0x1000",
+    "mesh/vertices.stride": "0x22",
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
@@ -10563,6 +10564,7 @@
         "@mesh/GraphA": "static",
         "@mesh/GraphB": "static",
         "@mesh/GraphClose": "static",
+        "@mesh/MapStride": "static",
         "@mesh/ProjectionA": "static",
         "@mesh/ProjectionB": "static",
         "@mesh/ReleaseQueue": "static",
@@ -10572,6 +10574,7 @@
         "@mesh/UploadBuffer": "static",
         "@mesh/UsageAlign": "static",
         "@mesh/VertexHeap": "static",
+        "@mesh/VertexStride": "static",
         "mesh/CloseImage": "static",
         "mesh/Defer": "static",
         "mesh/TryRing": "static",
@@ -10603,7 +10606,8 @@
         "mesh/ring.stride": "static",
         "mesh/scope.heap": "static",
         "mesh/state.projection": "static",
-        "mesh/state.view": "static"
+        "mesh/state.view": "static",
+        "mesh/vertices.stride": "static"
       },
       "features": {
         "render.mesh_device": "static",

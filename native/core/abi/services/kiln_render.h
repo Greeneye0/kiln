@@ -824,6 +824,29 @@ typedef struct KilnRenderStages {
     char detail[128];      /* first missing prerequisite */
 } KilnRenderStages;
 
+/* 1.0. Right-handed or left-handed conventions follow the game's world coordinates.
+ * Position is in local metres, UV starts at top left, RGBA is straight linear colour. */
+typedef struct KilnRenderMeshVertex {
+    float position[3], uv[2], tint[4];
+} KilnRenderMeshVertex;
+typedef struct KilnRenderMesh {
+    uint32_t size, stage;       /* KILN_RENDER_AFTER_SCENE */
+    int32_t priority;          /* smaller first, then creation order */
+    uint32_t png;              /* 0 for tightly packed RGBA8 sRGB or white, 1 for PNG */
+    float transform[16];       /* row vector, translation in elements 12 through 14 */
+    const KilnRenderMeshVertex* vertices;
+    const uint32_t* indices;
+    uint32_t vertex_count, index_count;
+    const uint8_t* picture;    /* null with zero dimensions and bytes for white */
+    size_t bytes;
+    uint32_t width, height;    /* dimensions for pixels, zero for PNG */
+} KilnRenderMesh;
+typedef struct KilnRenderMeshState {
+    uint32_t size, requested, effective, drawn;
+    uint64_t generation, frame;
+    char detail[128];          /* empty on success */
+} KilnRenderMeshState;
+
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
     KilnResult(KILN_CALL* status)(KilnRenderStatus* out);
@@ -1037,6 +1060,10 @@ typedef struct KilnRenderApi {
      * A read alone never subscribes. An ended watch or a different owner returns KILN_ERR_NOT_FOUND. */
     KilnResult(KILN_CALL* stages_watch)(KilnOwner owner, uint32_t mask, KilnHandle* out);
     KilnResult(KILN_CALL* stages_read)(KilnOwner owner, KilnHandle watch, KilnRenderStages* out);
+    /* 1.0. mesh_draw copies all inputs. Zero handle creates, nonzero replaces a draw owned by
+     * this caller. mesh_read polls its current generation or releases it when out is NULL. */
+    KilnResult(KILN_CALL* mesh_draw)(KilnOwner owner, KilnHandle handle, const KilnRenderMesh* model, KilnHandle* out);
+    KilnResult(KILN_CALL* mesh_read)(KilnOwner owner, KilnHandle handle, KilnRenderMeshState* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1076,7 +1103,9 @@ static_assert(offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(Kil
               "the pixel upload (1.0, #440) is appended at 456 (480 bytes)");
 static_assert(sizeof(KilnRenderProbe) == 168 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496,
               "surface depth readings (1.0) are appended at 480");
-static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504 && sizeof(KilnRenderApi) == 512,
+static_assert(sizeof(KilnRenderMesh) == 128 && sizeof(KilnRenderMeshState) == 160 && sizeof(KilnRenderMeshVertex) == 36 &&
+              offsetof(KilnRenderApi, mesh_draw) == 512 && offsetof(KilnRenderApi, mesh_read) == 520);
+static_assert(sizeof(KilnRenderStages) == 160 && offsetof(KilnRenderApi, stages_read) == 504 && sizeof(KilnRenderApi) == 528,
               "world frame watches follow the surface probes");
 static_assert(sizeof(KilnRenderTextureReads) == 24 && offsetof(KilnRenderTextureReads, memory_bytes) == 16,
               "KilnRenderTextureReads is 24 bytes");

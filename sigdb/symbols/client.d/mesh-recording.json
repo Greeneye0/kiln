@@ -3,6 +3,8 @@
   "side": "client",
   "comment": "Graphics contract for retained mesh draws. MIT, Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14) and Greeneye0 (The Worst Map Mod 1.4.7). The model pipeline and layout constructors must be the two slots on the actual Vulkan backend. Release through the game's own reference drop with its critical section and pending queue. No texture table lookup for a buffer. The graph closes after the last client view, before device destruction.",
   "symbols": {
+    "@mesh/VertexStride": {"find":[{"pattern":"0F B6 47 {mesh/vertices.stride:d8} 88 04 6F F2 0F 11 4C 24 40 0F B6 44 24 40 00 47 ?? 0F B7 47 20 0F AB E8"}]},
+    "@mesh/MapStride": {"find":[{"pattern":"48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 56 41 57 48 83 EC 70 44 0F B6 4A {mesh/vertices.stride:d8}"}]},
     "@mesh/CameraViewA": {"find":[{"pattern":"4C 8D 87 ?? ?? 00 00 48 8D 97 {mesh/state.view:d32} 48 8D 8D ?? ?? 00 00 E8 ?? ?? ?? ?? 4C 8D 45 D0 48 8D 97"}]},
     "@mesh/CameraViewB": {"find":[{"pattern":"48 8D 93 {mesh/state.view:d32} 4C 8D 83 ?? ?? 00 00 48 8D 83 ?? ?? 00 00 40 38 B3 ?? ?? 00 00"}]},
     "@mesh/ProjectionA": {"find":[{"pattern":"80 BF ?? ?? 00 00 00 74 41 0F 10 87 {mesh/state.projection:d32} 0F 10 8F ?? ?? 00 00 F3 44 0F 10 BF"}]},
@@ -52,6 +54,7 @@
     }
   },
   "constants": {
+    "mesh/vertices.stride": {"min_votes":2},
     "mesh/state.view": {"min_votes":2},
     "mesh/state.projection": {"min_votes":2},
     "mesh/graph.limit": {"min_votes":2},
@@ -81,8 +84,8 @@
       "constants": ["mesh/state.view","mesh/state.projection","mesh/graph.limit","mesh/graph.used","mesh/graph.free","mesh/scope.heap","mesh/heap.count","mesh/heap.current","mesh/ring.stride","mesh/heap.rings","mesh/ring.capacity","mesh/ring.live","mesh/ring.head","mesh/heap.align","mesh/heap.usage"]
     },
     "render.mesh_device": {
-      "symbols": ["render/MeshBuffer","@mesh/UploadBuffer","@mesh/GraphClose","render/GraphClose","@mesh/CloseImages","mesh/CloseImage","render/MeshLayoutCreate","render/MeshPipelineCreate","@mesh/DropCaller","render/MeshObjectRelease","@mesh/DropObject","@mesh/BindingRelease","@mesh/ReleaseQueue","mesh/Defer"],
-      "constants": ["mesh/graph.buffers","mesh/renderer.graph","mesh/graph.textures","mesh/backend.vulkan","mesh/device.lock","mesh/device.pending","mesh/device.free"]
+      "symbols": ["@mesh/VertexStride","@mesh/MapStride","render/MeshBuffer","@mesh/UploadBuffer","@mesh/GraphClose","render/GraphClose","@mesh/CloseImages","mesh/CloseImage","render/MeshLayoutCreate","render/MeshPipelineCreate","@mesh/DropCaller","render/MeshObjectRelease","@mesh/DropObject","@mesh/BindingRelease","@mesh/ReleaseQueue","mesh/Defer"],
+      "constants": ["mesh/vertices.stride","mesh/graph.buffers","mesh/renderer.graph","mesh/graph.textures","mesh/backend.vulkan","mesh/device.lock","mesh/device.pending","mesh/device.free"]
     }
   }
 }

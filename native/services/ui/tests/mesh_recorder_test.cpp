@@ -48,6 +48,7 @@ struct Fake {
         return {3,++next_image};
     }
     void release_image(Image i) { assert(i.graph == 3 && i.id > 70 && images); --images; ++freed; }
+    Image sample(Image i) { return i; }
     void defer(Word obj) {
         if (obj == 14) { assert(pipelines); --pipelines; }
         else { assert(obj == 12 && layouts); --layouts; }
@@ -94,6 +95,13 @@ void idle() {
     std::puts("mesh: no device checks, allocations, calls or copies without a draw");
 }
 void check_inputs() {
+    Queue many;
+    auto large = triangle();
+    large->indices.resize(3 * 131072);
+    for (size_t i=0; i<65; ++i) assert(many.submit(i < 17 ? 11 : 22,large,0));
+    assert(many.usage(11).owner == 17 && many.usage(11).total == 65);
+    many.clear();
+    assert(!many.active());
     std::array<uint64_t,12> heap{}, graph{}, ring{};
     auto get = [](Word at, uint64_t* out) { std::memcpy(out, reinterpret_cast<void*>(at), 8); return true; };
     UploadFields positions{16,8,24,16,24,32,8,24,16,8,32,40,48};

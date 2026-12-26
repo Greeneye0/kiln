@@ -381,9 +381,19 @@ void test_graph_picture() {
     r.pump();
     CHECK(!r.c.free_images() && !r.f.releases);
     r.f.next += 2;
-    r.f.completed = r.f.next - 1; // promotion stamped its usual UI lead of one
+    r.f.completed = r.f.next - 1;
     r.pump();
     CHECK(r.c.free_images() + r.f.releases == 2);
+    CHECK(!r.c.graph_pending());
+    CHECK(r.c.picture_create(12,1,1,red,sizeof red,&pool) == KILN_OK);
+    CHECK(!r.c.graph_picture(12,pool,r.f.owner,r.f.next).lo);
+    r.pump();
+    CHECK(r.c.graph_pending());
+    r.c.graph_close(r.f.owner+1);
+    CHECK(r.c.graph_pending() && r.f.releases == 2);
+    r.c.graph_close(r.f.owner);
+    r.c.graph_close(r.f.owner);
+    CHECK(!r.c.graph_pending() && r.f.releases == 3);
     CHECK(!r.f.registers && !r.f.binds && !r.f.unregisters && !r.f.violations);
 }
 

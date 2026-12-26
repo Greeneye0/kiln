@@ -88,7 +88,7 @@ void abi() {
     // 0.2.0-dev.33.28 model colours (424..456); 1.0 the pixel upload (456..480, #440)
     CHECK(offsetof(KilnRenderApi, surface_create) == 312 && offsetof(KilnRenderApi, glow_set) == 352 &&
           offsetof(KilnRenderApi, overlay_image_create) == 384 && offsetof(KilnRenderApi, model_colors_set) == 424 &&
-          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && sizeof(KilnRenderApi) == 512);
+          offsetof(KilnRenderApi, texture_set_pixels) == 456 && offsetof(KilnRenderApi, surface_probe) == 480 && offsetof(KilnRenderApi, stages_watch) == 496 && offsetof(KilnRenderApi, mesh_draw) == 512 && sizeof(KilnRenderApi) == 528);
     CHECK(sizeof(KilnRenderGpuFrames) == 168 && offsetof(KilnRenderGpuFrames, completed) == 24 &&
           offsetof(KilnRenderGpuFrames, frames_in_flight) == 32 && offsetof(KilnRenderGpuFrames, detail) == 40);
 }

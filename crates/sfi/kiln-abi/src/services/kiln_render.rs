@@ -580,6 +580,44 @@ pub struct KilnRenderStages {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderMeshVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub tint: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderMesh {
+    pub size: u32,
+    pub stage: u32,
+    pub priority: i32,
+    pub png: u32,
+    pub transform: [f32; 16],
+    pub vertices: *const KilnRenderMeshVertex,
+    pub indices: *const u32,
+    pub vertex_count: u32,
+    pub index_count: u32,
+    pub picture: *const u8,
+    pub bytes: usize,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderMeshState {
+    pub size: u32,
+    pub requested: u32,
+    pub effective: u32,
+    pub drawn: u32,
+    pub generation: u64,
+    pub frame: u64,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnRenderStatus) -> KilnResult>,
@@ -645,4 +683,6 @@ pub struct KilnRenderApi {
     pub surface_probe_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderProbe) -> KilnResult>,
     pub stages_watch: Option<unsafe extern "C" fn(KilnOwner, u32, *mut KilnHandle) -> KilnResult>,
     pub stages_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderStages) -> KilnResult>,
+    pub mesh_draw: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *const KilnRenderMesh, *mut KilnHandle) -> KilnResult>,
+    pub mesh_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMeshState) -> KilnResult>,
 }

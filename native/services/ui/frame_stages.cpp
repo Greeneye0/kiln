@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <cstring>
 #include "frame_stages.h"
+#include "mesh_draw.h"
 #include "gpu_frames.h"
 #include "vk_work_gate.h"
 #include "game_functions/render.g.h"
@@ -155,7 +156,7 @@ struct Game final : Backend {
         }
         return false;
     }
-    void visit(Frame&, const Stage&) override {}
+    void visit(Frame& f, const Stage& s) override { mesh::visit(f,s); }
 };
 Game game;
 Router router(game);
@@ -240,10 +241,16 @@ KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
     return router.watch(owner, mask, out);
 }
 KilnResult KILN_CALL read(KilnOwner owner, KilnHandle handle, KilnRenderStages* out) { return router.read(owner, handle, out); }
-void retire(KilnOwner owner) { if (owner) router.retire(owner); }
-void invalidate(uint32_t reason) { router.invalidate(reason); }
+void retire(KilnOwner owner) {
+    if (owner) {
+        mesh::retire(owner);
+        router.retire(owner);
+    }
+}
+void invalidate(uint32_t reason) { router.invalidate(reason); mesh::invalidate(reason); }
 void shutdown() {
     accepting.store(false, std::memory_order_release);
+    mesh::shutdown();
     router.retire(0);
 }
 } // namespace kui::stages

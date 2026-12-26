@@ -143,6 +143,8 @@ public:
     // Render thread. Borrow a private picture only for an already verified game graph
     // and frame. Does not visit a UI registry or share the overlay's descriptor.
     ImageRef graph_picture(KilnOwner owner, KilnHandle pool, uintptr_t graph, uint64_t frame);
+    bool graph_pending() const;
+    void graph_close(uintptr_t graph);
     KilnResult supply(KilnHandle pool, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8, uint32_t stride,
                       uint32_t* status, uint32_t* why);
     KilnResult release(KilnHandle pool, uint64_t key);
@@ -187,6 +189,7 @@ private:
         uint64_t free_since = 0;   // next when it went on the free list
         uint32_t pins = 0;         // a resolve is registering or binding it outside the lock
         bool drop = false;         // retired to be given back (not kept on the free list)
+        bool graph_only = false;
         std::vector<std::pair<uintptr_t, uint32_t>> ids;  // (registry, UI id)
         uint64_t bytes() const { return uint64_t{w} * h * 4; }
     };
