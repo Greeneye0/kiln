@@ -531,9 +531,3 @@ enum: Hover, Focus, Click, Confirm, Back, Cancel, Error, Open, Close, Tab, Pane,
 - `Step { get; init; } -> long` — One step (above 0).
 - `Text { get; init; } -> string?` — The text on the plate between the buttons ("1.2k", "3 stacks").
 - `Tip { get; init; } -> string?` — The words of the tip over both buttons (what the amount is); Kiln adds the big-step keys to it.
-
-## UiStepSize `1.0.0` — How far one press of a `UiKit.Stepper` goes: one step, ten, or a hundred.
-enum: Normal, Big, Huge
-
-## UiStyle — The look of a Kiln window or screen.
-enum: Kiln, Game, Player `0.2.8`

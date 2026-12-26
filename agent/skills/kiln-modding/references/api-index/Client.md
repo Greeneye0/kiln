@@ -73,6 +73,21 @@ enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 - `OnCompleted(Action continuation) -> void` — Queues `continuation` to run on the main thread at the next client-world step.
 - `UnsafeOnCompleted(Action continuation) -> void` — The same as `Awaiter.OnCompleted`: queues `continuation` for the next client-world step.
 
+## Client.Sessions `1.0.0` — The game client's main menu.
+- `static Busy { get; } -> bool` — A start or join is underway, including one the player requested.
+- `static Cancel() -> MenuResult` — Cancel your own pending selection, or retract Join in the same menu callback.
+- `static Characters { get; } -> IReadOnlyList<MenuSave>` — Existing local and cloud characters.
+- `static GameError { get; } -> byte?` — The game's own error window kind for GameError.
+- `static Join(string address, ReadOnlySpan<char> password = default(ReadOnlySpan<char>)) -> MenuResult` — Join from a menu callback.
+- `static LastCharacter { get; } -> ushort?` — Character slot used for LastWorld.
+- `static LastMode { get; } -> WorldMode?` — How LastWorld was opened.
+- `static LastServer { get; } -> string?` — Last successful server observed, as an endpoint for Join.
+- `static LastWorld { get; } -> ushort?` — Slot of the last own world observed, or null.
+- `static Ready { get; } -> bool` — The main menu or Play Selection is drawn and able to take a request.
+- `static Result { get; } -> MenuResult` — The outcome of your latest accepted request.
+- `static StartWorld(ushort world, ushort character, WorldMode mode) -> MenuResult` — Start an existing world with a character from the lists.
+- `static Worlds { get; } -> IReadOnlyList<MenuSave>` — Existing local and cloud worlds.
+
 ## ClientActivity `1.0.0` — One answer to "what is the player doing" (`Client.Activity`).
 - `ClientActivity()`
 - `ClientActivity(ClientActivityKind Kind, bool? AreaLoaded)`
@@ -214,6 +229,14 @@ enum: Tap, Hold
 - `Id { get; init; } -> Guid` — The game's CharacterId: the same for this character on every server and world, across restarts and a rename, so it...
 - `Name { get; init; } -> string` — Its name as the game's character list shows it (not the platform's user name); "" when the game has none.
 
+## MenuResult `1.0.0` — A menu request's immediate answer, or its latest outcome in `Sessions.Result`.
+enum: Unavailable, Idle, Pending, Started, Cancelled, Busy, InWorld, NotReady, Invalid, SelectionChanged, GameError, TooLate, ModUnloaded, WrongThread
+
+## MenuSave `1.0.0` — A world or character in the game's save list.
+- `Cloud { get; } -> bool` — True for a cloud save.
+- `DisplayName { get; } -> string` — The name in the save list, or a slot number if unnamed.
+- `Slot { get; } -> ushort` — Pass this identifier to StartWorld.
+
 ## RangedWeapon `1.0.0` — One player's hand as this client sees it.
 - `RangedWeapon()`
 - `RangedWeapon(RangedWeaponStep Step, RangedWeaponKind Kind, ItemId Item)`
@@ -231,3 +254,6 @@ enum: Unknown, Holster, Aim, AimAndCharge, Fire, FireEaseOut
 
 ## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
 enum: Opened, Declined, Refused, Unavailable
+
+## WorldMode `1.0.0` — How to open an existing world from the main menu.
+enum: Offline, Hosted

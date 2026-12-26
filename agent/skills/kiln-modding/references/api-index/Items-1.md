@@ -5,13 +5,13 @@ enum: None `0.2.71`, Arrow, Spell, FishingBait `0.2.71`, TerrainMaterial `0.2.71
 
 ## AreaDepositedEvent `1.0.0` — One completed area deposit, after the game commits, including when nothing fit.
 - `Involves(EntityId entity) -> bool`
-- `Player { get; } -> EntityId`
-- `Result { get; } -> AreaDepositResult`
-- `Target { get; } -> DepositTarget`
+- `Player { get; } -> EntityId` — The player whose bags were stacked.
+- `Result { get; } -> AreaDepositResult` — What moved and what stayed.
+- `Target { get; } -> DepositTarget` — The base the deposit went to.
 
 ## AreaDepositResult `1.0.0` — The committed amounts, or an empty list for a refusal or a request that did not run.
-- `Entries { get; } -> IReadOnlyList<DepositEntry>`
-- `Outcome { get; } -> DepositOutcome`
+- `Entries { get; } -> IReadOnlyList<DepositEntry>` — What moved and what stayed.
+- `Outcome { get; } -> DepositOutcome` — Whether the deposit was made.
 
 ## ChestAccessAnswer `1.0.0` — What `Items.MayAccessChest` found.
 enum: Unknown, Allowed, NotStorage, Locked, NoGroupRight
@@ -165,13 +165,13 @@ enum: Refused, Committed, Uncertain
 
 ## DepositEntry `1.0.0` — One item at one destination, or an amount left in the bags with its reason.
 - `Chest { get; } -> EntityId` — None means this amount stayed with the player.
-- `Count { get; } -> ulong`
-- `DisplayName { get; } -> string`
-- `Item { get; } -> ItemId`
-- `Reason { get; } -> DepositReason`
+- `Count { get; } -> ulong` — How many of the item moved or stayed.
+- `DisplayName { get; } -> string` — The item's name for players.
+- `Item { get; } -> ItemId` — The item.
+- `Reason { get; } -> DepositReason` — Why this amount moved or stayed.
 
 ## DepositOptions `1.0.0` — Limit a deposit to the first MaxChests eligible chests.
-- `MaxChests { get; init; } -> int`
+- `MaxChests { get; init; } -> int` — The most chests to try.
 
 ## DepositOutcome `1.0.0` — Committed (possibly zero items), rolled back, or unable to run in the player's own pass.
 enum: Done, Refused, NotRun
@@ -181,8 +181,8 @@ enum: Moved, Kept, NoMatch, NoRoom, Protected
 
 ## DepositTarget `1.0.0` — The base the player stands in, named by its index or by a Quick Stack Station there.
 - `BaseIndex { get; } -> int` — The base index, or -1 when the station chooses the base.
-- `static ForBase(int index) -> DepositTarget`
-- `static ForStation(EntityId station) -> DepositTarget`
+- `static ForBase(int index) -> DepositTarget` — The base with this index, zero or higher.
+- `static ForStation(EntityId station) -> DepositTarget` — The base this Quick Stack Station stands in.
 - `Station { get; } -> EntityId` — The station, or None for a base index.
 
 ## DurabilityRule `0.2.12` — What happens to an item's durability when its rarity, enhancements or level change.
@@ -544,7 +544,3 @@ enum: Code, Upgrade, Game
 
 ## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
 enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
-
-## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
-- `From { get; } -> ItemRarity` — The rarity before.
-- `To { get; } -> ItemRarity` — The rarity now.
