@@ -1679,11 +1679,15 @@ internal sealed class PageKeys : IKilnPage
         // At the largest Kiln size and text scale the panel's buttons can leave no room for a line of text, the caption and a
         // row together. The rows are controls, so there the text, the help and both captions give way (a row says whose action
         // it is, a listening one says so), and the other actions' rows come first; never why a press was refused
-        var tight = textLines < 1 && rowsRoom > 0 && refused is null && y + d.U(ClashRowUnits) <= bottomRoom;
+        var tight = textLines < 1 && rowsRoom > 0 && refused is null;
         if (textLines < 1 && rowsRoom > 0 && !tight) textLines = Math.Min(1, d.LinesIn(bottomRoom - reserve - y, GameTextStyle.UiBody, 24, 1.36f));
         if (tight)
         {
-            foot = foot with { Caption = false };
+            foot = foot with { Caption = false, Motif = false };
+            // Five actions can leave less than a single row under a two-line heading. Keep the heading to one
+            // line there, leaving the full name in the list and its tip.
+            if (d.InfoBodyTop(r, null, heading, false) + reserve + d.U(8) + FirstRow(d, width) > bottomRoom)
+                heading = d.Fit(heading, GameTextStyle.UiWindowTitle, 43, width);
             rows = [.. rows.OrderBy(t => t.Name is null)];
         }
         y = d.InfoTop(r, InfoIcon, foot.Caption ? caption : null, heading, foot.Motif);
@@ -1869,8 +1873,8 @@ internal sealed class PageKeys : IKilnPage
         var snug = false;
         if (!stack && narrow)
         {
-            var less = StackedRow(d);
-            if (y + less <= bottom) (tall, stack, snug) = (less, true, true);
+            // The final few units can go to the buttons. Keep the owner above its action even then.
+            (tall, stack, snug) = (Math.Min(StackedRow(d), bottom - y), true, true);
         }
         var rowHeight = stack ? tall : d.U(ClashRowUnits);
         var caps = rows.Count == 0 ? 0 : CapColumn(d, rows, x1 - x0, !narrow || (_from is not null && Capture.Armed));
@@ -1997,14 +2001,16 @@ internal sealed class PageKeys : IKilnPage
                 Mix(d.C(UiToken.KeycapShade), d.C(UiToken.Ember), 0.70f + 0.25f * pulse));
         var room = Math.Max(0, capLeft - d.U(8) - x0);
         var (ow, oh) = d.Measure(a.Group, GameTextStyle.UiSecondary, 16);
-        var (_, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
+        var (nw, nh) = d.Measure(a.Name, GameTextStyle.UiControl, 22);
         var ownerWidth = stack ? room : Math.Min(ow, room * 0.42f);
         var offset = stack ? 0 : ownerWidth + d.U(10);
         var owner = d.Fit(a.Group, GameTextStyle.UiSecondary, 16, ownerWidth);
         var ownerY = stack ? y + d.U(snug ? 2 : 4) : cy - oh / 2;
         d.Text(x0, ownerY, owner, GameTextStyle.UiSecondary, 16, UiToken.Gold);
-        var actionWhole = NameAndContext(d, a, x0 + offset, stack ? ownerY + d.U(1) + oh : cy - nh / 2, Math.Max(0, room - offset),
-            GameTextStyle.UiControl, 22, UiToken.Sub);
+        var nameSize = stack && NarrowPanel(d, x1 - x0) ? TextFit.SizeFor(nw, room, 22, 18) : 22;
+        var actionY = stack ? ownerY + d.U(1) + (snug ? d.Line(GameTextStyle.UiSecondary, 16) : oh) : cy - nh / 2;
+        var actionWhole = NameAndContext(d, a, x0 + offset, actionY, Math.Max(0, room - offset),
+            GameTextStyle.UiControl, nameSize, UiToken.Sub);
         // a name cut short shows whole under the pointer or with the focus; a cap that can't be pressed says why
         var cut = owner != a.Group || !actionWhole;
         var onName = name.Item.Focused && d.Ctx.NavVisible;
