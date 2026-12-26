@@ -689,6 +689,9 @@
     "native/services/ui/rumble.cpp#pass": [
       "if (dualsense_output"
     ],
+    "native/services/ui/rumble.cpp#trigger_get": [
+      "KilnResult trigger_get"
+    ],
     "native/services/ui/rumble.cpp#trigger_play": [
       "KilnResult trigger_play"
     ],

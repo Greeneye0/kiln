@@ -11276,7 +11276,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiShareInfo, reserved) == 68);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiShareInfo, age_ms) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiShareInfo, why) == 80);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_input::KilnUiInputApi>() == 208);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_input::KilnUiInputApi>() == 216);
     assert!(core::mem::align_of::<crate::services::kiln_ui_input::KilnUiInputApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, subscribe_owned) == 8);
@@ -11304,6 +11304,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, game_trigger_listen) == 184);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, game_trigger_unlisten) == 192);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, game_trigger_read) == 200);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_input::KilnUiInputApi, trigger_get) == 208);
     assert!(core::mem::size_of::<crate::services::kiln_ui_inventory::KilnUiSlotClickFilter>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_ui_inventory::KilnUiSlotClickFilter>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_inventory::KilnUiSlotClickFilter, size) == 0);

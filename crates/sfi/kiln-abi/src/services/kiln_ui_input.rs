@@ -277,4 +277,5 @@ pub struct KilnUiInputApi {
     pub game_trigger_listen: Option<unsafe extern "C" fn(KilnOwner, *mut KilnHandle) -> KilnResult>,
     pub game_trigger_unlisten: Option<unsafe extern "C" fn(KilnHandle) -> KilnResult>,
     pub game_trigger_read: Option<unsafe extern "C" fn(u64, *mut KilnUiGameTrigger, u32, u32, *mut u32) -> KilnResult>,
+    pub trigger_get: Option<unsafe extern "C" fn(KilnHandle, *mut KilnUiTrigger) -> KilnResult>,
 }

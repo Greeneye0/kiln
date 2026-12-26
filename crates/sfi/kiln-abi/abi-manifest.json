@@ -15849,13 +15849,14 @@
             "subscribe_owned": 8,
             "touch_read": 104,
             "touch_status": 96,
+            "trigger_get": 208,
             "trigger_play": 152,
             "trigger_state": 176,
             "trigger_stop": 160,
             "trigger_stop_owner": 168,
             "unsubscribe": 16
           },
-          "size": 208
+          "size": 216
         },
         "KilnUiOwnedInput": {
           "align": 4,
@@ -16049,7 +16050,7 @@
           "size": 24
         }
       },
-      "sha256": "f433641f46ab31e52b16b76f1f274fcb090679458d9b492ee833185eb96650f3"
+      "sha256": "850c9387b18ea82c55d54e8c1051572c8a180ce90b08c0d2e9c422cd411267a4"
     },
     "native/core/abi/services/kiln_ui_inventory.h": {
       "function_macros": [],
@@ -18825,7 +18826,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "de2c9b8beba4af9a7f375edc97a27d0deb2dec6e7665b80d715a9d7223e1384c",
+    "src/layout.rs": "65a1b273d2df3275d9865da0f2ef73fb6a3286c781ccafecc4a77ac340927704",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18963,7 +18964,7 @@
     "src/services/kiln_ui_gamehud.rs": "f2a9f235ac69f8b6c0c66f3fa61f3cbe8c01006c555f9c8c6aafa6382db140e1",
     "src/services/kiln_ui_hudline.rs": "82ab146a46dd38c98c390f34cb33156c8a57b03042b0b217248c24ddcab7c44a",
     "src/services/kiln_ui_hudpanels.rs": "3757d21eece36440ee2cbc653f1fca0ff349d156e340fc5ab77204eb2813b98c",
-    "src/services/kiln_ui_input.rs": "eefd7379691cdb9f4da0ac0f2d8092a5e3124031ecd8a726b8c7b9603af657de",
+    "src/services/kiln_ui_input.rs": "f8bd849164b92f0f918b5faa7c73e38365437c1780b0b25852555d441cde53dd",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
     "src/services/kiln_ui_item_detail.rs": "196b73cac32c28c4a4971df8916aa8d81e90bfe515769965ade4cc7d18c13d18",
     "src/services/kiln_ui_playerbars.rs": "871fa3b5697acdb81da7c8c1509a7e9ff31ad02843cd1bab65c451dc1bdf077c",
