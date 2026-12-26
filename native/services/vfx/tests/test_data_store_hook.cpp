@@ -395,6 +395,19 @@ void larger_table_refused() {
     game_starts();
     check(g_inits.back().size == 0x80000 && g_inits.back().blocks == 0x800, "the device refuses the larger buffer: the game's numbers");
 }
+void copied_effect_only() {
+    start();
+    ds::set_mods({});
+    check(g_installed.empty(), "no hooks before any cooked or copied effect");
+    ds::add_effect({"example", "copy-guid-1", 400 * KiB});
+    check(g_installed.size() == 2, "add_effect installs both data store hooks");
+    ds::set_mods({});  // cooked-effect clear must not wipe boot-copied effects
+    game_starts();
+    check(g_buffers.size() == 1 && g_buffers[0].desc.size == 1024 * KiB && g_inits.back().size == 1024 * KiB,
+          "copied effect grows the data store buffer and allocator");
+    check(ds::hold_limit() == 512 * KiB, "hold_limit reflects grown store for copied effect");
+    check_fits();
+}
 
 }  // namespace
 
@@ -421,7 +434,8 @@ int main() {
         {"second store", second_store}, {"another thread", another_thread}, {"buffer hook refused", buffer_hook_refused},
         {"allocator hook refused", allocator_hook_refused}, {"unknown build", unknown_build}, {"no use reads", no_use_reads},
         {"never seen", never_seen}, {"taken back", taken_back}, {"larger table", larger_table},
-        {"larger table, store not grown", larger_table_store_not_grown}, {"larger table, refused", larger_table_refused}};
+        {"larger table, store not grown", larger_table_store_not_grown}, {"larger table, refused", larger_table_refused},
+        {"copied effect only", copied_effect_only}};
     int failed = 0;
     for (const uint32_t places : {2048u, 4096u}) {
         for (const auto& [name, run] : cases) {

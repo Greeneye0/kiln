@@ -37,6 +37,7 @@ std::atomic<bool> g_mods{false};  // mods bring effects
 
 std::mutex g_mu;  // everything below
 std::vector<Effect> g_effects;
+std::vector<Effect> g_extra_effects;  // boot-copied VfxResources notified outside boot.cpp's set_mods
 Plan g_plan;          // what the store was made with
 bool g_seen = false;  // the buffer's call came by
 uint32_t g_made = 0;  // the size of the bigger buffer the game just got, until its allocator has it too
@@ -180,11 +181,15 @@ void start(const KilnApi* api, KilnOwner owner, uint32_t (*table_places)()) {
 }
 
 void set_mods(std::vector<Effect> effects) {
-    const bool any = !effects.empty();
-    Need need = sum(effects);
+    Need need;
+    bool any = false;
     {
         std::lock_guard lock(g_mu);
         g_effects = std::move(effects);
+        std::vector<Effect> all = g_effects;
+        all.insert(all.end(), g_extra_effects.begin(), g_extra_effects.end());
+        any = !all.empty();
+        need = sum(all);
         if (!g_seen) g_plan = Plan{};
         g_plan.need = need;
     }
@@ -205,12 +210,41 @@ void set_mods(std::vector<Effect> effects) {
     say(off);
 }
 
+void add_effect(Effect effect) {
+    if (effect.id.empty()) return;
+    Need need;
+    {
+        std::lock_guard lock(g_mu);
+        g_extra_effects.push_back(std::move(effect));
+        std::vector<Effect> all = g_effects;
+        all.insert(all.end(), g_extra_effects.begin(), g_extra_effects.end());
+        need = sum(all);
+        if (!g_seen) g_plan = Plan{};
+        g_plan.need = need;
+    }
+    g_mods.store(true, std::memory_order_relaxed);
+    if (!g_api) return;
+    if (!g_tried) {
+        g_tried = true;
+        g_on = install();
+    }
+    if (g_on) return;
+    Plan off;
+    off.need = std::move(need);
+    off.state = State::off;
+    {
+        std::lock_guard lock(g_mu);
+        g_plan = off;
+    }
+    say(off);
+}
+
 uint32_t hold_limit() {
     Plan now;
     bool changed = false;
     {
         std::lock_guard lock(g_mu);
-        if (g_effects.empty()) return kHoldInGameSize;
+        if (g_effects.empty() && g_extra_effects.empty()) return kHoldInGameSize;
         // Asked while a world runs, so the store is long made. Either its buffer never came by the hook, or its allocator never
         // got the buffer's number: the game's own size either way. Said once.
         if (g_on && (!g_seen || g_made)) {
