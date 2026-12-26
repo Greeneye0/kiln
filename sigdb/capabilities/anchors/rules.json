@@ -537,8 +537,7 @@
     ],
     "native/services/rules/rules.cpp#shroud_body": [
       "// fog_resistance_update,",
-      "// timer is below 1 after",
-      "if (!player_rules(entity, &s))"
+      "// timer is below 1 after"
     ],
     "native/services/rules/rules.cpp#shroud_branch": [
       "const double wanted ="

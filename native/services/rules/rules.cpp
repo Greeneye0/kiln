@@ -25,7 +25,8 @@
 //    wrap's boost only sets the speed along the nose (glide_steer_math.h) and sink 0 no longer holds the altitude.
 //  - Shroud: where fog_resistance_update dispatches on the player's fog type (bl), a player with SHROUD_FREEZE (or a
 //    shroud_floor) gets the "no drain" branch while in the Shroud, or the recovery branch while below the floor. Server
-//    world only; the HUD shows the server's replicated value.
+//    world and the client's prediction world alike: a joined player's own game runs the same program ahead of the server
+//    and would otherwise decide that the Shroud killed them. The HUD shows the server's replicated value.
 //
 //  - client guards (the game client only; client.d/rules.json): fill_ui_healthbar's line of sight from the camera to
 //    each health bar is made zero-length when it is longer than 1 km or not finite (a broken camera 2^31 m off made
@@ -723,10 +724,10 @@ uint32_t local_player() {
     return g_client->state(&st) == KILN_OK ? st.local_player : 0;
 }
 
-// The rules for a glider. The glider's programs run as parallel each-programs whose context holds a per-chunk job copy
-// without the storage pointer, so the world is not told apart (world_kind_of does not work there); it need not be:
-// the per-entity rules exist only where a server world runs (a dedicated server, a hosting game: there the host's
-// prediction sees the same values as its server world), and a joined client has only the local player's.
+// The rules for a player in one of the parallel each-programs (the glider's, fog_resistance_update). Their context holds
+// a per-chunk job copy without the storage pointer, so the world is not told apart (world_kind_of does not work there);
+// it need not be: the per-entity rules exist only where a server world runs (a dedicated server, a hosting game: there
+// the host's prediction sees the same values as its server world), and a joined client has only the local player's.
 bool glide_rules(void* ctx, KilnRulesPlayer* out) {
     const uint32_t entity = current_entity_of(ctx);
     if (entity == 0) return false;
@@ -736,7 +737,7 @@ bool glide_rules(void* ctx, KilnRulesPlayer* out) {
     if (entity == local) return true;
     static std::atomic<bool> told{false};
     if (local != 0 && !told.exchange(true))
-        LOGI("glider: entity %u in this game is not the local player %u (its rules are the server's)", entity, local);
+        LOGI("glider or Shroud: entity %u in this game is not the local player %u (its rules are the server's)", entity, local);
     return false;
 }
 
@@ -996,14 +997,14 @@ void hk_stam(GlideStamTap::ModifyEvent& ev) {
 void shroud_body(ShroudTap::ModifyEvent& ev) {
     const uint8_t fog = ev.fogType;
     if (fog < 2) return;  // not in the Shroud
-    // fog_resistance_update runs as a parallel each-program: its context's job is a per-chunk copy without the
-    // storage pointer (world_kind_of does not work here). The rules are the server's per-entity ones; a joined client
-    // has none (it only has the local player's), so nothing changes there and the HUD shows the server's value.
+    // The player's own game runs this program too, on its predicted copy of the player, and a joined client has only the
+    // local player's rules (glide_rules). Without them a timer that is empty on the server (the red ground takes seconds
+    // off it directly, a drain this hook does not see) sets the predicted health to 0 in deadly Shroud, while the server
+    // keeps the player alive (docs/re/rules.md 5).
     void* ctx = ev.programCtx;
     if (!ctx) return;
-    const uint32_t entity = current_entity_of(ctx);
     KilnRulesPlayer s;
-    if (!player_rules(entity, &s)) return;
+    if (!glide_rules(ctx, &s)) return;
     const bool freeze = s.flags & KILN_RULES_SHROUD_FREEZE;
     const float floor_frac = s.shroud_floor;
     if (!freeze && !(floor_frac > 0.0f)) return;
@@ -1038,7 +1039,7 @@ void shroud_body(ShroudTap::ModifyEvent& ev) {
     S.shroud.fetch_add(1, std::memory_order_relaxed);
 }
 
-void shroud_guarded(ShroudTap::ModifyEvent& ev, unsigned long* code) {
+void shroud_guarded(ShroudTap::ModifyEvent& ev, [[maybe_unused]] unsigned long* code) {
     __try {
         shroud_body(ev);
     } __except (*code = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {

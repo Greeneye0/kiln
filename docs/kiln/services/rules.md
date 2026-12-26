@@ -84,8 +84,8 @@ Every member is optional (null: no opinion).
 | `Invulnerable` | switch | no damage from hits | server |
 | `NoFallDamage` | switch | no damage and no hard-landing stagger from falls, from any height (Kiln.Combat's fall event, canceled); `Invulnerable` already covers falls | server |
 | `MinHealth`, `MinStamina`, `MinMana` | fraction 0..1 | kept at least this full (1 = locked full) | server |
-| `FreezeShroudTimer` | switch | the Shroud timer does not go down in the Shroud, and the Shroud cannot kill; when the rule ends it counts down from where it stands | server |
-| `MinShroudTime` | fraction 0..1 | the Shroud timer is kept at least this full (below it, it recovers at the game's 25 s per second) | server |
+| `FreezeShroudTimer` | switch | the Shroud timer does not go down in the Shroud, and the Shroud cannot kill; when the rule ends it counts down from where it stands. The red ground takes seconds off the timer by itself, past this rule: it can run down to 0 there, and the player still does not die | server + client |
+| `MinShroudTime` | fraction 0..1 | the Shroud timer is kept at least this full (below it, it recovers at the game's 25 s per second) | server + client |
 | `UnlimitedGliding` | switch | gliding costs no stamina, so the glider is never forced down for lack of it | server + client |
 | `GlideSink` | multiplier | how fast the glider sinks (0 = holds altitude unless it points down) | server + client |
 | `GlideBoost` | `GlideBoostRule` | gliding like a plane: S pitches up, W pitches down (the mouse stays free), climbing trades speed for height and diving height for speed, holding sprint pushes along the path: `Thrust` (m/s², 15), `MaxSpeed` (m/s, 35), `Lift` (m/s² up, 0), `Coast` (m/s² of slow-down after letting go, 8), `Climb` (the highest climb rate, m/s, 15; 0 never climbs). With `GlideSteer` in effect: no path, sprint speeds the glider up along its nose ("Gliding"). Since 1.0 `MinSpeed`, `DiveThrust` and `DiveMaxSpeed` (all 0; "A lowest speed, and more speed in a dive"). `MaxStrength` (since 0.2.0-dev.32.17): in the server's creative preset only, the highest boost strength its players may pick (1-50; left out = 50; see "Glider boost strength") | server + client |
@@ -747,7 +747,8 @@ after the placement. `tools/kfc` reads the placed template's model and collider 
 | Part | Where it runs |
 |---|---|
 | Combining, scopes, vitals, water, invulnerability, moving the character, keeping builds, `/creative` | the server (a dedicated server, or the game hosting a world) |
-| Building costs and refunds, mining damage, the Shroud timer | the server's hooks (the Shroud countdown on the HUD is the server's replicated value) |
+| Building costs and refunds, mining damage | the server's hooks |
+| The Shroud timer | the server's hook **and** the player's game: the countdown on the HUD is the server's replicated value, but the player's game also decides, ahead of the server, whether the Shroud killed them. Up to 0.2.0-dev.33.36 that half did not know the rule |
 | Tool radii and `MineAnyMaterial` (since 0.2.0-dev.32.16) | the server's hooks; the player's game sees the edited terrain the server replicates (not sent over `kiln:rules`) |
 | "Near a building zone" (the hammer's altar hint, the cursor, the fly gate) | the server's hook; the player's game gets the result through the game's own replicated cursor |
 | The fly-mode gate | the server's hook **and** the player's game (its prediction runs the same decision) |

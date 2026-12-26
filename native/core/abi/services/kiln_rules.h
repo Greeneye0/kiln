@@ -29,8 +29,9 @@
  *    decay_radius); MINE_ANY asks the terrain damage function again with softer hardness where it refused a material.
  *    Server world only.
  *  - Shroud: the Shroud timer's drain (fog_resistance_update): SHROUD_FREEZE skips the drain while in the Shroud and
- *    the Shroud's kill; shroud_floor holds the timer at a fraction of its max. Server world only (the HUD shows the
- *    server's replicated value).
+ *    the Shroud's kill; shroud_floor holds the timer at a fraction of its max. Server world and the client's prediction
+ *    world (the player's own game decides ahead of the server whether the Shroud killed them; the HUD shows the server's
+ *    replicated value).
  *  - gliding: the glider's step (locomotion_execution), its gravity and its stamina: GLIDE_UNLIMITED drains no stamina,
  *    glide_sink scales the sink, GLIDE_BOOST flies like a plane: the path takes its pitch from the camera, climbing
  *    trades speed for height and diving height for speed, sprint pushes along the path (up to glide_max_speed, climbing
