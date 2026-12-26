@@ -147,6 +147,7 @@ public static partial class Audio
 
     /// <summary>On the server tick, hold one player's game music until disposal, world exit or timeout.
     /// Older clients ignore this request. The server receives no playback acknowledgement.</summary>
+    [TickThreadOnly]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable HoldGameMusicFor(EntityId player, float volume = 0, TimeSpan fadeOut = default,
         TimeSpan fadeIn = default, TimeSpan? timeout = null, string? reason = null) =>
