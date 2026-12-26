@@ -206,6 +206,7 @@ internal sealed class SlotSeat : IRideAttachment
     private AttachmentSnapshot Told(AttachmentSnapshot now) =>
         now with { Relation = now.Relation with { Offset = _there!.Value.Place } };
 
+    public AttachmentArrival Arrival => _seat.Arrival;
     public AttachmentReason End(bool forced) => _seat.End(forced);
     public AttachmentReason EndAs(RideExit how) => _seat.EndAs(how);
 

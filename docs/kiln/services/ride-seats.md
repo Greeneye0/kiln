@@ -614,3 +614,29 @@ When Kiln closes a ride by itself, kiln.log has one line with the reason and whe
 Operators with the existing `kiln.command.rides` Admin permission can use `rides list`, then
 `rides end <world/body/generation/sequence>`. A new server process chooses a fresh starting sequence.
 Ending the old ID again leaves any replacement alone.
+
+## Catching a falling player
+
+Since mod API 0.2.80 (0.2.0-dev.33.37), a flying creature can catch a falling player and draw them settling into the saddle over a third of a second.
+
+```csharp
+private RideSnapshot Catch(AttachmentEntity flyer, EntityId falling, AttachmentOffset saddle)
+{
+    var seat = new RideSeat(flyer, saddle, BoardingRange: 5, InheritScale: true)
+    {
+        Flight = new RideFlight(RideFlightMode.Hover),
+        EaseIn = new AttachmentEase(TimeSpan.FromSeconds(0.35)),
+    };
+    return RideSeats.Board(seat, falling);
+}
+```
+
+The server seats the rider at once. Hits, distance, protection and getting off all go by the seat. Each screen starts
+from its own last picture of the rider, position and turn, then follows the moving creature as the rider settles.
+This works with a root and with a root that follows a `RideSlot`. A server point has no attachment on the screen.
+`End` and `EndAs` keep their usual timing and never wait for this effect.
+
+`RideSeats.Inspect(ride).EaseIn` gives the request. Its `Arrival` gives the rider's last report, including `Easing`,
+`Progress` from 0 to 1 and `State`. A joined player's answer arrives late and in tenths. For the picture here, even
+as a spectator, call `Attachments.ScreenArrival(falling)`. See [the curves and fallbacks](attachments.md#easing-in).
+Nobody has checked a catch, the camera or held items in a running game yet.
