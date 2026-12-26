@@ -22,6 +22,7 @@ import sys
 import time
 from pathlib import Path
 
+from kfc.adding import sum
 from kfc.archive import ContentHash, ResourceKey
 from kfc.blob import Decoder
 

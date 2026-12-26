@@ -120,14 +120,16 @@ def _spelled(mod, parts):
     """`parts` below the mod's folder as the disk spells them (a part that is not there yet as written); refuses a link at any of them."""
     cur, out = Path(mod), []
     for part in parts:
-        try:
-            names = os.listdir(fs_path(cur))
-        except OSError:
-            names = []
         actual = part
-        if part not in names and os.path.lexists(fs_path(cur / part)):
-            # names ignore case here: the entry is there under another spelling, and that spelling is the folder's
-            actual = next((n for n in names if n.lower() == part.lower()), part)
+        # A new output has no on-disk spelling. In particular, don't list every sibling
+        # of every new clip. lexists includes dangling links. Never reuse an earlier lookup.
+        if os.path.lexists(fs_path(cur / part)):
+            try:
+                names = os.listdir(fs_path(cur))
+            except OSError:
+                names = []
+            if part not in names:
+                actual = next((n for n in names if n.lower() == part.lower()), part)
         cur = cur / actual
         if os.path.islink(fs_path(cur)):
             raise Refused(f"{cur} is a link. A cook writes into the mod's own folders only, never through a link")
@@ -324,7 +326,23 @@ def tool_id():
     return v or None
 
 
-def receipt(game, recipe_path, tool, written):
+def output_hasher():
+    """Share report and receipt hashes of the same immutable output buffers for one cook.
+    Keep the object alive while its id is a key. Never reuse a hash by file name or timestamp."""
+    seen = {}
+
+    def digest(data):
+        if type(data) is not bytes:
+            return hashlib.sha256(data).hexdigest()
+        key = id(data)
+        if key not in seen:
+            seen[key] = data, hashlib.sha256(data).hexdigest()
+        return seen[key][1]
+
+    return digest
+
+
+def receipt(game, recipe_path, tool, written, digest=None):
     """Records what one cook wrote into the mod's assets/cooked, in the game's kiln/state/cook-receipts (one file per mod folder, recipe
     and tool, replaced by that recipe's next cook): each file by its path below the mod's assets folder (as assets.json names it) and
     its SHA-256. kiln.assets of that game loads a cooked file only when a receipt lists its bytes; the launcher checks the files of the
@@ -341,7 +359,7 @@ def receipt(game, recipe_path, tool, written):
     files = {}
     for f, data in written.items():
         rel = Path(os.path.normpath(os.path.abspath(f))).relative_to(os.path.normpath(os.path.abspath(assets))).as_posix()
-        files[rel] = hashlib.sha256(data).hexdigest()
+        files[rel] = digest(data) if digest is not None else hashlib.sha256(data).hexdigest()
     try:
         recipe = Path(os.path.abspath(recipe_path)).relative_to(os.path.abspath(mod)).as_posix()
     except ValueError:

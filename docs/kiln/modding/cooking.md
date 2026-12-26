@@ -138,9 +138,12 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places
   when another game keeps the machine more than half busy), expanding to all threads but one at normal priority while
   Play waits. Memory is checked before every new helper, helpers yield between pieces when another cook waits or when
-  background free memory drops below reserve, and a small mod spawns none. In a container its own limits count, not the
+  background free memory drops below reserve. Small mods skip the Python worker pool. In a container its own limits count, not the
   machine's. If a helper cannot be started, the cook makes the models one after the other; one that dies, or does not
   answer for four minutes, leaves its models to the cook.
+- **Kiln checks sounds in batches.** Each batch holds at most one decoded sound per worker. Streamed tracks wait
+  in a temporary file until the output paths have passed their checks. If the compiled check fails, the cook logs
+  the fallback and verifies the remaining sounds in Python.
 - **A clip reads its own animation only.** An animation of a glTF file is decoded when a clip is cooked from it, so a
   file with a hundred animations is not decoded a hundred times. A broken animation that no clip uses is not noticed.
 - **Clips are made side by side.** Plain linear clips from `.glb` files are cooked by `kiln` or the launcher itself across
