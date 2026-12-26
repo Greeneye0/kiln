@@ -134,6 +134,44 @@ class Compiled(M.Base):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=str(self.root / "absent")):
             self.assertEqual(self.cook(jobs=1), expected)
 
+    def test_mixed_cook_reserves_one_worker_and_keeps_cloth_parallel(self):
+        from cook import native, places, pool
+        files = []
+        for i in range(5):
+            path = self.root / f"banner{i}.gltf"
+            path.write_bytes((C.BANNER / "banner.gltf").read_bytes())
+            kw = dict(guid=C.NEW, mode="new", material=C.fakegame.MATERIAL, stem=path.stem)
+            if i != 1:
+                kw["physics"] = C.physics(path.name, [dict(mesh=0, primitive=0, pin=[1, 1, 0, 0], massKg=.3)])
+            files.append(dict(model=(([str(path)], None), kw, i), blocks=None))
+
+        def make(jobs):
+            return [made for _, made in recipe._make_models(self.k, self.t, files, jobs, None, set())]
+
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
+            reference = make(1)
+        for wanted in (0, 3):
+            farm_sizes, native_jobs = [], []
+
+            start = pool.Farm
+
+            def farm(*args, **kwargs):
+                worker = start(*args, **kwargs)
+                farm_sizes.append((len(worker.jobs), len(worker.threads)))
+                return worker
+
+            def decline(exe, batch, play):
+                native_jobs.extend(job.mesh for job in batch)
+                return [None] * len(batch)
+
+            with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable, KILN_COOK_PLACES=str(self.root / "mixed")), \
+                    mock.patch.object(places, "is_play", return_value=False), mock.patch.object(pool, "WORTH", 0), \
+                    mock.patch.object(pool, "threads", return_value=6), mock.patch.object(pool, "free_memory", return_value=8 << 30), \
+                    mock.patch.object(native, "_exchange", side_effect=decline), mock.patch.object(pool, "Farm", side_effect=farm):
+                self.assertEqual(make(wanted), reference)
+            self.assertEqual(farm_sizes, [(4, 2)])
+            self.assertEqual(native_jobs, [1])
+
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_colours_uvs_tangents_negative_scale_and_back_faces(self):
         doc, blob = C.rigged_figure.build()
