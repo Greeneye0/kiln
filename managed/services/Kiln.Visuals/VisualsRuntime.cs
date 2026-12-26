@@ -499,6 +499,8 @@ internal static unsafe partial class VisualsRuntime
             CallerOwnerOverride = null;
             _host = host ?? LiveVisualsHost.Instance;
         }
+        BodyPlacesClient.Reset();
+        lock (TargetGate) _targetOwner = 0;
         VisualsItemColors.Reset();
         AppearanceRuntime.Reset();
         BoneRuntime.Reset();
@@ -1326,6 +1328,7 @@ internal static unsafe partial class VisualsRuntime
 
     private static void OnPlayerLeft(PlayerLeftEvent e)
     {
+        MarkVisualBoundary(ReplNetNative.TrackDestroyed, e.Player.Entity.Value);
         PurgeEntity(e.Player.Entity);
         PurgeGlowEntity(e.Player.Entity);
     }
@@ -1519,6 +1522,7 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void ClientPump()
     {
+        PumpLocalVisuals();
         PumpGlowClient();
         PumpModelColorsClient();
         lock (StateLock)

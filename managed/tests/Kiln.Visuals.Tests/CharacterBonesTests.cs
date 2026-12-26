@@ -350,6 +350,53 @@ public sealed class CharacterBonesTests : IDisposable
     }
 
     [Fact]
+    public void A_respawn_with_a_new_id_clears_only_the_old_characters_turns()
+    {
+        var client = new VisualsRuntimeTests.MockVisualsHost { IsClient = true, LocalPlayer = P };
+        VisualsRuntime.Reset(client);
+        BoneRuntime.Reset(_host);
+        try
+        {
+            Frill();
+            var other = new EntityId(11);
+            Assert.True(CharacterBones.Set(P, "j1", BoneTurn.Euler(1, 0, 0)));
+            Assert.True(CharacterBones.Set(P, "frill/frill.1", BoneTurn.Euler(1, 0, 0)));
+            Assert.True(CharacterBones.Set(other, "j1", BoneTurn.Euler(2, 0, 0)));
+            VisualsRuntime.ClientPump();
+            client.LocalPlayer = new EntityId(12);
+            VisualsRuntime.ClientPump();
+            Assert.Empty(CharacterBones.Of(P, "j1"));
+            Assert.Empty(_player.Turn[P.Value]);
+            Assert.Empty(_own.Turn[P.Value]);
+            Assert.Single(_player.Turn[other.Value]);
+        }
+        finally { VisualsRuntime.Reset(); }
+    }
+
+    [Fact]
+    public void A_reused_creature_id_loses_every_mods_turns_without_stopping_clips()
+    {
+        BoneEntries.Clip("m", "walk");
+        Assert.True(CharacterBones.Play(P, "walk"));
+        Assert.True(CharacterBones.Set(P, "j1", BoneTurn.Euler(1, 0, 0)));
+        _mod = "n";
+        Assert.True(CharacterBones.Set(P, "j1", BoneTurn.Euler(2, 0, 0)));
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 11));
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Unreadable, 0));
+        Assert.Equal(2, _player.Turn[P.Value].Count);
+        VisualsRuntime.PumpLocalVisuals(_ => (ReadStatus.Ok, 12));
+        Assert.Empty(CharacterBones.Of(P, "j1"));
+        Assert.Empty(_player.Turn[P.Value]);
+        Assert.Single(_player.Clip[P.Value]);
+
+        Assert.True(CharacterBones.Set(P, "j1", BoneTurn.Euler(3, 0, 0)));
+        VisualsRuntime.MarkVisualBoundary(1, P.Value);
+        VisualsRuntime.PumpLocalVisuals();
+        Assert.Empty(_player.Turn[P.Value]);
+        Assert.Single(_player.Clip[P.Value]);
+    }
+
+    [Fact]
     public void A_new_world_takes_every_list()
     {
         BoneEntries.Clip("m", "walk");

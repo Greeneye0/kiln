@@ -325,7 +325,8 @@ var hidden = BodyRegions.HiddenOn(player.Entity);              // each with who 
   takes the places' parts off; `WithPreset` with a mod's preset puts that preset's own `Places` on. Hidden regions asked
   for with `BodyRegions.Hide` stay until `Show`.
 - **On a client**, `BodyPartsShownEvent` says when what a character shows on this PC changed: the server's list, or a
-  `TryOn`.
+  `TryOn`. Taking off a part keeps the try-on. It ends when the character leaves this client's world, even if the
+  game later reuses its id. [Try-ons and turns](../modding/player-body.md) follow the same rule at a distance.
 - **Capabilities:** `visuals.body_places` (drawing parts) and `visuals.body_regions` (hiding regions). `Capabilities.Why`
   tells why one is off on a given game build. Saving and sending work without them.
 

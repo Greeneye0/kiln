@@ -72,6 +72,9 @@ CharacterBody.Set(player.Entity, shape with { Proportions = null });
 | Clips | the server | yes, also who joins later, at the same point | no: start them again when a player joins (`while` does it by itself) |
 | Turns (`CharacterBones.Set`), `BodyPlaces.TryOn` | each PC for itself | only this PC | no |
 
+- **Try-ons and turns** end when the player or creature leaves this client's world, including when the game unloads it
+  at a distance. Apply them again when it returns or your own character respawns with a new id. Looking away or taking
+  off an equipped part keeps them.
 - **A client never changes another player's body, nor its own, for others.** Kiln has no message for it. A mod that lets players
   choose sends its own request and lets the server decide.
 - **Players without Kiln** see the game's own body and are sent nothing of this. A Kiln before 0.2.0-dev.33.34 shows the same.
