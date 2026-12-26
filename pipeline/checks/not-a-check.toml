@@ -16,6 +16,8 @@ schema = 1
 
 # The game's executables or data files, which are not in this repository. Run by hand after a game update.
 "native/**/*_sigdb_test.py" = "checks nothing without copies of the game's executables; those that do run in native-sigdb"
+"native/services/content/tests/ui_budget_test.py" = "needs copies of the game's executables and the program limits_test.sh builds"
+"native/services/ui/tests/native_bundle_test.py" = "needs copies of the game's executables"
 "native/plugins/shroudlink/tests/shroudlink_fields_types_test.py" = "reads copies of the game's executables, given on its command line"
 "native/services/assets/tests/texture_layout_parity_test.py" = "reads copies of the game's executables, given on its command line"
 "native/services/assets/tests/water_texture_test.py" = "reads copies of the game's executables, given on its command line"
