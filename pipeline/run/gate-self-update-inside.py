@@ -189,7 +189,7 @@ def main():
     # Production rejects local IPs and private roots. Exercise the same launcher library on an empty
     # folder over a lab-only transport, then let the actual signed program resume from the received pack.
     test = {**player, "env": {**env, "KILN_DATA_DIR": "/player/download-test"}}
-    fetch = subprocess.run(["/last/gate-runtime"], timeout=PATIENCE * 2, **test)
+    fetch = subprocess.run(["/last/gate-runtime", new], timeout=PATIENCE * 2, **test)
     url = pin["pack"]["urls"][int(source == "github")]
     received = "/player/download-test/received"
     facts["runtime_url"] = url

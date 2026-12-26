@@ -3,7 +3,7 @@
 //! the same pair::ready_with as the shipping program, and a transport that can only ask the local stand-in.
 use kiln_manage::net::{network_error, Response, Transport, WireRequest};
 use kiln_manage::paths::DataDirs;
-use kiln_manage::runtime_pack::RuntimePin;
+use kiln_launcher_lib::{pair, program};
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 
@@ -30,11 +30,17 @@ impl Transport for Local {
 }
 
 fn main() {
-    let pin = RuntimePin::parse(&std::fs::read_to_string("/last/pin.json").unwrap()).unwrap();
+    let text = std::fs::read_to_string("/last/pin.json").unwrap().leak();
+    let version = std::env::args().nth(1).unwrap().leak();
+    program::set(program::Program {
+        version, runtime_pin: text, commit: "", channel: "", beta: "", base_release: "",
+        distribution_marker: "gate", self_update: None, context: program::no_context,
+    });
+    let pin = pair::pin().expect("the checked folder's pin");
     let dirs = DataDirs::at("/player/download-test");
     std::fs::create_dir_all(dirs.runtime()).unwrap();
-    let got = kiln_launcher_lib::pair::ready_with(&dirs, &pin, &Local, &mut kiln_manage::task::NoProgress).unwrap();
+    let got = pair::ready_with(&dirs, pin, &Local, &mut kiln_manage::task::NoProgress).unwrap();
     assert!(got.fetched);
     let (sha, size) = kiln_manage::hash::sha256_file(&got.bundle.file).unwrap();
-    assert_eq!((sha, size), (pin.zip.sha256, pin.zip.size));
+    assert_eq!((sha.as_str(), size), (pin.zip.sha256.as_str(), pin.zip.size));
 }
