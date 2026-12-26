@@ -488,20 +488,22 @@ bool draw_matches(uint32_t client, uint64_t world, const KilnVisualsAttachment& 
     // is spawn/record.parent. Only the SERVER ref substitutes a lifetime serial.
     uint8_t guid[16]{};
     if (w->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, world, row.child, &ref) != KILN_OK ||
-        ref.generation != row.parent || w->ecs_template_uuid(g_owner, &ref, guid) != KILN_OK ||
-        std::memcmp(guid, row.template_guid, sizeof guid)) return false;
+        ref.generation != row.parent) return false;
+    const bool back = row.flags == KILN_VISUALS_ATTACH_PLAYER_BACK;
+    if (!back && (w->ecs_template_uuid(g_owner, &ref, guid) != KILN_OK ||
+                  std::memcmp(guid, row.template_guid, sizeof guid))) return false;
     if (!(row.flags & KILN_VISUALS_ATTACH_SERVER_SLOT)) {
         // ServerSlotAttachment is authoritative only on the server. A shared
         // SlotAttachment must also still name that parent and slot here.
         uint8_t bytes[256]{};
         uint32_t n = 0, target = 0;
         if (w->ecs_snapshot(g_owner, &ref, ecs_hash("SlotAttachment"), bytes, sizeof bytes, &n) != KILN_OK ||
-            n > sizeof bytes || g_slot_off >= n || g_target_off >= n || n - g_target_off < sizeof target ||
-            bytes[g_slot_off] != row.slot) return false;
+            n > sizeof bytes || g_slot_off >= n || g_target_off >= n || n - g_target_off < sizeof target) return false;
+        if (back ? !back_slot(g_layout.slots.names[bytes[g_slot_off]]) : bytes[g_slot_off] != row.slot) return false;
         std::memcpy(&target, bytes + g_target_off, sizeof target);
         if (target && target != row.parent) return false;
     }
-    if (state.session == KILN_SESSION_HOST &&
+    if (!back && state.session == KILN_SESSION_HOST &&
         (!g_life || w->game_world_session(KILN_WORLD_SERVER) != row.session ||
          g_life->same(row.child, row.incarnation) != 1 || g_life->same(row.parent, row.parent_incarnation) != 1))
         return false;
