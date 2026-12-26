@@ -125,7 +125,9 @@ public static class CreatureVariants
 
     private static readonly Dictionary<string, Entry> ById = new(StringComparer.OrdinalIgnoreCase);
     private static readonly List<Rule> Rules = [];
-    private static readonly Dictionary<EntityId, string> Applied = [];  // entity -> variant id (this session)
+    // entity -> the creature (id and serial) and its variant id: the game hands ids out again, so a variant is the id's only
+    // while the same creature has it; the gone ones are dropped as the map grows
+    private static readonly Dictionary<EntityId, (EntityRef Creature, string Id)> Applied = [];
     // the DespawnOnUnload creatures of each mod, with their serials: the game hands ids out again, so the unload destroys
     // only those still alive, and the ones that went are dropped as the list grows
     private static readonly Dictionary<ModContext, List<EntityRef>> Despawn = [];
@@ -148,7 +150,7 @@ public static class CreatureVariants
 
     /// <summary>The variant applied to an entity in this session, or null.</summary>
     public static CreatureVariant? Of(EntityId entity) =>
-        Applied.TryGetValue(entity, out var id) && ById.TryGetValue(id, out var e) ? e.Variant : null;
+        Applied.TryGetValue(entity, out var a) && Alive(a.Creature) && ById.TryGetValue(a.Id, out var e) ? e.Variant : null;
 
     /// <summary>Registers a variant for the calling mod (removed when it unloads, or when the result is disposed).
     /// Tick thread or OnLoad.</summary>
@@ -395,7 +397,9 @@ public static class CreatureVariants
         if (v.EnableFeatures != 0) Try("features on", () => c.Features.Enable(v.EnableFeatures));
         if (v.DisableFeatures != 0) Try("features off", () => c.Features.Disable(v.DisableFeatures));
         foreach (var (path, val) in v.Ai) Try($"ai {path}", () => c.Ai.Set(path, val));
-        Applied[entity] = v.Id;
+        if (Applied.Count >= DespawnPruneAt && (Applied.Count & (Applied.Count - 1)) == 0)
+            foreach (var gone in Applied.Where(kv => !Alive(kv.Value.Creature)).Select(kv => kv.Key).ToList()) Applied.Remove(gone);
+        Applied[entity] = (RefOf(entity), v.Id);
         CreatureModelLayers.SetVariant(entity, v.Id);
         if (v.Persist && e.Owner.Mod is { } mod) Persist(mod, entity, v.Id);
         if (errors.Count > 0)
@@ -502,7 +506,7 @@ public static class CreatureVariants
             if (++n % 50 != 0 || !Persisting.Contains(mod) || !EntityData.Available) return;
             foreach (var e in EntityData.Entities)
             {
-                if (Applied.ContainsKey(e) || !EntityData.TryGet<VariantMark>(e, PersistKey, out var m)) continue;
+                if ((Applied.TryGetValue(e, out var a) && Alive(a.Creature)) || !EntityData.TryGet<VariantMark>(e, PersistKey, out var m)) continue;
                 if (ById.TryGetValue(m.Id, out var entry) && entry.Owner.Mod == mod) ApplyTo(e, entry, natural: false);
             }
         };
