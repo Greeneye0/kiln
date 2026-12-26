@@ -17,6 +17,8 @@ internal interface IOverlayHost
     EntityId LocalPlayer { get; }
     bool WorldAvailable { get; }
     bool WorldExists(EntityId entity);
+    /// <summary>The entity's incarnation in the server's world (kiln.world); 0 when it isn't there or this game can't say.</summary>
+    uint Generation(EntityId entity) => 0;
     /// <summary>Milliseconds on GetTickCount64's clock, the one kiln.render fades on.</summary>
     long Now { get; }
 
@@ -56,6 +58,8 @@ internal sealed unsafe class LiveOverlayHost : IOverlayHost
     public EntityId LocalPlayer => VisualsRuntime.LocalPlayerOverride ?? (Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None);
     public bool WorldAvailable => World.Available;
     public bool WorldExists(EntityId entity) => World.Available && World.Exists(entity);
+    public uint Generation(EntityId entity) =>
+        LiveModelColorsHost.Instance.Look(entity, out var generation) == ModelColorsLook.Alive ? generation : 0;
     public long Now => Environment.TickCount64;
 
     public bool TryStatus(out bool available, out CapabilityReason reason, out string detail)
