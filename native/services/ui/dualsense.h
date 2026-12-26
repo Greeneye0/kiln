@@ -466,6 +466,13 @@ public:
             unannounced |= probe(wired, &xinput);
         }
         std::unique_lock output(output_);  // finish a previously routed write before retiring its slot
+        // A poll or Steam takeover can race the scan while it waits for an earlier write. Retire that route
+        // before repeating its combined motor and trigger report. Only this scan and shutdown change the port list.
+        if (precedence && !ports_.empty()) {
+            const auto current = precedence();
+            xinput |= current.xinput;
+            steam = steam || current.overlay;
+        }
         std::vector<std::shared_ptr<Port>> close;
         std::vector<std::pair<Device, uint64_t>> open;
         std::vector<int> changed;
@@ -644,6 +651,11 @@ public:
                 else if (quiet_) refused = 995;  // ERROR_OPERATION_ABORTED: the window lost focus after this pass was queued
             }
             Output& o = outputs_[p->path];
+            if (!motors && !effects && !o.used) {
+                // The mixer may owe the previous occupant of this slot a stop. This pad has never played anything.
+                *result = 0;
+                return true;
+            }
             if (refused) {
                 // Nothing may start now. If the caller wants no motor, send the pending stops at once. If it does, write
                 // nothing, because every report also sets the motors: they keep their last values, and the next scan releases

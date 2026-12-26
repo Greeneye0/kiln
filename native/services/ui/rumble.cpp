@@ -12,8 +12,8 @@
 // its virtual pads, or another loader's) gets Kiln's call as it gets the game's polls. Kiln never hooks XInputSetState.
 //
 // Threads: a call (rumble_play, rumble_stop, ...) changes the effects under g_mu and hands the device writes to a
-// thread-pool work item. If allocation fails or the pool has been retired, kick() runs the pass inline and
-// the caller can wait for a device write (including a call into Steam). A pass (pass()) holds g_io for
+// thread-pool work item. If allocation fails, kick() tries a one-shot callback. No frame caller waits for a
+// device write (including a call into Steam). A pass (pass()) holds g_io for
 // the whole of it, so passes run one at a time and every pass sends what the effects ask for at its start: two changes
 // never reach a pad out of order. g_mu is never held across XInputSetState. A thread-pool timer wakes a pass at the next
 // change by itself (rumble_mix.h next_change: an end, or every kFadeStepMs while a fade runs).
@@ -251,20 +251,23 @@ void CALLBACK on_work(PTP_CALLBACK_INSTANCE, void*, PTP_WORK) {
     pass();
 }
 
-// A change was made: a pass on the thread pool (once for any number of changes before it starts). With no thread pool
-// (or after the exit) the pass runs here.
+void CALLBACK fallback_work(PTP_CALLBACK_INSTANCE instance, void* context) { on_work(instance, context, nullptr); }
+
+// The exit and window teardown paths have their own synchronous final pass.
 void kick() {
     PTP_WORK w = nullptr;
     {
         std::lock_guard lk(g_mu);
-        if (!g_work && !g_exited) g_work = CreateThreadpoolWork(&on_work, nullptr, nullptr);
-        w = g_exited ? nullptr : g_work;
+        if (g_exited) return;
+        if (!g_work) g_work = CreateThreadpoolWork(&on_work, nullptr, nullptr);
+        w = g_work;
     }
-    if (!w) {
-        pass();
-        return;
+    if (g_queued.exchange(true, std::memory_order_seq_cst)) return;
+    if (w) SubmitThreadpoolWork(w);
+    else if (!TrySubmitThreadpoolCallback(&fallback_work, nullptr, nullptr)) {
+        g_queued.store(false, std::memory_order_seq_cst);
+        logf(KILN_LOG_WARN, "ui: Windows could not queue controller output. Kiln will retry on the next change.");
     }
-    if (!g_queued.exchange(true, std::memory_order_seq_cst)) SubmitThreadpoolWork(w);
 }
 
 }  // namespace

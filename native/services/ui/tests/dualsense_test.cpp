@@ -23,6 +23,24 @@
 using namespace kui::ds;
 
 namespace kui {
+// Run the actual dispatcher with a failed work allocation. A game-frame caller must never do device I/O.
+namespace dispatch {
+using PTP_WORK = void*;
+static PTP_WORK g_work = nullptr;
+static std::mutex g_mu;
+static bool g_exited = false;
+static std::atomic<bool> g_queued{false};
+static int inline_writes = 0, deferred = 0;
+static void on_work() {}
+static PTP_WORK CreateThreadpoolWork(void (*)(), void*, void*) { return nullptr; }
+static void SubmitThreadpoolWork(PTP_WORK) { ++deferred; }
+[[maybe_unused]] static void pass() { ++inline_writes; }
+[[maybe_unused]] static void fallback_work() {}
+[[maybe_unused]] static bool TrySubmitThreadpoolCallback(void (*)(), void*, void*) { ++deferred; return true; }
+#define logf(...) ((void)0)
+#include "rumble_kick.inc"
+#undef logf
+}  // namespace dispatch
 static std::mutex g_mu;
 static rumble::Mix g_mix;
 static rumble::Sent g_sent;
@@ -260,6 +278,11 @@ static bool is_zero_report(const std::vector<uint8_t>& w) {
 }
 
 int main() {
+    kui::dispatch::kick();
+    CHECK(kui::dispatch::inline_writes == 0 && kui::dispatch::deferred == 1);
+    kui::dispatch::g_exited = true;
+    kui::dispatch::kick();
+    CHECK(kui::dispatch::inline_writes == 0 && kui::dispatch::deferred == 1);
     kui::dualsense_attached();
     CHECK(kui::reentrant_reports == 3);
     {
@@ -346,6 +369,23 @@ int main() {
         allowed = false;
         CHECK(m.output(0, 0, 1, {}, &result) && result == 1167 && p->writes.size() == 1);
         CHECK(m.output(0, 0, 0, {}, &result) && !result && is_zero_report(p->writes.back()));
+        m.shutdown();
+    }
+    // Steam can take the controller after the scan polled XInput but before the repeat reaches the pad.
+    {
+        FakeTransport t;
+        Manager m(&t);
+        t.devices = {usb("takeover")};
+        m.rescan(0, false, 1);
+        auto& writes = t.ports["takeover"]->writes;
+        uint32_t result = 0;
+        CHECK(m.output(0, 0, 0, {}, &result) && !result && writes.empty());  // a new pad owes no stops
+        CHECK(m.output(0, 1, 0, r2(kStiff), &result) && !result);
+        m.precedence = [] { return Precedence{2, true}; };
+        m.rescan(0, false, 2);
+        CHECK(writes.size() == 2 && !writes.back()[4] && r2_is(writes.back(), off()));
+        m.rescan(2, true, 3);
+        CHECK(writes.size() == 2 && t.ports["takeover"]->stopped);
         m.shutdown();
     }
     // Simulate discovery finishing during the exit wait on the scanner.
